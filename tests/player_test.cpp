@@ -70,6 +70,17 @@ struct Rig {
     std::unique_ptr<Player> player;
 };
 
+// No new underruns since `before`, where the machine can be expected to keep up.
+void checkNoUnderruns(AudioOutput& output, std::uint32_t before)
+{
+    const std::uint32_t now = output.stats().underrunEvents;
+    if (realtimeChecks()) {
+        CHECK(now == before);
+    } else if (now != before) {
+        MESSAGE((now - before) << " underruns (not checked)");
+    }
+}
+
 EngineSettings resid()
 {
     EngineSettings settings;
@@ -166,8 +177,10 @@ TEST_CASE("Player plays a tune from memory into the ring")
     CHECK(s.lastError.empty());
     // Published a few times a second.
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& snap) { return snap.renderLoad > 0.0f; }));
-    if (!sanitizedBuild) {
+    if (realtimeChecks()) {
         CHECK(player.snapshot().renderLoad < 1.0f);
+    } else {
+        MESSAGE("render load " << player.snapshot().renderLoad);
     }
 
     // Exactly what a session of its own renders, from the first frame on.
@@ -264,9 +277,7 @@ TEST_CASE("Player pause stops consuming at once, play resumes")
     REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) {
         return s.positionFrames > position + rate / 10;
     }));
-    if (!sanitizedBuild) {
-        CHECK(rig.output.stats().underrunEvents == 0);
-    }
+    checkNoUnderruns(rig.output, 0);
 }
 
 TEST_CASE("Player resumes without underruns after a long pause or stop")
@@ -294,9 +305,7 @@ TEST_CASE("Player resumes without underruns after a long pause or stop")
         REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) {
             return s.positionFrames > position + rate * 4 / 10;
         }));
-        if (!sanitizedBuild) {
-            CHECK(rig.output.stats().underrunEvents == underruns);
-        }
+        checkNoUnderruns(rig.output, underruns);
     }
 }
 
@@ -321,9 +330,7 @@ TEST_CASE("Player stop goes back to the start, paused")
     player.play();
     CHECK(player.snapshot().state == PlayState::Playing);
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 100; }));
-    if (!sanitizedBuild) {
-        CHECK(rig.output.stats().underrunEvents == 0);
-    }
+    checkNoUnderruns(rig.output, 0);
 }
 
 TEST_CASE("Player switches subtunes")
@@ -608,7 +615,11 @@ TEST_CASE("Player keeps playing through an output reopen")
     {
         const std::uint64_t before = player.snapshot().positionMs;
         REQUIRE(player.openOutput(outputParams(44100)));
+        // The old audio is gone with the old ring: the new device stays quiet until the
+        // tune is back, and then fades in.
+        CHECK(rig.output.held());
         REQUIRE(waitUntilIdle(player));
+        CHECK_FALSE(rig.output.held());
         REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.sampleRate == 44100; }));
         const PlayerSnapshot& s = player.snapshot();
         CHECK(s.positionMs + 50 >= before);
@@ -626,6 +637,38 @@ TEST_CASE("Player keeps playing through an output reopen")
         const std::uint64_t before = player.snapshot().positionMs;
         REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) { return s.positionMs > before + 200; }));
     }
+}
+
+TEST_CASE("Player transitions keep the device fed")
+{
+    // The hold of a subtune change or seek lifts only once the device has applied the
+    // flush and the new audio is buffered; lifted earlier, the next period ran dry right
+    // where the new audio fades in (3 to 11 of these 20 transitions did, before the fix).
+    Rig rig(/*startDevice=*/true);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    // reSID's fast sampling sets up the quickest, so its flush often comes before the
+    // device's next period: the case that ran dry.
+    EngineSettings fast = resid();
+    fast.sampling = Sampling::Interpolate;
+    fast.fastSampling = true;
+    player.setEngineSettings(fast);
+    player.load(data);
+    REQUIRE(waitUntilIdle(player));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 200; }));
+    const std::uint32_t before = rig.output.stats().underrunEvents;
+    for (int i = 0; i < 20; ++i) {
+        CAPTURE(i);
+        if (i % 3 == 2) {
+            player.seek(300);
+        } else {
+            player.selectSubtune(static_cast<std::uint32_t>(1 + i % 3));
+        }
+        REQUIRE(waitUntilIdle(player));
+        std::this_thread::sleep_for(60ms);
+    }
+    CHECK(player.snapshot().errorCount == 0);
+    checkNoUnderruns(rig.output, before);
 }
 
 TEST_CASE("Player calls the wake callback from the worker")

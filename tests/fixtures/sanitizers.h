@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Whether the tests run under a sanitizer (the tsan and asan presets).
+// Whether the tests run under a sanitizer (the tsan and asan presets), and whether checks
+// that need the machine's full attention apply.
 
 #pragma once
+
+#include <cstdlib>
+#include <cstring>
 
 namespace flipsid::test {
 
@@ -19,5 +23,18 @@ inline constexpr bool sanitizedBuild = false;
 #else
 inline constexpr bool sanitizedBuild = false;
 #endif
+
+// Checks that hold only while the machine keeps up in real time: no underruns, a render
+// load under 100 %. Off in sanitizer builds, and with FLIPSID_TEST_REALTIME=0 for shared
+// or heavily loaded machines (CI runners), where the tests still run and only these
+// checks become messages.
+inline bool realtimeChecks()
+{
+    if (sanitizedBuild) {
+        return false;
+    }
+    const char* value = std::getenv("FLIPSID_TEST_REALTIME");
+    return value == nullptr || std::strcmp(value, "0") != 0;
+}
 
 } // namespace flipsid::test

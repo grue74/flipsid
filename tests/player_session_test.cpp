@@ -376,7 +376,7 @@ TEST_CASE("Fast-forward speed" * doctest::description("prints the measured speed
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         MESSAGE(engineName(engine) << " fast-forward: " << seconds / elapsed << "x real time");
 #ifdef NDEBUG
-        if (!sanitizedBuild) {
+        if (realtimeChecks()) {
             // Typically 20x and more; only a sanity bound, since a busy machine slows it.
             CHECK(elapsed < seconds);
         }

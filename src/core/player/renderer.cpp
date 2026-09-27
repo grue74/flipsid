@@ -33,6 +33,10 @@ constexpr std::chrono::microseconds maxBackoff{250'000};
 constexpr std::chrono::microseconds minSleep{1'000};
 constexpr std::chrono::microseconds maxActiveSleep{10'000};
 constexpr auto statusInterval = std::chrono::milliseconds(250);
+// A transition's hold lifts once the device has applied its flush and at least this much
+// new audio is buffered (or the device's own buffering, if that's more): lifting it with
+// less made the next device period run dry right where the new audio fades in.
+constexpr double releaseMs = 25.0;
 
 // The ring holds 150 ms, which is plenty while the machine is idle, but a busy one (a UI
 // frame, a library scan, a compile) can keep a normal-priority thread off the CPU longer
@@ -78,7 +82,7 @@ void Renderer::run()
             performFlush();
         }
         const std::size_t written = ring_ != nullptr && current_ ? renderAvailable() : 0;
-        if (written > 0 && holdToRelease_ && !flushPending_) {
+        if (holdToRelease_ && readyToRelease()) {
             releaseHoldNow();
         }
         publishPosition();
@@ -105,6 +109,11 @@ void Renderer::applyAttachment()
     minWriteFrames_ = std::max<std::size_t>(1, static_cast<std::size_t>(rate / 200.0));
     crossfadeFrames_ =
         std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(rate * crossfadeMs / 1000.0)));
+    releaseFrames_ = std::max<std::size_t>(static_cast<std::size_t>(rate * releaseMs / 1000.0),
+                                           attachment.latencyFrames);
+    if (ring_ != nullptr) {
+        releaseFrames_ = std::min(releaseFrames_, ring_->capacity());
+    }
     lastReadPosition_ = ring_ != nullptr ? ring_->readPosition() : 0;
     if (formatChanged) {
         status_.map.clear();
@@ -131,16 +140,22 @@ void Renderer::park()
         s_.renderWake.waitFor(std::chrono::milliseconds(50));
     }
     const std::uint32_t oldGeneration = format_.generation;
+    const std::optional<std::uint32_t> attachHold = pending_.hold;
     applyAttachment();
-    s_.parked.store(false, std::memory_order_release);
 
     if (format_.generation != oldGeneration) {
         // The sessions render at the old rate or channel count, and whatever they had in
-        // the old ring is gone: the worker recreates the current one where it was heard.
+        // the old ring is gone: the worker recreates the current one where it was heard,
+        // and its Replace releases the hold that keeps the new device quiet until then.
+        std::optional<std::uint32_t> hold = holdToRelease_;
+        if (attachHold) {
+            hold = newestHold(hold, *attachHold);
+        }
+        holdToRelease_.reset();
         if (current_) {
-            const std::optional<std::uint32_t> hold = holdToRelease_;
-            holdToRelease_.reset();
             retire(Retired::Reason::Stale, current_, hold, resumeFrame);
+        } else if (hold) {
+            s_.output.releaseHold(*hold);
         }
         if (next_) {
             retire(Retired::Reason::Superseded, next_);
@@ -149,7 +164,12 @@ void Renderer::park()
         flushPending_ = false;
         status_.hasSession = false;
         statusDirty_ = true;
+    } else if (attachHold) {
+        requestRelease(*attachHold);
     }
+    // Only now: the UI wakes the worker once unpark() returns, and the stale session must
+    // be in the retired queue by then.
+    s_.parked.store(false, std::memory_order_release);
 }
 
 bool Renderer::processMessages()
@@ -233,6 +253,17 @@ void Renderer::requestRelease(std::uint32_t hold)
     }
 }
 
+bool Renderer::readyToRelease() const
+{
+    // The device applies the flush on its next callback, once it has faded out what it
+    // was playing (OutputStage); until then the dropped frames still take up the ring.
+    // Counted as written rather than as buffered: a held device doesn't consume, so it's
+    // the same there, and a consumer that ignores holds (the tests' ring readers) can't
+    // keep the hold from ever lifting.
+    return ring_ != nullptr && !flushPending_ && !ring_->flushPending() &&
+           framesSinceFlush_ >= releaseFrames_;
+}
+
 void Renderer::releaseHoldNow()
 {
     if (holdToRelease_) {
@@ -249,6 +280,7 @@ void Renderer::performFlush()
     publishStatus();
     ring_->requestFlush();
     flushPending_ = false;
+    framesSinceFlush_ = 0;
 }
 
 std::size_t Renderer::renderAvailable()
@@ -400,6 +432,7 @@ void Renderer::write(const float* frames, std::size_t count)
     [[maybe_unused]] const std::size_t written = ring_->write(frames, count);
     // Only this thread writes, so the space counted by framesWritable() is still there.
     assert(written == count);
+    framesSinceFlush_ += count;
 }
 
 void Renderer::retire(Retired::Reason reason, std::unique_ptr<Session>& session,
@@ -465,6 +498,7 @@ void Renderer::sleep(bool afterActivity)
         }
         return;
     }
+    const bool transition = holdToRelease_ || flushPending_;
     const std::size_t readPosition = ring_->readPosition();
     if (afterActivity || readPosition != lastReadPosition_) {
         // Being consumed: sleep until about a chunk's worth has been played.
@@ -475,7 +509,8 @@ void Renderer::sleep(bool afterActivity)
             static_cast<std::int64_t>(1e6 * static_cast<double>(missing) / format_.sampleRate));
         backoff_ = std::clamp(wait, minSleep, maxActiveSleep);
     } else {
-        backoff_ = std::min(backoff_ * 2, maxBackoff);
+        // A hold waits for the device's next period, not for a long backoff.
+        backoff_ = std::min(backoff_ * 2, transition ? maxActiveSleep : maxBackoff);
     }
     if (s_.renderWake.waitFor(backoff_)) {
         // Woken on purpose: play() after a pause or stop, a message. The device may start

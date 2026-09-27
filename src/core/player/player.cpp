@@ -23,8 +23,12 @@ struct Player::Impl {
     explicit Impl(AudioOutput& output) : shared(output), worker(shared), renderer(shared) {}
 
     // Reads the output's ring and format for the render thread and the worker. Only while
-    // the render thread is parked or not running yet.
-    void attach();
+    // the render thread is parked or not running yet. `hold` goes to the render thread
+    // with it (Renderer::Attachment).
+    void attach(std::optional<std::uint32_t> hold = std::nullopt);
+    // Whether attach() would start a new generation: the open output's ring isn't the one
+    // the sessions were made for.
+    bool ringChanges() const;
     void park();
     void unpark();
     void send(Command&& command);
@@ -58,7 +62,17 @@ struct Player::Impl {
     PlayerSnapshot snapshot;
 };
 
-void Player::Impl::attach()
+bool Player::Impl::ringChanges() const
+{
+    AudioOutput& output = shared.output;
+    if (!output.isOpen()) {
+        return false;
+    }
+    AudioRing& r = output.ring();
+    return !(RingKey{&r, r.capacity(), r.channels(), output.sampleRate()} == lastRing);
+}
+
+void Player::Impl::attach(std::optional<std::uint32_t> hold)
 {
     AudioOutput& output = shared.output;
     ring = output.isOpen() ? &output.ring() : nullptr;
@@ -81,7 +95,7 @@ void Player::Impl::attach()
     format.channels = lastRing.channels != 0 ? lastRing.channels : 2;
     format.generation = generation;
     shared.outputFormat.store(format.pack(), std::memory_order_release);
-    renderer.setAttachment({ring, format});
+    renderer.setAttachment({ring, format, latencyFrames, hold});
 }
 
 void Player::Impl::park()
@@ -173,11 +187,22 @@ bool Player::openOutput(const AudioOutput::OpenParams& params)
     d.park();
     output.close();
     bool ok = output.open(params);
+    std::optional<std::uint32_t> hold;
+    if (ok && d.ringChanges()) {
+        // What was buffered for the old format is gone, and the tune is recreated where it
+        // was heard: keep the new device quiet until then (and fade in after), rather
+        // than play silence at full gain and start the new audio without a fade. Before
+        // start(), so its first callback already sees it.
+        hold = output.hold();
+    }
     if (ok) {
         ok = output.start();
     }
-    d.attach();
+    d.attach(hold);
     d.unpark();
+    // The render thread hands a stale session back while it resumes; the worker, which
+    // recreates it, would otherwise only look at its next watchdog wake-up.
+    d.shared.workerWake.notify();
     if (ok) {
         const AudioOutput::ActiveDevice device = output.activeDevice();
         logInfo("Audio output: %s (%s), %u Hz, %u channels", device.name.c_str(),

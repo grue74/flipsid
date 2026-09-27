@@ -41,10 +41,14 @@ public:
 
     // The UI thread sets the ring to render into, before the thread starts or while it's
     // parked; the render thread picks it up when it resumes. A format with a new
-    // generation makes the current sessions stale.
+    // generation makes the current sessions stale; `hold`, taken by the UI for that case,
+    // is then released once the recreated session's audio is in the ring (at once when
+    // nothing plays).
     struct Attachment {
         AudioRing* ring = nullptr;
         OutputFormat format;
+        std::uint32_t latencyFrames = 0; // the device's own buffering, at format.sampleRate
+        std::optional<std::uint32_t> hold;
     };
     void setAttachment(const Attachment& attachment) { pending_ = attachment; }
 
@@ -57,6 +61,7 @@ private:
     void applyReplace(RenderMessage& message);
     void applyContinue(RenderMessage& message);
     void requestRelease(std::uint32_t hold);
+    bool readyToRelease() const;
     void performFlush();
     std::size_t renderAvailable();
     std::size_t step(std::size_t budget);
@@ -79,6 +84,9 @@ private:
     AudioRing* ring_ = nullptr;
     OutputFormat format_;
     std::size_t minWriteFrames_ = 1;
+    // A transition's hold is released once this much new audio is in the ring.
+    std::size_t releaseFrames_ = 1;
+    std::size_t framesSinceFlush_ = 0;
     std::size_t crossfadeFrames_ = 1;
 
     std::unique_ptr<Session> current_;
