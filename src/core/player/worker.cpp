@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <exception>
 #include <utility>
 #include <vector>
 
@@ -152,13 +153,14 @@ void Worker::run()
     while (!s_.quit.load(std::memory_order_acquire)) {
         collectRetired();
         if (restore_) {
-            restore();
+            const std::optional<std::uint32_t> hold = restore_->hold;
+            guarded(hold, [this] { restore(); });
             publish(true);
             continue;
         }
         Command command;
         if (takeCommand(command)) {
-            handle(command);
+            guarded(command.hold, [this, &command] { handle(command); });
             ++status_.commandsDone;
             publish(true);
             continue;
@@ -166,11 +168,29 @@ void Worker::run()
         if (needsSwitch()) {
             // Settings taken over by a transition that then didn't happen (it failed, or
             // was a no-op): switch the playing session over after all.
-            switchEngine(settings_);
+            guarded(std::nullopt, [this] { switchEngine(settings_); });
             publish(true);
             continue;
         }
         waitForWork();
+    }
+}
+
+template <typename Job>
+void Worker::guarded(std::optional<std::uint32_t> hold, Job&& job)
+{
+    // libsidplayfp and the standard library can throw where we don't expect it (a
+    // malformed file, running out of memory). An exception escaping this thread would end
+    // the whole app, so it ends only the job, like any other failure: what played keeps
+    // playing, and the output doesn't stay held.
+    try {
+        job();
+    } catch (const std::exception& e) {
+        status_.activity = PlayerActivity::Idle;
+        settings_ = playingSettings_;
+        status_.settings = settings_;
+        reportError(std::string("Unexpected error: ") + e.what());
+        releaseHold(hold);
     }
 }
 

@@ -153,6 +153,13 @@ inline std::vector<std::uint8_t> makePsid(const PsidOptions& options = {})
     return file;
 }
 
+// The smallest Compute!'s Sidplayer (MUS) tune: a load address, three voice lengths of 2
+// and each voice's data a HALT command (01 4F). libsidplayfp detects MUS by content and
+// then looks for the companion .str next to it.
+inline constexpr std::uint8_t musTuneData[] = {
+    0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x02, 0x00, 0x01, 0x4F, 0x01, 0x4F, 0x01, 0x4F,
+};
+
 inline std::vector<std::uint8_t> makeSawTonePsid()
 {
     return makePsid();

@@ -211,6 +211,10 @@ TEST_CASE("Player reports a bad tune and stays usable")
     {
         player.load("/nonexistent/flipsid/nothing.sid");
     }
+    SUBCASE("a MUS tune whose name has no dot (libsidplayfp throws)")
+    {
+        player.load(musTuneData, "MUSTUNE");
+    }
     REQUIRE(waitUntilIdle(player));
     const PlayerSnapshot& s = player.snapshot();
     CHECK(s.state == PlayState::Empty);

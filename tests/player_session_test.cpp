@@ -4,6 +4,7 @@
 
 #include "fixtures/psid_fixture.h"
 #include "fixtures/sanitizers.h"
+#include "fixtures/temp_dir.h"
 
 #include <flipsid/player/session.h>
 #include <flipsid/player/stream_map.h>
@@ -67,11 +68,6 @@ std::vector<float> take(Session& session, std::size_t frames)
     return out;
 }
 
-std::filesystem::path tempPath(const std::string& name)
-{
-    return std::filesystem::temp_directory_path() / ("flipsid_test_" + name);
-}
-
 TEST_CASE("convertFrames maps engine channels onto output channels")
 {
     const short mono[] = {16384, -32768};
@@ -111,7 +107,8 @@ TEST_CASE("powerOnDelayFor is fixed per MD5 and within libsidplayfp's range")
 TEST_CASE("Tune files are read from disk once and parsed from memory")
 {
     const auto data = makeSweepPsid();
-    const auto path = tempPath("sweep.sid");
+    const TempDir dir;
+    const auto path = dir / "sweep.sid";
     {
         std::ofstream out(path, std::ios::binary);
         out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
@@ -143,26 +140,47 @@ TEST_CASE("Tune files are read from disk once and parsed from memory")
 
 TEST_CASE("Tune files report what's wrong")
 {
+    const TempDir dir;
     TuneFiles files;
     std::string error;
 
     SUBCASE("a missing file")
     {
-        CHECK_FALSE(readTuneFile(tempPath("does-not-exist.sid").string(), files, error));
+        CHECK_FALSE(readTuneFile((dir / "does-not-exist.sid").string(), files, error));
         CHECK_FALSE(error.empty());
     }
     SUBCASE("a folder")
     {
-        CHECK_FALSE(readTuneFile(std::filesystem::temp_directory_path().string(), files, error));
+        CHECK_FALSE(readTuneFile(dir.path().string(), files, error));
         CHECK(error.find("folder") != std::string::npos);
     }
     SUBCASE("an empty file")
     {
-        const auto path = tempPath("empty.sid");
+        const auto path = dir / "empty.sid";
         std::ofstream(path).close();
         CHECK_FALSE(readTuneFile(path.string(), files, error));
         CHECK(error.find("empty") != std::string::npos);
-        std::filesystem::remove(path);
+    }
+    SUBCASE("a file too large to be a tune")
+    {
+        const auto path = dir / "big.sid";
+        {
+            std::ofstream out(path, std::ios::binary);
+            const std::vector<char> block(1024 * 1024, 0x55);
+            for (int i = 0; i < 4; ++i) {
+                out.write(block.data(), static_cast<std::streamsize>(block.size()));
+            }
+            out.put(0x55); // 4 MB + 1 byte
+        }
+        CHECK_FALSE(readTuneFile(path.string(), files, error));
+        CHECK(error.find("too large") != std::string::npos);
+    }
+    SUBCASE("a name that isn't UTF-8: an error, not an exception")
+    {
+        // POSIX file names are bytes (the file just isn't there); Windows converts to
+        // UTF-16, which is where it used to throw.
+        CHECK_FALSE(readTuneFile((dir.path().string() + "/\xff\xfe.sid"), files, error));
+        CHECK_FALSE(error.empty());
     }
     SUBCASE("not a tune")
     {
@@ -170,6 +188,19 @@ TEST_CASE("Tune files report what's wrong")
         files.data = std::vector<std::uint8_t>(300, 0x55);
         CHECK(parseTune(files, error) == nullptr);
         CHECK_FALSE(error.empty());
+    }
+    SUBCASE("a MUS tune whose name has no dot: an error, not an exception")
+    {
+        files.name = "MUSTUNE";
+        files.data.assign(std::begin(musTuneData), std::end(musTuneData));
+        CHECK(parseTune(files, error) == nullptr);
+        CHECK_FALSE(error.empty());
+    }
+    SUBCASE("the same tune with an extension plays")
+    {
+        files.name = "tune.mus";
+        files.data.assign(std::begin(musTuneData), std::end(musTuneData));
+        CHECK_MESSAGE(parseTune(files, error) != nullptr, error);
     }
 }
 

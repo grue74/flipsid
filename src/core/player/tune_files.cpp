@@ -4,6 +4,7 @@
 #include <sidplayfp/SidTune.h>
 
 #include <algorithm>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -24,7 +25,15 @@ std::filesystem::path pathFromUtf8(std::string_view utf8)
 
 bool readFile(std::string_view path, std::vector<std::uint8_t>& data, std::string& error)
 {
-    const std::filesystem::path file = pathFromUtf8(path);
+    std::filesystem::path file;
+    try {
+        file = pathFromUtf8(path);
+    } catch (const std::exception&) {
+        // Windows converts to UTF-16 here and throws on bytes that aren't UTF-8 (e.g. a
+        // tool's argv in the ANSI code page).
+        error = "the file name isn't valid UTF-8";
+        return false;
+    }
     std::error_code ec;
     if (std::filesystem::is_directory(file, ec)) {
         error = "it's a folder, not a file";
@@ -102,9 +111,19 @@ std::unique_ptr<SidTune> parse(const LoaderContext& context, std::string& error)
 {
     const LoaderContext* previous = loaderContext;
     loaderContext = &context;
-    // separatorIsSlash: otherwise libsidplayfp treats ':' as the path separator on macOS.
-    auto tune = std::make_unique<SidTune>(&loadFromContext, context.files->name.c_str(), nullptr,
-                                          /*separatorIsSlash=*/true);
+    std::unique_ptr<SidTune> tune;
+    try {
+        // separatorIsSlash: otherwise libsidplayfp treats ':' as the path separator on macOS.
+        tune = std::make_unique<SidTune>(&loadFromContext, context.files->name.c_str(), nullptr,
+                                         /*separatorIsSlash=*/true);
+    } catch (const std::exception& e) {
+        // libsidplayfp catches only its own load errors. Its MUS loader, for one, looks
+        // for the companion .str by erasing from the name's last '.', which throws
+        // std::out_of_range for a name without one (3.1.1).
+        loaderContext = previous;
+        error = std::string("the tune couldn't be read (") + e.what() + ")";
+        return nullptr;
+    }
     loaderContext = previous;
     if (!tune->getStatus()) {
         error = tune->statusString();

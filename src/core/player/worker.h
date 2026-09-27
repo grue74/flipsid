@@ -61,6 +61,9 @@ private:
                    bool seeking);
     void switchEngine(const EngineSettings& settings);
     void restore();
+    // Runs a job, turning an exception into a reported error that releases its hold.
+    template <typename Job>
+    void guarded(std::optional<std::uint32_t> hold, Job&& job);
 
     // Checks for a command during a long job. absorb(command) says what the job does with
     // it; on Abort the command stays queued for the main loop.
