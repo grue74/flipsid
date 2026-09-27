@@ -6,8 +6,8 @@
 
 #include "app.h"
 
+#include <flipsid/common/file_io.h>
 #include <flipsid/log/log.h>
-#include <flipsid/settings/file_io.h>
 
 #include <SDL3/SDL.h>
 

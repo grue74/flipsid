@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// core/settings: the settings document, the settings file, and atomic file replacement.
+// core/settings: the settings document and the settings file; core/common's atomic file
+// replacement.
 
 #include "fixtures/temp_dir.h"
 
+#include <flipsid/common/file_io.h>
 #include <flipsid/engines/chip_presets.h>
-#include <flipsid/settings/file_io.h>
 #include <flipsid/settings/json.h>
 #include <flipsid/settings/settings.h>
 

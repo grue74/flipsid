@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Reading and replacing the small files flipSID keeps in its settings directory (DESIGN
-// §4.5): settings now, profiles and playlists later. Paths are std::filesystem::path; make
-// them from UTF-8 with pathFromUtf8(), since a narrow string would be read in the ANSI
-// code page on Windows.
+// Reading and replacing the files flipSID keeps in its settings directory (DESIGN §4.5):
+// settings and the library's index cache now, profiles and playlists later. Paths are
+// std::filesystem::path; make them from UTF-8 with pathFromUtf8(), since a narrow string
+// would be read in the ANSI code page on Windows.
 
 #pragma once
 

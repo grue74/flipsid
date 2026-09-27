@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <flipsid/settings/settings.h>
 
+#include <flipsid/common/file_io.h>
 #include <flipsid/engines/chip_presets.h>
-#include <flipsid/settings/file_io.h>
 #include <flipsid/settings/json.h>
 
 #include <algorithm>
