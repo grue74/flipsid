@@ -57,9 +57,13 @@ private:
     bool skipSuperseded(Command& command);
     void handle(Command& command);
     void load(Command& command);
+    // Plays the subtune from ms (or from exactFrame, at the output's rate) with a new
+    // session, fast-forwarded there.
     void replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
-                   bool seeking);
+                   bool seeking, std::optional<std::uint64_t> exactFrame = std::nullopt);
     void switchEngine(const EngineSettings& settings);
+    // An engine switch while the output is paused: a Replace at the paused position.
+    void switchWhilePaused();
     void restore();
     // Runs a job, turning an exception into a reported error that releases its hold.
     template <typename Job>

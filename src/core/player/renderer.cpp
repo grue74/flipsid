@@ -228,7 +228,10 @@ void Renderer::applyReplace(RenderMessage& message)
 void Renderer::applyContinue(RenderMessage& message)
 {
     Session& session = *message.session;
-    const bool fits = current_ && !crossfading_ && !flushPending_ &&
+    // Not while paused: nothing would play up to the frame it waits for until play(), so
+    // the worker switches at the paused position instead (Worker::switchEngine()). A
+    // switch taken before a pause just completes after it.
+    const bool fits = current_ && !crossfading_ && !flushPending_ && !s_.output.paused() &&
                       session.info().generation == format_.generation &&
                       session.info().lineage == current_->info().lineage &&
                       session.nextFrame() >= current_->nextFrame();
@@ -471,11 +474,21 @@ void Renderer::drainBacklog()
 void Renderer::publishPosition()
 {
     RenderPosition position;
+    RenderPosition heard;
     if (current_ && !flushPending_) {
         position.lineage = current_->info().lineage;
         position.frame = current_->nextFrame();
+        // Where the device has read up to, once it's into the current lineage.
+        if (ring_ != nullptr && !ring_->flushPending()) {
+            const auto read = status_.map.locate(ring_->readPosition());
+            if (read && read->segment->session.lineage == position.lineage) {
+                heard.lineage = position.lineage;
+                heard.frame = read->sessionFrame;
+            }
+        }
     }
     s_.renderPosition.store(position.pack(), std::memory_order_release);
+    s_.readPosition.store(heard.pack(), std::memory_order_release);
 }
 
 void Renderer::publishStatus()

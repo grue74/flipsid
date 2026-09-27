@@ -671,6 +671,68 @@ TEST_CASE("Player transitions keep the device fed")
     checkNoUnderruns(rig.output, before);
 }
 
+TEST_CASE("Player finishes seeks and stops while paused")
+{
+    Rig rig(/*startDevice=*/true);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 200; }));
+    player.pause();
+
+    player.seek(1500);
+    REQUIRE(waitUntilIdle(player));
+    CHECK(player.snapshot().state == PlayState::Paused);
+    CHECK(player.snapshot().positionFrames == 1500 * rate / 1000);
+    CHECK_FALSE(rig.output.held());
+
+    player.stop();
+    REQUIRE(waitUntilIdle(player));
+    CHECK(player.snapshot().state == PlayState::Stopped);
+    CHECK(player.snapshot().positionFrames == 0);
+
+    player.play();
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 100; }));
+    checkNoUnderruns(rig.output, 0);
+}
+
+TEST_CASE("Player switches engines while paused, where it paused")
+{
+    // Paused, nothing plays up to the frame a crossfade would start at, so the switch is
+    // a new session at the paused position instead; the snapshot mustn't stay busy.
+    Rig rig(/*startDevice=*/true);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    EngineSettings after = resid();
+    after.chip = ChipModel::Mos8580;
+    player.setEngineSettings(resid());
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 400; }));
+    player.pause();
+    std::this_thread::sleep_for(50ms); // the fade-out
+    const std::uint64_t paused = player.snapshot().positionFrames;
+
+    player.setEngineSettings(after);
+    CHECK(player.snapshot().switchingEngine);
+    REQUIRE(waitUntilIdle(player));
+    const PlayerSnapshot& s = player.snapshot();
+    CHECK(s.state == PlayState::Paused);
+    CHECK(s.engine == after);
+    CHECK_FALSE(s.switchingEngine);
+    CHECK_FALSE(rig.output.held());
+    // Where it paused (the snapshot's position trails the device by its own buffering).
+    CHECK(s.positionFrames + rate / 20 >= paused);
+    CHECK(s.positionFrames <= paused + rate / 20);
+
+    player.play();
+    REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& snap) {
+        return snap.positionFrames > paused + rate / 5;
+    }));
+    CHECK(player.snapshot().engine == after);
+    CHECK(player.snapshot().errorCount == 0);
+    checkNoUnderruns(rig.output, 0);
+}
+
 TEST_CASE("Player calls the wake callback from the worker")
 {
     Rig rig;

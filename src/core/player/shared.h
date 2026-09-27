@@ -202,6 +202,9 @@ struct Shared {
 
     std::atomic<std::uint64_t> outputFormat{0};    // UI -> worker (OutputFormat)
     std::atomic<std::uint64_t> renderPosition{0};  // render -> worker (RenderPosition)
+    // render -> worker: the lineage frame at the ring's read position, where playback
+    // resumes after a pause (RenderPosition; lineage 0 while unknown).
+    std::atomic<std::uint64_t> readPosition{0};
     std::atomic<std::uint32_t> acceptedSerial{0};  // render -> worker: last Continue taken
 
     // The UI parks the render thread while it replaces the output device.

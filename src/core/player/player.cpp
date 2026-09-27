@@ -439,8 +439,10 @@ const PlayerSnapshot& Player::snapshot()
 
     s.switchingEngine = hasTune && audible && !sameSound(s.requestedEngine, s.engine);
     const bool idle = w.commandsDone == d.commandsSent && w.activity == PlayerActivity::Idle;
-    // Held: the render thread hasn't put the new audio in the ring yet.
-    s.busy = !idle || s.switchingEngine || output.held();
+    // Held: the render thread hasn't put the new audio in the ring yet. A switch the
+    // render thread took just before a pause completes only after play(): nothing to wait
+    // for until then (a switch asked for while paused holds the output instead).
+    s.busy = !idle || (s.switchingEngine && !d.paused) || output.held();
 
     if (!hasTune) {
         s.state = PlayState::Empty;

@@ -382,13 +382,16 @@ void Worker::load(Command& command)
 }
 
 void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
-                       bool seeking)
+                       bool seeking, std::optional<std::uint64_t> exactFrame)
 {
     subtune_ = subtune;
     status_.subtune = subtune;
     const auto started = Clock::now();
     std::unique_ptr<Session> session;
     std::string error;
+    const auto targetFor = [&](const Session& s) {
+        return exactFrame ? *exactFrame : framesFor(ms, s.info().sampleRate);
+    };
 
     for (;;) {
         if (s_.quit.load(std::memory_order_acquire)) {
@@ -406,7 +409,7 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
                 return;
             }
         }
-        const std::uint64_t target = framesFor(ms, session->info().sampleRate);
+        const std::uint64_t target = targetFor(*session);
         if (session->nextFrame() >= target) {
             break;
         }
@@ -427,6 +430,7 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
                 // it's further on, start over if it's behind us.
                 ++status_.commandsDone;
                 ms = command.ms;
+                exactFrame.reset();
                 hold = newestHold(hold, command.hold);
                 return framesFor(ms, session->info().sampleRate) >= session->nextFrame()
                            ? Interrupt::Continue
@@ -455,7 +459,7 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
             }
             switch (poll(absorb)) {
             case Interrupt::Continue:
-                if (framesFor(ms, session->info().sampleRate) != target) {
+                if (targetFor(*session) != target) {
                     retarget = true;
                     return false;
                 }
@@ -555,6 +559,13 @@ void Worker::switchEngine(const EngineSettings& requested)
         if (!files_ || lineage_ == 0 || sameSound(settings_, playingSettings_)) {
             return; // nothing playing, or already what's asked for
         }
+        if (s_.output.paused()) {
+            // Nothing is heard, so there's nothing to crossfade, and nothing plays up to
+            // the frame a Continue would wait for until play(): recreate the session with
+            // the new settings where playback will resume instead.
+            switchWhilePaused();
+            return;
+        }
 
         if (!next) {
             next = makeSession(subtune_, settings_, lineage_, error);
@@ -636,6 +647,44 @@ void Worker::switchEngine(const EngineSettings& requested)
         // The verdict is handled at the top of the loop; if it's taken, playingSettings_
         // becomes settings_ and the loop ends.
     }
+}
+
+void Worker::switchWhilePaused()
+{
+    // Where the device will resume: once it has applied the flush of our newest Replace,
+    // which it does even while paused. Until then keep taking engine changes (the slider
+    // or a quick A/B), and leave anything else to the main loop.
+    const auto absorb = [&](Command& command) {
+        if (command.kind != Command::Kind::SetEngine) {
+            return Interrupt::Abort;
+        }
+        ++status_.commandsDone;
+        settings_ = command.settings;
+        status_.settings = settings_;
+        return Interrupt::Continue;
+    };
+    RenderPosition heard;
+    for (;;) {
+        if (s_.quit.load(std::memory_order_acquire) || restore_ || !s_.output.paused()) {
+            return; // needsSwitch() tries again, the normal way if playing
+        }
+        heard = RenderPosition::unpack(s_.readPosition.load(std::memory_order_acquire));
+        if (heard.lineage == (lineage_ & RenderPosition::lineageMask)) {
+            break;
+        }
+        if (poll(absorb) == Interrupt::Abort) {
+            return;
+        }
+        collectRetired();
+        s_.workerWake.waitFor(std::chrono::milliseconds(2));
+    }
+    if (sameSound(settings_, playingSettings_)) {
+        return; // switched back meanwhile
+    }
+    logInfo("Switching the emulation while paused, at %.3f s",
+            static_cast<double>(heard.frame) / std::max(format().sampleRate, 1u));
+    // The hold keeps a play() pressed meanwhile silent until the new session's audio is in.
+    replaceAt(subtune_, 0, s_.output.hold(), false, heard.frame);
 }
 
 void Worker::restore()
