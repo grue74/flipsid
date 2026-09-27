@@ -144,13 +144,15 @@ void SDLCALL onOpenDialogResult(void*, const char* const* files, int)
 {
     if (!files) {
         logError("open dialog failed: %s", SDL_GetError());
-    } else if (files[0]) {
-        SDL_Event event{};
-        event.type = openFileEvent.load();
-        event.user.data1 = new std::string(files[0]);
-        if (!SDL_PushEvent(&event)) {
-            delete static_cast<std::string*>(event.user.data1);
-        }
+    }
+    // An event for every result, a cancel too: the UI thread raises the window again. On
+    // macOS 26 closing the sheet left flipSID active without a key window, so keys did
+    // nothing until a click (SDL's ReactivateAfterDialog() doesn't restore it).
+    SDL_Event event{};
+    event.type = openFileEvent.load();
+    event.user.data1 = files && files[0] ? new std::string(files[0]) : nullptr;
+    if (!SDL_PushEvent(&event)) {
+        delete static_cast<std::string*>(event.user.data1);
     }
     dialogOpen = false;
 }
@@ -731,7 +733,7 @@ void App::handleEvent(const SDL_Event& event)
         }
         if (event.type == openFileEvent.load()) {
             const std::unique_ptr<std::string> path(static_cast<std::string*>(event.user.data1));
-            openFile(*path, "open dialog");
+            onOpenDialogClosed(path.get());
             return;
         }
 #ifndef NDEBUG
@@ -1112,6 +1114,17 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     if (player_) {
         wakeDevice();
         player_->load(fullPath, static_cast<std::uint32_t>(std::max(subtune, 0)));
+    }
+}
+
+void App::onOpenDialogClosed(const std::string* path)
+{
+    if (window_) {
+        SDL_RaiseWindow(window_);
+    }
+    scheduler_.noteInput();
+    if (path) {
+        openFile(*path, "open dialog");
     }
 }
 

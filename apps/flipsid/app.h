@@ -89,6 +89,8 @@ private:
     void startDevice();
     void logPlayerChanges(const PlayerSnapshot& snapshot);
     void renderFrame();
+    // The open dialog closed, with a file (UTF-8) or without one.
+    void onOpenDialogClosed(const std::string* path);
     void applyCommands(const ui::Commands& commands, const PlayerSnapshot& snapshot);
     ui::OutputView outputView() const;
     void updateVisibility();
