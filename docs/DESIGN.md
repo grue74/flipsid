@@ -30,12 +30,12 @@ Status: **draft**. Items marked **[OPEN]** are undecided; items marked
 | Area | Choice | Notes |
 |---|---|---|
 | Language | C++20 | |
-| Build | **CMake** (modern, target-based) + `CMakePresets.json`, Ninja by default; **all dependencies vendored** under `third_party/` (copies or submodules, pinned) | See §2.2 |
+| Build | **CMake** (modern, target-based) + `CMakePresets.json`, Ninja by default; dependencies are **pinned git clones** under `lib/` (fetched by a script), with our wrapper CMake in `third_party/` | See §2.2 |
 | Window, input | SDL3 | Also file dialogs, tray, clipboard |
 | Audio output | **miniaudio** (not SDL audio, after bad past experience) | See §2.1 |
 | Rendering | **OpenGL 3.3** core (ImGui `opengl3` backend) | Runs on nearly any GPU since ~2010. It's deprecated on macOS; the renderer stays behind a thin seam so Metal/SDL GPU can replace it later |
 | UI | Dear ImGui (docking branch), custom theme, FreeType fonts | Redraw only on events or while playing visuals |
-| Emulation | libsidplayfp **3.x** (reSIDfp) + **classic reSID 1.0** via our own builder | See §2.4. GPL-2.0-or-later ⇒ the app is GPL |
+| Emulation | libsidplayfp **3.x** + **libresidfp** (reSIDfp, a separate library since libsidplayfp 3.0) + **classic reSID 1.0** via our own builder | See §2.4. GPL-2.0-or-later ⇒ the app is GPL |
 | License | **GPL-2.0-or-later** | Same as libsidplayfp; "or later" lets anyone use it under GPL-3 as well |
 | Loudness analysis | **libebur128** (MIT), vendored | EBU R128 integrated loudness + true peak, for auto-normalize and recording level checks |
 | Hardware SID | Later, but designed for from the start: **1541 Ultimate-II+ and Ultimate 64 / C64 Ultimate** only | See §7 |
@@ -68,11 +68,24 @@ recording feature (§8) will need.
 - **CMake**, strictly modern: targets only (no global flags or `include_directories`),
   `CMakePresets.json` for debug/release per platform, Ninja as the default generator. IDE
   projects (Visual Studio, Xcode) are generated from the same presets.
-- Each vendored library has one wrapper `third_party/<lib>/CMakeLists.txt` that defines
-  an imported or static target.
-- **libsidplayfp uses autotools**, so it gets its own CMake build: its sources plus the
-  config headers that `configure` would normally generate (a one-time job of about
-  100–150 lines).
+- **Dependencies** (same scheme as the user's other projects): `lib/fetch_externals.sh`
+  (and `.cmd` for Windows) clones each library into `lib/<name>/` at a **pinned tag or
+  commit**. `lib/*` is git-ignored except the scripts. Repos come from our own mirrors in
+  `gitlab.com/dahliazone/pc/extlib`, so a library stays available if its authors delete or
+  move it; libraries not mirrored yet are fetched from upstream until the mirror exists
+  (marked TODO in the script). After one fetch, builds are fully offline.
+- Pinned versions (2026-09): SDL 3.4.16, Dear ImGui 1.92.9b (docking), miniaudio 0.11.25,
+  yyjson 0.13.0, libebur128 1.2.6, libsidplayfp 3.1.1, libresidfp 1.2.2, reSID (VICE,
+  commit `3bf8eff`, the one libsidplayfp 2.16.1 uses), doctest 2.5.2, trompeloeil v49.
+- Each library has one tracked wrapper `third_party/<lib>/CMakeLists.txt` that defines a
+  static or interface target (`ext::<lib>`). Nothing under `lib/` is ever modified.
+- **libsidplayfp and libresidfp use autotools**, so they get their own CMake build: their
+  sources plus the files `configure` and the build would normally generate, kept in
+  `third_party/<lib>/generated/`. That includes three small 6502 driver blobs
+  (`psiddrv.bin`, `sidplayer1.bin`, `sidplayer2.bin`) which upstream assembles with `xa65`.
+  We take them from the official release tarball of the pinned version (a script refreshes
+  them) instead of adding an assembler to the build.
+- Tests use **doctest**, with **trompeloeil** for mocks where they help.
 - Packaging via CPack: DMG (macOS), zip/installer (Windows), AppImage/tarball (Linux).
 
 ### 2.3 Modularity
@@ -106,6 +119,8 @@ Findings from looking at DeepSID's source (2026-09):
   handler is actually libsidplayfp's reSIDfp 2.8.
 - **libsidplayfp 3.x dropped the reSID builder** (only residfp, sidlite, exsid, usbsid
   remain). Version 2.16 still has it.
+- libsidplayfp 3.x also moved reSIDfp into a separate library, **libresidfp**, and its
+  API renders each SID into its own buffer (`play(cycles)`) and mixes with `mix()`.
 - JSIDPlay2's own reSIDfp is Antti Lankila's original model with presets such as
   `FilterAlankila6581R4AR_3789`. libsidplayfp's reSIDfp has since moved to a newer model
   (Leandro Nini), so those presets can't be copied over as numbers.
@@ -318,6 +333,15 @@ Per-user config directory via `SDL_GetPrefPath`: `settings`, `profiles`, `assign
 `songlengths.user.md5`, `playlists/`, and the index cache. The HVSC location is set
 by the user.
 
+### 4.6 C64 ROMs
+
+libsidplayfp plays most tunes without the C64 KERNAL, BASIC and CHARGEN ROMs, but BASIC
+RSIDs and a few other tunes need them. The ROMs are copyrighted, so they're **never
+bundled**. The user can point the app at a ROM directory in the VICE layout (e.g.
+`C64/kernal-901227-03.bin`, `C64/basic-901226-01.bin`, `C64/chargen-901225-01.bin`). M1
+plays without ROMs; ROM loading comes with the settings store (M2). A local `roms/`
+directory in the repo is git-ignored for development.
+
 ## 5. UI
 
 Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
@@ -508,7 +532,19 @@ Which API the installed firmware supports must be verified before building on it
   "flipSID" search results get corrected to "flipside", so pair it with "C64" or
   "SID player" in project texts.
 
+- **Vendoring**: pinned git clones fetched by `lib/fetch_externals.sh` from our GitLab
+  mirrors (the user's standard scheme), over copying sources into the repo (large
+  history, harder updates) or git submodules (need `--recursive` and upstream access).
+- **Generated libsidplayfp files**: taken from the release tarball and tracked, over
+  building the 6502 drivers with `xa65` (one more build tool for three files that change
+  rarely).
+
 ## Open questions
 
 - Ultimate API: check which one the installed firmware supports (REST vs. port 64) before
   §7.1.
+- **C64-style font [OPEN]**: VICE ships Style's "C64 Pro Mono" TTF. Its license allows
+  bundling it unmodified, under its original filename, but only in software that's free
+  to end users. It isn't an open-source license, so some Linux distros would treat it as
+  non-free. Decide with the theme task (M6) whether to use it for some elements (e.g.
+  tune titles), bundle it or load it from the user's ROM/VICE directory.

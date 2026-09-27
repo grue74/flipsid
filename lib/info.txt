@@ -1,0 +1,2 @@
+External libraries, fetched by fetch_externals.sh / .cmd (git-ignored).
+Wrapper CMake targets for them live in ../third_party/.

@@ -19,9 +19,13 @@ DESIGN section before starting a task.
 - **Size budget: under 5 MB** per platform (excluding HVSC). Say what a change
   adds to the binary when it adds a dependency or a big feature.
 - **New dependencies need a reason**, and are discussed first. Prefer single-file or
-  small C/C++ libraries. Everything is **vendored** under `third_party/<lib>/` with one
-  wrapper `CMakeLists.txt`, pinned versions, and builds offline. No system packages, no
-  FetchContent.
+  small C/C++ libraries. Libraries are **pinned git clones** in `lib/<name>/`, fetched by
+  `lib/fetch_externals.sh` / `.cmd` (git-ignored except the scripts; keep both scripts in
+  sync). Repos come from the user's mirrors in `gitlab.com/dahliazone/pc/extlib`; if a
+  library isn't mirrored or needs a newer version, clone it from upstream and tell the user
+  to mirror it. Our build glue is one tracked wrapper `third_party/<lib>/CMakeLists.txt`
+  (plus any generated files). Never edit anything under `lib/`. Builds work offline after
+  one fetch. No system packages, no FetchContent.
 - **No dynamic plugins, no feature flags** for now. Features are static libraries with
   narrow interfaces. Advanced features stay hidden in the UI until they're enabled or
   configured.
@@ -47,13 +51,16 @@ DESIGN section before starting a task.
   embed full profile parameters.
 - The app must work **without HVSC**, and with only `Songlengths.md5` (optionally
   plus `STIL.txt`).
-- Tests: parser and model code gets unit tests that don't need HVSC. Tests that
-  use the local `C64Music/` are optional and skip when it's missing.
+- Tests: write tests wherever it's feasible, with **doctest** (and **trompeloeil** for
+  mocks). Parser and model code gets unit tests that don't need HVSC. Tests that use the
+  local `C64Music/` are optional and skip when it's missing.
 
 ## Repository
 
 - `C64Music/` is a local HVSC copy (#85). It's git-ignored: **never commit it**, never
   copy HVSC files into the repo (test fixtures are small, hand-made files).
+- `roms/` holds the user's VICE ROM set (C64 KERNAL/BASIC/CHARGEN etc.). It's copyrighted
+  and git-ignored: never commit it or bundle it.
 - Remote: `git@gitlab.com:dahliazone/c64/flipsid.git`, branch `main`.
 - Commits: short imperative subject, a body explaining why when it isn't obvious.
 

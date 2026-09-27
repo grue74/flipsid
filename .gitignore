@@ -1,9 +1,22 @@
 # HVSC collection (local copy, not part of the repo)
 /C64Music/
 
+# C64 KERNAL/BASIC/CHARGEN ROM images (copyrighted, user-supplied)
+/roms/
+
+# External libraries: fetched by lib/fetch_externals.sh; only the scripts are tracked
+/lib/*
+!/lib/fetch_externals.sh
+!/lib/fetch_externals.cmd
+!/lib/check_externals.sh
+!/lib/info.txt
+
 # Build output
 /build*/
 /out/
+
+# ImGui window layout
+imgui.ini
 
 # OS / editor
 .DS_Store
