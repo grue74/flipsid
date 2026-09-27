@@ -802,6 +802,22 @@ void App::runDebugAction()
         commands.previousSubtune = true;
     } else if (action.starts_with("seek:")) {
         commands.seekMs = std::strtoull(action.c_str() + 5, nullptr, 10);
+    } else if (action.starts_with("device:")) {
+        // "device:default", or the first device whose name contains the rest.
+        const std::string name = action.substr(7);
+        if (name == "default") {
+            commands.device = std::string();
+        } else {
+            for (const AudioDeviceInfo& device : output_->enumerateDevices()) {
+                if (device.name.find(name) != std::string::npos) {
+                    commands.device = device.id;
+                    break;
+                }
+            }
+            if (!commands.device) {
+                logWarn("debug action: no audio device named like '%s'", name.c_str());
+            }
+        }
     } else {
         logWarn("unknown debug action: %s", action.c_str());
     }

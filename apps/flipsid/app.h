@@ -141,7 +141,7 @@ private:
 #ifndef NDEBUG
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
-    // seek:<ms>.
+    // seek:<ms>, device:default, device:<part of a device name>.
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp
