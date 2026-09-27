@@ -1043,7 +1043,7 @@ theme, the default layout and the volume range are **[PROPOSED]**.
 |---|---|
 | Now Playing (top left) | Title, author, released, format ("PSID v2"), chips and clock as the header says, "Emulated as", subtune, elapsed time, MD5 (click to copy), path |
 | Transport (bottom left) | Previous, play/pause, stop, next, subtune list, −10 s / +10 s, "go to" a time, seek progress, a large elapsed time. No seek bar until song lengths exist (M2) |
-| Engine (top right) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, the two reSIDfp filter curves or reSID's 6581 and 8580 biases, chip, clock, digi boost, "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)" |
+| Engine (top right) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, "6581 chip" and "8580 chip" presets (§2.4; Default, the SOASC chips, and Custom once edited), chip, clock, digi boost. A collapsed "Advanced" holds what the presets are made of: reSIDfp's two filter curves and combined waveforms per model, or reSID's 6581 and 8580 biases; changing one makes its chip Custom. "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)", dimmed in the combos |
 | Output (bottom right) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads) |
 
@@ -1064,13 +1064,15 @@ Keys **[PROPOSED]**:
   works; Esc does nothing while a popup or drag is active, or when already stopped.
 - **"Emulated as"** says what plays now and why, in one line: the engine and sampling,
   each chip, the clock and the sample rate, e.g. "reSIDfp, resample · 6581 (from the tune)
-  · PAL (from the tune) · 44.1 kHz". The reasons: "from the tune", "forced", "default; the
-  tune says unknown" (or "either", "PAL/NTSC"), and for SID 2 and 3 "as SID 1; …", since
-  libsidplayfp copies SID 1's model where their header doesn't say. Chips with the same
-  reason share it ("8580 + 8580 (forced)"); a filter switched off and a digi boost that
-  applies are added to the engine. The Chip and Clock rows stay the header's, so the two
-  can be compared; the line is also logged whenever it changes. From a load until the new
-  tune is heard it shows nothing, rather than the last tune's chips under the new header
+  · PAL (from the tune) · 44.1 kHz". A chip with a preset other than Default shows the
+  preset instead of the bare model: "6581R3 (SOASC) (from the tune)", "8580 custom
+  (forced)". The reasons: "from the tune", "forced", "default; the tune says unknown" (or
+  "either", "PAL/NTSC"), and for SID 2 and 3 "as SID 1; …", since libsidplayfp copies SID
+  1's model where their header doesn't say. Chips with the same reason share it ("8580 +
+  8580 (forced)"); a filter switched off and a digi boost that applies are added to the
+  engine. The Chip and Clock rows stay the header's, so the two can be compared; the line
+  is also logged whenever it changes. From a load until the new tune is heard it shows
+  nothing, rather than the last tune's chips under the new header
   (`PlayerSnapshot::tuneHeard`). **[PROPOSED]**
 - Tunes open from the command line (one file, `--subtune N`), by drag and drop, or with
   File > Open (SID tunes: sid, psid, rsid, mus, str; it starts in the last folder used this
@@ -1346,6 +1348,14 @@ Which API the installed firmware supports must be verified before building on it
   biases in VICE's millivolts (§2.4). Rejected: keeping Dag Lem's `filter.cc` (M1's
   choice, JSIDPlay2's sound), whose linear 8580 filter has no bias, with a flipSID-kept
   Light/Average/Dark curve for it. Offering both models is kept for later (#204, §8).
+- **Chip presets** (#202, 2026-09-27, **[PROPOSED]**): fitted to SOASC's recordings and
+  named after the one chip SOASC recorded per revision (§2.4). Rejected: plain revision
+  names ("R3"), since chips of one revision differ about as much as revisions; JSIDPlay2's
+  per-chip presets, made for the older reSIDfp model; putting reSIDfp's 6581 range or
+  old caps into presets, which are process-wide and would race with a rendering session;
+  and presets as names only, with the values looked up when a session starts, which
+  would change saved settings silently on a recalibration (to revisit with the settings
+  store, M2).
 
 Made during M1 (2026-09) and **[PROPOSED]**, with the reasons in §2–§5. The rejected
 alternatives:
@@ -1386,9 +1396,19 @@ worth a look. Each names the section with the details.
 
 - Default engine: listen to `out/ab/` (blind copies in `blind/`, answers in `KEY.txt`) and
   pick (§2.4, §6). **[OPEN]**
-- Wizball/WebSid (§2.4): offer a deliberately clean 6581 (e.g. a reSID 0.16 engine) or
-  only chip-revision presets calibrated on real chips; move reSID's default biases to
-  VICE's (+500 mV on the 6581, 0 on the 8580)? **[OPEN]**
+- Wizball/WebSid (§2.4): offer a deliberately clean 6581 (e.g. a reSID 0.16 engine) as
+  well as the chip presets calibrated on real chips (built)? **[OPEN]**
+- Defaults after the chip calibration (§2.4, "Chip presets"; listen to `out/presets/`
+  first). The calibration recommends: keep reSIDfp's 6581 curve 0.5 (the three chips'
+  average is flat from 0.40 to 0.55); reSID's 6581 bias 0 → **+500 mV**, which matches
+  reSIDfp's 0.5 and is VICE's and sidplayfp's default (3.67 vs 4.00 dB fit, 2.71 vs
+  2.83 hold-out, averaged over the chips); reSID's 8580 bias 0 → **−2200 mV** (about
+  1 dB closer on all 30 R5 recordings; bias 0 is +0.08 octave brighter than the chip by
+  median spectral centroid); reSIDfp's 8580 curve 0.5 → 0.55 optional (0.09–0.19 dB
+  closer, never worse, one chip). Defaults unchanged until decided. **[OPEN]**
+- Chip presets named after SOASC's chips and stored as values in the settings, with the
+  preset's name alongside; reSIDfp's combined waveforms one per tune (the 6581's when it
+  has one) (§2.4, §10). **[PROPOSED]**
 - reSID at VICE's gain, ×1.5 / ×2.5, with `filter8580new.cc`: reSIDfp's loudness, but a
   very loud 8580 tune can clip (§2.4). **[PROPOSED]**
 - Later, not now: offer `filter.cc` too, as a per-profile reSID filter model (#204, §8).

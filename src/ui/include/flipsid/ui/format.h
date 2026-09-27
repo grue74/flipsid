@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/player/player.h>
 
@@ -38,8 +39,17 @@ std::string_view stateName(PlayState state);       // "Playing", ...
 
 // The settings in a line, for the log: "reSID resample, filter on, chip Auto, clock
 // Auto", plus whatever is switched on or differs from the defaults and applies to the
-// engine: "reSID interpolate fast, dither, filter on, 6581 bias 200 mV, ...".
+// engine: "reSID interpolate fast, dither, filter on, 6581R3 (SOASC), 6581 bias 700 mV,
+// ...". A preset other than Default is named ("8580 custom" when edited by hand).
 std::string engineSummary(const EngineSettings& settings);
+
+// A chip model with its preset from the settings: "6581" for Default, "6581R3 (SOASC)",
+// "6581 custom". model is Mos6581 or Mos8580.
+std::string chipWithPreset(const EngineSettings& settings, ChipModel model);
+
+// The part of a model's settings that the engine uses: "curve 0.60, average combined
+// waveforms" (reSIDfp), "bias +700 mV" (reSID).
+std::string chipValuesText(const ChipValues& values, Engine engine);
 
 // The chips a tune's header asks for, e.g. "6581", "8580 + 8580".
 std::string headerChips(const TuneInfo& tune);
@@ -58,6 +68,7 @@ std::string clockOriginText(ModelOrigin origin);
 
 // What the audible session emulates and why, in a line (Now Playing's "Emulated as", and
 // the log): "reSIDfp, resample · 6581 (from the tune) · PAL (from the tune) · 44.1 kHz".
+// Each chip shows with its preset ("6581R3 (SOASC) (from the tune)", chipWithPreset()).
 // Chips with the same reason share it ("8580 + 8580 (forced)"); a filter switched off
 // and a digi boost that applies are mentioned. Empty until the snapshot's tune has been
 // heard (a new one's header would otherwise show with the last tune's chips).

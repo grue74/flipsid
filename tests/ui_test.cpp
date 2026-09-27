@@ -3,6 +3,7 @@
 // The ui module without a window: embedded fonts, the theme, and whole frames of the main
 // window drawn by ImGui with a stand-in renderer.
 
+#include <flipsid/engines/chip_presets.h>
 #include <flipsid/ui/context.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/main_window.h>
@@ -14,6 +15,7 @@
 
 #include <chrono>
 #include <memory>
+#include <string>
 
 namespace flipsid::ui {
 namespace {
@@ -218,6 +220,47 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
         REQUIRE(panel != nullptr);
         CHECK(panel->DockIsActive);
         CHECK(panel->Active);
+    }
+}
+
+TEST_CASE("ui: the Engine panel's presets and Advanced settings draw without changing anything")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    PlayerSnapshot snapshot = playingSnapshot();
+    snapshot.tuneHeard = true;
+    // 0.37 and 0.55 aren't floats: the sliders mustn't turn them into edits.
+    applyPreset(snapshot.requestedEngine, Preset6581::R2Soasc);
+    applyPreset(snapshot.requestedEngine, Preset8580::R5Soasc);
+    snapshot.engine = snapshot.requestedEngine;
+    for (int i = 0; i < 3; ++i) {
+        CHECK_FALSE(imgui.frame(window, snapshot, openOutput()).engine.has_value());
+    }
+    ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
+    REQUIRE(panel != nullptr);
+    const float closed = panel->ContentSize.y;
+
+    // Open "Advanced", as a click would.
+    panel->StateStorage.SetInt(panel->GetID("Advanced"), 1);
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+        const std::string name(engineName(engine));
+        CAPTURE(name);
+        snapshot.requestedEngine.engine = engine;
+        snapshot.engine.engine = engine;
+        for (int i = 0; i < 3; ++i) {
+            CHECK_FALSE(imgui.frame(window, snapshot, openOutput()).engine.has_value());
+        }
+        // Two rows for each engine at least.
+        CHECK(panel->ContentSize.y > closed + 2.0f * ImGui::GetFrameHeight());
+    }
+
+    // Custom, an 8580 tune (the 6581 settings aren't used) and the filter off draw too.
+    snapshot.requestedEngine.preset6581 = Preset6581::Custom;
+    snapshot.requestedEngine.filter = false;
+    snapshot.chips[0] = ChipModel::Mos8580;
+    snapshot.engine = snapshot.requestedEngine;
+    for (int i = 0; i < 2; ++i) {
+        CHECK_FALSE(imgui.frame(window, snapshot, openOutput()).engine.has_value());
     }
 }
 

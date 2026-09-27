@@ -225,6 +225,12 @@ std::string engineSummary(const EngineSettings& settings)
         text += ", dither";
     }
     text += settings.filter ? ", filter on" : ", filter off";
+    if (settings.preset6581 != Preset6581::Default) {
+        text += ", " + chipWithPreset(settings, ChipModel::Mos6581);
+    }
+    if (settings.preset8580 != Preset8580::Default) {
+        text += ", " + chipWithPreset(settings, ChipModel::Mos8580);
+    }
     char number[64];
     if (caps.filterCurves && settings.filter6581Curve != defaults.filter6581Curve) {
         std::snprintf(number, sizeof(number), ", 6581 curve %.2f", settings.filter6581Curve);
@@ -233,6 +239,14 @@ std::string engineSummary(const EngineSettings& settings)
     if (caps.filterCurves && settings.filter8580Curve != defaults.filter8580Curve) {
         std::snprintf(number, sizeof(number), ", 8580 curve %.2f", settings.filter8580Curve);
         text += number;
+    }
+    if (caps.combinedWaveforms && settings.combinedWaveforms6581 != defaults.combinedWaveforms6581) {
+        text += ", 6581 combined waveforms ";
+        text += combinedWaveformsName(settings.combinedWaveforms6581);
+    }
+    if (caps.combinedWaveforms && settings.combinedWaveforms8580 != defaults.combinedWaveforms8580) {
+        text += ", 8580 combined waveforms ";
+        text += combinedWaveformsName(settings.combinedWaveforms8580);
     }
     if (caps.bias && settings.residBias6581 != defaults.residBias6581) {
         std::snprintf(number, sizeof(number), ", 6581 bias %.0f mV", settings.residBias6581);
@@ -250,6 +264,39 @@ std::string engineSummary(const EngineSettings& settings)
         text += ", digi boost";
     }
     return text;
+}
+
+std::string chipWithPreset(const EngineSettings& settings, ChipModel model)
+{
+    const bool is8580 = model == ChipModel::Mos8580;
+    const bool isDefault = is8580 ? settings.preset8580 == Preset8580::Default
+                                  : settings.preset6581 == Preset6581::Default;
+    const bool isCustom = is8580 ? settings.preset8580 == Preset8580::Custom
+                                 : settings.preset6581 == Preset6581::Custom;
+    const std::string chip(chipName(is8580 ? ChipModel::Mos8580 : ChipModel::Mos6581));
+    if (isDefault) {
+        return chip;
+    }
+    if (isCustom) {
+        return chip + " custom";
+    }
+    // The presets' names start with their model.
+    return std::string(is8580 ? presetName(settings.preset8580) : presetName(settings.preset6581));
+}
+
+std::string chipValuesText(const ChipValues& values, Engine engine)
+{
+    char text[96];
+    switch (engine) {
+    case Engine::ReSidFp:
+        std::snprintf(text, sizeof(text), "curve %.2f, %s combined waveforms", values.filterCurve,
+                      combinedWaveformsName(values.combinedWaveforms).data());
+        return text;
+    case Engine::ReSid:
+        std::snprintf(text, sizeof(text), "bias %+.0f mV", values.residBias);
+        return text;
+    }
+    return {};
 }
 
 std::string headerChips(const TuneInfo& tune)
@@ -346,7 +393,7 @@ std::string emulatedAs(const PlayerSnapshot& snapshot)
         if (i > 0) {
             text += " + ";
         }
-        text += chipName(snapshot.chips[i]);
+        text += chipWithPreset(engine, snapshot.chips[i]);
         if (!shared || i == count - 1) {
             text += " (" + (shared ? reasons[0] : reasons[i]) + ")";
         }

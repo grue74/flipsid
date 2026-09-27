@@ -13,6 +13,7 @@ EngineControls engineControls(const EngineSettings& settings, std::span<const Ch
     controls.fastSampling = caps.fastSampling;
     controls.dither = caps.dither;
     controls.filterCurves = caps.filterCurves;
+    controls.combinedWaveforms = caps.combinedWaveforms;
     controls.filterBias = caps.bias;
     controls.filterTuning = settings.filter;
 
@@ -41,6 +42,18 @@ EngineSettings toggledEngine(EngineSettings settings)
 {
     settings.engine = settings.engine == Engine::ReSidFp ? Engine::ReSid : Engine::ReSidFp;
     return settings;
+}
+
+bool applySliderValue(EngineSettings& settings, ChipModel model, double ChipValues::*field,
+                      float value)
+{
+    ChipValues values = chipValues(settings, model);
+    if (value == static_cast<float>(values.*field)) {
+        return false;
+    }
+    values.*field = value;
+    editChipValues(settings, model, values);
+    return true;
 }
 
 } // namespace flipsid::ui

@@ -4,19 +4,25 @@
 
 #include "widgets.h"
 
+#include <flipsid/engines/chip_presets.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/main_window.h>
 
 #include <imgui.h>
+#include <imgui_internal.h> // ImGuiComboFlags_CustomPreview, BeginComboPreview()
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace flipsid::ui {
 namespace {
@@ -80,6 +86,108 @@ bool releasedSlider(const char* id, float& value, float min, float max, const ch
     ImGui::SliderFloat(id, &value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
     active = active || ImGui::IsItemActive();
     return ImGui::IsItemDeactivatedAfterEdit();
+}
+
+constexpr const char* notUsedNote = "(not used by this tune)";
+
+// A full-width combo that shows `preview`, and after it a dim "(not used by this tune)"
+// when the setting doesn't apply to what plays. items() draws the list and returns whether
+// the user picked something else; tooltip() the combo's own tooltip.
+bool notedCombo(const char* id, std::string_view preview, bool used,
+                const std::function<bool()>& items, const std::function<std::string()>& tooltip)
+{
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    bool picked = false;
+    if (ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview)) {
+        picked = items();
+        ImGui::EndCombo();
+    }
+    // Before the preview, which is drawn into the combo afterwards and becomes the last item.
+    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    if (ImGui::BeginComboPreview()) {
+        ImGui::TextUnformatted(preview.data(), preview.data() + preview.size());
+        if (!used) {
+            textDim(notUsedNote);
+        }
+        ImGui::EndComboPreview();
+    }
+    if (hovered) {
+        ImGui::SetTooltip("%s", tooltip().c_str());
+    }
+    return picked;
+}
+
+// The values the engine uses from a preset or a model's settings, for tooltips.
+std::string valuesLine(const ChipValues& values, Engine engine)
+{
+    return std::string(engineName(engine)) + ": " + chipValuesText(values, engine);
+}
+
+// A chip model's preset: picking one sets its values for both engines. Custom can't be
+// picked; it's what a hand edit under "Advanced" makes.
+template <typename Preset, std::size_t N>
+bool presetCombo(const char* id, EngineSettings& settings, Preset current,
+                 const std::array<Preset, N>& presets, bool used)
+{
+    constexpr ChipModel model =
+        std::is_same_v<Preset, Preset6581> ? ChipModel::Mos6581 : ChipModel::Mos8580;
+    const auto items = [&] {
+        bool picked = false;
+        for (const Preset preset : presets) {
+            const ChipPreset& p = *chipPreset(preset);
+            // The names are literals, so data() is null-terminated.
+            if (ImGui::Selectable(p.name.data(), preset == current) && preset != current) {
+                applyPreset(settings, preset);
+                picked = true;
+            }
+            if (preset == current) {
+                ImGui::SetItemDefaultFocus();
+            }
+            ImGui::SetItemTooltip("%s\n%s", p.about.data(),
+                                  valuesLine(p.values, settings.engine).c_str());
+        }
+        ImGui::Selectable("Custom", current == Preset::Custom, ImGuiSelectableFlags_Disabled);
+        ImGui::SetItemTooltip("Made by changing this chip's settings under Advanced");
+        return picked;
+    };
+    const auto tooltip = [&] {
+        const ChipPreset* p = chipPreset(current);
+        const std::string about = p != nullptr ? std::string(p->about)
+                                               : std::string("Changed by hand under Advanced");
+        return about + "\n" + valuesLine(chipValues(settings, model), settings.engine) +
+               "\n\nThe SOASC presets are fitted to the chips SOASC recorded HVSC with, one "
+               "per revision.";
+    };
+    return notedCombo(id, presetName(current), used, items, tooltip);
+}
+
+// reSIDfp's combined waveforms strength for a model.
+bool waveformsCombo(const char* id, EngineSettings& settings, ChipModel model, bool used)
+{
+    ChipValues values = chipValues(settings, model);
+    static constexpr CombinedWaveforms strengths[] = {
+        CombinedWaveforms::Weak, CombinedWaveforms::Average, CombinedWaveforms::Strong};
+    static constexpr const char* names[] = {"Weak", "Average", "Strong"};
+    const auto index = static_cast<std::size_t>(
+        std::ranges::find(strengths, values.combinedWaveforms) - std::begin(strengths));
+    const std::string_view preview = index < std::size(names) ? names[index] : "?";
+    const auto items = [&] {
+        bool picked = false;
+        for (std::size_t i = 0; i < std::size(strengths); ++i) {
+            if (ImGui::Selectable(names[i], i == index) && i != index) {
+                values.combinedWaveforms = strengths[i];
+                editChipValues(settings, model, values);
+                picked = true;
+            }
+        }
+        return picked;
+    };
+    const auto tooltip = [] {
+        return std::string("Combined waveforms: how strongly two waveforms played together pull "
+                           "each other's bits down.\nEach strength is fitted to one sampled "
+                           "chip. A tune with a 6581 gets the 6581's on all its chips.");
+    };
+    return notedCombo(id, preview, used, items, tooltip);
 }
 
 } // namespace
@@ -340,9 +448,13 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, Commands& commands)
     const std::uint32_t chipCount = player.tune ? std::min<std::uint32_t>(player.sidCount, 3) : 0;
     const EngineControls controls =
         engineControls(settings, std::span<const ChipModel>(player.chips.data(), chipCount));
+    // Both tables' labels, so their first columns line up.
+    const auto labels = {"Sampling",       "Filter",     "6581 chip",      "8580 chip",
+                         "Chip",           "Clock",      "Digis",          "6581 curve",
+                         "6581 waveforms", "8580 curve", "8580 waveforms", "6581 bias",
+                         "8580 bias"};
 
-    if (beginDetailsTable("engine", {"Sampling", "Filter", "6581 curve", "8580 curve", "6581 bias",
-                                     "8580 bias", "Chip", "Clock", "Digis"})) {
+    if (beginDetailsTable("engine", labels)) {
         rowLabel("Sampling", true);
         static constexpr const char* samplings[] = {"Interpolate", "Resample"};
         int sampling = settings.sampling == Sampling::Interpolate ? 0 : 1;
@@ -367,50 +479,13 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, Commands& commands)
         rowLabel("Filter", true);
         changed |= ImGui::Checkbox("Emulate the filter", &settings.filter);
 
-        // Settings for a chip the tune doesn't use stay editable (they apply to the next
-        // tune) but say so, inside the slider where there's room for it.
-        const auto sliderFormat = [](const char* format, bool used) {
-            return used ? std::string(format) : std::string(format) + "  (not used by this tune)";
-        };
-        if (controls.filterCurves) {
-            ImGui::BeginDisabled(!controls.filterTuning);
-            rowLabel("6581 curve", true);
-            float curve6581 = static_cast<float>(settings.filter6581Curve);
-            released |= releasedSlider("##curve6581", curve6581, 0.0f, 1.0f,
-                                       sliderFormat("%.2f", controls.uses6581).c_str(), dragging);
-            settings.filter6581Curve = curve6581;
-            ImGui::SetItemTooltip("Filter centre frequency: 0 dark, 1 bright");
-            rowLabel("8580 curve", true);
-            float curve8580 = static_cast<float>(settings.filter8580Curve);
-            released |= releasedSlider("##curve8580", curve8580, 0.0f, 1.0f,
-                                       sliderFormat("%.2f", controls.uses8580).c_str(), dragging);
-            settings.filter8580Curve = curve8580;
-            ImGui::SetItemTooltip("Filter centre frequency: 0 bright, 1 dark (the other way "
-                                  "round from the 6581)");
-            ImGui::EndDisabled();
-        }
-        if (controls.filterBias) {
-            ImGui::BeginDisabled(!controls.filterTuning);
-            rowLabel("6581 bias", true);
-            float bias6581 = static_cast<float>(settings.residBias6581);
-            const float range6581 = static_cast<float>(maxResidBias6581);
-            released |= releasedSlider("##bias6581", bias6581, -range6581, range6581,
-                                       sliderFormat("%.0f mV", controls.uses6581).c_str(), dragging);
-            settings.residBias6581 = bias6581;
-            ImGui::SetItemTooltip("Filter DAC bias: positive raises the cutoff. VICE's "
-                                  "SidResidFilterBias, default 500 there.\n"
-                                  "%s+click to type a value.", widgets::commandKeyName());
-            rowLabel("8580 bias", true);
-            float bias8580 = static_cast<float>(settings.residBias8580);
-            const float range8580 = static_cast<float>(maxResidBias8580);
-            released |= releasedSlider("##bias8580", bias8580, -range8580, range8580,
-                                       sliderFormat("%.0f mV", controls.uses8580).c_str(), dragging);
-            settings.residBias8580 = bias8580;
-            ImGui::SetItemTooltip("Filter gate voltage bias: positive raises the cutoff. VICE's "
-                                  "SidResid8580FilterBias, default 0 there.\n"
-                                  "%s+click to type a value.", widgets::commandKeyName());
-            ImGui::EndDisabled();
-        }
+        // The presets: every one has values for both engines, so both offer all of them.
+        rowLabel("6581 chip", true);
+        changed |= presetCombo("##preset6581", settings, settings.preset6581, presets6581,
+                               controls.uses6581);
+        rowLabel("8580 chip", true);
+        changed |= presetCombo("##preset8580", settings, settings.preset8580, presets8580,
+                               controls.uses8580);
 
         rowLabel("Chip", true);
         static constexpr const char* chips[] = {"Auto", "6581", "8580"};
@@ -435,7 +510,66 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, Commands& commands)
                               "common hardware mod");
         if (!controls.uses8580) {
             ImGui::SameLine();
-            textDim("(not used by this tune)");
+            textDim(notUsedNote);
+        }
+        ImGui::EndTable();
+    }
+
+    // What the presets are made of. Changing one makes its chip's preset Custom.
+    ImGui::Spacing();
+    if (ImGui::CollapsingHeader("Advanced") && beginDetailsTable("advanced", labels)) {
+        // Settings for a chip the tune doesn't use stay editable (they apply to the next
+        // tune) but say so, inside the slider where there's room for it.
+        const auto sliderFormat = [](const char* format, bool used) {
+            return used ? std::string(format) : std::string(format) + "  " + notUsedNote;
+        };
+        // A slider over one number of a model's values (applySliderValue()).
+        const auto chipSlider = [&](const char* label, const char* id, ChipModel model,
+                                    double ChipValues::*field, float min, float max,
+                                    const char* format, bool used) {
+            rowLabel(label, true);
+            float value = static_cast<float>(chipValues(settings, model).*field);
+            released |= releasedSlider(id, value, min, max, sliderFormat(format, used).c_str(),
+                                       dragging);
+            applySliderValue(settings, model, field, value);
+        };
+
+        if (controls.filterCurves || controls.combinedWaveforms) {
+            for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+                const bool is6581 = model == ChipModel::Mos6581;
+                const bool used = is6581 ? controls.uses6581 : controls.uses8580;
+                if (controls.filterCurves) {
+                    ImGui::BeginDisabled(!controls.filterTuning);
+                    chipSlider(is6581 ? "6581 curve" : "8580 curve",
+                               is6581 ? "##curve6581" : "##curve8580", model,
+                               &ChipValues::filterCurve, 0.0f, 1.0f, "%.2f", used);
+                    ImGui::SetItemTooltip(is6581 ? "Filter centre frequency: 0 dark, 1 bright"
+                                                 : "Filter centre frequency: 0 bright, 1 dark "
+                                                   "(the other way round from the 6581)");
+                    ImGui::EndDisabled();
+                }
+                if (controls.combinedWaveforms) {
+                    rowLabel(is6581 ? "6581 waveforms" : "8580 waveforms", true);
+                    changed |= waveformsCombo(is6581 ? "##waveforms6581" : "##waveforms8580",
+                                              settings, model, used);
+                }
+            }
+        }
+        if (controls.filterBias) {
+            ImGui::BeginDisabled(!controls.filterTuning);
+            chipSlider("6581 bias", "##bias6581", ChipModel::Mos6581, &ChipValues::residBias,
+                       -static_cast<float>(maxResidBias6581), static_cast<float>(maxResidBias6581),
+                       "%.0f mV", controls.uses6581);
+            ImGui::SetItemTooltip("Filter DAC bias: positive raises the cutoff. VICE's "
+                                  "SidResidFilterBias, default 500 there.\n"
+                                  "%s+click to type a value.", widgets::commandKeyName());
+            chipSlider("8580 bias", "##bias8580", ChipModel::Mos8580, &ChipValues::residBias,
+                       -static_cast<float>(maxResidBias8580), static_cast<float>(maxResidBias8580),
+                       "%.0f mV", controls.uses8580);
+            ImGui::SetItemTooltip("Filter gate voltage bias: positive raises the cutoff. VICE's "
+                                  "SidResid8580FilterBias, default 0 there.\n"
+                                  "%s+click to type a value.", widgets::commandKeyName());
+            ImGui::EndDisabled();
         }
         ImGui::EndTable();
     }

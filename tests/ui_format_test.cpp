@@ -3,6 +3,7 @@
 // The player panels' logic without ImGui: times shown and typed, tune and engine texts,
 // relative seeks, and which engine settings the Engine panel offers.
 
+#include <flipsid/engines/chip_presets.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/format.h>
 
@@ -199,6 +200,37 @@ TEST_CASE("ui format: what the playing session emulates, and why")
         CHECK(emulatedAs(s) ==
               "reSIDfp, resample \xC2\xB7 6581 (from the tune) \xC2\xB7 PAL (from the tune)");
     }
+    SUBCASE("chips show their presets")
+    {
+        applyPreset(s.engine, Preset6581::R3Soasc);
+        CHECK(emulatedAs(s) == "reSIDfp, resample \xC2\xB7 6581R3 (SOASC) (from the tune) "
+                               "\xC2\xB7 PAL (from the tune) \xC2\xB7 44.1 kHz");
+        // Each chip its own model's; an 8580 preset alone changes nothing for a 6581.
+        s.engine.preset6581 = Preset6581::Custom;
+        applyPreset(s.engine, Preset8580::R5Soasc);
+        s.sidCount = 2;
+        s.chips = {ChipModel::Mos6581, ChipModel::Mos8580, ChipModel::Mos6581};
+        s.chipOrigins = {ModelOrigin::Forced, ModelOrigin::Forced, ModelOrigin::Forced};
+        CHECK(emulatedAs(s) == "reSIDfp, resample \xC2\xB7 6581 custom + 8580R5 (SOASC) (forced) "
+                               "\xC2\xB7 PAL (from the tune) \xC2\xB7 44.1 kHz");
+    }
+}
+
+TEST_CASE("ui format: a chip model with its preset, and a preset's values")
+{
+    EngineSettings settings;
+    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581");
+    CHECK(chipWithPreset(settings, ChipModel::Mos8580) == "8580");
+    applyPreset(settings, Preset6581::R4Soasc);
+    applyPreset(settings, Preset8580::Custom);
+    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581R4 (SOASC)");
+    CHECK(chipWithPreset(settings, ChipModel::Mos8580) == "8580 custom");
+
+    const ChipValues r4 = chipPreset(Preset6581::R4Soasc)->values;
+    CHECK(chipValuesText(r4, Engine::ReSidFp) == "curve 0.06, strong combined waveforms");
+    CHECK(chipValuesText(r4, Engine::ReSid) == "bias -375 mV");
+    CHECK(chipValuesText(chipPreset(Preset6581::R3Soasc)->values, Engine::ReSid) ==
+          "bias +700 mV");
 }
 
 TEST_CASE("ui format: engine summaries show what applies to the engine")
@@ -223,6 +255,17 @@ TEST_CASE("ui format: engine summaries show what applies to the engine")
     settings.filter = false;
     CHECK(engineSummary(settings) == "reSIDfp interpolate, filter off, 6581 curve 0.70, chip 8580, "
                                      "clock NTSC, digi boost");
+
+    // Presets by name, then the values that differ from the defaults, for this engine.
+    settings = EngineSettings{};
+    applyPreset(settings, Preset6581::R4Soasc);
+    applyPreset(settings, Preset8580::Custom);
+    CHECK(engineSummary(settings) ==
+          "reSIDfp resample, filter on, 6581R4 (SOASC), 8580 custom, 6581 curve 0.06, 6581 "
+          "combined waveforms strong, chip Auto, clock Auto");
+    settings.engine = Engine::ReSid;
+    CHECK(engineSummary(settings) == "reSID resample, filter on, 6581R4 (SOASC), 8580 custom, "
+                                     "6581 bias -375 mV, chip Auto, clock Auto");
 }
 
 TEST_CASE("ui format: relative seeks add up while a seek is on its way, and stop at 0")
@@ -266,6 +309,7 @@ TEST_CASE("ui engine controls: each engine offers only its own settings")
     settings.engine = Engine::ReSidFp;
     EngineControls controls = engineControls(settings, {});
     CHECK(controls.filterCurves);
+    CHECK(controls.combinedWaveforms);
     CHECK_FALSE(controls.filterBias);
     CHECK_FALSE(controls.dither);
     CHECK_FALSE(controls.fastSampling);
@@ -273,6 +317,7 @@ TEST_CASE("ui engine controls: each engine offers only its own settings")
     settings.engine = Engine::ReSid;
     controls = engineControls(settings, {});
     CHECK_FALSE(controls.filterCurves);
+    CHECK_FALSE(controls.combinedWaveforms);
     CHECK(controls.filterBias);
     CHECK(controls.dither);
     CHECK(controls.fastSampling);
@@ -283,6 +328,7 @@ TEST_CASE("ui engine controls: each engine offers only its own settings")
         controls = engineControls(settings, {});
         const EngineCaps caps = engineCaps(engine);
         CHECK(controls.filterCurves == caps.filterCurves);
+        CHECK(controls.combinedWaveforms == caps.combinedWaveforms);
         CHECK(controls.filterBias == caps.bias);
         CHECK(controls.dither == caps.dither);
         CHECK(controls.fastSampling == caps.fastSampling);
@@ -328,6 +374,33 @@ TEST_CASE("ui engine controls: chip-specific settings know whether the tune uses
     CHECK(controls.uses8580);
 }
 
+TEST_CASE("ui engine controls: a slider that moved makes its chip Custom, drawing it doesn't")
+{
+    EngineSettings settings;
+    applyPreset(settings, Preset6581::R2Soasc); // curve 0.37: no float holds it
+    applyPreset(settings, Preset8580::R5Soasc);
+    const EngineSettings preset = settings;
+
+    // What the slider shows, handed back unmoved.
+    CHECK_FALSE(applySliderValue(settings, ChipModel::Mos6581, &ChipValues::filterCurve,
+                                 static_cast<float>(settings.filter6581Curve)));
+    CHECK_FALSE(applySliderValue(settings, ChipModel::Mos8580, &ChipValues::residBias,
+                                 static_cast<float>(settings.residBias8580)));
+    CHECK(settings == preset);
+    CHECK(settings.filter6581Curve == 0.37);
+
+    // Moved: that model's preset is Custom, the other keeps its own.
+    CHECK(applySliderValue(settings, ChipModel::Mos6581, &ChipValues::filterCurve, 0.4f));
+    CHECK(settings.filter6581Curve == doctest::Approx(0.4));
+    CHECK(settings.preset6581 == Preset6581::Custom);
+    CHECK(settings.residBias6581 == 250.0);
+    CHECK(settings.preset8580 == Preset8580::R5Soasc);
+
+    CHECK(applySliderValue(settings, ChipModel::Mos8580, &ChipValues::residBias, -1000.0f));
+    CHECK(settings.residBias8580 == -1000.0);
+    CHECK(settings.preset8580 == Preset8580::Custom);
+}
+
 TEST_CASE("ui engine controls: the A/B toggle swaps the engine and keeps the rest")
 {
     EngineSettings settings;
@@ -337,6 +410,7 @@ TEST_CASE("ui engine controls: the A/B toggle swaps the engine and keeps the res
     settings.residBias8580 = 400.0;
     settings.filter6581Curve = 0.3;
     settings.chip = ChipModel::Mos8580;
+    applyPreset(settings, Preset8580::R5Soasc); // presets are for both engines
 
     const EngineSettings b = toggledEngine(settings);
     CHECK(b.engine == Engine::ReSid);
