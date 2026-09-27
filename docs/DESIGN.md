@@ -443,6 +443,35 @@ Plan and status:
   | libresidfp 1.2.2 | `--with-simd` runtime dispatch reads an uninitialised accumulator |
   | libsidplayfp 3.1.1 | a MUS file whose path has no `.` throws `std::out_of_range` (`createNewFileName()` erases at `npos`) |
   | SDL 3.4.16 | on macOS 26, closing a file dialog leaves the app with no key window (checked for Cancel only) |
+  | libsidplayfp 3.1.1 | `mute(sid, voice, true)` mutes, while the header says `true` unmutes (`sidplayfp.h:163` vs `sidemu.cpp:62-66`) |
+
+#### WebSid and the 6581 filter (Wizball, 2026-09)
+
+The user found reSIDfp and reSID harsh on Galway's *Wizball* (subtune 2) and DeepSID's
+default "WebSid" clean. Findings (renders and real-chip recordings in `out/wizball/`):
+
+- **WebSid** (Jürgen Wothke, bitbucket.org/wothke/websid) is a whole-C64 emulator with a
+  simplified SID: linear DACs, and a 6581 filter per voice (from Hermit's jsSID) with
+  resonance damped to a Q of about 2 and no saturation, so it can't distort. Its author
+  says it sounds "too clean". DeepSID ships a 2024-07 build (Bitbucket 52822db) with its
+  "R2" filter preset and no per-tune settings. HEAD's 8580 filter is broken (361dfec).
+- **Licence: CC BY-NC-SA 4.0**, which isn't compatible with GPL-2.0-or-later, so flipSID
+  can't include, link or bundle it (only a written relicence would change that).
+- **The tune**: three pulse voices all through the filter at resonance 15, low-pass,
+  volume 15, cutoff sweeping FC 180–1200. That is the extreme corner of the reSID/reSIDfp
+  6581 model; libsidplayfp issues #2, #80, #101 and #173 name Wizball.
+- **Real 6581s crackle too.** Crackle measure (share of short frames with inharmonic
+  bursts) on SOASC's real-chip recordings: R2 2.0 %, R3 0.6 %, R4 17.5 %, 8580R5 0.2 %.
+  reSIDfp's default (curve 0.5) gives 1.4 %, classic reSID's default (bias 0) 3.9 %. With
+  the filter off, reSIDfp scores like WebSid with its filter on. Not clipping or aliasing:
+  0 clipped samples, and the sampling method changes nothing.
+- **Calibration against those recordings** (this one tune): reSIDfp curve 0.35 ≈ R2,
+  0.65 ≈ R3, 0.0 nearest R4; reSID bias 0 ≈ R2, +500 mV ≈ R3 (sidplayfp's own default for
+  reSID), −250 mV ≈ R4. reSIDfp 0.75 or reSID +1000 mV are cleaner than any real 6581 here.
+- A GPL route to a deliberately clean 6581 exists: **reSID 0.16** (Dag Lem, 2004) has a
+  linear 6581 filter over the summed voices with WebSid's Q formula. Not rendered yet.
+- **[OPEN]**: whether flipSID should offer an idealised "clean 6581" at all, or only
+  chip-revision presets (§4.2), and whether reSID's default bias moves to +500 mV.
 
 ### 2.5 Binary size
 
@@ -1140,6 +1169,9 @@ worth a look. Each names the section with the details.
 
 - Default engine: listen to `out/ab/` (blind copies in `blind/`, answers in `KEY.txt`) and
   pick (§2.4, §6). **[OPEN]**
+- Wizball/WebSid (§2.4): offer a deliberately clean 6581 (e.g. a reSID 0.16 engine) or
+  only chip-revision presets calibrated on real chips; move reSID's default bias to +500 mV?
+  **[OPEN]**
 - Classic reSID built with `filter.cc`, not `filter8580new.cc` as libsidplayfp 2.16 and
   VICE do (§2.4, §10). **[PROPOSED]**
 - reSID at unity gain instead of VICE's ×1.5 / ×2.5, which only suits `filter8580new.cc`
