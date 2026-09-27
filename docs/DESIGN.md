@@ -73,8 +73,8 @@ recording feature (§8) will need.
   (and `.cmd` for Windows) clones each library into `lib/<name>/` at a **pinned tag or
   commit**. `lib/*` is git-ignored except the scripts. Repos come from our own mirrors in
   `gitlab.com/dahliazone/pc/extlib`, so a library stays available if its authors delete or
-  move it; libraries not mirrored yet are fetched from upstream until the mirror exists
-  (marked TODO in the script). After one fetch, builds are fully offline.
+  move it; a new library or version is mirrored there first. After one fetch, builds are
+  fully offline.
 - Pinned versions (2026-09): SDL 3.4.16, Dear ImGui 1.92.9b (docking), miniaudio 0.11.25,
   yyjson 0.13.0, libebur128 1.2.6, libsidplayfp 3.1.1, libresidfp 1.2.2, reSID (VICE,
   commit `3bf8eff`, the one libsidplayfp 2.16.1 uses), doctest 2.5.2, trompeloeil v49.

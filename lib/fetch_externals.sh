@@ -10,32 +10,26 @@
 # to update a library, and keep fetch_externals.cmd in sync. Wrapper CMake targets for the
 # libraries live in ../third_party/<lib>/.
 #
-# Repos should come from our own mirrors in gitlab.com/dahliazone/pc/extlib so a library
-# stays available if its authors delete or move it. Rows still on upstream are marked TODO.
+# Repos come from our own mirrors in gitlab.com/dahliazone/pc/extlib so a library stays
+# available if its authors delete or move it. A new library or version gets mirrored there
+# first.
 #
 set -euo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "$SELF")"   # always operate relative to lib/
 
 REPOS=(
-	# TODO: mirror to dahliazone/pc/extlib/SDL3 (mirror lacks 3.x tags) and repoint.
-	"SDL3|https://github.com/libsdl-org/SDL.git|release-3.4.16"
-	# TODO: mirror to dahliazone/pc/extlib/ocornut-imgui (mirror lacks docking + tags) and repoint.
-	"ocornut-imgui|https://github.com/ocornut/imgui.git|v1.92.9b-docking"
-	# TODO: mirror to dahliazone/pc/extlib/miniaudio and repoint.
-	"miniaudio|https://github.com/mackron/miniaudio.git|0.11.25"
-	# TODO: mirror to dahliazone/pc/extlib/yyjson and repoint.
-	"yyjson|https://github.com/ibireme/yyjson.git|0.13.0"
-	# TODO: mirror to dahliazone/pc/extlib/libebur128 and repoint.
-	"libebur128|https://github.com/jiixyj/libebur128.git|v1.2.6"
-	# TODO: mirror to dahliazone/pc/extlib/libsidplayfp and repoint.
-	"libsidplayfp|https://github.com/libsidplayfp/libsidplayfp.git|v3.1.1"
+	"SDL3|git@gitlab.com:dahliazone/pc/extlib/SDL3.git|release-3.4.16"
+	"ocornut-imgui|git@gitlab.com:dahliazone/pc/extlib/ocornut-imgui-mirror.git|v1.92.9b-docking"
+	"miniaudio|git@gitlab.com:dahliazone/pc/extlib/mackron-miniaudio.git|0.11.25"
+	"yyjson|git@gitlab.com:dahliazone/pc/extlib/ibireme-yyjson.git|0.13.0"
+	"libebur128|git@gitlab.com:dahliazone/pc/extlib/jiixyj-libebur128.git|v1.2.6"
+	"libsidplayfp|git@gitlab.com:dahliazone/pc/extlib/libsidplayfp.git|v3.1.1"
 	# reSIDfp, a separate library since libsidplayfp 3.0.
-	# TODO: mirror to dahliazone/pc/extlib/libresidfp and repoint.
-	"libresidfp|https://github.com/libsidplayfp/libresidfp.git|v1.2.2"
+	"libresidfp|git@gitlab.com:dahliazone/pc/extlib/libresidfp.git|v1.2.2"
 	# Classic reSID 1.0 (VICE's, as used by libsidplayfp 2.16.1). No tags upstream, so pin
-	# the commit. TODO: mirror to dahliazone/pc/extlib/resid and repoint.
-	"resid|https://github.com/libsidplayfp/resid.git|3bf8eff22bc81743d2d5fa089eaf2414bf3ed6e4"
+	# the commit.
+	"resid|git@gitlab.com:dahliazone/pc/extlib/vice-redit.git|3bf8eff22bc81743d2d5fa089eaf2414bf3ed6e4"
 	"doctest|git@gitlab.com:dahliazone/pc/extlib/doctest.git|v2.5.2"
 	"trompeloeil|git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git|v49"
 )

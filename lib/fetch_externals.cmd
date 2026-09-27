@@ -18,17 +18,16 @@ IF NOT "%~1"=="" (
 
 echo flipSID: fetching externals...
 set failed=0
-REM TODO: repoint the GitHub rows to dahliazone/pc/extlib mirrors (see fetch_externals.sh).
-call :clone SDL3          https://github.com/libsdl-org/SDL.git                  release-3.4.16
-call :clone ocornut-imgui https://github.com/ocornut/imgui.git                   v1.92.9b-docking
-call :clone miniaudio     https://github.com/mackron/miniaudio.git               0.11.25
-call :clone yyjson        https://github.com/ibireme/yyjson.git                  0.13.0
-call :clone libebur128    https://github.com/jiixyj/libebur128.git               v1.2.6
-call :clone libsidplayfp  https://github.com/libsidplayfp/libsidplayfp.git       v3.1.1
-call :clone libresidfp    https://github.com/libsidplayfp/libresidfp.git         v1.2.2
-call :clone resid         https://github.com/libsidplayfp/resid.git              3bf8eff22bc81743d2d5fa089eaf2414bf3ed6e4
-call :clone doctest       git@gitlab.com:dahliazone/pc/extlib/doctest.git        v2.5.2
-call :clone trompeloeil   git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git    v49
+call :clone SDL3          git@gitlab.com:dahliazone/pc/extlib/SDL3.git                 release-3.4.16
+call :clone ocornut-imgui git@gitlab.com:dahliazone/pc/extlib/ocornut-imgui-mirror.git v1.92.9b-docking
+call :clone miniaudio     git@gitlab.com:dahliazone/pc/extlib/mackron-miniaudio.git    0.11.25
+call :clone yyjson        git@gitlab.com:dahliazone/pc/extlib/ibireme-yyjson.git       0.13.0
+call :clone libebur128    git@gitlab.com:dahliazone/pc/extlib/jiixyj-libebur128.git    v1.2.6
+call :clone libsidplayfp  git@gitlab.com:dahliazone/pc/extlib/libsidplayfp.git         v3.1.1
+call :clone libresidfp    git@gitlab.com:dahliazone/pc/extlib/libresidfp.git           v1.2.2
+call :clone resid         git@gitlab.com:dahliazone/pc/extlib/vice-redit.git           3bf8eff22bc81743d2d5fa089eaf2414bf3ed6e4
+call :clone doctest       git@gitlab.com:dahliazone/pc/extlib/doctest.git              v2.5.2
+call :clone trompeloeil   git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git          v49
 
 IF !failed! GTR 0 (
 	echo flipSID: !failed! fetch^(es^) FAILED 1>&2
