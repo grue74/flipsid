@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <flipsid/ui/format.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace flipsid::ui {
+namespace {
+
+std::string_view trim(std::string_view text)
+{
+    const auto isSpace = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
+    while (!text.empty() && isSpace(text.front())) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && isSpace(text.back())) {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+// Digits only, at most nine of them (plenty for any time, and no overflow).
+std::optional<std::uint64_t> parseNumber(std::string_view text)
+{
+    if (text.empty() || text.size() > 9) {
+        return std::nullopt;
+    }
+    std::uint64_t value = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') {
+            return std::nullopt;
+        }
+        value = value * 10 + static_cast<std::uint64_t>(c - '0');
+    }
+    return value;
+}
+
+std::string joinChips(std::uint32_t count, const auto& chipAt)
+{
+    std::string text;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if (i > 0) {
+            text += " + ";
+        }
+        text += chipAt(i);
+    }
+    return text;
+}
+
+} // namespace
+
+std::string formatTime(std::uint64_t ms)
+{
+    const std::uint64_t seconds = ms / 1000;
+    char text[32];
+    std::snprintf(text, sizeof(text), "%llu:%02u", static_cast<unsigned long long>(seconds / 60),
+                  static_cast<unsigned>(seconds % 60));
+    return text;
+}
+
+std::optional<std::uint64_t> parseTime(std::string_view text)
+{
+    text = trim(text);
+    if (text.empty()) {
+        return std::nullopt;
+    }
+
+    std::uint64_t fractionMs = 0;
+    if (const auto dot = text.find_first_of(".,"); dot != std::string_view::npos) {
+        const std::string_view fraction = text.substr(dot + 1);
+        if (fraction.empty() || fraction.size() > 3) {
+            return std::nullopt;
+        }
+        const auto digits = parseNumber(fraction);
+        if (!digits) {
+            return std::nullopt;
+        }
+        fractionMs = *digits;
+        for (std::size_t i = fraction.size(); i < 3; ++i) {
+            fractionMs *= 10;
+        }
+        text = text.substr(0, dot);
+    }
+
+    std::uint64_t fields[3] = {};
+    std::size_t count = 0;
+    while (true) {
+        if (count == 3) {
+            return std::nullopt;
+        }
+        const auto colon = text.find(':');
+        const auto value = parseNumber(text.substr(0, colon));
+        if (!value) {
+            return std::nullopt;
+        }
+        // Everything after the first field is minutes or seconds of a larger unit.
+        if (count > 0 && *value >= 60) {
+            return std::nullopt;
+        }
+        fields[count++] = *value;
+        if (colon == std::string_view::npos) {
+            break;
+        }
+        text = text.substr(colon + 1);
+    }
+
+    std::uint64_t seconds = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        seconds = seconds * 60 + fields[i];
+    }
+    return seconds * 1000 + fractionMs;
+}
+
+std::string shortFormatName(const TuneInfo& tune)
+{
+    const std::string_view format = tune.format;
+    const bool psid = format.find("(PSID)") != std::string_view::npos;
+    const bool rsid = format.find("(RSID)") != std::string_view::npos;
+    if (psid || rsid) {
+        std::string name = psid ? "PSID" : "RSID";
+        if (tune.formatVersion > 0) {
+            name += " v" + std::to_string(tune.formatVersion);
+        }
+        return name;
+    }
+    // libsidplayfp's descriptions end in the short name: "C64 Sidplayer format (MUS)".
+    const auto open = format.rfind('(');
+    const auto close = format.rfind(')');
+    if (open != std::string_view::npos && close != std::string_view::npos && close > open + 1) {
+        return std::string(format.substr(open + 1, close - open - 1));
+    }
+    return format.empty() ? std::string("unknown") : std::string(format);
+}
+
+std::string_view chipName(TuneInfo::Chip chip)
+{
+    switch (chip) {
+    case TuneInfo::Chip::Mos6581:
+        return "6581";
+    case TuneInfo::Chip::Mos8580:
+        return "8580";
+    case TuneInfo::Chip::Any:
+        return "either";
+    case TuneInfo::Chip::Unknown:
+        break;
+    }
+    return "unknown";
+}
+
+std::string_view chipName(ChipModel chip)
+{
+    switch (chip) {
+    case ChipModel::Auto:
+        return "Auto";
+    case ChipModel::Mos6581:
+        return "6581";
+    case ChipModel::Mos8580:
+        return "8580";
+    }
+    return "?";
+}
+
+std::string_view clockName(TuneInfo::Clock clock)
+{
+    switch (clock) {
+    case TuneInfo::Clock::Pal:
+        return "PAL";
+    case TuneInfo::Clock::Ntsc:
+        return "NTSC";
+    case TuneInfo::Clock::Any:
+        return "PAL/NTSC";
+    case TuneInfo::Clock::Unknown:
+        break;
+    }
+    return "unknown";
+}
+
+std::string_view clockName(ClockMode clock)
+{
+    switch (clock) {
+    case ClockMode::Auto:
+        return "Auto";
+    case ClockMode::Pal:
+        return "PAL";
+    case ClockMode::Ntsc:
+        return "NTSC";
+    }
+    return "?";
+}
+
+std::string_view samplingName(Sampling sampling)
+{
+    return sampling == Sampling::Interpolate ? "interpolate" : "resample";
+}
+
+std::string_view stateName(PlayState state)
+{
+    switch (state) {
+    case PlayState::Empty:
+        return "Nothing loaded";
+    case PlayState::Playing:
+        return "Playing";
+    case PlayState::Paused:
+        return "Paused";
+    case PlayState::Stopped:
+        return "Stopped";
+    }
+    return "?";
+}
+
+std::string engineSummary(const EngineSettings& settings)
+{
+    const EngineCaps caps = engineCaps(settings.engine);
+    const EngineSettings defaults;
+    std::string text(engineName(settings.engine));
+    text += ' ';
+    text += samplingName(settings.sampling);
+    if (caps.fastSampling && settings.fastSampling) {
+        text += " fast";
+    }
+    if (caps.dither && settings.dither) {
+        text += ", dither";
+    }
+    text += settings.filter ? ", filter on" : ", filter off";
+    char number[64];
+    if (caps.filterCurves && settings.filter6581Curve != defaults.filter6581Curve) {
+        std::snprintf(number, sizeof(number), ", 6581 curve %.2f", settings.filter6581Curve);
+        text += number;
+    }
+    if (caps.filterCurves && settings.filter8580Curve != defaults.filter8580Curve) {
+        std::snprintf(number, sizeof(number), ", 8580 curve %.2f", settings.filter8580Curve);
+        text += number;
+    }
+    if (caps.bias && settings.residBias6581 != defaults.residBias6581) {
+        std::snprintf(number, sizeof(number), ", 6581 bias %.0f mV", settings.residBias6581);
+        text += number;
+    }
+    text += ", chip ";
+    text += chipName(settings.chip);
+    text += ", clock ";
+    text += clockName(settings.clock);
+    if (settings.digiBoost) {
+        text += ", digi boost";
+    }
+    return text;
+}
+
+std::string headerChips(const TuneInfo& tune)
+{
+    const std::uint32_t count = std::clamp<std::uint32_t>(tune.sidCount, 1, 3);
+    return joinChips(count, [&tune](std::uint32_t i) { return chipName(tune.chips[i]); });
+}
+
+std::string playingChips(const PlayerSnapshot& snapshot)
+{
+    const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
+    return joinChips(count, [&snapshot](std::uint32_t i) { return chipName(snapshot.chips[i]); });
+}
+
+std::uint64_t relativeSeekTarget(std::uint64_t positionMs, std::optional<std::uint64_t> pendingTargetMs,
+                                 std::int64_t deltaMs)
+{
+    const std::uint64_t base = pendingTargetMs.value_or(positionMs);
+    if (deltaMs < 0) {
+        const auto back = static_cast<std::uint64_t>(-deltaMs);
+        return base > back ? base - back : 0;
+    }
+    return base + static_cast<std::uint64_t>(deltaMs);
+}
+
+std::uint64_t msUntilNextSecond(std::uint64_t positionMs)
+{
+    return 1000 - positionMs % 1000;
+}
+
+float gainFromDb(float db)
+{
+    return std::pow(10.0f, db / 20.0f);
+}
+
+float dbFromGain(float gain)
+{
+    if (!(gain > 0.0f)) {
+        return minVolumeDb;
+    }
+    return std::clamp(20.0f * std::log10(gain), minVolumeDb, maxVolumeDb);
+}
+
+} // namespace flipsid::ui

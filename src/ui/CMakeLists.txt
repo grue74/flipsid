@@ -1,11 +1,14 @@
 # ui: ImGui panels, fonts and theme, and the frame scheduling of the event-driven UI.
-# ImGui only: the SDL window, GL context and event loop live in the app.
+# ImGui only: the SDL window, GL context and event loop live in the app, which also carries
+# out what the panels ask for on the player.
 
 include(flipsid_embed)
 
 add_library(flipsid_ui STATIC
     context.cpp
+    engine_controls.cpp
     fonts.cpp
+    format.cpp
     frame_scheduler.cpp
     main_window.cpp
     theme.cpp
@@ -13,7 +16,9 @@ add_library(flipsid_ui STATIC
 add_library(flipsid::ui ALIAS flipsid_ui)
 
 target_include_directories(flipsid_ui PUBLIC include)
-target_link_libraries(flipsid_ui PUBLIC ext::imgui)
+# The panels show the player's snapshots and settings; they don't drive it themselves
+# (main_window.h), so only its types are used.
+target_link_libraries(flipsid_ui PUBLIC ext::imgui flipsid::player flipsid::engines flipsid::output)
 
 # About 106 KB of font data in the binary (DESIGN §5.5).
 set(fontDir "${PROJECT_SOURCE_DIR}/assets/fonts")
