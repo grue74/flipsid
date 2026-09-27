@@ -1,0 +1,84 @@
+# flipSID: a small, fast, cross-platform C64 SID player. See docs/DESIGN.md §2.2.
+#
+# Target-based throughout: no global compile flags or include_directories(). Third-party
+# code builds from the pinned clones under lib/ (lib/fetch_externals.sh) through the
+# wrappers in third_party/<lib>/, and is exposed as ext::<lib> targets.
+
+# 3.25 for add_subdirectory(SYSTEM), which keeps SDL's headers out of our warnings. The
+# ...3.31 upper bound opts into newer policies where available, e.g. CMP0156, so a library
+# reached through two targets isn't passed to the linker twice (Apple's ld warns).
+cmake_minimum_required(VERSION 3.25...3.31)
+
+# The compiler probe in project() reads this, so it has to be set first.
+if(CMAKE_HOST_APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
+endif()
+
+project(flipsid
+    VERSION 0.1.0
+    DESCRIPTION "C64 SID player"
+    HOMEPAGE_URL "https://gitlab.com/dahliazone/c64/flipsid"
+    LANGUAGES C CXX
+)
+
+option(FLIPSID_BUILD_TESTS "Build the unit tests" ${PROJECT_IS_TOP_LEVEL})
+option(FLIPSID_WARNINGS_AS_ERRORS "Treat warnings in flipSID's own code as errors" OFF)
+option(FLIPSID_ALLOW_UNPINNED_EXTERNALS
+    "Only warn when a lib/ clone isn't at its pin in lib/fetch_externals.sh" OFF)
+
+# Without a preset or -DCMAKE_BUILD_TYPE, a single-config build would get no optimisation
+# at all, which is too slow for the emulation.
+get_property(flipsidMultiConfig GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT flipsidMultiConfig AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+    message(STATUS "flipSID: no build type given, using Release")
+endif()
+
+list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
+include(flipsid_compiler_check)
+include(flipsid_externals)
+include(flipsid_options)
+include(flipsid_warnings)
+include(flipsid_version)
+
+set(FLIPSID_LIB_DIR "${PROJECT_SOURCE_DIR}/lib")
+
+set(flipsidExternals
+    SDL3/CMakeLists.txt
+    ocornut-imgui/imgui.cpp
+    miniaudio/miniaudio.c
+    yyjson/src/yyjson.c
+    libebur128/ebur128/ebur128.c
+    libresidfp/configure.ac
+    libsidplayfp/configure.ac
+)
+if(FLIPSID_BUILD_TESTS)
+    list(APPEND flipsidExternals
+        doctest/doctest/doctest.h
+        trompeloeil/include/trompeloeil.hpp
+    )
+endif()
+flipsid_require_externals(${flipsidExternals})
+
+# Third-party libraries (ext::* targets)
+add_subdirectory(third_party/SDL3)
+add_subdirectory(third_party/imgui)
+add_subdirectory(third_party/miniaudio)
+add_subdirectory(third_party/yyjson)
+add_subdirectory(third_party/libebur128)
+# libresidfp first: the libsidplayfp wrapper links ext::residfp and checks it exists.
+add_subdirectory(third_party/libresidfp)
+add_subdirectory(third_party/libsidplayfp)
+if(FLIPSID_BUILD_TESTS)
+    add_subdirectory(third_party/doctest)
+    add_subdirectory(third_party/trompeloeil)
+endif()
+
+# flipSID
+add_subdirectory(src)
+add_subdirectory(apps/flipsid)
+
+if(FLIPSID_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

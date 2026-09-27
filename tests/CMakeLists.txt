@@ -1,0 +1,36 @@
+# Unit tests (doctest + trompeloeil). They must not need HVSC; tests that use the local
+# C64Music/ copy skip themselves when it's missing (CLAUDE.md).
+
+add_executable(flipsid_tests
+    test_main.cpp
+    smoke_test.cpp
+    engine_smoke_test.cpp
+    hvsc_songlengths_test.cpp
+)
+
+target_link_libraries(flipsid_tests PRIVATE
+    flipsid::version
+    ext::doctest
+    ext::trompeloeil
+    ext::yyjson
+    ext::ebur128
+    ext::sidplayfp
+)
+
+# Where the HVSC tests start looking for C64Music/ (see hvsc_songlengths_test.cpp).
+target_compile_definitions(flipsid_tests PRIVATE
+    "FLIPSID_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
+)
+
+flipsid_configure_target(flipsid_tests)
+
+# One binary, two CTest entries. doctest's doctest_discover_tests() would list each case
+# separately, but it runs the test binary as a post-build step, which breaks
+# cross-compiling. Run the binary directly for per-case output and filtering
+# (--test-case=..., --help).
+add_test(NAME flipsid_tests COMMAND flipsid_tests --test-suite-exclude=hvsc)
+
+# The tests that need a local HVSC copy get their own entry, so that without one CTest
+# reports them as skipped instead of passed. The test prints the marker and returns.
+add_test(NAME flipsid_hvsc_tests COMMAND flipsid_tests --test-suite=hvsc)
+set_tests_properties(flipsid_hvsc_tests PROPERTIES SKIP_REGULAR_EXPRESSION "HVSC not found")

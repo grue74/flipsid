@@ -86,8 +86,46 @@ recording feature (§8) will need.
   (`psiddrv.bin`, `sidplayer1.bin`, `sidplayer2.bin`) which upstream assembles with `xa65`.
   We take them from the official release tarball of the pinned version (a script refreshes
   them) instead of adding an assembler to the build.
-- Tests use **doctest**, with **trompeloeil** for mocks where they help.
+- Configure checks each `lib/` clone against its pin in `fetch_externals.sh` and stops on a
+  mismatch (`-DFLIPSID_ALLOW_UNPINNED_EXTERNALS=ON` turns that into a warning), so a stale
+  clone can't silently build the wrong version. **[PROPOSED]**
+- Presets: `debug`, `release`, `release-universal` (macOS arm64 + x86_64), and
+  `windows-debug` / `windows-release` (MSVC + Ninja from a developer prompt). CMake 3.25+.
+- **Toolchain minimums [PROPOSED]**: GCC 10, Clang with libstdc++ 10 or libc++, MSVC 19.29
+  (VS 2019 16.10), AppleClang from Xcode 13. A configure-time check stops older ones. Ubuntu
+  20.04 builds with its `g++-10` package (checked in Docker, 2026-09).
+- SDL is built static with the subsystems we don't use switched off: audio (miniaudio
+  does that), GPU, render, camera, joystick/gamepad, haptic, HIDAPI, sensor, OpenGL ES,
+  Vulkan, Metal, offscreen and KMSDRM. Video, events, power, dialog and tray stay on. On
+  Linux, configure stops unless SDL found OpenGL and both X11 and Wayland, so a missing
+  dev package can't produce a binary without a video backend.
+- Release builds dead-strip unused code and strip symbols (§2.5).
+- Tests use **doctest**, with **trompeloeil** for mocks where they help. `ctest` runs two
+  entries from one binary: `flipsid_tests` (never needs HVSC) and `flipsid_hvsc_tests`,
+  which finds HVSC via `$FLIPSID_HVSC_DIR` or a `C64Music/` above the source dir and is
+  reported as **Skipped** when it's missing. Engine tests use a tiny hand-made PSID built
+  in memory.
 - Packaging via CPack: DMG (macOS), zip/installer (Windows), AppImage/tarball (Linux).
+
+### 2.5 Binary size
+
+Measured 2026-09 with the placeholder app (all libraries linked, little of them used):
+
+| Build | Size |
+|---|---|
+| macOS arm64 Release, stripped | 1.99 MB |
+| macOS universal (arm64 + x86_64) | 4.22 MB |
+| Linux aarch64 Release, GCC 10, stripped | 2.9 MB |
+
+- SDL is the biggest part (about 1.2 MB per architecture on macOS): its **dynamic API
+  table** references every SDL function, so the linker can't drop any of them. Turning
+  the table off needs a change to `SDL_dynapi.h` (or an internal define), which saved about
+  0.6 MB in a test, at the cost of users no longer being able to swap in a newer SDL at
+  run time. **[OPEN]**
+- ImGui adds about 450 KB, miniaudio 77 KB, libsidplayfp + libresidfp about 175 KB once
+  the player uses them.
+- A universal macOS binary carries two architectures, so it will likely pass 5 MB.
+  Whether the budget counts per architecture or per shipped file is **[OPEN]**.
 
 ### 2.3 Modularity
 
@@ -121,7 +159,17 @@ Findings from looking at DeepSID's source (2026-09):
 - **libsidplayfp 3.x dropped the reSID builder** (only residfp, sidlite, exsid, usbsid
   remain). Version 2.16 still has it.
 - libsidplayfp 3.x also moved reSIDfp into a separate library, **libresidfp**, and its
-  API renders each SID into its own buffer (`play(cycles)`) and mixes with `mix()`.
+  API renders each SID into its own buffer (`play(n)`) and mixes with `mix()`. `play(n)`
+  runs *n* scheduler events, not CPU cycles, so the samples per call vary (e.g. 212–232
+  for `play(5000)`), and `getBufSize()` isn't a hard upper bound. `initMixer()` has to be
+  called again after every `load()` or `config()`.
+- The first `config()` builds the 6581 filter tables (about 130 ms in Release), once per
+  process. reSIDfp renders a 6581 tune at about 20× real time on an Apple M2 (8580: 25×).
+- libresidfp builds its filter tables on several threads and shares a dither counter
+  between them without a lock, so output differs by up to about 10 LSB between runs
+  (upstream bug, found 2026-09; worth reporting). Tests use thresholds, not exact samples.
+- On macOS, `SidTune` must be given `separatorIsSlash = true`, or it treats `:` as the path
+  separator (a classic Mac OS leftover).
 - JSIDPlay2's own reSIDfp is Antti Lankila's original model with presets such as
   `FilterAlankila6581R4AR_3789`. libsidplayfp's reSIDfp has since moved to a newer model
   (Leandro Nini), so those presets can't be copied over as numbers.
@@ -564,6 +612,8 @@ Which API the installed firmware supports must be verified before building on it
 
 - Ultimate API: check which one the installed firmware supports (REST vs. port 64) before
   §7.1.
+- **Size budget**: SDL dynamic API table on or off, and per-architecture vs. per-file
+  budget for the universal macOS binary (§2.5).
 - **PETSCII font**: VICE ships Style's "C64 Pro Mono" TTF. Its license allows bundling
   it unmodified, under its original filename, but only in software that's free to end
   users, and it isn't an open-source license. Decision: keep it out of the repo; use it

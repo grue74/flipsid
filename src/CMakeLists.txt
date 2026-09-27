@@ -1,0 +1,38 @@
+# flipSID's modules, each a static library with a narrow interface (DESIGN §2.3, §3):
+#
+#   core/player        libsidplayfp engine on the audio thread, command queue
+#   core/library       HVSC index, STIL, Songlengths, search
+#   core/songlengths   HVSC song lengths plus the user overlay
+#   core/profiles      SID profiles and their resolution per tune
+#   core/playlist      playlist model and persistence
+#   core/sidstate      per-voice SID state that feeds the visuals
+#   core/output        emulated audio or a hardware output target
+#   ultimate           Ultimate-II+ / Ultimate 64 control
+#   recording          audio recording (FLAC)
+#   visuals            SID visualisations
+#   ui                 ImGui panels and theme
+#   platform           media keys, now-playing, file associations
+#
+# Each module directory gets its own CMakeLists.txt that defines flipsid_<module> with an
+# alias flipsid::<module> and calls flipsid_configure_target(). Core modules must not
+# link ext::imgui or ui. Modules are added here as they land.
+
+set(flipsidModules
+    core/sidstate
+    core/songlengths
+    core/profiles
+    core/playlist
+    core/library
+    core/output
+    core/player
+    ultimate
+    recording
+    visuals
+    ui
+    platform
+)
+foreach(module IN LISTS flipsidModules)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${module}/CMakeLists.txt")
+        add_subdirectory(${module})
+    endif()
+endforeach()
