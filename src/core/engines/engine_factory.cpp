@@ -59,7 +59,6 @@ std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::str
     }
     case Engine::ReSid: {
         auto builder = std::make_unique<ReSIDBuilder>(name);
-        builder->filter(settings.filter);
         builder->bias(settings.residBias6581);
         builder->fastSampling(settings.fastSampling);
         builder->dither(settings.dither);
@@ -98,12 +97,13 @@ void applyAfterLoad(sidplayfp& engine, const EngineSettings& settings)
         return;
     }
     engine.initMixer(settings.stereo);
-    if (settings.engine == Engine::ReSidFp) {
-        // The 3.x reSIDfp builder has no filter switch. This one keeps voices out of the
-        // filter by masking the routing bits of register $17 as the tune writes it.
-        for (unsigned int chip = 0; chip < engine.installedSIDs(); ++chip) {
-            engine.filter(chip, settings.filter);
-        }
+    // The 3.x reSIDfp builder has no filter switch. This one keeps voices out of the
+    // filter by masking the routing bits of register $17 as the tune writes it. reSID gets
+    // it too, rather than its own enable_filter(false): that one also ignores the 3OFF
+    // bit ($D418 bit 7), so a voice 3 a tune keeps silent as a modulation or noise source
+    // became audible at full level.
+    for (unsigned int chip = 0; chip < engine.installedSIDs(); ++chip) {
+        engine.filter(chip, settings.filter);
     }
 }
 

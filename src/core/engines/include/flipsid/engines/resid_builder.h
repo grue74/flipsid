@@ -54,9 +54,10 @@ public:
     ReSIDBuilder(const ReSIDBuilder&) = delete;
     ReSIDBuilder& operator=(const ReSIDBuilder&) = delete;
 
-    // Filter emulation on or off. Off, the voices bypass the filter entirely (reSID's own
-    // switch, as in 2.16), rather than libsidplayfp 3.x's sidplayfp::filter(), which
-    // masks the filter routing bits in register writes.
+    // Filter emulation on or off: reSID's own switch, as in 2.16. Off, the voices bypass
+    // the filter, and the 3OFF bit ($D418 bit 7) is ignored, so a muted voice 3 becomes
+    // audible. engine_factory.h uses libsidplayfp 3.x's sidplayfp::filter() instead, for
+    // both engines, which masks the filter routing bits in register writes.
     void filter(bool enable);
 
     // 6581 filter DAC bias in millivolts; see EngineSettings::residBias6581.

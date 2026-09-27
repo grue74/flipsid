@@ -63,6 +63,12 @@ inline constexpr PokeWrite combinedWaveInit[] = {
     {0xD418, 0x0F}, {0xD400, 0x45}, {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x31},
 };
 
+// The saw tone on voice 3, which the 3OFF bit ($D418 bit 7) keeps out of the output, as
+// tunes do when voice 3 is a modulation or random source: silent on a real SID.
+inline constexpr PokeWrite voice3OffInit[] = {
+    {0xD418, 0x8F}, {0xD40E, 0x45}, {0xD40F, 0x1D}, {0xD413, 0x00}, {0xD414, 0xF0}, {0xD412, 0x21},
+};
+
 // A volume-register "digi": the play routine flips the volume between 0 and 15 every
 // frame, a 25 Hz square wave on PAL. A 6581 plays it; an 8580 barely, unless digi boost
 // puts a DC level on EXT IN.

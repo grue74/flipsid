@@ -245,6 +245,29 @@ TEST_CASE("turning the filter off lets the filtered tone through")
     }
 }
 
+TEST_CASE("turning the filter off keeps a voice 3 that 3OFF mutes silent")
+{
+    PsidOptions options;
+    options.init = voice3OffInit;
+    const std::vector<std::uint8_t> file = makePsid(options);
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+        for (const bool filter : {true, false}) {
+            const std::string name =
+                std::string(engineName(engine)) + (filter ? ", filter on" : ", filter off");
+            CAPTURE(name);
+            EngineSettings settings = monoSettings(engine);
+            settings.filter = filter;
+            const RenderResult result = renderPsid(file, settings, 2 * sampleRate);
+            const auto tail = std::span<const short>(result.samples).subspan(sampleRate);
+            const double rms = acRms(tail);
+            MESSAGE(name << ": RMS " << rms);
+            // After the first second, where the output filter's DC settles. reSID's own
+            // filter switch played the voice at full level (an RMS in the thousands).
+            CHECK(rms < 50.0);
+        }
+    }
+}
+
 TEST_CASE("digi boost makes 8580 volume digis audible")
 {
     PsidOptions options;
