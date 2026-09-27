@@ -24,17 +24,17 @@ public:
     static constexpr int fractionBits = 16;
 
     explicit constexpr TpdfDither(std::uint32_t seed = 1) noexcept
-        : m_state(seed != 0 ? seed : 1) // xorshift never leaves 0
+        : state_(seed != 0 ? seed : 1) // xorshift never leaves 0
     {
-        m_previous = nextUniform();
+        previous_ = nextUniform();
     }
 
     // The next dither value in units of 2^-16 LSB, in (-65536, 65536).
     constexpr std::int32_t next() noexcept
     {
         const std::int32_t uniform = nextUniform();
-        const std::int32_t value = uniform - m_previous;
-        m_previous = uniform;
+        const std::int32_t value = uniform - previous_;
+        previous_ = uniform;
         return value;
     }
 
@@ -58,14 +58,14 @@ private:
     // the uniform value in units of 2^-16.
     constexpr std::int32_t nextUniform() noexcept
     {
-        m_state ^= m_state << 13;
-        m_state ^= m_state >> 17;
-        m_state ^= m_state << 5;
-        return static_cast<std::int32_t>(m_state >> 16);
+        state_ ^= state_ << 13;
+        state_ ^= state_ >> 17;
+        state_ ^= state_ << 5;
+        return static_cast<std::int32_t>(state_ >> 16);
     }
 
-    std::uint32_t m_state;
-    std::int32_t m_previous = 0;
+    std::uint32_t state_;
+    std::int32_t previous_ = 0;
 };
 
 } // namespace flipsid
