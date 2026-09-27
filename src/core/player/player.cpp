@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <flipsid/player/player.h>
+
+#include "renderer.h"
+#include "shared.h"
+#include "worker.h"
+
+#include <flipsid/log/log.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <thread>
+#include <utility>
+
+namespace flipsid {
+
+using namespace player_detail;
+
+namespace {
+
+bool sameEmulation(EngineSettings a, const EngineSettings& b)
+{
+    a.sampleRate = b.sampleRate;
+    return a == b;
+}
+
+} // namespace
+
+struct Player::Impl {
+    explicit Impl(AudioOutput& output) : shared(output), worker(shared), renderer(shared) {}
+
+    // Reads the output's ring and format for the render thread and the worker. Only while
+    // the render thread is parked or not running yet.
+    void attach();
+    void park();
+    void unpark();
+    void send(Command&& command);
+    // A command that replaces what plays: fade out now, and play when it's ready.
+    void startTransition(Command& command, bool play);
+
+    Shared shared;
+    Worker worker;
+    Renderer renderer;
+    std::thread workerThread;
+    std::thread renderThread;
+
+    // UI thread only.
+    struct RingKey {
+        AudioRing* ring = nullptr;
+        std::size_t capacity = 0;
+        std::uint32_t channels = 0;
+        std::uint32_t sampleRate = 0;
+        bool operator==(const RingKey&) const = default;
+    };
+    RingKey lastRing;
+    AudioRing* ring = nullptr; // what the render thread renders into; null without a device
+    std::uint32_t generation = 0;
+    std::uint32_t latencyFrames = 0;
+    bool paused = false;
+    bool stopped = false;
+    std::uint32_t commandsSent = 0;
+    // The last engine settings asked for, shown until the worker has caught up with them.
+    std::optional<EngineSettings> requestedEngine;
+    std::uint32_t requestedEngineCommand = 0;
+    PlayerSnapshot snapshot;
+};
+
+void Player::Impl::attach()
+{
+    AudioOutput& output = shared.output;
+    ring = output.isOpen() ? &output.ring() : nullptr;
+    if (ring != nullptr) {
+        const RingKey key{ring, ring->capacity(), ring->channels(), output.sampleRate()};
+        // A different ring, or the same one at another rate: what's buffered is gone or
+        // wrong, and sessions made for the old format can't be played into it.
+        if (!(key == lastRing)) {
+            lastRing = key;
+            ++generation;
+        }
+        latencyFrames = output.activeDevice().latencyFrames;
+    } else {
+        latencyFrames = 0;
+    }
+    // Without a device yet, sessions are made for the usual format; they'd be recreated
+    // if the device turns out different.
+    OutputFormat format;
+    format.sampleRate = lastRing.sampleRate != 0 ? lastRing.sampleRate : 48000;
+    format.channels = lastRing.channels != 0 ? lastRing.channels : 2;
+    format.generation = generation;
+    shared.outputFormat.store(format.pack(), std::memory_order_release);
+    renderer.setAttachment({ring, format});
+}
+
+void Player::Impl::park()
+{
+    shared.parkRequest.store(true, std::memory_order_release);
+    shared.renderWake.notify();
+    const auto start = std::chrono::steady_clock::now();
+    bool warned = false;
+    while (!shared.parked.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+        if (!warned && std::chrono::steady_clock::now() - start > std::chrono::seconds(1)) {
+            logWarn("The player's render thread is slow to pause for the device change");
+            warned = true;
+        }
+    }
+}
+
+void Player::Impl::unpark()
+{
+    shared.parkRequest.store(false, std::memory_order_release);
+    shared.renderWake.notify();
+    // Wait until it has picked up the attachment, so a quick second park() can't race
+    // with it reading the attachment.
+    while (shared.parked.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+}
+
+void Player::Impl::send(Command&& command)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    // The worker takes commands even in the middle of a seek, so a full queue clears fast.
+    while (!shared.commands.tryPush(std::move(command))) {
+        shared.workerWake.notify();
+        if (std::chrono::steady_clock::now() > deadline) {
+            logError("The player's command queue is full; a command was dropped");
+            if (command.hold) {
+                shared.output.releaseHold(*command.hold);
+            }
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ++commandsSent;
+    shared.workerWake.notify();
+}
+
+void Player::Impl::startTransition(Command& command, bool play)
+{
+    command.hold = shared.output.hold();
+    if (play) {
+        // The hold keeps it silent until the new audio is there.
+        paused = false;
+        stopped = false;
+        shared.output.setPaused(false);
+    }
+}
+
+Player::Player(AudioOutput& output) : impl_(std::make_unique<Impl>(output))
+{
+    Impl& d = *impl_;
+    d.attach();
+    d.workerThread = std::thread([&d] { d.worker.run(); });
+    d.renderThread = std::thread([&d] { d.renderer.run(); });
+}
+
+Player::~Player()
+{
+    Impl& d = *impl_;
+    // Fade out whatever plays before the threads go.
+    const std::uint32_t hold = d.shared.output.hold();
+    d.shared.quit.store(true, std::memory_order_release);
+    d.shared.workerWake.notify();
+    d.shared.renderWake.notify();
+    d.workerThread.join();
+    d.renderThread.join();
+    // This thread is the ring's producer now. Drop what's left and mark the end of the
+    // stream, so the device plays silence without counting underruns.
+    if (d.ring != nullptr) {
+        d.ring->requestFlush();
+    }
+    d.shared.output.releaseHold(hold);
+}
+
+bool Player::openOutput(const AudioOutput::OpenParams& params)
+{
+    Impl& d = *impl_;
+    AudioOutput& output = d.shared.output;
+    d.park();
+    output.close();
+    bool ok = output.open(params);
+    if (ok) {
+        ok = output.start();
+    }
+    d.attach();
+    d.unpark();
+    if (ok) {
+        const AudioOutput::ActiveDevice device = output.activeDevice();
+        logInfo("Audio output: %s (%s), %u Hz, %u channels", device.name.c_str(),
+                device.backend.c_str(), output.sampleRate(), output.channels());
+    } else {
+        logError("Audio output: %s", output.lastError().c_str());
+    }
+    return ok;
+}
+
+void Player::closeOutput()
+{
+    Impl& d = *impl_;
+    d.park();
+    d.shared.output.close();
+    d.attach();
+    d.unpark();
+}
+
+void Player::load(std::string path, std::uint32_t subtune)
+{
+    Command command;
+    command.kind = Command::Kind::LoadFile;
+    command.name = std::move(path);
+    command.subtune = subtune;
+    impl_->startTransition(command, true);
+    impl_->send(std::move(command));
+}
+
+void Player::load(std::span<const std::uint8_t> data, std::string name, std::uint32_t subtune)
+{
+    Command command;
+    command.kind = Command::Kind::LoadData;
+    command.name = std::move(name);
+    command.data.assign(data.begin(), data.end());
+    command.subtune = subtune;
+    impl_->startTransition(command, true);
+    impl_->send(std::move(command));
+}
+
+void Player::play()
+{
+    Impl& d = *impl_;
+    d.shared.renderStatus.update();
+    if (d.shared.renderStatus.read().failed) {
+        // The emulation stopped (a CPU jam): start the subtune again.
+        Command command;
+        command.kind = Command::Kind::Restart;
+        d.startTransition(command, true);
+        d.send(std::move(command));
+        return;
+    }
+    d.paused = false;
+    d.stopped = false;
+    d.shared.output.setPaused(false);
+    d.shared.renderWake.notify(); // it may be sleeping long while nothing is consumed
+}
+
+void Player::pause()
+{
+    Impl& d = *impl_;
+    d.paused = true;
+    d.shared.output.setPaused(true);
+}
+
+void Player::stop()
+{
+    Impl& d = *impl_;
+    Command command;
+    command.kind = Command::Kind::Stop;
+    d.startTransition(command, false);
+    d.paused = true;
+    d.stopped = true;
+    d.shared.output.setPaused(true);
+    d.send(std::move(command));
+}
+
+void Player::selectSubtune(std::uint32_t subtune)
+{
+    Command command;
+    command.kind = Command::Kind::SelectSubtune;
+    command.subtune = subtune;
+    impl_->startTransition(command, true);
+    impl_->send(std::move(command));
+}
+
+void Player::nextSubtune()
+{
+    Impl& d = *impl_;
+    const PlayerSnapshot& s = d.snapshot;
+    // Known to be the last one: nothing to do (and no fade out and in).
+    if (s.tune && d.shared.workerStatus.read().subtune >= s.tune->subtunes) {
+        return;
+    }
+    Command command;
+    command.kind = Command::Kind::StepSubtune;
+    command.step = 1;
+    d.startTransition(command, true);
+    d.send(std::move(command));
+}
+
+void Player::previousSubtune()
+{
+    Impl& d = *impl_;
+    if (d.snapshot.tune && d.shared.workerStatus.read().subtune <= 1) {
+        return;
+    }
+    Command command;
+    command.kind = Command::Kind::StepSubtune;
+    command.step = -1;
+    d.startTransition(command, true);
+    d.send(std::move(command));
+}
+
+void Player::seek(std::uint64_t ms)
+{
+    Impl& d = *impl_;
+    Command command;
+    command.kind = Command::Kind::Seek;
+    command.ms = ms;
+    d.startTransition(command, false);
+    // A seek from a stop leaves the player paused there.
+    d.stopped = false;
+    d.send(std::move(command));
+}
+
+void Player::setEngineSettings(const EngineSettings& settings)
+{
+    Impl& d = *impl_;
+    Command command;
+    command.kind = Command::Kind::SetEngine;
+    command.settings = settings;
+    d.send(std::move(command));
+    d.requestedEngine = settings;
+    d.requestedEngineCommand = d.commandsSent;
+}
+
+void Player::setVolume(float linear)
+{
+    impl_->shared.output.setVolume(linear);
+}
+
+void Player::setMuted(bool muted)
+{
+    impl_->shared.output.setMuted(muted);
+}
+
+void Player::setWakeCallback(std::function<void()> wake)
+{
+    std::lock_guard lock(impl_->shared.wakeMutex);
+    impl_->shared.wake = std::move(wake);
+}
+
+const PlayerSnapshot& Player::snapshot()
+{
+    Impl& d = *impl_;
+    AudioOutput& output = d.shared.output;
+    PlayerSnapshot& s = d.snapshot;
+
+    // The ring positions first, then the render status: the render thread publishes a new
+    // segment before the stream reaches it, so a position read first always has its segment
+    // in a status read after.
+    std::size_t readPosition = 0;
+    std::size_t writePosition = 0;
+    if (d.ring != nullptr) {
+        readPosition = d.ring->readPosition();
+        writePosition = d.ring->writePosition();
+    }
+    d.shared.renderStatus.update();
+    if (d.shared.workerStatus.update()) {
+        const WorkerStatus& w = d.shared.workerStatus.read();
+        s.tune = w.tune;
+        s.lastError = w.lastError;
+        s.errorCount = w.errorCount;
+    }
+    const WorkerStatus& w = d.shared.workerStatus.read();
+    const RenderStatus& r = d.shared.renderStatus.read();
+
+    // Until the worker has taken the latest request, show that; after, what the worker
+    // settled on (it goes back to the playing settings if the new ones fail).
+    if (d.requestedEngine) {
+        if (static_cast<std::int32_t>(w.commandsDone - d.requestedEngineCommand) >= 0) {
+            d.requestedEngine.reset();
+        } else {
+            s.requestedEngine = *d.requestedEngine;
+        }
+    }
+    if (!d.requestedEngine) {
+        s.requestedEngine = w.settings;
+    }
+
+    s.activity = w.activity;
+    s.activityProgress = w.progress;
+    s.seekTargetMs = w.seekTargetMs;
+
+    const bool hasTune = s.tune != nullptr;
+    bool audible = false;
+    if (d.ring != nullptr && r.generation == d.generation) {
+        // What the device is playing now: the ring's read position, less what's still in
+        // the device's own buffers.
+        const auto position = r.map.locateAudible(readPosition, d.latencyFrames);
+        if (position) {
+            const SessionInfo& session = position->segment->session;
+            s.positionFrames = position->sessionFrame;
+            s.sampleRate = session.sampleRate;
+            s.positionMs = session.sampleRate != 0
+                               ? position->sessionFrame * 1000 / session.sampleRate
+                               : 0;
+            s.subtune = session.subtune;
+            s.engine = session.settings;
+            s.sidCount = session.sidCount;
+            s.chips = session.chips;
+            s.clock = session.clock;
+            audible = true;
+        }
+    }
+    if (!hasTune) {
+        s.subtune = 0;
+        s.positionFrames = 0;
+        s.positionMs = 0;
+    } else if (!audible && s.subtune == 0) {
+        s.subtune = w.subtune;
+    }
+
+    s.volume = output.volume();
+    s.muted = output.muted();
+    s.bufferedFrames = static_cast<std::uint32_t>(
+        std::min<std::size_t>(writePosition - readPosition, std::numeric_limits<std::uint32_t>::max()));
+    s.outputLatencyFrames = d.latencyFrames;
+    s.renderLoad = r.load;
+    const AudioOutput::Stats stats = output.stats();
+    s.underrunFrames = stats.underrunFrames;
+    s.underrunEvents = stats.underrunEvents;
+
+    s.switchingEngine = hasTune && audible && !sameEmulation(s.requestedEngine, s.engine);
+    const bool idle = w.commandsDone == d.commandsSent && w.activity == PlayerActivity::Idle;
+    // Held: the render thread hasn't put the new audio in the ring yet.
+    s.busy = !idle || s.switchingEngine || output.held();
+
+    if (!hasTune) {
+        s.state = PlayState::Empty;
+    } else if (d.stopped || (r.failed && idle)) {
+        s.state = PlayState::Stopped;
+    } else if (d.paused) {
+        s.state = PlayState::Paused;
+    } else {
+        s.state = PlayState::Playing;
+    }
+    return s;
+}
+
+} // namespace flipsid

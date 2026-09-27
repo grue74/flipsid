@@ -1,0 +1,775 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "worker.h"
+
+#include <flipsid/log/log.h>
+
+#include <sidplayfp/SidTune.h>
+#include <sidplayfp/SidTuneInfo.h>
+
+#include <algorithm>
+#include <cinttypes>
+#include <utility>
+
+namespace flipsid::player_detail {
+namespace {
+
+// PSID strings are ISO-8859-1 in practice (HVSC has names like "Søren"); the UI is UTF-8.
+std::string latin1ToUtf8(const char* text)
+{
+    std::string out;
+    if (text == nullptr) {
+        return out;
+    }
+    for (const char* p = text; *p != '\0'; ++p) {
+        const auto c = static_cast<unsigned char>(*p);
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else {
+            out += static_cast<char>(0xC0 | (c >> 6));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        }
+    }
+    return out;
+}
+
+TuneInfo::Chip chipFrom(SidTuneInfo::model_t model)
+{
+    switch (model) {
+    case SidTuneInfo::SIDMODEL_6581:
+        return TuneInfo::Chip::Mos6581;
+    case SidTuneInfo::SIDMODEL_8580:
+        return TuneInfo::Chip::Mos8580;
+    case SidTuneInfo::SIDMODEL_ANY:
+        return TuneInfo::Chip::Any;
+    default:
+        return TuneInfo::Chip::Unknown;
+    }
+}
+
+TuneInfo::Clock clockFrom(SidTuneInfo::clock_t clock)
+{
+    switch (clock) {
+    case SidTuneInfo::CLOCK_PAL:
+        return TuneInfo::Clock::Pal;
+    case SidTuneInfo::CLOCK_NTSC:
+        return TuneInfo::Clock::Ntsc;
+    case SidTuneInfo::CLOCK_ANY:
+        return TuneInfo::Clock::Any;
+    default:
+        return TuneInfo::Clock::Unknown;
+    }
+}
+
+std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const std::string& path,
+                                             const char* md5, std::uint16_t powerOnDelay)
+{
+    const SidTuneInfo& header = *tune.getInfo();
+    auto info = std::make_shared<TuneInfo>();
+    info->path = path;
+    const unsigned strings = header.numberOfInfoStrings();
+    info->title = strings > 0 ? latin1ToUtf8(header.infoString(0)) : std::string();
+    info->author = strings > 1 ? latin1ToUtf8(header.infoString(1)) : std::string();
+    info->released = strings > 2 ? latin1ToUtf8(header.infoString(2)) : std::string();
+    info->format = header.formatString() != nullptr ? header.formatString() : "";
+    info->md5 = md5;
+    info->subtunes = header.songs();
+    info->startSubtune = header.startSong();
+    info->sidCount = static_cast<std::uint32_t>(std::clamp(header.sidChips(), 1, 3));
+    for (std::uint32_t i = 0; i < info->sidCount; ++i) {
+        info->chips[i] = chipFrom(header.sidModel(i));
+        info->sidAddresses[i] = header.sidChipBase(i);
+    }
+    info->clock = clockFrom(header.clockSpeed());
+    info->rsid = header.compatibility() == SidTuneInfo::COMPATIBILITY_R64 ||
+                 header.compatibility() == SidTuneInfo::COMPATIBILITY_BASIC;
+    info->loadAddress = header.loadAddr();
+    info->initAddress = header.initAddr();
+    info->playAddress = header.playAddr();
+    info->dataSize = header.c64dataLen();
+    info->powerOnDelay = powerOnDelay;
+    return info;
+}
+
+// Whether two settings make the same sound; the sample rate is the player's business.
+bool sameEmulation(EngineSettings a, const EngineSettings& b)
+{
+    a.sampleRate = b.sampleRate;
+    return a == b;
+}
+
+std::optional<std::uint32_t> newestHold(std::optional<std::uint32_t> a,
+                                        std::optional<std::uint32_t> b)
+{
+    if (!a) {
+        return b;
+    }
+    if (!b) {
+        return a;
+    }
+    return static_cast<std::int32_t>(*a - *b) > 0 ? a : b;
+}
+
+} // namespace
+
+template <typename Absorb>
+Worker::Interrupt Worker::poll(Absorb&& absorb)
+{
+    if (s_.quit.load(std::memory_order_acquire)) {
+        return Interrupt::Abort;
+    }
+    fetchCommands();
+    if (pending_.empty()) {
+        return Interrupt::Continue;
+    }
+    const Interrupt interrupt = absorb(pending_.front());
+    if (interrupt != Interrupt::Abort) {
+        pending_.pop_front();
+    }
+    return interrupt;
+}
+
+Worker::Worker(Shared& shared) : s_(shared) {}
+
+Worker::~Worker() = default;
+
+void Worker::run()
+{
+    while (!s_.quit.load(std::memory_order_acquire)) {
+        collectRetired();
+        if (restore_) {
+            restore();
+            publish(true);
+            continue;
+        }
+        Command command;
+        if (takeCommand(command)) {
+            handle(command);
+            ++status_.commandsDone;
+            publish(true);
+            continue;
+        }
+        if (needsSwitch()) {
+            // Settings taken over by a transition that then didn't happen (it failed, or
+            // was a no-op): switch the playing session over after all.
+            switchEngine(settings_);
+            publish(true);
+            continue;
+        }
+        waitForWork();
+    }
+}
+
+void Worker::fetchCommands()
+{
+    Command command;
+    while (s_.commands.tryPop(command)) {
+        pending_.push_back(std::move(command));
+        command = Command{};
+    }
+}
+
+bool Worker::needsSwitch() const
+{
+    if (!files_ || lineage_ == 0 || awaitedSerial_ != 0 || sameEmulation(settings_, playingSettings_)) {
+        return false;
+    }
+    // Only while the render thread plays our newest session; with nothing playing, the
+    // next session is made with settings_ anyway.
+    const auto position = RenderPosition::unpack(s_.renderPosition.load(std::memory_order_acquire));
+    return position.lineage == (lineage_ & RenderPosition::lineageMask);
+}
+
+bool Worker::takeCommand(Command& command)
+{
+    fetchCommands();
+    while (!pending_.empty()) {
+        command = std::move(pending_.front());
+        pending_.pop_front();
+        if (!skipSuperseded(command)) {
+            return true;
+        }
+        ++status_.commandsDone;
+    }
+    return false;
+}
+
+bool Worker::skipSuperseded(Command& command)
+{
+    using Kind = Command::Kind;
+    const auto isLoad = [](const Command& c) { return c.kind == Kind::LoadFile || c.kind == Kind::LoadData; };
+    const auto replaces = [](const Command& c) {
+        return c.kind == Kind::Stop || c.kind == Kind::SelectSubtune || c.kind == Kind::StepSubtune ||
+               c.kind == Kind::Seek || c.kind == Kind::Restart;
+    };
+    bool laterLoad = false;
+    bool laterReplace = false;
+    bool laterEngine = false;
+    for (const Command& later : pending_) {
+        laterLoad = laterLoad || isLoad(later);
+        laterReplace = laterReplace || replaces(later);
+        laterEngine = laterEngine || later.kind == Kind::SetEngine;
+    }
+    // Every transition takes a newer hold than the ones before it, so the holds of
+    // skipped commands need no release of their own: the later command's covers them.
+    if (command.kind == Kind::SetEngine) {
+        if (laterEngine) {
+            return true;
+        }
+        if (laterLoad || laterReplace) {
+            // The next session is made with these settings anyway: no switch needed.
+            settings_ = command.settings;
+            status_.settings = settings_;
+            return true;
+        }
+        return false;
+    }
+    if (laterLoad) {
+        return isLoad(command) || replaces(command);
+    }
+    if (replaces(command) && laterReplace) {
+        // Only its effect on the subtune matters to the ones after it.
+        if (files_) {
+            if (command.kind == Kind::SelectSubtune) {
+                subtune_ = std::clamp<std::uint32_t>(command.subtune, 1,
+                                                     std::max<std::uint32_t>(tune_->subtunes, 1));
+            } else if (command.kind == Kind::StepSubtune) {
+                subtune_ = stepSubtune(command.step);
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+void Worker::handle(Command& command)
+{
+    using Kind = Command::Kind;
+    if (command.kind == Kind::LoadFile || command.kind == Kind::LoadData) {
+        load(command);
+        return;
+    }
+    if (command.kind == Kind::SetEngine) {
+        switchEngine(command.settings);
+        return;
+    }
+    if (!files_) {
+        // Nothing loaded (yet, or the load failed): nothing to do but let the output go.
+        releaseHold(command.hold);
+        return;
+    }
+    const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
+    switch (command.kind) {
+    case Kind::Stop:
+    case Kind::Restart:
+        replaceAt(subtune_, 0, command.hold, false);
+        break;
+    case Kind::SelectSubtune:
+        replaceAt(std::clamp<std::uint32_t>(command.subtune, 1, subtunes), 0, command.hold, false);
+        break;
+    case Kind::StepSubtune:
+        // The UI only sends steps it can't check itself (the tune is still loading), so
+        // one that runs off the end restarts the first or last subtune.
+        replaceAt(stepSubtune(command.step), 0, command.hold, false);
+        break;
+    case Kind::Seek:
+        replaceAt(subtune_, command.ms, command.hold, true);
+        break;
+    default:
+        break;
+    }
+}
+
+void Worker::load(Command& command)
+{
+    status_.activity = PlayerActivity::Loading;
+    status_.progress = 0.0f;
+    publish(true);
+
+    auto files = std::make_unique<TuneFiles>();
+    std::string error;
+    bool ok = true;
+    if (command.kind == Command::Kind::LoadFile) {
+        ok = readTuneFile(command.name, *files, error);
+    } else {
+        files->name = command.name;
+        files->data = std::move(command.data);
+        if (files->data.empty()) {
+            ok = false;
+            error = "no data";
+        }
+    }
+    std::unique_ptr<SidTune> tune;
+    if (ok) {
+        tune = parseTune(*files, error);
+        ok = tune != nullptr;
+    }
+    std::unique_ptr<Session> session;
+    std::shared_ptr<const TuneInfo> info;
+    std::uint16_t delay = 0;
+    if (ok) {
+        char md5[SidTune::MD5_LENGTH + 1] = {};
+        tune->createMD5New(md5);
+        delay = powerOnDelayFor(md5);
+        info = makeTuneInfo(*tune, command.name, md5, delay);
+        const std::uint32_t subtune = command.subtune >= 1 && command.subtune <= info->subtunes
+                                          ? command.subtune
+                                          : info->startSubtune;
+        const OutputFormat out = format();
+        SessionParams params;
+        params.files = files.get();
+        params.subtune = subtune;
+        params.settings = settings_;
+        params.sampleRate = out.sampleRate;
+        params.channels = out.channels;
+        params.powerOnDelay = delay;
+        params.serial = newSerial();
+        params.lineage = params.serial;
+        params.generation = out.generation;
+        session = Session::create(params, error);
+        ok = session != nullptr;
+    }
+    status_.activity = PlayerActivity::Idle;
+    if (!ok) {
+        reportError("Can't play " + command.name + ": " + error);
+        releaseHold(command.hold);
+        return;
+    }
+
+    files_ = std::move(files);
+    tune_ = info;
+    powerOnDelay_ = delay;
+    subtune_ = session->info().subtune;
+    lineage_ = session->info().lineage;
+    playingSettings_ = session->info().settings;
+    status_.tune = info;
+    status_.subtune = subtune_;
+    logInfo("Playing \"%s\" by %s, subtune %u of %u (%s)", info->title.c_str(),
+            info->author.c_str(), subtune_, info->subtunes, command.name.c_str());
+
+    RenderMessage message;
+    message.kind = RenderMessage::Kind::Replace;
+    message.hold = command.hold;
+    message.session = std::move(session);
+    send(std::move(message));
+}
+
+void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
+                       bool seeking)
+{
+    subtune_ = subtune;
+    status_.subtune = subtune;
+    const auto started = Clock::now();
+    std::unique_ptr<Session> session;
+    std::string error;
+
+    for (;;) {
+        if (s_.quit.load(std::memory_order_acquire)) {
+            return;
+        }
+        if (!session) {
+            session = makeSession(subtune_, settings_, std::nullopt, error);
+            if (!session) {
+                status_.activity = PlayerActivity::Idle;
+                reportError("Can't play subtune " + std::to_string(subtune_) + ": " + error);
+                releaseHold(hold);
+                // Most likely the settings: keep what plays.
+                settings_ = playingSettings_;
+                status_.settings = settings_;
+                return;
+            }
+        }
+        const std::uint64_t target = framesFor(ms, session->info().sampleRate);
+        if (session->nextFrame() >= target) {
+            break;
+        }
+
+        status_.activity = PlayerActivity::Seeking;
+        status_.seekTargetMs = ms;
+        status_.progress = static_cast<float>(static_cast<double>(session->nextFrame()) /
+                                              static_cast<double>(target));
+        publish(true);
+        lastProgress_ = Clock::now();
+
+        bool restart = false;
+        bool retarget = false;
+        bool abort = false;
+        const auto absorb = [&](Command& command) {
+            if (command.kind == Command::Kind::Seek) {
+                // A newer seek in the same subtune (the slider being dragged): keep going if
+                // it's further on, start over if it's behind us.
+                ++status_.commandsDone;
+                ms = command.ms;
+                hold = newestHold(hold, command.hold);
+                return framesFor(ms, session->info().sampleRate) >= session->nextFrame()
+                           ? Interrupt::Continue
+                           : Interrupt::Restart;
+            }
+            if (command.kind == Command::Kind::SetEngine) {
+                ++status_.commandsDone;
+                settings_ = command.settings;
+                status_.settings = settings_;
+                return Interrupt::Restart;
+            }
+            return Interrupt::Abort;
+        };
+        const auto keepGoing = [&] {
+            const auto now = Clock::now();
+            if (now - lastProgress_ >= std::chrono::milliseconds(100)) {
+                lastProgress_ = now;
+                status_.progress = static_cast<float>(static_cast<double>(session->nextFrame()) /
+                                                      static_cast<double>(target));
+                collectRetired();
+                publish(true);
+            }
+            if (format().generation != session->info().generation) {
+                restart = true; // the output changed format under us
+                return false;
+            }
+            switch (poll(absorb)) {
+            case Interrupt::Continue:
+                if (framesFor(ms, session->info().sampleRate) != target) {
+                    retarget = true;
+                    return false;
+                }
+                return true;
+            case Interrupt::Restart:
+                restart = true;
+                return false;
+            case Interrupt::Stop:
+            case Interrupt::Abort:
+                abort = true;
+                return false;
+            }
+            return true;
+        };
+
+        const Session::FastForward result = session->fastForward(target, keepGoing);
+        if (result == Session::FastForward::Failed) {
+            status_.activity = PlayerActivity::Idle;
+            reportError("The tune stopped while seeking: " + session->failure());
+            releaseHold(hold);
+            return;
+        }
+        if (abort || s_.quit.load(std::memory_order_acquire)) {
+            status_.activity = PlayerActivity::Idle;
+            releaseHold(hold);
+            return;
+        }
+        if (restart) {
+            session.reset();
+        }
+        // Reached, or retargeted: the loop checks the (new) target.
+    }
+
+    if (seeking && ms > 0) {
+        const double seconds = std::chrono::duration<double>(Clock::now() - started).count();
+        logInfo("Seeked to %.1f s in %.0f ms (%.0fx real time)", static_cast<double>(ms) / 1000.0,
+                seconds * 1000.0, static_cast<double>(ms) / 1000.0 / std::max(seconds, 1e-6));
+    }
+    status_.activity = PlayerActivity::Idle;
+    status_.progress = 1.0f;
+    lineage_ = session->info().lineage;
+    playingSettings_ = session->info().settings;
+
+    RenderMessage message;
+    message.kind = RenderMessage::Kind::Replace;
+    message.hold = hold;
+    message.session = std::move(session);
+    send(std::move(message));
+}
+
+void Worker::switchEngine(const EngineSettings& requested)
+{
+    settings_ = requested;
+    status_.settings = requested;
+    publish(false);
+
+    std::unique_ptr<Session> next;
+    std::string error;
+    bool restart = false;
+    const auto absorb = [&](Command& command) {
+        if (command.kind != Command::Kind::SetEngine) {
+            return Interrupt::Abort;
+        }
+        ++status_.commandsDone;
+        settings_ = command.settings;
+        status_.settings = settings_;
+        restart = true;
+        return Interrupt::Restart;
+    };
+
+    for (;;) {
+        if (s_.quit.load(std::memory_order_acquire) || restore_) {
+            return;
+        }
+        // An earlier switch may still be on its way to the render thread; what's playing
+        // depends on whether it gets taken, so wait for the verdict first.
+        while (awaitedSerial_ != 0) {
+            collectRetired();
+            if (awaitedSerial_ == 0) {
+                break;
+            }
+            if (poll(absorb) == Interrupt::Abort || s_.quit.load(std::memory_order_acquire)) {
+                return;
+            }
+            s_.workerWake.waitFor(std::chrono::milliseconds(1));
+        }
+        if (rejected_ && !sameEmulation(rejected_->info().settings, settings_)) {
+            rejected_.reset();
+        }
+        if (rejected_) {
+            next = std::move(rejected_); // try again with it, further on
+        }
+        if (restart) {
+            restart = false;
+            next.reset();
+        }
+        if (!files_ || lineage_ == 0 || sameEmulation(settings_, playingSettings_)) {
+            return; // nothing playing, or already what's asked for
+        }
+
+        if (!next) {
+            next = makeSession(subtune_, settings_, lineage_, error);
+            if (!next) {
+                reportError("Can't switch the emulation: " + error);
+                settings_ = playingSettings_;
+                status_.settings = settings_;
+                return;
+            }
+        }
+        if (next->info().generation != format().generation) {
+            next.reset();
+            continue;
+        }
+
+        // Where's the render thread? It must be playing our newest lineage.
+        const auto mask = RenderPosition::lineageMask;
+        RenderPosition position =
+            RenderPosition::unpack(s_.renderPosition.load(std::memory_order_acquire));
+        if (position.lineage != (lineage_ & mask)) {
+            if (position.lineage == 0) {
+                return; // nothing plays (a failure, or a device change): later sessions use settings_
+            }
+            if (poll(absorb) == Interrupt::Abort) {
+                return;
+            }
+            collectRetired();
+            s_.workerWake.waitFor(std::chrono::milliseconds(1));
+            continue;
+        }
+
+        const std::uint32_t rate = next->info().sampleRate;
+        const auto margin = static_cast<std::uint64_t>(rate * switchMarginMs / 1000.0);
+        if (next->nextFrame() < position.frame + margin) {
+            const std::uint64_t target =
+                position.frame + static_cast<std::uint64_t>(rate * switchLeadMs / 1000.0);
+            bool abort = false;
+            const auto keepGoing = [&] {
+                const auto now = Clock::now();
+                if (now - lastProgress_ >= std::chrono::milliseconds(100)) {
+                    lastProgress_ = now;
+                    collectRetired();
+                }
+                if (restore_ || format().generation != next->info().generation) {
+                    abort = true;
+                    return false;
+                }
+                switch (poll(absorb)) {
+                case Interrupt::Continue:
+                    return true;
+                case Interrupt::Restart:
+                    return false;
+                case Interrupt::Stop:
+                case Interrupt::Abort:
+                    abort = true;
+                    return false;
+                }
+                return true;
+            };
+            const Session::FastForward result = next->fastForward(target, keepGoing);
+            if (result == Session::FastForward::Failed) {
+                reportError("The new emulation stopped while catching up: " + next->failure());
+                settings_ = playingSettings_;
+                status_.settings = settings_;
+                return;
+            }
+            if (abort) {
+                return;
+            }
+            continue; // look where the render thread is now
+        }
+
+        awaitedSerial_ = next->info().serial;
+        awaitedSettings_ = next->info().settings;
+        RenderMessage message;
+        message.kind = RenderMessage::Kind::Continue;
+        message.session = std::move(next);
+        send(std::move(message));
+        // The verdict is handled at the top of the loop; if it's taken, playingSettings_
+        // becomes settings_ and the loop ends.
+    }
+}
+
+void Worker::restore()
+{
+    const Restore restore = *restore_;
+    restore_.reset();
+    if (!files_ || restore.lineage != lineage_) {
+        releaseHold(restore.hold);
+        return;
+    }
+    replaceAt(subtune_, restore.ms, restore.hold, false);
+}
+
+std::uint32_t Worker::stepSubtune(int step) const
+{
+    const std::int64_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
+    return static_cast<std::uint32_t>(std::clamp<std::int64_t>(std::int64_t{subtune_} + step, 1, subtunes));
+}
+
+std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const EngineSettings& settings,
+                                             std::optional<std::uint32_t> lineage,
+                                             std::string& error)
+{
+    const OutputFormat out = format();
+    SessionParams params;
+    params.files = files_.get();
+    params.subtune = subtune;
+    params.settings = settings;
+    params.sampleRate = out.sampleRate;
+    params.channels = out.channels;
+    params.powerOnDelay = powerOnDelay_;
+    params.serial = newSerial();
+    params.lineage = lineage.value_or(params.serial);
+    params.generation = out.generation;
+    return Session::create(params, error);
+}
+
+OutputFormat Worker::format() const
+{
+    return OutputFormat::unpack(s_.outputFormat.load(std::memory_order_acquire));
+}
+
+std::uint32_t Worker::newSerial()
+{
+    // Never 0 in the low 16 bits: that's "no lineage" in RenderPosition.
+    do {
+        ++serial_;
+    } while ((serial_ & RenderPosition::lineageMask) == 0);
+    return serial_;
+}
+
+std::uint64_t Worker::framesFor(std::uint64_t ms, std::uint32_t sampleRate) const
+{
+    return ms * sampleRate / 1000;
+}
+
+void Worker::send(RenderMessage message)
+{
+    const bool carriesSession = message.session != nullptr;
+    // The render thread drains its queue on every pass, so a full one clears within
+    // milliseconds (unless it's parked for a device change).
+    while (!s_.toRender.tryPush(std::move(message))) {
+        if (s_.quit.load(std::memory_order_acquire)) {
+            return;
+        }
+        s_.renderWake.notify();
+        collectRetired();
+        s_.workerWake.waitFor(std::chrono::milliseconds(1));
+    }
+    if (carriesSession) {
+        ++outstanding_;
+    }
+    s_.renderWake.notify();
+}
+
+void Worker::releaseHold(std::optional<std::uint32_t> hold)
+{
+    if (!hold) {
+        return;
+    }
+    RenderMessage message;
+    message.kind = RenderMessage::Kind::ReleaseHold;
+    message.hold = hold;
+    send(std::move(message));
+}
+
+void Worker::collectRetired()
+{
+    if (awaitedSerial_ != 0 &&
+        s_.acceptedSerial.load(std::memory_order_acquire) == awaitedSerial_) {
+        // The render thread took the switch; it plays at the frame it was made for.
+        playingSettings_ = awaitedSettings_;
+        awaitedSerial_ = 0;
+    }
+    Retired retired;
+    while (s_.retired.tryPop(retired)) {
+        --outstanding_;
+        std::unique_ptr<Session> session = std::move(retired.session);
+        const SessionInfo info = session->info();
+        switch (retired.reason) {
+        case Retired::Reason::Rejected:
+            if (info.serial == awaitedSerial_) {
+                awaitedSerial_ = 0;
+                rejected_ = std::move(session); // the switch tries again with it
+            }
+            break;
+        case Retired::Reason::Failed:
+            if (info.lineage == lineage_) {
+                reportError("The tune stopped: " + session->failure());
+                publish(true);
+            }
+            break;
+        case Retired::Reason::Stale:
+            if (info.lineage == lineage_ && files_) {
+                const std::optional<std::uint32_t> hold =
+                    newestHold(restore_ ? restore_->hold : std::nullopt, retired.hold);
+                restore_ = Restore{lineage_, retired.resumeFrame * 1000 / std::max(info.sampleRate, 1u),
+                                   hold};
+            } else {
+                releaseHold(retired.hold);
+            }
+            break;
+        case Retired::Reason::Finished:
+        case Retired::Reason::Superseded:
+            break;
+        }
+        retired = Retired{};
+    }
+}
+
+void Worker::waitForWork()
+{
+    if (awaitedSerial_ != 0) {
+        s_.workerWake.waitFor(std::chrono::milliseconds(2));
+    } else if (outstanding_ > 1) {
+        // A replaced session or an engine switch will come back soon.
+        s_.workerWake.waitFor(std::chrono::milliseconds(100));
+    } else if (outstanding_ == 1) {
+        // Nothing expected, but the playing session could fail (a CPU jam) and the render
+        // thread can't wake us.
+        s_.workerWake.waitFor(std::chrono::milliseconds(250));
+    } else {
+        s_.workerWake.wait();
+    }
+}
+
+void Worker::publish(bool wakeUi)
+{
+    s_.workerStatus.publish(status_);
+    if (wakeUi) {
+        std::lock_guard lock(s_.wakeMutex);
+        if (s_.wake) {
+            s_.wake();
+        }
+    }
+}
+
+void Worker::reportError(const std::string& message)
+{
+    logError("%s", message.c_str());
+    status_.lastError = message;
+    ++status_.errorCount;
+}
+
+} // namespace flipsid::player_detail

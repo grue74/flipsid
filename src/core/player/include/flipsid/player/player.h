@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The player (DESIGN §3): plays SID tunes into an AudioOutput. Everything here is called
+// from one thread, the UI thread, and returns at once; the work happens on two threads of
+// the player's own:
+//
+//  - The worker reads files, parses tunes, creates and configures engines and
+//    fast-forwards them for seeks and engine switches. It gets commands through a
+//    lock-free queue, and it alone allocates, logs and calls the wake callback.
+//  - The render thread plays the current Session into the output's AudioRing. It never
+//    allocates, logs or does I/O, and takes a lock only to sleep when it has nothing to do.
+//    Finished sessions go back to the worker to be destroyed.
+//
+// Transitions (load, subtune, stop, seek) take a hold on the output at once, so the old
+// audio fades out without delay, and the render thread releases it when the new audio is
+// in the ring, which then fades in. An engine switch doesn't interrupt anything: the
+// worker brings a new session up to just ahead of the playing one, and the render thread
+// hands over at exactly the same frame with a short crossfade.
+//
+// The UI reads everything through snapshot(), which is cheap enough to call every frame.
+
+#pragma once
+
+#include <flipsid/engines/engine_settings.h>
+#include <flipsid/output/audio_output.h>
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace flipsid {
+
+// A tune's header as its file describes it.
+struct TuneInfo {
+    enum class Chip : std::uint8_t { Unknown, Mos6581, Mos8580, Any };
+    enum class Clock : std::uint8_t { Unknown, Pal, Ntsc, Any };
+
+    std::string path; // UTF-8; for a tune loaded from memory, the name it was given
+    std::string title;
+    std::string author;
+    std::string released;
+    std::string format; // libsidplayfp's description, e.g. "PlaySID one-file format (PSID)"
+    std::string md5;    // HVSC's MD5 (the one Songlengths.md5 uses since HVSC #68)
+    std::uint32_t subtunes = 0;
+    std::uint32_t startSubtune = 0; // 1-based
+    std::uint32_t sidCount = 0;
+    std::array<Chip, 3> chips{};              // per SID
+    std::array<std::uint16_t, 3> sidAddresses{}; // $D400, ...; 0 when there's no such SID
+    Clock clock = Clock::Unknown;
+    bool rsid = false; // needs a real C64 environment (RSID or BASIC)
+    std::uint16_t loadAddress = 0;
+    std::uint16_t initAddress = 0;
+    std::uint16_t playAddress = 0;
+    std::uint32_t dataSize = 0; // C64 data bytes
+    std::uint16_t powerOnDelay = 0; // cycles; fixed per tune (session.h)
+};
+
+enum class PlayState : std::uint8_t {
+    Empty,   // nothing loaded
+    Playing,
+    Paused,
+    Stopped, // paused at the start of the subtune
+};
+
+// What the worker is busy with, for a progress display. Engine switches show up as
+// PlayerSnapshot::requestedEngine differing from engine instead.
+enum class PlayerActivity : std::uint8_t { Idle, Loading, Seeking };
+
+struct PlayerSnapshot {
+    PlayState state = PlayState::Empty;
+    PlayerActivity activity = PlayerActivity::Idle;
+    float activityProgress = 0.0f; // 0..1 while seeking
+    std::uint64_t seekTargetMs = 0; // while seeking
+
+    // What's being heard now. Changes when the audio does, not when a command is sent.
+    std::uint32_t subtune = 0; // 1-based; 0 when nothing is loaded
+    std::uint64_t positionMs = 0;
+    std::uint64_t positionFrames = 0; // at sampleRate
+    std::uint32_t sampleRate = 0;
+    EngineSettings engine;
+    std::uint32_t sidCount = 0;
+    std::array<ChipModel, 3> chips{}; // resolved: Mos6581 or Mos8580 per SID
+    ClockMode clock = ClockMode::Pal;  // resolved: Pal or Ntsc
+
+    // The settings new sessions use. Differs from engine while a switch is on its way.
+    EngineSettings requestedEngine;
+    bool switchingEngine = false;
+
+    std::shared_ptr<const TuneInfo> tune; // null when nothing is loaded
+
+    float volume = 1.0f;
+    bool muted = false;
+
+    // Rendered but not yet played, and the device's own buffering after that.
+    std::uint32_t bufferedFrames = 0;
+    std::uint32_t outputLatencyFrames = 0;
+    // Render time / audio time, smoothed: 0.05 means 20x faster than real time; near 1 the
+    // machine can't keep up.
+    float renderLoad = 0.0f;
+    std::uint64_t underrunFrames = 0;
+    std::uint32_t underrunEvents = 0;
+
+    // The last error (bad file, engine failure...); errorCount goes up with each new one
+    // so the UI can tell a new error from the one it has shown.
+    std::string lastError;
+    std::uint32_t errorCount = 0;
+
+    // Commands still in the queue or being worked on.
+    bool busy = false;
+};
+
+class Player {
+public:
+    // The player plays into `output`, which must outlive it. The output may be open
+    // already (the player then starts using its ring) or be opened later with
+    // openOutput(). Starts the worker and render threads.
+    explicit Player(AudioOutput& output);
+    ~Player();
+
+    Player(const Player&) = delete;
+    Player& operator=(const Player&) = delete;
+
+    // Opens (or reopens) the output device and starts it, while the player keeps running:
+    // the render thread steps aside during the switch. When the new device keeps the ring
+    // (same rate, channels and buffer size), playback continues where it was without a
+    // gap; otherwise the current subtune is recreated at the audible position. Returns
+    // false on failure (see output.lastError()); the player then renders into nothing
+    // until an output opens. Call after a DeviceLost event too.
+    bool openOutput(const AudioOutput::OpenParams& params);
+    void closeOutput();
+
+    // Loads and plays a tune; subtune is 1-based, 0 for the tune's start subtune. The file
+    // is read on the worker; later sessions of the tune come from memory. On failure the
+    // current tune (if any) keeps playing and snapshot().lastError says why.
+    void load(std::string path, std::uint32_t subtune = 0);
+    // The same for a tune in memory; name's extension tells the format ("tune.sid").
+    void load(std::span<const std::uint8_t> data, std::string name = "tune.sid",
+              std::uint32_t subtune = 0);
+
+    void play();  // resumes, or restarts after a stop or an emulation failure
+    void pause(); // instant (fades out over 5 ms)
+    void stop();  // back to the start of the subtune, paused
+
+    // Plays the subtune from its start (clamped to the tune's range).
+    void selectSubtune(std::uint32_t subtune);
+    void nextSubtune();
+    void previousSubtune();
+
+    // Continues from ms into the current subtune, keeping play/pause. Always emulates
+    // from the start of the subtune, so far seeks take a while (activity Seeking).
+    void seek(std::uint64_t ms);
+
+    // Switches the emulation settings. With a tune playing, it continues from the same
+    // audible position with a short crossfade, once the new engine has caught up (which
+    // takes as long as emulating the tune up to there). sampleRate is ignored: the player
+    // renders at the output's rate.
+    void setEngineSettings(const EngineSettings& settings);
+
+    void setVolume(float linear);
+    void setMuted(bool muted);
+
+    // Current state; the reference stays valid until the next call. Cheap: call it every
+    // frame.
+    const PlayerSnapshot& snapshot();
+
+    // Called on the worker thread whenever the snapshot changes in a way the UI should
+    // show without waiting for its next frame (a load finished, an error, a seek done, an
+    // engine switch taken over). Keep it short, e.g. push an SDL event.
+    void setWakeCallback(std::function<void()> wake);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace flipsid

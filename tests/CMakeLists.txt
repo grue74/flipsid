@@ -19,6 +19,7 @@ add_executable(flipsid_tests
     log_test.cpp
     ui_test.cpp
     player_session_test.cpp
+    player_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE

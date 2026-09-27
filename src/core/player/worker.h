@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The player's worker thread: runs the UI's commands. It reads and parses tunes, creates
+// sessions and fast-forwards them, hands them to the render thread and destroys the ones
+// it gives back. Long jobs (seeks, engine switches) check for new commands between chunks,
+// so a newer command cuts them short, and commands that a later queued one makes moot
+// (a load before another load, a seek before another seek) are skipped. See player.h.
+
+#pragma once
+
+#include "shared.h"
+
+#include <flipsid/player/tune_files.h>
+
+#include <chrono>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace flipsid::player_detail {
+
+class Worker {
+public:
+    // An engine switch brings the new session this far ahead of the render thread, and
+    // hands it over once it's at least the margin ahead.
+    static constexpr double switchLeadMs = 100.0;
+    static constexpr double switchMarginMs = 30.0;
+
+    explicit Worker(Shared& shared);
+    ~Worker();
+
+    Worker(const Worker&) = delete;
+    Worker& operator=(const Worker&) = delete;
+
+    // The thread body; returns when Shared::quit is set.
+    void run();
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    // What a long job does with a command that arrives while it runs.
+    enum class Interrupt {
+        Continue, // taken over by the job, which goes on
+        Restart,  // taken over; the job starts again with a new session
+        Stop,     // taken over; the job is done
+        Abort,    // not the job's business: left queued for the main loop, the job ends
+    };
+
+    // Moves what's in the queue into pending_, which the worker reads commands from.
+    void fetchCommands();
+    bool takeCommand(Command& command);
+    // Whether a command later in pending_ makes this one moot; if so, applies what of it
+    // still matters.
+    bool skipSuperseded(Command& command);
+    void handle(Command& command);
+    void load(Command& command);
+    void replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
+                   bool seeking);
+    void switchEngine(const EngineSettings& settings);
+    void restore();
+
+    // Checks for a command during a long job. absorb(command) says what the job does with
+    // it; on Abort the command stays queued for the main loop.
+    template <typename Absorb>
+    Interrupt poll(Absorb&& absorb);
+
+    std::unique_ptr<Session> makeSession(std::uint32_t subtune, const EngineSettings& settings,
+                                         std::optional<std::uint32_t> lineage, std::string& error);
+    OutputFormat format() const;
+    std::uint32_t newSerial();
+    std::uint32_t stepSubtune(int step) const;
+    // Whether the playing session's settings lag behind settings_ with nothing else to do.
+    bool needsSwitch() const;
+    std::uint64_t framesFor(std::uint64_t ms, std::uint32_t sampleRate) const;
+    void send(RenderMessage message);
+    void releaseHold(std::optional<std::uint32_t> hold);
+    void collectRetired();
+    void waitForWork();
+    void publish(bool wakeUi);
+    void reportError(const std::string& message);
+
+    Shared& s_;
+    std::deque<Command> pending_;
+
+    // The tune being played: everything needed to make more sessions of it.
+    std::unique_ptr<TuneFiles> files_;
+    std::shared_ptr<const TuneInfo> tune_;
+    std::uint32_t subtune_ = 0;
+    std::uint16_t powerOnDelay_ = 0;
+    EngineSettings settings_;        // for new sessions
+    EngineSettings playingSettings_; // of the newest session handed over
+    std::uint32_t lineage_ = 0;      // of the newest Replace handed over; 0 before any
+
+    std::uint32_t serial_ = 0;
+    std::uint32_t outstanding_ = 0; // sessions handed over and not returned yet
+    // An engine switch waiting to hear whether the render thread took its session.
+    std::uint32_t awaitedSerial_ = 0;
+    EngineSettings awaitedSettings_;
+    std::unique_ptr<Session> rejected_;
+    // A session that went stale with a device change, to be recreated at this position.
+    struct Restore {
+        std::uint32_t lineage;
+        std::uint64_t ms;
+        std::optional<std::uint32_t> hold;
+    };
+    std::optional<Restore> restore_;
+
+    WorkerStatus status_;
+    Clock::time_point lastProgress_{};
+};
+
+} // namespace flipsid::player_detail

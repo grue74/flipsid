@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// What the player's three threads share: the queues between them, the snapshots they
+// publish and a few atomics. See player.h for the overall design.
+//
+//   UI --commands--> worker --RenderMessage--> render thread
+//   UI <--WorkerStatus-- worker <--Retired-- render thread --RenderStatus--> UI
+
+#pragma once
+
+#include <flipsid/common/spsc_queue.h>
+#include <flipsid/common/triple_buffer.h>
+#include <flipsid/engines/engine_settings.h>
+#include <flipsid/output/audio_output.h>
+#include <flipsid/player/player.h>
+#include <flipsid/player/session.h>
+#include <flipsid/player/stream_map.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace flipsid::player_detail {
+
+struct Command {
+    enum class Kind : std::uint8_t {
+        LoadFile,
+        LoadData,
+        Stop,
+        SelectSubtune,
+        StepSubtune,
+        Seek,
+        SetEngine,
+        Restart, // the current subtune from its start, playing (after a failure)
+    };
+    Kind kind = Kind::Stop;
+    std::optional<std::uint32_t> hold; // the output hold the UI took for this command
+    std::uint32_t subtune = 0;          // Load*, SelectSubtune
+    int step = 0;                       // StepSubtune
+    std::uint64_t ms = 0;               // Seek
+    std::string name;                   // LoadFile: the path; LoadData: the name
+    std::vector<std::uint8_t> data;     // LoadData
+    EngineSettings settings;            // SetEngine
+};
+
+struct RenderMessage {
+    enum class Kind : std::uint8_t {
+        Replace,     // flush the ring and play this session from its position
+        Continue,    // switch to this session where the playing one reaches its position
+        ReleaseHold, // a transition was abandoned: let the old audio play on
+    };
+    Kind kind = Kind::ReleaseHold;
+    std::optional<std::uint32_t> hold; // Replace, ReleaseHold
+    std::unique_ptr<Session> session;  // Replace, Continue
+};
+
+struct Retired {
+    enum class Reason : std::uint8_t {
+        Finished,   // played and replaced
+        Superseded, // never played: a newer session came first
+        Rejected,   // a Continue the render thread couldn't take (it had played past it)
+        Failed,     // the emulation stopped (CPU jam)
+        Stale,      // made for an output format that has since changed
+    };
+    Reason reason = Reason::Finished;
+    std::unique_ptr<Session> session;
+    std::optional<std::uint32_t> hold; // Stale: the hold its Replace carried
+    std::uint64_t resumeFrame = 0;     // Stale: where to recreate it, at its own rate
+};
+
+// The format new sessions must render at, packed into one atomic so it's read
+// consistently. The generation changes whenever the ring does.
+struct OutputFormat {
+    std::uint32_t sampleRate = 0;
+    std::uint32_t channels = 0;
+    std::uint32_t generation = 0;
+
+    std::uint64_t pack() const noexcept
+    {
+        return std::uint64_t{generation} << 32 | std::uint64_t{channels & 0xFF} << 24 |
+               (sampleRate & 0xFFFFFF);
+    }
+    static OutputFormat unpack(std::uint64_t word) noexcept
+    {
+        return {static_cast<std::uint32_t>(word & 0xFFFFFF),
+                static_cast<std::uint32_t>(word >> 24 & 0xFF),
+                static_cast<std::uint32_t>(word >> 32)};
+    }
+};
+
+// The render thread's position in its current lineage, for the worker's engine switches.
+struct RenderPosition {
+    std::uint32_t lineage = 0; // low 16 bits
+    std::uint64_t frame = 0;   // low 48 bits: 46 years at 192 kHz
+
+    static constexpr std::uint32_t lineageMask = 0xFFFF;
+    std::uint64_t pack() const noexcept
+    {
+        return std::uint64_t{lineage & lineageMask} << 48 | (frame & 0xFFFFFFFFFFFFull);
+    }
+    static RenderPosition unpack(std::uint64_t word) noexcept
+    {
+        return {static_cast<std::uint32_t>(word >> 48), word & 0xFFFFFFFFFFFFull};
+    }
+};
+
+struct WorkerStatus {
+    std::shared_ptr<const TuneInfo> tune;
+    std::uint32_t subtune = 0;
+    EngineSettings settings;
+    PlayerActivity activity = PlayerActivity::Idle;
+    float progress = 0.0f;
+    std::uint64_t seekTargetMs = 0;
+    std::string lastError;
+    std::uint32_t errorCount = 0;
+    std::uint32_t commandsDone = 0;
+};
+
+struct RenderStatus {
+    StreamMap map;
+    std::uint32_t generation = 0;
+    bool hasSession = false;
+    bool failed = false; // the last session failed and nothing plays
+    float load = 0.0f;
+};
+
+// GCC 10's libstdc++ waits on steady_clock with pthread_cond_clockwait, which GCC 10's
+// ThreadSanitizer doesn't intercept: it then misses the unlock inside the wait and reports
+// false double locks and races. Its interceptors do know pthread_cond_timedwait, which a
+// system_clock deadline uses. Only in such builds: a wall-clock jump would stretch a wait.
+#if defined(__GLIBCXX__) && defined(__SANITIZE_THREAD__)
+#define FLIPSID_WAIT_ON_SYSTEM_CLOCK 1
+#elif defined(__GLIBCXX__) && defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define FLIPSID_WAIT_ON_SYSTEM_CLOCK 1
+#endif
+#endif
+
+// Wakes a sleeping thread. notify() is sticky: a wait that starts after it returns at once.
+class Wakeup {
+public:
+    void notify()
+    {
+        {
+            std::lock_guard lock(mutex_);
+            signaled_ = true;
+        }
+        cv_.notify_one();
+    }
+
+    template <typename Rep, typename Period>
+    void waitFor(std::chrono::duration<Rep, Period> timeout)
+    {
+        std::unique_lock lock(mutex_);
+#ifdef FLIPSID_WAIT_ON_SYSTEM_CLOCK
+        cv_.wait_until(lock,
+                       std::chrono::system_clock::now() +
+                           std::chrono::duration_cast<std::chrono::system_clock::duration>(timeout),
+                       [this] { return signaled_; });
+#else
+        cv_.wait_for(lock, timeout, [this] { return signaled_; });
+#endif
+        signaled_ = false;
+    }
+
+    void wait()
+    {
+        std::unique_lock lock(mutex_);
+        cv_.wait(lock, [this] { return signaled_; });
+        signaled_ = false;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    bool signaled_ = false;
+};
+
+struct Shared {
+    explicit Shared(AudioOutput& out) : output(out) {}
+
+    AudioOutput& output;
+
+    SpscQueue<Command, 64> commands;       // UI -> worker
+    SpscQueue<RenderMessage, 16> toRender; // worker -> render
+    SpscQueue<Retired, 32> retired;        // render -> worker
+    TripleBuffer<WorkerStatus> workerStatus;
+    TripleBuffer<RenderStatus> renderStatus;
+    Wakeup workerWake;
+    Wakeup renderWake;
+    std::atomic<bool> quit{false};
+
+    std::atomic<std::uint64_t> outputFormat{0};    // UI -> worker (OutputFormat)
+    std::atomic<std::uint64_t> renderPosition{0};  // render -> worker (RenderPosition)
+    std::atomic<std::uint32_t> acceptedSerial{0};  // render -> worker: last Continue taken
+
+    // The UI parks the render thread while it replaces the output device.
+    std::atomic<bool> parkRequest{false};
+    std::atomic<bool> parked{false};
+
+    std::mutex wakeMutex;
+    std::function<void()> wake; // under wakeMutex
+};
+
+} // namespace flipsid::player_detail

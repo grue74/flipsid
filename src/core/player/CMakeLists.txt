@@ -3,8 +3,11 @@
 # into the output's ring.
 
 add_library(flipsid_player STATIC
+    player.cpp
+    renderer.cpp
     session.cpp
     tune_files.cpp
+    worker.cpp
 )
 add_library(flipsid::player ALIAS flipsid_player)
 
@@ -12,9 +15,10 @@ target_include_directories(flipsid_player PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
+find_package(Threads REQUIRED)
 target_link_libraries(flipsid_player
     PUBLIC flipsid::common flipsid::output flipsid::engines
-    PRIVATE ext::sidplayfp
+    PRIVATE flipsid::log ext::sidplayfp Threads::Threads
 )
 
 flipsid_configure_target(flipsid_player)
