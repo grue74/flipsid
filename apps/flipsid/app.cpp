@@ -1073,10 +1073,10 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     if (c.stop || c.previousSubtune || c.nextSubtune || c.subtune) {
         logged_.seekRequested.reset(); // what the log would time is gone
     }
-    // Next and previous at the last or first subtune do nothing (Player::nextSubtune()).
-    const bool stepsSubtune =
-        s.tune && ((c.nextSubtune && s.subtune < s.tune->subtunes) ||
-                   (c.previousSubtune && s.subtune > 1));
+    // Next and previous at the last or first subtune do nothing. The player knows which
+    // subtune it's moving to; s.subtune is the one still heard.
+    const bool stepsSubtune = (c.nextSubtune && player_->canStepSubtune(1)) ||
+                              (c.previousSubtune && player_->canStepSubtune(-1));
     if (c.stop || stepsSubtune || c.subtune || c.seekMs) {
         reopenForTransition();
     }

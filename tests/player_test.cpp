@@ -363,6 +363,8 @@ TEST_CASE("Player switches subtunes")
     }
 
     // Out of range: next on the last or previous on the first does nothing.
+    CHECK_FALSE(player.canStepSubtune(-1));
+    CHECK(player.canStepSubtune(1));
     player.previousSubtune();
     CHECK_FALSE(player.snapshot().busy);
     player.nextSubtune();
@@ -371,6 +373,8 @@ TEST_CASE("Player switches subtunes")
     player.nextSubtune();
     REQUIRE(waitUntilIdle(player));
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 3; }));
+    CHECK_FALSE(player.canStepSubtune(1));
+    CHECK(player.canStepSubtune(-1));
     player.nextSubtune();
     CHECK_FALSE(player.snapshot().busy);
     CHECK(player.snapshot().subtune == 3);

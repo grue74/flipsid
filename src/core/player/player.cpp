@@ -302,12 +302,22 @@ void Player::selectSubtune(std::uint32_t subtune)
     impl_->send(std::move(command));
 }
 
+bool Player::canStepSubtune(int step) const
+{
+    const Impl& d = *impl_;
+    const PlayerSnapshot& s = d.snapshot;
+    if (!s.tune) {
+        return true; // still loading: the worker checks (StepSubtune)
+    }
+    const std::uint32_t subtune = d.shared.workerStatus.read().subtune;
+    return step > 0 ? subtune < s.tune->subtunes : step < 0 && subtune > 1;
+}
+
 void Player::nextSubtune()
 {
     Impl& d = *impl_;
-    const PlayerSnapshot& s = d.snapshot;
     // Known to be the last one: nothing to do (and no fade out and in).
-    if (s.tune && d.shared.workerStatus.read().subtune >= s.tune->subtunes) {
+    if (!canStepSubtune(1)) {
         return;
     }
     Command command;
@@ -320,7 +330,7 @@ void Player::nextSubtune()
 void Player::previousSubtune()
 {
     Impl& d = *impl_;
-    if (d.snapshot.tune && d.shared.workerStatus.read().subtune <= 1) {
+    if (!canStepSubtune(-1)) {
         return;
     }
     Command command;

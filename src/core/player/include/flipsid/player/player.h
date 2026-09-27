@@ -156,6 +156,10 @@ public:
     void selectSubtune(std::uint32_t subtune);
     void nextSubtune();
     void previousSubtune();
+    // Whether nextSubtune() (step 1) or previousSubtune() (-1) would do anything: not at
+    // the last or first subtune. Goes by the subtune the player is on or moving to, which
+    // snapshot().subtune shows only once it's heard.
+    bool canStepSubtune(int step) const;
 
     // Continues from ms into the current subtune, keeping play/pause. Always emulates
     // from the start of the subtune, so far seeks take a while (activity Seeking).
