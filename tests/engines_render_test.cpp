@@ -3,8 +3,10 @@
 // core/engines: both engines, set up by the factory, render the hand-made PSIDs in
 // tests/fixtures/psid_fixture.h, and each setting audibly does what it says.
 //
-// reSIDfp's output varies by up to about 10 LSB between runs (DESIGN §2.4), so its
-// comparisons use thresholds. Classic reSID is deterministic.
+// reSIDfp's output isn't reproducible: it dithers with noise from a table all reSIDfp chips
+// in the process share (tests/sanitizers/tsan.supp), so two identical renders differ by
+// up to tens of LSB depending on what ran before (DESIGN §2.4). Its comparisons use
+// thresholds. Classic reSID is deterministic.
 
 #include "fixtures/engine_fixture.h"
 #include "fixtures/psid_fixture.h"

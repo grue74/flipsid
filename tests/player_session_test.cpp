@@ -330,7 +330,7 @@ TEST_CASE("Fast-forward lands exactly on the target, in the same state as render
         const std::vector<float> expected(all.begin() + static_cast<std::ptrdiff_t>(target * 2), all.end());
         CHECK(after == expected);
     }
-    SUBCASE("reSIDfp: the same within its run-to-run noise")
+    SUBCASE("reSIDfp: the same within its shared-dither noise")
     {
         auto rendered = makeSession(files, Engine::ReSidFp);
         const auto all = take(*rendered, target + 4800);

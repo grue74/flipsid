@@ -1,7 +1,13 @@
 # ThreadSanitizer suppressions for the tsan preset (CMakePresets.json passes this file in
 # TSAN_OPTIONS). Only races in third-party code we don't patch belong here.
 
-# libresidfp builds its filter tables on several threads that share a noise generator
-# without a lock (upstream bug, DESIGN §2.4). It only adds noise to the table values,
-# which is why reSIDfp's output differs by a few LSB between runs.
+# libresidfp dithers every voice's level on every clock, in the render path, with noise
+# from one 1024-entry table per chip model whose index is a plain (non-atomic) member of a
+# process-wide singleton (FilterModelConfig::Randomnoise::getNoise(), libresidfp 1.2.2).
+# Every reSIDfp chip in the process, on any thread, steps that shared index: the player's
+# render thread and its worker's fast-forwards race on it, and the filter-table builders
+# at startup too. Benign in practice (the index is masked to 0..1023), but a data race
+# on the real-time path, and it makes reSIDfp sessions depend on each other: a render
+# differs from an identical one by up to tens of LSB, depending on what else ran in the
+# process before (measured 2026-09). Upstream fix: a per-Filter or thread_local index.
 race:reSIDfp::FilterModelConfig::Randomnoise::getNoise

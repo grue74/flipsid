@@ -535,8 +535,8 @@ TEST_CASE("Player switches engines at the same position without a gap")
     CHECK(player.snapshot().errorCount == 0);
 }
 
-// Within one process reSIDfp renders the same every time (its run-to-run noise comes from
-// the filter tables, built once per process), but allow a little anyway.
+// reSIDfp doesn't render the same twice, even within one process: every chip draws dither
+// noise from a table shared by all of them (tests/sanitizers/tsan.supp). Hence a tolerance.
 std::size_t firstAway(const std::vector<float>& frames, const std::vector<float>& reference,
                       std::size_t from, float tolerance)
 {
