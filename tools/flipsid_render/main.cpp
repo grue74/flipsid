@@ -8,8 +8,10 @@
 //   flipsid-render --engine resid --seconds 60 tune.sid tune-resid.wav
 //   flipsid-render --lufs -20 tune.sid out.wav        normalised to -20 LUFS
 
+#include "render_options.h"
 #include "utf8_args.h"
 
+#include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/engines/tpdf_dither.h>
 #include <flipsid/player/session.h>
@@ -30,6 +32,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,222 +40,7 @@
 namespace flipsid {
 namespace {
 
-struct Options {
-    EngineSettings settings;
-    std::uint32_t subtune = 0; // 0 = the start subtune
-    double seconds = 60.0;
-    std::uint32_t rate = 48000;
-    std::uint32_t channels = 0; // 0 = 2 for multi-SID tunes, else 1
-    bool floatOutput = false;
-    std::optional<double> targetLufs;
-    double gainDb = 0.0;
-    bool quiet = false;
-    std::string input;
-    std::string output;
-};
-
-void printUsage(std::FILE* stream)
-{
-    std::fputs(
-        "Usage: flipsid-render [options] in.sid out.wav\n"
-        "Renders a tune offline through flipSID's engines and prints its EBU R128 loudness.\n"
-        "\n"
-        "  --engine residfp|resid          emulation (default residfp)\n"
-        "  --sampling interpolate|resample (default resample)\n"
-        "  --fast                          reSID fast sampling\n"
-        "  --dither                        reSID dither where the output is rounded\n"
-        "  --no-filter                     no filter emulation\n"
-        "  --chip auto|6581|8580           (default auto: the tune's header)\n"
-        "  --clock auto|pal|ntsc           (default auto)\n"
-        "  --bias6581 MV, --bias8580 MV    reSID filter bias in millivolts (default 0)\n"
-        "  --curve6581 X, --curve8580 X    reSIDfp filter curves, 0..1 (default 0.5)\n"
-        "  --digi-boost                    8580 digi boost\n"
-        "  --subtune N                     (default: the tune's start subtune)\n"
-        "  --seconds S                     length (default 60)\n"
-        "  --rate HZ                       sample rate (default 48000)\n"
-        "  --channels 1|2                  (default: 2 for multi-SID tunes, else 1)\n"
-        "  --float                         32-bit float WAV (default 16-bit PCM)\n"
-        "  --lufs TARGET                   scale to this integrated loudness\n"
-        "  --gain DB                       extra gain (after --lufs)\n"
-        "  --quiet                         print only the result line\n"
-        "\n"
-        "16-bit output that's scaled is rounded with triangular dither. The last line is\n"
-        "machine-readable: loudness (LUFS) before scaling, gain (dB), true peak after\n"
-        "scaling (dBTP) and clipped samples.\n",
-        stream);
-}
-
-bool parseNumber(const char* text, double& value)
-{
-    char* end = nullptr;
-    value = std::strtod(text, &end);
-    return end != text && *end == '\0' && std::isfinite(value);
-}
-
-bool parse(int argc, char* argv[], Options& options)
-{
-    std::vector<std::string> files;
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg = argv[i];
-        const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
-        const auto takeValue = [&](const char* what) -> const char* {
-            if (value == nullptr) {
-                std::fprintf(stderr, "flipsid-render: %s needs a value\n", what);
-                return nullptr;
-            }
-            ++i;
-            return value;
-        };
-        const auto takeNumber = [&](const char* what, double& number) {
-            const char* text = takeValue(what);
-            if (text == nullptr) {
-                return false;
-            }
-            if (!parseNumber(text, number)) {
-                std::fprintf(stderr, "flipsid-render: %s: '%s' isn't a number\n", what, text);
-                return false;
-            }
-            return true;
-        };
-        double number = 0.0;
-        EngineSettings& s = options.settings;
-        if (arg == "-h" || arg == "--help") {
-            printUsage(stdout);
-            std::exit(0);
-        } else if (arg == "--engine") {
-            const char* v = takeValue("--engine");
-            if (v == nullptr) {
-                return false;
-            }
-            if (std::strcmp(v, "residfp") == 0) {
-                s.engine = Engine::ReSidFp;
-            } else if (std::strcmp(v, "resid") == 0) {
-                s.engine = Engine::ReSid;
-            } else {
-                std::fprintf(stderr, "flipsid-render: unknown engine '%s'\n", v);
-                return false;
-            }
-        } else if (arg == "--sampling") {
-            const char* v = takeValue("--sampling");
-            if (v == nullptr) {
-                return false;
-            }
-            if (std::strcmp(v, "interpolate") == 0) {
-                s.sampling = Sampling::Interpolate;
-            } else if (std::strcmp(v, "resample") == 0) {
-                s.sampling = Sampling::Resample;
-            } else {
-                std::fprintf(stderr, "flipsid-render: unknown sampling '%s'\n", v);
-                return false;
-            }
-        } else if (arg == "--chip") {
-            const char* v = takeValue("--chip");
-            if (v == nullptr) {
-                return false;
-            }
-            if (std::strcmp(v, "auto") == 0) {
-                s.chip = ChipModel::Auto;
-            } else if (std::strcmp(v, "6581") == 0) {
-                s.chip = ChipModel::Mos6581;
-            } else if (std::strcmp(v, "8580") == 0) {
-                s.chip = ChipModel::Mos8580;
-            } else {
-                std::fprintf(stderr, "flipsid-render: unknown chip '%s'\n", v);
-                return false;
-            }
-        } else if (arg == "--clock") {
-            const char* v = takeValue("--clock");
-            if (v == nullptr) {
-                return false;
-            }
-            if (std::strcmp(v, "auto") == 0) {
-                s.clock = ClockMode::Auto;
-            } else if (std::strcmp(v, "pal") == 0) {
-                s.clock = ClockMode::Pal;
-            } else if (std::strcmp(v, "ntsc") == 0) {
-                s.clock = ClockMode::Ntsc;
-            } else {
-                std::fprintf(stderr, "flipsid-render: unknown clock '%s'\n", v);
-                return false;
-            }
-        } else if (arg == "--fast") {
-            s.fastSampling = true;
-        } else if (arg == "--dither") {
-            s.dither = true;
-        } else if (arg == "--no-filter") {
-            s.filter = false;
-        } else if (arg == "--digi-boost") {
-            s.digiBoost = true;
-        } else if (arg == "--bias6581" || arg == "--bias") { // --bias: the old name
-            if (!takeNumber("--bias6581", s.residBias6581)) {
-                return false;
-            }
-        } else if (arg == "--bias8580") {
-            if (!takeNumber("--bias8580", s.residBias8580)) {
-                return false;
-            }
-        } else if (arg == "--curve6581") {
-            if (!takeNumber("--curve6581", s.filter6581Curve)) {
-                return false;
-            }
-        } else if (arg == "--curve8580") {
-            if (!takeNumber("--curve8580", s.filter8580Curve)) {
-                return false;
-            }
-        } else if (arg == "--subtune") {
-            if (!takeNumber("--subtune", number) || number < 1 || number > 256) {
-                std::fprintf(stderr, "flipsid-render: --subtune must be 1..256\n");
-                return false;
-            }
-            options.subtune = static_cast<std::uint32_t>(number);
-        } else if (arg == "--seconds") {
-            if (!takeNumber("--seconds", options.seconds) || options.seconds <= 0.0 ||
-                options.seconds > 24 * 3600.0) {
-                std::fprintf(stderr, "flipsid-render: --seconds must be above 0 (and a day at most)\n");
-                return false;
-            }
-        } else if (arg == "--rate") {
-            if (!takeNumber("--rate", number) || number < minSampleRate || number > maxSampleRate) {
-                std::fprintf(stderr, "flipsid-render: --rate must be %u..%u\n", minSampleRate,
-                             maxSampleRate);
-                return false;
-            }
-            options.rate = static_cast<std::uint32_t>(number);
-        } else if (arg == "--channels") {
-            if (!takeNumber("--channels", number) || (number != 1.0 && number != 2.0)) {
-                std::fprintf(stderr, "flipsid-render: --channels must be 1 or 2\n");
-                return false;
-            }
-            options.channels = static_cast<std::uint32_t>(number);
-        } else if (arg == "--float") {
-            options.floatOutput = true;
-        } else if (arg == "--lufs") {
-            if (!takeNumber("--lufs", number) || number > 0.0 || number < -70.0) {
-                std::fprintf(stderr, "flipsid-render: --lufs must be -70..0\n");
-                return false;
-            }
-            options.targetLufs = number;
-        } else if (arg == "--gain") {
-            if (!takeNumber("--gain", options.gainDb)) {
-                return false;
-            }
-        } else if (arg == "--quiet" || arg == "-q") {
-            options.quiet = true;
-        } else if (arg.starts_with("-") && arg.size() > 1) {
-            std::fprintf(stderr, "flipsid-render: unknown option '%s'\n", argv[i]);
-            return false;
-        } else {
-            files.emplace_back(arg);
-        }
-    }
-    if (files.size() != 2) {
-        std::fprintf(stderr, "flipsid-render: needs an input tune and an output file\n");
-        return false;
-    }
-    options.input = files[0];
-    options.output = files[1];
-    return true;
-}
+using render::Options;
 
 // Little-endian writers for the WAV header.
 void put16(std::vector<std::uint8_t>& out, std::uint32_t value)
@@ -489,6 +277,16 @@ int run(const Options& options)
             std::printf("%s%s", i > 0 ? " + " : "", s.chips[i] == ChipModel::Mos8580 ? "8580" : "6581");
         }
         std::printf(", %s\n", s.clock == ClockMode::Ntsc ? "NTSC" : "PAL");
+        const auto printChip = [&s](ChipModel model, std::string_view preset) {
+            const ChipValues values = chipValues(s.settings, model);
+            std::printf("%s:     %.*s: reSIDfp curve %.2f, %s combined waveforms; reSID bias "
+                        "%+.0f mV\n",
+                        model == ChipModel::Mos8580 ? "8580" : "6581",
+                        static_cast<int>(preset.size()), preset.data(), values.filterCurve,
+                        combinedWaveformsName(values.combinedWaveforms).data(), values.residBias);
+        };
+        printChip(ChipModel::Mos6581, presetName(s.settings.preset6581));
+        printChip(ChipModel::Mos8580, presetName(s.settings.preset8580));
         const double seconds = static_cast<double>(samples.size() / channels) / options.rate;
         std::printf("rendered: %.1f s in %.2f s (%.0fx real time) to %s (%s)\n", seconds,
                     renderSeconds, renderSeconds > 0.0 ? seconds / renderSeconds : 0.0,
@@ -516,12 +314,22 @@ int run(const Options& options)
 
 int main(int argc, char* argv[])
 {
+    using namespace flipsid::render;
     flipsid::tools::Utf8Args args(argc, argv);
-    flipsid::Options options;
-    if (!flipsid::parse(args.argc(), args.argv(), options)) {
-        std::fputc('\n', stderr);
-        flipsid::printUsage(stderr);
+    const std::span<const char* const> arguments(args.argv() + 1,
+                                                 static_cast<std::size_t>(args.argc() - 1));
+    Options options;
+    std::string error;
+    switch (parseOptions(arguments, options, error)) {
+    case Parsed::Help:
+        printUsage(stdout);
+        return 0;
+    case Parsed::Error:
+        std::fprintf(stderr, "flipsid-render: %s\n\n", error.c_str());
+        printUsage(stderr);
         return 2;
+    case Parsed::Ok:
+        break;
     }
     return flipsid::run(options);
 }

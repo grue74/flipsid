@@ -248,8 +248,11 @@ recording feature (§8) will need.
   - `tools/flipsid_render` (`flipsid-render`, built by default, never installed) renders a
     tune through the player's own session code, with every engine option, to 16-bit or
     float WAV. It prints EBU R128 loudness, scales to a target with `--lufs`, and warns
-    about full-scale samples inside the engine. `render_ab.sh` renders the A/B set (§2.4)
-    into `out/ab/` (git-ignored).
+    about full-scale samples inside the engine. Chip presets come with `--preset6581
+    default|r2|r3|r4` and `--preset8580 default|r5`; `--curve…`, `--waveforms…` and
+    `--bias…` then override them wherever they are on the line (§2.4). Its command line
+    is a small library (`render_options.cpp`) so the tests parse it. `render_ab.sh`
+    renders the A/B set (§2.4) into `out/ab/` (git-ignored).
   - `tools/player_probe` (play, seek and A/B on a real device; `--bench` for speeds) and
     `tools/audio_probe` (a sine through `AudioOutput`) are manual checks per platform,
     built only with the tests.
