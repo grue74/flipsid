@@ -70,7 +70,8 @@ fs::path findHvsc(std::string& whyNot)
     return {};
 }
 
-// Just enough of Songlengths.md5 for this test (the real parser is core/songlengths).
+// Just enough of Songlengths.md5 for this test (the real parser is core/library's
+// SongLengths, tested in library_song_lengths_test.cpp and library_hvsc_test.cpp).
 // Entries are a "; /HVSC/path.sid" comment line followed by "<md5>=<lengths>"; lines
 // end in CRLF.
 std::map<std::string, std::string> readMd5s(const fs::path& songlengths)
