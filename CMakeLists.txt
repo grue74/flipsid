@@ -14,6 +14,14 @@ if(CMAKE_HOST_APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 endif()
 
+# MSVC: the C and C++ runtime linked into the executable (/MT), for every target including
+# SDL. With CMake's default /MD, flipsid.exe would need VCRUNTIME140(_1).dll and
+# MSVCP140.dll, which a clean Windows 10 only has after the VC++ Redistributable is
+# installed. Set before project() so that everything created after it follows (CMP0091).
+if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 project(flipsid
     VERSION 0.1.0
     DESCRIPTION "C64 SID player"
