@@ -46,21 +46,45 @@ std::uint16_t powerOnDelayFor(std::string_view md5)
     return static_cast<std::uint16_t>(hash % (SidConfig::MAX_POWER_ON_DELAY + 1u));
 }
 
-void convertFrames(const short* in, std::uint32_t inChannels, float* out, std::uint32_t outChannels,
-                   std::size_t frames) noexcept
+ChipMix ChipMix::make(unsigned chips, bool stereo) noexcept
+{
+    // libsidplayfp's SimpleMixer matrix (simpleMixer.h): each further chip is scaled down
+    // by sqrt(count), and in stereo the outer chips lean half to the other side:
+    //   2 chips: L = 1.0 C1 + 0.5 C2, R = 0.5 C1 + 1.0 C2
+    //   3 chips: L = 1.0 C1 + 1.0 C2 + 0.5 C3, R = 0.5 C1 + 1.0 C2 + 1.0 C3
+    ChipMix mix;
+    mix.chips = std::clamp(chips, 1u, maxChips);
+    const float scale = sampleScale / std::sqrt(static_cast<float>(mix.chips));
+    for (unsigned i = 0; i < mix.chips; ++i) {
+        float left = scale;
+        float right = scale;
+        if (stereo && mix.chips > 1) {
+            if (i == 0) {
+                right *= 0.5f;
+            } else if (i == mix.chips - 1) {
+                left *= 0.5f;
+            }
+        }
+        mix.left[i] = left;
+        mix.right[i] = right;
+    }
+    return mix;
+}
+
+void mixChips(const short* const* chips, const ChipMix& mix, float* out, std::uint32_t outChannels,
+              std::size_t frames) noexcept
 {
     const std::size_t extra = outChannels > 2 ? outChannels - 2 : 0;
     for (std::size_t i = 0; i < frames; ++i) {
-        float left;
-        float right;
-        if (inChannels == 1) {
-            left = right = static_cast<float>(in[i]) * sampleScale;
-        } else {
-            left = static_cast<float>(in[2 * i]) * sampleScale;
-            right = static_cast<float>(in[2 * i + 1]) * sampleScale;
+        float left = 0.0f;
+        float right = 0.0f;
+        for (unsigned c = 0; c < mix.chips; ++c) {
+            const auto sample = static_cast<float>(chips[c][i]);
+            left += sample * mix.left[c];
+            right += sample * mix.right[c];
         }
         if (outChannels == 1) {
-            *out++ = inChannels == 1 ? left : 0.5f * (left + right);
+            *out++ = 0.5f * (left + right);
             continue;
         }
         *out++ = left;
@@ -105,11 +129,14 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
         return nullptr;
     }
     applyAfterLoad(*s.engine_, settings);
-    s.engineChannels_ = settings.stereo ? 2 : 1;
+    if (s.engine_->installedSIDs() > ChipMix::maxChips) {
+        error = "the tune needs more SID chips than flipSID mixes";
+        return nullptr;
+    }
+    s.mix_ = ChipMix::make(s.engine_->installedSIDs(), settings.stereo);
 
     s.capacityFrames_ =
         static_cast<std::size_t>(std::ceil(params.sampleRate * maxChipBufferMs / 1000.0));
-    s.mixBuffer_.assign(s.capacityFrames_ * s.engineChannels_, 0);
     s.staging_.assign(s.capacityFrames_ * params.channels, 0.0f);
 
     SessionInfo& info = s.info_;
@@ -141,10 +168,12 @@ void Session::consume(std::size_t frames) noexcept
 
 void Session::stage(std::size_t frames) noexcept
 {
-    const unsigned mixed = engine_->mix(mixBuffer_.data(), static_cast<unsigned>(frames));
-    assert(mixed == frames * engineChannels_);
-    (void)mixed;
-    convertFrames(mixBuffer_.data(), engineChannels_, staging_.data(), info_.channels, frames);
+    // Mixed here in float rather than by sidplayfp::mix(): its int16 result wraps around
+    // from +32767 to -32768 when two or three chips add up past full scale (an assert,
+    // compiled out, is its only check), a full-scale click.
+    std::array<short*, ChipMix::maxChips> chips{};
+    engine_->buffers(chips.data());
+    mixChips(chips.data(), mix_, staging_.data(), info_.channels, frames);
     stagedBegin_ = 0;
     stagedEnd_ = frames;
 }

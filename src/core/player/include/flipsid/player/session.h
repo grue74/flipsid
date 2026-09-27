@@ -67,6 +67,24 @@ struct SessionParams {
     std::uint32_t generation = 0;
 };
 
+// How the chips' outputs add up to the left and right channel, in float gains that also
+// scale 16-bit samples to [-1, 1). Mono is the same for both channels.
+struct ChipMix {
+    static constexpr unsigned maxChips = 3;
+    unsigned chips = 1;
+    std::array<float, maxChips> left{};
+    std::array<float, maxChips> right{};
+
+    static ChipMix make(unsigned chips, bool stereo) noexcept;
+};
+
+// Mixes one chunk of the chips' samples (chips[0..mix.chips), `frames` each) into float
+// frames with outChannels channels: left and right in the first two (their average for a
+// mono output), any further channels silent. Nothing is clipped: two or three loud chips
+// may add up past 1.0, which the output stage's clipper deals with.
+void mixChips(const short* const* chips, const ChipMix& mix, float* out, std::uint32_t outChannels,
+              std::size_t frames) noexcept;
+
 class Session {
 public:
     // The engine runs this many scheduler events per play() call: about 5 ms of emulation
@@ -123,9 +141,8 @@ private:
     std::unique_ptr<sidplayfp> engine_;
 
     SessionInfo info_;
-    std::uint32_t engineChannels_ = 1;
-    std::vector<short> mixBuffer_; // engine output, interleaved at engineChannels_
-    std::vector<float> staging_;   // interleaved at info_.channels
+    ChipMix mix_;
+    std::vector<float> staging_; // interleaved at info_.channels
     std::size_t capacityFrames_ = 0;
     std::size_t stagedBegin_ = 0;
     std::size_t stagedEnd_ = 0;
@@ -133,10 +150,5 @@ private:
     bool failed_ = false;
 };
 
-// Converts one chunk of engine output (mono or interleaved stereo shorts) into float frames
-// with `outChannels` channels: mono goes to the first two channels, stereo to the first
-// two (or is averaged for a mono output), and any further channels are silent.
-void convertFrames(const short* in, std::uint32_t inChannels, float* out, std::uint32_t outChannels,
-                   std::size_t frames) noexcept;
 
 } // namespace flipsid

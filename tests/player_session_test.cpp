@@ -68,29 +68,54 @@ std::vector<float> take(Session& session, std::size_t frames)
     return out;
 }
 
-TEST_CASE("convertFrames maps engine channels onto output channels")
+TEST_CASE("mixChips mixes the chips like libsidplayfp, without wrapping around")
 {
-    const short mono[] = {16384, -32768};
-    const short stereo[] = {16384, -16384, 0, 32767};
+    const short a[] = {16384, -32768, 0};
+    const short b[] = {32767, 32767, 0};
+    const short c[] = {32767, 32767, 16384};
+    const short* one[] = {a};
+    const short* three[] = {c, c, c};
+    const float r2 = 1.0f / std::sqrt(2.0f);
+    const float r3 = 1.0f / std::sqrt(3.0f);
 
-    SUBCASE("mono to stereo duplicates")
+    SUBCASE("one chip goes to both channels as it is")
     {
-        std::vector<float> out(4);
-        convertFrames(mono, 1, out.data(), 2, 2);
-        CHECK(out == std::vector<float>{0.5f, 0.5f, -1.0f, -1.0f});
+        std::vector<float> out(6);
+        mixChips(one, ChipMix::make(1, true), out.data(), 2, 3);
+        CHECK(out == std::vector<float>{0.5f, 0.5f, -1.0f, -1.0f, 0.0f, 0.0f});
     }
-    SUBCASE("stereo to mono averages")
+    SUBCASE("two chips: 1.0 and 0.5 per side, over sqrt(2)")
     {
-        std::vector<float> out(2);
-        convertFrames(stereo, 2, out.data(), 1, 2);
-        CHECK(out[0] == 0.0f);
-        CHECK(out[1] == doctest::Approx(32767.0 / 65536.0));
+        const short* two[] = {a, b};
+        std::vector<float> out(6);
+        mixChips(two, ChipMix::make(2, true), out.data(), 2, 3);
+        CHECK(out[0] == doctest::Approx((0.5 + 0.5 * 32767.0 / 32768.0) * r2));
+        CHECK(out[1] == doctest::Approx((0.25 + 32767.0 / 32768.0) * r2));
+        CHECK(out[2] == doctest::Approx((-1.0 + 0.5 * 32767.0 / 32768.0) * r2));
     }
-    SUBCASE("stereo to four channels leaves the rest silent")
+    SUBCASE("three loud chips go past full scale instead of wrapping to negative")
     {
-        std::vector<float> out(8, 9.0f);
-        convertFrames(stereo, 2, out.data(), 4, 2);
-        CHECK(out == std::vector<float>{0.5f, -0.5f, 0.0f, 0.0f, 0.0f, 32767.0f / 32768.0f, 0.0f, 0.0f});
+        std::vector<float> out(6);
+        mixChips(three, ChipMix::make(3, true), out.data(), 2, 3);
+        // libsidplayfp's int16 mixer turned 2.5 x 32767 / sqrt(3) into a negative number.
+        CHECK(out[0] == doctest::Approx(2.5 * 32767.0 / 32768.0 * r3));
+        CHECK(out[0] > 1.0f);
+        CHECK(out[1] == out[0]);
+        CHECK(out[4] == doctest::Approx(2.5 * 0.5 * r3));
+    }
+    SUBCASE("mono: every chip at the same gain")
+    {
+        std::vector<float> out(3);
+        mixChips(three, ChipMix::make(3, false), out.data(), 1, 3);
+        CHECK(out[0] == doctest::Approx(3.0 * 32767.0 / 32768.0 * r3));
+        CHECK(out[2] == doctest::Approx(1.5 * r3));
+    }
+    SUBCASE("four output channels leave the rest silent")
+    {
+        std::vector<float> out(12, 9.0f);
+        mixChips(one, ChipMix::make(1, true), out.data(), 4, 3);
+        CHECK(out == std::vector<float>{0.5f, 0.5f, 0.0f, 0.0f, -1.0f, -1.0f, 0.0f, 0.0f,
+                                        0.0f, 0.0f, 0.0f, 0.0f});
     }
 }
 
