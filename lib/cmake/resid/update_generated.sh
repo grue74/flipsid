@@ -48,10 +48,8 @@ commit="commit ${pin:-unknown}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# The values configure picks by default, except:
-# - NEW_8580_FILTER=0: the classic Dag Lem filter.cc (linear 8580 filter at 12.5 kHz)
-#   instead of filter8580new.cc, which libsidplayfp 2.16 and VICE build. See the
-#   CMakeLists.txt next to this script for why.
+# The values configure picks by default (NEW_8580_FILTER=1: filter8580new.cc, as VICE and
+# libsidplayfp 2.16 build it), except:
 # - HAVE_BUILTIN_EXPECT: configure probes the build machine; MSVC has no
 #   __builtin_expect, so it's decided per compiler instead.
 # - HAVE_BOOL and HAVE_LOG1P: every C++20 compiler has them.
@@ -74,7 +72,7 @@ trap 'rm -rf "$tmp"' EXIT
 			gsub(/@RESID_INLINING@/, "1")
 			gsub(/@RESID_INLINE@/, "inline")
 			gsub(/@RESID_BRANCH_HINTS@/, "1")
-			gsub(/@NEW_8580_FILTER@/, "0")
+			gsub(/@NEW_8580_FILTER@/, "1")
 			gsub(/@HAVE_BOOL@/, "1")
 			gsub(/@HAVE_LOG1P@/, "1")
 		}
@@ -114,7 +112,7 @@ What reSID's \`configure\` would generate, for the classic reSID 1.0 that
 
 | File | Made from | Notes |
 |---|---|---|
-| \`siddefs.h\` | \`siddefs.h.in\` | Default configure values (inlining and branch hints on), except \`NEW_8580_FILTER\` = 0 (the classic filter; see the wrapper's CMakeLists.txt) and \`HAVE_BUILTIN_EXPECT\`, decided per compiler (MSVC has no \`__builtin_expect\`). One addition: it includes flipSID's \`resid_rand.h\`, reSID's own \`rand()\` (see that header) |
+| \`siddefs.h\` | \`siddefs.h.in\` | Default configure values (inlining and branch hints on, \`NEW_8580_FILTER\` = 1: \`filter8580new.cc\`, as VICE builds it), except \`HAVE_BUILTIN_EXPECT\`, decided per compiler (MSVC has no \`__builtin_expect\`). One addition: it includes flipSID's \`resid_rand.h\`, reSID's own \`rand()\` (see that header) |
 
 Not tracked: the eight waveform tables (\`wave6581__ST.h\` ...) that the reSID build makes
 from the \`.dat\` samples with \`samp2src.pl\` (Perl). They're a plain byte-to-text

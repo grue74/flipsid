@@ -54,9 +54,13 @@ struct EngineSettings {
     // reSIDfp only: filter centre frequency, 0 (dark) to 1 (bright).
     double filter6581Curve = 0.5;
     double filter8580Curve = 0.5;
-    // reSID only: 6581 filter DAC bias in millivolts. Positive values raise the cutoff
-    // for a given FC register value. JSIDPlay2's reSID presets use 0.
+    // reSID only: filter bias in millivolts, the same numbers as VICE's reSID settings
+    // (SidResidFilterBias, SidResid8580FilterBias). Positive values raise the cutoff for
+    // a given FC register value. On the 6581 it's added to the cutoff DAC's output (VICE's
+    // default is +500 mV); on the 8580 it moves the gate voltage of the filter's
+    // integrators (VICE's default is 0).
     double residBias6581 = 0.0;
+    double residBias8580 = 0.0;
     // libsidplayfp accepts 8000..192000 Hz.
     std::uint32_t sampleRate = 48000;
     bool stereo = true;
@@ -66,10 +70,14 @@ struct EngineSettings {
 
 inline constexpr std::uint32_t minSampleRate = 8000;
 inline constexpr std::uint32_t maxSampleRate = 192000;
-// +-millivolts. That covers the whole useful range: below -2500 mV the filter is closed
-// at every FC value, and from about +3500 mV reSID's cutoff arithmetic folds back at high
-// FC values (measured 2026-09).
+// +-millivolts. That covers the whole useful 6581 range: below about -2000 mV the filter
+// is closed at every FC value, and at +2500 mV it's open even at FC 0 (14 kHz). From
+// +1600 mV reSID's cutoff arithmetic folds back at the top FC values, audibly from about
+// +3000 mV (measured 2026-09).
 inline constexpr double maxResidBias6581 = 2500.0;
+// VICE's range for the 8580 bias. The cutoff moves monotonically over all of it: at
+// FC 1024 from 2.9 kHz (-5000 mV) through 10 kHz (0) to 15.4 kHz (+5000 mV).
+inline constexpr double maxResidBias8580 = 5000.0;
 
 // What an engine can do, so the UI can hide the settings that have no effect.
 struct EngineCaps {

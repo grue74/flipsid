@@ -76,11 +76,12 @@ class ReSIDEmu::Sid final : public reSID::SID
 public:
     explicit Sid(std::uint32_t ditherSeed) : m_dither(ditherSeed) {}
 
-    // reSID's Filter constructor calls set_w0() before reset() has set fc, so it indexes
-    // its cutoff table with whatever was in the memory: out of bounds on recycled heap
-    // memory, which crashed under AddressSanitizer (it fills new blocks with garbage) and
-    // could in the player, which creates and destroys chips all the time. Zeroed memory
-    // makes fc 0 there, as reset() then sets it anyway.
+    // Zeroed memory, because reSID reads members before it sets them. filter8580new.cc's
+    // Filter constructor works out its routing from filt, mode and voice_mask before
+    // reset() sets them, and gives only the first Filter it builds a filter bias and an
+    // 8580 gate voltage (ReSIDEmu's constructor sets them for every chip). filter.cc, which
+    // we built before, indexed its cutoff table with an unset fc: out of bounds on
+    // recycled heap memory, which crashed under AddressSanitizer.
     static void* operator new(std::size_t size)
     {
         void* memory = ::operator new(size);
@@ -112,17 +113,16 @@ private:
     static_assert(FIXP_SHIFT == TpdfDither::fractionBits);
     static_assert(FIR_SHIFT + 1 == TpdfDither::fractionBits);
 
-    // Unity gain: value has fractionBits - 1 fraction bits, and the doubling makes that
-    // fractionBits. VICE's reSID amplifies by scaleFactor / 2 instead (x1.5 on the 6581,
-    // x2.5 on the 8580, VICE r45158), a gain chosen to go with filter8580new.cc, which
-    // VICE and libsidplayfp 2.16 build. With Dag Lem's filter.cc, which we build
-    // (lib/cmake/resid), that made reSID 3.5 dB (6581) and 8 dB (8580) louder than
-    // reSIDfp and hard-clipped loud 8580 tunes. At unity it's the level reSID 1.0 itself
-    // (and JSIDPlay2's port of it) has: within 0.7 LU of reSIDfp on eight HVSC tunes
-    // (6581, 8580 and 2SID; EBU R128 over 30 s, measured 2026-09), none clipping.
+    // VICE's gain, scaleFactor / 2: x1.5 on the 6581 and x2.5 on the 8580 (VICE r45158,
+    // "makes 6581/8580 nearly the same volume"). value has fractionBits - 1 fraction bits,
+    // so value * scaleFactor has fractionBits at that gain. With filter8580new.cc it puts
+    // both models at reSIDfp's loudness: +0.0 LU (6581) and -0.4 LU (8580) on average
+    // over 80 random HVSC tunes, where unity was 3.5 and 8.4 LU quieter, and none of them
+    // clipped (EBU R128 over 60 s, measured 2026-09). One loud 8580 tune, DRAX's
+    // Expand Side 2, does clip, by up to 2.4 dB in 80 samples in three minutes.
     short amplify(std::int64_t value)
     {
-        const std::int64_t scaled = value * 2;
+        const std::int64_t scaled = value * scaleFactor;
         return m_ditherEnabled ? m_dither.quantise(scaled) : TpdfDither::roundTo16(scaled);
     }
 
@@ -289,6 +289,9 @@ ReSIDEmu::ReSIDEmu(sidbuilder* builder, std::uint32_t seed) : sidemu(builder)
     // sequence from the dither's.
     reSID::seed_rand(seed ^ 0x6A09E667u);
     m_sid = std::make_unique<Sid>(seed);
+    // filter8580new.cc sets the filter bias and the 8580 gate voltage only in the first
+    // Filter it builds (in initReSidTables()); in this one they're still unset.
+    applyBias();
     reset(0);
 }
 
@@ -336,6 +339,12 @@ void ReSIDEmu::bias6581(double millivolts)
     applyBias();
 }
 
+void ReSIDEmu::bias8580(double millivolts)
+{
+    m_bias8580 = millivolts;
+    applyBias();
+}
+
 void ReSIDEmu::dither(bool enable)
 {
     m_sid->setDither(enable);
@@ -343,9 +352,12 @@ void ReSIDEmu::dither(bool enable)
 
 void ReSIDEmu::applyBias()
 {
-    // reSID takes volts and scales them by the current model's op-amp range, so this has
-    // to follow set_chip_model(). The 8580's linear filter ignores the bias.
-    m_sid->adjust_filter_bias(m_is6581 ? m_bias6581 / 1000.0 : 0.0);
+    // One call for both models, in volts: the 6581 adds it to its cutoff DAC's output, the
+    // 8580 turns it into the gate voltage of its integrators' transistors,
+    // 4.8 V x (1.6 + 0.06 x bias). So each chip gets its own model's value, which means
+    // this has to follow set_chip_model(). VICE does the same from SidResidFilterBias and
+    // SidResid8580FilterBias, also in millivolts.
+    m_sid->adjust_filter_bias((m_is6581 ? m_bias6581 : m_bias8580) / 1000.0);
 }
 
 void ReSIDEmu::sampling(float systemClock, float frequency, SidConfig::sampling_method_t method)

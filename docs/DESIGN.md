@@ -346,12 +346,15 @@ Plan and status:
 - Base on **libsidplayfp 3.x** for the newest reSIDfp (6581/8580 filters, combined
   waveforms, `dacLeakage`, `offset6581`, …). Built (M1).
 - Add a **classic reSID 1.0 engine** through our own `sidbuilder` (vendored reSID 1.0 plus
-  the builder from libsidplayfp 2.16), to get the JSIDPlay2/DeepSID sound. Built (M1),
-  see below.
+  the builder from libsidplayfp 2.16). Built (M1), see below: first with Dag Lem's
+  `filter.cc` (the JSIDPlay2/DeepSID sound), since 2026-09-27 with VICE's
+  `filter8580new.cc` (user decision, §10).
 - Sampling option **interpolate** (no sinc) vs. **resample**, and optional **triangular
   dither**. Built (M1); dither on reSID only.
 - An 8580 "Light / Average / Dark" option for reSID (a linear filter at 13400 / 12500 /
-  11700 Hz). Not built yet.
+  11700 Hz) belonged to `filter.cc`. With `filter8580new.cc` the 8580 bias does that job
+  (−2000 mV comes close to `filter.cc`'s curve, below). Offering `filter.cc` as well is a
+  later option (#204, §8).
 - Multi-SID stereo defaults like JSIDPlay2's (§8).
 - The default engine gets picked by A/B listening. `tools/flipsid_render/render_ab.sh`
   renders nine tunes (Commando, Monty on the Run, Wizball, Arkanoid, Cybernoid II, Last
@@ -361,49 +364,118 @@ Plan and status:
   Tab switches engines (§5). Until the pick, `EngineSettings` defaults to reSIDfp.
   **[OPEN]**
 
-#### Classic reSID as built (M1)
+#### Classic reSID as built
 
-- VICE's reSID (`3bf8eff`) is built by `lib/cmake/resid` and driven by our own builder
-  (`flipsid::ReSIDBuilder`, ported from libsidplayfp 2.16.1).
-- **Filter: `filter.cc`** (`NEW_8580_FILTER=0`), Dag Lem's classic model, which is what
-  JSIDPlay2 ports: a linear 8580 filter at 12.5 kHz (JSIDPlay2's "Average", the model the
-  Light/Average/Dark option varies). libsidplayfp 2.16 and VICE build `filter8580new.cc`,
-  which changes the 6581 too (input noise, mixer gain, resonance tables). **[PROPOSED]**
-- **Unity output gain**, reSID 1.0's own level. VICE's `scaleFactor` (×1.5 on the 6581,
-  ×2.5 on the 8580) was tuned for `filter8580new.cc`; with `filter.cc` it made reSID about
-  3 dB (6581) and 8 dB (8580) louder than reSIDfp and hard-clipped loud 8580 tunes. At
-  unity, reSID is within 0.7 LU of reSIDfp on eight HVSC tunes and within 1.5 LU on the A/B
-  set, and nothing clips (EBU R128, 2026-09). **[PROPOSED]**
+- VICE's reSID (`3bf8eff`, the commit libsidplayfp 2.16.1 bundles) is built by
+  `lib/cmake/resid` and driven by our own builder (`flipsid::ReSIDBuilder`, ported from
+  libsidplayfp 2.16.1). Its `filter8580new.h/.cc` and `sid.cc` are identical to VICE
+  trunk's in 2026-09 (their latest change is r45734, 2025-08).
+- **Filter: `filter8580new.cc`** (`NEW_8580_FILTER=1`, configure's default), as VICE,
+  libsidplayfp 2.16 and sid-device build it: Leandro Nini's transistor-level 8580 model
+  plus his 6581 changes (input noise, filtered voices scaled by 0.93 in the mixer,
+  resonance tables). User decision 2026-09-27 (§10); M1 built Dag Lem's `filter.cc`, which
+  JSIDPlay2 ports. Offering both is #204 (§8).
+- **What changed**, measured as the band-pass peak on noise (SID Tester style sweep,
+  resonance 0, so a small-signal test; `filter.cc` built from the same clone for the
+  comparison, 2026-09-27):
+  - The **6581**'s cutoff against FC and bias is the same as `filter.cc`'s within about
+    15 % (FC 1024: 1.9 vs 2.3 kHz at 0 mV, 7.4 vs 7.5 kHz at +500 mV). Bias values carry
+    over as far as the cutoff goes; the large-signal differences (mixer, noise, resonance)
+    weren't measured.
+  - The **8580** is 0.4–0.7 octave brighter than `filter.cc`'s linear filter at bias 0:
+    2.1 / 10.0 / 16.3 kHz at FC 256 / 1024 / 1792, against 1.6 / 6.3 / 11.4 kHz. At
+    −2000 mV it's within 0.1 octave of `filter.cc` (1.6 / 6.6 / 12.3 kHz). For comparison
+    (not the same measurement): reSIDfp's default is 7.2 kHz at FC 1024, and JSIDPlay2's
+    fits of real 8580R5s 5.8–6.7 kHz. Calibrating on real chips is #202.
+- **Filter bias**: reSID has one `adjust_filter_bias(volts)` for both models. The 6581
+  adds it to its cutoff DAC's output; the 8580 turns it into the gate voltage of its
+  integrators' transistors, Vg = 4.80 V × (1.6 + 0.06 × bias). flipSID has **two
+  settings**, `residBias6581` and `residBias8580`, in **millivolts**, and each chip gets
+  its own model's value. They're the numbers VICE uses: its `src/sid/resid.cc` passes
+  mV / 1000 from the setting for the chip's model, with the ranges and defaults in
+  `src/sid/sid.h` (VICE trunk r46192, GitHub mirror VICE-Team/svn-mirror, 2026-09):
+
+  | Program | Setting | Unit, default | In flipSID's mV |
+  |---|---|---|---|
+  | VICE | `SidResidFilterBias`, `SidResid8580FilterBias` | mV, −5000..5000; +500 (6581), 0 (8580) | the same |
+  | sid-device (WilfredC64) | "6581 Filter Bias" | 10 mV (UI / 100 = volts), −100..100; 24 | UI × 10; its 8580s always get 0 |
+  | libsidplayfp 2.16 / sidplayfp | `Bias` | volts (the header says mV), one value for every chip; sidplayfp 0.5 | × 1000, on both models (read, not run) |
+  | JSIDPlay2 (its reSID port) | filter curve position p, 0.1–0.9 | – ; 0.5 | (0.5 − p) × 2000, `filter.cc`'s 6581 only |
+
+  - **6581 range ±2500 mV** (unchanged): below about −2000 mV the filter is closed at
+    every FC value. From +1600 mV the cutoff arithmetic folds back at FC 2047 (the
+    squared gate overdrive wraps), but the top FCs only drop below 18 kHz from about
+    +3000 mV (12.6 kHz at FC 2040 at +3500 mV).
+  - **8580 range ±5000 mV**, VICE's: the cutoff moves monotonically over all of it, at
+    FC 1024 from 2.9 kHz (−5000) through 7.7 (−1000), 10.0 (0) and 11.1 (+1000) to
+    15.4 kHz (+5000). Debug builds' asserts (reSID checks its table indexes) stay quiet
+    at both ends.
+  - Both default to 0 (VICE: +500 / 0) until the presets (#202).
+  - A sid-device user reports the 8580 "sounds right" at 8580 −7 in their local build;
+    if it scales like the 6581 setting that's −70 mV, a cutoff about 1–2 % below bias 0
+    at FC 1024 (interpolated; their scaling unverified).
+- **Input noise from `rand()`**: `filter8580new.h` (VICE r45514, 2025-03, "remove
+  aliasing noise by dithering") fills each filter's 1024-entry noise table with
+  `rand() % 2^19` in its constructor and adds it to every voice on every cycle. The C
+  library's `rand()` is one sequence for the whole process: renders don't repeat (with
+  it, the determinism tests fail), POSIX doesn't require it to be thread-safe (glibc
+  takes a lock), and MSVC's `RAND_MAX` of 32767 would leave 1/16 of the noise. The
+  generated `siddefs.h`, which every reSID file includes, includes our
+  `lib/cmake/resid/resid_rand.h`: it declares `reSID::rand()`, which the unqualified call
+  inside namespace reSID finds before `::rand()`, so `lib/` stays untouched. It's a
+  per-thread xorshift32 with glibc's 31-bit range; `ReSIDEmu` seeds it per chip (from its
+  position in the tune) right before building the chip. The table is built in the chip's
+  constructor (the worker thread); the render path only reads it. Chosen over a forced
+  include (`-include` / `/FI`) on `filter8580new.cc` alone: the noise class is inline in
+  a header every reSID file includes, so one file with a different `rand` breaks the
+  one-definition rule in principle, and a forced include needs a flag per compiler.
+- **Initialisation**: `filter8580new.cc` sets the 6581 bias (`Vw_bias`) and the 8580 gate
+  voltage (`nVgt`) only in the first `Filter` it builds; later ones keep whatever was in
+  the memory until `adjust_filter_bias()` (confirmed on memory filled with `0xAB`:
+  both read `0xABABABAB`). VICE always calls it after creating a chip; sid-device's copy
+  (older, locally changed) calls it in the constructor. Our chip calls it on creation.
+  Our chip class still zeroes its memory before construction: the constructor also reads
+  `filt`, `mode` and `voice_mask` before `reset()` sets them. `filter.cc`'s unset `fc`,
+  which crashed under ASan, doesn't apply: `filter8580new.cc`'s `reset()` sets `fc` first.
+- **Output gain: VICE's `scaleFactor`** (×1.5 on the 6581, ×2.5 on the 8580, VICE
+  r45158, "makes 6581/8580 nearly the same volume"), applied before our single rounding.
+  With `filter8580new.cc` it matches reSIDfp's loudness: on 40 random 6581 and 40 random
+  8580 HVSC tunes (60 s each, EBU R128), reSID − reSIDfp is +0.0 LU (6581, SD 0.8) and
+  −0.4 LU (8580, SD 0.5) on average; at unity it was −3.5 and −8.4 LU. None of the 80
+  clipped, nor did the A/B set; DRAX's *Expand Side 2* (8580) clips 80 samples between
+  16 and 21 s of 3 minutes, by up to 2.4 dB, a tune reSIDfp plays at −0.07 dBFS.
+  **[PROPOSED]** Rejected: unity (M1's choice for `filter.cc`, where VICE's gain made reSID
+  3.5 / 8 dB louder than reSIDfp), and ×2.0 on the 8580, which costs 2.4 LU against
+  reSIDfp, a level jump on every engine switch, and still clips that tune.
 - **Our own output stage** rounds once to 16 bits instead of reSID's two truncations, and
   interpolates in 64 bits. That fixes reSID's `clock_resample` bug (upstream table below):
   on a 440 Hz sawtooth, 39 % of the samples were wrong, by up to 33 LSB (6581) or 50 LSB
   (8580), about 63 dB below the signal. Level aside, the port matched libsidplayfp 2.16's
-  builder within 4 LSB, except in resample mode, where 2.16 was wrong. It repeats exactly
-  from run to run.
+  builder within 4 LSB, except in resample mode, where 2.16 was wrong (both measured with
+  `filter.cc`). Our sampling loops replace `sid.cc`'s, so this holds with either filter.
+  It repeats exactly from run to run.
 - **Dither** (reSID only): high-pass triangular (TPDF), ±1 LSB, added before rounding, from
   an xorshift32 generator seeded per chip, so renders repeat. reSIDfp gets none: libresidfp
   rounds to 16 bits inside its resampler, so it would take patching `lib/` or resampling
   ourselves. **[PROPOSED]**
-- **Fast sampling** (reSID only): Interpolate becomes `SAMPLE_FAST` (~100× real time,
+- **Fast sampling** (reSID only): Interpolate becomes `SAMPLE_FAST` (~75× real time,
   audible aliasing) and Resample becomes `SAMPLE_RESAMPLE_FASTMEM`, as in libsidplayfp 2.x,
   although FASTMEM measured no faster and costs 66 ms and 6.4 MB per chip on every load.
   **[PROPOSED]**
-- **6581 bias** is taken in mV (reSID wants volts; 2.16 passed the value through
-  unchanged), 6581 chips only, ±2500 mV: below −2500 mV the filter is closed at every FC
-  value, and from about +3500 mV reSID's cutoff arithmetic folds back.
 - **Filter off** goes through `sidplayfp::filter()` on both engines (it masks the routing
   bits in `$D417`), so a voice 3 muted with 3OFF stays muted. reSID's own filter bypass
   ignores 3OFF.
-- Our chip class zeroes its memory before construction, against reSID's uninitialised
-  `fc` (upstream table below), which crashed under ASan on reused memory.
-- **RAM**: `filter.cc` has **17.0 MB of zero-initialised tables** (`.bss`, not in the
-  file), resident once the first reSID chip exists; that first chip also builds shared
-  tables in 125 ms. Nothing is used unless reSID is.
+- **RAM**: `filter8580new.cc` has **21.5 MB of zero-initialised tables** (`.bss`, not in
+  the file; `filter.cc` had 17.0 MB), resident once the first reSID chip exists; that
+  first chip also builds them, in **430 ms** (`filter.cc`: 100–140 ms), on the worker
+  thread, once per process. Nothing is used unless reSID is. A chip is 4.9 KB (the noise
+  table; 0.8 KB with `filter.cc`). The file grows by 17 KB (stripped `flipsid-render`,
+  arm64).
 - The reSID chip buffer is 50 ms (upstream 20 ms), because one `play()` call can run past
   20000 cycles while the VIC-II stalls the CPU.
-- Digi boost: reSIDfp's 8580 plays volume-register digis at ~1/6 of the 6581's level
-  without boost, and reSID's 8580 barely plays them. Boost raises reSID's 8580 ~270× and
-  reSIDfp's ~2.8×.
+- Digi boost: both engines' 8580s play volume-register digis at about 1/6 of the 6581's
+  level without boost (reSID's `filter.cc` barely played them). Boost raises reSID's
+  8580 about 8× (`filter.cc`: ~270×) and reSIDfp's ~2.8×.
 
 #### Both engines
 
@@ -419,16 +491,17 @@ Plan and status:
   Lined up by frame count, an A/B switch jumped by 0.022 % of the position (~39 ms at
   3 min), so the player lines switches up by emulated time (`cyclesPerSample()`, §3).
 - **Speeds** (Commando, 6581, 48 kHz, times real time, 2026-09; session setup with the
-  filter tables already built):
+  filter tables already built). reSID with `filter8580new.cc` (2026-09-27), `filter.cc`'s
+  in brackets; the setup times are `filter.cc`'s:
 
   | Engine / sampling | macOS arm64 Release (M2) | Linux aarch64 Release, GCC 10 (Docker) | Session setup |
   |---|---|---|---|
   | reSIDfp resample | 20–21× | 16–19× | 9–12 ms |
   | reSIDfp interpolate | 21× | 17–19× | 11 ms |
-  | reSID resample | 31–33× | 23–27× | 7 ms |
-  | reSID resample, fast (FASTMEM) | 31–33× | 25–28× | +66 ms per chip |
-  | reSID interpolate | 34–38× | 34–39× | 5.5 ms |
-  | reSID interpolate, fast | 100–104× | 94–100× | 1.3 ms |
+  | reSID resample | 28–29× (31–33×) | 22–23× (23–27×) | 7 ms |
+  | reSID resample, fast (FASTMEM) | 27–28× (31–33×) | 23× (25–28×) | +66 ms per chip |
+  | reSID interpolate | 30–32× (34–38×) | 31–32× (34–39×) | 5.5 ms |
+  | reSID interpolate, fast | 73–76× (100–104×) | 75–77× (94–100×) | 1.3 ms |
 
   Debug builds run at 4–8× (fast interpolate 22×). Skipping `mix()` doesn't speed up a
   fast-forward; clocking the chips dominates.
@@ -436,7 +509,9 @@ Plan and status:
 
   | Where | Bug |
   |---|---|
-  | VICE reSID | `Filter::Filter()` reads `fc` before `reset()` sets it |
+  | VICE reSID | `filter.cc`'s `Filter::Filter()` reads `fc` before `reset()` sets it |
+  | VICE reSID | `filter8580new.cc` sets `Vw_bias` and `nVgt` only in the first `Filter` it builds |
+  | VICE reSID | `filter8580new.h` takes its input noise from the C library's `rand()`: not reproducible, and 1/16 of the noise with MSVC (`RAND_MAX` 32767) |
   | VICE reSID | `clock_resample` interpolation wraps and overflows 32 bits (also in libsidplayfp 2.x) |
   | libresidfp 1.2.2 | `Randomnoise::getNoise()` shares a non-atomic index across all chips and threads |
   | libresidfp 1.2.2 | `--with-simd` runtime dispatch reads an uninitialised accumulator |
@@ -446,21 +521,17 @@ Plan and status:
 
 #### reSID's 8580 filter bias (sid-device, 2026-09)
 
-- VICE reSID's `filter8580new.cc` has **one** `adjust_filter_bias(dac_bias)` for both
-  models: the 6581 reads it as a DAC bias in volts, the 8580 as a gate-voltage factor
-  `Vg = voice_DC × (dac_bias × 6/100 + 1.6)`. The constructor calls it with 0 for every
-  filter (an earlier note here said later instances stayed uninitialised: wrong).
-- WilfredC64's sid-device builds `filter8580new.cc` and calls it only for 6581 chips
-  (UI value / 100 = volts; default 24 = 0.24 V), so its 8580s always run at bias 0. A user
-  added a separate 8580 bias locally and reports the 8580 filter "sounds right" with 6581
-  30 (0.30 V) and 8580 −7 (scaling of their 8580 value unknown; not in the public repo).
-- flipSID's classic reSID builds `filter.cc` instead (§2.4 decision): its 8580 filter is
-  linear, 0–12.5 kHz (`w0 = 82355*(fc+1)>>11`, hardcoded), with no bias. An 8580 control
-  for it needs either a flipSID-maintained copy of that function (e.g. JSIDPlay2's
-  Light/Average/Dark: 13.4 / 12.5 / 11.7 kHz) or a second reSID build with
-  `filter8580new.cc` and its 8580 bias. **[OPEN]**
-- sid-device's 6581 values are in the same units as our reSID bias (volts vs our mV), but
-  `filter8580new.cc`'s 6581 model differs from `filter.cc`'s, so they don't transfer 1:1.
+- The question that led to the switch to `filter8580new.cc` (above): sid-device
+  (WilfredC64) builds `filter8580new.cc` and applies its bias to 6581 chips only, so its
+  8580s always run at bias 0. A user added a separate 8580 bias locally and reports the
+  8580 filter "sounds right" with 6581 30 (0.30 V) and 8580 −7.
+- Three options were put to the user on 2026-09-27: (1) keep `filter.cc` and maintain
+  its fixed 8580 curve ourselves (JSIDPlay2's Light/Average/Dark, 13.4 / 12.5 / 11.7 kHz),
+  (2) switch to `filter8580new.cc` with separate 6581 and 8580 biases, (3) offer both
+  models. The user picked (2) and kept (3) for later (#204, §8, §10).
+- An earlier note here said `filter8580new.cc`'s constructor calls
+  `adjust_filter_bias(0.0)` for every filter. That's only true of sid-device's own copy;
+  VICE's (and ours) doesn't (above).
 
 #### WebSid and the 6581 filter (Wizball, 2026-09)
 
@@ -479,12 +550,14 @@ default "WebSid" clean. Findings (renders and real-chip recordings in `out/wizba
   6581 model; libsidplayfp issues #2, #80, #101 and #173 name Wizball.
 - **Real 6581s crackle too.** Crackle measure (share of short frames with inharmonic
   bursts) on SOASC's real-chip recordings: R2 2.0 %, R3 0.6 %, R4 17.5 %, 8580R5 0.2 %.
-  reSIDfp's default (curve 0.5) gives 1.4 %, classic reSID's default (bias 0) 3.9 %. With
-  the filter off, reSIDfp scores like WebSid with its filter on. Not clipping or aliasing:
-  0 clipped samples, and the sampling method changes nothing.
+  reSIDfp's default (curve 0.5) gives 1.4 %, classic reSID's default (bias 0, `filter.cc`)
+  3.9 %. With the filter off, reSIDfp scores like WebSid with its filter on. Not clipping
+  or aliasing: 0 clipped samples, and the sampling method changes nothing.
 - **Calibration against those recordings** (this one tune): reSIDfp curve 0.35 ≈ R2,
   0.65 ≈ R3, 0.0 nearest R4; reSID bias 0 ≈ R2, +500 mV ≈ R3 (sidplayfp's own default for
   reSID), −250 mV ≈ R4. reSIDfp 0.75 or reSID +1000 mV are cleaner than any real 6581 here.
+  The reSID numbers are `filter.cc`'s; `filter8580new.cc` has the same 6581 cutoffs but
+  other large-signal behaviour, so they're redone in #202.
 - A GPL route to a deliberately clean 6581 exists: **reSID 0.16** (Dag Lem, 2004) has a
   linear 6581 filter over the summed voices with WebSid's Q formula. Not rendered yet.
 - **[OPEN]**: whether flipSID should offer an idealised "clean 6581" at all, or only
@@ -506,7 +579,8 @@ Measured 2026-09 with the M1 player (Release, stripped):
   SDL ~1.24 MB, ImGui ~545 KB, classic reSID ~180 KB (128 KB of it waveform tables),
   libsidplayfp + libresidfp ~150 KB, fonts 106 KB, miniaudio 79 KB, the player 53 KB, and
   the rest (our other modules and glue) about 0.26 MB. The developer tools aren't shipped
-  (`flipsid-render` is 577 KB).
+  (`flipsid-render` is 577 KB). Since then, reSID's `filter8580new.cc` added 17 KB
+  (stripped `flipsid-render`, 2026-09-27).
 - reSID's zero-initialised filter tables cost no file size (§2.4; MinGW needs the §2.2
   flag change for that).
 - SDL is the biggest part: its **dynamic API table** references every SDL function, so the
@@ -555,12 +629,12 @@ GL.
   missing in g++-10, and libc++'s float formatting needs macOS 13.3).
   `log::RealtimeThreadScope` marks real-time threads; logging from one aborts debug builds.
 - **core/engines**: `EngineSettings` (engine, sampling, fast sampling, dither, filter,
-  chip, clock, digi boost, reSIDfp filter curves, reSID bias), free of libsidplayfp's types
-  so profiles and the UI don't need its headers; the factory that turns them into a builder
-  and a `SidConfig`; `ReSIDBuilder` (§2.4); `TpdfDither`; `cyclesPerSample()`, each
-  engine's exact rate; and `sameSound()`, whether two settings sound the same (the sample
-  rate doesn't count, stereo does). Only the reSID builder sees libsidplayfp's private
-  headers.
+  chip, clock, digi boost, reSIDfp filter curves, reSID 6581 and 8580 biases), free of
+  libsidplayfp's types so profiles and the UI don't need its headers; the factory that
+  turns them into a builder and a `SidConfig`; `ReSIDBuilder` (§2.4); `TpdfDither`;
+  `cyclesPerSample()`, each engine's exact rate; and `sameSound()`, whether two settings
+  sound the same (the sample rate doesn't count, stereo does). Only the reSID builder sees
+  libsidplayfp's private headers.
 - **core/sidstate**: the per-voice SID state (oscillator, envelope, registers) that feeds
   visuals. It's fed by the player's SID writes, whatever the output.
 - **core/player** (`Player`): plays tunes into core/output. Every call comes from the UI
@@ -677,8 +751,8 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | Filter | reSIDfp 6581 filter curve | ✅ | "Filter character" slider |
 | Filter | reSIDfp 6581 filter range | | Depends on the libsidplayfp version |
 | Filter | reSIDfp 8580 filter curve | ✅ | |
-| Filter | reSID filter bias (mV) | | Classic reSID only |
-| Filter | reSID 8580 Light / Average / Dark | | Classic reSID only |
+| Filter | reSID 6581 and 8580 filter bias (mV, VICE's units) | | Classic reSID only (§2.4) |
+| Filter | reSID filter model (`filter8580new.cc` / `filter.cc`) | | Later (#204, §8) |
 | Filter | reSIDfp DAC leakage, 6581 offset, DC-blocker resistance, old 6581 caps | | libsidplayfp 3.x |
 | Waveforms | Combined waveform strength (average / weak / strong) | | reSIDfp |
 | Digis | 8580 digi boost | ✅ | |
@@ -854,7 +928,7 @@ theme, the default layout and the volume range are **[PROPOSED]**.
 |---|---|
 | Now Playing (top left) | Title, author, released, format ("PSID v2"), chips and clock as the header says, "Emulated as", subtune, elapsed time, MD5 (click to copy), path |
 | Transport (bottom left) | Previous, play/pause, stop, next, subtune list, −10 s / +10 s, "go to" a time, seek progress, a large elapsed time. No seek bar until song lengths exist (M2) |
-| Engine (top right) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, the two reSIDfp filter curves or reSID's 6581 bias, chip, clock, digi boost, "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)" |
+| Engine (top right) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, the two reSIDfp filter curves or reSID's 6581 and 8580 biases, chip, clock, digi boost, "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)" |
 | Output (bottom right) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads) |
 
@@ -1059,6 +1133,10 @@ Which API the installed firmware supports must be verified before building on it
 - **Export to WAV/FLAC**: render tunes or whole playlists to files.
 - **HVSC download and update**: fetch HVSC and apply `#NN` update packages in the app.
 - **Chip heuristic** for tunes whose header says unknown/either (§4.2).
+- **Selectable reSID filter model** (#204): `filter.cc` (the JSIDPlay2/DeepSID sound, with
+  the Light/Average/Dark 8580 option) next to `filter8580new.cc` as a per-profile
+  setting. Needs reSID built twice in separate namespaces (~+180 KB per architecture) or
+  one SID core with two filters. Both calibrated on SOASC recordings.
 - **HVSC song-length submission export** (§4.3).
 - **Record from a real C64** (needed soon after v1): the player commands a 1541
   Ultimate-II+ over the network (§7.1) to play each tune in a playlist and records the real
@@ -1148,15 +1226,22 @@ Which API the installed firmware supports must be verified before building on it
   the Free tier's 400 minutes a month and no macOS without Premium). Build and tests share
   one job per platform over separate test jobs: each job is another VM, billed, while the
   tests take ~15–20 s. Windows uses no cache (reportedly slower than cloning there).
+- **Classic reSID's filter** (user decision, 2026-09-27): VICE's `filter8580new.cc`, as
+  VICE, libsidplayfp 2.16 and sid-device build it, with separate 6581 and 8580 filter
+  biases in VICE's millivolts (§2.4). Rejected: keeping Dag Lem's `filter.cc` (M1's
+  choice, JSIDPlay2's sound), whose linear 8580 filter has no bias, with a flipSID-kept
+  Light/Average/Dark curve for it. Offering both models is kept for later (#204, §8).
 
 Made during M1 (2026-09) and **[PROPOSED]**, with the reasons in §2–§5. The rejected
 alternatives:
 
-- **Classic reSID's filter**: `filter8580new.cc`, which libsidplayfp 2.16 and VICE build;
-  it also changes the 6581 and calls `rand()` (§2.4).
-- **reSID level**: VICE's `scaleFactor` (about 3/8 dB louder than reSIDfp with
-  `filter.cc`, and clipping), and a per-engine trim after the engine, which can't undo
-  clipping inside reSID.
+- **reSID level**: unity gain (M1's choice with `filter.cc`; 3.5 / 8.4 LU below reSIDfp
+  with `filter8580new.cc`), a lower 8580 gain (×2.0: 2.4 LU below reSIDfp, and the one
+  loud tune found still clips), and a per-engine trim after the engine, which can't undo
+  clipping inside reSID. Taken: VICE's ×1.5 / ×2.5 (§2.4).
+- **reSID's `rand()`**: a forced include (`-include` / `/FI`) on `filter8580new.cc` only,
+  which leaves the other reSID files with a different inline noise class, and the C
+  library's `rand()` itself (§2.4).
 - **reSIDfp dither**: patching libresidfp, or rendering at its internal rate and
   resampling ourselves.
 - **Multi-SID mixing**: libsidplayfp's int16 mixer, which wraps instead of saturating.
@@ -1187,12 +1272,11 @@ worth a look. Each names the section with the details.
 - Default engine: listen to `out/ab/` (blind copies in `blind/`, answers in `KEY.txt`) and
   pick (§2.4, §6). **[OPEN]**
 - Wizball/WebSid (§2.4): offer a deliberately clean 6581 (e.g. a reSID 0.16 engine) or
-  only chip-revision presets calibrated on real chips; move reSID's default bias to +500 mV?
-  **[OPEN]**
-- Classic reSID built with `filter.cc`, not `filter8580new.cc` as libsidplayfp 2.16 and
-  VICE do (§2.4, §10). **[PROPOSED]**
-- reSID at unity gain instead of VICE's ×1.5 / ×2.5, which only suits `filter8580new.cc`
-  (§2.4). **[PROPOSED]**
+  only chip-revision presets calibrated on real chips; move reSID's default biases to
+  VICE's (+500 mV on the 6581, 0 on the 8580)? **[OPEN]**
+- reSID at VICE's gain, ×1.5 / ×2.5, with `filter8580new.cc`: reSIDfp's loudness, but a
+  very loud 8580 tune can clip (§2.4). **[PROPOSED]**
+- Later, not now: offer `filter.cc` too, as a per-profile reSID filter model (#204, §8).
 - Dither only on reSID; reSIDfp would need a `lib/` patch or our own resampling (§2.4).
   **[PROPOSED]**
 - reSID "fast" + Resample = FASTMEM as in 2.x (no faster, 6.4 MB per chip), or let "fast"

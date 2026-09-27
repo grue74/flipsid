@@ -13,7 +13,7 @@ EngineControls engineControls(const EngineSettings& settings, std::span<const Ch
     controls.fastSampling = caps.fastSampling;
     controls.dither = caps.dither;
     controls.filterCurves = caps.filterCurves;
-    controls.bias6581 = caps.bias;
+    controls.filterBias = caps.bias;
     controls.filterTuning = settings.filter;
 
     switch (settings.chip) {

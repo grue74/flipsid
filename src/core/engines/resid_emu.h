@@ -59,7 +59,9 @@ public:
 
     // reSID specific
     void enableFilter(bool enable);
+    // Filter bias for each chip model, in millivolts; the chip uses its own model's.
     void bias6581(double millivolts);
+    void bias8580(double millivolts);
     // Takes effect at the next sampling().
     void fastSampling(bool enable) { m_fastSampling = enable; }
     void dither(bool enable);
@@ -75,6 +77,7 @@ private:
     std::uint8_t m_voiceMask = 0x07;
     bool m_is6581 = true;
     double m_bias6581 = 0.0; // millivolts
+    double m_bias8580 = 0.0; // millivolts
     bool m_fastSampling = false;
 };
 

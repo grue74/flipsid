@@ -50,6 +50,7 @@ libsidplayfp::sidemu* ReSIDBuilder::create()
         auto* chip = new ReSIDEmu(this, 0x9E3779B9u * (chipIndex + 1));
         chip->enableFilter(m_filter);
         chip->bias6581(m_bias6581);
+        chip->bias8580(m_bias8580);
         chip->fastSampling(m_fastSampling);
         chip->dither(m_dither);
         return chip;
@@ -70,10 +71,16 @@ void ReSIDBuilder::filter(bool enable)
     forEachChip([enable](ReSIDEmu& chip) { chip.enableFilter(enable); });
 }
 
-void ReSIDBuilder::bias(double millivolts)
+void ReSIDBuilder::bias6581(double millivolts)
 {
     m_bias6581 = millivolts;
     forEachChip([millivolts](ReSIDEmu& chip) { chip.bias6581(millivolts); });
+}
+
+void ReSIDBuilder::bias8580(double millivolts)
+{
+    m_bias8580 = millivolts;
+    forEachChip([millivolts](ReSIDEmu& chip) { chip.bias8580(millivolts); });
 }
 
 void ReSIDBuilder::fastSampling(bool enable)

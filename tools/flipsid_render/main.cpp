@@ -64,7 +64,7 @@ void printUsage(std::FILE* stream)
         "  --no-filter                     no filter emulation\n"
         "  --chip auto|6581|8580           (default auto: the tune's header)\n"
         "  --clock auto|pal|ntsc           (default auto)\n"
-        "  --bias MV                       reSID 6581 filter bias in millivolts\n"
+        "  --bias6581 MV, --bias8580 MV    reSID filter bias in millivolts (default 0)\n"
         "  --curve6581 X, --curve8580 X    reSIDfp filter curves, 0..1 (default 0.5)\n"
         "  --digi-boost                    8580 digi boost\n"
         "  --subtune N                     (default: the tune's start subtune)\n"
@@ -183,8 +183,12 @@ bool parse(int argc, char* argv[], Options& options)
             s.filter = false;
         } else if (arg == "--digi-boost") {
             s.digiBoost = true;
-        } else if (arg == "--bias") {
-            if (!takeNumber("--bias", s.residBias6581)) {
+        } else if (arg == "--bias6581" || arg == "--bias") { // --bias: the old name
+            if (!takeNumber("--bias6581", s.residBias6581)) {
+                return false;
+            }
+        } else if (arg == "--bias8580") {
+            if (!takeNumber("--bias8580", s.residBias8580)) {
                 return false;
             }
         } else if (arg == "--curve6581") {

@@ -238,6 +238,10 @@ std::string engineSummary(const EngineSettings& settings)
         std::snprintf(number, sizeof(number), ", 6581 bias %.0f mV", settings.residBias6581);
         text += number;
     }
+    if (caps.bias && settings.residBias8580 != defaults.residBias8580) {
+        std::snprintf(number, sizeof(number), ", 8580 bias %.0f mV", settings.residBias8580);
+        text += number;
+    }
     text += ", chip ";
     text += chipName(settings.chip);
     text += ", clock ";

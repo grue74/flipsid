@@ -41,6 +41,10 @@ bool isValid(const EngineSettings& settings, std::string* why)
         return fail("6581 filter bias must be within +-" +
                     std::to_string(static_cast<int>(maxResidBias6581)) + " mV");
     }
+    if (!inRange(settings.residBias8580, -maxResidBias8580, maxResidBias8580)) {
+        return fail("8580 filter bias must be within +-" +
+                    std::to_string(static_cast<int>(maxResidBias8580)) + " mV");
+    }
     return true;
 }
 
@@ -60,7 +64,8 @@ std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::str
     }
     case Engine::ReSid: {
         auto builder = std::make_unique<ReSIDBuilder>(name);
-        builder->bias(settings.residBias6581);
+        builder->bias6581(settings.residBias6581);
+        builder->bias8580(settings.residBias8580);
         builder->fastSampling(settings.fastSampling);
         builder->dither(settings.dither);
         return builder;

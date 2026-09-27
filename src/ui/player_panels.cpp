@@ -342,7 +342,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, Commands& commands)
         engineControls(settings, std::span<const ChipModel>(player.chips.data(), chipCount));
 
     if (beginDetailsTable("engine", {"Sampling", "Filter", "6581 curve", "8580 curve", "6581 bias",
-                                     "Chip", "Clock", "Digis"})) {
+                                     "8580 bias", "Chip", "Clock", "Digis"})) {
         rowLabel("Sampling", true);
         static constexpr const char* samplings[] = {"Interpolate", "Resample"};
         int sampling = settings.sampling == Sampling::Interpolate ? 0 : 1;
@@ -388,15 +388,25 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, Commands& commands)
             ImGui::SetItemTooltip("Filter centre frequency: 0 dark, 1 bright");
             ImGui::EndDisabled();
         }
-        if (controls.bias6581) {
+        if (controls.filterBias) {
             ImGui::BeginDisabled(!controls.filterTuning);
             rowLabel("6581 bias", true);
-            float bias = static_cast<float>(settings.residBias6581);
-            const float range = static_cast<float>(maxResidBias6581);
-            released |= releasedSlider("##bias6581", bias, -range, range,
+            float bias6581 = static_cast<float>(settings.residBias6581);
+            const float range6581 = static_cast<float>(maxResidBias6581);
+            released |= releasedSlider("##bias6581", bias6581, -range6581, range6581,
                                        sliderFormat("%.0f mV", controls.uses6581).c_str(), dragging);
-            settings.residBias6581 = bias;
-            ImGui::SetItemTooltip("Filter DAC bias: positive raises the cutoff; JSIDPlay2 uses 0.\n"
+            settings.residBias6581 = bias6581;
+            ImGui::SetItemTooltip("Filter DAC bias: positive raises the cutoff. VICE's "
+                                  "SidResidFilterBias, default 500 there.\n"
+                                  "%s+click to type a value.", widgets::commandKeyName());
+            rowLabel("8580 bias", true);
+            float bias8580 = static_cast<float>(settings.residBias8580);
+            const float range8580 = static_cast<float>(maxResidBias8580);
+            released |= releasedSlider("##bias8580", bias8580, -range8580, range8580,
+                                       sliderFormat("%.0f mV", controls.uses8580).c_str(), dragging);
+            settings.residBias8580 = bias8580;
+            ImGui::SetItemTooltip("Filter gate voltage bias: positive raises the cutoff. VICE's "
+                                  "SidResid8580FilterBias, default 0 there.\n"
                                   "%s+click to type a value.", widgets::commandKeyName());
             ImGui::EndDisabled();
         }

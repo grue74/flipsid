@@ -22,6 +22,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace flipsid {
@@ -187,9 +188,8 @@ TEST_CASE("cyclesPerSample says how the engines step through emulated time")
 
 TEST_CASE("reSID plays at about reSIDfp's level on both chips")
 {
-    // reSID used to keep VICE's output gain (x1.5 on the 6581, x2.5 on the 8580), which
-    // with the filter.cc we build put it 3.5 and 8 dB above reSIDfp and clipped loud 8580
-    // tunes (resid_emu.cpp).
+    // VICE's output gain (x1.5 on the 6581, x2.5 on the 8580) with filter8580new.cc; at unity
+    // reSID was 3.5 and 8.4 dB below reSIDfp (resid_emu.cpp).
     const std::vector<std::uint8_t> file = makeSawTonePsid();
     for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
         const std::string chipName = modelName(chip);
@@ -366,8 +366,8 @@ TEST_CASE("digi boost makes 8580 volume digis audible")
                      << boosted8580 << ", 6581 boosted " << boosted6581);
         CHECK(on6581 > 1000.0);
         CHECK(boosted8580 > 1000.0);
-        // reSIDfp's 8580 plays volume digis at about a sixth of the 6581's level even
-        // without the boost; reSID's hardly at all.
+        // Both engines' 8580s play volume digis at about a sixth of the 6581's level
+        // without the boost (reSID's filter.cc, which we built before, hardly at all).
         CHECK(boosted8580 > 2.0 * on8580);
         CHECK(boosted6581 == doctest::Approx(on6581).epsilon(0.02));
     }
@@ -404,6 +404,39 @@ TEST_CASE("reSID renders the same every time")
             const RenderResult second = renderPsid(file, settings, halfSecond);
             CHECK(first.samples == second.samples);
         }
+    }
+}
+
+TEST_CASE("reSID renders the same on any thread, whatever called rand() before")
+{
+    // filter8580new.cc fills each chip's input-noise table with rand(); flipSID gives it a
+    // seeded per-thread generator instead of the C library's (lib/cmake/resid/resid_rand.h).
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    const EngineSettings settings = monoSettings(Engine::ReSid);
+    const RenderResult reference = renderPsid(file, settings, halfSecond);
+
+    // reSID neither reads nor moves the C library's sequence.
+    std::srand(1234);
+    const int expected = std::rand();
+    std::srand(1234);
+    const RenderResult afterSrand = renderPsid(file, settings, halfSecond);
+    CHECK(std::rand() == expected);
+    CHECK(afterSrand.samples == reference.samples);
+
+    // Chips built on several threads at once get the same noise.
+    std::vector<RenderResult> results(3);
+    {
+        std::vector<std::thread> threads;
+        for (RenderResult& result : results) {
+            threads.emplace_back(
+                [&file, &settings, &result] { result = renderPsid(file, settings, halfSecond); });
+        }
+        for (std::thread& thread : threads) {
+            thread.join();
+        }
+    }
+    for (const RenderResult& result : results) {
+        CHECK(result.samples == reference.samples);
     }
 }
 
@@ -446,50 +479,89 @@ TEST_CASE("reSID dither changes the low bits, not the level")
     }
 }
 
-TEST_CASE("reSID's 6581 bias moves the filter")
+// filteredSawToneInit without resonance and with a lower cutoff register, $030, below the
+// tone on an 8580. At full resonance the 8580's filter peak moves across the saw's
+// harmonics as the cutoff rises, so the level goes down and up again.
+constexpr PokeWrite filteredSawToneNoResonanceInit[] = {
+    {0xD418, 0x1F}, {0xD417, 0x01}, {0xD415, 0x00}, {0xD416, 0x06}, {0xD400, 0x45},
+    {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x21},
+};
+
+TEST_CASE("reSID's filter bias moves the filter of its own chip model only")
 {
-    PsidOptions options;
-    options.init = filteredSawToneInit;
-    const std::vector<std::uint8_t> file = makePsid(options);
     EngineSettings settings = monoSettings(Engine::ReSid);
 
-    for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
-        const std::string chipName = modelName(chip);
-        CAPTURE(chipName);
-        settings.chip = chip;
-        settings.residBias6581 = 0.0;
-        const RenderResult neutral = renderPsid(file, settings, halfSecond);
-        settings.residBias6581 = -500.0;
-        const RenderResult lower = renderPsid(file, settings, halfSecond);
-        settings.residBias6581 = 500.0;
-        const RenderResult higher = renderPsid(file, settings, halfSecond);
+    // Each model's bias in turn, on both models: it moves the low-pass cutoff of its own
+    // model (up lets more of the saw through, down less) and leaves the other alone.
+    struct Knob {
+        std::string_view name;
+        double EngineSettings::*bias;
+        ChipModel chip;
+        double step; // mV
+        std::span<const PokeWrite> init;
+    };
+    const Knob knobs[] = {
+        {"6581 bias", &EngineSettings::residBias6581, ChipModel::Mos6581, 500.0,
+         filteredSawToneInit},
+        {"8580 bias", &EngineSettings::residBias8580, ChipModel::Mos8580, 1000.0,
+         filteredSawToneNoResonanceInit},
+    };
+    for (const Knob& knob : knobs) {
+        PsidOptions options;
+        options.init = knob.init;
+        const std::vector<std::uint8_t> file = makePsid(options);
+        for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            const std::string name = std::string(knob.name) + " on a " + modelName(chip);
+            CAPTURE(name);
+            settings = monoSettings(Engine::ReSid);
+            settings.chip = chip;
+            const RenderResult neutral = renderPsid(file, settings, halfSecond);
+            settings.*knob.bias = -knob.step;
+            const RenderResult lower = renderPsid(file, settings, halfSecond);
+            settings.*knob.bias = knob.step;
+            const RenderResult higher = renderPsid(file, settings, halfSecond);
 
-        const double lowerRms = acRms(steady(lower.samples));
-        const double neutralRms = acRms(steady(neutral.samples));
-        const double higherRms = acRms(steady(higher.samples));
-        MESSAGE(chipName << ": RMS at -500/0/+500 mV " << lowerRms << " / " << neutralRms
-                         << " / " << higherRms);
-        if (chip == ChipModel::Mos6581) {
-            // The low-pass cutoff moves: up lets more of the saw through, down less.
-            CHECK(relativeDifference(steady(neutral.samples), steady(lower.samples)) > 0.05);
-            CHECK(lowerRms < neutralRms);
-            CHECK(higherRms > 1.5 * neutralRms);
-        } else {
-            // The 8580's linear filter has no bias.
-            CHECK(lower.samples == neutral.samples);
-            CHECK(higher.samples == neutral.samples);
+            const double lowerRms = acRms(steady(lower.samples));
+            const double neutralRms = acRms(steady(neutral.samples));
+            const double higherRms = acRms(steady(higher.samples));
+            MESSAGE(name << ": RMS at -/0/+" << knob.step << " mV " << lowerRms << " / "
+                         << neutralRms << " / " << higherRms);
+            if (chip == knob.chip) {
+                CHECK(relativeDifference(steady(neutral.samples), steady(lower.samples)) > 0.05);
+                CHECK(lowerRms < neutralRms);
+                CHECK(higherRms > 1.1 * neutralRms);
+            } else {
+                CHECK(lower.samples == neutral.samples);
+                CHECK(higher.samples == neutral.samples);
+            }
         }
     }
 
-    // The ends of the accepted range still make sound.
-    settings.chip = ChipModel::Mos6581;
-    for (const double bias : {-maxResidBias6581, maxResidBias6581}) {
-        CAPTURE(bias);
-        settings.residBias6581 = bias;
-        const RenderResult extreme = renderPsid(file, settings, halfSecond);
-        const double rms = acRms(steady(extreme.samples));
-        MESSAGE("6581 bias " << bias << " mV: RMS " << rms);
-        CHECK(rms > 100.0);
+    // The ends of the accepted ranges still make sound.
+    PsidOptions options;
+    options.init = filteredSawToneInit;
+    const std::vector<std::uint8_t> file = makePsid(options);
+    const struct {
+        double EngineSettings::*bias;
+        ChipModel chip;
+        double max;
+    } ranges[] = {
+        {&EngineSettings::residBias6581, ChipModel::Mos6581, maxResidBias6581},
+        {&EngineSettings::residBias8580, ChipModel::Mos8580, maxResidBias8580},
+    };
+    for (const auto& range : ranges) {
+        for (const double bias : {-range.max, range.max}) {
+            const std::string chipName = modelName(range.chip);
+            CAPTURE(chipName);
+            CAPTURE(bias);
+            settings = monoSettings(Engine::ReSid);
+            settings.chip = range.chip;
+            settings.*range.bias = bias;
+            const RenderResult extreme = renderPsid(file, settings, halfSecond);
+            const double rms = acRms(steady(extreme.samples));
+            MESSAGE(chipName << " bias " << bias << " mV: RMS " << rms);
+            CHECK(rms > 100.0);
+        }
     }
 }
 

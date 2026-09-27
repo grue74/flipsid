@@ -7,22 +7,19 @@
 # by update_generated.sh). The waveform tables that the upstream build converts from
 # .dat files with Perl are converted here instead, at configure time.
 #
-# The 8580 filter: generated/siddefs.h sets NEW_8580_FILTER to 0, so this compiles Dag
-# Lem's filter.cc rather than filter8580new.cc (Leandro Nini's transistor-level 8580
-# model), which VICE and libsidplayfp 2.16 build. Both define reSID::Filter, so only one
-# can be linked. filter.cc is the reSID 1.0 that JSIDPlay2's reSID engine ports (6581:
-# Dag Lem's op-amp model; 8580: a linear filter up to 12.5 kHz, JSIDPlay2's "Average"),
-# which is the sound DESIGN §2.4 is after, and the linear 8580 is what the planned
-# Light/Average/Dark option varies. filter8580new.cc also changes the 6581 path (input
-# noise from rand(), mixer gain, resonance tables), and, reading its source (not
-# verified by running it), it leaves the filter bias and the 8580 gate voltage
-# uninitialised in every Filter but the first one built, unless adjust_filter_bias() is
-# called. To switch, set NEW_8580_FILTER in update_generated.sh and regenerate; the
+# The filter: generated/siddefs.h sets NEW_8580_FILTER to 1, configure's default, so this
+# compiles filter8580new.cc (Leandro Nini's transistor-level 8580 model and his 6581
+# changes: input noise, mixer gain, resonance tables), as VICE, libsidplayfp 2.16 and
+# sid-device do, rather than Dag Lem's filter.cc (a linear 8580 filter up to 12.5 kHz),
+# which JSIDPlay2's reSID ports (DESIGN §2.4). Both define reSID::Filter, so only one can
+# be linked. To switch, set NEW_8580_FILTER in update_generated.sh and regenerate; the
 # source list below follows the header.
 #
-# resid_rand.cc (ours, included by the generated siddefs.h) gives reSID a per-thread,
-# seedable rand() of its own for filter8580new.h's input noise, instead of the C library's
-# process-wide one; see resid_rand.h.
+# filter8580new.h fills each filter's input-noise table with rand(). resid_rand.cc (ours,
+# included by the generated siddefs.h) gives reSID a per-thread, seedable rand() of its
+# own instead of the C library's process-wide one; see resid_rand.h. filter8580new.cc also
+# sets the 6581 filter bias and the 8580 gate voltage only in the first Filter it builds;
+# our builder calls adjust_filter_bias() on every chip (src/core/engines/resid_emu.cpp).
 #
 # Target:
 #   ext::resid   the library. Users include <resid/sid.h> (and the rest of reSID's
@@ -35,9 +32,10 @@
 #
 # Size (Release, AppleClang 17, arm64, 2026-09): with our builder, it adds 183 KB to a
 # stripped executable that already plays through reSIDfp: 30 KB of code and 128 KB of
-# waveform tables (WaveformGenerator::model_wave, initialised data). Its filter model
-# also has 17 MB of zero-initialised tables, which become resident when the first reSID
-# chip is created (125 ms, once per process). They cost no file size as long as they stay
+# waveform tables (WaveformGenerator::model_wave, initialised data). That was measured
+# with filter.cc; filter8580new.cc adds another 17 KB. Its filter model also has 21.5 MB
+# of zero-initialised tables (filter.cc: 17 MB), which become resident when the first reSID
+# chip is created (430 ms, once per process). They cost no file size as long as they stay
 # in .bss: MinGW GCC's -fdata-sections would move them into the file (flipsid_options.cmake).
 
 if(NOT DEFINED FLIPSID_LIB_DIR)
@@ -172,7 +170,8 @@ target_include_directories(ext_resid PRIVATE
 target_include_directories(ext_resid SYSTEM INTERFACE "${residInclude}")
 
 # configure adds -DNDEBUG unless --enable-debug. We keep upstream's asserts in Debug, as
-# for libresidfp: with filter.cc there's a single one, outside the sample loop.
+# for libresidfp: filter8580new.h checks its table indexes with them on every cycle, which
+# is what catches a filter bias pushed out of the model's range.
 target_compile_definitions(ext_resid PRIVATE "VERSION=\"${residVersion}\"")
 
 if(MSVC)

@@ -211,12 +211,13 @@ TEST_CASE("ui format: engine summaries show what applies to the engine")
     settings.fastSampling = true;
     settings.dither = true;
     settings.residBias6581 = 200.0;
+    settings.residBias8580 = -1500.0;
     settings.filter6581Curve = 0.7; // reSIDfp only: not shown
     settings.chip = ChipModel::Mos8580;
     settings.clock = ClockMode::Ntsc;
     settings.digiBoost = true;
     CHECK(engineSummary(settings) == "reSID interpolate fast, dither, filter on, 6581 bias 200 mV, "
-                                     "chip 8580, clock NTSC, digi boost");
+                                     "8580 bias -1500 mV, chip 8580, clock NTSC, digi boost");
 
     settings.engine = Engine::ReSidFp;
     settings.filter = false;
@@ -265,14 +266,14 @@ TEST_CASE("ui engine controls: each engine offers only its own settings")
     settings.engine = Engine::ReSidFp;
     EngineControls controls = engineControls(settings, {});
     CHECK(controls.filterCurves);
-    CHECK_FALSE(controls.bias6581);
+    CHECK_FALSE(controls.filterBias);
     CHECK_FALSE(controls.dither);
     CHECK_FALSE(controls.fastSampling);
 
     settings.engine = Engine::ReSid;
     controls = engineControls(settings, {});
     CHECK_FALSE(controls.filterCurves);
-    CHECK(controls.bias6581);
+    CHECK(controls.filterBias);
     CHECK(controls.dither);
     CHECK(controls.fastSampling);
 
@@ -282,7 +283,7 @@ TEST_CASE("ui engine controls: each engine offers only its own settings")
         controls = engineControls(settings, {});
         const EngineCaps caps = engineCaps(engine);
         CHECK(controls.filterCurves == caps.filterCurves);
-        CHECK(controls.bias6581 == caps.bias);
+        CHECK(controls.filterBias == caps.bias);
         CHECK(controls.dither == caps.dither);
         CHECK(controls.fastSampling == caps.fastSampling);
     }
@@ -333,6 +334,7 @@ TEST_CASE("ui engine controls: the A/B toggle swaps the engine and keeps the res
     settings.sampling = Sampling::Interpolate;
     settings.dither = true;
     settings.residBias6581 = -300.0;
+    settings.residBias8580 = 400.0;
     settings.filter6581Curve = 0.3;
     settings.chip = ChipModel::Mos8580;
 

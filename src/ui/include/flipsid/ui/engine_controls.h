@@ -17,8 +17,8 @@ struct EngineControls {
     bool fastSampling = false; // reSID
     bool dither = false;       // reSID
     bool filterCurves = false; // reSIDfp's 6581 and 8580 filter curves
-    bool bias6581 = false;     // reSID's 6581 filter bias
-    // The filter curves and the bias only change anything with the filter on; they're
+    bool filterBias = false;   // reSID's 6581 and 8580 filter biases
+    // The filter curves and biases only change anything with the filter on; they're
     // greyed out without it.
     bool filterTuning = false;
     // Whether the chip-specific settings apply to what plays: with chip Auto, to the chips

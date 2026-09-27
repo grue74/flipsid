@@ -30,13 +30,11 @@ namespace flipsid {
 // Differences from libsidplayfp 2.16's ReSIDBuilder:
 // - 3.x creates chips on demand in lock(), so there's no create(count).
 // - Fast sampling is a builder setting, since 3.x's SidConfig no longer has one.
-// - bias() takes millivolts and only affects 6581 chips; 2.16 passed its value to reSID,
-//   which takes volts, unchanged, and for every chip model.
+// - A filter bias per chip model, in millivolts. 2.16 had one bias() for every chip,
+//   passed to reSID, which takes volts, unchanged.
 // - Our own output stage (resid_emu.cpp): one rounding to 16 bits instead of reSID's two
 //   truncations, optional dither (tpdf_dither.h), and resampling without reSID's 32-bit
 //   overflow, which put errors of up to 50 LSB into SAMPLE_RESAMPLE's output.
-// - Unity output gain instead of VICE's scaleFactor / 2 (x1.5 on the 6581, x2.5 on the
-//   8580), which was tuned for filter8580new.cc; we build filter.cc (resid_emu.cpp).
 // - reSID's input-noise table comes from a seeded generator (lib/cmake/resid/resid_rand.h)
 //   rather than the C library's rand(), so renders repeat.
 //
@@ -62,8 +60,10 @@ public:
     // both engines, which masks the filter routing bits in register writes.
     void filter(bool enable);
 
-    // 6581 filter DAC bias in millivolts; see EngineSettings::residBias6581.
-    void bias(double millivolts);
+    // Filter bias in millivolts for the 6581 and the 8580 chips; see
+    // EngineSettings::residBias6581 and residBias8580.
+    void bias6581(double millivolts);
+    void bias8580(double millivolts);
 
     // Interpolate becomes SAMPLE_FAST and Resample SAMPLE_RESAMPLE_FASTMEM.
     void fastSampling(bool enable);
@@ -71,11 +71,6 @@ public:
     // High-pass TPDF dither when rounding to 16 bits. Each chip gets its own
     // deterministic sequence, seeded by its position in the tune (first SID, second...).
     void dither(bool enable);
-
-    // The 8580 "Light / Average / Dark" filter option (DESIGN §2.4) belongs here. reSID's
-    // linear 8580 filter fixes its top cutoff at 12.5 kHz ("Average") in
-    // Filter::set_w0(), which only reSID::SID can reach, so the other two need either a
-    // scaled FC register or a patched filter. [OPEN]
 
 protected:
     libsidplayfp::sidemu* create() override;
@@ -87,6 +82,7 @@ private:
 
     bool m_filter = true;
     double m_bias6581 = 0.0;
+    double m_bias8580 = 0.0;
     bool m_fastSampling = false;
     bool m_dither = false;
 };

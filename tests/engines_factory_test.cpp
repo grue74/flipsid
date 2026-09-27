@@ -58,6 +58,9 @@ TEST_CASE("sameSound ignores only the sample rate")
     b = a;
     b.filter6581Curve = 0.25;
     CHECK_FALSE(sameSound(a, b));
+    b = a;
+    b.residBias8580 = -500.0;
+    CHECK_FALSE(sameSound(a, b));
 }
 
 TEST_CASE("isValid checks the numeric ranges")
@@ -98,8 +101,20 @@ TEST_CASE("isValid checks the numeric ranges")
         CHECK(isValid(settings));
         settings.residBias6581 = maxResidBias6581 + 1.0;
         CHECK_FALSE(isValid(settings, &why));
-        CHECK(why.find("bias") != std::string::npos);
+        CHECK(why.find("6581 filter bias") != std::string::npos);
         settings.residBias6581 = nan;
+        CHECK_FALSE(isValid(settings));
+    }
+    SUBCASE("8580 bias")
+    {
+        // VICE's range for SidResid8580FilterBias.
+        CHECK(maxResidBias8580 == 5000.0);
+        settings.residBias8580 = maxResidBias8580;
+        CHECK(isValid(settings));
+        settings.residBias8580 = -maxResidBias8580 - 1.0;
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("8580 filter bias") != std::string::npos);
+        settings.residBias8580 = nan;
         CHECK_FALSE(isValid(settings));
     }
 }
