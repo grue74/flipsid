@@ -3,6 +3,9 @@
 Status: **draft**. Items marked **[OPEN]** are undecided; items marked
 **[PROPOSED]** are defaults awaiting confirmation. See [Open questions](#open-questions).
 
+M1 was built in 2026-09. Its decisions that await review are marked **[PROPOSED]**, and
+the ones most worth a look are listed in [Open questions](#open-questions).
+
 ## 1. Goals
 
 **flipSID** is a small, fast, cross-platform (Windows, macOS, Linux) native desktop SID player. It:
@@ -34,7 +37,7 @@ Status: **draft**. Items marked **[OPEN]** are undecided; items marked
 | Window, input | SDL3 | Also file dialogs, tray, clipboard |
 | Audio output | **miniaudio** (not SDL audio, after bad past experience) | See §2.1 |
 | Rendering | **OpenGL 3.3** core (ImGui `opengl3` backend) | Runs on nearly any GPU since ~2010. It's deprecated on macOS; the renderer stays behind a thin seam so Metal/SDL GPU can replace it later |
-| UI | Dear ImGui (docking branch), custom theme, FreeType fonts | Redraw only on events or while playing visuals |
+| UI | Dear ImGui (docking branch), custom theme, FreeType fonts | Redraw only on events or while playing visuals. FreeType is postponed: M1 draws fonts with ImGui's built-in rasterizer (§5.5) |
 | Fonts | **Inter** 4.1 (UI text; SemiBold for headings) + **JetBrains Mono** 2.304 (addresses, MD5s, registers), both SIL OFL 1.1 | Latin subsets, ~110 KB in total, embedded in the binary (§5.5) |
 | Emulation | libsidplayfp **3.x** + **libresidfp** (reSIDfp, a separate library since libsidplayfp 3.0) + **classic reSID 1.0** via our own builder | See §2.4. GPL-2.0-or-later ⇒ the app is GPL |
 | License | **GPL-2.0-or-later** | Same as libsidplayfp; "or later" lets anyone use it under GPL-3 as well |
@@ -45,7 +48,14 @@ Status: **draft**. Items marked **[OPEN]** are undecided; items marked
 | Minimum OS | **Windows 10, macOS 11 (universal: Intel + Apple Silicon), Linux distros from ~2020** (X11 and Wayland) | |
 | Library index cache | **Own binary cache**, rebuilt when HVSC changes; search runs in memory | |
 
-Target size: **under 5 MB** per platform, excluding HVSC.
+Target size: **under 5 MB** per platform, excluding HVSC. The universal macOS file is
+5.50 MB, over it if the budget counts per shipped file (§2.5, **[OPEN]**).
+
+Licence files: `COPYING` holds the GPL-2.0 text, and every source added since M1 starts
+with `SPDX-License-Identifier: GPL-2.0-or-later` (three older test files don't yet;
+ported files keep their upstream copyright headers) **[PROPOSED]**. No copyright holder
+line yet **[OPEN]**. A third-party notices file (SDL: zlib; ImGui, yyjson, libebur128:
+MIT; miniaudio: MIT-0; the fonts: OFL) comes with packaging (M6).
 
 ### 2.1 Audio output library
 
@@ -63,6 +73,52 @@ recording feature (§8) will need.
 | **cubeb** | Library, C/C++, ISC | WASAPI, CoreAudio, Pulse, ALSA, AAudio… | Used by Firefox and Dolphin; heavier build |
 | **PortAudio** | Library, C, MIT | Most | Old and stable, but dated API and larger |
 | **Own thin layer** | ~300 lines per platform | WASAPI / CoreAudio AudioUnit / PipeWire or ALSA | Most control, most maintenance |
+
+#### Output contract as built (M1, `core/output`)
+
+- **Ring**: the player's render thread is the only writer of an `AudioRing` of float32
+  frames, and the device callback the only reader. Its capacity is exactly
+  rate × `bufferMs` (default **150 ms** **[PROPOSED]**; the app opens 48 kHz stereo). Its
+  free-running read and write positions double as the stream timeline.
+- **Stage**: the callback runs an `OutputStage`: volume, mute, pause and holds, clipping
+  to [−1, 1], underrun counting. No allocation, locks, I/O or exceptions; tests drive it
+  without a device. Every gain change is a 5 ms linear ramp, including the first audio
+  after opening. Pause fades out and then stops reading; mute keeps reading, so time moves
+  on.
+- **Holds** are a second pause owned by the player, so lifting one can't undo a pause the
+  user just pressed. Tokens are ordered: a release lifts every older hold. A transition
+  takes one at once (the old audio fades out) and releases it when the flush has been
+  applied and at least 25 ms of new audio (or the device's buffering, if more) is in the
+  ring.
+- **Flushes** are requested by the writer and applied by the callback only while silent.
+  While audible, the stage first fades out over the frames before the flush mark, so a
+  flush never cuts the sound off, with or without a hold.
+- **Underruns**: running dry at an end-of-stream mark or a flush isn't one; consecutive
+  short buffers count as one event.
+- **Device ids** are `"<backend>:<native id>"` (e.g. `coreaudio:BuiltInSpeakerDevice`),
+  matched by listing the devices again at `open()`. An empty id follows the system
+  default; an unknown one falls back to it with a `DeviceNotFound` event. The real
+  backends never fall back to miniaudio's null device (tests ask for it explicitly). A
+  reopen with the same rate, channels and ring size keeps the ring, so switching devices
+  keeps the buffered audio (reopen 55–75 ms, 0 underruns, measured on macOS).
+- **Events** (`pollEvents()`): `DeviceNotFound`, `Rerouted`, `DeviceLost`. Some backends
+  stop without telling anyone, which polling detects, so the UI polls while playing. The
+  wake callback may run on miniaudio's threads, never inside the data callback. The app
+  reopens a lost device once (the same one, then the system default); lost again within
+  2 s, it's left to the user ("Try again"). **[PROPOSED]**
+- **Idle stop**: the app stops the device after **5 s** without playing (paused, stopped
+  or empty, and no transition in flight), and starts it again before any command that
+  plays or makes a transition (25 ms on Core Audio). A running device keeps a Mac from
+  idle sleep (coreaudiod's `PreventUserIdleSystemSleep`) and wakes every period (0.45 % of
+  a core while paused, Debug, §5.1). **[PROPOSED]**
+- miniaudio settings **[PROPOSED]**: f32, shared mode, 10 ms period × 3, low-latency
+  profile, callbacks of any size, resampler low-pass at order 8 (against aliased SID
+  treble), stream and client name "flipSID". `sampleRate = 0` (the device's own rate, no
+  resampling) exists but the app doesn't use it; rates above 192 kHz fail (libsidplayfp's
+  limit).
+- Measured (2026-09, Mac mini M2, macOS 26, Core Audio): the default output runs at
+  48 kHz natively, miniaudio reports ~1440 frames (30 ms) of device buffering, audio flows
+  ~60 ms after `start()`, and the 150 ms ring gives 0 underruns.
 
 ### 2.2 Build
 
@@ -90,8 +146,9 @@ recording feature (§8) will need.
 - Configure checks each `lib/` clone against its pin in `fetch_externals.sh` and stops on a
   mismatch (`-DFLIPSID_ALLOW_UNPINNED_EXTERNALS=ON` turns that into a warning), so a stale
   clone can't silently build the wrong version. **[PROPOSED]**
-- Presets: `debug`, `release`, `release-universal` (macOS arm64 + x86_64), and
-  `windows-debug` / `windows-release` (MSVC + Ninja from a developer prompt). CMake 3.25+.
+- Presets: `debug`, `release`, `release-universal` (macOS arm64 + x86_64), `tsan` and
+  `asan` (below), and `windows-debug` / `windows-release` (MSVC + Ninja from a developer
+  prompt). CMake 3.25+.
 - **Toolchain minimums [PROPOSED]**: GCC 10, Clang with libstdc++ 10 or libc++, MSVC 19.29
   (VS 2019 16.10), AppleClang from Xcode 13. A configure-time check stops older ones. Ubuntu
   20.04 builds with its `g++-10` package (checked in Docker, 2026-09). That Linux release
@@ -106,9 +163,52 @@ recording feature (§8) will need.
 - Release builds dead-strip unused code and strip symbols (§2.5).
 - Tests use **doctest**, with **trompeloeil** for mocks where they help. `ctest` runs two
   entries from one binary: `flipsid_tests` (never needs HVSC) and `flipsid_hvsc_tests`,
-  which finds HVSC via `$FLIPSID_HVSC_DIR` or a `C64Music/` above the source dir and is
-  reported as **Skipped** when it's missing. Engine tests use a tiny hand-made PSID built
-  in memory.
+  which finds HVSC via `$FLIPSID_HVSC_DIR` or a `C64Music/` above the source dir. The
+  binary exits with **77** when every HVSC test that ran skipped itself (no HVSC, or a
+  partial copy that lacks a tune), which ctest reports as **Skipped**; a failure still
+  fails.
+  - Engine and player tests use tiny hand-made PSIDs built in memory. Device tests use
+    miniaudio's null backend, which runs in real time. Player tests compare the stream
+    sample by sample with reference renders (reSID repeats exactly; reSIDfp gets
+    thresholds, §2.4).
+  - `FLIPSID_TEST_REALTIME=0` turns the pure real-time checks (no underruns, render load
+    below 100 %) into messages, for loaded or shared machines; sanitizer builds skip them
+    anyway. CI doesn't set it yet (Open questions).
+  - 165 test cases plus 2 HVSC ones (2026-09). Release ctest takes ~15–20 s and Debug
+    ~45–70 s (M2 and Linux Docker), mostly player tests that wait in real time.
+- **Sanitizers**: the `tsan` and `asan` (ASan + UBSan + LSan) presets are Debug at `-O1`,
+  because at `-O0` TSan emulates slower than real time. Run them on Linux (checked in the
+  Ubuntu 20.04 Docker image, g++-10, `--security-opt seccomp=unconfined`): on the
+  development Mac (macOS 26, AppleClang 17) TSan segfaults and ASan hangs even on hello
+  world (cause not verified). `tests/sanitizers/tsan.supp` suppresses only libresidfp's
+  noise race (§2.4); a GCC 10 TSan workaround is explained in `src/core/player/shared.h`.
+- **Windows without Windows**: a MinGW-w64 GCC 12 cross build in Docker (Debian bookworm)
+  builds everything, and all 165 test cases pass under wine 8 (2026-09). These Docker
+  images are local; no Dockerfile is in the repo. MSVC, real Windows and PowerShell 5.1
+  haven't run yet: the CI `windows` job will be the first MSVC build.
+  - MSVC links its runtime statically (`/MT`, every target including SDL), so the Windows
+    zip needs no VC++ Redistributable. Not built yet. **[PROPOSED]**
+  - MinGW keeps the dynamic runtime: `libstdc++-6.dll`, `libgcc_s_seh-1.dll` and
+    `libwinpthread-1.dll` would ship next to the exe, and `-static` adds 1.06 MB (measured
+    on an earlier build). Whether MinGW is a shipping toolchain at all is **[OPEN]**.
+  - MinGW builds without `-fdata-sections`: with it, GCC puts zero-initialised globals in
+    `.data$<name>`, which put reSID's zero tables (§2.4) into the file (a 21.6 MB exe).
+- **Developer tools** (none shipped):
+  - `scripts/run.sh` / `.ps1` build a preset and (re)launch the app: SIGTERM, then SIGKILL
+    after 3 s. They match by process name, so they also close instances from other
+    worktrees. `scripts/watch-logs.sh` / `.ps1` follow the log (§4.5) from the latest
+    launch marker, with an optional substring filter, across relaunches and rotation.
+  - `tools/flipsid_render` (`flipsid-render`, built by default, never installed) renders a
+    tune through the player's own session code, with every engine option, to 16-bit or
+    float WAV. It prints EBU R128 loudness, scales to a target with `--lufs`, and warns
+    about full-scale samples inside the engine. `render_ab.sh` renders the A/B set (§2.4)
+    into `out/ab/` (git-ignored).
+  - `tools/player_probe` (play, seek and A/B on a real device; `--bench` for speeds) and
+    `tools/audio_probe` (a sine through `AudioOutput`) are manual checks per platform,
+    built only with the tests.
+  - `flipsid --self-test` opens a hidden GL window, draws one ImGui frame and checks audio
+    through `AudioOutput`. Debug builds add a Debug menu and, on POSIX, signal hooks for
+    screenshots and scripted actions (`FLIPSID_SCREENSHOT`, `FLIPSID_DEBUG_ACTIONS`).
 - **CI [PROPOSED]** (GitLab, `.gitlab-ci.yml` + `ci/`): one job per platform builds a
   release preset, runs `ctest` and keeps the app plus `COPYING` as a 2-week artifact.
 
@@ -125,27 +225,16 @@ recording feature (§8) will need.
     Linux and macOS cache the clones (~750 MB) per job, keyed on the fetch scripts; Windows
     clones every run, because the hosted Windows cache is reported to take minutes (not
     measured here).
+  - Linux and macOS install CMake **4.0.3** from pip, the version the local checks used,
+    so a CMake release can't change the build unannounced.
 - Packaging via CPack: DMG (macOS), zip/installer (Windows), AppImage/tarball (Linux).
-
-### 2.5 Binary size
-
-Measured 2026-09 with the placeholder app (all libraries linked, little of them used):
-
-| Build | Size |
-|---|---|
-| macOS arm64 Release, stripped | 1.99 MB |
-| macOS universal (arm64 + x86_64) | 4.22 MB |
-| Linux aarch64 Release, GCC 10, stripped | 2.9 MB |
-
-- SDL is the biggest part (about 1.2 MB per architecture on macOS): its **dynamic API
-  table** references every SDL function, so the linker can't drop any of them. Turning
-  the table off needs a change to `SDL_dynapi.h` (or an internal define), which saved about
-  0.6 MB in a test, at the cost of users no longer being able to swap in a newer SDL at
-  run time. **[OPEN]**
-- ImGui adds about 450 KB, miniaudio 77 KB, libsidplayfp + libresidfp about 175 KB once
-  the player uses them.
-- A universal macOS binary carries two architectures, so it will likely pass 5 MB.
-  Whether the budget counts per architecture or per shipped file is **[OPEN]**.
+  Already in M1:
+  - macOS builds the bundle `flipSID.app` (executable `flipSID.app/Contents/MacOS/flipSID`),
+    bundle id `com.dahliazone.flipsid` **[PROPOSED]**. Its Info.plist sets Retina support,
+    automatic GPU switching (the integrated GPU on dual-GPU Macs), minimum macOS 11 and the
+    music category; no file associations yet.
+  - Windows builds a GUI-subsystem exe with no console. It borrows the parent console only
+    for `--help`, `--version`, `--self-test` and command-line errors. **[PROPOSED]**
 
 ### 2.3 Modularity
 
@@ -153,9 +242,10 @@ Measured 2026-09 with the placeholder app (all libraries linked, little of them 
   (unused code isn't loaded into memory until it runs). They'd cost a stable C interface,
   ImGui context sharing across DLLs, shared libsidplayfp/SDL, and signing and packaging per
   platform. GPL applies to plugins anyway.
-- Every feature is a **static library with a narrow interface** (core, library, sidstate,
-  output, ultimate, recording, visuals, ui). This keeps boundaries clean without a
-  plugin interface.
+- Every feature is a **static library with a narrow interface** (core/common, core/log,
+  core/engines, core/player, core/output, core/library, core/songlengths, core/profiles,
+  core/playlist, core/sidstate, ultimate, recording, visuals, ui, platform; §3). This
+  keeps boundaries clean without a plugin interface.
 - **No compile-time feature flags for now.** Every feature is always built. Advanced
   features stay out of the basic player's way in the UI: they appear only after they're
   enabled or configured (e.g. an Ultimate device added in settings). Flags can be added
@@ -181,31 +271,161 @@ Findings from looking at DeepSID's source (2026-09):
 - libsidplayfp 3.x also moved reSIDfp into a separate library, **libresidfp**, and its
   API renders each SID into its own buffer (`play(n)`) and mixes with `mix()`. `play(n)`
   runs *n* scheduler events, not CPU cycles, so the samples per call vary (e.g. 212–232
-  for `play(5000)`), and `getBufSize()` isn't a hard upper bound. `initMixer()` has to be
-  called again after every `load()` or `config()`.
+  for `play(5000)`), and `getBufSize()` isn't a hard upper bound (the VIC-II can stall the
+  CPU and schedule its next event dozens of cycles ahead). `initMixer()` has to be called
+  again after every `load()` or `config()`.
+- More libsidplayfp 3.x facts: `SidConfig` has no `fastSampling`; the reSIDfp builder has
+  no filter switch (`sidplayfp::filter()` does it); `initMixer()` with no tune loaded is
+  undefined behaviour; a CPU jam throws inside `play()`. `play()` resets each chip's
+  buffer and the mixer keeps no state, so a fast-forward can skip `mix()`.
 - The first `config()` builds the 6581 filter tables (about 130 ms in Release), once per
-  process. reSIDfp renders a 6581 tune at about 20× real time on an Apple M2 (8580: 25×).
-- libresidfp builds its filter tables on several threads and shares a dither counter
-  between them without a lock, so output differs by up to about 10 LSB between runs
-  (upstream bug, found 2026-09; worth reporting). Tests use thresholds, not exact samples.
+  process. Render speeds are in the table below.
+- **reSIDfp isn't bit-reproducible.** libresidfp dithers every voice on every clock, in
+  the render path, with noise from one 1024-entry table per chip model whose index is a
+  plain (non-atomic) member of a process-wide singleton. Every reSIDfp chip in the process,
+  on any thread, steps that index, so a render differs from an identical one by up to tens
+  of LSB, depending on what ran before in the process. The player's render thread and its
+  worker race on the index; that's benign (it's masked to 0..1023) but formally a data race
+  on the real-time path. Tests use thresholds, and TSan suppresses it (upstream bug,
+  2026-09).
 - On macOS, `SidTune` must be given `separatorIsSlash = true`, or it treats `:` as the path
   separator (a classic Mac OS leftover).
 - JSIDPlay2's own reSIDfp is Antti Lankila's original model with presets such as
   `FilterAlankila6581R4AR_3789`. libsidplayfp's reSIDfp has since moved to a newer model
   (Leandro Nini), so those presets can't be copied over as numbers.
 
-Plan:
+Plan and status:
 
 - Base on **libsidplayfp 3.x** for the newest reSIDfp (6581/8580 filters, combined
-  waveforms, `dacLeakage`, `offset6581`, …).
+  waveforms, `dacLeakage`, `offset6581`, …). Built (M1).
 - Add a **classic reSID 1.0 engine** through our own `sidbuilder` (vendored reSID 1.0 plus
-  the builder from libsidplayfp 2.16), to get the JSIDPlay2/DeepSID sound.
+  the builder from libsidplayfp 2.16), to get the JSIDPlay2/DeepSID sound. Built (M1),
+  see below.
 - Sampling option **interpolate** (no sinc) vs. **resample**, and optional **triangular
-  dither**.
+  dither**. Built (M1); dither on reSID only.
 - An 8580 "Light / Average / Dark" option for reSID (a linear filter at 13400 / 12500 /
-  11700 Hz).
+  11700 Hz). Not built yet.
 - Multi-SID stereo defaults like JSIDPlay2's (§8).
-- The default engine gets picked after A/B listening in milestone 1. **[OPEN]**
+- The default engine gets picked by A/B listening. `tools/flipsid_render/render_ab.sh`
+  renders nine tunes (Commando, Monty on the Run, Wizball, Arkanoid, Cybernoid II, Last
+  Ninja, Laxity's Close to You and Jammer's Advanced Chemistry on the 8580, LMan's Blade
+  Runner on two 8580s), 60 s each with both engines (resample, default filter settings),
+  matched to −21 LUFS, into `out/ab/`, with a blind X/Y copy and `KEY.txt`. In the app,
+  Tab switches engines (§5). Until the pick, `EngineSettings` defaults to reSIDfp.
+  **[OPEN]**
+
+#### Classic reSID as built (M1)
+
+- VICE's reSID (`3bf8eff`) is built by `lib/cmake/resid` and driven by our own builder
+  (`flipsid::ReSIDBuilder`, ported from libsidplayfp 2.16.1).
+- **Filter: `filter.cc`** (`NEW_8580_FILTER=0`), Dag Lem's classic model, which is what
+  JSIDPlay2 ports: a linear 8580 filter at 12.5 kHz (JSIDPlay2's "Average", the model the
+  Light/Average/Dark option varies). libsidplayfp 2.16 and VICE build `filter8580new.cc`,
+  which changes the 6581 too (input noise, mixer gain, resonance tables). **[PROPOSED]**
+- **Unity output gain**, reSID 1.0's own level. VICE's `scaleFactor` (×1.5 on the 6581,
+  ×2.5 on the 8580) was tuned for `filter8580new.cc`; with `filter.cc` it made reSID about
+  3 dB (6581) and 8 dB (8580) louder than reSIDfp and hard-clipped loud 8580 tunes. At
+  unity, reSID is within 0.7 LU of reSIDfp on eight HVSC tunes and within 1.5 LU on the A/B
+  set, and nothing clips (EBU R128, 2026-09). **[PROPOSED]**
+- **Our own output stage** rounds once to 16 bits instead of reSID's two truncations, and
+  interpolates in 64 bits. That fixes reSID's `clock_resample` bug (upstream table below):
+  on a 440 Hz sawtooth, 39 % of the samples were wrong, by up to 33 LSB (6581) or 50 LSB
+  (8580), about 63 dB below the signal. Level aside, the port matched libsidplayfp 2.16's
+  builder within 4 LSB, except in resample mode, where 2.16 was wrong. It repeats exactly
+  from run to run.
+- **Dither** (reSID only): high-pass triangular (TPDF), ±1 LSB, added before rounding, from
+  an xorshift32 generator seeded per chip, so renders repeat. reSIDfp gets none: libresidfp
+  rounds to 16 bits inside its resampler, so it would take patching `lib/` or resampling
+  ourselves. **[PROPOSED]**
+- **Fast sampling** (reSID only): Interpolate becomes `SAMPLE_FAST` (~100× real time,
+  audible aliasing) and Resample becomes `SAMPLE_RESAMPLE_FASTMEM`, as in libsidplayfp 2.x,
+  although FASTMEM measured no faster and costs 66 ms and 6.4 MB per chip on every load.
+  **[PROPOSED]**
+- **6581 bias** is taken in mV (reSID wants volts; 2.16 passed the value through
+  unchanged), 6581 chips only, ±2500 mV: below −2500 mV the filter is closed at every FC
+  value, and from about +3500 mV reSID's cutoff arithmetic folds back.
+- **Filter off** goes through `sidplayfp::filter()` on both engines (it masks the routing
+  bits in `$D417`), so a voice 3 muted with 3OFF stays muted. reSID's own filter bypass
+  ignores 3OFF.
+- Our chip class zeroes its memory before construction, against reSID's uninitialised
+  `fc` (upstream table below), which crashed under ASan on reused memory.
+- **RAM**: `filter.cc` has **17.0 MB of zero-initialised tables** (`.bss`, not in the
+  file), resident once the first reSID chip exists; that first chip also builds shared
+  tables in 125 ms. Nothing is used unless reSID is.
+- The reSID chip buffer is 50 ms (upstream 20 ms), because one `play()` call can run past
+  20000 cycles while the VIC-II stalls the CPU.
+- Digi boost: reSIDfp's 8580 plays volume-register digis at ~1/6 of the 6581's level
+  without boost, and reSID's 8580 barely plays them. Boost raises reSID's 8580 ~270× and
+  reSIDfp's ~2.8×.
+
+#### Both engines
+
+- **Multi-SID** tunes already play, with the same settings on every chip. flipSID mixes
+  the chips itself, in float, with libsidplayfp's mixing matrix: libsidplayfp's own mixer
+  truncates to int16 without saturating (its only guard is an assert, and our wrapper
+  defines `NDEBUG` for libsidplayfp in every build type). It wrapped 1,484 times in 20 s of
+  Jammer's Boileroom_2SID, measured with reSID still at VICE's ×1.5/×2.5 gain.
+  **[PROPOSED]**
+- **Frames per emulated second differ.** At 48 kHz: reSIDfp resample 48010.5, reSIDfp
+  interpolate 48001.5, reSID 48000.0. libresidfp truncates cycles per sample to 1/1024 in
+  each resampler pass, so its pitch is also off by −0.025 % (48 kHz) to −0.049 % (96 kHz).
+  Lined up by frame count, an A/B switch jumped by 0.022 % of the position (~39 ms at
+  3 min), so the player lines switches up by emulated time (`cyclesPerSample()`, §3).
+- **Speeds** (Commando, 6581, 48 kHz, times real time, 2026-09; session setup with the
+  filter tables already built):
+
+  | Engine / sampling | macOS arm64 Release (M2) | Linux aarch64 Release, GCC 10 (Docker) | Session setup |
+  |---|---|---|---|
+  | reSIDfp resample | 20–21× | 16–19× | 9–12 ms |
+  | reSIDfp interpolate | 21× | 17–19× | 11 ms |
+  | reSID resample | 31–33× | 23–27× | 7 ms |
+  | reSID resample, fast (FASTMEM) | 31–33× | 25–28× | +66 ms per chip |
+  | reSID interpolate | 34–38× | 34–39× | 5.5 ms |
+  | reSID interpolate, fast | 100–104× | 94–100× | 1.3 ms |
+
+  Debug builds run at 4–8× (fast interpolate 22×). Skipping `mix()` doesn't speed up a
+  fast-forward; clocking the chips dominates.
+- **Upstream bugs** found in 2026-09, worth reporting:
+
+  | Where | Bug |
+  |---|---|
+  | VICE reSID | `Filter::Filter()` reads `fc` before `reset()` sets it |
+  | VICE reSID | `clock_resample` interpolation wraps and overflows 32 bits (also in libsidplayfp 2.x) |
+  | VICE reSID | `filter8580new.cc` sets `Vw_bias` and `nVgt` only for the first `Filter` (read, not run) |
+  | libresidfp 1.2.2 | `Randomnoise::getNoise()` shares a non-atomic index across all chips and threads |
+  | libresidfp 1.2.2 | `--with-simd` runtime dispatch reads an uninitialised accumulator |
+  | libsidplayfp 3.1.1 | a MUS file whose path has no `.` throws `std::out_of_range` (`createNewFileName()` erases at `npos`) |
+  | SDL 3.4.16 | on macOS 26, closing a file dialog leaves the app with no key window (checked for Cancel only) |
+
+### 2.5 Binary size
+
+Measured 2026-09 with the M1 player (Release, stripped):
+
+| Build | Size |
+|---|---|
+| macOS arm64 | 2,615,784 B (2.62 MB) |
+| macOS universal (x86_64 2,874,512 B + arm64 2,615,784 B) | **5,499,368 B (5.50 MB), over 5 MB** |
+| Linux aarch64, GCC 10 | 3,684,256 B (3.68 MB) |
+| Windows x86_64, MinGW-w64 GCC 12, runtime DLLs not included | 4,248,576 B (4.25 MB); +1.06 MB with `-static` (measured on an earlier build) |
+| Windows x86_64, MSVC `/MT` | not measured yet |
+
+- Where the arm64 binary goes (approximate, from linker maps and before/after builds):
+  SDL ~1.24 MB, ImGui ~545 KB, classic reSID ~180 KB (128 KB of it waveform tables),
+  libsidplayfp + libresidfp ~150 KB, fonts 106 KB, miniaudio 79 KB, the player 53 KB, and
+  the rest (our other modules and glue) about 0.26 MB. The developer tools aren't shipped
+  (`flipsid-render` is 577 KB).
+- reSID's zero-initialised filter tables cost no file size (§2.4; MinGW needs the §2.2
+  flag change for that).
+- SDL is the biggest part: its **dynamic API table** references every SDL function, so the
+  linker can't drop any of them. Turning the table off needs a change to `SDL_dynapi.h` (or
+  an internal define), which saved about 0.6 MB per architecture on the placeholder app, at
+  the cost of users no longer being able to swap in a newer SDL at run time. **[OPEN]**
+- The universal macOS file carries two architectures and is now over 5 MB. Whether the
+  budget counts per architecture or per shipped file is **[OPEN]**. Ways out: count per
+  architecture, turn off the SDL table, or ship separate macOS downloads per architecture.
+- Smaller savings not taken yet: `IMGUI_DISABLE_DEFAULT_FONT` (ImGui's built-in font,
+  ~26 KB), and `MA_ENABLE_ONLY_SPECIFIC_BACKENDS` for unused miniaudio backends (not
+  measured).
 
 ## 3. Architecture
 
@@ -215,8 +435,8 @@ Plan:
 └──────────────┬───────────────────────────────────────────┬────────┘
                │ commands / state snapshots                │
 ┌──────────────▼──────────┐   ┌────────────────────────────▼────────┐
-│ Player (audio thread)   │   │ Library                             │
-│  libsidplayfp engine    │   │  HVSC index, STIL, Songlengths      │
+│ Player (worker, render) │   │ Library                             │
+│  libsidplayfp engines   │   │  HVSC index, STIL, Songlengths      │
 │  profile → engine cfg   │   │  user song lengths (overlay)        │
 │  miniaudio output       │   │  search index                       │
 └──────────────┬──────────┘   └────────────────────────────┬────────┘
@@ -229,12 +449,82 @@ Plan:
 
 ### Modules
 
+Built in M1 (2026-09): core/common, core/log, core/engines, core/output, core/player, ui
+and the app. Each module is a static library `flipsid_<name>` (alias `flipsid::<name>`)
+with its public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
+GL.
+
+- **core/common**: lock-free building blocks: `SpscQueue`, `AudioRing` (float frames,
+  free-running positions, writer-requested flush, end-of-stream mark) and `TripleBuffer`
+  for snapshots. Atomics shared between threads sit 128 bytes apart (Apple Silicon's cache
+  line; Intel prefetches pairs of 64-byte lines).
+- **core/log**: the app's log file (§4.5) plus stderr, printf-style (`std::format` is
+  missing in g++-10, and libc++'s float formatting needs macOS 13.3).
+  `log::RealtimeThreadScope` marks real-time threads; logging from one aborts debug builds.
+- **core/engines**: `EngineSettings` (engine, sampling, fast sampling, dither, filter,
+  chip, clock, digi boost, reSIDfp filter curves, reSID bias), free of libsidplayfp's types
+  so profiles and the UI don't need its headers; the factory that turns them into a builder
+  and a `SidConfig`; `ReSIDBuilder` (§2.4); `TpdfDither`; `cyclesPerSample()`, each
+  engine's exact rate; and `sameSound()`, whether two settings sound the same (the sample
+  rate doesn't count, stereo does). Only the reSID builder sees libsidplayfp's private
+  headers.
 - **core/sidstate**: the per-voice SID state (oscillator, envelope, registers) that feeds
   visuals. It's fed by the player's SID writes, whatever the output.
-- **core/player**: owns the libsidplayfp `sidplayfp` instance on an audio thread. It renders
-  into a ring buffer that the miniaudio device callback reads from. It handles play, pause, stop,
-  next/previous subtune, seek (fast-forward emulation) and end-of-song by song length
-  (with an optional fade-out). The UI talks to it through a lock-free command queue.
+- **core/player** (`Player`): plays tunes into core/output. Every call comes from the UI
+  thread and returns at once, unless the command queue is full: then it waits up to 2 s,
+  drops the command and logs it. The UI reads a `PlayerSnapshot` each frame. Two threads
+  of its own:
+  - the **worker** reads files, parses tunes, and creates, fast-forwards and destroys
+    sessions. It alone allocates, logs and wakes the UI, and it skips queued commands
+    that a later one makes pointless;
+  - the **render thread** plays the current session into the ring. It never allocates,
+    logs or does I/O (except once when a tune jams the CPU and libsidplayfp throws), and
+    locks only to sleep: 1–10 ms while the ring drains, backing off to 250 ms, and until
+    woken while paused. Its priority is raised (QoS user-interactive on macOS,
+    `THREAD_PRIORITY_HIGHEST` on Windows) because a fully loaded machine starved it into
+    underruns; Linux keeps the default, since raising it needs privileges. **[PROPOSED]**
+
+  The threads talk through lock-free queues (sizes in `src/core/player/shared.h`), triple
+  buffers for status and an atomic for the position.
+
+  - **Sessions**: a session is one libsidplayfp engine and builder playing one subtune
+    with one set of settings at one output format. Each counts its frames exactly, and
+    the render thread keeps a small stream map (ring position → session frame, and
+    whether that segment began with a flush). The audible position is the ring's read
+    position minus the device's latency, never reaching back across a flush.
+  - **Transitions**: load, subtune, next/previous, stop and seek take a hold at once
+    (§2.1) and release it when the new audio is in the ring. Load, subtune and
+    next/previous start playing; seek keeps play or pause; stop means paused at the
+    subtune's start with the ring already filled, so play starts at once. A failed load
+    keeps the current tune playing; next/previous at the first or last subtune do
+    nothing. **[PROPOSED]**
+  - **Seeks re-emulate from the subtune's start**, skipping `mix()`: about 1/20 of the
+    target position with reSIDfp (60 s takes ~3 s) and 1/30 with reSID. A newer seek
+    retargets the running one. **[PROPOSED]**
+  - **Engine switches without a gap**: the worker fast-forwards a new session to the render
+    position + 100 ms, lined up in emulated time (§2.4), until it's at least 30 ms ahead.
+    The render thread plays the old session up to exactly that point and crossfades over
+    10 ms, equal-power across engine or sampling changes, linear otherwise (measurements
+    in `renderer.cpp`). A switch 102 s into a tune continues within 2 frames of the same
+    musical moment. Because the new session starts from the subtune's start, a switch at
+    0:30 was heard 1.4–2.0 s after asking on a real device (0.5 s into a tune: ~270 ms in
+    the tests). While paused, a switch is a transition at the paused position instead (it
+    shows as "Seeking"). **[PROPOSED]**
+  - **Power-on delay** is fixed per tune (FNV-1a of the MD5, mod 8192 cycles) instead of
+    libsidplayfp's random one, so seeks, switches and renders are exact and repeatable.
+    **[PROPOSED]**
+  - **Output changes** go through `Player::openOutput()`, which parks the render thread.
+    If the ring keeps its format, playback continues seamlessly; otherwise the sessions
+    are recreated at the audible position under a hold. With no device open, sessions are
+    made for 48 kHz stereo, but a transition never finishes, because the hold lifts only
+    once the device has applied the flush: the player stays busy and the UI shows
+    "Playing 0:00" (seen during M1, not re-run after the review fixes).
+  - **Failures**: a CPU jam stops playback with the error in the snapshot, and play
+    restarts the subtune. The worker catches libsidplayfp's exceptions per job. Tune files
+    are capped at 4 MB, and header strings are read as Latin-1 and converted to UTF-8.
+    **[PROPOSED]**
+  - Not yet: end-of-song by song length (with an optional fade-out) comes with song
+    lengths (M2).
 - **core/library**: scans HVSC (`C64Music/`), parses PSID/RSID headers, and loads
   `DOCUMENTS/Songlengths.md5`, `DOCUMENTS/STIL.txt` and `DOCUMENTS/BUGlist.txt`. It builds
   the in-memory search index (§5.4). HVSC #85 has about 61k tunes, which easily fits in
@@ -245,9 +535,16 @@ Plan:
 - **core/songlengths**: merges the HVSC database with the user overlay (§4.3).
 - **core/profiles**: the profile store and the resolution logic (§4.2).
 - **core/playlist**: playlist model, persistence, import and export.
-- **ui/**: ImGui panels and theme.
-- **core/output**: the output target: emulated audio (libsidplayfp + audio library), or a
-  hardware device (Ultimate over the network, §7.1).
+- **ui/**: ImGui panels and theme, without SDL. The panels draw the player's snapshot and
+  return `ui::Commands`, which the app carries out. `FrameScheduler` and `PlayerFrames`
+  decide when frames are drawn (§5.1).
+- **core/output**: `AudioOutput` (the miniaudio device, the ring, device events) and
+  `OutputStage` (the callback's work, testable without a device); the contract is in
+  §2.1. Later also the hardware target (Ultimate over the network, §7.1).
+- **apps/flipsid**: the SDL window, GL context and event loop; the command line
+  (`flipsid::cli`); and the device policies (`DeviceIdlePolicy`, `ReopenPolicy`),
+  unit-tested with the time passed in. The mapping from UI commands to the player
+  (`applyCommands`) isn't tested yet.
 - **platform/**: media keys and "now playing" (SMTC / MPNowPlayingInfoCenter / MPRIS),
   file associations, and macOS menu bar.
 
@@ -286,9 +583,9 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | Digis | 8580 digi boost | ✅ | |
 | Machine | Clock: PAL / NTSC / old NTSC / Drean / PAL-M + force | ✅ PAL/NTSC | |
 | Machine | CIA model (6526 / 8521 / 6526W4485) | | Affects some CIA-timed tunes |
-| Machine | Power-on delay | | Affects some RSID tunes |
+| Machine | Power-on delay | | Affects some RSID tunes. M1 fixes it per tune from the MD5 (§3) |
 | Sampling | Method: interpolate / resample-interpolate; fast sampling | ✅ | Affects brightness (§2.4) |
-| Sampling | Triangular dither | | |
+| Sampling | Triangular dither | | Classic reSID only (§2.4) |
 | Output | **Gain** (dB) | ✅ | 6581 and 8580 levels differ a lot |
 | Output | C64 output stage / DC and low-pass colouration | | Mimics a real C64 audio output |
 | Output | Fade-out length at song end | | |
@@ -398,9 +695,28 @@ doesn't match, the tune is looked up by MD5 in the HVSC index.
 
 ### 4.5 Storage locations
 
-Per-user config directory via `SDL_GetPrefPath`: `settings`, `profiles`, `assignments`,
-`songlengths.user.md5`, `playlists/`, and the index cache. The HVSC location is set
-by the user.
+A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
+**flipSID** **[PROPOSED]**:
+
+| OS | Directory |
+|---|---|
+| macOS | `~/Library/Application Support/flipSID/` |
+| Windows | `%APPDATA%\flipSID\` |
+| Linux | `$XDG_DATA_HOME/flipSID/` (default `~/.local/share/flipSID/`) |
+
+- M1 keeps `logs/flipsid.log` and `imgui.ini` (the dock layout) there.
+- Planned: `settings`, `profiles`, `assignments`, `songlengths.user.md5`, `playlists/`,
+  and the index cache. The HVSC location is set by the user. Window size and position
+  aren't saved until the settings store (M2).
+- **Log** (core/log) **[PROPOSED]**:
+  - Lines are `hh:mm:ss.mmm LEVEL message`. Each launch starts with a marker such as
+    `==== flipsid launched 2026-09-27T14:03:27+03:00 0.1.0 pid 4242`, which the watch
+    scripts look for (§2.2).
+  - At launch, a file over **1 MB** is moved to `flipsid.log.1`, replacing an older one;
+    it never rotates mid-session.
+  - It records loads, state and subtune changes (with frames played and underruns),
+    engine switches (with how long they took to be heard), seeks, underruns and device
+    events. On Windows the app has no console, so the log is its only output.
 
 ### 4.6 C64 ROMs
 
@@ -425,6 +741,47 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 - **Profiles**: profile editor with A/B preview on the current tune.
 - **Song lengths**: edit the lengths for the current tune and its subtunes.
 
+### M1 player window (built 2026-09)
+
+One window: 1100×720 at 100 % (never more than 90 % of the screen), at least 480×320.
+ImGui's dark style with neutral greys. Panels dock inside the window only (no ImGui
+multi-viewports), and every dock node keeps its proportions when the window is resized
+(tested, not checked visually). View > Reset Layout restores the default below. The
+theme, the default layout and the volume range are **[PROPOSED]**.
+
+| Panel (default place) | Contents |
+|---|---|
+| Now Playing (top left) | Title, author, released, format ("PSID v2"), chips and clock (and what they're played as when forced), subtune, elapsed time, MD5 (click to copy), path |
+| Transport (bottom left) | Previous, play/pause, stop, next, subtune list, −10 s / +10 s, "go to" a time, seek progress, a large elapsed time. No seek bar until song lengths exist (M2) |
+| Engine (top right) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, the two reSIDfp filter curves or reSID's 6581 bias, chip, clock, digi boost, "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)" |
+| Output (bottom right) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing |
+| Status bar | State, engine, sample rate, underruns, render load (only while playing or busy), last error (until clicked or a new tune loads) |
+
+Keys **[PROPOSED]**:
+
+| Key | Action |
+|---|---|
+| Space | Play / pause |
+| Tab | Switch engine (the A/B toggle) |
+| Left / Right | Previous / next subtune |
+| Shift+Left / Shift+Right | Seek −10 s / +10 s; they repeat when held and add up |
+| Esc | Stop |
+| Cmd+O / Ctrl+O | Open |
+| Cmd+Q / Ctrl+Q | Quit |
+
+- The single keys take over from ImGui's keyboard navigation (Up/Down still navigate; Tab
+  no longer moves the focus) and are ignored while text is typed. Without a tune only Tab
+  works; Esc does nothing while a popup or drag is active, or when already stopped.
+- Tunes open from the command line (one file, `--subtune N`), by drag and drop, or with
+  File > Open (SID tunes: sid, psid, rsid, mus, str; it starts in the last folder used this
+  session). Folders can't be opened yet.
+- Times show as m:ss, with minutes not rolling into hours ("75:03", as in
+  `Songlengths.md5`); "go to" also takes plain seconds and h:mm:ss, with up to three
+  decimals.
+- The audio device and a command-line tune start after the first frame, so the window
+  doesn't wait for them. Engine settings last for the session only until the settings
+  store (M2).
+
 ### 5.1 Rendering and power use
 
 - **The player UI renders only when something changes** (input, a playback state change,
@@ -437,6 +794,38 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 - **Display rate**: frames are paced by vsync, so a display set to **50 Hz** gets 50 fps
   with no extra work. The current display's refresh rate comes from SDL; a 50 Hz output gives exactly
   one frame per C64 PAL frame.
+
+In M1 (measured 2026-09, Mac mini M2, macOS 26, Release unless noted):
+
+| State | CPU | Notes |
+|---|---|---|
+| Nothing loaded | 0 % | 3–10 context switches a second (Debug; measured before the review fixes, not re-measured) |
+| Paused | 0.45 % until the device stops, then 0.1 % (both Debug); 0.0 % in Release after the stop | The audio device stops after 5 s (§2.1); 0.5–1.5 context switches a second |
+| Playing (reSIDfp resample, 48 kHz) | 15–16 % of one core in two runs, 5–6 % in another | Almost all on the render thread; the UI thread 0.3 %, at 1 frame a second |
+| Playing, minimised | render thread only | 0 frames drawn |
+
+- Rendering at 20× real time predicts ~5 % while playing, which the 5–6 % run matches.
+  Why the other runs showed about 3× that is unknown; reduced clock speed at light load
+  is a guess, not verified.
+- **Frames**: 3 after each input; every 50 ms for up to 1 s while hovering (for ImGui's
+  tooltips); about 30 a second while a mouse button is held; once a second while playing,
+  just after the second turns; every 100 ms while the player is busy. Without vsync,
+  frames are capped at the display's rate. No animations exist yet, so the animation-rate
+  setting isn't built.
+- **macOS display link**: SDL's OpenGL context keeps a CVDisplayLink thread running at the
+  display rate, about 70 wake-ups a second while idle. The app pauses it whenever the next
+  frame is more than 100 ms away. That reads an internal field of SDL 3.4.16's context
+  object and does nothing if a later SDL drops it. **[PROPOSED]**
+- **The display may sleep** while flipSID is open (`SDL_HINT_VIDEO_ALLOW_SCREENSAVER=1`);
+  by default SDL holds `PreventUserIdleDisplaySleep` for the window's whole life. The only
+  power assertion left is coreaudiod's while the device runs. **[PROPOSED]**
+- A signal thread turns SIGINT/SIGTERM into an immediate quit (macOS otherwise ignored
+  SIGTERM until the next input); a second signal exits at once.
+- Startup: the first frame comes 170–190 ms after launch; the audio device follows in
+  80–90 ms (up to 285 ms cold), and a command-line tune is audible ~400 ms after launch.
+- Windows: SDL raises the timer resolution to 1 ms for the whole process by default,
+  which keeps the render thread's short sleeps short but may cost idle power (not
+  measured).
 
 ### 5.2 Playback controls (v1)
 
@@ -487,9 +876,24 @@ Incremental search plus filters, over:
 - The fonts are embedded in the binary, so there's nothing to install or find at runtime.
   Glyphs outside the subset (e.g. Cyrillic or Japanese in STIL comments) need a fallback
   font later. **[OPEN]**
+- Sizes in M1 at 100 %, scaled by the display's content scale **[PROPOSED]**:
+
+  | Use | Font | Size |
+  |---|---|---|
+  | Body text | Inter | 15 px |
+  | Headings | Inter SemiBold | 17 px |
+  | Titles | Inter SemiBold | 21 px |
+  | Tabular data | JetBrains Mono | 14 px |
+
+- M1 draws them with ImGui's built-in rasterizer and 1.92's dynamic font sizes; FreeType
+  (§2) is postponed **[PROPOSED]**. They're crisp at 2× pixel density and legible at 1×
+  (checked on macOS). ImGui top-aligns text, so different sizes on one row don't share a
+  baseline.
 - **C64 Pro Mono** (Style) stays out of the repo. It's the right font for **PETSCII
   content** (e.g. a future PETSCII view of tune data or STIL art), loaded from the user's
-  VICE/ROM directory when present.
+  VICE/ROM directory when present. Its licence (in the font and at style64.org) allows
+  bundling it only unmodified, under its original filename, in software that's free to end
+  users, and isn't open source; so it can't be subsetted or embedded like the UI fonts.
 
 ### 5.6 Adding tunes (v1)
 
@@ -499,9 +903,10 @@ Incremental search plus filters, over:
 
 ## 6. Milestones (proposed)
 
-1. **Skeleton**: CMake, SDL3 + ImGui window, libsidplayfp plays a file from the command
-   line/drag and drop, audio via miniaudio. Both engines (reSIDfp and classic reSID) with
-   an A/B switch to pick the default.
+1. **Skeleton** (**built**, 2026-09): CMake, SDL3 + ImGui window, libsidplayfp plays a
+   file from the command line/drag and drop, audio via miniaudio. Both engines (reSIDfp
+   and classic reSID) with an A/B switch to pick the default. Remaining: pick the default
+   engine by listening to the A/B set in `out/ab/` (§2.4). **[OPEN]**
 2. **HVSC library**: scan, index, browser, song lengths, STIL, search.
 3. **Playlists**: model, UI, persistence, auto-advance.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
@@ -538,7 +943,8 @@ Which API the installed firmware supports must be verified before building on it
 
 - **Per-voice visuals**: scopes and meters for each voice, and a register view. Built on
   core/sidstate.
-- **Multi-SID / stereo**: 2SID and 3SID tunes, with profile settings for each chip.
+- **Multi-SID / stereo**: per-chip settings and stereo placement for 2SID/3SID (they
+  already play with shared settings, §2.4).
 - **Export to WAV/FLAC**: render tunes or whole playlists to files.
 - **HVSC download and update**: fetch HVSC and apply `#NN` update packages in the app.
 - **Chip heuristic** for tunes whose header says unknown/either (§4.2).
@@ -630,21 +1036,121 @@ Which API the installed firmware supports must be verified before building on it
 - **CI**: GitLab's hosted runners over self-hosted ones (nothing to maintain; the cost is
   the Free tier's 400 minutes a month and no macOS without Premium). Build and tests share
   one job per platform over separate test jobs: each job is another VM, billed, while the
-  tests take ~15 s. Windows uses no cache (reportedly slower than cloning there).
+  tests take ~15–20 s. Windows uses no cache (reportedly slower than cloning there).
+
+Made during M1 (2026-09) and **[PROPOSED]**, with the reasons in §2–§5. The rejected
+alternatives:
+
+- **Classic reSID's filter**: `filter8580new.cc`, which libsidplayfp 2.16 and VICE build;
+  it also changes the 6581 and calls `rand()` (§2.4).
+- **reSID level**: VICE's `scaleFactor` (about 3/8 dB louder than reSIDfp with
+  `filter.cc`, and clipping), and a per-engine trim after the engine, which can't undo
+  clipping inside reSID.
+- **reSIDfp dither**: patching libresidfp, or rendering at its internal rate and
+  resampling ourselves.
+- **Multi-SID mixing**: libsidplayfp's int16 mixer, which wraps instead of saturating.
+- **Seeking**: fast-forwarding the playing session for forward seeks (costs only the
+  distance; a possible later optimisation), and reSID's fast sampling (reSID only, and it
+  leaves slightly different filter state).
+- **Engine switches**: a flush with fade-out/fade-in (an audible gap), and lining up by
+  frame count (drifts by 0.022 % of the position between engines).
+- **Power-on delay**: libsidplayfp's random one, with which seeks and switches wouldn't
+  line up. The cost of a fixed one: a tune that depends on the delay always gets the same.
+- **Audio device**: keeping it running while idle (blocks idle sleep on macOS).
+- **MSVC runtime**: the VC++ Redistributable, or its DLLs next to the exe. `/MT` costs an
+  estimated 100–200 KB, not measured.
+- **Skipping HVSC tests**: matching "HVSC not found" in the output, which reported a
+  failing HVSC test as skipped whenever another one lacked a tune.
 
 ## Open questions
 
+The review list after M1: every **[OPEN]** item, and the **[PROPOSED]** decisions most
+worth a look. Each names the section with the details.
+
+**Engines and sound**
+
+- Default engine: listen to `out/ab/` (blind copies in `blind/`, answers in `KEY.txt`) and
+  pick (§2.4, §6). **[OPEN]**
+- Classic reSID built with `filter.cc`, not `filter8580new.cc` as libsidplayfp 2.16 and
+  VICE do (§2.4, §10). **[PROPOSED]**
+- reSID at unity gain instead of VICE's ×1.5 / ×2.5, which only suits `filter8580new.cc`
+  (§2.4). **[PROPOSED]**
+- Dither only on reSID; reSIDfp would need a `lib/` patch or our own resampling (§2.4).
+  **[PROPOSED]**
+- reSID "fast" + Resample = FASTMEM as in 2.x (no faster, 6.4 MB per chip), or let "fast"
+  affect Interpolate only (§2.4). **[PROPOSED]**
+- Multi-SID chips mixed in float by flipSID, not by libsidplayfp's mixer (§2.4).
+  **[PROPOSED]**
+- Power-on delay fixed per tune from its MD5 (§3, §10). **[PROPOSED]**
+- Engine switch costs: 10 ms crossfade, 100 ms lead, and a fast-forward from the subtune's
+  start, so a switch late in a tune is heard seconds later (§3). **[PROPOSED]**
+- Seeks re-emulate from the subtune's start (60 s ≈ 3 s with reSIDfp); fast-forward the
+  playing session for forward seeks later? (§3, §10). **[PROPOSED]**
+- Render thread priority raised on macOS and Windows, default on Linux (§3). **[PROPOSED]**
+- Tune files capped at 4 MB; header strings read as Latin-1 (§3). **[PROPOSED]**
+
+**Build, size and platforms**
+
+- Size budget per architecture or per shipped file: the universal macOS binary is 5.50 MB
+  (§2.5). **[OPEN]**
+- SDL's dynamic API table: keep it (users can swap in a newer SDL) or turn it off
+  (~0.6 MB per architecture) (§2.5). **[OPEN]**
+- Linux floor: glibc 2.29+ and GLIBCXX_3.4.26 rule out Debian 10 and RHEL 8. Accept that as
+  "distros from ~2020", or build on an older base (§2.2)? **[OPEN]**
+- macOS CI needs GitLab Premium (the group is on Free): Premium, a self-hosted runner on a
+  Mac, or keep checking macOS builds locally (§2.2). **[OPEN]**
+- MinGW as a shipping Windows toolchain: runtime DLLs next to the exe, or `-static`
+  (+1.06 MB, over budget) (§2.2). **[OPEN]**
+- Windows has only run under wine (MinGW); the first MSVC build and real Windows run come
+  with the CI `windows` job (§2.2).
+- MSVC runtime linked statically (`/MT`), not built yet (§2.2, §10). **[PROPOSED]**
+- Toolchain minimums: GCC 10, Clang with libstdc++ 10 or libc++, MSVC 19.29, AppleClang
+  from Xcode 13 (§2.2). **[PROPOSED]**
+- Pin check: configure stops when a `lib/` clone isn't at its pin; should it only warn by
+  default (§2.2)? **[PROPOSED]**
+- CI layout: hosted runners, one job per platform, CMake 4.0.3, clone caches (§2.2).
+  **[PROPOSED]**
+- Set `FLIPSID_TEST_REALTIME=0` in the CI jobs? Hosted runners are shared, and the one
+  unexplained test failure under load was probably a real-time check (§2.2). **[OPEN]**
+- Licence: `COPYING` and SPDX lines are in; which copyright holder to name, and the
+  third-party notices file with packaging (§2). **[OPEN]**
+- macOS bundle id `com.dahliazone.flipsid` (§2.2). **[PROPOSED]**
+
+**UI**
+
+- Settings directory named `flipSID`, and the log's format and launch-time rotation
+  (§4.5). **[PROPOSED]**
+- The M1 window: ImGui's dark style with neutral greys, the default panel layout, and
+  volume −40..0 dB with no boost (§5). **[PROPOSED]**
+- Stop means paused at the subtune's start with the ring filled; next/previous at the
+  first or last subtune do nothing (§3). **[PROPOSED]**
+- With no audio device the player stays busy and shows "Playing 0:00"; show "no output"
+  instead (§3). **[OPEN]**
+- The M1 keys (Space, Tab for A/B, arrows, Shift+arrows, Esc) over ImGui's keyboard
+  navigation (§5). **[PROPOSED]**
+- The audio device stops 5 s after playback stops (§2.1). **[PROPOSED]**
+- The display may sleep while flipSID is open (§5.1). **[PROPOSED]**
+- The macOS display-link pause reads a private SDL field: keep it, drop it, or get a fix
+  into SDL (§5.1). **[PROPOSED]**
+- Font sizes, and FreeType postponed while M1 uses ImGui's built-in rasterizer (§2,
+  §5.5). **[PROPOSED]**
+- Fallback font for non-Latin text, e.g. Cyrillic or Japanese in STIL (§5.5). **[OPEN]**
+
+**Process**
+
 - Ultimate API: check which one the installed firmware supports (REST vs. port 64) before
-  §7.1.
-- **Size budget**: SDL dynamic API table on or off, and per-architecture vs. per-file
-  budget for the universal macOS binary (§2.5).
-- **PETSCII font**: VICE ships Style's "C64 Pro Mono" TTF. Its license allows bundling
-  it unmodified, under its original filename, but only in software that's free to end
-  users, and it isn't an open-source license. Decision: keep it out of the repo; use it
-  only for PETSCII content, loaded from the user's VICE/ROM directory (§5.5).
-- **macOS CI**: GitLab's hosted macOS runners need Premium (the group is on Free), so the
-  `macos` job can't run yet. Options: Premium, a self-hosted runner on a Mac, or keep
-  checking macOS builds locally (§2.2).
-- **Linux floor**: the GCC 10 build on Ubuntu 20.04 needs glibc 2.29+ and GLIBCXX_3.4.26,
-  which rules out Debian 10 and RHEL 8. Accept that as what "distros from ~2020" means, or
-  build on an older base (§2.2)?
+  §7.1. **[OPEN]**
+- Upstream bug reports: the seven in §2.4 (reSID, libresidfp, libsidplayfp, SDL) are worth
+  reporting; who files them, and when? **[OPEN]**
+- Tests still missing: the app's mapping of UI commands to the player (`applyCommands`)
+  and the player's full-command-queue path (§3). Track them as tasks? **[OPEN]**
+- Not yet checked by hand: the fix for the position display freezing, in a long app
+  session (§5.1); the dock proportions on screen (§5); the open dialog's OK path (§2.4); a
+  real mouse drag and drop; Wayland; DPI on X11 and Windows; and how soon an engine switch
+  is heard in a Release build (§3). **[OPEN]**
+- GitLab mirrors: SDL3's `main` branch still points at a 2025-06 commit (checked with
+  `git ls-remote`), and the old ocornut-imgui snapshot repo's `master` was left as it was
+  too, because the user's verso-based projects pull those branches unpinned. Update them?
+  This concerns those projects more than flipSID, which pins tags. **[OPEN]**
+- Member naming until a `.clang-format` lands: a trailing `_` in our own code, while code
+  ported from libsidplayfp keeps its `m_` (CLAUDE.md, "Code"). **[PROPOSED]**
