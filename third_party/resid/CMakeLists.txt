@@ -32,8 +32,9 @@
 # Size (Release, AppleClang 17, arm64, 2026-09): with our builder, it adds 183 KB to a
 # stripped executable that already plays through reSIDfp: 30 KB of code and 128 KB of
 # waveform tables (WaveformGenerator::model_wave, initialised data). Its filter model
-# also has 17 MB of zero-initialised tables, which cost no file size but become resident
-# when the first reSID chip is created (125 ms, once per process).
+# also has 17 MB of zero-initialised tables, which become resident when the first reSID
+# chip is created (125 ms, once per process). They cost no file size as long as they stay
+# in .bss: MinGW GCC's -fdata-sections would move them into the file (flipsid_options.cmake).
 
 if(NOT DEFINED FLIPSID_LIB_DIR)
     set(FLIPSID_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../../lib")

@@ -7,9 +7,16 @@
 # drop the unused ones. Most of what we link from SDL, ImGui or miniaudio is code we never
 # call, so this matters most for third-party targets. Apple needs no compile flag: ld64
 # already splits objects at symbol boundaries (subsections-via-symbols).
+#
+# Not -fdata-sections on MinGW: GCC then puts zero-initialised globals in .data$<name>
+# sections, which take their full size in the file, instead of .bss. reSID's 17 MB of
+# filter tables made a 21.6 MB flipsid.exe that way (4.2 MB without; measured 2026-09,
+# MinGW-w64 GCC 12).
 function(flipsid_enable_section_gc target)
     if(MSVC)
         target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/Gy;/Gw>")
+    elseif(MINGW)
+        target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-ffunction-sections>")
     elseif(NOT APPLE)
         target_compile_options(${target} PRIVATE
             "$<$<NOT:$<CONFIG:Debug>>:-ffunction-sections;-fdata-sections>")
