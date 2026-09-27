@@ -13,6 +13,7 @@
 #include <imgui_internal.h>
 
 #include <chrono>
+#include <memory>
 
 namespace flipsid::ui {
 namespace {
@@ -35,11 +36,12 @@ public:
     HeadlessImGui(const HeadlessImGui&) = delete;
     HeadlessImGui& operator=(const HeadlessImGui&) = delete;
 
-    Commands frame(MainWindow& window, const NowPlaying& nowPlaying)
+    Commands frame(MainWindow& window, const PlayerSnapshot& player = {},
+                   const OutputView& output = {})
     {
         ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
         ImGui::NewFrame();
-        const Commands commands = window.draw(nowPlaying);
+        const Commands commands = window.draw(player, output);
         ImGui::Render();
         if (ImDrawData* data = ImGui::GetDrawData(); data && data->Textures) {
             for (ImTextureData* texture : *data->Textures) {
@@ -103,27 +105,195 @@ TEST_CASE("ui: the theme scales sizes, not the base font size")
     CHECK(ImGui::GetStyle().WindowPadding.x == doctest::Approx(10.0f));
 }
 
-TEST_CASE("ui: the main window draws with and without a file, and docks Now Playing")
+// A tune as the player would show it: loaded and playing subtune 2 of 3.
+PlayerSnapshot playingSnapshot()
+{
+    auto tune = std::make_shared<TuneInfo>();
+    tune->path = "/music/C64Music/MUSICIANS/H/Hubbard_Rob/Commando.sid";
+    tune->title = "Commando";
+    tune->author = "Rob Hubbard";
+    tune->released = "1985 Elite";
+    tune->format = "PlaySID one-file format (PSID)";
+    tune->formatVersion = 2;
+    tune->md5 = "0123456789abcdef0123456789abcdef";
+    tune->subtunes = 3;
+    tune->startSubtune = 1;
+    tune->sidCount = 1;
+    tune->chips[0] = TuneInfo::Chip::Mos6581;
+    tune->clock = TuneInfo::Clock::Pal;
+
+    PlayerSnapshot s;
+    s.tune = tune;
+    s.state = PlayState::Playing;
+    s.subtune = 2;
+    s.positionMs = 83'500;
+    s.sampleRate = 48000;
+    s.sidCount = 1;
+    s.chips[0] = ChipModel::Mos6581;
+    s.clock = ClockMode::Pal;
+    return s;
+}
+
+OutputView openOutput()
+{
+    static const AudioDeviceInfo devices[] = {{"a", "Speakers", true}, {"b", "Headphones", false}};
+    OutputView view;
+    view.devices = devices;
+    view.open = true;
+    view.deviceName = "Speakers";
+    view.backend = "Core Audio";
+    view.sampleRate = 48000;
+    view.deviceSampleRate = 44100;
+    view.channels = 2;
+    view.latencyMs = 10;
+    view.bufferMs = 150;
+    return view;
+}
+
+// Presses and releases a key chord over two frames, and returns what the frames asked for.
+Commands press(HeadlessImGui& imgui, MainWindow& window, const PlayerSnapshot& player,
+               ImGuiKeyChord chord)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    const ImGuiKey key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
+    const bool shift = (chord & ImGuiMod_Shift) != 0;
+    if (shift) {
+        io.AddKeyEvent(ImGuiMod_Shift, true);
+    }
+    io.AddKeyEvent(key, true);
+    Commands commands = imgui.frame(window, player);
+    io.AddKeyEvent(key, false);
+    if (shift) {
+        io.AddKeyEvent(ImGuiMod_Shift, false);
+    }
+    const Commands after = imgui.frame(window, player);
+    // Merge the few fields the tests look at; a press fires in one of the two frames.
+    commands.playPause |= after.playPause;
+    commands.stop |= after.stop;
+    commands.previousSubtune |= after.previousSubtune;
+    commands.nextSubtune |= after.nextSubtune;
+    if (!commands.seekMs) {
+        commands.seekMs = after.seekMs;
+    }
+    if (!commands.engine) {
+        commands.engine = after.engine;
+    }
+    return commands;
+}
+
+TEST_CASE("ui: the main window draws with and without a tune, and docks every panel")
 {
     HeadlessImGui imgui;
     MainWindow window;
     for (int i = 0; i < 3; ++i) {
-        const Commands commands = imgui.frame(window, {});
+        const Commands commands = imgui.frame(window);
         CHECK_FALSE(commands.openFile);
         CHECK_FALSE(commands.quit);
+        CHECK_FALSE(commands.engine.has_value());
+        CHECK_FALSE(commands.seekMs.has_value());
     }
 
-    NowPlaying nowPlaying;
-    nowPlaying.path = "/music/C64Music/MUSICIANS/H/Hubbard_Rob/Commando.sid";
-    nowPlaying.subtune = 2;
+    PlayerSnapshot snapshot = playingSnapshot();
     for (int i = 0; i < 3; ++i) {
-        imgui.frame(window, nowPlaying);
+        const Commands commands = imgui.frame(window, snapshot, openOutput());
+        CHECK_FALSE(commands.engine.has_value());
+        CHECK_FALSE(commands.volume.has_value());
+    }
+    // The other states, an engine switch, a seek, an error and a closed output draw too.
+    snapshot.state = PlayState::Paused;
+    snapshot.switchingEngine = true;
+    snapshot.requestedEngine.engine = Engine::ReSid;
+    imgui.frame(window, snapshot, openOutput());
+    snapshot.activity = PlayerActivity::Seeking;
+    snapshot.activityProgress = 0.5f;
+    snapshot.seekTargetMs = 120'000;
+    snapshot.lastError = "Can't load x.sid: the file is empty";
+    snapshot.errorCount = 1;
+    imgui.frame(window, snapshot, OutputView{});
+
+    for (const char* name : {nowPlayingPanelName, transportPanelName, enginePanelName,
+                             outputPanelName}) {
+        CAPTURE(name);
+        ImGuiWindow* panel = ImGui::FindWindowByName(name);
+        REQUIRE(panel != nullptr);
+        CHECK(panel->DockIsActive);
+        CHECK(panel->Active);
+    }
+}
+
+TEST_CASE("ui: the player's keys")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    const PlayerSnapshot playing = playingSnapshot();
+    // Shortcut routes register a frame before they fire.
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playing);
     }
 
-    ImGuiWindow* panel = ImGui::FindWindowByName(nowPlayingPanelName);
-    REQUIRE(panel != nullptr);
-    CHECK(panel->DockIsActive);
-    CHECK(panel->Active);
+    CHECK(press(imgui, window, playing, ImGuiKey_Space).playPause);
+    CHECK(press(imgui, window, playing, ImGuiKey_Escape).stop);
+    CHECK(press(imgui, window, playing, ImGuiKey_LeftArrow).previousSubtune);
+    CHECK(press(imgui, window, playing, ImGuiKey_RightArrow).nextSubtune);
+
+    const Commands tab = press(imgui, window, playing, ImGuiKey_Tab);
+    REQUIRE(tab.engine.has_value());
+    CHECK(tab.engine->engine == Engine::ReSid);
+    EngineSettings back = *tab.engine;
+    back.engine = Engine::ReSidFp;
+    CHECK(back == playing.requestedEngine);
+
+    // A seek makes the player busy at once (it holds the output) until the new position
+    // is heard. Before that, a second press adds up.
+    PlayerSnapshot seeking = playing;
+    seeking.busy = true;
+    const Commands forward = press(imgui, window, seeking, ImGuiMod_Shift | ImGuiKey_RightArrow);
+    REQUIRE(forward.seekMs.has_value());
+    CHECK(*forward.seekMs == 93'500u);
+    const Commands again = press(imgui, window, seeking, ImGuiMod_Shift | ImGuiKey_RightArrow);
+    REQUIRE(again.seekMs.has_value());
+    CHECK(*again.seekMs == 103'500u);
+    // Heard: from the audible position again.
+    imgui.frame(window, playing);
+    const Commands back10 = press(imgui, window, playing, ImGuiMod_Shift | ImGuiKey_LeftArrow);
+    REQUIRE(back10.seekMs.has_value());
+    CHECK(*back10.seekMs == 73'500u);
+}
+
+TEST_CASE("ui: without a tune, only the engine toggle works")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    const PlayerSnapshot empty;
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, empty);
+    }
+    CHECK_FALSE(press(imgui, window, empty, ImGuiKey_Space).playPause);
+    CHECK_FALSE(press(imgui, window, empty, ImGuiKey_Escape).stop);
+    CHECK_FALSE(press(imgui, window, empty, ImGuiMod_Shift | ImGuiKey_RightArrow).seekMs);
+    CHECK(press(imgui, window, empty, ImGuiKey_Tab).engine.has_value());
+}
+
+TEST_CASE("ui: a layout saved before the player panels existed is replaced")
+{
+    HeadlessImGui imgui;
+    // An ini from the first version of the window: only Now Playing, docked.
+    const char* oldIni = "[Window][Now Playing]\nPos=0,19\nSize=1280,781\nCollapsed=0\n"
+                         "DockId=0x8B93E3BD,0\n\n"
+                         "[Docking][Data]\nDockSpace ID=0x8B93E3BD Window=0xA787BDB4 Pos=0,19 "
+                         "Size=1280,781 CentralNode=1 Selected=0x6ED1E4F2\n";
+    ImGui::LoadIniSettingsFromMemory(oldIni);
+    MainWindow window;
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playingSnapshot());
+    }
+    for (const char* name : {nowPlayingPanelName, transportPanelName, enginePanelName,
+                             outputPanelName}) {
+        CAPTURE(name);
+        ImGuiWindow* panel = ImGui::FindWindowByName(name);
+        REQUIRE(panel != nullptr);
+        CHECK(panel->DockIsActive);
+    }
 }
 
 TEST_CASE("ui: idle frames ask for no follow-up frames")
@@ -133,7 +303,7 @@ TEST_CASE("ui: idle frames ask for no follow-up frames")
     FrameScheduler scheduler;
     const auto now = FrameScheduler::Clock::now();
     for (int i = 0; i < 3; ++i) {
-        imgui.frame(window, {});
+        imgui.frame(window, playingSnapshot(), openOutput());
     }
     // Save the ini state change of the first frames out of the way.
     ImGui::GetCurrentContext()->SettingsDirtyTimer = 0.0f;
@@ -145,7 +315,7 @@ TEST_CASE("ui: trickled input and a held mouse button keep frames coming")
 {
     HeadlessImGui imgui;
     MainWindow window;
-    imgui.frame(window, {});
+    imgui.frame(window);
     ImGui::GetCurrentContext()->SettingsDirtyTimer = 0.0f;
 
     FrameScheduler scheduler;
@@ -154,7 +324,7 @@ TEST_CASE("ui: trickled input and a held mouse button keep frames coming")
     io.AddMousePosEvent(5.0f, 400.0f);
     io.AddMouseButtonEvent(0, true);
     io.AddMouseButtonEvent(0, false); // trickled: the release waits for the next frame
-    imgui.frame(window, {});
+    imgui.frame(window);
     scheduleImGuiFrames(scheduler, now);
     CHECK(scheduler.timeUntilNextFrame(now) == FrameScheduler::Duration::zero());
 }

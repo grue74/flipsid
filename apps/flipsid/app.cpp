@@ -4,6 +4,8 @@
 
 #include <flipsid/log/log.h>
 #include <flipsid/ui/context.h>
+#include <flipsid/ui/engine_controls.h>
+#include <flipsid/ui/format.h>
 #include <flipsid/ui/theme.h>
 #include <flipsid/version.h>
 
@@ -32,6 +34,7 @@ namespace flipsid {
 namespace {
 
 using Clock = ui::FrameScheduler::Clock;
+using std::chrono::milliseconds;
 
 // SDL_GetPrefPath(org, app) with an empty org: ~/Library/Application Support/flipSID,
 // %APPDATA%\flipSID, ~/.local/share/flipSID (or $XDG_DATA_HOME/flipSID).
@@ -46,7 +49,17 @@ constexpr int minWindowHeight = 320;
 
 // Waits longer than this pause the display link (display_link.h); shorter ones are
 // frames in quick succession, e.g. while a tooltip is pending.
-constexpr auto displayLinkIdleThreshold = std::chrono::milliseconds(100);
+constexpr auto displayLinkIdleThreshold = milliseconds(100);
+
+// While the player is busy (loading, seeking, switching engines) the UI looks this often:
+// the render thread finishes transitions without telling anyone (it mustn't take locks).
+constexpr auto busyPollInterval = milliseconds(100);
+// The audible position moves in device periods (about 10 ms), so the frame for the next
+// whole second comes a little after it.
+constexpr auto secondTickSlack = milliseconds(15);
+// A device that's lost again this soon after reopening isn't reopened automatically.
+constexpr auto reopenBackoff = std::chrono::seconds(2);
+constexpr auto underrunLogInterval = std::chrono::seconds(5);
 
 // GLSL 1.50 is part of every OpenGL 3.2+ core context, including macOS's.
 constexpr const char* glslVersion = "#version 150";
@@ -84,6 +97,15 @@ GlFunctions gl;
 // touches these and the SDL event queue.
 std::atomic<std::uint32_t> openFileEvent = 0;
 std::atomic<bool> dialogOpen = false;
+
+#ifndef NDEBUG
+// Debug builds: SIGUSR1 saves a screenshot, SIGUSR2 runs the next action from
+// FLIPSID_DEBUG_ACTIONS (App::runDebugAction()). The signal thread pushes this event with
+// one of the codes (there are no such signals on Windows).
+std::atomic<std::uint32_t> debugSignalEvent = 0;
+constexpr Sint32 debugScreenshot = 1;
+constexpr Sint32 debugAction = 2;
+#endif
 
 std::string prefDir()
 {
@@ -151,6 +173,13 @@ void handleQuitSignals()
     sigemptyset(&signals);
     sigaddset(&signals, SIGINT);
     sigaddset(&signals, SIGTERM);
+#ifndef NDEBUG
+    // Hooks for checking the real UI from scripts, where nobody can press keys or capture
+    // the screen: kill -USR1 takes a screenshot, kill -USR2 presses the next button of a
+    // list (e.g. switches engines).
+    sigaddset(&signals, SIGUSR1);
+    sigaddset(&signals, SIGUSR2);
+#endif
     if (pthread_sigmask(SIG_BLOCK, &signals, nullptr) != 0) {
         return; // SDL's handlers stay in charge
     }
@@ -161,6 +190,17 @@ void handleQuitSignals()
             if (sigwait(&signals, &number) != 0) {
                 continue;
             }
+#ifndef NDEBUG
+            if (number == SIGUSR1 || number == SIGUSR2) {
+                SDL_Event event{};
+                event.type = debugSignalEvent.load();
+                event.user.code = number == SIGUSR1 ? debugScreenshot : debugAction;
+                if (event.type != 0) {
+                    SDL_PushEvent(&event);
+                }
+                continue;
+            }
+#endif
             if (++received > 1) {
                 std::_Exit(128 + number);
             }
@@ -178,16 +218,30 @@ void handleQuitSignals()
 
 #ifndef NDEBUG
 // Debug builds: FLIPSID_SCREENSHOT=<file.bmp> saves the window's pixels once the first
-// frames have settled. It checks the real rendering (fonts at the display's density,
-// layout) where screen capture isn't permitted, e.g. over SSH or from automation.
-void saveScreenshot(int width, int height)
+// frames have settled, and <file>-<n>.bmp on each SIGUSR1. It checks the real rendering
+// (fonts at the display's density, layout) where screen capture isn't permitted, e.g.
+// over SSH or from automation.
+std::string screenshotPath(int number)
 {
-    static bool done = false;
     const char* path = SDL_getenv("FLIPSID_SCREENSHOT");
-    if (done || !path || !*path || !gl.readPixels || width <= 0 || height <= 0) {
+    if (!path || !*path) {
+        return {};
+    }
+    if (number == 0) {
+        return path;
+    }
+    std::string base(path);
+    if (base.size() > 4 && base.compare(base.size() - 4, 4, ".bmp") == 0) {
+        base.resize(base.size() - 4);
+    }
+    return base + "-" + std::to_string(number) + ".bmp";
+}
+
+void saveScreenshot(const std::string& path, int width, int height)
+{
+    if (path.empty() || !gl.readPixels || width <= 0 || height <= 0) {
         return;
     }
-    done = true;
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
     gl.readPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     for (std::size_t i = 0; i < pixels.size(); i += 4) {
@@ -209,30 +263,54 @@ void saveScreenshot(int width, int height)
     header[26] = 1;  // planes
     header[28] = 32; // bits per pixel
     put32(34, imageSize);
-    SDL_IOStream* file = SDL_IOFromFile(path, "wb");
+    SDL_IOStream* file = SDL_IOFromFile(path.c_str(), "wb");
     const bool ok = file && SDL_WriteIO(file, header, sizeof(header)) == sizeof(header) &&
                     SDL_WriteIO(file, pixels.data(), pixels.size()) == pixels.size();
     if (file) {
         SDL_CloseIO(file);
     }
     if (ok) {
-        logInfo("screenshot: %s (%dx%d)", path, width, height);
+        logInfo("screenshot: %s (%dx%d)", path.c_str(), width, height);
     } else {
-        logError("screenshot: couldn't write %s: %s", path, SDL_GetError());
+        logError("screenshot: couldn't write %s: %s", path.c_str(), SDL_GetError());
     }
 }
 #endif
 
 int ceilMilliseconds(Clock::duration duration)
 {
-    const auto ms = std::chrono::ceil<std::chrono::milliseconds>(duration).count();
+    const auto ms = std::chrono::ceil<milliseconds>(duration).count();
     return static_cast<int>(std::clamp<decltype(ms)>(ms, 1, INT_MAX));
 }
 
+long long elapsedMs(Clock::time_point since, Clock::time_point now)
+{
+    return static_cast<long long>(std::chrono::duration_cast<milliseconds>(now - since).count());
+}
+
+// Whether two settings make the same sound; the player picks the sample rate.
+bool sameEmulation(EngineSettings a, const EngineSettings& b)
+{
+    a.sampleRate = b.sampleRate;
+    a.stereo = b.stereo;
+    return a == b;
+}
+
+// What the UI shows before there's a player (the self-test, the first frame).
+const PlayerSnapshot noPlayer;
+const PlayerSnapshot loadingPlayer = [] {
+    PlayerSnapshot snapshot;
+    snapshot.activity = PlayerActivity::Loading;
+    return snapshot;
+}();
+
 } // namespace
+
+App::App() = default;
 
 App::~App()
 {
+    stopAudio();
     shutdownVideo();
 }
 
@@ -279,7 +357,7 @@ int App::run(const CommandLine& commandLine)
         return 1;
     }
 
-    const std::uint32_t events = SDL_RegisterEvents(2);
+    const std::uint32_t events = SDL_RegisterEvents(3);
     if (events == 0) {
         fatal("Couldn't register SDL events.");
         SDL_Quit();
@@ -287,6 +365,9 @@ int App::run(const CommandLine& commandLine)
     }
     wakeEvent_ = events;
     openFileEvent = events + 1;
+#ifndef NDEBUG
+    debugSignalEvent = events + 2;
+#endif
 
     if (!initVideo(true, iniPath_.empty() ? nullptr : iniPath_.c_str())) {
         shutdownVideo();
@@ -295,8 +376,10 @@ int App::run(const CommandLine& commandLine)
     }
     SDL_AddEventWatch(watchEvent, this);
 
+    // The audio device and the tune come after the first frame (runLoop()): opening the
+    // device takes 80-200 ms on macOS, which the window shouldn't wait for.
     if (!commandLine.file.empty()) {
-        openFile(commandLine.file, "command line", commandLine.subtune);
+        pendingOpen_ = PendingOpen{commandLine.file, commandLine.subtune};
     }
 
     runLoop();
@@ -308,6 +391,7 @@ int App::run(const CommandLine& commandLine)
     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, openType, openType) > 0) {
         delete static_cast<std::string*>(event.user.data1);
     }
+    stopAudio();
     logInfo("quit after %llu frames", static_cast<unsigned long long>(framesRendered_));
     shutdownVideo();
     SDL_Quit();
@@ -469,6 +553,95 @@ void App::shutdownVideo()
     }
 }
 
+void App::startAudio()
+{
+    const auto start = Clock::now();
+    output_ = std::make_unique<AudioOutput>();
+    // Device changes are reported on miniaudio's threads; the UI polls them on its own.
+    output_->setWakeCallback([this] { wake(); });
+    player_ = std::make_unique<Player>(*output_);
+    player_->setWakeCallback([this] { wake(); });
+    // The system default at 48 kHz stereo; the player renders at whatever rate the
+    // output ends up with.
+    outputParams_ = AudioOutput::OpenParams{};
+    openOutput(std::string());
+    logInfo("audio started in %lld ms", elapsedMs(start, Clock::now()));
+}
+
+void App::stopAudio()
+{
+    if (!player_) {
+        return;
+    }
+    const AudioOutput::Stats stats = output_->stats();
+    logInfo("audio: %llu frames played, %u underruns (%llu frames of silence)",
+            static_cast<unsigned long long>(stats.framesPlayed), stats.underrunEvents,
+            static_cast<unsigned long long>(stats.underrunFrames));
+    // The player first: it fades out and stops its threads, which use the output.
+    player_.reset();
+    output_.reset();
+}
+
+bool App::openOutput(std::string deviceId)
+{
+    outputParams_.deviceId = std::move(deviceId);
+    // Player::openOutput() logs the device it got, or why it failed.
+    const bool ok = player_->openOutput(outputParams_);
+    refreshOutputInfo();
+    return ok;
+}
+
+void App::refreshOutputInfo()
+{
+    outputOpen_ = output_ && output_->isOpen() &&
+                  output_->stats().state == AudioOutput::DeviceState::Running;
+    activeDevice_ = outputOpen_ ? output_->activeDevice() : AudioOutput::ActiveDevice{};
+    if (outputOpen_) {
+        outputError_.clear();
+    } else if (output_ && !output_->lastError().empty()) {
+        outputError_ = output_->lastError();
+    } else {
+        outputError_ = "The audio device stopped.";
+    }
+}
+
+void App::pollOutputEvents()
+{
+    if (!output_) {
+        return;
+    }
+    for (const AudioOutput::Event event : output_->pollEvents()) {
+        switch (event) {
+        case AudioOutput::Event::DeviceNotFound:
+            logWarn("audio output: the chosen device isn't there; playing on the system default");
+            // Following the default now, and the Output panel should say so.
+            outputParams_.deviceId.clear();
+            refreshOutputInfo();
+            break;
+        case AudioOutput::Event::Rerouted:
+            refreshOutputInfo();
+            logInfo("audio output: rerouted to %s", activeDevice_.name.c_str());
+            break;
+        case AudioOutput::Event::DeviceLost: {
+            logWarn("audio output: %s stopped", activeDevice_.name.c_str());
+            const auto now = Clock::now();
+            if (lastReopen_ && now - *lastReopen_ < reopenBackoff) {
+                // Lost again right away: leave it to the user (Output > Try again).
+                refreshOutputInfo();
+                break;
+            }
+            lastReopen_ = now;
+            if (!openOutput(outputParams_.deviceId) && !outputParams_.deviceId.empty()) {
+                logWarn("audio output: trying the system default instead");
+                openOutput(std::string());
+            }
+            break;
+        }
+        }
+        scheduler_.requestFrame();
+    }
+}
+
 void App::runLoop()
 {
     running_ = true;
@@ -497,8 +670,19 @@ void App::runLoop()
                 handleEvent(event);
             }
         }
+        // Also while the window is hidden, so the log still hears about loads and errors.
+        if (player_) {
+            updatePlayer();
+        }
         if (running_ && scheduler_.frameDue(Clock::now())) {
             renderFrame();
+        }
+        if (running_ && !player_) {
+            startAudio();
+            if (pendingOpen_) {
+                openFile(pendingOpen_->path, "command line", pendingOpen_->subtune);
+                pendingOpen_.reset();
+            }
         }
     }
 }
@@ -539,6 +723,7 @@ void App::handleEvent(const SDL_Event& event)
     default:
         if (event.type == wakeEvent_) {
             wakePending_ = false;
+            pollOutputEvents();
             scheduler_.requestFrame();
             return;
         }
@@ -547,11 +732,171 @@ void App::handleEvent(const SDL_Event& event)
             openFile(*path, "open dialog");
             return;
         }
+#ifndef NDEBUG
+        if (event.type == debugSignalEvent.load()) {
+            if (event.user.code == debugScreenshot) {
+                ++screenshotsRequested_;
+                scheduler_.requestFrame();
+            } else if (event.user.code == debugAction) {
+                runDebugAction();
+            }
+            return;
+        }
+#endif
         break;
     }
 
     ImGui_ImplSDL3_ProcessEvent(&event);
     scheduler_.noteInput();
+}
+
+#ifndef NDEBUG
+void App::runDebugAction()
+{
+    if (!player_) {
+        return;
+    }
+    const char* list = SDL_getenv("FLIPSID_DEBUG_ACTIONS");
+    std::vector<std::string> actions;
+    for (std::string_view rest = list && *list ? list : "ab"; !rest.empty();) {
+        const auto comma = rest.find(',');
+        actions.emplace_back(rest.substr(0, comma));
+        rest = comma == std::string_view::npos ? std::string_view() : rest.substr(comma + 1);
+    }
+    const std::string action = actions[static_cast<std::size_t>(debugActions_++) % actions.size()];
+    logInfo("debug action (SIGUSR2): %s", action.c_str());
+
+    // The same commands the UI would give.
+    ui::Commands commands;
+    if (action == "ab") {
+        commands.engine = ui::toggledEngine(player_->snapshot().requestedEngine);
+    } else if (action == "play" || action == "pause") {
+        if ((player_->snapshot().state == PlayState::Playing) == (action == "pause")) {
+            commands.playPause = true;
+        }
+    } else if (action == "stop") {
+        commands.stop = true;
+    } else if (action == "next") {
+        commands.nextSubtune = true;
+    } else if (action == "previous") {
+        commands.previousSubtune = true;
+    } else if (action.starts_with("seek:")) {
+        commands.seekMs = std::strtoull(action.c_str() + 5, nullptr, 10);
+    } else {
+        logWarn("unknown debug action: %s", action.c_str());
+    }
+    applyCommands(commands, player_->snapshot());
+}
+#endif
+
+void App::updatePlayer()
+{
+    const PlayerSnapshot& snapshot = player_->snapshot();
+    pollOutputEvents();
+    logPlayerChanges(snapshot);
+    schedulePlayerFrames(snapshot);
+}
+
+void App::logPlayerChanges(const PlayerSnapshot& s)
+{
+    const auto now = Clock::now();
+    Logged& logged = logged_;
+
+    if (s.tune != logged.tune) {
+        if (s.tune) {
+            const TuneInfo& t = *s.tune;
+            logInfo("loaded \"%s\" by %s (%s): %s, %u subtune%s (start %u), %s, %s, md5 %s",
+                    t.title.c_str(), t.author.c_str(), t.released.c_str(),
+                    ui::shortFormatName(t).c_str(), t.subtunes, t.subtunes == 1 ? "" : "s",
+                    t.startSubtune, ui::headerChips(t).c_str(), ui::clockName(t.clock).data(),
+                    t.md5.c_str());
+        }
+        logged.tune = s.tune;
+    }
+
+    if (s.tune && (s.state != logged.state || s.subtune != logged.subtune)) {
+        const AudioOutput::Stats stats = output_->stats();
+        // Nothing audible yet (or no output): what the tune asks for.
+        const std::string chips =
+            s.sidCount > 0 ? ui::playingChips(s) : ui::headerChips(*s.tune);
+        logInfo("%s subtune %u/%u at %s (%s, %s; frames played %llu, underruns %u)",
+                ui::stateName(s.state).data(), s.subtune, s.tune->subtunes,
+                ui::formatTime(s.positionMs).c_str(), chips.c_str(), ui::clockName(s.clock).data(),
+                static_cast<unsigned long long>(stats.framesPlayed), stats.underrunEvents);
+        logged.state = s.state;
+        logged.subtune = s.subtune;
+    }
+
+    // The engine as heard: when a switch has taken over, not when it was asked for.
+    if (s.tune && s.sidCount > 0 && !s.switchingEngine &&
+        (!logged.engine || !sameEmulation(*logged.engine, s.engine))) {
+        if (logged.engine && logged.engineRequested) {
+            logInfo("engine: %s, heard %lld ms after the switch was asked for",
+                    ui::engineSummary(s.engine).c_str(), elapsedMs(*logged.engineRequested, now));
+        } else {
+            logInfo("engine: %s", ui::engineSummary(s.engine).c_str());
+        }
+        logged.engine = s.engine;
+        logged.engineRequested.reset();
+    }
+
+    if (logged.seekRequested && !s.busy) {
+        logInfo("seek: at %s after %lld ms", ui::formatTime(s.positionMs).c_str(),
+                elapsedMs(*logged.seekRequested, now));
+        logged.seekRequested.reset();
+    }
+
+    if (s.underrunEvents > logged.underrunEvents &&
+        (!logged.lastUnderrunLog || now - *logged.lastUnderrunLog >= underrunLogInterval)) {
+        logWarn("audio underruns: %u new, %u in all (%llu frames of silence)",
+                s.underrunEvents - logged.underrunEvents, s.underrunEvents,
+                static_cast<unsigned long long>(s.underrunFrames));
+        logged.underrunEvents = s.underrunEvents;
+        logged.lastUnderrunLog = now;
+    }
+}
+
+void App::schedulePlayerFrames(const PlayerSnapshot& s)
+{
+    const auto now = Clock::now();
+    std::optional<Clock::time_point> next;
+    // Without an output there's no ring, so the render thread can't finish a transition
+    // and the player stays busy: polling then would only burn frames. The worker's own
+    // work (loading, seeking) wakes us when it's done either way.
+    const bool transition = (s.busy || s.switchingEngine) && outputOpen_;
+    if (transition || s.activity != PlayerActivity::Idle) {
+        next = now + busyPollInterval;
+    }
+    if (s.state == PlayState::Playing && outputOpen_) {
+        const auto tick = now + milliseconds(ui::msUntilNextSecond(s.positionMs)) + secondTickSlack;
+        next = next ? std::min(*next, tick) : tick;
+    }
+    if (!next) {
+        return;
+    }
+    // Already asked for about then.
+    if (playerFrame_ && *playerFrame_ > now && *playerFrame_ <= *next + secondTickSlack) {
+        return;
+    }
+    scheduler_.requestFrameAt(*next);
+    playerFrame_ = next;
+}
+
+ui::OutputView App::outputView() const
+{
+    ui::OutputView view;
+    view.devices = devices_;
+    view.selectedDevice = outputParams_.deviceId;
+    view.open = outputOpen_;
+    view.deviceName = activeDevice_.name;
+    view.backend = activeDevice_.backend;
+    view.sampleRate = output_ ? output_->sampleRate() : 0;
+    view.deviceSampleRate = activeDevice_.deviceSampleRate;
+    view.channels = output_ ? output_->channels() : 0;
+    view.latencyMs = view.sampleRate != 0 ? activeDevice_.latencyFrames * 1000 / view.sampleRate : 0;
+    view.bufferMs = outputParams_.bufferMs;
+    view.error = outputError_;
+    return view;
 }
 
 void App::renderFrame()
@@ -565,10 +910,14 @@ void App::renderFrame()
         displayLink_->resume(); // before the swap, which waits for it
     }
 
+    // Before the player starts, a tune from the command line already shows as loading.
+    const PlayerSnapshot& snapshot = player_         ? player_->snapshot()
+                                     : pendingOpen_ ? loadingPlayer
+                                                    : noPlayer;
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-    const ui::Commands commands = mainWindow_.draw(nowPlaying_);
+    const ui::Commands commands = mainWindow_.draw(snapshot, outputView(), notice_);
     ImGui::Render();
 
     int width = 0;
@@ -581,7 +930,12 @@ void App::renderFrame()
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 #ifndef NDEBUG
     if (framesRendered_ == 2) {
-        saveScreenshot(width, height);
+        saveScreenshot(screenshotPath(0), width, height);
+    }
+    // After a few settle frames, like the first one: hover and layout changes from the
+    // last input have landed by then.
+    if (screenshotsRequested_ > screenshotsTaken_) {
+        saveScreenshot(screenshotPath(++screenshotsTaken_), width, height);
     }
 #endif
     SDL_GL_SwapWindow(window_);
@@ -590,16 +944,81 @@ void App::renderFrame()
     scheduler_.frameRendered(now);
     ui::scheduleImGuiFrames(scheduler_, now);
     if (++framesRendered_ == 1 && started_) {
-        const auto startup = std::chrono::duration_cast<std::chrono::milliseconds>(now - *started_);
-        logInfo("first frame %lld ms after start", static_cast<long long>(startup.count()));
+        logInfo("first frame %lld ms after start", elapsedMs(*started_, now));
     }
     rendering_ = false;
 
-    if (commands.quit) {
+    applyCommands(commands, snapshot);
+}
+
+void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
+{
+    if (c.quit) {
         running_ = false;
     }
-    if (commands.openFile) {
+    if (c.openFile) {
         showOpenDialog();
+    }
+    const bool playerCommand = c.playPause || c.stop || c.previousSubtune || c.nextSubtune ||
+                               c.subtune || c.seekMs || c.engine || c.listDevices || c.device ||
+                               c.reopenOutput || c.volume || c.muted;
+    if (!player_ || !playerCommand) {
+        return;
+    }
+    // They all change what the next frame shows (the device list, the requested engine,
+    // the busy state).
+    scheduler_.requestFrame();
+    if (c.stop || c.previousSubtune || c.nextSubtune || c.subtune) {
+        logged_.seekRequested.reset(); // what the log would time is gone
+    }
+    if (c.playPause) {
+        if (s.state == PlayState::Playing) {
+            player_->pause();
+        } else {
+            player_->play();
+        }
+    }
+    if (c.stop) {
+        player_->stop();
+    }
+    if (c.previousSubtune) {
+        player_->previousSubtune();
+    }
+    if (c.nextSubtune) {
+        player_->nextSubtune();
+    }
+    if (c.subtune) {
+        player_->selectSubtune(*c.subtune);
+    }
+    if (c.seekMs) {
+        logInfo("seek: to %s", ui::formatTime(*c.seekMs).c_str());
+        logged_.seekRequested = Clock::now();
+        player_->seek(*c.seekMs);
+    }
+    if (c.engine) {
+        logInfo("engine: switching to %s", ui::engineSummary(*c.engine).c_str());
+        logged_.engineRequested = Clock::now();
+        player_->setEngineSettings(*c.engine);
+    }
+    if (c.listDevices) {
+        devices_ = output_->enumerateDevices();
+        if (devices_.empty() && !output_->lastError().empty()) {
+            logWarn("audio devices: %s", output_->lastError().c_str());
+        }
+    }
+    if (c.device) {
+        logInfo("audio output: switching to %s",
+                c.device->empty() ? "the system default" : c.device->c_str());
+        openOutput(*c.device);
+    }
+    if (c.reopenOutput) {
+        openOutput(outputParams_.deviceId);
+    }
+    if (c.volume) {
+        player_->setVolume(*c.volume);
+    }
+    if (c.muted) {
+        player_->setMuted(*c.muted);
     }
 }
 
@@ -633,25 +1052,22 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
         }
     }
     const std::string fullPath = utf8FromPath(fsPath);
-    const auto status = std::filesystem::status(fsPath, error);
-    if (error || !std::filesystem::exists(status)) {
-        logWarn("open (%.*s): %s doesn't exist", static_cast<int>(source.size()), source.data(),
-                fullPath.c_str());
-    } else if (std::filesystem::is_directory(status)) {
+    scheduler_.requestFrame();
+    if (std::filesystem::is_directory(fsPath, error)) {
         logInfo("open (%.*s): %s is a folder; folders get added with playlists",
                 static_cast<int>(source.size()), source.data(), fullPath.c_str());
-    } else {
-        logInfo("open (%.*s): %s", static_cast<int>(source.size()), source.data(),
-                fullPath.c_str());
+        notice_ = "Folders can't be opened yet: they come with playlists.";
+        return;
     }
-    if (subtune > 0) {
-        logInfo("subtune %d requested", subtune);
-    }
-
-    nowPlaying_.path = fullPath;
-    nowPlaying_.subtune = subtune;
+    logInfo("open (%.*s): %s%s", static_cast<int>(source.size()), source.data(), fullPath.c_str(),
+            subtune > 0 ? (", subtune " + std::to_string(subtune)).c_str() : "");
+    notice_.clear();
+    logged_.seekRequested.reset();
     lastDirectory_ = utf8FromPath(fsPath.parent_path());
-    scheduler_.requestFrame();
+    // A missing or bad file shows up as the player's error, and what plays keeps playing.
+    if (player_) {
+        player_->load(fullPath, static_cast<std::uint32_t>(std::max(subtune, 0)));
+    }
 }
 
 void App::showOpenDialog()

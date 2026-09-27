@@ -1,39 +1,107 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Everything inside the app window: the menu bar, a dockspace over the rest of the window
-// and the panels docked into it. Pure ImGui; the app owns the SDL window, the event loop
-// and the file dialog, and carries out the Commands this returns.
+// Everything inside the app window: the menu bar, the status bar, and a dockspace with the
+// player's panels (Now Playing, Transport, Engine, Output). Pure ImGui: it shows a
+// PlayerSnapshot and hands what the user asked for back as Commands, which the app
+// carries out on the Player and the AudioOutput after the frame. So the panels need no
+// threads or devices, and the tests draw them with made-up snapshots.
 
 #pragma once
 
+#include <flipsid/engines/engine_settings.h>
+#include <flipsid/output/audio_output.h>
+#include <flipsid/player/player.h>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace flipsid::ui {
 
-// What the Now Playing panel shows until the player core lands (#135).
-struct NowPlaying {
-    std::string path; // UTF-8; empty until a file is opened
-    int subtune = 0;  // 0 = the tune's start song
+// The audio output as the Output panel shows it.
+struct OutputView {
+    std::span<const AudioDeviceInfo> devices; // the last list (Commands::listDevices)
+    std::string_view selectedDevice;          // OpenParams::deviceId; empty = system default
+    bool open = false;                        // a device is open and started
+    std::string_view deviceName;              // what's open
+    std::string_view backend;                 // "Core Audio", "WASAPI", ...
+    std::uint32_t sampleRate = 0;             // what the player renders at
+    std::uint32_t deviceSampleRate = 0;       // what the device runs at (miniaudio converts)
+    std::uint32_t channels = 0;
+    std::uint32_t latencyMs = 0;              // the device's own buffering
+    std::uint32_t bufferMs = 0;               // the ring the player renders into
+    std::string_view error;                   // why the output isn't open
 };
 
 // Requests from the UI that the app carries out after the frame.
 struct Commands {
     bool openFile = false; // show the open-file dialog
     bool quit = false;
+
+    bool playPause = false; // play when paused or stopped, pause when playing
+    bool stop = false;
+    bool previousSubtune = false;
+    bool nextSubtune = false;
+    std::optional<std::uint32_t> subtune; // 1-based
+    std::optional<std::uint64_t> seekMs;  // from the start of the subtune
+
+    std::optional<EngineSettings> engine;
+
+    bool listDevices = false;          // the device list is about to be shown: refresh it
+    std::optional<std::string> device; // open this device (empty id = system default)
+    bool reopenOutput = false;         // try the selected device again
+    std::optional<float> volume;       // linear gain
+    std::optional<bool> muted;
 };
 
 class MainWindow {
 public:
-    Commands draw(const NowPlaying& nowPlaying);
+    // notice: a message from the app for the status bar (e.g. "folders can't be opened
+    // yet"); empty for none.
+    Commands draw(const PlayerSnapshot& player, const OutputView& output,
+                  std::string_view notice = {});
 
 private:
     void drawMenuBar(Commands& commands);
-    void drawNowPlaying(const NowPlaying& nowPlaying);
+    void handleShortcuts(const PlayerSnapshot& player, Commands& commands);
+    void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
+                       std::string_view notice);
+    void drawNowPlaying(const PlayerSnapshot& player);
+    void drawTransport(const PlayerSnapshot& player, Commands& commands);
+    void drawEngine(const PlayerSnapshot& player, Commands& commands);
+    void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
+    void seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands);
 
     bool showNowPlaying_ = true;
+    bool showTransport_ = true;
+    bool showEngine_ = true;
+    bool showOutput_ = true;
+    bool resetLayout_ = false;
+
+    // A seek sent but not heard yet, so repeated -10 s/+10 s presses add up.
+    std::optional<std::uint64_t> pendingSeekMs_;
+    std::array<char, 32> goToText_{};
+    bool goToInvalid_ = false;
+
+    // The engine settings while a slider is being dragged: sliders apply when released,
+    // since every change makes the player bring up a new engine to the current position.
+    std::optional<EngineSettings> engineDraft_;
+
+    bool deviceListOpen_ = false;
+    // The error the user dismissed from the status bar (PlayerSnapshot::errorCount).
+    std::uint32_t dismissedError_ = 0;
+    // Kept alive so a new tune can't be mistaken for the old one at the same address.
+    std::shared_ptr<const TuneInfo> lastTune_;
 };
 
 // The panel names, which also key their docking state in the ini file.
 inline constexpr const char* nowPlayingPanelName = "Now Playing";
+inline constexpr const char* transportPanelName = "Transport";
+inline constexpr const char* enginePanelName = "Engine";
+inline constexpr const char* outputPanelName = "Output";
 
 } // namespace flipsid::ui

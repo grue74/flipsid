@@ -6,6 +6,7 @@
 #include "command_line.h"
 
 #include <flipsid/log/log.h>
+#include <flipsid/output/audio_output.h>
 #include <flipsid/version.h>
 
 // Before SDL_main.h, which otherwise declares a few Windows types itself.
@@ -24,10 +25,10 @@
 // entry point (WinMain for a Windows GUI app) it supplies one that calls ours, with argv
 // in UTF-8.
 #include <SDL3/SDL_main.h>
-#include <miniaudio.h>
 
 #include <cstdio>
 #include <string_view>
+#include <vector>
 
 namespace flipsid {
 namespace {
@@ -55,30 +56,26 @@ void attachParentConsole()
 #endif
 }
 
-// Device enumeration through miniaudio, the way core/output will open devices. Uses
-// miniaudio's null backend when there's no audio system, so it only fails when miniaudio
-// itself is broken.
+// The audio output as the app uses it: the system's devices, or, on a machine without an
+// audio system (e.g. a build container), miniaudio's null device, so this only fails when
+// miniaudio itself is broken.
 bool checkAudio()
 {
-    ma_context context;
-    if (ma_context_init(nullptr, 0, nullptr, &context) != MA_SUCCESS) {
-        logError("audio: no usable backend");
+    AudioOutput output;
+    const std::vector<AudioDeviceInfo> devices = output.enumerateDevices();
+    if (!devices.empty()) {
+        logInfo("audio: %zu playback devices", devices.size());
+        return true;
+    }
+    logWarn("audio: no playback devices (%s); trying the null device",
+            output.lastError().empty() ? "none found" : output.lastError().c_str());
+    AudioOutput null(AudioOutput::Backend::Null);
+    if (!null.open({}) || !null.start()) {
+        logError("audio: %s", null.lastError().c_str());
         return false;
     }
-    ma_device_info* playback = nullptr;
-    ma_device_info* capture = nullptr;
-    ma_uint32 playbackCount = 0;
-    ma_uint32 captureCount = 0;
-    const bool ok = ma_context_get_devices(&context, &playback, &playbackCount, &capture,
-                                           &captureCount) == MA_SUCCESS;
-    if (ok) {
-        logInfo("audio: %s, %u playback and %u capture devices",
-                ma_get_backend_name(context.backend), playbackCount, captureCount);
-    } else {
-        logError("audio: couldn't list the devices");
-    }
-    ma_context_uninit(&context);
-    return ok;
+    null.close();
+    return true;
 }
 
 int selfTest()

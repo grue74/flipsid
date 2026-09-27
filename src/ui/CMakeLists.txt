@@ -11,7 +11,9 @@ add_library(flipsid_ui STATIC
     format.cpp
     frame_scheduler.cpp
     main_window.cpp
+    player_panels.cpp
     theme.cpp
+    widgets.cpp
 )
 add_library(flipsid::ui ALIAS flipsid_ui)
 

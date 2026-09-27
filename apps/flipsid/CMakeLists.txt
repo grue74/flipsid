@@ -22,11 +22,12 @@ add_executable(flipsid
 target_link_libraries(flipsid PRIVATE
     flipsid::cli
     flipsid::log
+    flipsid::output
+    flipsid::player
     flipsid::ui
     flipsid::version
     ext::SDL3
     ext::imgui
-    ext::miniaudio
 )
 
 if(APPLE)

@@ -1,41 +1,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "widgets.h"
+
+#include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/fonts.h>
+#include <flipsid/ui/format.h>
 #include <flipsid/ui/main_window.h>
 
 #include <imgui.h>
-#include <imgui_internal.h> // DockBuilder: the default layout
+#include <imgui_internal.h> // DockBuilder: the default layout; the status bar
 
-#include <string_view>
+#include <cstdio>
+#include <string>
 
 namespace flipsid::ui {
 namespace {
 
-// ImGui swaps Cmd and Ctrl on macOS (io.ConfigMacOSXBehaviors), so ImGuiMod_Ctrl is the
-// Cmd key there, but GetKeyChordName() still says "Ctrl".
-const char* shortcutLabel(char key)
-{
-    static char label[16];
-    const bool mac = ImGui::GetIO().ConfigMacOSXBehaviors;
-    ImFormatString(label, sizeof(label), "%s+%c", mac ? "Cmd" : "Ctrl", key);
-    return label;
-}
+constexpr const char* panelNames[] = {nowPlayingPanelName, transportPanelName, enginePanelName,
+                                      outputPanelName};
 
-std::string_view fileName(std::string_view path)
-{
-    const auto slash = path.find_last_of("/\\");
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
-
-void textCentered(const char* text)
-{
-    const float width = ImGui::CalcTextSize(text).x;
-    const float available = ImGui::GetContentRegionAvail().x;
-    if (width < available) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available - width) * 0.5f);
-    }
-    ImGui::TextUnformatted(text);
-}
+constexpr std::int64_t seekStepMs = 10'000;
 
 #ifndef NDEBUG
 // The Debug menu's windows. Debug builds only: in release builds nothing references
@@ -49,42 +33,106 @@ struct DebugWindows {
 DebugWindows debugWindows;
 #endif
 
-// Docks the panels into the dockspace the first time; after that the ini file has the
-// user's layout.
+// Whether the ini file has a place for every panel. A layout saved before a panel existed
+// would leave the new one floating over the others.
+bool layoutKnowsAllPanels(ImGuiID dockspace)
+{
+    if (ImGui::DockBuilderGetNode(dockspace) == nullptr) {
+        return false;
+    }
+    for (const char* name : panelNames) {
+        if (ImGui::FindWindowSettingsByID(ImHashStr(name)) == nullptr) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Now Playing and Transport on the left, where the eye starts; the settings on the
+// right. At the default 1100x720 window every panel fits without scrolling.
 void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
 {
+    ImGui::DockBuilderRemoveNode(dockspace);
     ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dockspace, viewport->WorkSize);
-    ImGui::DockBuilderDockWindow(nowPlayingPanelName, dockspace);
+    ImGuiID left = 0;
+    ImGuiID right = 0;
+    ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, 0.56f, &left, &right);
+    ImGuiID nowPlaying = 0;
+    ImGuiID transport = 0;
+    ImGui::DockBuilderSplitNode(left, ImGuiDir_Up, 0.64f, &nowPlaying, &transport);
+    ImGuiID engine = 0;
+    ImGuiID output = 0;
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, 0.68f, &engine, &output);
+    ImGui::DockBuilderDockWindow(nowPlayingPanelName, nowPlaying);
+    ImGui::DockBuilderDockWindow(transportPanelName, transport);
+    ImGui::DockBuilderDockWindow(enginePanelName, engine);
+    ImGui::DockBuilderDockWindow(outputPanelName, output);
     ImGui::DockBuilderFinish(dockspace);
+}
+
+std::string sampleRateText(std::uint32_t rate)
+{
+    char text[32];
+    if (rate % 1000 == 0) {
+        std::snprintf(text, sizeof(text), "%u kHz", rate / 1000);
+    } else {
+        std::snprintf(text, sizeof(text), "%.1f kHz", rate / 1000.0);
+    }
+    return text;
+}
+
+void statusSeparator()
+{
+    ImGui::SameLine();
+    widgets::textDim("\xC2\xB7"); // middle dot
+    ImGui::SameLine();
 }
 
 } // namespace
 
-Commands MainWindow::draw(const NowPlaying& nowPlaying)
+Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output,
+                          std::string_view notice)
 {
     Commands commands;
 
-    // Global routes: they work whichever panel has focus, but a focused text field that
-    // claims the chord still gets it first.
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, ImGuiInputFlags_RouteGlobal)) {
-        commands.openFile = true;
+    if (player.tune != lastTune_) {
+        // A new tune: the seek and error state of the old one don't apply.
+        if (player.tune) {
+            dismissedError_ = player.errorCount;
+        }
+        lastTune_ = player.tune;
+        pendingSeekMs_.reset();
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, ImGuiInputFlags_RouteGlobal)) {
-        commands.quit = true;
+    // Heard, or given up: relative seeks go from the audible position again.
+    if (pendingSeekMs_ && !player.busy) {
+        pendingSeekMs_.reset();
     }
 
+    handleShortcuts(player, commands);
     drawMenuBar(commands);
+    drawStatusBar(player, output, notice);
 
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImGuiID dockspace = ImGui::GetID("MainDockSpace");
-    if (!ImGui::DockBuilderGetNode(dockspace)) {
+    if (resetLayout_ || !layoutKnowsAllPanels(dockspace)) {
         buildDefaultLayout(dockspace, viewport);
+        resetLayout_ = false;
+        showNowPlaying_ = showTransport_ = showEngine_ = showOutput_ = true;
     }
     ImGui::DockSpaceOverViewport(dockspace, viewport);
 
     if (showNowPlaying_) {
-        drawNowPlaying(nowPlaying);
+        drawNowPlaying(player);
+    }
+    if (showTransport_) {
+        drawTransport(player, commands);
+    }
+    if (showEngine_) {
+        drawEngine(player, commands);
+    }
+    if (showOutput_) {
+        drawOutput(player, output, commands);
     }
 
 #ifndef NDEBUG
@@ -104,23 +152,90 @@ Commands MainWindow::draw(const NowPlaying& nowPlaying)
     return commands;
 }
 
+void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& commands)
+{
+    // Global routes: they work whichever panel has focus, but a focused text field that
+    // claims the chord still gets it first.
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, ImGuiInputFlags_RouteGlobal)) {
+        commands.openFile = true;
+    }
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, ImGuiInputFlags_RouteGlobal)) {
+        commands.quit = true;
+    }
+
+    // The player's single keys. While text is being typed they edit the text instead.
+    if (ImGui::GetIO().WantTextInput) {
+        return;
+    }
+    // Over ImGui's keyboard navigation, which would otherwise take Space to press the
+    // focused button, Tab to move the focus and the arrows to move between widgets: these
+    // routes make the player the keys' owner, and navigation only reads unowned keys.
+    constexpr ImGuiInputFlags keys = ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_RouteOverFocused;
+    if (ImGui::Shortcut(ImGuiKey_Tab, keys)) {
+        commands.engine = toggledEngine(engineDraft_.value_or(player.requestedEngine));
+        engineDraft_.reset();
+    }
+    const bool loaded = player.tune != nullptr;
+    if (ImGui::Shortcut(ImGuiKey_Space, keys) && loaded) {
+        commands.playPause = true;
+    }
+    if (ImGui::Shortcut(ImGuiKey_LeftArrow, keys) && loaded) {
+        commands.previousSubtune = true;
+    }
+    if (ImGui::Shortcut(ImGuiKey_RightArrow, keys) && loaded) {
+        commands.nextSubtune = true;
+    }
+    // Held down, these repeat: the player drops the seeks it hasn't started yet.
+    if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_LeftArrow, keys | ImGuiInputFlags_Repeat) && loaded) {
+        seekBy(player, -seekStepMs, commands);
+    }
+    if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_RightArrow, keys | ImGuiInputFlags_Repeat) && loaded) {
+        seekBy(player, seekStepMs, commands);
+    }
+    // Escape also closes popups and cancels a drag: only when nothing else wants it.
+    const bool escapeFree = !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
+                            !ImGui::IsAnyItemActive();
+    if (escapeFree && ImGui::Shortcut(ImGuiKey_Escape, keys) && loaded &&
+        player.state != PlayState::Stopped) {
+        commands.stop = true;
+    }
+}
+
+void MainWindow::seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands)
+{
+    std::optional<std::uint64_t> pending = pendingSeekMs_;
+    if (!pending && player.activity == PlayerActivity::Seeking) {
+        pending = player.seekTargetMs;
+    }
+    const std::uint64_t target = relativeSeekTarget(player.positionMs, pending, deltaMs);
+    commands.seekMs = target;
+    pendingSeekMs_ = target;
+}
+
 void MainWindow::drawMenuBar(Commands& commands)
 {
     if (!ImGui::BeginMainMenuBar()) {
         return;
     }
     if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Open…", shortcutLabel('O'))) {
+        if (ImGui::MenuItem("Open\xE2\x80\xA6", widgets::shortcutLabel('O'))) {
             commands.openFile = true;
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Quit", shortcutLabel('Q'))) {
+        if (ImGui::MenuItem("Quit", widgets::shortcutLabel('Q'))) {
             commands.quit = true;
         }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
         ImGui::MenuItem(nowPlayingPanelName, nullptr, &showNowPlaying_);
+        ImGui::MenuItem(transportPanelName, nullptr, &showTransport_);
+        ImGui::MenuItem(enginePanelName, nullptr, &showEngine_);
+        ImGui::MenuItem(outputPanelName, nullptr, &showOutput_);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Reset Layout")) {
+            resetLayout_ = true;
+        }
         ImGui::EndMenu();
     }
 #ifndef NDEBUG
@@ -134,60 +249,69 @@ void MainWindow::drawMenuBar(Commands& commands)
     ImGui::EndMainMenuBar();
 }
 
-void MainWindow::drawNowPlaying(const NowPlaying& nowPlaying)
+void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
+                               std::string_view notice)
 {
-    if (!ImGui::Begin(nowPlayingPanelName, &showNowPlaying_)) {
-        ImGui::End();
-        return;
-    }
-
-    const Fonts& f = fonts();
-    if (nowPlaying.path.empty()) {
-        ImGui::Dummy(ImVec2(0.0f, ImGui::GetContentRegionAvail().y * 0.35f));
-        {
-            ScopedFont title(f.semiBold, titleFontSize);
-            textCentered("Nothing playing");
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    constexpr ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+    const float height = ImGui::GetFrameHeight();
+    if (ImGui::BeginViewportSideBar("##StatusBar", viewport, ImGuiDir_Down, height, flags) &&
+        ImGui::BeginMenuBar()) {
+        std::string state(stateName(player.state));
+        if (player.activity == PlayerActivity::Loading) {
+            state = "Loading\xE2\x80\xA6";
+        } else if (player.activity == PlayerActivity::Seeking) {
+            char text[64];
+            std::snprintf(text, sizeof(text), "Seeking to %s (%.0f %%)",
+                          formatTime(player.seekTargetMs).c_str(),
+                          static_cast<double>(player.activityProgress) * 100.0);
+            state = text;
+        } else if (player.switchingEngine) {
+            state += ", switching engine\xE2\x80\xA6";
         }
-        ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        textCentered("Drop a SID file on this window,");
-        char hint[64];
-        ImFormatString(hint, sizeof(hint), "or open one with File > Open (%s).", shortcutLabel('O'));
-        textCentered(hint);
-        ImGui::PopStyleColor();
-        ImGui::End();
-        return;
-    }
+        ImGui::TextUnformatted(state.c_str());
 
-    const std::string_view name = fileName(nowPlaying.path);
-    {
-        ScopedFont title(f.semiBold, titleFontSize);
-        ImGui::TextUnformatted(name.data(), name.data() + name.size());
-    }
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(nowPlaying.path.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
+        // What plays; before anything does, what will.
+        const EngineSettings& engine = player.tune ? player.engine : player.requestedEngine;
+        statusSeparator();
+        ImGui::Text("%s %s", engineName(engine.engine).data(), samplingName(engine.sampling).data());
 
-    ImGui::Spacing();
-    if (ImGui::BeginTable("details", 2, ImGuiTableFlags_SizingFixedFit)) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::TextDisabled("Subtune");
-        ImGui::TableNextColumn();
-        // Inter, not the mono font: ImGui top-aligns text, so a smaller font next to the
-        // label would sit higher than it. Inter's digits are tabular anyway.
-        if (nowPlaying.subtune > 0) {
-            ImGui::Text("%d", nowPlaying.subtune);
+        statusSeparator();
+        if (output.open) {
+            ImGui::TextUnformatted(sampleRateText(output.sampleRate).c_str());
         } else {
-            ImGui::TextUnformatted("start song");
+            ImGui::TextColored(widgets::errorColor(), "No audio output");
         }
-        ImGui::EndTable();
-    }
 
-    ImGui::Spacing();
-    ImGui::TextDisabled("Playback isn't implemented yet.");
+        statusSeparator();
+        ImGui::Text("Underruns %u", player.underrunEvents);
+        ImGui::SetItemTooltip("Times the audio device ran dry; %llu frames of silence in all",
+                              static_cast<unsigned long long>(player.underrunFrames));
+
+        statusSeparator();
+        ImGui::Text("Load %.0f %%", static_cast<double>(player.renderLoad) * 100.0);
+        ImGui::SetItemTooltip("Emulation time per audio time: 100 %% is as much as the machine "
+                              "can keep up with");
+
+        const bool showError = !player.lastError.empty() && player.errorCount != dismissedError_;
+        if (showError || !notice.empty()) {
+            statusSeparator();
+            const std::string text = showError ? player.lastError : std::string(notice);
+            ImGui::PushStyleColor(ImGuiCol_Text, showError ? widgets::errorColor()
+                                                           : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+            if (ImGui::Selectable(text.c_str(), false, ImGuiSelectableFlags_None,
+                                  ImGui::CalcTextSize(text.c_str())) &&
+                showError) {
+                dismissedError_ = player.errorCount;
+            }
+            ImGui::PopStyleColor();
+            if (showError) {
+                ImGui::SetItemTooltip("Click to dismiss");
+            }
+        }
+        ImGui::EndMenuBar();
+    }
     ImGui::End();
 }
 

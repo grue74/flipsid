@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The flipSID app: the SDL window with an OpenGL 3.3 core context, Dear ImGui on top, and
-// the event-driven main loop (DESIGN §5.1).
+// The flipSID app: the SDL window with an OpenGL 3.3 core context, Dear ImGui on top, the
+// event-driven main loop (DESIGN §5.1), and the player with its audio output.
 //
 // The loop sleeps in SDL_WaitEventTimeout() until input arrives, another thread calls
 // wake(), or a frame the UI asked for falls due (ui::FrameScheduler). An idle window
-// costs no frames and no wake-ups.
+// costs no frames and no wake-ups. While a tune plays, a frame is due when the position
+// display reaches its next whole second, and every 100 ms while the player is busy with a
+// load, seek or engine switch.
+//
+// The UI draws the player's snapshot and returns what the user asked for as
+// ui::Commands; the app carries them out on the Player and the AudioOutput, and writes
+// the key events (loads, errors, device changes) to the log, all on the UI thread.
 
 #pragma once
 
 #include "command_line.h"
 #include "display_link.h"
 
+#include <flipsid/output/audio_output.h>
+#include <flipsid/player/player.h>
 #include <flipsid/ui/frame_scheduler.h>
 #include <flipsid/ui/main_window.h>
 
@@ -23,12 +31,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace flipsid {
 
 class App {
 public:
-    App() = default;
+    App();
     ~App();
     App(const App&) = delete;
     App& operator=(const App&) = delete;
@@ -47,11 +56,35 @@ public:
     void wake();
 
 private:
+    // What the log has been told about the player, to log changes once.
+    struct Logged {
+        std::shared_ptr<const TuneInfo> tune;
+        PlayState state = PlayState::Empty;
+        std::uint32_t subtune = 0;
+        std::optional<EngineSettings> engine;
+        std::uint32_t underrunEvents = 0;
+        std::optional<ui::FrameScheduler::TimePoint> lastUnderrunLog;
+        // When the last engine change and seek were asked for, to log how long they took.
+        std::optional<ui::FrameScheduler::TimePoint> engineRequested;
+        std::optional<ui::FrameScheduler::TimePoint> seekRequested;
+    };
+
     bool initVideo(bool visible, const char* iniPath);
     void shutdownVideo();
+    void startAudio();
+    void stopAudio();
+    bool openOutput(std::string deviceId);
+    void refreshOutputInfo();
+    void pollOutputEvents();
     void runLoop();
     void handleEvent(const SDL_Event& event);
+    // Takes the player's snapshot, logs what changed and schedules the frames that show it.
+    void updatePlayer();
+    void logPlayerChanges(const PlayerSnapshot& snapshot);
+    void schedulePlayerFrames(const PlayerSnapshot& snapshot);
     void renderFrame();
+    void applyCommands(const ui::Commands& commands, const PlayerSnapshot& snapshot);
+    ui::OutputView outputView() const;
     void updateVisibility();
     void updateContentScale();
     void openFile(const std::string& path, std::string_view source, int subtune = 0);
@@ -73,7 +106,25 @@ private:
 
     ui::FrameScheduler scheduler_;
     ui::MainWindow mainWindow_;
-    ui::NowPlaying nowPlaying_;
+    // The latest frame the player asked for, so each second is asked for once.
+    std::optional<ui::FrameScheduler::TimePoint> playerFrame_;
+
+    // The output outlives the player, which plays into it. Both only in run().
+    std::unique_ptr<AudioOutput> output_;
+    std::unique_ptr<Player> player_;
+    AudioOutput::OpenParams outputParams_;
+    std::vector<AudioDeviceInfo> devices_;
+    AudioOutput::ActiveDevice activeDevice_;
+    bool outputOpen_ = false;
+    std::string outputError_;
+    std::optional<ui::FrameScheduler::TimePoint> lastReopen_; // after a lost device
+    std::string notice_; // for the status bar
+    struct PendingOpen {
+        std::string path;
+        int subtune = 0;
+    };
+    std::optional<PendingOpen> pendingOpen_; // the command line's tune, until audio starts
+    Logged logged_;
 
     std::string iniPath_;
     std::string lastDirectory_; // UTF-8, where the open dialog starts
@@ -81,6 +132,15 @@ private:
     std::atomic<bool> wakePending_ = false;
     std::uint64_t framesRendered_ = 0;
     std::optional<ui::FrameScheduler::TimePoint> started_; // run() only, not the self-test
+#ifndef NDEBUG
+    // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
+    // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
+    // seek:<ms>.
+    void runDebugAction();
+    int debugActions_ = 0;
+    int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp
+    int screenshotsTaken_ = 0;
+#endif
 };
 
 } // namespace flipsid
