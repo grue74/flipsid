@@ -111,6 +111,26 @@ TEST_CASE("both engines play the saw tone at 440 Hz")
     }
 }
 
+TEST_CASE("reSID plays at about reSIDfp's level on both chips")
+{
+    // reSID used to keep VICE's output gain (x1.5 on the 6581, x2.5 on the 8580), which
+    // with the filter.cc we build put it 3.5 and 8 dB above reSIDfp and clipped loud 8580
+    // tunes (resid_emu.cpp).
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+        const std::string chipName = modelName(chip);
+        CAPTURE(chipName);
+        EngineSettings settings = monoSettings(Engine::ReSidFp);
+        settings.chip = chip;
+        const double residfp = acRms(steady(renderPsid(file, settings, halfSecond).samples));
+        settings.engine = Engine::ReSid;
+        const double resid = acRms(steady(renderPsid(file, settings, halfSecond).samples));
+        const double db = 20.0 * std::log10(resid / residfp);
+        MESSAGE(chipName << ": reSID is " << db << " dB against reSIDfp");
+        CHECK(std::abs(db) < 2.0);
+    }
+}
+
 TEST_CASE("reSID fast resampling plays the saw tone at 440 Hz")
 {
     // One chip model: building the fast table takes most of a second in a Debug build.
@@ -152,8 +172,10 @@ TEST_CASE("stereo output duplicates a single SID")
 TEST_CASE("forcing the chip model overrides the tune")
 {
     // The tune says 6581, so Auto and a forced 6581 sound the same, and a forced 8580
-    // doesn't.
-    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    // doesn't. A combined waveform, because a plain sawtooth sounds much the same on both.
+    PsidOptions options;
+    options.init = combinedWaveInit;
+    const std::vector<std::uint8_t> file = makePsid(options);
     for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
         const std::string name(engineName(engine));
         CAPTURE(name);
@@ -178,6 +200,7 @@ TEST_CASE("an 8580 tune plays on an 8580 unless a 6581 is forced")
 {
     PsidOptions options;
     options.flags = palMos8580;
+    options.init = combinedWaveInit;
     const std::vector<std::uint8_t> file = makePsid(options);
     for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
         const std::string name(engineName(engine));
@@ -189,8 +212,11 @@ TEST_CASE("an 8580 tune plays on an 8580 unless a 6581 is forced")
         settings.chip = ChipModel::Mos6581;
         const RenderResult forced6581 = renderPsid(file, settings, halfSecond);
         const std::span<const short> reference = steady(automatic.samples);
-        CHECK(relativeDifference(reference, steady(forced8580.samples)) < 0.01);
-        CHECK(relativeDifference(reference, steady(forced6581.samples)) > 0.2);
+        const double same = relativeDifference(reference, steady(forced8580.samples));
+        const double different = relativeDifference(reference, steady(forced6581.samples));
+        MESSAGE(name << ": Auto vs 8580 " << same << ", Auto vs 6581 " << different);
+        CHECK(same < 0.01);
+        CHECK(different > 0.2);
     }
 }
 

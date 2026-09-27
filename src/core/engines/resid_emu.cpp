@@ -112,11 +112,17 @@ private:
     static_assert(FIXP_SHIFT == TpdfDither::fractionBits);
     static_assert(FIR_SHIFT + 1 == TpdfDither::fractionBits);
 
-    // reSID's amplify() multiplies by scaleFactor / 2 (3/2 on the 6581, 5/2 on the 8580);
-    // the halving becomes one more fraction bit. value has fractionBits - 1 of them.
+    // Unity gain: value has fractionBits - 1 fraction bits, and the doubling makes that
+    // fractionBits. VICE's reSID amplifies by scaleFactor / 2 instead (x1.5 on the 6581,
+    // x2.5 on the 8580, VICE r45158), a gain chosen to go with filter8580new.cc, which
+    // VICE and libsidplayfp 2.16 build. With Dag Lem's filter.cc, which we build
+    // (third_party/resid), that made reSID 3.5 dB (6581) and 8 dB (8580) louder than
+    // reSIDfp and hard-clipped loud 8580 tunes. At unity it's the level reSID 1.0 itself
+    // (and JSIDPlay2's port of it) has: within 0.7 LU of reSIDfp on eight HVSC tunes
+    // (6581, 8580 and 2SID; EBU R128 over 30 s, measured 2026-09), none clipping.
     short amplify(std::int64_t value)
     {
-        const std::int64_t scaled = value * scaleFactor;
+        const std::int64_t scaled = value * 2;
         return m_ditherEnabled ? m_dither.quantise(scaled) : TpdfDither::roundTo16(scaled);
     }
 

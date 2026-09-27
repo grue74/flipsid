@@ -57,6 +57,12 @@ inline constexpr PokeWrite filteredSawToneInit[] = {
     {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x21},
 };
 
+// The same tone as the combined sawtooth + triangle waveform, whose level tells the chip
+// models apart: the 6581's combined waveforms are much quieter than the 8580's.
+inline constexpr PokeWrite combinedWaveInit[] = {
+    {0xD418, 0x0F}, {0xD400, 0x45}, {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x31},
+};
+
 // A volume-register "digi": the play routine flips the volume between 0 and 15 every
 // frame, a 25 Hz square wave on PAL. A 6581 plays it; an 8580 barely, unless digi boost
 // puts a DC level on EXT IN.

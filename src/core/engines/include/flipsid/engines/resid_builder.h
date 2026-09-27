@@ -35,6 +35,8 @@ namespace flipsid {
 // - Our own output stage (resid_emu.cpp): one rounding to 16 bits instead of reSID's two
 //   truncations, optional dither (tpdf_dither.h), and resampling without reSID's 32-bit
 //   overflow, which put errors of up to 50 LSB into SAMPLE_RESAMPLE's output.
+// - Unity output gain instead of VICE's scaleFactor / 2 (x1.5 on the 6581, x2.5 on the
+//   8580), which was tuned for filter8580new.cc; we build filter.cc (resid_emu.cpp).
 //
 // Settings apply to the chips that exist and to the ones lock() creates later, except
 // fastSampling(), which reSID applies when libsidplayfp next sets up sampling (in
