@@ -155,6 +155,7 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
                                                                              : ChipModel::Mos6581;
     }
     info.clock = resolveClock(tuneInfo, params.settings.clock);
+    info.cyclesPerFrame = cyclesPerSample(settings, info.clock, params.sampleRate);
     return session;
 }
 
@@ -212,16 +213,19 @@ std::string Session::failure() const
     return error != nullptr && *error != '\0' ? error : "the emulation stopped";
 }
 
-Session::FastForward Session::fastForward(std::uint64_t target,
+Session::FastForward Session::fastForward(std::uint64_t timelineTarget,
                                           const std::function<bool()>& keepGoing)
 {
-    while (nextFrame() < target) {
+    // In the session's own frames from here on.
+    const std::int64_t own = static_cast<std::int64_t>(timelineTarget) - info_.timelineOffset;
+    const std::uint64_t target = own > 0 ? static_cast<std::uint64_t>(own) : 0;
+    while (ownFrame() < target) {
         if (failed_) {
             return FastForward::Failed;
         }
         if (stagedFrames() > 0) {
             consume(static_cast<std::size_t>(
-                std::min<std::uint64_t>(stagedFrames(), target - nextFrame())));
+                std::min<std::uint64_t>(stagedFrames(), target - ownFrame())));
             continue;
         }
         if (keepGoing && !keepGoing()) {

@@ -52,6 +52,13 @@ struct SessionInfo {
     std::uint32_t sidCount = 0;
     std::array<ChipModel, 3> chips{ChipModel::Mos6581, ChipModel::Mos6581, ChipModel::Mos6581};
     ClockMode clock = ClockMode::Pal;
+    // Emulated CPU cycles per frame, exactly (cyclesPerSample()): what lines sessions up in
+    // emulated time, since engines make slightly different numbers of frames per second.
+    double cyclesPerFrame = 0.0;
+    // Frame positions are on the lineage's timeline: the session's own frame count plus
+    // this. 0 for a session that begins a lineage; an engine switch sets it so that the new
+    // session continues the old one's timeline where both are at the same emulated time.
+    std::int64_t timelineOffset = 0;
 };
 static_assert(std::is_trivially_copyable_v<SessionInfo>);
 
@@ -101,9 +108,19 @@ public:
 
     const SessionInfo& info() const noexcept { return info_; }
 
-    // The position (in frames since the subtune started) of the next frame this session
-    // will hand out: the first staged frame, or the next one the engine makes.
-    std::uint64_t nextFrame() const noexcept { return produced_ - stagedFrames(); }
+    // The position of the next frame this session will hand out (the first staged frame,
+    // or the next one the engine makes), on its lineage's timeline.
+    std::uint64_t nextFrame() const noexcept
+    {
+        const std::int64_t frame = static_cast<std::int64_t>(ownFrame()) + info_.timelineOffset;
+        return frame > 0 ? static_cast<std::uint64_t>(frame) : 0;
+    }
+    // The same in frames since the subtune started: this session's own count.
+    std::uint64_t ownFrame() const noexcept { return produced_ - stagedFrames(); }
+
+    // Puts this session's frames on a timeline that runs `offset` frames ahead of its own
+    // count (SessionInfo::timelineOffset). Before it's handed to the render thread.
+    void setTimelineOffset(std::int64_t offset) noexcept { info_.timelineOffset = offset; }
 
     // Frames rendered but not handed out yet, interleaved at info().channels.
     std::size_t stagedFrames() const noexcept { return stagedEnd_ - stagedBegin_; }
@@ -124,8 +141,8 @@ public:
 
     enum class FastForward { Reached, Stopped, Failed };
 
-    // Emulates up to `target` without mixing the output, so nextFrame() == target when it
-    // returns Reached. Calls keepGoing() about every chunk and returns Stopped, where it
+    // Emulates up to timeline position `target` without mixing the output, so
+    // nextFrame() == target when it returns Reached. Calls keepGoing() about every chunk and returns Stopped, where it
     // is, as soon as that says false. For the worker thread; costs what rendering costs
     // minus the mixing and conversion.
     FastForward fastForward(std::uint64_t target, const std::function<bool()>& keepGoing);

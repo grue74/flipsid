@@ -9,6 +9,7 @@
 #include "fixtures/player_fixture.h"
 #include "fixtures/psid_fixture.h"
 
+#include <flipsid/engines/engine_factory.h>
 #include <flipsid/log/log.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
@@ -576,21 +577,68 @@ TEST_CASE("Player switches between reSIDfp and reSID")
     CHECK(player.snapshot().errorCount == 0);
     REQUIRE(sink.waitForFrames(sink.framesRead() + switchLeadIn, 30s));
 
-    // One timeline all along, no flush: reSIDfp from the start, then after a fade reSID
-    // as if it had played from the start, then reSIDfp again.
+    // One timeline all along, no flush: reSIDfp from the start, then after a fade reSID,
+    // then reSIDfp again. Each new engine continues at the same emulated time, which isn't
+    // the same frame count: reSIDfp's resampler makes 0.022 % more frames per emulated
+    // second than reSID (cyclesPerSample()), so each continues a few frames off.
+    const double fpCycles = cyclesPerSample(fp, ClockMode::Pal, rate);
+    const double residCycles = cyclesPerSample(resid(), ClockMode::Pal, rate);
     const auto frames = sink.frames();
     const std::size_t total = frames.size() / 2;
-    const auto withFp = referenceRender(data, fp, 1, delay, total);
-    const auto withResid = referenceRender(data, resid(), 1, delay, total);
+    const std::size_t margin = 200;
+    const auto withFp = referenceRender(data, fp, 1, delay, total + margin);
+    const auto withResid = referenceRender(data, resid(), 1, delay, total + margin);
     const float tolerance = 32.0f / 32768.0f;
     const std::size_t fade = rate * 10 / 1000;
+    // Where frames[from...] stop matching reference[from - shift...].
+    const auto firstAwayShifted = [&](const std::vector<float>& reference, std::size_t from,
+                                      std::int64_t shift, float within) {
+        std::size_t i = from;
+        while (i < total && std::abs(frames[i * 2] - reference[(i - shift) * 2]) <= within &&
+               std::abs(frames[i * 2 + 1] - reference[(i - shift) * 2 + 1]) <= within) {
+            ++i;
+        }
+        return i;
+    };
+    // The shift that matches best over the 480 frames from `from`.
+    const auto bestShift = [&](const std::vector<float>& reference, std::size_t from) {
+        std::int64_t best = 0;
+        float bestError = 1e9f;
+        for (std::int64_t shift = -50; shift <= 50; ++shift) {
+            float error = 0.0f;
+            for (std::size_t i = from; i < from + 480; ++i) {
+                error = std::max(error, std::abs(frames[i * 2] - reference[(i - shift) * 2]));
+            }
+            if (error < bestError) {
+                bestError = error;
+                best = shift;
+            }
+        }
+        return best;
+    };
+
     const std::size_t first = firstAway(frames, withFp, 0, tolerance);
-    REQUIRE(first + fade < total);
-    const std::size_t second = firstAway(frames, withResid, first + fade, 0.0f);
-    MESSAGE("reSID from frame " << first << ", reSIDfp again from frame " << second);
+    REQUIRE(first + fade + 480 < total);
+    // reSID: its own frame for timeline frame i is i - offset, with the offset set where
+    // the fade began (reSIDfp's own count is the timeline).
+    const std::int64_t residShift = bestShift(withResid, first + fade);
+    const auto expectedResid = static_cast<std::int64_t>(
+        std::llround(static_cast<double>(first) * (1.0 - fpCycles / residCycles)));
+    MESSAGE("reSID from frame " << first << ", " << residShift << " frames off its own count (expected "
+                                << expectedResid << ")");
+    CHECK(std::abs(residShift - expectedResid) <= 1);
+    const std::size_t second = firstAwayShifted(withResid, first + fade, residShift, 0.0f);
     CHECK(second > first + fade);
-    REQUIRE(second + fade < total);
-    CHECK(firstAway(frames, withFp, second + fade, tolerance) == total);
+    REQUIRE(second + fade + 480 < total);
+
+    const std::int64_t fpShift = bestShift(withFp, second + fade);
+    const auto expectedFp = static_cast<std::int64_t>(std::llround(
+        static_cast<double>(second) -
+        static_cast<double>(static_cast<std::int64_t>(second) - residShift) * residCycles / fpCycles));
+    MESSAGE("reSIDfp again from frame " << second << ", " << fpShift << " frames off (expected "
+                                        << expectedFp << ")");
+    CHECK(std::abs(fpShift - expectedFp) <= 1);
+    CHECK(firstAwayShifted(withFp, second + fade, fpShift, tolerance) == total);
 }
 
 TEST_CASE("Player keeps playing through an output reopen")

@@ -391,13 +391,15 @@ void Renderer::beginCrossfade()
 {
     crossfading_ = true;
     crossfadeDone_ = 0;
-    // Which fade keeps the level depends on how alike the two outputs are (measured
-    // 2026-09 on Commando, Wizball and Cybernoid II, in 10 ms windows). Another engine or
-    // sampling method delays the output differently (by 19 to 52 samples at 48 kHz), which
-    // leaves the two about uncorrelated: an equal-power fade (sin/cos) keeps the level
-    // within 0.4 dB where a linear one dips 3 dB. Other settings on the same sampling path
-    // (chip, filter, curve, bias) stay in step and correlate at 0.56 to 1.0: there a
-    // linear fade keeps the level within 1.5 dB, where equal power swells up to 3 dB.
+    // Which fade keeps the level depends on how alike the two outputs are, lined up in
+    // emulated time as the worker does (Worker::align(); measured 2026-09 on Commando,
+    // Wizball and Cybernoid II, 20 s each, in 10 ms windows, worst deviation from the
+    // expected level over the middle of the fade). Another sampling method filters
+    // differently and correlates at 0.35 to 0.66 on average: equal power (sin/cos) stays
+    // within 2.8 to 3.6 dB where linear strays 3.5 to 5.9 dB. Another engine on the same
+    // sampling correlates at 0.71: both fades within 2.6 to 2.8 dB. Other settings on the
+    // same sampling path (chip, filter, curve, bias) correlate at 0.93: linear stays within
+    // 1.6 dB, where equal power swells up to 2.9 dB.
     const EngineSettings& from = current_->info().settings;
     const EngineSettings& to = next_->info().settings;
     equalPower_ = from.engine != to.engine || from.sampling != to.sampling ||

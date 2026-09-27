@@ -7,6 +7,7 @@
 #include <sidplayfp/builders/residfp.h>
 #include <sidplayfp/sidplayfp.h>
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
@@ -87,6 +88,40 @@ SidConfig makeSidConfig(const EngineSettings& settings, sidbuilder* builder)
     config.defaultC64Model = settings.clock == ClockMode::Ntsc ? SidConfig::NTSC : SidConfig::PAL;
     config.forceC64Model = settings.clock != ClockMode::Auto;
     return config;
+}
+
+double cpuClockHz(ClockMode clock)
+{
+    // libsidplayfp's c64::getCpuFreq(): four times the colour burst, through the VIC-II's
+    // divider (PAL-B and NTSC-M).
+    return clock == ClockMode::Ntsc ? 3579545.455 * 4.0 / 14.0 : 4433618.75 * 4.0 / 18.0;
+}
+
+double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uint32_t sampleRate)
+{
+    // libsidplayfp hands the chips both rates as floats (Player::sidParams()).
+    const double cpu = static_cast<float>(cpuClockHz(clock));
+    const double rate = static_cast<float>(sampleRate);
+    switch (settings.engine) {
+    case Engine::ReSid:
+        // reSID's cycles_per_sample, rounded to 16 fraction bits: the same for every sampling
+        // method, fast ones included (SID::set_sampling_parameters()).
+        return std::floor(cpu / rate * 65536.0 + 0.5) / 65536.0;
+    case Engine::ReSidFp:
+        break;
+    }
+    if (settings.sampling == Sampling::Interpolate) {
+        // ZeroOrderResampler: 10 fraction bits, truncated.
+        return std::floor(cpu / rate * 1024.0) / 1024.0;
+    }
+    // TwoPassSincResampler::create(): through an intermediate rate, each pass a
+    // SincResampler with its own truncated 10-bit step.
+    const double halfFreq = rate > 44000.0 ? 20000.0 : rate * 0.45;
+    const double intermediate =
+        2.0 * halfFreq + std::sqrt(2.0 * halfFreq * cpu * (rate - 2.0 * halfFreq) / rate);
+    const double first = static_cast<int>(cpu / intermediate * 1024.0);
+    const double second = static_cast<int>(intermediate / rate * 1024.0);
+    return first * second / (1024.0 * 1024.0);
 }
 
 void applyAfterLoad(sidplayfp& engine, const EngineSettings& settings)

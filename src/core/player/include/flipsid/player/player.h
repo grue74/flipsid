@@ -14,8 +14,10 @@
 // Transitions (load, subtune, stop, seek) take a hold on the output at once, so the old
 // audio fades out without delay, and the render thread releases it when the new audio is
 // in the ring, which then fades in. An engine switch doesn't interrupt anything: the
-// worker brings a new session up to just ahead of the playing one, and the render thread
-// hands over at exactly the same frame with a short crossfade.
+// worker brings a new session up to just ahead of the playing one, lined up in emulated
+// time (engines make slightly different numbers of frames per second), and the render
+// thread hands over at that frame with a short crossfade. Paused, a switch is a
+// transition like a seek instead.
 //
 // The UI reads everything through snapshot(), which is cheap enough to call every frame.
 

@@ -57,11 +57,15 @@ private:
     bool skipSuperseded(Command& command);
     void handle(Command& command);
     void load(Command& command);
-    // Plays the subtune from ms (or from exactFrame, at the output's rate) with a new
-    // session, fast-forwarded there.
+    // Plays the subtune from ms with a new session, fast-forwarded there. Or, with
+    // exactFrame, from that frame of the playing session's timeline: at the same emulated
+    // time, continuing that timeline.
     void replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
                    bool seeking, std::optional<std::uint64_t> exactFrame = std::nullopt);
     void switchEngine(const EngineSettings& settings);
+    // Puts a new session of the playing lineage on the playing timeline, so that its frame
+    // `frame` is at the same emulated time as the playing session's.
+    void align(Session& session, std::uint64_t frame) const;
     // An engine switch while the output is paused: a Replace at the paused position.
     void switchWhilePaused();
     void restore();
@@ -100,12 +104,19 @@ private:
     EngineSettings settings_;        // for new sessions
     EngineSettings playingSettings_; // of the newest session handed over
     std::uint32_t lineage_ = 0;      // of the newest Replace handed over; 0 before any
+    // How the newest session handed over maps its timeline to emulated time.
+    struct Timeline {
+        std::int64_t offset = 0;
+        double cyclesPerFrame = 0.0;
+    };
+    Timeline playingTimeline_;
 
     std::uint32_t serial_ = 0;
     std::uint32_t outstanding_ = 0; // sessions handed over and not returned yet
     // An engine switch waiting to hear whether the render thread took its session.
     std::uint32_t awaitedSerial_ = 0;
     EngineSettings awaitedSettings_;
+    Timeline awaitedTimeline_;
     std::unique_ptr<Session> rejected_;
     // A session that went stale with a device change, to be recreated at this position.
     struct Restore {

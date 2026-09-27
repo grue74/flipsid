@@ -10,6 +10,7 @@
 #include <sidplayfp/SidConfig.h>
 #include <sidplayfp/sidbuilder.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -29,6 +30,19 @@ std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::str
 // (6581 and PAL when it doesn't say); an explicit choice is forced on every tune. Other
 // fields keep libsidplayfp's defaults, including a random power-on delay.
 SidConfig makeSidConfig(const EngineSettings& settings, sidbuilder* builder);
+
+// The C64's CPU clock in Hz for a resolved clock (Pal or Ntsc), as libsidplayfp runs it.
+double cpuClockHz(ClockMode clock);
+
+// How many emulated CPU cycles one output sample stands for, exactly, with these settings
+// at the given clock (Pal or Ntsc) and sample rate. It's not simply the clock over the
+// rate: the engines step through cycles in fixed point, reSID in 1/65536ths and reSIDfp in
+// 1/1024ths, rounded (reSIDfp's two-pass resampler, the Resample default, even twice).
+// At 48 kHz reSIDfp Resample makes about 48011 samples per emulated second, so two
+// engines' sample counts drift apart by 0.022 % (13 ms a minute), and the player lines up
+// sessions by emulated time with this. Mirrors libresidfp 1.2.2's and reSID's arithmetic
+// (tested against the engines in engines_render_test.cpp).
+double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uint32_t sampleRate);
 
 // Call after every successful sidplayfp::load() or config(): both recreate the chips,
 // which drops per-chip state. Sets up the mixer (initMixer(settings.stereo)) and, for

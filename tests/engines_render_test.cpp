@@ -113,6 +113,78 @@ TEST_CASE("both engines play the saw tone at 440 Hz")
     }
 }
 
+// The saw tone's period in samples. Each period ends with the waveform's reset, a jump
+// over its whole range, so the sample-to-sample difference spikes once a period; the
+// spikes' positions, refined to a fraction of a sample, fitted by least squares against
+// their count give the period. Crossings of the mean would do too if the level held
+// still, but reSIDfp's DC offset is still settling for seconds, which moves them.
+double sawPeriod(std::span<const short> samples)
+{
+    std::vector<double> step(samples.size(), 0.0);
+    double peak = 0.0;
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+        step[i] = std::abs(static_cast<double>(samples[i]) - samples[i - 1]);
+        peak = std::max(peak, step[i]);
+    }
+    std::vector<double> spikes;
+    for (std::size_t i = 2; i + 1 < step.size(); ++i) {
+        const double a = step[i - 1];
+        const double b = step[i];
+        const double c = step[i + 1];
+        if (b >= peak / 2.0 && b >= a && b > c) {
+            const double curvature = a - 2.0 * b + c;
+            spikes.push_back(static_cast<double>(i) + (curvature != 0.0 ? 0.5 * (a - c) / curvature : 0.0));
+        }
+    }
+    REQUIRE(spikes.size() > 100);
+    // Least squares of position against index.
+    const double n = static_cast<double>(spikes.size());
+    double sumK = 0.0;
+    double sumP = 0.0;
+    for (std::size_t k = 0; k < spikes.size(); ++k) {
+        sumK += static_cast<double>(k);
+        sumP += spikes[k];
+    }
+    const double meanK = sumK / n;
+    const double meanP = sumP / n;
+    double covariance = 0.0;
+    double variance = 0.0;
+    for (std::size_t k = 0; k < spikes.size(); ++k) {
+        covariance += (static_cast<double>(k) - meanK) * (spikes[k] - meanP);
+        variance += (static_cast<double>(k) - meanK) * (static_cast<double>(k) - meanK);
+    }
+    return covariance / variance;
+}
+
+TEST_CASE("cyclesPerSample says how the engines step through emulated time")
+{
+    // The oscillator adds $1D45 to its 24-bit phase every cycle, so a period of the saw
+    // tone is 2^24 / $1D45 cycles, whatever the engine: its length in samples shows how
+    // many cycles each sample stands for.
+    const double periodCycles = 16777216.0 / 0x1D45;
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const Variant& variant : variants) {
+        for (const ClockMode clock : {ClockMode::Pal, ClockMode::Ntsc}) {
+            const std::string name =
+                std::string(variant.name) + (clock == ClockMode::Pal ? " PAL" : " NTSC");
+            CAPTURE(name);
+            EngineSettings settings = settingsFor(variant);
+            settings.clock = clock;
+            const RenderResult result = renderPsid(file, settings, sampleRate * 3 / 2);
+            const double measured = periodCycles / sawPeriod(steady(result.samples));
+            const double computed = cyclesPerSample(settings, clock, sampleRate);
+            const double nominal = cpuClockHz(clock) / sampleRate;
+            MESSAGE(name << ": " << measured << " cycles per sample, computed " << computed
+                         << ", clock / rate " << nominal);
+            CHECK(measured == doctest::Approx(computed).epsilon(5e-6));
+            if (variant.engine == Engine::ReSidFp && variant.sampling == Sampling::Resample) {
+                // The two-pass resampler's rounding: 0.022 % off at 48 kHz.
+                CHECK(std::abs(computed / nominal - 1.0) > 1e-4);
+            }
+        }
+    }
+}
+
 TEST_CASE("reSID plays at about reSIDfp's level on both chips")
 {
     // reSID used to keep VICE's output gain (x1.5 on the 6581, x2.5 on the 8580), which

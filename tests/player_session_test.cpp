@@ -6,6 +6,7 @@
 #include "fixtures/sanitizers.h"
 #include "fixtures/temp_dir.h"
 
+#include <flipsid/engines/engine_factory.h>
 #include <flipsid/player/session.h>
 #include <flipsid/player/stream_map.h>
 #include <flipsid/player/tune_files.h>
@@ -15,6 +16,7 @@
 #include <sidplayfp/SidTune.h>
 #include <sidplayfp/SidTuneInfo.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -293,6 +295,31 @@ TEST_CASE("A session counts its frames")
     CHECK(session->stagedFrames() == chunk - 10);
     session->consume(chunk - 10);
     CHECK(session->nextFrame() == chunk);
+}
+
+TEST_CASE("A session's timeline offset moves its positions, not its audio")
+{
+    const auto data = makeSweepPsid();
+    const TuneFiles files = memoryFiles(data);
+    auto plain = makeSession(files, Engine::ReSid);
+    CHECK(plain->info().cyclesPerFrame == doctest::Approx(cyclesPerSample(plain->info().settings,
+                                                                          ClockMode::Pal, 48000)));
+    REQUIRE(plain->fastForward(1000, {}) == Session::FastForward::Reached);
+    const auto expected = take(*plain, 480);
+
+    for (const std::int64_t offset : {std::int64_t{-100}, std::int64_t{250}}) {
+        CAPTURE(offset);
+        auto session = makeSession(files, Engine::ReSid);
+        session->setTimelineOffset(offset);
+        CHECK(session->info().timelineOffset == offset);
+        CHECK(session->nextFrame() == static_cast<std::uint64_t>(std::max<std::int64_t>(offset, 0)));
+        // A timeline target: the session's own frame 1000 is timeline frame 1000 + offset.
+        REQUIRE(session->fastForward(static_cast<std::uint64_t>(1000 + offset), {}) ==
+                Session::FastForward::Reached);
+        CHECK(session->ownFrame() == 1000);
+        CHECK(session->nextFrame() == static_cast<std::uint64_t>(1000 + offset));
+        CHECK(take(*session, 480) == expected);
+    }
 }
 
 TEST_CASE("Mono output from a session")

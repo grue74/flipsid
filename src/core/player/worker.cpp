@@ -7,6 +7,7 @@
 #include <sidplayfp/SidTuneInfo.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cinttypes>
 #include <exception>
 #include <utility>
@@ -369,6 +370,7 @@ void Worker::load(Command& command)
     subtune_ = session->info().subtune;
     lineage_ = session->info().lineage;
     playingSettings_ = session->info().settings;
+    playingTimeline_ = {session->info().timelineOffset, session->info().cyclesPerFrame};
     status_.tune = info;
     status_.subtune = subtune_;
     logInfo("Playing \"%s\" by %s, subtune %u of %u (%s)", info->title.c_str(),
@@ -408,6 +410,9 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
                 status_.settings = settings_;
                 return;
             }
+            if (exactFrame) {
+                align(*session, *exactFrame);
+            }
         }
         const std::uint64_t target = targetFor(*session);
         if (session->nextFrame() >= target) {
@@ -431,6 +436,7 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
                 ++status_.commandsDone;
                 ms = command.ms;
                 exactFrame.reset();
+                session->setTimelineOffset(0); // a seek's timeline is the tune's own
                 hold = newestHold(hold, command.hold);
                 return framesFor(ms, session->info().sampleRate) >= session->nextFrame()
                            ? Interrupt::Continue
@@ -502,6 +508,7 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
     status_.progress = 1.0f;
     lineage_ = session->info().lineage;
     playingSettings_ = session->info().settings;
+    playingTimeline_ = {session->info().timelineOffset, session->info().cyclesPerFrame};
 
     RenderMessage message;
     message.kind = RenderMessage::Kind::Replace;
@@ -546,7 +553,8 @@ void Worker::switchEngine(const EngineSettings& requested)
             }
             s_.workerWake.waitFor(std::chrono::milliseconds(1));
         }
-        if (rejected_ && !sameSound(rejected_->info().settings, settings_)) {
+        if (rejected_ && (!sameSound(rejected_->info().settings, settings_) ||
+                          rejected_->info().lineage != lineage_)) {
             rejected_.reset();
         }
         if (rejected_) {
@@ -602,6 +610,11 @@ void Worker::switchEngine(const EngineSettings& requested)
         if (next->nextFrame() < position.frame + margin) {
             const std::uint64_t target =
                 position.frame + static_cast<std::uint64_t>(rate * switchLeadMs / 1000.0);
+            // Engines make slightly different numbers of frames per emulated second
+            // (cyclesPerSample()), 13 ms a minute apart at worst: meeting at the same frame
+            // count would skip or repeat that much of the music. Exact at the frame it
+            // hands over at, which is this target, so again for every new one.
+            align(*next, target);
             bool abort = false;
             const auto keepGoing = [&] {
                 const auto now = Clock::now();
@@ -640,6 +653,7 @@ void Worker::switchEngine(const EngineSettings& requested)
 
         awaitedSerial_ = next->info().serial;
         awaitedSettings_ = next->info().settings;
+        awaitedTimeline_ = {next->info().timelineOffset, next->info().cyclesPerFrame};
         RenderMessage message;
         message.kind = RenderMessage::Kind::Continue;
         message.session = std::move(next);
@@ -647,6 +661,17 @@ void Worker::switchEngine(const EngineSettings& requested)
         // The verdict is handled at the top of the loop; if it's taken, playingSettings_
         // becomes settings_ and the loop ends.
     }
+}
+
+void Worker::align(Session& session, std::uint64_t frame) const
+{
+    // Emulated cycles since the subtune started, by the playing session's count...
+    const double cycles =
+        static_cast<double>(static_cast<std::int64_t>(frame) - playingTimeline_.offset) *
+        playingTimeline_.cyclesPerFrame;
+    // ...and the same moment in the new session's own frames.
+    const double own = std::max(0.0, cycles / session.info().cyclesPerFrame);
+    session.setTimelineOffset(static_cast<std::int64_t>(frame) - std::llround(own));
 }
 
 void Worker::switchWhilePaused()
@@ -777,6 +802,7 @@ void Worker::collectRetired()
         s_.acceptedSerial.load(std::memory_order_acquire) == awaitedSerial_) {
         // The render thread took the switch; it plays at the frame it was made for.
         playingSettings_ = awaitedSettings_;
+        playingTimeline_ = awaitedTimeline_;
         awaitedSerial_ = 0;
     }
     Retired retired;
