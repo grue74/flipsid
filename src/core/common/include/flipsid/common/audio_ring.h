@@ -27,7 +27,9 @@ FLIPSID_BEGIN_CACHE_ALIGNED
 //    read() or applyPendingFlush(), by moving its read position to where the flush was
 //    requested. Until then the dropped frames still count as used space, so a producer
 //    that refills right after a flush may see a nearly full ring for up to one device
-//    period. The device callback applies flushes even while paused.
+//    period; flushPending() tells it when the flush has been applied. A consumer that
+//    wants to fade out what it was playing first reads the frames before the flush mark
+//    with readUpToFlush(), and applies the flush after.
 //  - markEndOfStream() says that no more frames follow the ones written so far (the tune
 //    ended). When the consumer runs dry exactly there, atEndOfStream() is true and the
 //    silence is intended, not an underrun. A flush sets the same mark.
@@ -57,13 +59,21 @@ public:
     std::size_t framesWritable() const noexcept;
     void requestFlush() noexcept;
     void markEndOfStream() noexcept;
+    // Any thread. Whether the consumer has yet to apply the latest flush.
+    bool flushPending() const noexcept;
 
     // Consumer. Copies up to `frames` frames and returns how many were available, after
     // applying any pending flush.
     std::size_t read(float* data, std::size_t frames) noexcept;
+    // Consumer. Like read(), but never reads past a pending flush's mark and leaves the
+    // flush pending: with one pending, it reads only frames written before it, even when
+    // the producer requests it during the call.
+    std::size_t readUpToFlush(float* data, std::size_t frames) noexcept;
     std::size_t framesReadable() const noexcept;
     // Applies a pending flush without reading; returns whether there was one.
     bool applyPendingFlush() noexcept;
+    // Consumer. The frames still to play before a pending flush's mark; 0 without one.
+    std::size_t framesBeforeFlush() const noexcept;
     // True when the consumer has read everything up to the latest end-of-stream mark (or
     // flush) and nothing has been written after it.
     bool atEndOfStream() const noexcept;
@@ -81,6 +91,8 @@ private:
     // there's none. A target that's already behind the read position wraps around to a
     // huge difference, which the capacity check rejects.
     std::size_t flushDistance(std::size_t readPos) const noexcept;
+    // Copies count frames from readPos on and moves the read position past them.
+    void copyOut(std::size_t readPos, float* data, std::size_t count) noexcept;
 
     // Written by the producer.
     alignas(cacheLineSize) std::atomic<std::size_t> write_{0};

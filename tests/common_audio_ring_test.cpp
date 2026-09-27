@@ -154,6 +154,51 @@ TEST_CASE("AudioRing flush drops what was written before it")
     }
 }
 
+TEST_CASE("AudioRing readUpToFlush stops at a pending flush and leaves it pending")
+{
+    AudioRing ring(1000, 2);
+    const auto in = makeFrames(0, 900, 2);
+    std::vector<float> out(2 * 1000);
+    REQUIRE(ring.write(in.data(), 300) == 300);
+    CHECK_FALSE(ring.flushPending());
+    CHECK(ring.framesBeforeFlush() == 0);
+
+    // Without a flush it reads like read().
+    REQUIRE(ring.readUpToFlush(out.data(), 100) == 100);
+    CHECK(countMismatches(out.data(), 0, 100, 2) == 0);
+
+    ring.requestFlush(); // at 300: frames 100..299 are dropped
+    REQUIRE(ring.write(in.data() + 2 * 300, 200) == 200); // frames 300..499, after the mark
+    CHECK(ring.flushPending());
+    CHECK(ring.framesBeforeFlush() == 200);
+
+    // The old frames first, and never a new one, however many are asked for.
+    REQUIRE(ring.readUpToFlush(out.data(), 150) == 150);
+    CHECK(countMismatches(out.data(), 100, 150, 2) == 0);
+    REQUIRE(ring.readUpToFlush(out.data(), 1000) == 50);
+    CHECK(countMismatches(out.data(), 250, 50, 2) == 0);
+    // At the mark nothing is left to drop: the flush counts as applied.
+    CHECK(ring.framesBeforeFlush() == 0);
+    CHECK_FALSE(ring.flushPending());
+    CHECK(ring.atEndOfStream()); // running dry at a flush mark is intended
+
+    // Then the new audio.
+    REQUIRE(ring.readUpToFlush(out.data(), 1000) == 200);
+    CHECK(countMismatches(out.data(), 300, 200, 2) == 0);
+
+    SUBCASE("applyPendingFlush skips what's left before the mark")
+    {
+        REQUIRE(ring.write(in.data() + 2 * 500, 100) == 100);
+        ring.requestFlush();
+        CHECK(ring.flushPending());
+        REQUIRE(ring.readUpToFlush(out.data(), 10) == 10);
+        CHECK(ring.applyPendingFlush());
+        CHECK_FALSE(ring.flushPending());
+        CHECK(ring.framesReadable() == 0);
+        CHECK(ring.framesWritable() == 1000);
+    }
+}
+
 TEST_CASE("AudioRing tells an end of stream from running dry")
 {
     AudioRing ring(256, 1);

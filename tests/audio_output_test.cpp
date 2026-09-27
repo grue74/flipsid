@@ -8,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -259,6 +260,81 @@ TEST_CASE("OutputStage applies a flush while paused, so the producer can refill"
     CHECK(ring.framesReadable() == 0);
     CHECK(stage.framesPlayed() == 0);
     CHECK(stage.underrunEvents() == 0);
+}
+
+// A ring of constant old audio at +0.5 and, after a flush, new audio at -0.5: any sample
+// that isn't on a fade shows as a step of up to 1.0 between neighbours.
+float maxStep(const std::vector<float>& samples, float before)
+{
+    float step = 0.0f;
+    for (const float sample : samples) {
+        step = std::max(step, std::abs(sample - before));
+        before = sample;
+    }
+    return step;
+}
+
+TEST_CASE("OutputStage fades out over the old audio when a flush comes before it sees the hold")
+{
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    const std::vector<float> oldAudio(2000, 0.5f);
+    const std::vector<float> newAudio(2000, -0.5f);
+    REQUIRE(ring.write(oldAudio.data(), 2000) == 2000);
+    auto out = process(stage, 480);
+    out = process(stage, 480); // faded in, playing at unity
+    REQUIRE(out.back() == 0.5f);
+
+    // The producer takes a hold, flushes and writes the new audio, all between two
+    // callbacks.
+    const std::uint32_t token = stage.hold();
+    ring.requestFlush();
+    REQUIRE(ring.write(newAudio.data(), 1000) == 1000);
+
+    SUBCASE("hold released after the flush was applied")
+    {
+        out = process(stage, 480);
+        CHECK(maxStep(out, 0.5f) < 0.01f);
+        CHECK(out[rampFrames] == 0.0f);
+        CHECK(stage.framesPlayed() == 960 + rampFrames); // only the fade took old frames
+        CHECK_FALSE(ring.flushPending());
+        CHECK(ring.framesReadable() == 1000);
+        stage.releaseHold(token);
+    }
+    SUBCASE("hold released before this stage ever saw it")
+    {
+        stage.releaseHold(token);
+        out = process(stage, 480);
+        // Still a fade-out over the old frames, not a jump into the new audio.
+        CHECK(maxStep(out, 0.5f) < 0.01f);
+        CHECK(out[rampFrames] == 0.0f);
+        CHECK_FALSE(ring.flushPending());
+    }
+
+    const float last = out.back();
+    out = process(stage, 480);
+    CHECK(maxStep(out, last) < 0.01f); // the new audio fades in
+    CHECK(out.back() == -0.5f);
+    CHECK(stage.underrunEvents() == 0);
+}
+
+TEST_CASE("OutputStage cut short: old audio shorter than the fade ends at the flush mark")
+{
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    const std::vector<float> audio(2000, 0.5f);
+    REQUIRE(ring.write(audio.data(), 1000) == 1000);
+    process(stage, 480);
+    process(stage, 480 - 40); // 40 frames of old audio left
+    ring.requestFlush();
+    REQUIRE(ring.write(audio.data(), 1000) == 1000);
+
+    process(stage, 480);
+    CHECK(stage.framesPlayed() == 1000); // the 40, and nothing past the mark
+    CHECK_FALSE(ring.flushPending());
+    CHECK(stage.underrunEvents() == 0); // dry at a flush mark is intended
 }
 
 TEST_CASE("OutputStage hold behaves like pause and lifts on release")

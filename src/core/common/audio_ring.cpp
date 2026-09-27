@@ -97,10 +97,33 @@ std::size_t AudioRing::read(float* data, std::size_t frames) noexcept
         available = cachedWrite_ - readPos;
     }
     const std::size_t count = std::min(frames, available);
-    if (count == 0) {
-        return 0;
+    if (count > 0) {
+        copyOut(readPos, data, count);
     }
+    return count;
+}
 
+std::size_t AudioRing::readUpToFlush(float* data, std::size_t frames) noexcept
+{
+    const std::size_t readPos = read_.load(std::memory_order_relaxed);
+    // The write position before the flush target: a write position that includes frames
+    // written after a flush request also makes that request's target visible (the producer
+    // stores the target first), so those frames are never mistaken for old ones.
+    cachedWrite_ = write_.load(std::memory_order_acquire);
+    std::size_t available = cachedWrite_ - readPos;
+    const std::size_t beforeFlush = flushDistance(readPos);
+    if (beforeFlush > 0) {
+        available = std::min(available, beforeFlush);
+    }
+    const std::size_t count = std::min(frames, available);
+    if (count > 0) {
+        copyOut(readPos, data, count);
+    }
+    return count;
+}
+
+void AudioRing::copyOut(std::size_t readPos, float* data, std::size_t count) noexcept
+{
     const std::size_t start = readPos & mask_;
     const std::size_t first = std::min(count, mask_ + 1 - start);
     const std::size_t frameBytes = channels_ * sizeof(float);
@@ -109,7 +132,16 @@ std::size_t AudioRing::read(float* data, std::size_t frames) noexcept
         std::memcpy(data + first * channels_, data_.get(), (count - first) * frameBytes);
     }
     read_.store(readPos + count, std::memory_order_release);
-    return count;
+}
+
+std::size_t AudioRing::framesBeforeFlush() const noexcept
+{
+    return flushDistance(read_.load(std::memory_order_relaxed));
+}
+
+bool AudioRing::flushPending() const noexcept
+{
+    return flushDistance(read_.load(std::memory_order_acquire)) != 0;
 }
 
 std::size_t AudioRing::framesReadable() const noexcept

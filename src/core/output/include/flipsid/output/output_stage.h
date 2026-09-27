@@ -29,6 +29,13 @@ FLIPSID_BEGIN_CACHE_ALIGNED
 // (AudioRing::markEndOfStream()), where silence is intended. Consecutive short buffers are
 // one underrun event.
 //
+// Flushes: a flush (AudioRing::requestFlush()) is applied as soon as the output is
+// silent. While it's audible, the stage first fades out over the frames before the flush
+// mark, exactly as for a pause, and reads nothing written after the mark until the flush
+// is applied; the new audio then fades in (unless something else keeps it silent). So a
+// flush can't cut the sound off or jump into the new audio at full gain, even when it
+// comes without a hold, or with one this stage never got to see.
+//
 // Holds are a second pause that belongs to the producer rather than the user: the player
 // takes one the moment the user asks for a new tune, subtune or position, so the old audio
 // fades out at once, and releases it when the new audio is in the ring, which then fades

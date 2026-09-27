@@ -75,7 +75,17 @@ void OutputStage::process(float* out, std::uint32_t frames) noexcept
     }
     const std::size_t channels = channels_;
 
-    const bool paused = paused_.load(std::memory_order_relaxed) || held();
+    // A flush replaces the buffered audio. Silent already (paused, held, muted, or the fade
+    // done): apply it now, so the producer can refill even while paused. Still audible:
+    // fade out over the frames before the flush mark first, as if held, and apply it once
+    // silent, so a flush never cuts the sound mid-waveform, whether or not this stage saw
+    // the hold that came with it.
+    if (gain_ == 0.0f) {
+        ring_->applyPendingFlush();
+    }
+    const bool flushing = ring_->framesBeforeFlush() > 0;
+
+    const bool paused = flushing || paused_.load(std::memory_order_relaxed) || held();
     const bool silent = paused || muted_.load(std::memory_order_relaxed);
     const float target = silent ? 0.0f : volume_.load(std::memory_order_relaxed);
     if (target != rampTarget_) {
@@ -84,17 +94,16 @@ void OutputStage::process(float* out, std::uint32_t frames) noexcept
         rampIncrement_ = (target - gain_) / static_cast<float>(rampFrames_);
     }
 
-    // Even while paused: after a seek during pause the producer flushes and wants to refill.
-    ring_->applyPendingFlush();
-
-    // While paused, only the fade-out takes frames; the rest stays for resume.
+    // While paused, only the fade-out takes frames; the rest stays for resume. Never past a
+    // flush mark: frames after it are the new audio, which starts with a fade-in.
     const std::size_t wanted = paused ? std::min<std::size_t>(frames, rampLeft_) : frames;
-    const std::size_t got = wanted > 0 ? ring_->read(out, wanted) : 0;
+    const std::size_t got = wanted > 0 ? ring_->readUpToFlush(out, wanted) : 0;
     if (got > 0) {
         add<std::uint64_t>(framesPlayed_, got);
     }
 
-    const bool starved = got < wanted && !ring_->atEndOfStream();
+    // Running dry at a flush mark, like at the end of the stream, is intended.
+    const bool starved = got < wanted && !flushing && !ring_->atEndOfStream();
     if (starved) {
         add<std::uint64_t>(underrunFrames_, wanted - got);
         if (!starved_) {
@@ -105,6 +114,10 @@ void OutputStage::process(float* out, std::uint32_t frames) noexcept
 
     std::fill(out + got * channels, out + std::size_t{frames} * channels, 0.0f);
     applyGain(out, frames);
+
+    if (flushing && gain_ == 0.0f) {
+        ring_->applyPendingFlush();
+    }
 }
 
 void OutputStage::applyGain(float* out, std::size_t frames) noexcept
