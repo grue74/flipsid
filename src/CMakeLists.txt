@@ -1,6 +1,7 @@
 # flipSID's modules, each a static library with a narrow interface (DESIGN §2.3, §3):
 #
 #   core/common        lock-free queue, audio ring and triple buffer
+#   core/log           the app's log file (plus stderr)
 #   core/player        libsidplayfp engine on the audio thread, command queue
 #   core/library       HVSC index, STIL, Songlengths, search
 #   core/engines       emulation settings, libsidplayfp builders (reSIDfp, classic reSID)
@@ -21,6 +22,7 @@
 
 set(flipsidModules
     core/common
+    core/log
     core/sidstate
     core/songlengths
     core/profiles

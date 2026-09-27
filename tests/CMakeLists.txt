@@ -14,6 +14,7 @@ add_executable(flipsid_tests
     engines_factory_test.cpp
     engines_hvsc_test.cpp
     engines_render_test.cpp
+    log_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE
@@ -26,6 +27,7 @@ target_link_libraries(flipsid_tests PRIVATE
     flipsid::common
     flipsid::output
     flipsid::engines
+    flipsid::log
 )
 
 # Where the HVSC tests start looking for C64Music/ (see hvsc_songlengths_test.cpp).
