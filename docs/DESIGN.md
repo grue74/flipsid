@@ -35,6 +35,7 @@ Status: **draft**. Items marked **[OPEN]** are undecided; items marked
 | Audio output | **miniaudio** (not SDL audio, after bad past experience) | See §2.1 |
 | Rendering | **OpenGL 3.3** core (ImGui `opengl3` backend) | Runs on nearly any GPU since ~2010. It's deprecated on macOS; the renderer stays behind a thin seam so Metal/SDL GPU can replace it later |
 | UI | Dear ImGui (docking branch), custom theme, FreeType fonts | Redraw only on events or while playing visuals |
+| Fonts | **Inter** 4.1 (UI text; SemiBold for headings) + **JetBrains Mono** 2.304 (addresses, MD5s, registers), both SIL OFL 1.1 | Latin subsets, ~110 KB in total, embedded in the binary (§5.5) |
 | Emulation | libsidplayfp **3.x** + **libresidfp** (reSIDfp, a separate library since libsidplayfp 3.0) + **classic reSID 1.0** via our own builder | See §2.4. GPL-2.0-or-later ⇒ the app is GPL |
 | License | **GPL-2.0-or-later** | Same as libsidplayfp; "or later" lets anyone use it under GPL-3 as well |
 | Loudness analysis | **libebur128** (MIT), vendored | EBU R128 integrated loudness + true peak, for auto-normalize and recording level checks |
@@ -405,7 +406,24 @@ Incremental search plus filters, over:
   and the user can point to a newer file.
 - *Future:* play count, rating and "last played", stored in user data.
 
-### 5.5 Adding tunes (v1)
+### 5.5 Fonts
+
+- **Inter** (Regular, and SemiBold for headings and titles) is the UI font: it's made for
+  screens and reads well at small sizes. **JetBrains Mono** is for tabular data:
+  load/init/play addresses, MD5s and, later, register views.
+- `tools/fonts/update_fonts.sh` builds them from the pinned releases into `assets/fonts/`:
+  Latin subsets (ASCII, Latin-1, Latin Extended-A plus UI symbols), no hinting, about
+  110 KB for all three. Inter's **tabular digits are frozen in** as the default digits,
+  because ImGui doesn't apply OpenType features and proportional digits make times and
+  lengths jitter.
+- The fonts are embedded in the binary, so there's nothing to install or find at runtime.
+  Glyphs outside the subset (e.g. Cyrillic or Japanese in STIL comments) need a fallback
+  font later. **[OPEN]**
+- **C64 Pro Mono** (Style) stays out of the repo. It's the right font for **PETSCII
+  content** (e.g. a future PETSCII view of tune data or STIL art), loaded from the user's
+  VICE/ROM directory when present.
+
+### 5.6 Adding tunes (v1)
 
 - From the HVSC browser or search results → add to playlist, or play now.
 - From disk: file dialog → add to playlist, or drag and drop from the OS file manager.
@@ -535,6 +553,9 @@ Which API the installed firmware supports must be verified before building on it
 - **Vendoring**: pinned git clones fetched by `lib/fetch_externals.sh` from our GitLab
   mirrors (the user's standard scheme), over copying sources into the repo (large
   history, harder updates) or git submodules (need `--recursive` and upstream access).
+- **UI fonts**: Inter over IBM Plex Sans, Source Sans 3, Roboto, Noto Sans (much larger)
+  and Atkinson Hyperlegible (fewer weights). Latin subsets tracked in `assets/fonts/`
+  (~110 KB) over fetching the upstream font repos (hundreds of MB).
 - **Generated libsidplayfp files**: taken from the release tarball and tracked, over
   building the 6502 drivers with `xa65` (one more build tool for three files that change
   rarely).
@@ -543,8 +564,7 @@ Which API the installed firmware supports must be verified before building on it
 
 - Ultimate API: check which one the installed firmware supports (REST vs. port 64) before
   §7.1.
-- **C64-style font [OPEN]**: VICE ships Style's "C64 Pro Mono" TTF. Its license allows
-  bundling it unmodified, under its original filename, but only in software that's free
-  to end users. It isn't an open-source license, so some Linux distros would treat it as
-  non-free. Decide with the theme task (M6) whether to use it for some elements (e.g.
-  tune titles), bundle it or load it from the user's ROM/VICE directory.
+- **PETSCII font**: VICE ships Style's "C64 Pro Mono" TTF. Its license allows bundling
+  it unmodified, under its original filename, but only in software that's free to end
+  users, and it isn't an open-source license. Decision: keep it out of the repo; use it
+  only for PETSCII content, loaded from the user's VICE/ROM directory (§5.5).
