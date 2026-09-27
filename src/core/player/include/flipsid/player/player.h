@@ -25,6 +25,7 @@
 
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/output/audio_output.h>
+#include <flipsid/player/c64_roms.h>
 
 #include <array>
 #include <cstdint>
@@ -55,6 +56,7 @@ struct TuneInfo {
     std::array<std::uint16_t, 3> sidAddresses{}; // $D400, ...; 0 when there's no such SID
     Clock clock = Clock::Unknown;
     bool rsid = false; // needs a real C64 environment (RSID or BASIC)
+    bool basic = false; // a BASIC program (RSID's BASIC flag): needs the BASIC and KERNAL ROMs
     std::uint16_t loadAddress = 0;
     std::uint16_t initAddress = 0;
     std::uint16_t playAddress = 0;
@@ -92,6 +94,7 @@ struct PlayerSnapshot {
     std::array<ModelOrigin, 3> chipOrigins{};
     ClockMode clock = ClockMode::Pal;  // resolved: Pal or Ntsc
     ModelOrigin clockOrigin = ModelOrigin::Tune;
+    RomsInUse romsInUse; // the C64 ROMs the heard session has
     // Whether what's heard (the fields above) is `tune`: false from a load until the new
     // tune is heard, while they still describe the one before it.
     bool tuneHeard = false;
@@ -101,6 +104,10 @@ struct PlayerSnapshot {
     bool switchingEngine = false;
 
     std::shared_ptr<const TuneInfo> tune; // null when nothing is loaded
+
+    // The C64 ROMs new sessions get (setRomDirectory()): which were found, where, and what
+    // was wrong with the rest. Null until the first setRomDirectory() has been read.
+    std::shared_ptr<const C64Roms> roms;
 
     float volume = 1.0f;
     bool muted = false;
@@ -176,6 +183,12 @@ public:
 
     void setVolume(float linear);
     void setMuted(bool muted);
+
+    // Reads the C64 ROMs from a folder (UTF-8; loadC64Roms()) on the worker, and gives
+    // them to every session made after that: the next load, subtune change, seek or engine
+    // switch. What plays keeps the ROMs it started with. An empty folder: no ROMs.
+    // snapshot().roms says what was found.
+    void setRomDirectory(std::string directory);
 
     // Current state; the reference stays valid until the next call. Cheap: call it every
     // frame.

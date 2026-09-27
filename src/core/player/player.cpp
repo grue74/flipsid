@@ -374,6 +374,14 @@ void Player::setMuted(bool muted)
     impl_->shared.output.setMuted(muted);
 }
 
+void Player::setRomDirectory(std::string directory)
+{
+    Command command;
+    command.kind = Command::Kind::SetRoms;
+    command.name = std::move(directory);
+    impl_->send(std::move(command));
+}
+
 void Player::setWakeCallback(std::function<void()> wake)
 {
     std::lock_guard lock(impl_->shared.wakeMutex);
@@ -401,6 +409,7 @@ const PlayerSnapshot& Player::snapshot()
         s.tune = w.tune;
         s.lastError = w.lastError;
         s.errorCount = w.errorCount;
+        s.roms = w.roms;
     }
     const WorkerStatus& w = d.shared.workerStatus.read();
     const RenderStatus& r = d.shared.renderStatus.read();
@@ -442,6 +451,7 @@ const PlayerSnapshot& Player::snapshot()
             s.chipOrigins = session.chipOrigins;
             s.clock = session.clock;
             s.clockOrigin = session.clockOrigin;
+            s.romsInUse = session.roms;
             d.heardTuneId = session.tuneId;
             audible = true;
         }

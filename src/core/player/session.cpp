@@ -173,6 +173,14 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
     config.powerOnDelay = params.powerOnDelay;
 
     s.engine_ = std::make_unique<sidplayfp>();
+    // Before load(), whose reset starts the C64 from them.
+    if (params.roms != nullptr && params.roms->any()) {
+        const C64Roms& roms = *params.roms;
+        s.engine_->setRoms(roms.kernal.present() ? roms.kernal.data.data() : nullptr,
+                           roms.basic.present() ? roms.basic.data.data() : nullptr,
+                           roms.chargen.present() ? roms.chargen.data.data() : nullptr);
+        s.info_.roms = {roms.kernal.present(), roms.basic.present(), roms.chargen.present()};
+    }
     if (!s.engine_->config(config) || !s.engine_->load(s.tune_.get())) {
         error = s.engine_->error();
         return nullptr;

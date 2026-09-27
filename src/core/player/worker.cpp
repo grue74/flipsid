@@ -99,6 +99,7 @@ std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const TuneFile
     info->clock = clockFrom(header.clockSpeed());
     info->rsid = header.compatibility() == SidTuneInfo::COMPATIBILITY_R64 ||
                  header.compatibility() == SidTuneInfo::COMPATIBILITY_BASIC;
+    info->basic = header.compatibility() == SidTuneInfo::COMPATIBILITY_BASIC;
     info->loadAddress = header.loadAddr();
     info->initAddress = header.initAddr();
     info->playAddress = header.playAddr();
@@ -128,6 +129,13 @@ Worker::Interrupt Worker::poll(Absorb&& absorb)
         return Interrupt::Abort;
     }
     fetchCommands();
+    // New ROMs are for the sessions made from now on, so any job can take them in passing
+    // rather than end for them.
+    while (!pending_.empty() && pending_.front().kind == Command::Kind::SetRoms) {
+        setRoms(pending_.front().name);
+        pending_.pop_front();
+        ++status_.commandsDone;
+    }
     if (pending_.empty()) {
         return Interrupt::Continue;
     }
@@ -234,10 +242,15 @@ bool Worker::skipSuperseded(Command& command)
     bool laterLoad = false;
     bool laterReplace = false;
     bool laterEngine = false;
+    bool laterRoms = false;
     for (const Command& later : pending_) {
         laterLoad = laterLoad || isLoad(later);
         laterReplace = laterReplace || replaces(later);
         laterEngine = laterEngine || later.kind == Kind::SetEngine;
+        laterRoms = laterRoms || later.kind == Kind::SetRoms;
+    }
+    if (command.kind == Kind::SetRoms) {
+        return laterRoms;
     }
     // Every transition takes a newer hold than the ones before it, so the holds of
     // skipped commands need no release of their own: the later command's covers them.
@@ -280,6 +293,10 @@ void Worker::handle(Command& command)
     }
     if (command.kind == Kind::SetEngine) {
         switchEngine(command.settings);
+        return;
+    }
+    if (command.kind == Kind::SetRoms) {
+        setRoms(command.name);
         return;
     }
     if (!files_) {
@@ -357,6 +374,7 @@ void Worker::load(Command& command)
         params.lineage = params.serial;
         params.generation = out.generation;
         params.tuneId = tuneId;
+        params.roms = roms_.get();
         session = Session::create(params, error);
         ok = session != nullptr;
     }
@@ -378,8 +396,14 @@ void Worker::load(Command& command)
     status_.tune = info;
     status_.tuneId = tuneId;
     status_.subtune = subtune_;
-    logInfo("Playing \"%s\" by %s, subtune %u of %u (%s)", info->title.c_str(),
-            info->author.c_str(), subtune_, info->subtunes, command.name.c_str());
+    logInfo("Playing \"%s\" by %s, subtune %u of %u (%s); C64 ROMs: %s", info->title.c_str(),
+            info->author.c_str(), subtune_, info->subtunes, command.name.c_str(),
+            romsText(session->info().roms).c_str());
+    if (info->basic && !session->info().roms.basic) {
+        logWarn("\"%s\" is a BASIC program: it needs the C64's BASIC and KERNAL ROMs, which "
+                "aren't set up (Settings > C64 ROMs)",
+                info->title.c_str());
+    }
 
     RenderMessage message;
     message.kind = RenderMessage::Kind::Replace;
@@ -772,7 +796,38 @@ std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const Engine
     params.lineage = lineage.value_or(params.serial);
     params.generation = out.generation;
     params.tuneId = tuneId_;
+    params.roms = roms_.get();
     return Session::create(params, error);
+}
+
+void Worker::setRoms(const std::string& directory)
+{
+    if (directory.empty()) {
+        if (roms_ && roms_->any()) {
+            logInfo("C64 ROMs: none from now on");
+        }
+        roms_ = std::make_shared<const C64Roms>();
+        status_.roms = roms_;
+        return;
+    }
+    auto roms = std::make_shared<C64Roms>(loadC64Roms(directory));
+    const auto describe = [](const char* what, const C64Rom& rom) {
+        if (rom.present()) {
+            logInfo("C64 ROMs: %s %s (%s)", what, rom.file.c_str(), rom.description.c_str());
+        }
+    };
+    describe("KERNAL", roms->kernal);
+    describe("BASIC", roms->basic);
+    describe("CHARGEN", roms->chargen);
+    for (const std::string& problem : roms->problems) {
+        logWarn("C64 ROMs in %s: %s", directory.c_str(), problem.c_str());
+    }
+    if (!roms->any()) {
+        logWarn("C64 ROMs: none found in %s; libsidplayfp's own minimal KERNAL stands in",
+                directory.c_str());
+    }
+    roms_ = std::move(roms);
+    status_.roms = roms_;
 }
 
 OutputFormat Worker::format() const

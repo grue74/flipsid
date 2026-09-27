@@ -57,6 +57,7 @@ private:
     bool skipSuperseded(Command& command);
     void handle(Command& command);
     void load(Command& command);
+    void setRoms(const std::string& directory);
     // How replaceAt() ended: handed the session over, failed (reported), or cut short by a
     // command it leaves to the main loop (or by quitting).
     enum class Replaced { Done, Failed, CutShort };
@@ -112,6 +113,7 @@ private:
     std::uint32_t lineage_ = 0;      // of the newest Replace handed over; 0 before any
     std::uint32_t tuneId_ = 0;       // SessionInfo::tuneId of its sessions
     std::uint32_t loads_ = 0;        // tried, for the next tune's id
+    std::shared_ptr<const C64Roms> roms_; // for every new session; null: none
     // How the newest session handed over maps its timeline to emulated time.
     struct Timeline {
         std::int64_t offset = 0;

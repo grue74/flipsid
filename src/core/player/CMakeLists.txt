@@ -3,6 +3,7 @@
 # into the output's ring.
 
 add_library(flipsid_player STATIC
+    c64_roms.cpp
     player.cpp
     renderer.cpp
     session.cpp

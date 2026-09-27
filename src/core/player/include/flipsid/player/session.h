@@ -12,6 +12,7 @@
 #pragma once
 
 #include <flipsid/engines/engine_settings.h>
+#include <flipsid/player/c64_roms.h>
 #include <flipsid/player/tune_files.h>
 
 #include <array>
@@ -58,6 +59,8 @@ struct SessionInfo {
     std::array<ModelOrigin, 3> chipOrigins{};
     ClockMode clock = ClockMode::Pal;
     ModelOrigin clockOrigin = ModelOrigin::Tune;
+    // The C64 ROMs the engine was given; without them libsidplayfp's own minimal KERNAL.
+    RomsInUse roms;
     // Emulated CPU cycles per frame, exactly (cyclesPerSample()): what lines sessions up in
     // emulated time, since engines make slightly different numbers of frames per second.
     double cyclesPerFrame = 0.0;
@@ -79,6 +82,9 @@ struct SessionParams {
     std::uint32_t lineage = 0;
     std::uint32_t generation = 0;
     std::uint32_t tuneId = 0;
+    // The C64 ROMs to install, or null for none. The engine copies them, so they only have
+    // to live through create().
+    const C64Roms* roms = nullptr;
 };
 
 // How the chips' outputs add up to the left and right channel, in float gains that also

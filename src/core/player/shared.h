@@ -39,13 +39,14 @@ struct Command {
         Seek,
         SetEngine,
         Restart, // the current subtune from its start, playing (after a failure)
+        SetRoms, // read the C64 ROMs from the folder in `name` for the sessions from now on
     };
     Kind kind = Kind::Stop;
     std::optional<std::uint32_t> hold; // the output hold the UI took for this command
     std::uint32_t subtune = 0;          // Load*, SelectSubtune
     int step = 0;                       // StepSubtune
     std::uint64_t ms = 0;               // Seek
-    std::string name;                   // LoadFile: the path; LoadData: the name
+    std::string name;                   // LoadFile: the path; LoadData: the name; SetRoms: the folder
     std::vector<std::uint8_t> data;     // LoadData
     EngineSettings settings;            // SetEngine
 };
@@ -122,6 +123,7 @@ struct WorkerStatus {
     std::string lastError;
     std::uint32_t errorCount = 0;
     std::uint32_t commandsDone = 0;
+    std::shared_ptr<const C64Roms> roms; // what new sessions get; null before any SetRoms
 };
 
 struct RenderStatus {
