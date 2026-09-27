@@ -9,6 +9,19 @@
 #include <numbers>
 #include <utility>
 
+#if defined(__APPLE__)
+#include <pthread.h>
+#include <sys/qos.h>
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace flipsid::player_detail {
 namespace {
 
@@ -20,6 +33,20 @@ constexpr std::chrono::microseconds maxBackoff{250'000};
 constexpr std::chrono::microseconds minSleep{1'000};
 constexpr std::chrono::microseconds maxActiveSleep{10'000};
 constexpr auto statusInterval = std::chrono::milliseconds(250);
+
+// The ring holds 150 ms, which is plenty while the machine is idle, but a busy one (a UI
+// frame, a library scan, a compile) can keep a normal-priority thread off the CPU longer
+// than that. The device callback runs at real-time priority; this thread gets the next
+// best that needs no privileges. On Linux raising it needs CAP_SYS_NICE or an rtprio limit,
+// so it stays at the default there.
+void raiseThreadPriority()
+{
+#if defined(__APPLE__)
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#elif defined(_WIN32)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#endif
+}
 
 // Modular "newer of two hold tokens".
 std::uint32_t newestHold(std::optional<std::uint32_t> a, std::uint32_t b)
@@ -36,6 +63,7 @@ Renderer::~Renderer() = default;
 void Renderer::run()
 {
     log::RealtimeThreadScope realtime;
+    raiseThreadPriority();
     applyAttachment();
     bool active = true;
     while (!s_.quit.load(std::memory_order_acquire)) {
