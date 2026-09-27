@@ -1341,7 +1341,9 @@ Which API the installed firmware supports must be verified before building on it
   - SID → **`.prg`** with a player/relocator (the approach PSID64 uses: relocate the tune
     and add a small driver and info screen).
   - Pack several tunes into **disk images** (`.d64` / `.d71` / `.d81`) with a menu
-    program.
+    program. A tool to evaluate: **SidPirat** (https://csdb.dk/release/?id=251850):
+    licence, command-line use, and whether to call it or reuse its approach (not checked
+    yet).
   - Pack a playlist into an **EasyFlash 3 cartridge** (`.crt`) with a launcher menu.
   - Details to be defined; RSID tunes, and tunes that collide with the driver's memory,
     need special handling.
