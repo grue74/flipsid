@@ -1,0 +1,11 @@
+# HVSC collection (local copy, not part of the repo)
+/C64Music/
+
+# Build output
+/build*/
+/out/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
