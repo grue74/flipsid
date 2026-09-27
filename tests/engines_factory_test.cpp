@@ -44,6 +44,22 @@ TEST_CASE("EngineSettings compare by value")
     CHECK_FALSE(a == b);
 }
 
+TEST_CASE("sameSound ignores only the sample rate")
+{
+    EngineSettings a;
+    EngineSettings b;
+    b.sampleRate = 44100;
+    CHECK(sameSound(a, b));
+    b.stereo = false; // mixes multi-SID tunes differently
+    CHECK_FALSE(sameSound(a, b));
+    b = a;
+    b.engine = Engine::ReSid;
+    CHECK_FALSE(sameSound(a, b));
+    b = a;
+    b.filter6581Curve = 0.25;
+    CHECK_FALSE(sameSound(a, b));
+}
+
 TEST_CASE("isValid checks the numeric ranges")
 {
     constexpr double nan = std::numeric_limits<double>::quiet_NaN();

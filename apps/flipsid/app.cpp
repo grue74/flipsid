@@ -293,14 +293,6 @@ long long elapsedMs(Clock::time_point since, Clock::time_point now)
     return static_cast<long long>(std::chrono::duration_cast<milliseconds>(now - since).count());
 }
 
-// Whether two settings make the same sound; the player picks the sample rate.
-bool sameEmulation(EngineSettings a, const EngineSettings& b)
-{
-    a.sampleRate = b.sampleRate;
-    a.stereo = b.stereo;
-    return a == b;
-}
-
 // What the UI shows before there's a player (the self-test, the first frame).
 const PlayerSnapshot noPlayer;
 const PlayerSnapshot loadingPlayer = [] {
@@ -900,7 +892,7 @@ void App::logPlayerChanges(const PlayerSnapshot& s)
 
     // The engine as heard: when a switch has taken over, not when it was asked for.
     if (s.tune && s.sidCount > 0 && !s.switchingEngine &&
-        (!logged.engine || !sameEmulation(*logged.engine, s.engine))) {
+        (!logged.engine || !sameSound(*logged.engine, s.engine))) {
         if (logged.engine && logged.engineRequested) {
             logInfo("engine: %s, heard %lld ms after the switch was asked for",
                     ui::engineSummary(s.engine).c_str(), elapsedMs(*logged.engineRequested, now));

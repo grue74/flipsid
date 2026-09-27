@@ -99,4 +99,13 @@ constexpr EngineCaps engineCaps(Engine engine)
 // which setting is out of range.
 bool isValid(const EngineSettings& settings, std::string* why = nullptr);
 
+// Whether two settings make the same sound, so switching from one to the other is a no-op.
+// The sample rate doesn't count: the player renders at the output's rate whatever the
+// settings say. Stereo does: it changes how multi-SID tunes are mixed.
+inline bool sameSound(EngineSettings a, const EngineSettings& b)
+{
+    a.sampleRate = b.sampleRate;
+    return a == b;
+}
+
 } // namespace flipsid

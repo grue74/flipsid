@@ -19,16 +19,6 @@ namespace flipsid {
 
 using namespace player_detail;
 
-namespace {
-
-bool sameEmulation(EngineSettings a, const EngineSettings& b)
-{
-    a.sampleRate = b.sampleRate;
-    return a == b;
-}
-
-} // namespace
-
 struct Player::Impl {
     explicit Impl(AudioOutput& output) : shared(output), worker(shared), renderer(shared) {}
 
@@ -422,7 +412,7 @@ const PlayerSnapshot& Player::snapshot()
     s.underrunFrames = stats.underrunFrames;
     s.underrunEvents = stats.underrunEvents;
 
-    s.switchingEngine = hasTune && audible && !sameEmulation(s.requestedEngine, s.engine);
+    s.switchingEngine = hasTune && audible && !sameSound(s.requestedEngine, s.engine);
     const bool idle = w.commandsDone == d.commandsSent && w.activity == PlayerActivity::Idle;
     // Held: the render thread hasn't put the new audio in the ring yet.
     s.busy = !idle || s.switchingEngine || output.held();

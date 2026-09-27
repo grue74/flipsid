@@ -106,13 +106,6 @@ std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const TuneFile
     return info;
 }
 
-// Whether two settings make the same sound; the sample rate is the player's business.
-bool sameEmulation(EngineSettings a, const EngineSettings& b)
-{
-    a.sampleRate = b.sampleRate;
-    return a == b;
-}
-
 std::optional<std::uint32_t> newestHold(std::optional<std::uint32_t> a,
                                         std::optional<std::uint32_t> b)
 {
@@ -205,7 +198,7 @@ void Worker::fetchCommands()
 
 bool Worker::needsSwitch() const
 {
-    if (!files_ || lineage_ == 0 || awaitedSerial_ != 0 || sameEmulation(settings_, playingSettings_)) {
+    if (!files_ || lineage_ == 0 || awaitedSerial_ != 0 || sameSound(settings_, playingSettings_)) {
         return false;
     }
     // Only while the render thread plays our newest session; with nothing playing, the
@@ -549,7 +542,7 @@ void Worker::switchEngine(const EngineSettings& requested)
             }
             s_.workerWake.waitFor(std::chrono::milliseconds(1));
         }
-        if (rejected_ && !sameEmulation(rejected_->info().settings, settings_)) {
+        if (rejected_ && !sameSound(rejected_->info().settings, settings_)) {
             rejected_.reset();
         }
         if (rejected_) {
@@ -559,7 +552,7 @@ void Worker::switchEngine(const EngineSettings& requested)
             restart = false;
             next.reset();
         }
-        if (!files_ || lineage_ == 0 || sameEmulation(settings_, playingSettings_)) {
+        if (!files_ || lineage_ == 0 || sameSound(settings_, playingSettings_)) {
             return; // nothing playing, or already what's asked for
         }
 
