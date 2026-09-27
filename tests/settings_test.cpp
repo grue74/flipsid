@@ -1,0 +1,491 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// core/settings: the settings document, the settings file, and atomic file replacement.
+
+#include "fixtures/temp_dir.h"
+
+#include <flipsid/engines/chip_presets.h>
+#include <flipsid/settings/file_io.h>
+#include <flipsid/settings/json.h>
+#include <flipsid/settings/settings.h>
+
+#include <doctest/doctest.h>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace flipsid {
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string readText(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+void writeText(const fs::path& path, const std::string& text)
+{
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+}
+
+bool contains(const std::string& text, const std::string& part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+bool anyNoteMentions(const std::vector<std::string>& notes, const std::string& part)
+{
+    return std::ranges::any_of(notes, [&](const std::string& note) { return contains(note, part); });
+}
+
+std::vector<std::string> filesIn(const fs::path& dir)
+{
+    std::vector<std::string> names;
+    for (const fs::directory_entry& entry : fs::directory_iterator(dir)) {
+        names.push_back(fileio::utf8FromPath(entry.path().filename()));
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+// Every field away from its default, with non-ASCII paths.
+Settings unusualSettings()
+{
+    Settings s;
+    s.hvscPath = "/Users/Jyrki Mäkinen/Musiikki/C64Music";
+    s.songlengthsPath = "C:\\Users\\Søren\\HVSC\\Songlengths.md5";
+    s.stilPath = "/home/なまえ/STIL.txt";
+    s.romDirectory = "/opt/vice/data";
+    s.engine.engine = Engine::ReSid;
+    s.engine.sampling = Sampling::Interpolate;
+    s.engine.fastSampling = true;
+    s.engine.dither = true;
+    s.engine.filter = false;
+    s.engine.chip = ChipModel::Mos8580;
+    s.engine.clock = ClockMode::Ntsc;
+    s.engine.digiBoost = true;
+    applyPreset(s.engine, Preset6581::R3Soasc);
+    ChipValues custom = chipValues(s.engine, ChipModel::Mos8580);
+    custom.filterCurve = 0.8125;
+    custom.residBias = -1234.5;
+    custom.combinedWaveforms = CombinedWaveforms::Weak;
+    editChipValues(s.engine, ChipModel::Mos8580, custom);
+    s.engine.stereo = false;
+    s.outputDevice = "{0.0.0.00000000}.{a1b2c3d4-e5f6-7890-abcd-ef0123456789}";
+    s.volume = 0.25f;
+    s.muted = true;
+    s.defaultSongLengthMs = 5 * 60 * 1000 + 30 * 1000;
+    s.silenceSeconds = 0;
+    s.playForever = true;
+    s.lastDirectory = "/Volumes/Ünïcödé/tunes";
+    s.panels = {{"Now Playing", true}, {"Engine", false}, {"Output", false}};
+    s.window = {.width = 1234, .height = 777, .hasPosition = true, .x = -1500, .y = 40, .maximized = true};
+    return s;
+}
+
+SettingsRead parse(const std::string& text)
+{
+    SettingsRead read;
+    const bool ok = parseSettings(text, read);
+    REQUIRE_MESSAGE(ok, (read.notes.empty() ? std::string() : read.notes.front()));
+    return read;
+}
+
+TEST_CASE("settings: the defaults and every field survive a round trip")
+{
+    for (const Settings& settings : {Settings{}, unusualSettings()}) {
+        const std::string text = serializeSettings(settings);
+        REQUIRE(!text.empty());
+        CHECK(contains(text, "\"schema\": 1"));
+        const SettingsRead read = parse(text);
+        CHECK(read.schema == Settings::schemaVersion);
+        CHECK(read.notes.empty());
+        CHECK(read.settings == settings);
+    }
+    // Written as UTF-8, not escaped, so the file stays readable.
+    CHECK(contains(serializeSettings(unusualSettings()), "Mäkinen"));
+}
+
+TEST_CASE("settings: the file uses the documented names")
+{
+    Settings settings;
+    settings.hvscPath = "/music/C64Music";
+    settings.engine.chip = ChipModel::Mos6581;
+    applyPreset(settings.engine, Preset6581::R4Soasc);
+    const std::string text = serializeSettings(settings);
+    CHECK(contains(text, "\"hvsc\": \"/music/C64Music\""));
+    CHECK(contains(text, "\"songlengths\": null")); // unset paths are null
+    CHECK(contains(text, "\"engine\": \"residfp\""));
+    CHECK(contains(text, "\"chip\": \"6581\""));
+    CHECK(contains(text, "\"clock\": \"auto\""));
+    CHECK(contains(text, "\"preset6581\": \"r4\""));
+    CHECK(contains(text, "\"combinedWaveforms6581\": \"strong\""));
+    CHECK(contains(text, "\"defaultSongLengthMs\": 180000"));
+    CHECK(text.back() == '\n');
+}
+
+TEST_CASE("settings: missing members keep their defaults")
+{
+    const SettingsRead read = parse(R"({"schema": 1, "output": {"volume": 0.5}})");
+    Settings expected;
+    expected.volume = 0.5f;
+    CHECK(read.settings == expected);
+    CHECK(read.notes.empty());
+
+    const SettingsRead empty = parse("{}");
+    CHECK(empty.settings == Settings{});
+    CHECK(empty.schema == 0);
+    CHECK(anyNoteMentions(empty.notes, "schema: missing"));
+}
+
+TEST_CASE("settings: a bad member keeps its default and is noted, the rest is read")
+{
+    const SettingsRead read = parse(R"({
+        "schema": 1,
+        "paths": {"hvsc": 42, "roms": "/roms"},
+        "engine": {"engine": "resid", "chip": "6582", "filter6581Curve": 2.0,
+                   "residBias8580": -9000, "dither": "yes", "combinedWaveforms8580": "WEAK"},
+        "output": {"volume": "loud", "muted": true},
+        "playback": {"silenceSeconds": -1, "defaultSongLengthMs": 1.5},
+        "ui": {"panels": {"Engine": false, "Output": "no"}, "window": {"width": 800}},
+        "engine2": []
+    })");
+    const Settings& s = read.settings;
+    const Settings defaults;
+    CHECK(s.hvscPath.empty());
+    CHECK(s.romDirectory == "/roms");
+    CHECK(s.engine.engine == Engine::ReSid);
+    CHECK(s.engine.chip == defaults.engine.chip);
+    CHECK(s.engine.filter6581Curve == defaults.engine.filter6581Curve);
+    CHECK(s.engine.residBias8580 == defaults.engine.residBias8580);
+    CHECK(s.engine.dither == defaults.engine.dither);
+    // Names are matched ignoring case; a changed strength makes the 8580 Custom.
+    CHECK(s.engine.combinedWaveforms8580 == CombinedWaveforms::Weak);
+    CHECK(s.engine.preset8580 == Preset8580::Custom);
+    CHECK(s.volume == defaults.volume);
+    CHECK(s.muted);
+    CHECK(s.silenceSeconds == defaults.silenceSeconds);
+    CHECK(s.defaultSongLengthMs == defaults.defaultSongLengthMs);
+    CHECK(s.panels == std::map<std::string, bool>{{"Engine", false}});
+    CHECK(s.window == WindowPlacement{}); // a width without a height is no size
+
+    for (const char* key : {"paths.hvsc", "engine.chip", "engine.filter6581Curve",
+                            "engine.residBias8580", "engine.dither", "output.volume",
+                            "playback.silenceSeconds", "playback.defaultSongLengthMs",
+                            "ui.panels.Output"}) {
+        CAPTURE(key);
+        CHECK(anyNoteMentions(read.notes, std::string(key) + ":"));
+    }
+}
+
+TEST_CASE("settings: a whole group of the wrong type is noted and skipped")
+{
+    const SettingsRead read = parse(R"({"schema": 1, "engine": "reSID", "output": {"muted": true}})");
+    CHECK(read.settings.engine == EngineSettings{});
+    CHECK(read.settings.muted);
+    CHECK(anyNoteMentions(read.notes, "engine: expected an object"));
+}
+
+TEST_CASE("settings: text that isn't a JSON object isn't settings")
+{
+    for (const char* text : {"", "not json", "{\"schema\": 1,", "[1, 2]", "\"settings\"", "null"}) {
+        CAPTURE(text);
+        SettingsRead read;
+        CHECK_FALSE(parseSettings(text, read));
+        CHECK(read.settings == Settings{});
+        CHECK_FALSE(read.notes.empty());
+    }
+    SettingsRead read;
+    CHECK_FALSE(parseSettings("{\n  \"schema\": 1,\n  oops\n}", read));
+    CHECK(anyNoteMentions(read.notes, "line 3"));
+}
+
+TEST_CASE("settings: hand edits with comments, trailing commas and a BOM are read")
+{
+    const SettingsRead read = parse("\xEF\xBB\xBF{\n"
+                                    "  // my settings\n"
+                                    "  \"schema\": 1,\n"
+                                    "  \"output\": {\"muted\": true, /* for now */ },\n"
+                                    "}\n");
+    CHECK(read.settings.muted);
+    CHECK(read.notes.empty());
+}
+
+TEST_CASE("settings: a preset named alone brings its values; changed values make it Custom")
+{
+    const SettingsRead named = parse(R"({"schema": 1, "engine": {"preset6581": "R3", "preset8580": "r5"}})");
+    EngineSettings expected;
+    applyPreset(expected, Preset6581::R3Soasc);
+    applyPreset(expected, Preset8580::R5Soasc);
+    CHECK(named.settings.engine == expected);
+    CHECK(named.notes.empty());
+
+    const SettingsRead edited =
+        parse(R"({"schema": 1, "engine": {"preset6581": "r3", "filter6581Curve": 0.61}})");
+    CHECK(edited.settings.engine.preset6581 == Preset6581::Custom);
+    CHECK(edited.settings.engine.filter6581Curve == doctest::Approx(0.61));
+    CHECK(edited.settings.engine.residBias6581 == doctest::Approx(700.0)); // the rest of R3
+    CHECK(anyNoteMentions(edited.notes, "engine.preset6581"));
+
+    const SettingsRead unknown = parse(R"({"schema": 1, "engine": {"preset6581": "r9"}})");
+    CHECK(unknown.settings.engine.preset6581 == Preset6581::Default);
+    CHECK(anyNoteMentions(unknown.notes, "unknown preset"));
+}
+
+TEST_CASE("settings: members this version doesn't know are kept when saving")
+{
+    const std::string file = R"({
+        "schema": 1,
+        "fromTheFuture": {"list": [1, 2, 3], "flag": true},
+        "engine": {"engine": "resid", "someNewKnob": 0.25},
+        "ui": {"panels": {"Browser": false, "Engine": true}, "theme": "light"}
+    })";
+    SettingsRead read = parse(file);
+    CHECK(read.settings.engine.engine == Engine::ReSid);
+    read.settings.engine.engine = Engine::ReSidFp;
+    read.settings.panels["Engine"] = false;
+
+    const std::string saved = serializeSettings(read.settings, file);
+    const SettingsRead again = parse(saved);
+    CHECK(again.settings == read.settings);
+    CHECK(contains(saved, "\"fromTheFuture\""));
+    CHECK(contains(saved, "\"someNewKnob\": 0.25"));
+    CHECK(contains(saved, "\"theme\": \"light\""));
+    CHECK(again.settings.panels.at("Browser") == false);
+    CHECK(again.settings.panels.at("Engine") == false);
+    CHECK(contains(saved, "\"engine\": \"residfp\""));
+    CHECK_FALSE(contains(saved, "\"engine\": \"resid\""));
+
+    std::string error;
+    const json::Doc doc = json::parse(saved, error);
+    REQUIRE(doc);
+    yyjson_val* future = yyjson_obj_get(yyjson_doc_get_root(doc.get()), "fromTheFuture");
+    CHECK(yyjson_arr_size(yyjson_obj_get(future, "list")) == 3);
+}
+
+TEST_CASE("settings: a newer schema is read as far as it's known, and kept")
+{
+    const std::string file = R"({"schema": 7, "output": {"muted": true}, "newGroup": {}})";
+    const SettingsRead read = parse(file);
+    CHECK(read.schema == 7);
+    CHECK(read.settings.muted);
+    CHECK(anyNoteMentions(read.notes, "newer flipSID"));
+    const std::string saved = serializeSettings(read.settings, file);
+    CHECK(contains(saved, "\"schema\": 7"));
+    CHECK(contains(saved, "\"newGroup\""));
+    // Without a file to keep, it's ours.
+    CHECK(contains(serializeSettings(read.settings), "\"schema\": 1"));
+}
+
+TEST_CASE("settings: values the file can't hold are made safe when writing")
+{
+    Settings settings;
+    settings.volume = std::numeric_limits<float>::quiet_NaN();
+    settings.silenceSeconds = 100000;
+    settings.defaultSongLengthMs = 0;
+    const SettingsRead read = parse(serializeSettings(settings));
+    CHECK(read.settings.volume == 1.0f);
+    CHECK(read.settings.silenceSeconds == maxSilenceSeconds);
+    CHECK(read.settings.defaultSongLengthMs == minSongLengthMs);
+    CHECK(read.notes.empty());
+}
+
+TEST_CASE("settings store: missing file, save, load again")
+{
+    test::TempDir dir;
+    // A directory that doesn't exist yet: the first save makes it.
+    SettingsStore store(dir / "prefs" / "settings.json");
+    SettingsStore::Status status{};
+    const SettingsRead first = store.load(&status);
+    CHECK(status == SettingsStore::Status::Missing);
+    CHECK(first.settings == Settings{});
+
+    std::string error;
+    const Settings settings = unusualSettings();
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    CHECK(filesIn(dir / "prefs") == std::vector<std::string>{"settings.json"});
+
+    SettingsStore reopened(dir / "prefs" / "settings.json");
+    const SettingsRead second = reopened.load(&status);
+    CHECK(status == SettingsStore::Status::Loaded);
+    CHECK(second.notes.empty());
+    CHECK(second.settings == settings);
+}
+
+TEST_CASE("settings store: a corrupt file is kept as .bad and the defaults are used")
+{
+    test::TempDir dir;
+    const fs::path file = dir / "settings.json";
+    const std::string garbage = "{\"schema\": 1, \"output\": {\"volume\": 0.5";
+    writeText(file, garbage);
+
+    SettingsStore store(file);
+    SettingsStore::Status status{};
+    const SettingsRead read = store.load(&status);
+    CHECK(status == SettingsStore::Status::Corrupt);
+    CHECK(read.settings == Settings{});
+    CHECK(anyNoteMentions(read.notes, "not valid JSON"));
+    CHECK(anyNoteMentions(read.notes, "settings.json.bad"));
+    CHECK(readText(store.badCopyPath()) == garbage);
+    CHECK(readText(file) == garbage); // replaced only by the next save
+
+    std::string error;
+    Settings settings;
+    settings.muted = true;
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    SettingsStore reopened(file);
+    CHECK(reopened.load(&status).settings == settings);
+    CHECK(status == SettingsStore::Status::Loaded);
+    CHECK(readText(store.badCopyPath()) == garbage);
+}
+
+TEST_CASE("settings store: a file that can't be read isn't replaced")
+{
+    test::TempDir dir;
+    // A folder where the file should be: there, but not readable as a file.
+    fs::create_directories(dir / "settings.json" / "inside");
+    SettingsStore store(dir / "settings.json");
+    SettingsStore::Status status{};
+    const SettingsRead read = store.load(&status);
+    CHECK(status == SettingsStore::Status::Unreadable);
+    CHECK(read.settings == Settings{});
+    CHECK_FALSE(read.notes.empty());
+    std::string error;
+    CHECK_FALSE(store.save(Settings{}, error));
+    CHECK_FALSE(error.empty());
+    CHECK(fs::is_directory(dir / "settings.json" / "inside"));
+}
+
+TEST_CASE("settings store: unknown members survive a load and save through the file")
+{
+    test::TempDir dir;
+    const fs::path file = dir / "settings.json";
+    writeText(file, R"({"schema": 1, "library": {"cache": "big"}, "output": {"volume": 0.5}})");
+    SettingsStore store(file);
+    SettingsRead read = store.load();
+    CHECK(read.settings.volume == 0.5f);
+    read.settings.volume = 0.75f;
+    std::string error;
+    REQUIRE(store.save(read.settings, error));
+    // And again: what was preserved stays preserved over several saves.
+    read.settings.muted = true;
+    REQUIRE(store.save(read.settings, error));
+    const std::string text = readText(file);
+    CHECK(contains(text, "\"cache\": \"big\""));
+    CHECK(contains(text, "\"volume\": 0.75"));
+    CHECK(contains(text, "\"muted\": true"));
+}
+
+TEST_CASE("settings store: works in a directory with a non-ASCII name")
+{
+    test::TempDir dir;
+    const fs::path prefs = dir.path() / fileio::pathFromUtf8("Käyttäjä ÅÖ 設定");
+    SettingsStore store(prefs / "settings.json");
+    Settings settings;
+    settings.lastDirectory = fileio::utf8FromPath(prefs);
+    std::string error;
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    CHECK(fs::is_regular_file(prefs / "settings.json"));
+    SettingsStore reopened(prefs / "settings.json");
+    CHECK(reopened.load().settings == settings);
+}
+
+TEST_CASE("file io: writeFileAtomically writes, replaces and leaves no temporary file")
+{
+    test::TempDir dir;
+    const fs::path file = dir / "sub" / "data.json";
+    std::string error;
+    REQUIRE_MESSAGE(fileio::writeFileAtomically(file, "a longer first version\n", error), error);
+    CHECK(readText(file) == "a longer first version\n");
+    REQUIRE_MESSAGE(fileio::writeFileAtomically(file, "short", error), error);
+    CHECK(readText(file) == "short"); // nothing left over from the longer one
+    REQUIRE(fileio::writeFileAtomically(file, "", error));
+    CHECK(readText(file).empty());
+    CHECK(filesIn(dir / "sub") == std::vector<std::string>{"data.json"});
+    CHECK(fileio::temporaryPathFor(file).parent_path() == file.parent_path());
+}
+
+TEST_CASE("file io: a failed write leaves the old file as it was")
+{
+    test::TempDir dir;
+    const fs::path file = dir / "data.json";
+    writeText(file, "old");
+    std::string error;
+
+    // The temporary file can't be created.
+    fs::create_directories(fileio::temporaryPathFor(file) / "blocker");
+    CHECK_FALSE(fileio::writeFileAtomically(file, "new", error));
+    CHECK_FALSE(error.empty());
+    CHECK(readText(file) == "old");
+    fs::remove_all(fileio::temporaryPathFor(file));
+
+    // The target is a folder with something in it, which can't be replaced by a file.
+    const fs::path folder = dir / "folder";
+    fs::create_directories(folder / "inside");
+    error.clear();
+    CHECK_FALSE(fileio::writeFileAtomically(folder, "new", error));
+    CHECK_FALSE(error.empty());
+    CHECK(fs::is_directory(folder / "inside"));
+    CHECK(filesIn(dir.path()) == std::vector<std::string>{"data.json", "folder"});
+}
+
+TEST_CASE("file io: non-ASCII names, and a leftover temporary file is overwritten")
+{
+    test::TempDir dir;
+    const fs::path file = dir.path() / fileio::pathFromUtf8("Ärrä ñ 日本") / fileio::pathFromUtf8("sëttings.json");
+    std::string error;
+    fs::create_directories(file.parent_path());
+    writeText(fileio::temporaryPathFor(file), "left over from a crash, and longer than the new data");
+    REQUIRE_MESSAGE(fileio::writeFileAtomically(file, "ü", error), error);
+    CHECK(readText(file) == "ü");
+    CHECK_FALSE(fs::exists(fileio::temporaryPathFor(file)));
+
+    std::string data;
+    REQUIRE(fileio::readWholeFile(file, data, error));
+    CHECK(data == "ü");
+    CHECK(fileio::utf8FromPath(file.filename()) == "sëttings.json");
+}
+
+TEST_CASE("file io: readWholeFile refuses files over the limit and reports missing ones")
+{
+    test::TempDir dir;
+    writeText(dir / "big", std::string(100, 'x'));
+    std::string data;
+    std::string error;
+    CHECK_FALSE(fileio::readWholeFile(dir / "big", data, error, 99));
+    CHECK(contains(error, "too large"));
+    CHECK(fileio::readWholeFile(dir / "big", data, error, 100));
+    CHECK(data.size() == 100);
+    error.clear();
+    CHECK_FALSE(fileio::readWholeFile(dir / "missing", data, error));
+    CHECK_FALSE(error.empty());
+}
+
+#ifndef _WIN32
+TEST_CASE("file io: a replaced file keeps its permissions")
+{
+    test::TempDir dir;
+    const fs::path file = dir / "private.json";
+    writeText(file, "old");
+    fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
+    std::string error;
+    REQUIRE(fileio::writeFileAtomically(file, "new", error));
+    CHECK(fs::status(file).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
+}
+#endif
+
+} // namespace
+} // namespace flipsid

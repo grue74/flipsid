@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// flipSID's settings (DESIGN §4.5): a typed struct, and the settings.json file in the
+// settings directory that holds it. The app passes the directory in (it comes from
+// SDL_GetPrefPath); nothing here knows about SDL or the UI.
+//
+// The file is versioned ("schema": 1) and read forgivingly, so that files from other
+// versions of flipSID keep working in both directions:
+//  - a missing member keeps its default, and one of the wrong type or out of range too
+//    (the load's notes say which);
+//  - members this version doesn't know are kept and written back unchanged, so running
+//    an older version doesn't lose what a newer one saved;
+//  - a file that isn't JSON at all is copied to settings.json.bad, and the defaults are
+//    used (and written at the next save).
+// The schema number goes up only when a member changes its meaning, which a new name
+// does just as well, so it should rarely have to.
+//
+// Thread-safety: none. The app loads and saves on the UI thread, debounced (never from the
+// audio or render thread); a save writes a few KB.
+
+#pragma once
+
+#include <flipsid/engines/engine_settings.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace flipsid {
+
+// The main window's size and place, in SDL's window coordinates (points on macOS, pixels
+// on Windows and X11), when it isn't maximized.
+struct WindowPlacement {
+    int width = 0; // 0: not saved yet (the app's default size)
+    int height = 0;
+    bool hasPosition = false;
+    int x = 0;
+    int y = 0;
+    bool maximized = false;
+
+    bool operator==(const WindowPlacement&) const = default;
+};
+
+struct Settings {
+    static constexpr int schemaVersion = 1;
+
+    // Where things are (DESIGN §1 goal 6, §4.6). UTF-8; empty = not set.
+    std::string hvscPath;        // the HVSC root, the folder with DOCUMENTS/ in it
+    // Song lengths and STIL without the whole collection. When set, they're used instead of
+    // the HVSC folder's own DOCUMENTS/Songlengths.md5 and STIL.txt.
+    std::string songlengthsPath; // a Songlengths.md5
+    std::string stilPath;        // a STIL.txt
+    std::string romDirectory;    // C64 KERNAL, BASIC and character ROMs (VICE's layout)
+
+    // Emulation (the Engine panel). sampleRate isn't stored: the output decides it.
+    EngineSettings engine;
+
+    // Output (the Output panel).
+    std::string outputDevice; // AudioDeviceInfo::id; empty = the system default
+    float volume = 1.0f;      // linear gain, 0..1 (the UI has no boost)
+    bool muted = false;
+
+    // Song ends (DESIGN §4.3).
+    std::uint32_t defaultSongLengthMs = 3 * 60 * 1000; // for tunes without a known length
+    std::uint32_t silenceSeconds = 3;                  // this much silence ends a tune; 0: off
+    bool playForever = false;                          // neither of them ends a tune
+
+    // UI.
+    std::string lastDirectory; // where the open dialog starts, UTF-8
+    // Which panels are open, by panel name. A panel that isn't listed is open.
+    std::map<std::string, bool> panels;
+    WindowPlacement window;
+
+    bool operator==(const Settings&) const = default;
+};
+
+inline constexpr std::uint32_t minSongLengthMs = 1000;
+inline constexpr std::uint32_t maxSongLengthMs = 24 * 60 * 60 * 1000;
+inline constexpr std::uint32_t maxSilenceSeconds = 600;
+
+// What parseSettings() and SettingsStore::load() found.
+struct SettingsRead {
+    Settings settings;
+    int schema = 0; // the file's; 0 when there's none
+    // Every member that couldn't be used ("engine.chip: expected one of ..."), and other
+    // things worth logging (a newer schema). Empty for a clean file.
+    std::vector<std::string> notes;
+};
+
+// Reads a settings document. Returns false, with the defaults, when the text isn't a JSON
+// object at all (read.notes then says why). Anything less is only noted.
+bool parseSettings(std::string_view json, SettingsRead& read);
+
+// The settings as a JSON document. With `preserve` (the document the settings were read
+// from), members this version doesn't know are carried over from it, as is its schema
+// number when that's newer than ours. Empty only if yyjson runs out of memory.
+std::string serializeSettings(const Settings& settings, std::string_view preserve = {});
+
+// The settings file: loads it once, then saves the settings when they change.
+class SettingsStore {
+public:
+    enum class Status : std::uint8_t {
+        Loaded,     // read (see the notes for anything that was skipped)
+        Missing,    // no file yet: the defaults
+        Corrupt,    // not JSON: the defaults, and the file copied to <name>.bad
+        Unreadable, // there, but couldn't be read: the defaults, and saving is off
+    };
+
+    explicit SettingsStore(std::filesystem::path file);
+
+    const std::filesystem::path& path() const { return path_; }
+
+    // Reads the file. Never fails: without a usable file, the settings are the defaults.
+    SettingsRead load(Status* status = nullptr);
+
+    // Writes the settings atomically (fileio::writeFileAtomically()), keeping the members
+    // of the loaded file that this version doesn't know. Refused after an Unreadable
+    // load, so a file that was there doesn't get replaced with the defaults. On failure
+    // returns false with the reason in error.
+    bool save(const Settings& settings, std::string& error);
+
+    // Where a corrupt file's copy goes: "<name>.bad" next to it.
+    std::filesystem::path badCopyPath() const;
+
+private:
+    std::filesystem::path path_;
+    std::string preserved_; // the document as last read or written
+    bool saveRefused_ = false;
+};
+
+// The engine settings as JSON members (DESIGN §4.2's names and spellings: "residfp",
+// "6581", "pal", the presets by their keys), for the settings file now and profiles
+// later.
+namespace json {
+class Reader;
+class Writer;
+} // namespace json
+void readEngineSettings(const json::Reader& reader, EngineSettings& settings);
+void writeEngineSettings(json::Writer& writer, const EngineSettings& settings);
+
+} // namespace flipsid
