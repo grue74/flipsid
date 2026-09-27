@@ -79,6 +79,8 @@ endif()
 # flipSID
 add_subdirectory(src)
 add_subdirectory(apps/flipsid)
+# Developer tools that don't need the test libraries.
+add_subdirectory(tools/flipsid_render)
 
 if(FLIPSID_BUILD_TESTS)
     enable_testing()
