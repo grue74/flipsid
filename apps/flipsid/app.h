@@ -76,7 +76,14 @@ private:
     void shutdownVideo();
     void startAudio();
     void stopAudio();
+    // Opens the device at its own rate, or at the stream's while a rate change would
+    // interrupt the tune (RatePolicy).
     bool openOutput(std::string deviceId);
+    // After an open or a reroute: whether the stream should move to the device's rate, now
+    // (only if mayReopen) or at the next transition.
+    void checkDeviceRate(bool mayReopen);
+    // Before a load, subtune change, stop or seek: the rate change RatePolicy put off.
+    void reopenForTransition();
     void refreshOutputInfo();
     void pollOutputEvents();
     void runLoop();
@@ -127,6 +134,9 @@ private:
     bool outputOpen_ = false;
     std::string outputError_;
     ReopenPolicy reopen_;
+    RatePolicy ratePolicy_;
+    // Nothing loaded, or stopped at the start of a subtune: the rate can change for free.
+    bool rateChangeFree_ = true;
     DeviceIdlePolicy deviceIdle_;
     std::string notice_; // for the status bar
     struct PendingOpen {

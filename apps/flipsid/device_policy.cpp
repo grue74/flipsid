@@ -58,4 +58,22 @@ ReopenPolicy::Action ReopenPolicy::deviceLost(Clock::time_point now)
     return Action::Reopen;
 }
 
+RatePolicy::Action RatePolicy::deviceChanged(std::uint32_t streamRate, std::uint32_t ownRate,
+                                             bool changeIsFree)
+{
+    if (ownRate == streamRate) {
+        pending_ = false;
+        return Action::None;
+    }
+    pending_ = !changeIsFree;
+    return changeIsFree ? Action::ReopenNow : Action::AtNextTransition;
+}
+
+bool RatePolicy::reopenBeforeTransition()
+{
+    const bool due = pending_;
+    pending_ = false;
+    return due;
+}
+
 } // namespace flipsid

@@ -95,5 +95,51 @@ TEST_CASE("ReopenPolicy reopens a lost device unless it was just reopened")
     CHECK(policy.deviceLost(t0 + 10s) == ReopenPolicy::Action::Reopen);
 }
 
+TEST_CASE("RatePolicy opens at the device's own rate when that interrupts nothing")
+{
+    CHECK(RatePolicy::openRate(48000, true) == 0);
+    CHECK(RatePolicy::openRate(0, true) == 0);
+    // A tune plays: keep the stream's rate, so the ring and the sessions stay.
+    CHECK(RatePolicy::openRate(48000, false) == 48000);
+    // No stream yet (the first open): the device's own rate whatever plays.
+    CHECK(RatePolicy::openRate(0, false) == 0);
+}
+
+TEST_CASE("RatePolicy moves the stream to the device's rate at once or at the next transition")
+{
+    using RateAction = RatePolicy::Action;
+    RatePolicy policy;
+    CHECK(policy.deviceChanged(44100, 44100, false) == RateAction::None);
+    CHECK_FALSE(policy.pending());
+    CHECK_FALSE(policy.reopenBeforeTransition());
+
+    SUBCASE("nothing plays: at once")
+    {
+        CHECK(policy.deviceChanged(48000, 44100, true) == RateAction::ReopenNow);
+        CHECK_FALSE(policy.pending());
+        CHECK_FALSE(policy.reopenBeforeTransition());
+    }
+    SUBCASE("a tune plays: at the next transition, once")
+    {
+        CHECK(policy.deviceChanged(48000, 44100, false) == RateAction::AtNextTransition);
+        CHECK(policy.pending());
+        CHECK(policy.reopenBeforeTransition());
+        CHECK_FALSE(policy.pending());
+        CHECK_FALSE(policy.reopenBeforeTransition());
+    }
+    SUBCASE("rerouted back to a device at the stream's rate: nothing left to do")
+    {
+        REQUIRE(policy.deviceChanged(48000, 44100, false) == RateAction::AtNextTransition);
+        CHECK(policy.deviceChanged(48000, 48000, false) == RateAction::None);
+        CHECK_FALSE(policy.reopenBeforeTransition());
+    }
+    SUBCASE("stopped meanwhile: the next reroute moves it at once")
+    {
+        REQUIRE(policy.deviceChanged(48000, 44100, false) == RateAction::AtNextTransition);
+        CHECK(policy.deviceChanged(48000, 96000, true) == RateAction::ReopenNow);
+        CHECK_FALSE(policy.pending());
+    }
+}
+
 } // namespace
 } // namespace flipsid

@@ -451,6 +451,17 @@ TEST_CASE("AudioOutput rejects bad parameters")
     SUBCASE("channels") { params.channels = 0; }
     SUBCASE("period") { params.periodMs = 0; }
     SUBCASE("buffer shorter than two periods") { params.bufferMs = 30; params.periodMs = 20; }
+    SUBCASE("fallback for the device's own rate")
+    {
+        params.sampleRate = 0;
+        params.fallbackRate = 1000;
+    }
+    SUBCASE("native rate range upside down")
+    {
+        params.sampleRate = 0;
+        params.minNativeRate = 96000;
+        params.maxNativeRate = 48000;
+    }
 
     CHECK_FALSE(output.open(params));
     CHECK_FALSE(output.lastError().empty());
@@ -484,6 +495,46 @@ TEST_CASE("AudioOutput opens at 44.1 and 48 kHz")
     native.sampleRate = 0;
     REQUIRE(output.open(native));
     CHECK(output.sampleRate() == output.activeDevice().deviceSampleRate);
+}
+
+TEST_CASE("AudioOutput picks the device's own rate within the native range, else the fallback")
+{
+    AudioOutput::OpenParams params;
+    params.sampleRate = 44100; // asked for: whatever the device runs at
+    CHECK(AudioOutput::streamRateFor(params, 96000) == 44100);
+
+    params.sampleRate = 0;
+    for (const std::uint32_t rate : {8000u, 16000u, 44100u, 48000u, 96000u, 192000u}) {
+        CAPTURE(rate);
+        CHECK(AudioOutput::streamRateFor(params, rate) == rate);
+    }
+    // libsidplayfp takes 8..192 kHz; a rate it can't render at gets the fallback.
+    CHECK(AudioOutput::streamRateFor(params, 384000) == 48000);
+    CHECK(AudioOutput::streamRateFor(params, 7999) == 48000);
+    CHECK(AudioOutput::streamRateFor(params, 0) == 48000);
+    params.fallbackRate = 44100;
+    CHECK(AudioOutput::streamRateFor(params, 352800) == 44100);
+}
+
+TEST_CASE("AudioOutput opens at the device's own rate, or falls back outside the range")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    AudioOutput::OpenParams params;
+    params.sampleRate = 0;
+    REQUIRE_MESSAGE(output.open(params), output.lastError());
+    const std::uint32_t own = output.activeDevice().deviceSampleRate;
+    REQUIRE(own != 0);
+    CHECK(output.sampleRate() == own);
+    CHECK(output.ring().capacity() == own * 150 / 1000);
+
+    // The null device takes any rate, so this can only show that the fallback is what
+    // gets opened, not that miniaudio then converts.
+    params.minNativeRate = own + 1;
+    params.maxNativeRate = 384000;
+    params.fallbackRate = own == 44100 ? 48000 : 44100;
+    REQUIRE_MESSAGE(output.open(params), output.lastError());
+    CHECK(output.sampleRate() == params.fallbackRate);
+    CHECK(output.ring().capacity() == params.fallbackRate * 150 / 1000);
 }
 
 TEST_CASE("AudioOutput goes through its states")

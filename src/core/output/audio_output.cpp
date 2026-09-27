@@ -130,10 +130,20 @@ std::string describe(const char* what, ma_result result)
     return std::string(what) + ": " + ma_result_description(result);
 }
 
+bool validRate(std::uint32_t rate)
+{
+    return rate >= 8000 && rate <= 384000;
+}
+
 bool validate(const AudioOutput::OpenParams& params, std::string& error)
 {
-    if (params.sampleRate != 0 && (params.sampleRate < 8000 || params.sampleRate > 384000)) {
+    if (params.sampleRate != 0 && !validRate(params.sampleRate)) {
         error = "sample rate " + std::to_string(params.sampleRate) + " Hz is out of range";
+    } else if (params.sampleRate == 0 &&
+               (!validRate(params.fallbackRate) || params.minNativeRate > params.maxNativeRate)) {
+        error = "native rate range " + std::to_string(params.minNativeRate) + ".." +
+                std::to_string(params.maxNativeRate) + " Hz or fallback " +
+                std::to_string(params.fallbackRate) + " Hz is out of range";
     } else if (params.channels < 1 || params.channels > 8) {
         error = std::to_string(params.channels) + " channels is out of range (1-8)";
     } else if (params.periodMs < 1 || params.periodMs > 100) {
@@ -299,6 +309,16 @@ std::vector<AudioDeviceInfo> AudioOutput::enumerateDevices()
     return devices;
 }
 
+std::uint32_t AudioOutput::streamRateFor(const OpenParams& params, std::uint32_t deviceRate)
+{
+    if (params.sampleRate != 0) {
+        return params.sampleRate;
+    }
+    return deviceRate >= params.minNativeRate && deviceRate <= params.maxNativeRate
+               ? deviceRate
+               : params.fallbackRate;
+}
+
 bool AudioOutput::open(const OpenParams& params)
 {
     Impl& d = *impl_;
@@ -345,7 +365,9 @@ bool AudioOutput::open(const OpenParams& params)
     // through an intermediate buffer.
     config.noFixedSizedCallback = MA_TRUE;
     // When the device runs at another rate, miniaudio's linear resampler steps in. Its
-    // low-pass is what keeps SID treble from aliasing, so use the steepest one.
+    // low-pass is what keeps SID treble from aliasing, so use the steepest one. It still
+    // takes 1.5 dB off at 10-15 kHz and 4.5 dB at 18-20 kHz (48 to 44.1 kHz), which is
+    // why the app asks for the device's own rate.
     config.resampling.algorithm = ma_resample_algorithm_linear;
     config.resampling.linear.lpfOrder = MA_MAX_FILTER_ORDER;
     config.pulse.pStreamNamePlayback = "flipSID";
@@ -354,7 +376,17 @@ bool AudioOutput::open(const OpenParams& params)
     config.pUserData = &d;
 
     d.stopRequested.store(true, std::memory_order_release);
-    const ma_result result = ma_device_init(&d.context, &config, &d.device);
+    ma_result result = ma_device_init(&d.context, &config, &d.device);
+    if (result == MA_SUCCESS && params.sampleRate == 0) {
+        // The device's own rate is only known once it's open. One the producer can't
+        // render at means opening again at the fallback, which miniaudio converts.
+        const ma_uint32 wanted = streamRateFor(params, d.device.playback.internalSampleRate);
+        if (wanted != d.device.sampleRate) {
+            ma_device_uninit(&d.device);
+            config.sampleRate = wanted;
+            result = ma_device_init(&d.context, &config, &d.device);
+        }
+    }
     if (result != MA_SUCCESS) {
         d.error = describe("opening the audio device failed", result);
         return false;

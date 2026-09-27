@@ -31,6 +31,7 @@ struct OutputView {
     std::string_view backend;                 // "Core Audio", "WASAPI", ...
     std::uint32_t sampleRate = 0;             // what the player renders at
     std::uint32_t deviceSampleRate = 0;       // what the device runs at (miniaudio converts)
+    bool rateChangePending = false;           // moving to deviceSampleRate at the next transition
     std::uint32_t channels = 0;
     std::uint32_t latencyMs = 0;              // the device's own buffering
     std::uint32_t bufferMs = 0;               // the ring the player renders into

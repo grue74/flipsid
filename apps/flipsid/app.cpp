@@ -2,6 +2,7 @@
 
 #include "app.h"
 
+#include <flipsid/engines/engine_settings.h>
 #include <flipsid/log/log.h>
 #include <flipsid/ui/context.h>
 #include <flipsid/ui/engine_controls.h>
@@ -552,9 +553,12 @@ void App::startAudio()
     output_->setWakeCallback([this] { wake(); });
     player_ = std::make_unique<Player>(*output_);
     player_->setWakeCallback([this] { wake(); });
-    // The system default at 48 kHz stereo; the player renders at whatever rate the
-    // output ends up with.
+    // The system default, stereo, at the device's own rate if the engines can render at
+    // it (48 kHz otherwise); the player renders at whatever rate the output ends up with.
     outputParams_ = AudioOutput::OpenParams{};
+    outputParams_.sampleRate = 0;
+    outputParams_.minNativeRate = minSampleRate;
+    outputParams_.maxNativeRate = maxSampleRate;
     openOutput(std::string());
     logInfo("audio started in %lld ms", elapsedMs(start, Clock::now()));
 }
@@ -576,12 +580,50 @@ void App::stopAudio()
 bool App::openOutput(std::string deviceId)
 {
     outputParams_.deviceId = std::move(deviceId);
-    // Player::openOutput() logs the device it got, or why it failed. It starts the
-    // device, which updateDeviceIdle() stops again if nothing plays.
-    const bool ok = player_->openOutput(outputParams_);
+    AudioOutput::OpenParams params = outputParams_;
+    params.sampleRate = RatePolicy::openRate(output_->sampleRate(), rateChangeFree_);
+    // Player::openOutput() logs the device it got, its rate, or why it failed. It starts
+    // the device, which updateDeviceIdle() stops again if nothing plays.
+    const bool ok = player_->openOutput(params);
     deviceIdle_.deviceOpened();
     refreshOutputInfo();
+    if (ok) {
+        checkDeviceRate(false);
+    }
     return ok;
+}
+
+void App::checkDeviceRate(bool mayReopen)
+{
+    const std::uint32_t stream = output_->sampleRate();
+    const std::uint32_t device = activeDevice_.deviceSampleRate;
+    const std::uint32_t own = AudioOutput::streamRateFor(outputParams_, device);
+    switch (ratePolicy_.deviceChanged(stream, own, rateChangeFree_)) {
+    case RatePolicy::Action::None:
+        break;
+    case RatePolicy::Action::ReopenNow:
+        // An open just done was at the device's own rate already; only a reroute gets here.
+        if (mayReopen) {
+            logInfo("audio output: %s runs at %u Hz; reopening at that rate",
+                    activeDevice_.name.c_str(), device);
+            openOutput(outputParams_.deviceId);
+        }
+        break;
+    case RatePolicy::Action::AtNextTransition:
+        logInfo("audio output: %s runs at %u Hz; staying at %u Hz (miniaudio converts) until "
+                "the next tune, subtune, stop or seek, so the tune plays on",
+                activeDevice_.name.c_str(), device, stream);
+        break;
+    }
+}
+
+void App::reopenForTransition()
+{
+    if (ratePolicy_.reopenBeforeTransition()) {
+        logInfo("audio output: moving to the device's own rate with this transition");
+        rateChangeFree_ = true; // what plays is about to be replaced anyway
+        openOutput(outputParams_.deviceId);
+    }
 }
 
 void App::refreshOutputInfo()
@@ -617,7 +659,10 @@ void App::pollOutputEvents()
             break;
         case AudioOutput::Event::Rerouted:
             refreshOutputInfo();
-            logInfo("audio output: rerouted to %s", activeDevice_.name.c_str());
+            // miniaudio keeps the stream's rate and converts to the new device's.
+            logInfo("audio output: rerouted to %s, which runs at %u Hz",
+                    activeDevice_.name.c_str(), activeDevice_.deviceSampleRate);
+            checkDeviceRate(true);
             break;
         case AudioOutput::Event::DeviceLost: {
             logWarn("audio output: %s stopped", activeDevice_.name.c_str());
@@ -813,6 +858,7 @@ void App::updatePlayer()
 {
     const PlayerSnapshot& snapshot = player_->snapshot();
     playing_ = snapshot.state == PlayState::Playing;
+    rateChangeFree_ = !snapshot.tune || snapshot.state == PlayState::Stopped;
     pollOutputEvents();
     logPlayerChanges(snapshot);
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);
@@ -933,6 +979,7 @@ ui::OutputView App::outputView() const
     view.backend = activeDevice_.backend;
     view.sampleRate = output_ ? output_->sampleRate() : 0;
     view.deviceSampleRate = activeDevice_.deviceSampleRate;
+    view.rateChangePending = ratePolicy_.pending();
     view.channels = output_ ? output_->channels() : 0;
     view.latencyMs = view.sampleRate != 0 ? activeDevice_.latencyFrames * 1000 / view.sampleRate : 0;
     view.bufferMs = outputParams_.bufferMs;
@@ -1025,6 +1072,13 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     if (c.stop || c.previousSubtune || c.nextSubtune || c.subtune) {
         logged_.seekRequested.reset(); // what the log would time is gone
+    }
+    // Next and previous at the last or first subtune do nothing (Player::nextSubtune()).
+    const bool stepsSubtune =
+        s.tune && ((c.nextSubtune && s.subtune < s.tune->subtunes) ||
+                   (c.previousSubtune && s.subtune > 1));
+    if (c.stop || stepsSubtune || c.subtune || c.seekMs) {
+        reopenForTransition();
     }
     if (c.playPause) {
         if (s.state == PlayState::Playing) {
@@ -1122,6 +1176,7 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     // A missing or bad file shows up as the player's error, and what plays keeps playing.
     if (player_) {
         wakeDevice();
+        reopenForTransition();
         player_->load(fullPath, static_cast<std::uint32_t>(std::max(subtune, 0)));
     }
 }

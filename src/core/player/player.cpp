@@ -205,8 +205,18 @@ bool Player::openOutput(const AudioOutput::OpenParams& params)
     d.shared.workerWake.notify();
     if (ok) {
         const AudioOutput::ActiveDevice device = output.activeDevice();
-        logInfo("Audio output: %s (%s), %u Hz, %u channels", device.name.c_str(),
-                device.backend.c_str(), output.sampleRate(), output.channels());
+        const std::uint32_t rate = output.sampleRate();
+        if (device.deviceSampleRate == rate) {
+            logInfo("Audio output: %s (%s), %u Hz (the device's own rate), %u channels",
+                    device.name.c_str(), device.backend.c_str(), rate, output.channels());
+        } else {
+            logInfo("Audio output: %s (%s), %u Hz, %u channels; the device runs at %u Hz, "
+                    "miniaudio converts%s",
+                    device.name.c_str(), device.backend.c_str(), rate, output.channels(),
+                    device.deviceSampleRate,
+                    params.sampleRate == 0 ? " (the engines can't render at the device's rate)"
+                                           : "");
+        }
     } else {
         logError("Audio output: %s", output.lastError().c_str());
     }

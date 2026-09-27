@@ -297,6 +297,17 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         statusSeparator();
         if (output.open) {
             ImGui::TextUnformatted(sampleRateText(output.sampleRate).c_str());
+            if (output.deviceSampleRate != 0 && output.deviceSampleRate != output.sampleRate) {
+                ImGui::SetItemTooltip("The sample rate. The device runs at %s, and miniaudio "
+                                      "converts%s",
+                                      sampleRateText(output.deviceSampleRate).c_str(),
+                                      output.rateChangePending
+                                          ? " until the next tune, subtune, stop or seek"
+                                          : "");
+            } else {
+                ImGui::SetItemTooltip("The sample rate: the device's own, which the engine "
+                                      "resamples to directly");
+            }
         } else {
             ImGui::TextColored(widgets::errorColor(), "No audio output");
         }

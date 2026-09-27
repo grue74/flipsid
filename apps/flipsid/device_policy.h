@@ -6,6 +6,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
 
 namespace flipsid {
@@ -58,6 +59,42 @@ public:
 
 private:
     std::optional<Clock::time_point> lastReopen_;
+};
+
+// The stream's sample rate (DESIGN §2.1): the device's own, so the engines resample straight
+// to it (their resamplers beat miniaudio's linear one) and nothing converts. But a new rate
+// makes the player recreate what plays, which re-emulates the subtune from its start: a
+// minute into a tune that's a gap of about 3 s (reSIDfp). So while a tune plays, or is
+// paused in it, a device with another rate gets the stream's rate and miniaudio converts;
+// the stream moves to the device's rate at the next transition that starts over anyway (a
+// load, subtune change, stop or seek). With nothing loaded, or stopped at the start of a
+// subtune, it moves at once.
+class RatePolicy {
+public:
+    // The rate to open a device at (AudioOutput::OpenParams::sampleRate): 0, its own rate,
+    // when a change costs nothing or there's no stream yet, otherwise the stream's rate.
+    static std::uint32_t openRate(std::uint32_t streamRate, bool changeIsFree)
+    {
+        return changeIsFree ? 0 : streamRate;
+    }
+
+    enum class Action {
+        None,             // the stream runs at the device's rate (or the fallback for it)
+        ReopenNow,        // reopen at the device's rate
+        AtNextTransition, // miniaudio converts until then (reopenBeforeTransition())
+    };
+
+    // After every open and reroute. streamRate: what the stream runs at; ownRate: what it
+    // would run at when opened at the device's own rate (AudioOutput::streamRateFor()).
+    Action deviceChanged(std::uint32_t streamRate, std::uint32_t ownRate, bool changeIsFree);
+
+    // The app is about to send the player a transition: whether to reopen at the device's
+    // rate first. True once per change.
+    bool reopenBeforeTransition();
+    bool pending() const { return pending_; }
+
+private:
+    bool pending_ = false;
 };
 
 } // namespace flipsid

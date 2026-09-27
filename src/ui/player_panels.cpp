@@ -536,9 +536,14 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                       output.sampleRate, output.channels, output.channels == 1 ? "" : "s");
         textDim(line);
         if (output.deviceSampleRate != 0 && output.deviceSampleRate != output.sampleRate) {
-            std::snprintf(line, sizeof(line), "The device runs at %u Hz; miniaudio converts.",
-                          output.deviceSampleRate);
-            textDim(line);
+            std::snprintf(line, sizeof(line), "The device runs at %u Hz; miniaudio converts%s",
+                          output.deviceSampleRate,
+                          output.rateChangePending
+                              ? " until the next tune, subtune, stop or seek."
+                              : ".");
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            textWrapped(line);
+            ImGui::PopStyleColor();
         }
         std::snprintf(line, sizeof(line), "Buffer %u ms, device latency about %u ms",
                       output.bufferMs, output.latencyMs);

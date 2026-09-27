@@ -78,7 +78,8 @@ recording feature (§8) will need.
 
 - **Ring**: the player's render thread is the only writer of an `AudioRing` of float32
   frames, and the device callback the only reader. Its capacity is exactly
-  rate × `bufferMs` (default **150 ms** **[PROPOSED]**; the app opens 48 kHz stereo). Its
+  rate × `bufferMs` (default **150 ms** **[PROPOSED]**; the app opens stereo at the device's
+  own rate, below). Its
   free-running read and write positions double as the stream timeline.
 - **Stage**: the callback runs an `OutputStage`: volume, mute, pause and holds, clipping
   to [−1, 1], underrun counting. No allocation, locks, I/O or exceptions; tests drive it
@@ -113,10 +114,35 @@ recording feature (§8) will need.
   a core while paused, Debug, §5.1). **[PROPOSED]**
 - miniaudio settings **[PROPOSED]**: f32, shared mode, 10 ms period × 3, low-latency
   profile, callbacks of any size, resampler low-pass at order 8 (against aliased SID
-  treble), stream and client name "flipSID". `sampleRate = 0` (the device's own rate, no
-  resampling) exists but the app doesn't use it; rates above 192 kHz fail (libsidplayfp's
-  limit).
-- Measured (2026-09, Mac mini M2, macOS 26, Core Audio): the default output runs at
+  treble), stream and client name "flipSID". miniaudio never changes a device's own
+  (nominal) rate: that would change it for the whole system.
+- **Sample rate: the device's own** **[PROPOSED]** (2026-09-27; it was a fixed 48 kHz).
+  The engines then resample straight to it, and miniaudio has nothing to convert. Its
+  linear resampler took about 1.5 dB off at 10–15 kHz and 4.5 dB at 18–20 kHz going from
+  48 to 44.1 kHz for a Bluetooth headset (Wizball, measured 2026-09; the emulation itself
+  matched stock libsidplayfp's level and spectrum, and nothing clipped).
+  - `OpenParams::sampleRate = 0` opens at the device's rate if it's within
+    `minNativeRate..maxNativeRate` (the app passes libsidplayfp's 8–192 kHz), otherwise at
+    `fallbackRate` (48 kHz), which miniaudio converts. The rate is known only once the
+    device is open, so such a device is opened twice. `AudioOutput::streamRateFor()` says
+    what an open would pick.
+  - Low rates count: a Bluetooth headset in hands-free mode runs at 16 kHz (8 kHz for
+    narrowband), and rendering at that rate loses nothing the device could play anyway.
+  - **A device with another rate** (the followed default rerouted, another device picked,
+    a lost one reopened): a new rate makes the player recreate what plays, re-emulating
+    the subtune from its start (§3), heard as a gap of about 1/20 of the position. So
+    while a tune plays or is paused in it, the stream keeps its rate (the ring and the
+    sessions stay, so a device switch is still seamless) and miniaudio converts; the
+    stream moves to the device's rate just before the next load, subtune change, stop or
+    seek, which start over anyway. With nothing loaded, or stopped, it moves at once.
+    (`RatePolicy` in `apps/flipsid/device_policy.h`.)
+  - The log says which rate was chosen and whether miniaudio converts, and why; the
+    Output panel and the status bar's tooltip say it too. Measured on a Mac mini M2 with
+    a Stealth 500X headset (44.1 kHz): the stream opened at 44.1 kHz; switching to a
+    48 kHz monitor while playing kept 44.1 kHz with no gap, and the next subtune reopened
+    at 48 kHz (112 ms for the reopen), 0 underruns. A reroute of the system default was
+    not tried by hand.
+- Measured (2026-09, Mac mini M2, macOS 26, Core Audio): the built-in output runs at
   48 kHz natively, miniaudio reports ~1440 frames (30 ms) of device buffering, audio flows
   ~60 ms after `start()`, and the 150 ms ring gives 0 underruns.
 
@@ -522,7 +548,8 @@ GL.
     are recreated at the audible position under a hold. With no device open, sessions are
     made for 48 kHz stereo, but a transition never finishes, because the hold lifts only
     once the device has applied the flush: the player stays busy and the UI shows
-    "Playing 0:00" (seen during M1, not re-run after the review fixes).
+    "Playing 0:00" (seen during M1, not re-run after the review fixes). The app changes
+    the rate only when that interrupts nothing (§2.1).
   - **Failures**: a CPU jam stops playback with the error in the snapshot, and play
     restarts the subtune. The worker catches libsidplayfp's exceptions per job. Tune files
     are capped at 4 MB, and header strings are read as Latin-1 and converted to UTF-8.
@@ -546,9 +573,9 @@ GL.
   `OutputStage` (the callback's work, testable without a device); the contract is in
   §2.1. Later also the hardware target (Ultimate over the network, §7.1).
 - **apps/flipsid**: the SDL window, GL context and event loop; the command line
-  (`flipsid::cli`); and the device policies (`DeviceIdlePolicy`, `ReopenPolicy`),
-  unit-tested with the time passed in. The mapping from UI commands to the player
-  (`applyCommands`) isn't tested yet.
+  (`flipsid::cli`); and the device policies (`DeviceIdlePolicy`, `ReopenPolicy`,
+  `RatePolicy`), unit-tested without a device, with the time passed in. The mapping from UI
+  commands to the player (`applyCommands`) isn't tested yet.
 - **platform/**: media keys and "now playing" (SMTC / MPNowPlayingInfoCenter / MPRIS),
   file associations, and macOS menu bar.
 
@@ -758,8 +785,8 @@ theme, the default layout and the volume range are **[PROPOSED]**.
 | Now Playing (top left) | Title, author, released, format ("PSID v2"), chips and clock as the header says, "Emulated as", subtune, elapsed time, MD5 (click to copy), path |
 | Transport (bottom left) | Previous, play/pause, stop, next, subtune list, −10 s / +10 s, "go to" a time, seek progress, a large elapsed time. No seek bar until song lengths exist (M2) |
 | Engine (top right) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, the two reSIDfp filter curves or reSID's 6581 bias, chip, clock, digi boost, "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)" |
-| Output (bottom right) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing |
-| Status bar | State, engine, sample rate, underruns, render load (only while playing or busy), last error (until clicked or a new tune loads) |
+| Output (bottom right) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
+| Status bar | State, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads) |
 
 Keys **[PROPOSED]**:
 
@@ -1069,6 +1096,10 @@ alternatives:
 - **Power-on delay**: libsidplayfp's random one, with which seeks and switches wouldn't
   line up. The cost of a fixed one: a tune that depends on the delay always gets the same.
 - **Audio device**: keeping it running while idle (blocks idle sleep on macOS).
+- **Sample rate**: a fixed 48 kHz that miniaudio converts (its linear resampler dulls the
+  treble, §2.1); setting the device's own rate to ours (miniaudio's
+  `allowNominalSampleRateChange`, which changes it for every app); moving to a new
+  device's rate at once while a tune plays (a gap of 1/20 of the position).
 - **MSVC runtime**: the VC++ Redistributable, or its DLLs next to the exe. `/MT` costs an
   estimated 100–200 KB, not measured.
 - **Skipping HVSC tests**: matching "HVSC not found" in the output, which reported a
@@ -1100,6 +1131,8 @@ worth a look. Each names the section with the details.
   playing session for forward seeks later? (§3, §10). **[PROPOSED]**
 - Render thread priority raised on macOS and Windows, default on Linux (§3). **[PROPOSED]**
 - Tune files capped at 4 MB; header strings read as Latin-1 (§3). **[PROPOSED]**
+- The stream at the device's own rate (8–192 kHz, else 48 kHz converted), and a rate
+  change put off to the next transition while a tune plays (§2.1). **[PROPOSED]**
 
 **Build, size and platforms**
 

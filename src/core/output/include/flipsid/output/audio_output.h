@@ -20,6 +20,9 @@ struct AudioDeviceInfo {
 // Plays what the player writes into ring() on an audio device, through miniaudio
 // (DESIGN §2.1). We ask miniaudio for float32 frames at sampleRate() and let it convert to
 // the device's own format and rate inside its callback, which it does without allocating.
+// sampleRate() is the device's own rate when OpenParams::sampleRate is 0, so that nothing
+// needs converting; it stays what it was opened at when miniaudio reroutes the stream to
+// another device, which may then need converting (ActiveDevice::deviceSampleRate).
 //
 // Threads:
 //  - The control thread (the UI) calls everything not marked otherwise. Those calls may
@@ -62,8 +65,15 @@ public:
     };
 
     struct OpenParams {
-        std::string deviceId;             // empty: the system default, following it when it changes
-        std::uint32_t sampleRate = 48000; // 0: the device's own rate, so miniaudio needn't resample
+        std::string deviceId; // empty: the system default, following it when it changes
+        // The stream's rate, which the producer renders at. 0: the device's own, so
+        // miniaudio needn't resample, if it's within minNativeRate..maxNativeRate;
+        // otherwise fallbackRate, which miniaudio converts to the device's (see
+        // streamRateFor()).
+        std::uint32_t sampleRate = 48000;
+        std::uint32_t minNativeRate = 8000;
+        std::uint32_t maxNativeRate = 192000;
+        std::uint32_t fallbackRate = 48000;
         std::uint32_t channels = 2;
         std::uint32_t bufferMs = 150; // ring size: how far the render thread may run ahead
         std::uint32_t periodMs = 10;  // device period; a hint that the backend may round
@@ -94,6 +104,11 @@ public:
     // Playback devices. Asks the OS each time, which can take tens of milliseconds, so call
     // it when a device list is about to be shown. Empty on failure (see lastError()).
     std::vector<AudioDeviceInfo> enumerateDevices();
+
+    // The rate open(params) runs the stream at on a device whose own rate is deviceRate:
+    // params.sampleRate, or for 0 the device's rate when it's within the native range,
+    // else the fallback.
+    static std::uint32_t streamRateFor(const OpenParams& params, std::uint32_t deviceRate);
 
     // Closes any open device first. On failure returns false and sets lastError().
     bool open(const OpenParams& params);
