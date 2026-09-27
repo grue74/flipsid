@@ -676,7 +676,7 @@ to**, and "6581R3 (SOASC)" means SOASC's R3, not every R3.
   both engines' presets, the defaults and reSID at +500 mV, all at −21 LUFS, and a
   README with the listening order and per-file distances.
 - Whether the defaults should move (reSID's 6581 bias to +500 mV, its 8580 bias to
-  −2200 mV, reSIDfp's 8580 curve to 0.55) is in the Open questions. **[OPEN]**
+  −2200 mV, reSIDfp's 8580 curve to 0.55) is in the Open questions (#205). **[OPEN]**
 
 ### 2.5 Binary size
 
@@ -1405,7 +1405,7 @@ worth a look. Each names the section with the details.
   2.83 hold-out, averaged over the chips); reSID's 8580 bias 0 → **−2200 mV** (about
   1 dB closer on all 30 R5 recordings; bias 0 is +0.08 octave brighter than the chip by
   median spectral centroid); reSIDfp's 8580 curve 0.5 → 0.55 optional (0.09–0.19 dB
-  closer, never worse, one chip). Defaults unchanged until decided. **[OPEN]**
+  closer, never worse, one chip). Defaults unchanged until decided (#205). **[OPEN]**
 - Chip presets named after SOASC's chips and stored as values in the settings, with the
   preset's name alongside; reSIDfp's combined waveforms one per tune (the 6581's when it
   has one) (§2.4, §10). **[PROPOSED]**

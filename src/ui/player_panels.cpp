@@ -280,8 +280,9 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
         if (const std::string emulated = emulatedAs(player); !emulated.empty()) {
             rowLabel("Emulated as");
             textWrapped(emulated);
-            ImGui::SetItemTooltip("What plays now: the engine, each SID chip and the C64's "
-                                  "clock as libsidplayfp set them up, why, and the sample rate");
+            ImGui::SetItemTooltip("What plays now: the engine, each SID chip (with its preset) "
+                                  "and the C64's clock as libsidplayfp set them up, why, and "
+                                  "the sample rate");
         }
 
         rowLabel("MD5");
