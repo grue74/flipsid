@@ -16,6 +16,7 @@
 #pragma once
 
 #include "command_line.h"
+#include "device_policy.h"
 #include "display_link.h"
 
 #include <flipsid/output/audio_output.h>
@@ -82,9 +83,10 @@ private:
     // Takes the player's snapshot, logs what changed and schedules the frames that show it.
     void updatePlayer();
     // Stops the audio device after a while without playing, and starts it again before
-    // anything plays (deviceIdleStop in app.cpp).
+    // anything plays or while a transition needs it (DeviceIdlePolicy).
     void updateDeviceIdle(const PlayerSnapshot& snapshot);
     void wakeDevice();
+    void startDevice();
     void logPlayerChanges(const PlayerSnapshot& snapshot);
     void renderFrame();
     void applyCommands(const ui::Commands& commands, const PlayerSnapshot& snapshot);
@@ -121,9 +123,8 @@ private:
     AudioOutput::ActiveDevice activeDevice_;
     bool outputOpen_ = false;
     std::string outputError_;
-    std::optional<ui::FrameScheduler::TimePoint> lastReopen_; // after a lost device
-    std::optional<ui::FrameScheduler::TimePoint> deviceIdleAt_; // when to stop it
-    bool deviceIdle_ = false; // stopped by updateDeviceIdle()
+    ReopenPolicy reopen_;
+    DeviceIdlePolicy deviceIdle_;
     std::string notice_; // for the status bar
     struct PendingOpen {
         std::string path;

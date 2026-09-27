@@ -8,8 +8,9 @@
 # Windows: a GUI-subsystem exe (no console window); SDL_main supplies WinMain.
 # Linux: a plain executable.
 
-# The command line parser on its own, so the tests can link it.
-add_library(flipsid_cli STATIC command_line.cpp)
+# What the app decides without a window or device (the command line, when to run the audio
+# device), on its own so the tests can link it.
+add_library(flipsid_cli STATIC command_line.cpp device_policy.cpp)
 add_library(flipsid::cli ALIAS flipsid_cli)
 target_include_directories(flipsid_cli PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 flipsid_configure_target(flipsid_cli)

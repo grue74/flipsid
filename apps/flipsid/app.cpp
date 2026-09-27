@@ -54,13 +54,6 @@ constexpr auto displayLinkIdleThreshold = milliseconds(100);
 // While a tune plays, the loop never waits for input without a deadline: a safety net in
 // case a frame for the position display ever goes missing.
 constexpr auto playingMaxWait = std::chrono::seconds(1);
-// The audio device runs only while something plays or is about to: a running output
-// keeps the machine from idle sleep (macOS: coreaudiod's PreventUserIdleSystemSleep) and
-// wakes its audio thread every period. After this long without playing it's stopped, and
-// it starts again before anything plays.
-constexpr auto deviceIdleStop = std::chrono::seconds(5);
-// A device that's lost again this soon after reopening isn't reopened automatically.
-constexpr auto reopenBackoff = std::chrono::seconds(2);
 constexpr auto underrunLogInterval = std::chrono::seconds(5);
 
 // GLSL 1.50 is part of every OpenGL 3.2+ core context, including macOS's.
@@ -584,8 +577,7 @@ bool App::openOutput(std::string deviceId)
     // Player::openOutput() logs the device it got, or why it failed. It starts the
     // device, which updateDeviceIdle() stops again if nothing plays.
     const bool ok = player_->openOutput(outputParams_);
-    deviceIdle_ = false;
-    deviceIdleAt_.reset();
+    deviceIdle_.deviceOpened();
     refreshOutputInfo();
     return ok;
 }
@@ -627,13 +619,11 @@ void App::pollOutputEvents()
             break;
         case AudioOutput::Event::DeviceLost: {
             logWarn("audio output: %s stopped", activeDevice_.name.c_str());
-            const auto now = Clock::now();
-            if (lastReopen_ && now - *lastReopen_ < reopenBackoff) {
+            if (reopen_.deviceLost(Clock::now()) == ReopenPolicy::Action::LeaveToUser) {
                 // Lost again right away: leave it to the user (Output > Try again).
                 refreshOutputInfo();
                 break;
             }
-            lastReopen_ = now;
             if (!openOutput(outputParams_.deviceId) && !outputParams_.deviceId.empty()) {
                 logWarn("audio output: trying the system default instead");
                 openOutput(std::string());
@@ -652,8 +642,8 @@ void App::runLoop()
         const auto now = Clock::now();
         auto wait = scheduler_.timeUntilNextFrame(now);
         // Not a frame: stopping an idle audio device is due then, visible window or not.
-        if (deviceIdleAt_) {
-            const Clock::duration untilIdle = std::max(*deviceIdleAt_ - now, Clock::duration::zero());
+        if (const auto stopAt = deviceIdle_.stopDue()) {
+            const Clock::duration untilIdle = std::max(*stopAt - now, Clock::duration::zero());
             wait = wait ? std::min(*wait, untilIdle) : untilIdle;
         }
         if (!wait && playing_ && scheduler_.visible()) {
@@ -829,28 +819,30 @@ void App::updatePlayer()
 
 void App::updateDeviceIdle(const PlayerSnapshot& s)
 {
-    const auto now = Clock::now();
     const bool running = output_->stats().state == AudioOutput::DeviceState::Running;
-    if (!running || s.state == PlayState::Playing || s.busy) {
-        deviceIdleAt_.reset();
-        return;
-    }
-    if (!deviceIdleAt_) {
-        deviceIdleAt_ = now + deviceIdleStop;
-    } else if (now >= *deviceIdleAt_) {
+    switch (deviceIdle_.update(Clock::now(), running, s.state == PlayState::Playing, s.busy)) {
+    case DeviceIdlePolicy::Action::Stop:
         output_->stop();
-        deviceIdleAt_.reset();
-        deviceIdle_ = true;
         logInfo("audio output: stopped while nothing plays");
+        break;
+    case DeviceIdlePolicy::Action::Start:
+        logInfo("audio output: starting it for the player's transition");
+        startDevice();
+        break;
+    case DeviceIdlePolicy::Action::None:
+        break;
     }
 }
 
 void App::wakeDevice()
 {
-    if (!deviceIdle_ || !output_) {
-        return;
+    if (output_ && deviceIdle_.startBeforeCommand()) {
+        startDevice();
     }
-    deviceIdle_ = false;
+}
+
+void App::startDevice()
+{
     const auto start = Clock::now();
     if (output_->start()) {
         logInfo("audio output: started again in %lld ms", elapsedMs(start, Clock::now()));
@@ -1013,9 +1005,11 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     // They all change what the next frame shows (the device list, the requested engine,
     // the busy state).
     scheduler_.requestFrame();
-    const bool mayPlay = (c.playPause && s.state != PlayState::Playing) || c.previousSubtune ||
-                         c.nextSubtune || c.subtune || (c.seekMs && s.state == PlayState::Playing);
-    if (mayPlay) {
+    // Whatever plays needs the device, and so does every transition, paused or not: the
+    // device callback applies its flush, and until then the player stays busy.
+    const bool needsDevice = (c.playPause && s.state != PlayState::Playing) || c.stop ||
+                             c.previousSubtune || c.nextSubtune || c.subtune || c.seekMs || c.engine;
+    if (needsDevice) {
         wakeDevice();
     }
     if (c.stop || c.previousSubtune || c.nextSubtune || c.subtune) {
