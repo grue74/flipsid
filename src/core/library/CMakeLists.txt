@@ -1,11 +1,13 @@
 # core/library: the tune library (DESIGN §3): PSID/RSID headers and the HVSC MD5 that
-# identifies tunes (§4.1), and HVSC's song length database (§4.3). No SDL, ImGui or
-# libsidplayfp: the index reads 61k headers on a background thread, and the player isn't
-# needed for that.
+# identifies tunes (§4.1), HVSC's song length database (§4.3) and STIL.txt. No SDL, ImGui
+# or libsidplayfp: the index reads 61k headers on a background thread, and the player isn't
+# needed for that. Songlengths.md5 and STIL.txt also work on their own, without the rest of
+# the collection (DESIGN §1 goal 6).
 
 add_library(flipsid_library STATIC
     md5.cpp
     song_lengths.cpp
+    stil.cpp
     tune_info.cpp
 )
 add_library(flipsid::library ALIAS flipsid_library)
