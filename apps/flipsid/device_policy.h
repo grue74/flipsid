@@ -91,6 +91,9 @@ public:
     // The app is about to send the player a transition: whether to reopen at the device's
     // rate first. True once per change.
     bool reopenBeforeTransition();
+    // Every frame: whether to reopen now that a change is free although no transition came
+    // (the tune stopped by itself, after an emulation failure). True once per change.
+    bool reopenOnceFree(bool changeIsFree) { return changeIsFree && reopenBeforeTransition(); }
     bool pending() const { return pending_; }
 
 private:

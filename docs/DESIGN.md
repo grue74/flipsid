@@ -134,9 +134,10 @@ recording feature (§8) will need.
     while a tune plays or is paused in it, the stream keeps its rate (the ring and the
     sessions stay, so a device switch is still seamless) and miniaudio converts; the
     stream moves to the device's rate just before the next load, subtune change, stop or
-    seek, which start over anyway. With nothing loaded, or stopped, it moves at once. A
-    load that fails after such a reopen brings the tune back where it was (§3).
-    (`RatePolicy` in `apps/flipsid/device_policy.h`.)
+    seek, which start over anyway. With nothing loaded, or stopped (also by an emulation
+    failure, which sends no transition), it moves at once. A load that fails after such a
+    reopen brings the tune back where it was (§3). (`RatePolicy` in
+    `apps/flipsid/device_policy.h`.)
   - The log says which rate was chosen and whether miniaudio converts, and why; the
     Output panel and the status bar's tooltip say it too. Measured on a Mac mini M2 with
     a Stealth 500X headset (44.1 kHz): the stream opened at 44.1 kHz; switching to a

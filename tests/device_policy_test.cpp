@@ -133,6 +133,15 @@ TEST_CASE("RatePolicy moves the stream to the device's rate at once or at the ne
         CHECK(policy.deviceChanged(48000, 48000, false) == RateAction::None);
         CHECK_FALSE(policy.reopenBeforeTransition());
     }
+    SUBCASE("stopped by itself meanwhile (an emulation failure): at once, once")
+    {
+        REQUIRE(policy.deviceChanged(48000, 44100, false) == RateAction::AtNextTransition);
+        CHECK_FALSE(policy.reopenOnceFree(false));
+        CHECK(policy.pending());
+        CHECK(policy.reopenOnceFree(true));
+        CHECK_FALSE(policy.pending());
+        CHECK_FALSE(policy.reopenOnceFree(true));
+    }
     SUBCASE("stopped meanwhile: the next reroute moves it at once")
     {
         REQUIRE(policy.deviceChanged(48000, 44100, false) == RateAction::AtNextTransition);

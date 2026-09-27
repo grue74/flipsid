@@ -859,6 +859,12 @@ void App::updatePlayer()
     const PlayerSnapshot& snapshot = player_->snapshot();
     playing_ = snapshot.state == PlayState::Playing;
     rateChangeFree_ = !snapshot.tune || snapshot.state == PlayState::Stopped;
+    if (ratePolicy_.reopenOnceFree(rateChangeFree_)) {
+        // Stopped by an emulation failure, which sends no transition to move the rate with
+        // (and Play restarts the subtune without one either).
+        logInfo("audio output: moving to the device's own rate while stopped");
+        openOutput(outputParams_.deviceId);
+    }
     pollOutputEvents();
     logPlayerChanges(snapshot);
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);
