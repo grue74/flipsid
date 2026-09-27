@@ -122,7 +122,7 @@ recording feature (§8) will need.
   (with an optional fade-out). The UI talks to it through a lock-free command queue.
 - **core/library**: scans HVSC (`C64Music/`), parses PSID/RSID headers, and loads
   `DOCUMENTS/Songlengths.md5`, `DOCUMENTS/STIL.txt` and `DOCUMENTS/BUGlist.txt`. It builds
-  the in-memory search index (§5.3). HVSC #85 has about 61k tunes, which easily fits in
+  the in-memory search index (§5.4). HVSC #85 has about 61k tunes, which easily fits in
   memory. The index is saved as a binary cache and rebuilt when HVSC changes (detected
   from the HVSC version in `DOCUMENTS/` plus directory mtimes). Each data source is
   optional: HVSC can be a full collection, only `Songlengths.md5` (and optionally
@@ -298,7 +298,20 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 - **Profiles**: profile editor with A/B preview on the current tune.
 - **Song lengths**: edit the lengths for the current tune and its subtunes.
 
-### 5.1 Playback controls (v1)
+### 5.1 Rendering and power use
+
+- **The player UI renders only when something changes** (input, a playback state change,
+  the position display updating once per second, a file-system event). When idle, the
+  app sleeps in `SDL_WaitEvent`; no busy loop.
+- **Animated elements** (a seek bar moving smoothly, visual bars) get a **configurable
+  animation rate**. Default: 30 fps when on battery power (`SDL_GetPowerInfo`), and up to
+  the display rate on AC power. When nothing animated is visible, or the window is hidden
+  or minimized, rendering stops.
+- **Display rate**: frames are paced by vsync, so a display set to **50 Hz** gets 50 fps
+  with no extra work. The current display's refresh rate comes from SDL; a 50 Hz output gives exactly
+  one frame per C64 PAL frame.
+
+### 5.2 Playback controls (v1)
 
 - Play / pause / stop / next / previous (tune and subtune).
 - Modes: **play single** (stop after the current tune), **normal** (advance through the
@@ -306,7 +319,7 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 - Volume and mute.
 - Position and length display, and a seek bar (seeking = fast-forward emulation).
 
-### 5.2 Tune info viewer (v1)
+### 5.3 Tune info viewer (v1)
 
 A panel that shows everything known about the **selected** tune, whether it's playing or
 not (it follows the selection in the browser, search or playlist):
@@ -316,10 +329,10 @@ not (it follows the selection in the browser, search or playlist):
   model(s), extra SID addresses, BASIC flag.
 - HVSC: path, song lengths per subtune (and whether each comes from HVSC or the user
   overlay), STIL entry (comments, covers, subtune names), BUGlist entry.
-- Player routine (§5.3).
+- Player routine (§5.4).
 - The resolved SID profile and why it was chosen (override / assignment / auto).
 
-### 5.3 Search (v1)
+### 5.4 Search (v1)
 
 Incremental search plus filters, over:
 
@@ -334,7 +347,7 @@ Incremental search plus filters, over:
   and the user can point to a newer file.
 - *Future:* play count, rating and "last played", stored in user data.
 
-### 5.4 Adding tunes (v1)
+### 5.5 Adding tunes (v1)
 
 - From the HVSC browser or search results → add to playlist, or play now.
 - From disk: file dialog → add to playlist, or drag and drop from the OS file manager.
