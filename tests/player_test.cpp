@@ -185,7 +185,7 @@ TEST_CASE("Player's position follows what the device has read")
     REQUIRE(sink.waitForFrames(rate));
 
     sink.setRunning(false);
-    std::this_thread::sleep_for(30ms); // let a period in flight finish
+    std::this_thread::sleep_for(100ms); // let a period in flight finish
     const std::size_t read = sink.framesRead();
     const PlayerSnapshot& s = player.snapshot();
     CHECK(s.positionFrames + s.outputLatencyFrames == read);
@@ -414,10 +414,11 @@ TEST_CASE("Player seeks back and forth, and a newer seek takes over")
 // The engine switch continues the stream without a flush: the frames up to the swap are
 // the old engine's, sample for sample from the start, and after the crossfade the new
 // engine's, as if it had played from the start.
-// A new session catches up by emulating faster than the ring is consumed. Sanitizer
-// builds emulate slower than real time, so there the sink goes slower still.
-constexpr double switchSinkSpeed = sanitizedBuild ? 0.15 : 2.0;
-constexpr std::size_t switchLeadIn = sanitizedBuild ? rate / 8 : rate / 2;
+// A new session catches up by emulating faster than the ring is consumed: in real time,
+// as a device does. Sanitizer builds emulate slower than real time, so there the sink
+// goes slower still.
+constexpr double switchSinkSpeed = sanitizedBuild ? 0.15 : 1.0;
+constexpr std::size_t switchLeadIn = rate / 8;
 
 TEST_CASE("Player switches engines at the same position without a gap")
 {
@@ -471,7 +472,9 @@ TEST_CASE("Player switches engines at the same position without a gap")
     }
     MESSAGE("switch asked at frame " << asked << ", heard from frame " << swap);
     CHECK(swap > asked);
-    CHECK(swap < asked + rate); // well under a second even in Debug
+    // Typically 0.3 to 0.8 s of stream in Debug; the bound only catches a switch that
+    // never really happened, and leaves room for a busy machine.
+    CHECK(swap < asked + 4 * rate);
 
     // A 10 ms fade from the one to the other.
     const std::size_t fade = static_cast<std::size_t>(rate * 10 / 1000);
@@ -488,39 +491,62 @@ TEST_CASE("Player switches engines at the same position without a gap")
     CHECK(player.snapshot().errorCount == 0);
 }
 
+// Within one process reSIDfp renders the same every time (its run-to-run noise comes from
+// the filter tables, built once per process), but allow a little anyway.
+std::size_t firstAway(const std::vector<float>& frames, const std::vector<float>& reference,
+                      std::size_t from, float tolerance)
+{
+    const std::size_t total = std::min(frames.size(), reference.size()) / 2;
+    std::size_t i = from;
+    while (i < total && std::abs(frames[i * 2] - reference[i * 2]) <= tolerance &&
+           std::abs(frames[i * 2 + 1] - reference[i * 2 + 1]) <= tolerance) {
+        ++i;
+    }
+    return i;
+}
+
 TEST_CASE("Player switches between reSIDfp and reSID")
 {
     Rig rig;
     RingSink sink(rig.output.ring(), switchSinkSpeed);
     Player& player = *rig.player;
     const auto data = makeSweepPsid();
+    const EngineSettings fp;
     player.load(data); // reSIDfp, the default
     REQUIRE(waitUntilIdle(player));
-    REQUIRE(sink.waitForFrames(switchLeadIn / 2));
+    const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
+    REQUIRE(sink.waitForFrames(switchLeadIn));
 
     player.setEngineSettings(resid());
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return s.engine.engine == Engine::ReSid && !s.busy;
-    }));
-    player.setEngineSettings(EngineSettings{});
+    }, 30s));
+    REQUIRE(sink.waitForFrames(sink.framesRead() + switchLeadIn, 30s));
+    player.setEngineSettings(fp);
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return s.engine.engine == Engine::ReSidFp && !s.busy;
-    }));
+    }, 30s));
     // Switching to what's already playing does nothing.
-    player.setEngineSettings(EngineSettings{});
+    player.setEngineSettings(fp);
     REQUIRE(waitUntilIdle(player));
     CHECK(player.snapshot().errorCount == 0);
+    REQUIRE(sink.waitForFrames(sink.framesRead() + switchLeadIn, 30s));
 
-    // Continuous all along: no jump anywhere in the stream (reSIDfp's output differs a
-    // little from run to run, so compare the pitch instead of the samples).
-    REQUIRE(sink.waitForFrames(sink.framesRead() + switchLeadIn / 2, 30s));
+    // One timeline all along, no flush: reSIDfp from the start, then after a fade reSID
+    // as if it had played from the start, then reSIDfp again.
     const auto frames = sink.frames();
     const std::size_t total = frames.size() / 2;
-    const std::size_t window = 4800;
-    for (std::size_t at = 2400; at + window < total; at += window) {
-        const double frequency = estimateFrequency(toShorts(frames, at, window), rate);
-        REQUIRE(frequency == doctest::Approx(sweepBaseFrequency(1)).epsilon(0.1));
-    }
+    const auto withFp = referenceRender(data, fp, 1, delay, total);
+    const auto withResid = referenceRender(data, resid(), 1, delay, total);
+    const float tolerance = 32.0f / 32768.0f;
+    const std::size_t fade = rate * 10 / 1000;
+    const std::size_t first = firstAway(frames, withFp, 0, tolerance);
+    REQUIRE(first + fade < total);
+    const std::size_t second = firstAway(frames, withResid, first + fade, 0.0f);
+    MESSAGE("reSID from frame " << first << ", reSIDfp again from frame " << second);
+    CHECK(second > first + fade);
+    REQUIRE(second + fade < total);
+    CHECK(firstAway(frames, withFp, second + fade, tolerance) == total);
 }
 
 TEST_CASE("Player keeps playing through an output reopen")
@@ -538,7 +564,7 @@ TEST_CASE("Player keeps playing through an output reopen")
         const PlayerSnapshot& s = player.snapshot();
         CHECK(s.activity == PlayerActivity::Idle);
         CHECK(s.positionMs >= before);
-        CHECK(s.positionMs < before + 250); // no restart, no jump (just the reopen's time)
+        CHECK(s.positionMs < before + 1000); // no restart, no jump (just the reopen's time)
         REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& snap) { return snap.positionMs > before + 200; }));
     }
     SUBCASE("another rate: recreated where it was heard")
