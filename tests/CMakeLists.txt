@@ -16,6 +16,7 @@ add_executable(flipsid_tests
     engines_hvsc_test.cpp
     engines_render_test.cpp
     engines_resid_rand_test.cpp
+    library_md5_test.cpp
     command_line_test.cpp
     device_policy_test.cpp
     frame_scheduler_test.cpp
@@ -39,6 +40,7 @@ target_link_libraries(flipsid_tests PRIVATE
     flipsid::common
     flipsid::output
     flipsid::engines
+    flipsid::library
     flipsid::cli
     flipsid::log
     flipsid::ui
