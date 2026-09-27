@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// core/engines: both engines, set up by the factory, render the hand-made PSIDs in
+// tests/fixtures/psid_fixture.h, and each setting audibly does what it says.
+//
+// reSIDfp's output varies by up to about 10 LSB between runs (DESIGN §2.4), so its
+// comparisons use thresholds. Classic reSID is deterministic.
+
+#include "fixtures/engine_fixture.h"
+#include "fixtures/psid_fixture.h"
+
+#include <flipsid/engines/engine_settings.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdlib>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace flipsid {
+namespace {
+
+using namespace test;
+
+constexpr unsigned sampleRate = 48000;
+constexpr std::size_t halfSecond = sampleRate / 2;
+
+// Skips the first 0.1 s, where the tone starts and the output filter settles.
+std::span<const short> steady(const std::vector<short>& samples)
+{
+    return std::span<const short>(samples).subspan(sampleRate / 10);
+}
+
+// RMS of the difference, relative to the RMS of a: 0 for the same sound.
+double relativeDifference(std::span<const short> a, std::span<const short> b)
+{
+    REQUIRE(a.size() == b.size());
+    double sum = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const double d = static_cast<double>(a[i]) - b[i];
+        sum += d * d;
+    }
+    return std::sqrt(sum / static_cast<double>(a.size())) / acRms(a);
+}
+
+struct Variant {
+    std::string_view name;
+    Engine engine;
+    Sampling sampling;
+    bool fast;
+};
+
+// Every sampling path both engines have. Fast Resample (reSID's SAMPLE_RESAMPLE_FASTMEM)
+// builds a 6.4 MB table per chip at 48 kHz, so it gets a test of its own below.
+constexpr Variant variants[] = {
+    {"reSIDfp resample", Engine::ReSidFp, Sampling::Resample, false},
+    {"reSIDfp interpolate", Engine::ReSidFp, Sampling::Interpolate, false},
+    {"reSID resample", Engine::ReSid, Sampling::Resample, false},
+    {"reSID interpolate", Engine::ReSid, Sampling::Interpolate, false},
+    {"reSID fast interpolate", Engine::ReSid, Sampling::Interpolate, true},
+};
+
+std::string modelName(ChipModel chip)
+{
+    return chip == ChipModel::Mos8580 ? "8580" : "6581";
+}
+
+std::string samplingName(Sampling sampling, bool fast = false)
+{
+    const std::string name = sampling == Sampling::Resample ? "resample" : "interpolate";
+    return fast ? name + " fast" : name;
+}
+
+EngineSettings settingsFor(const Variant& variant)
+{
+    EngineSettings settings = monoSettings(variant.engine, variant.sampling);
+    settings.fastSampling = variant.fast;
+    return settings;
+}
+
+void checkTone(const std::vector<short>& samples)
+{
+    const double rms = acRms(steady(samples));
+    CHECK(rms > 1000.0); // about -30 dBFS; silence is 0
+    // See engine_smoke_test.cpp for why 1%: the DC offset is still settling.
+    CHECK(estimateFrequency(steady(samples), sampleRate) ==
+          doctest::Approx(sawToneFrequency).epsilon(0.01));
+}
+
+TEST_CASE("both engines play the saw tone at 440 Hz")
+{
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const Variant& variant : variants) {
+        const std::string name(variant.name);
+        CAPTURE(name);
+        for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            const std::string chipName = modelName(chip);
+            CAPTURE(chipName);
+            EngineSettings settings = settingsFor(variant);
+            settings.chip = chip;
+            const RenderResult result = renderPsid(file, settings, halfSecond);
+            CHECK(result.sids == 1);
+            MESSAGE(name << " " << chipName << ": RMS " << acRms(steady(result.samples)));
+            checkTone(result.samples);
+        }
+    }
+}
+
+TEST_CASE("reSID fast resampling plays the saw tone at 440 Hz")
+{
+    // One chip model: building the fast table takes most of a second in a Debug build.
+    for (const ChipModel chip : {ChipModel::Mos8580}) {
+        const std::string chipName = modelName(chip);
+        CAPTURE(chipName);
+        EngineSettings settings = monoSettings(Engine::ReSid, Sampling::Resample);
+        settings.chip = chip;
+        settings.fastSampling = true;
+        const RenderResult fast = renderPsid(makeSawTonePsid(), settings, halfSecond);
+        checkTone(fast.samples);
+
+        // The same filter as plain resampling, read from a finer table instead of
+        // interpolated between two, and aligned one cycle apart: nearly the same output.
+        settings.fastSampling = false;
+        const RenderResult plain = renderPsid(makeSawTonePsid(), settings, halfSecond);
+        const double difference = relativeDifference(steady(plain.samples), steady(fast.samples));
+        const double dcShift = mean(steady(plain.samples)) - mean(steady(fast.samples));
+        MESSAGE(chipName << ": resample vs fast resample " << difference << ", DC " << dcShift
+                         << " LSB");
+        CHECK(difference < 0.03);
+        // reSID's own interpolation between the tables overflows (resid_emu.cpp), which
+        // also shifts the DC by +1.3 LSB (6581) or +2.1 LSB (8580) on this tone.
+        CHECK(std::abs(dcShift) < 0.5);
+    }
+}
+
+TEST_CASE("stereo output duplicates a single SID")
+{
+    EngineSettings settings = monoSettings(Engine::ReSid);
+    settings.stereo = true;
+    const RenderResult result = renderPsid(makeSawTonePsid(), settings, halfSecond);
+    REQUIRE(result.samples.size() == 2 * halfSecond);
+    for (std::size_t i = 0; i < result.samples.size(); i += 2) {
+        REQUIRE(result.samples[i] == result.samples[i + 1]);
+    }
+}
+
+TEST_CASE("forcing the chip model overrides the tune")
+{
+    // The tune says 6581, so Auto and a forced 6581 sound the same, and a forced 8580
+    // doesn't.
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+        const std::string name(engineName(engine));
+        CAPTURE(name);
+        EngineSettings settings = monoSettings(engine);
+        const RenderResult automatic = renderPsid(file, settings, halfSecond);
+        settings.chip = ChipModel::Mos6581;
+        const RenderResult forced6581 = renderPsid(file, settings, halfSecond);
+        settings.chip = ChipModel::Mos8580;
+        const RenderResult forced8580 = renderPsid(file, settings, halfSecond);
+
+        const double same =
+            relativeDifference(steady(automatic.samples), steady(forced6581.samples));
+        const double different =
+            relativeDifference(steady(automatic.samples), steady(forced8580.samples));
+        MESSAGE(name << ": Auto vs 6581 " << same << ", Auto vs 8580 " << different);
+        CHECK(same < 0.01);
+        CHECK(different > 0.2);
+    }
+}
+
+TEST_CASE("an 8580 tune plays on an 8580 unless a 6581 is forced")
+{
+    PsidOptions options;
+    options.flags = palMos8580;
+    const std::vector<std::uint8_t> file = makePsid(options);
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+        const std::string name(engineName(engine));
+        CAPTURE(name);
+        EngineSettings settings = monoSettings(engine);
+        const RenderResult automatic = renderPsid(file, settings, halfSecond);
+        settings.chip = ChipModel::Mos8580;
+        const RenderResult forced8580 = renderPsid(file, settings, halfSecond);
+        settings.chip = ChipModel::Mos6581;
+        const RenderResult forced6581 = renderPsid(file, settings, halfSecond);
+        const std::span<const short> reference = steady(automatic.samples);
+        CHECK(relativeDifference(reference, steady(forced8580.samples)) < 0.01);
+        CHECK(relativeDifference(reference, steady(forced6581.samples)) > 0.2);
+    }
+}
+
+TEST_CASE("turning the filter off lets the filtered tone through")
+{
+    PsidOptions options;
+    options.init = filteredSawToneInit;
+    const std::vector<std::uint8_t> file = makePsid(options);
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+        for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            const std::string name = std::string(engineName(engine)) + " " + modelName(chip);
+            CAPTURE(name);
+            EngineSettings settings = monoSettings(engine);
+            settings.chip = chip;
+            const RenderResult filtered = renderPsid(file, settings, halfSecond);
+            settings.filter = false;
+            const RenderResult unfiltered = renderPsid(file, settings, halfSecond);
+
+            const double filteredRms = acRms(steady(filtered.samples));
+            const double unfilteredRms = acRms(steady(unfiltered.samples));
+            MESSAGE(name << ": filter on " << filteredRms << ", off " << unfilteredRms);
+            CHECK(relativeDifference(steady(filtered.samples), steady(unfiltered.samples)) > 0.2);
+            // Unfiltered, it's the plain saw tone again, pitch and all.
+            checkTone(unfiltered.samples);
+        }
+    }
+}
+
+TEST_CASE("digi boost makes 8580 volume digis audible")
+{
+    PsidOptions options;
+    options.init = volumeDigiInit;
+    options.play = volumeDigiPlay;
+    const std::vector<std::uint8_t> file = makePsid(options);
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+        const std::string name(engineName(engine));
+        CAPTURE(name);
+        EngineSettings settings = monoSettings(engine);
+        settings.chip = ChipModel::Mos6581;
+        const double on6581 = acRms(steady(renderPsid(file, settings, halfSecond).samples));
+        settings.chip = ChipModel::Mos8580;
+        const double on8580 = acRms(steady(renderPsid(file, settings, halfSecond).samples));
+        settings.digiBoost = true;
+        const double boosted8580 = acRms(steady(renderPsid(file, settings, halfSecond).samples));
+        // Digi boost is 8580 only.
+        settings.chip = ChipModel::Mos6581;
+        const double boosted6581 = acRms(steady(renderPsid(file, settings, halfSecond).samples));
+
+        MESSAGE(name << ": 6581 " << on6581 << ", 8580 " << on8580 << ", 8580 boosted "
+                     << boosted8580 << ", 6581 boosted " << boosted6581);
+        CHECK(on6581 > 1000.0);
+        CHECK(boosted8580 > 1000.0);
+        // reSIDfp's 8580 plays volume digis at about a sixth of the 6581's level even
+        // without the boost; reSID's hardly at all.
+        CHECK(boosted8580 > 2.0 * on8580);
+        CHECK(boosted6581 == doctest::Approx(on6581).epsilon(0.02));
+    }
+}
+
+TEST_CASE("a 2SID tune gets two chips")
+{
+    PsidOptions options;
+    options.secondSid = 0x42; // $D420
+    const std::vector<std::uint8_t> file = makePsid(options);
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+        const std::string name(engineName(engine));
+        CAPTURE(name);
+        EngineSettings settings = monoSettings(engine);
+        settings.dither = engineCaps(engine).dither; // each chip its own dither sequence
+        const RenderResult result = renderPsid(file, settings, halfSecond);
+        CHECK(result.sids == 2);
+        // The tone is on the first SID; the mixer scales two chips by 1/sqrt(2).
+        checkTone(result.samples);
+    }
+}
+
+TEST_CASE("reSID renders the same every time")
+{
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const bool dither : {false, true}) {
+        for (const Sampling sampling : {Sampling::Interpolate, Sampling::Resample}) {
+            const std::string name = samplingName(sampling);
+            CAPTURE(dither);
+            CAPTURE(name);
+            EngineSettings settings = monoSettings(Engine::ReSid, sampling);
+            settings.dither = dither;
+            const RenderResult first = renderPsid(file, settings, halfSecond);
+            const RenderResult second = renderPsid(file, settings, halfSecond);
+            CHECK(first.samples == second.samples);
+        }
+    }
+}
+
+TEST_CASE("reSID dither changes the low bits, not the level")
+{
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const Sampling sampling : {Sampling::Interpolate, Sampling::Resample}) {
+        for (const bool fast : {false, true}) {
+            if (fast && sampling == Sampling::Resample) {
+                continue; // tested above, and slow to set up
+            }
+            const std::string name = samplingName(sampling, fast);
+            CAPTURE(name);
+            EngineSettings settings = monoSettings(Engine::ReSid, sampling);
+            settings.fastSampling = fast;
+            const RenderResult plain = renderPsid(file, settings, halfSecond);
+            settings.dither = true;
+            const RenderResult dithered = renderPsid(file, settings, halfSecond);
+
+            const std::span<const short> a = steady(plain.samples);
+            const std::span<const short> b = steady(dithered.samples);
+            int differing = 0;
+            int largest = 0;
+            for (std::size_t i = 0; i < a.size(); ++i) {
+                const int d = std::abs(a[i] - b[i]);
+                differing += d != 0 ? 1 : 0;
+                largest = std::max(largest, d);
+            }
+            MESSAGE(name << ": " << differing << " of " << a.size()
+                         << " samples differ, by up to " << largest << " LSB");
+            // Dither decides the rounding of every sample that isn't a whole number
+            // already, and moves it by one LSB at most.
+            CHECK(differing > static_cast<int>(a.size() / 4));
+            CHECK(largest <= 1);
+            CHECK(acRms(b) == doctest::Approx(acRms(a)).epsilon(0.001));
+            // Undithered rounding goes up from exactly .5, which fast sampling's values
+            // often are (scaleFactor / 2): a quarter LSB of DC.
+            CHECK(std::abs(mean(b) - mean(a)) < 0.3);
+        }
+    }
+}
+
+TEST_CASE("reSID's 6581 bias moves the filter")
+{
+    PsidOptions options;
+    options.init = filteredSawToneInit;
+    const std::vector<std::uint8_t> file = makePsid(options);
+    EngineSettings settings = monoSettings(Engine::ReSid);
+
+    for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+        const std::string chipName = modelName(chip);
+        CAPTURE(chipName);
+        settings.chip = chip;
+        settings.residBias6581 = 0.0;
+        const RenderResult neutral = renderPsid(file, settings, halfSecond);
+        settings.residBias6581 = -500.0;
+        const RenderResult lower = renderPsid(file, settings, halfSecond);
+        settings.residBias6581 = 500.0;
+        const RenderResult higher = renderPsid(file, settings, halfSecond);
+
+        const double lowerRms = acRms(steady(lower.samples));
+        const double neutralRms = acRms(steady(neutral.samples));
+        const double higherRms = acRms(steady(higher.samples));
+        MESSAGE(chipName << ": RMS at -500/0/+500 mV " << lowerRms << " / " << neutralRms
+                         << " / " << higherRms);
+        if (chip == ChipModel::Mos6581) {
+            // The low-pass cutoff moves: up lets more of the saw through, down less.
+            CHECK(relativeDifference(steady(neutral.samples), steady(lower.samples)) > 0.05);
+            CHECK(lowerRms < neutralRms);
+            CHECK(higherRms > 1.5 * neutralRms);
+        } else {
+            // The 8580's linear filter has no bias.
+            CHECK(lower.samples == neutral.samples);
+            CHECK(higher.samples == neutral.samples);
+        }
+    }
+
+    // The ends of the accepted range still make sound.
+    settings.chip = ChipModel::Mos6581;
+    for (const double bias : {-maxResidBias6581, maxResidBias6581}) {
+        CAPTURE(bias);
+        settings.residBias6581 = bias;
+        const RenderResult extreme = renderPsid(file, settings, halfSecond);
+        const double rms = acRms(steady(extreme.samples));
+        MESSAGE("6581 bias " << bias << " mV: RMS " << rms);
+        CHECK(rms > 100.0);
+    }
+}
+
+} // namespace
+} // namespace flipsid

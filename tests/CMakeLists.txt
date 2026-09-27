@@ -10,6 +10,10 @@ add_executable(flipsid_tests
     common_audio_ring_test.cpp
     common_triple_buffer_test.cpp
     audio_output_test.cpp
+    engines_dither_test.cpp
+    engines_factory_test.cpp
+    engines_hvsc_test.cpp
+    engines_render_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE
@@ -21,6 +25,7 @@ target_link_libraries(flipsid_tests PRIVATE
     ext::sidplayfp
     flipsid::common
     flipsid::output
+    flipsid::engines
 )
 
 # Where the HVSC tests start looking for C64Music/ (see hvsc_songlengths_test.cpp).

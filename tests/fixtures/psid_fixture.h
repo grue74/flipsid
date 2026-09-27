@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Hand-made PSID tunes built in memory, and helpers to render and measure them, so the
+// engine tests need neither HVSC nor fixture files on disk.
+
+#pragma once
+
+#include <doctest/doctest.h>
+#include <sidplayfp/sidplayfp.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <iterator>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace flipsid::test {
+
+// A write the tune's init routine makes, as lda #value / sta address.
+struct PokeWrite {
+    std::uint16_t address;
+    std::uint8_t value;
+};
+
+// The saw tone: a steady tone on voice 1, and a play routine that does nothing, so every
+// frame after init sounds the same. Its code, loaded at $1000:
+//
+//   1000  4C 04 10   init:  jmp start
+//   1003  60         play:  rts
+//   1004  A9 0F      start: lda #$0f
+//   1006  8D 18 D4          sta $d418   ; volume 15, filter off
+//   1009  A9 45             lda #$45
+//   100B  8D 00 D4          sta $d400   ; voice 1 frequency, low byte
+//   100E  A9 1D             lda #$1d
+//   1010  8D 01 D4          sta $d401   ; high byte: $1d45 is 440.03 Hz at the PAL clock
+//   1013  A9 00             lda #$00
+//   1015  8D 05 D4          sta $d405   ; attack 2 ms, decay 6 ms
+//   1018  A9 F0             lda #$f0
+//   101A  8D 06 D4          sta $d406   ; sustain 15, release 6 ms
+//   101D  A9 21             lda #$21
+//   101F  8D 04 D4          sta $d404   ; sawtooth, gate on
+//   1022  60                rts
+inline constexpr PokeWrite sawToneInit[] = {
+    {0xD418, 0x0F}, {0xD400, 0x45}, {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x21},
+};
+
+// The same tone through the low-pass filter, cutoff register $080 (a few hundred Hz on
+// either chip), full resonance.
+inline constexpr PokeWrite filteredSawToneInit[] = {
+    {0xD418, 0x1F}, {0xD417, 0xF1}, {0xD415, 0x00}, {0xD416, 0x10}, {0xD400, 0x45},
+    {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x21},
+};
+
+// A volume-register "digi": the play routine flips the volume between 0 and 15 every
+// frame, a 25 Hz square wave on PAL. A 6581 plays it; an 8580 barely, unless digi boost
+// puts a DC level on EXT IN.
+//
+//   1003  A5 FB      play:  lda $fb
+//   1005  49 0F             eor #$0f
+//   1007  85 FB             sta $fb
+//   1009  8D 18 D4          sta $d418
+//   100C  60                rts
+inline constexpr PokeWrite volumeDigiInit[] = {{0x00FB, 0x00}, {0xD418, 0x00}};
+inline constexpr std::uint8_t volumeDigiPlay[] = {
+    0xA5, 0xFB, 0x49, 0x0F, 0x85, 0xFB, 0x8D, 0x18, 0xD4, 0x60,
+};
+
+inline constexpr std::uint8_t returnOnly[] = {0x60};
+
+inline constexpr std::uint16_t fixtureLoad = 0x1000;
+inline constexpr std::uint16_t fixtureInit = 0x1000;
+inline constexpr std::uint16_t fixturePlay = 0x1003;
+inline constexpr double sawToneFrequency = 0x1D45 * 985248.0 / 16777216.0; // PAL CPU clock / 2^24
+
+// PSID header flags (+76): bits 2-3 clock, bits 4-5 SID model, bits 6-7 the second SID's.
+inline constexpr std::uint16_t palMos6581 = 0x0014;
+inline constexpr std::uint16_t palMos8580 = 0x0024;
+
+struct PsidOptions {
+    std::span<const PokeWrite> init = sawToneInit;
+    std::span<const std::uint8_t> play = returnOnly;
+    std::uint16_t flags = palMos6581;
+    // Middle byte of the second SID's address ($42 is $D420), 0 for none. Makes a PSID v3.
+    std::uint8_t secondSid = 0;
+    std::string_view name = "Saw Tone";
+};
+
+// A PSID file for the options. Layout from HVSC's DOCUMENTS/SID_file_format.txt, all
+// words big-endian:
+//
+//   +00 'PSID'        +04 version (2, or 3 with a second SID)   +06 data offset $7C
+//   +08 load address, 0: the data's first two bytes hold it, little-endian
+//   +0A init address  +0C play address   +0E songs        +10 start song (1-based)
+//   +12 speed, 32 bits: bit n clear times song n+1 by the video interrupt (50 Hz on PAL)
+//   +16 name, +36 author, +56 released: 32 bytes each, zero-padded
+//   +76 flags  +78 relocation start page, +79 relocation page count
+//   +7A second SID address (v3), +7B third SID address (v4)
+inline std::vector<std::uint8_t> makePsid(const PsidOptions& options = {})
+{
+    constexpr std::size_t headerSize = 0x7C;
+    std::vector<std::uint8_t> file(headerSize, 0);
+
+    const auto put16 = [&file](std::size_t offset, unsigned value) {
+        file[offset] = static_cast<std::uint8_t>(value >> 8);
+        file[offset + 1] = static_cast<std::uint8_t>(value & 0xFF);
+    };
+    const auto putText = [&file](std::size_t offset, std::string_view text) {
+        std::memcpy(file.data() + offset, text.data(), std::min<std::size_t>(text.size(), 32));
+    };
+
+    putText(0x00, "PSID");
+    put16(0x04, options.secondSid != 0 ? 3 : 2);
+    put16(0x06, headerSize);
+    put16(0x08, 0);
+    put16(0x0A, fixtureInit);
+    put16(0x0C, fixturePlay);
+    put16(0x0E, 1);
+    put16(0x10, 1);
+    put16(0x12, 0); // speed, high word
+    put16(0x14, 0); // speed, low word
+    putText(0x16, options.name);
+    putText(0x36, "flipSID tests");
+    putText(0x56, "2026 flipSID");
+    put16(0x76, options.flags);
+    file[0x7A] = options.secondSid;
+
+    // init: jmp start; play: the play code; start: the writes, then rts.
+    const unsigned start = fixturePlay + static_cast<unsigned>(options.play.size());
+    std::vector<std::uint8_t> code = {0x4C, static_cast<std::uint8_t>(start & 0xFF),
+                                      static_cast<std::uint8_t>(start >> 8)};
+    code.insert(code.end(), options.play.begin(), options.play.end());
+    for (const PokeWrite& write : options.init) {
+        const auto low = static_cast<std::uint8_t>(write.address & 0xFF);
+        const auto high = static_cast<std::uint8_t>(write.address >> 8);
+        code.insert(code.end(), {0xA9, write.value, 0x8D, low, high});
+    }
+    code.push_back(0x60);
+
+    file.push_back(static_cast<std::uint8_t>(fixtureLoad & 0xFF));
+    file.push_back(static_cast<std::uint8_t>(fixtureLoad >> 8));
+    file.insert(file.end(), code.begin(), code.end());
+    return file;
+}
+
+inline std::vector<std::uint8_t> makeSawTonePsid()
+{
+    return makePsid();
+}
+
+// Runs the engine until it has produced frameCount frames (samples per channel);
+// channels must match initMixer().
+inline std::vector<short> render(sidplayfp& engine, std::size_t frameCount, unsigned channels = 1)
+{
+    // play()'s argument counts scheduler events, not cycles, although upstream calls it
+    // cycles (and caps it at 20000). A running CPU has an event every cycle, so this is
+    // about 5000 cycles, and getBufSize() of the same count should hold the output. It
+    // isn't a hard bound: while the VIC-II stalls the CPU, one event can span dozens of
+    // cycles. Hence the size check before mix().
+    constexpr unsigned events = 5000;
+    // getBufSize() returns a count of shorts for all channels, although its comment says
+    // bytes.
+    std::vector<short> buffer(static_cast<std::size_t>(engine.getBufSize(events)));
+    REQUIRE(!buffer.empty());
+
+    const std::size_t sampleCount = frameCount * channels;
+    std::vector<short> samples;
+    samples.reserve(sampleCount + buffer.size());
+    while (samples.size() < sampleCount) {
+        const int produced = engine.play(events);
+        REQUIRE_MESSAGE(produced >= 0, std::string(engine.error()));
+        // mix() writes one short per channel per frame: check before it writes.
+        REQUIRE(static_cast<std::size_t>(produced) * channels <= buffer.size());
+        const unsigned mixed = engine.mix(buffer.data(), static_cast<unsigned>(produced));
+        REQUIRE(mixed <= buffer.size());
+        samples.insert(samples.end(), buffer.begin(), buffer.begin() + mixed);
+    }
+    samples.resize(sampleCount);
+    return samples;
+}
+
+inline double mean(std::span<const short> samples)
+{
+    double sum = 0.0;
+    for (short s : samples) {
+        sum += s;
+    }
+    return sum / static_cast<double>(samples.size());
+}
+
+// About the mean, so a DC offset still settling in the output filter can't pass for
+// sound.
+inline double acRms(std::span<const short> samples)
+{
+    const double dc = mean(samples);
+    double sum = 0.0;
+    for (short s : samples) {
+        sum += (s - dc) * (s - dc);
+    }
+    return std::sqrt(sum / static_cast<double>(samples.size()));
+}
+
+// Times the rising crossings of the mean, with hysteresis. A sawtooth crosses its mean
+// once going up and once going down per period (one on the ramp, one at the reset), so
+// counting one direction gives one crossing per period whichever polarity the output
+// has.
+inline double estimateFrequency(std::span<const short> samples, double sampleRate)
+{
+    const double dc = mean(samples);
+    double peak = 0.0;
+    for (short s : samples) {
+        peak = std::max(peak, std::abs(s - dc));
+    }
+    const double threshold = peak / 4.0;
+
+    bool below = false;
+    std::optional<std::size_t> first;
+    std::size_t last = 0;
+    int periods = 0;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        const double v = samples[i] - dc;
+        if (v < -threshold) {
+            below = true;
+        } else if (below && v > threshold) {
+            below = false;
+            if (first) {
+                ++periods;
+            } else {
+                first = i;
+            }
+            last = i;
+        }
+    }
+    if (!first || periods == 0) {
+        return 0.0;
+    }
+    return periods * sampleRate / static_cast<double>(last - *first);
+}
+
+} // namespace flipsid::test
