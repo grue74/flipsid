@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Reads the real DOCUMENTS/STIL.txt of a local HVSC copy, spot-checks
+// Reads the real DOCUMENTS/STIL.txt and BUGlist.txt of a local HVSC copy, spot-checks
 // known entries and reports the load time, memory and any oddities. Optional (CLAUDE.md):
 // without HVSC, or with a setup that lacks the file, it skips itself (fixtures/skip.h).
 
 #include "fixtures/hvsc_fixture.h"
 #include "fixtures/skip.h"
 
+#include <flipsid/library/buglist.h>
 #include <flipsid/library/stil.h>
 
 #include <doctest/doctest.h>
@@ -173,6 +174,50 @@ TEST_CASE("HVSC STIL.txt loads and has the known entries" * doctest::test_suite(
         MESSAGE(missing << " STIL entries name files or directories that don't exist");
         CHECK(missing < 10);
     }
+}
+
+TEST_CASE("HVSC BUGlist.txt loads and has the known entries" * doctest::test_suite("hvsc"))
+{
+    const fs::path file = findDocument("BUGlist.txt");
+    if (file.empty()) {
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    std::string error;
+    const std::optional<BugList> bugs = BugList::load(file, error);
+    const double loadMs = millisecondsSince(start);
+    REQUIRE_MESSAGE(bugs, error);
+
+    const StilStats& stats = bugs->stats();
+    MESSAGE("BUGlist as of HVSC " << bugs->hvscVersion() << ": " << stats.entries
+                                  << " entries, " << stats.fields << " fields; loaded in "
+                                  << loadMs << " ms; " << bugs->memoryBytes() / 1024
+                                  << " KB in memory");
+    MESSAGE("oddities: " << (stats.oddities() == 0 ? std::string("none")
+                                                   : stats.describeOddities()));
+    CHECK(bugs->size() > 10);
+    CHECK(bugs->hvscVersion() >= 85);
+    CHECK(stats.oddities() < 5);
+
+    // Entries that were in #85; a later release may fix them, so only check them there.
+    if (bugs->hvscVersion() == 85) {
+        const auto walliball = bugs->reports("/MUSICIANS/S/Svensson_Roger/Walliball.sid");
+        REQUIRE(walliball.size() == 1);
+        CHECK(walliball[0].text == "Subtune #5 falls out of sync upon looping");
+        CHECK(walliball[0].credit == "Wilfred");
+        CHECK(walliball[0].subtune == 5);
+        CHECK(!bugs->listed("/MUSICIANS/S/Svensson_Roger/Walliball.sid", 1));
+
+        const auto digital = bugs->reports("/DEMOS/A-F/Digital_II.sid");
+        REQUIRE(digital.size() == 1);
+        CHECK(digital[0].text.find("\nplaying \"garbage\"") != std::string_view::npos);
+        CHECK(digital[0].credit == "iAN CooG");
+
+        const auto brainball = bugs->reports("/MUSICIANS/C/Cane/Brainball.sid");
+        REQUIRE(brainball.size() == 1);
+        CHECK(brainball[0].credit.empty());
+    }
+    CHECK(!bugs->listed("/MUSICIANS/H/Hubbard_Rob/Commando.sid"));
 }
 
 } // namespace
