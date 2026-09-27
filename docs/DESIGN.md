@@ -438,12 +438,29 @@ Plan and status:
   |---|---|
   | VICE reSID | `Filter::Filter()` reads `fc` before `reset()` sets it |
   | VICE reSID | `clock_resample` interpolation wraps and overflows 32 bits (also in libsidplayfp 2.x) |
-  | VICE reSID | `filter8580new.cc` sets `Vw_bias` and `nVgt` only for the first `Filter` (read, not run) |
   | libresidfp 1.2.2 | `Randomnoise::getNoise()` shares a non-atomic index across all chips and threads |
   | libresidfp 1.2.2 | `--with-simd` runtime dispatch reads an uninitialised accumulator |
   | libsidplayfp 3.1.1 | a MUS file whose path has no `.` throws `std::out_of_range` (`createNewFileName()` erases at `npos`) |
   | SDL 3.4.16 | on macOS 26, closing a file dialog leaves the app with no key window (checked for Cancel only) |
   | libsidplayfp 3.1.1 | `mute(sid, voice, true)` mutes, while the header says `true` unmutes (`sidplayfp.h:163` vs `sidemu.cpp:62-66`) |
+
+#### reSID's 8580 filter bias (sid-device, 2026-09)
+
+- VICE reSID's `filter8580new.cc` has **one** `adjust_filter_bias(dac_bias)` for both
+  models: the 6581 reads it as a DAC bias in volts, the 8580 as a gate-voltage factor
+  `Vg = voice_DC × (dac_bias × 6/100 + 1.6)`. The constructor calls it with 0 for every
+  filter (an earlier note here said later instances stayed uninitialised: wrong).
+- WilfredC64's sid-device builds `filter8580new.cc` and calls it only for 6581 chips
+  (UI value / 100 = volts; default 24 = 0.24 V), so its 8580s always run at bias 0. A user
+  added a separate 8580 bias locally and reports the 8580 filter "sounds right" with 6581
+  30 (0.30 V) and 8580 −7 (scaling of their 8580 value unknown; not in the public repo).
+- flipSID's classic reSID builds `filter.cc` instead (§2.4 decision): its 8580 filter is
+  linear, 0–12.5 kHz (`w0 = 82355*(fc+1)>>11`, hardcoded), with no bias. An 8580 control
+  for it needs either a flipSID-maintained copy of that function (e.g. JSIDPlay2's
+  Light/Average/Dark: 13.4 / 12.5 / 11.7 kHz) or a second reSID build with
+  `filter8580new.cc` and its 8580 bias. **[OPEN]**
+- sid-device's 6581 values are in the same units as our reSID bias (volts vs our mV), but
+  `filter8580new.cc`'s 6581 model differs from `filter.cc`'s, so they don't transfer 1:1.
 
 #### WebSid and the 6581 filter (Wizball, 2026-09)
 
