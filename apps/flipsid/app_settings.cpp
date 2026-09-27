@@ -132,7 +132,8 @@ void App::loadSettings(const std::string& prefDir)
     // What the file had; the additions just made (the panels it didn't list) are no reason
     // to write it.
     savedSettings_ = settings_;
-    checkSettingsPaths();
+    // The paths are checked when the Settings window opens, not here: a folder on a
+    // network drive that's gone can take seconds to answer, and startup shouldn't wait.
 
     beforePlayer_.requestedEngine = settings_.engine;
     beforePlayer_.volume = settings_.volume;

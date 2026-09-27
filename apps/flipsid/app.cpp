@@ -1113,6 +1113,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         showOpenDialog();
     }
     if (c.openSettings) {
+        checkSettingsPaths();
         settingsWindow_.open();
         scheduler_.requestFrame();
     }
