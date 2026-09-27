@@ -333,11 +333,15 @@ Findings from looking at DeepSID's source (2026-09):
 - **reSIDfp isn't bit-reproducible.** libresidfp dithers every voice on every clock, in
   the render path, with noise from one 1024-entry table per chip model whose index is a
   plain (non-atomic) member of a process-wide singleton. Every reSIDfp chip in the process,
-  on any thread, steps that index, so a render differs from an identical one by up to tens
-  of LSB, depending on what ran before in the process. The player's render thread and its
-  worker race on the index; that's benign (it's masked to 0..1023) but formally a data race
-  on the real-time path. Tests use thresholds, and TSan suppresses it (upstream bug,
-  2026-09).
+  on any thread, steps that index, and so do the six (6581) or four (8580) threads that
+  build the filter tables, which dither their entries from it too. So a render depends on
+  what ran before in the process, and even two fresh processes differ. Measured over 60 s
+  in fresh `flipsid-render` runs (2026-09-27): Commando by at most 6 LSB, but Wizball
+  subtune 2 (resonance 15) by up to 1,700 LSB (5 % of full scale) at the peak, 40–70 LSB
+  at the 99.9th percentile, the difference 51–58 dB below the signal. The player's render
+  thread and its worker race on the index; that's benign (it's masked to 0..1023) but
+  formally a data race on the real-time path. Tests use thresholds, and TSan suppresses
+  it (upstream bug, 2026-09).
 - On macOS, `SidTune` must be given `separatorIsSlash = true`, or it treats `:` as the path
   separator (a classic Mac OS leftover).
 - JSIDPlay2's own reSIDfp is Antti Lankila's original model with presets such as
@@ -518,7 +522,7 @@ Plan and status:
   | VICE reSID | `filter8580new.cc` sets `Vw_bias` and `nVgt` only in the first `Filter` it builds |
   | VICE reSID | `filter8580new.h` takes its input noise from the C library's `rand()`: not reproducible, and 1/16 of the noise with MSVC (`RAND_MAX` 32767) |
   | VICE reSID | `clock_resample` interpolation wraps and overflows 32 bits (also in libsidplayfp 2.x) |
-  | libresidfp 1.2.2 | `Randomnoise::getNoise()` shares a non-atomic index across all chips and threads |
+  | libresidfp 1.2.2 | `Randomnoise::getNoise()` shares a non-atomic index across all chips and threads, including the threads that build the filter tables, so even fresh processes differ |
   | libresidfp 1.2.2 | `--with-simd` runtime dispatch reads an uninitialised accumulator |
   | libsidplayfp 3.1.1 | a MUS file whose path has no `.` throws `std::out_of_range` (`createNewFileName()` erases at `npos`) |
   | SDL 3.4.16 | on macOS 26, closing a file dialog leaves the app with no key window (checked for Cancel only) |
