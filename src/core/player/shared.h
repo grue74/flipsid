@@ -155,8 +155,9 @@ public:
         cv_.notify_one();
     }
 
+    // Returns true when notify() ended the wait, false on the timeout.
     template <typename Rep, typename Period>
-    void waitFor(std::chrono::duration<Rep, Period> timeout)
+    bool waitFor(std::chrono::duration<Rep, Period> timeout)
     {
         std::unique_lock lock(mutex_);
 #ifdef FLIPSID_WAIT_ON_SYSTEM_CLOCK
@@ -167,7 +168,9 @@ public:
 #else
         cv_.wait_for(lock, timeout, [this] { return signaled_; });
 #endif
+        const bool notified = signaled_;
         signaled_ = false;
+        return notified;
     }
 
     void wait()

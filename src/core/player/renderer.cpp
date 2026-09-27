@@ -477,7 +477,12 @@ void Renderer::sleep(bool afterActivity)
     } else {
         backoff_ = std::min(backoff_ * 2, maxBackoff);
     }
-    s_.renderWake.waitFor(backoff_);
+    if (s_.renderWake.waitFor(backoff_)) {
+        // Woken on purpose: play() after a pause or stop, a message. The device may start
+        // reading the ring any moment now, so the backoff starts over; staying at a
+        // quarter-second sleep would let the 150 ms ring run dry.
+        backoff_ = minSleep;
+    }
 }
 
 } // namespace flipsid::player_detail

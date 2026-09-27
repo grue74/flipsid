@@ -263,6 +263,37 @@ TEST_CASE("Player pause stops consuming at once, play resumes")
     }
 }
 
+TEST_CASE("Player resumes without underruns after a long pause or stop")
+{
+    // Paused, the render thread backs off to sleeping a quarter of a second at a time.
+    // Play has to cut that short: the ring holds only 150 ms.
+    Rig rig(/*startDevice=*/true);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 200; }));
+
+    for (const bool stop : {false, true}) {
+        CAPTURE(stop);
+        if (stop) {
+            player.stop();
+            REQUIRE(waitUntilIdle(player));
+        } else {
+            player.pause();
+        }
+        std::this_thread::sleep_for(800ms);
+        const std::uint32_t underruns = rig.output.stats().underrunEvents;
+        const std::uint64_t position = player.snapshot().positionFrames;
+        player.play();
+        REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) {
+            return s.positionFrames > position + rate * 4 / 10;
+        }));
+        if (!sanitizedBuild) {
+            CHECK(rig.output.stats().underrunEvents == underruns);
+        }
+    }
+}
+
 TEST_CASE("Player stop goes back to the start, paused")
 {
     Rig rig(/*startDevice=*/true);
