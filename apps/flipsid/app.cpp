@@ -352,6 +352,8 @@ int App::run(const CommandLine& commandLine)
     }
 
     SDL_SetAppMetadata("flipSID", versionString, bundleId);
+    // SDL keeps the display awake by default (a game's choice); a music player shouldn't.
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fatal(std::string("Couldn't start the video system: ") + SDL_GetError());
         return 1;
