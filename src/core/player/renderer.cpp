@@ -26,9 +26,9 @@ namespace flipsid::player_detail {
 namespace {
 
 constexpr std::size_t maxChannels = 8;
-// While nothing is consumed (paused, held, device stopped) the ring stays full: back off
-// up to this, so a paused player wakes a few times a second instead of hundreds. Anything
-// that needs a faster response (play, a message, parking) notifies the thread.
+// While nothing is consumed (held, device stopped or rerouting) the ring stays full: back
+// off up to this. A user pause blocks until play() instead (sleep()). Anything that needs a
+// faster response (play, a message, parking) notifies the thread.
 constexpr std::chrono::microseconds maxBackoff{250'000};
 constexpr std::chrono::microseconds minSleep{1'000};
 constexpr std::chrono::microseconds maxActiveSleep{10'000};
@@ -512,6 +512,15 @@ void Renderer::sleep(bool afterActivity)
         return;
     }
     const bool transition = holdToRelease_ || flushPending_;
+    if (s_.output.paused() && !transition && backlogCount_ == 0) {
+        // A user pause: nothing is consumed until play() (or a command's message), and
+        // both wake this thread, so sleep until then rather than wake a few times a
+        // second for nothing (power, DESIGN §5.1). A transition in flight still polls: it
+        // must release its hold once the device has applied the flush.
+        s_.renderWake.wait();
+        backoff_ = minSleep;
+        return;
+    }
     const std::size_t readPosition = ring_->readPosition();
     if (afterActivity || readPosition != lastReadPosition_) {
         // Being consumed: sleep until about a chunk's worth has been played.

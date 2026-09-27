@@ -258,7 +258,10 @@ void Player::play()
     d.paused = false;
     d.stopped = false;
     d.shared.output.setPaused(false);
-    d.shared.renderWake.notify(); // it may be sleeping long while nothing is consumed
+    // Both sleep for as long as nothing plays: the render thread until now, the worker
+    // without its watchdog for emulation failures.
+    d.shared.renderWake.notify();
+    d.shared.workerWake.notify();
 }
 
 void Player::pause()

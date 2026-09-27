@@ -819,6 +819,10 @@ void Worker::waitForWork()
 {
     if (awaitedSerial_ != 0) {
         s_.workerWake.waitFor(std::chrono::milliseconds(2));
+    } else if (s_.output.paused()) {
+        // Nothing plays, so nothing can fail, and retired sessions can wait: until a
+        // command or play(), which both wake us (power, DESIGN §5.1).
+        s_.workerWake.wait();
     } else if (outstanding_ > 1) {
         // A replaced session or an engine switch will come back soon.
         s_.workerWake.waitFor(std::chrono::milliseconds(100));
