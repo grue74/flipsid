@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The Settings window and what the main window does for the settings (File > Settings,
+// Cmd/Ctrl+,, which panels are open), drawn by ImGui without a window.
+
+#include <flipsid/ui/context.h>
+#include <flipsid/ui/main_window.h>
+#include <flipsid/ui/settings_window.h>
+
+#include <doctest/doctest.h>
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <map>
+#include <string>
+
+namespace flipsid::ui {
+namespace {
+
+// Like ui_test.cpp's: textures are marked uploaded, nothing is drawn.
+class Headless {
+public:
+    Headless()
+    {
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
+        io.DisplaySize = ImVec2(1280.0f, 800.0f);
+        setupContext(nullptr, 1.0f);
+    }
+    ~Headless() { ImGui::DestroyContext(); }
+    Headless(const Headless&) = delete;
+    Headless& operator=(const Headless&) = delete;
+
+    struct Result {
+        Commands commands;
+        SettingsEdits edits;
+    };
+
+    Result frame(MainWindow& main, SettingsWindow& settingsWindow, const Settings& settings,
+                 const SettingsStatus& status = {})
+    {
+        ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        Result result;
+        result.commands = main.draw(PlayerSnapshot{}, OutputView{});
+        result.edits = settingsWindow.draw(settings, status);
+        ImGui::Render();
+        if (ImDrawData* data = ImGui::GetDrawData(); data && data->Textures) {
+            for (ImTextureData* texture : *data->Textures) {
+                if (texture->Status == ImTextureStatus_WantDestroy) {
+                    texture->SetTexID(ImTextureID_Invalid);
+                    texture->SetStatus(ImTextureStatus_Destroyed);
+                } else if (texture->Status != ImTextureStatus_OK) {
+                    texture->SetTexID(static_cast<ImTextureID>(1));
+                    texture->SetStatus(ImTextureStatus_OK);
+                }
+            }
+        }
+        return result;
+    }
+};
+
+TEST_CASE("ui settings: the window draws only when opened, and changes nothing by itself")
+{
+    Headless imgui;
+    MainWindow main;
+    SettingsWindow window;
+    Settings settings;
+    settings.hvscPath = "/music/C64Music";
+    settings.romDirectory = "/roms";
+    C64Roms roms;
+    roms.directory = "/roms";
+    roms.basic.data.assign(basicRomSize, 0);
+    roms.basic.description = "C64 BASIC V2";
+    roms.problems = {"KERNAL: not found", "CHARGEN: skipped /roms/chargen (100 bytes, not 4096)"};
+    SettingsStatus status;
+    status.hvsc = {"HVSC with Songlengths.md5 and STIL.txt", false};
+    status.songlengths = {"Not found", true};
+    status.roms = &roms;
+
+    for (int i = 0; i < 2; ++i) {
+        const auto result = imgui.frame(main, window, settings, status);
+        CHECK_FALSE(result.edits.settings.has_value());
+        CHECK_FALSE(result.edits.browse.has_value());
+    }
+    CHECK_FALSE(window.isOpen());
+    ImGuiWindow* found = ImGui::FindWindowByName(settingsWindowName);
+    CHECK((found == nullptr || !found->Active));
+
+    window.open();
+    for (int i = 0; i < 3; ++i) {
+        const auto result = imgui.frame(main, window, settings, status);
+        CHECK_FALSE(result.edits.settings.has_value());
+        CHECK_FALSE(result.edits.browse.has_value());
+    }
+    CHECK(window.isOpen());
+    found = ImGui::FindWindowByName(settingsWindowName);
+    REQUIRE(found != nullptr);
+    CHECK(found->Active);
+    // It floats over the panels rather than docking with them.
+    CHECK_FALSE(found->DockIsActive);
+}
+
+TEST_CASE("ui settings: File > Settings' shortcut")
+{
+    Headless imgui;
+    MainWindow main;
+    SettingsWindow window;
+    const Settings settings;
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(main, window, settings);
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    // ImGui swaps Cmd and Ctrl on macOS as the events come in, so Cmd is what the
+    // shortcut's ImGuiMod_Ctrl means there.
+    const ImGuiKey command = io.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
+    io.AddKeyEvent(command, true);
+    io.AddKeyEvent(ImGuiKey_Comma, true);
+    bool opened = imgui.frame(main, window, settings).commands.openSettings;
+    io.AddKeyEvent(ImGuiKey_Comma, false);
+    io.AddKeyEvent(command, false);
+    opened |= imgui.frame(main, window, settings).commands.openSettings;
+    CHECK(opened);
+}
+
+TEST_CASE("ui settings: which panels are open goes to and from the settings")
+{
+    MainWindow main;
+    const std::map<std::string, bool> all = main.panelVisibility();
+    CHECK(all.size() == 4);
+    for (const auto& [name, open] : all) {
+        CAPTURE(name);
+        CHECK(open);
+    }
+    main.setPanelVisibility({{outputPanelName, false}, {"A panel from the future", false}});
+    const std::map<std::string, bool> after = main.panelVisibility();
+    CHECK(after.at(outputPanelName) == false);
+    CHECK(after.at(enginePanelName) == true);
+    CHECK(after.count("A panel from the future") == 0);
+}
+
+TEST_CASE("ui settings: what the ROM folder row says")
+{
+    CHECK(romStatusText(nullptr, "").find("Not set") == 0);
+    CHECK(romStatusText(nullptr, "/roms").find("Looking") == 0);
+
+    C64Roms other;
+    other.directory = "/old";
+    CHECK(romStatusText(&other, "/roms").find("Looking") == 0); // still reading the new one
+
+    C64Roms none;
+    none.directory = "/roms";
+    none.problems = {"KERNAL: not found", "BASIC: skipped /roms/basic (10 bytes, not 8192)",
+                     "CHARGEN: not found"};
+    const std::string noneText = romStatusText(&none, "/roms");
+    CHECK(noneText.find("No C64 ROMs here") == 0);
+    CHECK(noneText.find("not found") == std::string::npos);
+    CHECK(noneText.find("10 bytes") != std::string::npos);
+
+    C64Roms some;
+    some.directory = "/roms";
+    some.kernal.data.assign(kernalRomSize, 0);
+    some.kernal.description = "C64 KERNAL third revision";
+    some.chargen.data.assign(chargenRomSize, 0);
+    some.chargen.description = "C64 character generator";
+    some.problems = {"BASIC: not found"};
+    CHECK(romStatusText(&some, "/roms") ==
+          "KERNAL: C64 KERNAL third revision\nCHARGEN: C64 character generator\nBASIC: not found");
+}
+
+TEST_CASE("ui settings: pasted paths lose spaces and quotes")
+{
+    CHECK(pastedPath("  /music/C64Music \n") == "/music/C64Music");
+    CHECK(pastedPath("\"C:\\Users\\Me\\C64Music\"") == "C:\\Users\\Me\\C64Music");
+    CHECK(pastedPath("'/Volumes/My Disk/roms'") == "/Volumes/My Disk/roms");
+    CHECK(pastedPath("\"") == "\"");
+    CHECK(pastedPath("") == "");
+}
+
+} // namespace
+} // namespace flipsid::ui

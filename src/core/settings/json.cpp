@@ -227,6 +227,11 @@ void Writer::number(std::string_view key, double value)
     add(key, yyjson_mut_real(doc_, value));
 }
 
+void Writer::floatNumber(std::string_view key, float value)
+{
+    add(key, yyjson_mut_float(doc_, value));
+}
+
 void Writer::integer(std::string_view key, std::int64_t value)
 {
     add(key, yyjson_mut_sint(doc_, value));

@@ -311,7 +311,7 @@ std::string serializeSettings(const Settings& s, std::string_view preserve)
 
     json::Writer output = top.object("output");
     output.stringOrNull("device", s.outputDevice);
-    output.number("volume", finiteVolume(s.volume));
+    output.floatNumber("volume", finiteVolume(s.volume));
     output.boolean("muted", s.muted);
 
     json::Writer playback = top.object("playback");
@@ -407,7 +407,7 @@ SettingsRead SettingsStore::load(Status* status)
         read.notes.push_back("couldn't keep a copy as " + fileio::utf8FromPath(bad) + ": " +
                              ec.message());
     } else {
-        read.notes.push_back("kept a copy as " + fileio::utf8FromPath(bad) + "; using the defaults");
+        read.notes.push_back("kept a copy as " + fileio::utf8FromPath(bad));
     }
     report(Status::Corrupt);
     return read;

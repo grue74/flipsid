@@ -13,6 +13,7 @@ add_library(flipsid_ui STATIC
     main_window.cpp
     player_frames.cpp
     player_panels.cpp
+    settings_window.cpp
     theme.cpp
     widgets.cpp
 )
@@ -22,6 +23,8 @@ target_include_directories(flipsid_ui PUBLIC include)
 # The panels show the player's snapshots and settings; they don't drive it themselves
 # (main_window.h), so only its types are used.
 target_link_libraries(flipsid_ui PUBLIC ext::imgui flipsid::player flipsid::engines flipsid::output)
+# The Settings window edits the settings struct; the app loads and saves it.
+target_link_libraries(flipsid_ui PUBLIC flipsid::settings)
 
 # About 106 KB of font data in the binary (DESIGN §5.5).
 set(fontDir "${PROJECT_SOURCE_DIR}/assets/fonts")

@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The app's side of the settings (app.h): loading them at startup, applying them to the
+// window, the player and the panels, noticing changes, saving them, and the Settings
+// window's pickers.
+
+#include "app.h"
+
+#include <flipsid/log/log.h>
+#include <flipsid/settings/file_io.h>
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <utility>
+
+namespace flipsid {
+namespace {
+
+using Clock = ui::FrameScheduler::Clock;
+
+// Saved this long after the last change, so a volume drag or a string of engine tweaks is
+// one write, not dozens.
+constexpr auto settingsSaveDelay = std::chrono::seconds(1);
+
+// Picker results come on the dialog's thread (Windows, Linux) and maybe after the App is
+// gone, like the open dialog's (app.cpp): only these and the SDL event queue are touched.
+std::atomic<std::uint32_t> settingsEventType = 0;
+std::atomic<bool> pickerOpen = false;
+
+void SDLCALL onPickerResult(void* userdata, const char* const* files, int)
+{
+    if (!files) {
+        logError("settings: the file dialog failed: %s", SDL_GetError());
+    }
+    SDL_Event event{};
+    event.type = settingsEventType.load();
+    event.user.code = static_cast<Sint32>(reinterpret_cast<std::intptr_t>(userdata));
+    event.user.data1 = files && files[0] ? new std::string(files[0]) : nullptr;
+    if (event.type == 0 || !SDL_PushEvent(&event)) {
+        delete static_cast<std::string*>(event.user.data1);
+    }
+    pickerOpen = false;
+}
+
+bool exists(const std::filesystem::path& path, bool directory)
+{
+    std::error_code ec;
+    return directory ? std::filesystem::is_directory(path, ec)
+                     : std::filesystem::is_regular_file(path, ec);
+}
+
+std::filesystem::path pathOf(const std::string& utf8)
+{
+    try {
+        return fileio::pathFromUtf8(utf8);
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
+ui::PathStatus fileStatus(const std::string& path)
+{
+    if (path.empty()) {
+        return {};
+    }
+    if (!exists(pathOf(path), false)) {
+        return {"Not found", true};
+    }
+    return {};
+}
+
+// The folder a picker starts in: where the current choice is.
+std::string startFolder(const std::string& current, bool isFolder)
+{
+    if (current.empty()) {
+        return {};
+    }
+    const std::filesystem::path path = pathOf(current);
+    return fileio::utf8FromPath(isFolder ? path : path.parent_path());
+}
+
+} // namespace
+
+void App::setSettingsEventType(std::uint32_t type)
+{
+    settingsEventType = type;
+}
+
+void App::loadSettings(const std::string& prefDir)
+{
+    if (prefDir.empty()) {
+        logWarn("settings: no settings directory, so nothing is saved");
+    } else {
+        settingsStore_ = std::make_unique<SettingsStore>(pathOf(prefDir) / "settings.json");
+        SettingsStore::Status status{};
+        SettingsRead read = settingsStore_->load(&status);
+        const std::string file = fileio::utf8FromPath(settingsStore_->path());
+        switch (status) {
+        case SettingsStore::Status::Loaded:
+            logInfo("settings: loaded %s", file.c_str());
+            break;
+        case SettingsStore::Status::Missing:
+            logInfo("settings: none yet (%s), using the defaults", file.c_str());
+            break;
+        case SettingsStore::Status::Corrupt:
+            logWarn("settings: %s isn't a settings file; using the defaults", file.c_str());
+            break;
+        case SettingsStore::Status::Unreadable:
+            logWarn("settings: %s can't be read; using the defaults", file.c_str());
+            break;
+        }
+        for (const std::string& note : read.notes) {
+            logWarn("settings: %s", note.c_str());
+        }
+        settings_ = std::move(read.settings);
+    }
+
+    lastDirectory_ = settings_.lastDirectory;
+    mainWindow_.setPanelVisibility(settings_.panels);
+    for (const auto& [name, open] : mainWindow_.panelVisibility()) {
+        settings_.panels[name] = open;
+    }
+    // What the file had; the additions just made (the panels it didn't list) are no reason
+    // to write it.
+    savedSettings_ = settings_;
+    checkSettingsPaths();
+
+    beforePlayer_.requestedEngine = settings_.engine;
+    beforePlayer_.volume = settings_.volume;
+    beforePlayer_.muted = settings_.muted;
+}
+
+void App::savedWindowSize(int& width, int& height, SDL_DisplayID display) const
+{
+    const WindowPlacement& saved = settings_.window;
+    if (saved.width <= 0 || saved.height <= 0) {
+        return;
+    }
+    width = saved.width;
+    height = saved.height;
+    SDL_Rect usable;
+    if (SDL_GetDisplayUsableBounds(display, &usable)) {
+        width = std::min(width, usable.w);
+        height = std::min(height, usable.h);
+    }
+}
+
+bool App::savedWindowMaximized() const
+{
+    return settings_.window.maximized;
+}
+
+void App::restoreWindowPosition()
+{
+    const WindowPlacement& saved = settings_.window;
+    if (!saved.hasPosition || window_ == nullptr) {
+        return;
+    }
+    // Only where it can still be grabbed: its top edge on a display that's connected now.
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    bool visible = false;
+    for (int i = 0; displays != nullptr && i < count && !visible; ++i) {
+        SDL_Rect usable;
+        if (SDL_GetDisplayUsableBounds(displays[i], &usable)) {
+            const int margin = 40;
+            visible = saved.x + margin < usable.x + usable.w && saved.x + saved.width - margin > usable.x &&
+                      saved.y >= usable.y && saved.y + margin < usable.y + usable.h;
+        }
+    }
+    SDL_free(displays);
+    if (visible) {
+        SDL_SetWindowPosition(window_, saved.x, saved.y);
+    } else {
+        logInfo("settings: the window's last place (%d, %d) is off every display now; centring it",
+                saved.x, saved.y);
+    }
+}
+
+void App::applyPlayerSettings()
+{
+    player_->setEngineSettings(settings_.engine);
+    player_->setVolume(settings_.volume);
+    player_->setMuted(settings_.muted);
+    if (!settings_.romDirectory.empty()) {
+        player_->setRomDirectory(settings_.romDirectory);
+    }
+}
+
+void App::settingsChanged()
+{
+    if (settingsStore_) {
+        settingsSaveAt_ = Clock::now() + settingsSaveDelay;
+    }
+}
+
+std::optional<Clock::duration> App::untilSettingsSave(Clock::time_point now) const
+{
+    if (!settingsSaveAt_) {
+        return std::nullopt;
+    }
+    return std::max(*settingsSaveAt_ - now, Clock::duration::zero());
+}
+
+void App::saveSettingsIfDue(Clock::time_point now)
+{
+    if (settingsSaveAt_ && now >= *settingsSaveAt_) {
+        saveSettings();
+    }
+}
+
+void App::saveSettings()
+{
+    settingsSaveAt_.reset();
+    if (!settingsStore_ || settings_ == savedSettings_) {
+        return;
+    }
+    const auto start = Clock::now();
+    std::string error;
+    if (settingsStore_->save(settings_, error)) {
+        savedSettings_ = settings_;
+        logInfo("settings: saved in %.1f ms",
+                std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+    } else {
+        // Tried again with the next change; the settings stay in use meanwhile.
+        logError("settings: couldn't save: %s", error.c_str());
+    }
+}
+
+void App::noteWindowPlacement()
+{
+    if (window_ == nullptr || !interactive_) {
+        return;
+    }
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
+    WindowPlacement placement = settings_.window;
+    placement.maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+    // The size and place to come back to: not a maximized, minimized or full-screen one.
+    if ((flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN |
+                  SDL_WINDOW_HIDDEN)) == 0) {
+        SDL_GetWindowSize(window_, &placement.width, &placement.height);
+        placement.hasPosition = SDL_GetWindowPosition(window_, &placement.x, &placement.y);
+    }
+    if (!(placement == settings_.window)) {
+        settings_.window = placement;
+        settingsChanged();
+    }
+}
+
+void App::notePanels()
+{
+    bool changed = false;
+    for (const auto& [name, open] : mainWindow_.panelVisibility()) {
+        const auto found = settings_.panels.find(name);
+        if (found == settings_.panels.end() || found->second != open) {
+            settings_.panels[name] = open;
+            changed = true;
+        }
+    }
+    if (changed) {
+        settingsChanged();
+    }
+}
+
+void App::checkSettingsPaths()
+{
+    ui::SettingsStatus status;
+    if (!settings_.hvscPath.empty()) {
+        const std::filesystem::path hvsc = pathOf(settings_.hvscPath);
+        const std::filesystem::path documents = hvsc / "DOCUMENTS";
+        if (!exists(hvsc, true)) {
+            status.hvsc = {"Not found", true};
+        } else if (!exists(documents / "Songlengths.md5", false)) {
+            status.hvsc = {"No DOCUMENTS/Songlengths.md5 here: is this HVSC's C64Music folder?", true};
+        } else {
+            status.hvsc.text = exists(documents / "STIL.txt", false)
+                                   ? "HVSC with Songlengths.md5 and STIL.txt"
+                                   : "HVSC with Songlengths.md5 (no STIL.txt)";
+        }
+    }
+    status.songlengths = fileStatus(settings_.songlengthsPath);
+    status.stil = fileStatus(settings_.stilPath);
+    pathStatus_ = std::move(status);
+}
+
+ui::SettingsStatus App::settingsStatus(const PlayerSnapshot& snapshot) const
+{
+    ui::SettingsStatus status = pathStatus_;
+    status.roms = snapshot.roms.get();
+    return status;
+}
+
+void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapshot& snapshot)
+{
+    if (edits.browse) {
+        showSettingsPicker(*edits.browse);
+    }
+    if (!edits.settings) {
+        return;
+    }
+    const Settings& changed = *edits.settings;
+    scheduler_.requestFrame();
+    const auto logPath = [](const char* what, const std::string& path) {
+        logInfo("settings: %s %s", what, path.empty() ? "cleared" : ("set to " + path).c_str());
+    };
+    if (changed.hvscPath != settings_.hvscPath) {
+        logPath("HVSC folder", changed.hvscPath);
+    }
+    if (changed.songlengthsPath != settings_.songlengthsPath) {
+        logPath("Songlengths.md5", changed.songlengthsPath);
+    }
+    if (changed.stilPath != settings_.stilPath) {
+        logPath("STIL.txt", changed.stilPath);
+    }
+    const bool romsChanged = changed.romDirectory != settings_.romDirectory;
+    if (romsChanged) {
+        logPath("ROM folder", changed.romDirectory);
+    }
+    settings_.hvscPath = changed.hvscPath;
+    settings_.songlengthsPath = changed.songlengthsPath;
+    settings_.stilPath = changed.stilPath;
+    settings_.romDirectory = changed.romDirectory;
+    settings_.defaultSongLengthMs = changed.defaultSongLengthMs;
+    settings_.silenceSeconds = changed.silenceSeconds;
+    settingsChanged();
+    checkSettingsPaths();
+
+    if (romsChanged && player_) {
+        player_->setRomDirectory(settings_.romDirectory);
+        // A BASIC tune only does something with the ROMs: start it again with them. Other
+        // tunes get them from their next session on, without an interruption now.
+        if (snapshot.tune && snapshot.tune->basic && snapshot.subtune > 0) {
+            ui::Commands restart;
+            restart.subtune = snapshot.subtune;
+            applyCommands(restart, snapshot);
+        }
+    }
+}
+
+void App::showSettingsPicker(ui::SettingsPath which)
+{
+    if (pickerOpen.exchange(true)) {
+        return;
+    }
+    void* userdata = reinterpret_cast<void*>(static_cast<std::intptr_t>(which));
+    switch (which) {
+    case ui::SettingsPath::Hvsc: {
+        const std::string start = startFolder(settings_.hvscPath, true);
+        SDL_ShowOpenFolderDialog(onPickerResult, userdata, window_, start.empty() ? nullptr : start.c_str(),
+                                 false);
+        break;
+    }
+    case ui::SettingsPath::Roms: {
+        const std::string start = startFolder(settings_.romDirectory, true);
+        SDL_ShowOpenFolderDialog(onPickerResult, userdata, window_, start.empty() ? nullptr : start.c_str(),
+                                 false);
+        break;
+    }
+    case ui::SettingsPath::Songlengths:
+    case ui::SettingsPath::Stil: {
+        const bool lengths = which == ui::SettingsPath::Songlengths;
+        static const SDL_DialogFileFilter md5[] = {{"Song lengths (Songlengths.md5)", "md5"},
+                                                   {"All files", "*"}};
+        static const SDL_DialogFileFilter txt[] = {{"STIL (STIL.txt)", "txt"}, {"All files", "*"}};
+        const std::string& current = lengths ? settings_.songlengthsPath : settings_.stilPath;
+        std::string start = startFolder(current, false);
+        if (start.empty() && !settings_.hvscPath.empty()) {
+            start = settings_.hvscPath;
+        }
+        SDL_ShowOpenFileDialog(onPickerResult, userdata, window_, lengths ? md5 : txt, 2,
+                               start.empty() ? nullptr : start.c_str(), false);
+        break;
+    }
+    }
+}
+
+bool App::handleSettingsEvent(const SDL_Event& event)
+{
+    if (event.type == 0 || event.type != settingsEventType.load()) {
+        return false;
+    }
+    const std::unique_ptr<std::string> path(static_cast<std::string*>(event.user.data1));
+    // As after the open dialog (app.cpp): macOS leaves no key window behind.
+    if (window_) {
+        SDL_RaiseWindow(window_);
+    }
+    scheduler_.noteInput();
+    if (!path) {
+        return true;
+    }
+    ui::SettingsEdits edits;
+    edits.settings = settings_;
+    switch (static_cast<ui::SettingsPath>(event.user.code)) {
+    case ui::SettingsPath::Hvsc:
+        edits.settings->hvscPath = *path;
+        break;
+    case ui::SettingsPath::Songlengths:
+        edits.settings->songlengthsPath = *path;
+        break;
+    case ui::SettingsPath::Stil:
+        edits.settings->stilPath = *path;
+        break;
+    case ui::SettingsPath::Roms:
+        edits.settings->romDirectory = *path;
+        break;
+    }
+    applySettingsEdits(edits, player_ ? player_->snapshot() : snapshotBeforePlayer());
+    return true;
+}
+
+void App::discardSettingsEvents()
+{
+    const std::uint32_t type = settingsEventType.load();
+    if (type == 0) {
+        return;
+    }
+    SDL_Event event;
+    while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, type, type) > 0) {
+        delete static_cast<std::string*>(event.user.data1);
+    }
+}
+
+const PlayerSnapshot& App::snapshotBeforePlayer()
+{
+    // A tune from the command line already shows as loading.
+    beforePlayer_.activity = pendingOpen_ ? PlayerActivity::Loading : PlayerActivity::Idle;
+    return beforePlayer_;
+}
+
+} // namespace flipsid

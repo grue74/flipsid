@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -41,6 +42,7 @@ struct OutputView {
 // Requests from the UI that the app carries out after the frame.
 struct Commands {
     bool openFile = false; // show the open-file dialog
+    bool openSettings = false; // show the Settings window
     bool quit = false;
 
     bool playPause = false; // play when paused or stopped, pause when playing
@@ -65,6 +67,12 @@ public:
     // yet"); empty for none.
     Commands draw(const PlayerSnapshot& player, const OutputView& output,
                   std::string_view notice = {});
+
+    // Which panels are open, by panel name, for the settings file; and opening or closing
+    // them from it (names it doesn't know are ignored, panels it doesn't list keep their
+    // state).
+    std::map<std::string, bool> panelVisibility() const;
+    void setPanelVisibility(const std::map<std::string, bool>& panels);
 
 private:
     void drawMenuBar(Commands& commands);

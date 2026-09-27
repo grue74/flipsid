@@ -169,12 +169,36 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     return commands;
 }
 
+std::map<std::string, bool> MainWindow::panelVisibility() const
+{
+    return {{nowPlayingPanelName, showNowPlaying_},
+            {transportPanelName, showTransport_},
+            {enginePanelName, showEngine_},
+            {outputPanelName, showOutput_}};
+}
+
+void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
+{
+    const std::pair<const char*, bool*> known[] = {{nowPlayingPanelName, &showNowPlaying_},
+                                                   {transportPanelName, &showTransport_},
+                                                   {enginePanelName, &showEngine_},
+                                                   {outputPanelName, &showOutput_}};
+    for (const auto& [name, show] : known) {
+        if (const auto found = panels.find(name); found != panels.end()) {
+            *show = found->second;
+        }
+    }
+}
+
 void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& commands)
 {
     // Global routes: they work whichever panel has focus, but a focused text field that
     // claims the chord still gets it first.
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, ImGuiInputFlags_RouteGlobal)) {
         commands.openFile = true;
+    }
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Comma, ImGuiInputFlags_RouteGlobal)) {
+        commands.openSettings = true;
     }
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, ImGuiInputFlags_RouteGlobal)) {
         commands.quit = true;
@@ -237,6 +261,9 @@ void MainWindow::drawMenuBar(Commands& commands)
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("Open\xE2\x80\xA6", widgets::shortcutLabel('O'))) {
             commands.openFile = true;
+        }
+        if (ImGui::MenuItem("Settings\xE2\x80\xA6", widgets::shortcutLabel(','))) {
+            commands.openSettings = true;
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Quit", widgets::shortcutLabel('Q'))) {

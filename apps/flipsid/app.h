@@ -21,9 +21,11 @@
 
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
+#include <flipsid/settings/settings.h>
 #include <flipsid/ui/frame_scheduler.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/player_frames.h>
+#include <flipsid/ui/settings_window.h>
 
 #include <SDL3/SDL.h>
 
@@ -109,6 +111,35 @@ private:
     // Logs the error and, in the interactive app, shows it in a message box.
     void fatal(const std::string& message);
 
+    // The settings (app_settings.cpp). Loaded before the window and the audio open, and
+    // applied to what they're for; saved on the UI thread a second after the last change,
+    // and on quit.
+    void loadSettings(const std::string& prefDir);
+    // The window's saved size (when there is one), within the display's usable area.
+    void savedWindowSize(int& width, int& height, SDL_DisplayID display) const;
+    bool savedWindowMaximized() const;
+    // The saved position, if it's still on a display.
+    void restoreWindowPosition();
+    void applyPlayerSettings(); // to a new player: engine, volume, mute, ROMs
+    void settingsChanged();     // schedules a save
+    // How long until a scheduled save is due, for the loop's wait.
+    std::optional<ui::FrameScheduler::Clock::duration> untilSettingsSave(
+        ui::FrameScheduler::TimePoint now) const;
+    void saveSettingsIfDue(ui::FrameScheduler::TimePoint now);
+    void saveSettings();
+    void noteWindowPlacement();
+    void notePanels();
+    ui::SettingsStatus settingsStatus(const PlayerSnapshot& snapshot) const;
+    void checkSettingsPaths(); // what's at the paths, for the Settings window
+    void applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapshot& snapshot);
+    void showSettingsPicker(ui::SettingsPath which);
+    // An event from a Settings picker: handles it and returns true, or returns false.
+    static void setSettingsEventType(std::uint32_t type);
+    bool handleSettingsEvent(const SDL_Event& event);
+    void discardSettingsEvents();
+    // What the UI shows before there's a player: the saved settings.
+    const PlayerSnapshot& snapshotBeforePlayer();
+
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
     SDL_Window* window_ = nullptr;
@@ -148,6 +179,14 @@ private:
 
     std::string iniPath_;
     std::string lastDirectory_; // UTF-8, where the open dialog starts
+
+    std::unique_ptr<SettingsStore> settingsStore_; // null without a settings directory
+    Settings settings_;      // what the app uses
+    Settings savedSettings_; // what the file has
+    std::optional<ui::FrameScheduler::TimePoint> settingsSaveAt_;
+    ui::SettingsWindow settingsWindow_;
+    ui::SettingsStatus pathStatus_; // checkSettingsPaths()
+    PlayerSnapshot beforePlayer_;
     std::uint32_t wakeEvent_ = 0;
     std::atomic<bool> wakePending_ = false;
     std::uint64_t framesRendered_ = 0;
@@ -155,7 +194,7 @@ private:
 #ifndef NDEBUG
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
-    // seek:<ms>, device:default, device:<part of a device name>.
+    // seek:<ms>, device:default, device:<part of a device name>, settings (open the window).
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp

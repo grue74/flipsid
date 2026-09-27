@@ -125,7 +125,9 @@ TEST_CASE("settings: the file uses the documented names")
     settings.hvscPath = "/music/C64Music";
     settings.engine.chip = ChipModel::Mos6581;
     applyPreset(settings.engine, Preset6581::R4Soasc);
+    settings.volume = 0.1f;
     const std::string text = serializeSettings(settings);
+    CHECK(contains(text, "\"volume\": 0.1,")); // not 0.10000000149011612
     CHECK(contains(text, "\"hvsc\": \"/music/C64Music\""));
     CHECK(contains(text, "\"songlengths\": null")); // unset paths are null
     CHECK(contains(text, "\"engine\": \"residfp\""));

@@ -17,6 +17,7 @@ flipsid_configure_target(flipsid_cli)
 
 add_executable(flipsid
     app.cpp
+    app_settings.cpp
     main.cpp
 )
 
@@ -25,6 +26,7 @@ target_link_libraries(flipsid PRIVATE
     flipsid::log
     flipsid::output
     flipsid::player
+    flipsid::settings
     flipsid::ui
     flipsid::version
     ext::SDL3

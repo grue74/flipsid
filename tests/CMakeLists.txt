@@ -35,6 +35,7 @@ add_executable(flipsid_tests
     render_options_test.cpp
     settings_test.cpp
     c64_roms_test.cpp
+    ui_settings_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE

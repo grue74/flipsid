@@ -280,9 +280,25 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
         if (const std::string emulated = emulatedAs(player); !emulated.empty()) {
             rowLabel("Emulated as");
             textWrapped(emulated);
+            const std::string roms =
+                player.romsInUse.any()
+                    ? romsText(player.romsInUse) + " ROMs"
+                    : std::string("none; libsidplayfp's minimal KERNAL stands in");
             ImGui::SetItemTooltip("What plays now: the engine, each SID chip (with its preset) "
                                   "and the C64's clock as libsidplayfp set them up, why, and "
-                                  "the sample rate");
+                                  "the sample rate.\n\nC64 ROMs: %s",
+                                  roms.c_str());
+            // Heard without the ROMs it needs: say so where it's noticed, the silence.
+            if (tune->basic && !player.romsInUse.basic) {
+                rowLabel("Needs");
+                ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+                textWrapped("the C64's BASIC and KERNAL ROMs: choose their folder in "
+                            "File > Settings");
+                ImGui::PopStyleColor();
+                ImGui::SetItemTooltip("A BASIC program, which libsidplayfp can't run without "
+                                      "the real ROMs. They're copyrighted, so flipSID can't "
+                                      "include them; VICE comes with them.");
+            }
         }
 
         rowLabel("MD5");

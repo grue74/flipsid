@@ -86,6 +86,8 @@ public:
 
     void boolean(std::string_view key, bool value);
     void number(std::string_view key, double value);
+    // Written with float's shortest digits: 0.1f as 0.1, not 0.10000000149011612.
+    void floatNumber(std::string_view key, float value);
     void integer(std::string_view key, std::int64_t value);
     void string(std::string_view key, std::string_view value);
     // An empty string is written as null: an unset path.

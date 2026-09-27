@@ -41,6 +41,13 @@ fs::path utf8Path(const std::string& text)
     return fs::path(std::u8string(text.begin(), text.end()));
 }
 
+// loadC64Roms() takes UTF-8; path::string() would be the ANSI code page on Windows.
+std::string utf8(const fs::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
 // A file of `size` bytes, all `fill`, so tests can tell which file was read.
 void writeImage(const fs::path& path, std::size_t size, std::uint8_t fill)
 {
@@ -65,7 +72,7 @@ TEST_CASE("C64 ROMs: VICE's layout is found, preferring the C64's last revisions
     writeImage(dir / "C64" / "chargen-901225-01.bin", chargenRomSize, 6);
     writeImage(dir / "C128" / "kernal-318020-05.bin", 16384, 7);
 
-    const C64Roms roms = loadC64Roms(dir.path().string());
+    const C64Roms roms = loadC64Roms(utf8(dir.path()));
     CHECK(roms.problems.empty());
     REQUIRE(roms.kernal.present());
     REQUIRE(roms.basic.present());
@@ -81,7 +88,7 @@ TEST_CASE("C64 ROMs: VICE's layout is found, preferring the C64's last revisions
     CHECK(roms.any());
 
     // Pointing at the C64 folder itself works too.
-    const C64Roms direct = loadC64Roms((dir / "C64").string());
+    const C64Roms direct = loadC64Roms(utf8(dir / "C64"));
     CHECK(direct.kernal.data == roms.kernal.data);
     CHECK(direct.problems.empty());
 }
@@ -92,7 +99,7 @@ TEST_CASE("C64 ROMs: old names in a flat folder, any case")
     writeImage(dir / "KERNAL", kernalRomSize, 1);
     writeImage(dir / "Basic.ROM", basicRomSize, 2);
     writeImage(dir / "chargen.bin", chargenRomSize, 3);
-    const C64Roms roms = loadC64Roms(dir.path().string());
+    const C64Roms roms = loadC64Roms(utf8(dir.path()));
     CHECK(roms.problems.empty());
     CHECK(roms.kernal.present());
     CHECK(roms.basic.present());
@@ -105,7 +112,7 @@ TEST_CASE("C64 ROMs: a file of the wrong size is skipped for the next one")
     writeImage(dir / "C64" / "kernal-901227-03.bin", 8000, 3);
     writeImage(dir / "C64" / "kernal-901227-02.bin", kernalRomSize, 2);
     writeImage(dir / "C64" / "basic-901226-01.bin", 16384, 1);
-    const C64Roms roms = loadC64Roms(dir.path().string());
+    const C64Roms roms = loadC64Roms(utf8(dir.path()));
     REQUIRE(roms.kernal.present());
     CHECK(roms.kernal.data[0] == 2);
     CHECK_FALSE(roms.basic.present());
@@ -127,12 +134,12 @@ TEST_CASE("C64 ROMs: no folder, a missing folder, a folder without ROMs")
     CHECK(none.problems.empty());
 
     test::TempDir dir;
-    const C64Roms missing = loadC64Roms((dir / "nowhere").string());
+    const C64Roms missing = loadC64Roms(utf8(dir / "nowhere"));
     CHECK_FALSE(missing.any());
     REQUIRE(missing.problems.size() == 1);
     CHECK(missing.problems[0].find("isn't a folder") != std::string::npos);
 
-    const C64Roms empty = loadC64Roms(dir.path().string());
+    const C64Roms empty = loadC64Roms(utf8(dir.path()));
     CHECK_FALSE(empty.any());
     CHECK(empty.problems.size() == 3);
 }
@@ -142,9 +149,7 @@ TEST_CASE("C64 ROMs: a folder with a non-ASCII name")
     test::TempDir dir;
     const std::string name = "Käyttäjä ROMit 日本";
     writeImage(dir.path() / utf8Path(name) / "C64" / "basic-901226-01.bin", basicRomSize, 9);
-    const std::u8string base = dir.path().u8string();
-    const std::string folder = std::string(base.begin(), base.end()) + "/" + name;
-    const C64Roms roms = loadC64Roms(folder);
+    const C64Roms roms = loadC64Roms(utf8(dir.path()) + "/" + name);
     REQUIRE(roms.basic.present());
     CHECK(roms.basic.data[0] == 9);
     CHECK(roms.basic.file.find(name) != std::string::npos);
@@ -166,7 +171,7 @@ TEST_CASE("C64 ROMs: a session gets them, and a PSID sounds the same with them")
     test::TempDir dir;
     writeImage(dir / "C64" / "basic-901226-01.bin", basicRomSize, 0xEA);
     writeImage(dir / "C64" / "chargen-901225-01.bin", chargenRomSize, 0x55);
-    const C64Roms roms = loadC64Roms(dir.path().string());
+    const C64Roms roms = loadC64Roms(utf8(dir.path()));
 
     TuneFiles files;
     files.name = "tune.sid";
@@ -227,14 +232,14 @@ TEST_CASE("C64 ROMs: the player reads them on its worker and says what it uses")
         Player player(output);
         CHECK(player.snapshot().roms == nullptr);
 
-        player.setRomDirectory(dir.path().string());
+        player.setRomDirectory(utf8(dir.path()));
         player.load(test::makePsid(), "tune.sid");
         REQUIRE(test::waitForSnapshot(player, [](const PlayerSnapshot& s) {
             return s.tuneHeard && !s.busy;
         }));
         const PlayerSnapshot& s = player.snapshot();
         REQUIRE(s.roms != nullptr);
-        CHECK(s.roms->directory == dir.path().string());
+        CHECK(s.roms->directory == utf8(dir.path()));
         CHECK(s.roms->basic.present());
         CHECK_FALSE(s.roms->kernal.present());
         CHECK(s.romsInUse == RomsInUse{.kernal = false, .basic = true, .chargen = true});
@@ -262,7 +267,7 @@ TEST_CASE("C64 ROMs: VICE's C64 ROMs are found and recognised" * doctest::test_s
         test::markSkipped();
         return;
     }
-    const C64Roms roms = loadC64Roms(dir.string());
+    const C64Roms roms = loadC64Roms(utf8(dir));
     CHECK(roms.problems.empty());
     CHECK(roms.kernal.description == "C64 KERNAL third revision");
     CHECK(roms.basic.description == "C64 BASIC V2");
@@ -313,14 +318,13 @@ TEST_CASE("C64 ROMs: a BASIC tune plays only with them" * doctest::test_suite("h
     }
     TuneFiles files;
     std::string error;
-    const std::u8string path = tune.u8string();
-    REQUIRE_MESSAGE(readTuneFile(std::string(path.begin(), path.end()), files, error), error);
+    REQUIRE_MESSAGE(readTuneFile(utf8(tune), files, error), error);
     {
         std::string ignored;
         REQUIRE(parseTune(files, ignored) != nullptr); // records companions, like the player
     }
 
-    const C64Roms roms = loadC64Roms(romDir.string());
+    const C64Roms roms = loadC64Roms(utf8(romDir));
     REQUIRE(roms.basic.present());
     REQUIRE(roms.kernal.present());
 

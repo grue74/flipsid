@@ -105,6 +105,20 @@ constexpr Sint32 debugAction = 2;
 
 std::string prefDir()
 {
+#ifndef NDEBUG
+    // Debug builds: FLIPSID_PREF_DIR=<dir> keeps settings, layout and log there instead,
+    // so test runs leave the real ones alone.
+    if (const char* dir = SDL_getenv("FLIPSID_PREF_DIR"); dir != nullptr && *dir != '\0') {
+        std::string result(dir);
+        if (result.back() != '/' && result.back() != '\\') {
+            result += '/';
+        }
+        std::error_code error;
+        std::filesystem::create_directories(
+            std::filesystem::path(std::u8string(result.begin(), result.end())), error);
+        return result;
+    }
+#endif
     char* path = SDL_GetPrefPath(nullptr, prefApp);
     if (!path) {
         return {};
@@ -286,13 +300,8 @@ long long elapsedMs(Clock::time_point since, Clock::time_point now)
     return static_cast<long long>(std::chrono::duration_cast<milliseconds>(now - since).count());
 }
 
-// What the UI shows before there's a player (the self-test, the first frame).
+// What the self-test's UI shows: no player, no settings.
 const PlayerSnapshot noPlayer;
-const PlayerSnapshot loadingPlayer = [] {
-    PlayerSnapshot snapshot;
-    snapshot.activity = PlayerActivity::Loading;
-    return snapshot;
-}();
 
 } // namespace
 
@@ -340,6 +349,8 @@ int App::run(const CommandLine& commandLine)
     } else {
         logInfo("settings directory: %s", pref.c_str());
     }
+    // Before the window and the audio device, which they describe.
+    loadSettings(pref);
 
     SDL_SetAppMetadata("flipSID", versionString, bundleId);
     // SDL keeps the display awake by default (a game's choice); a music player shouldn't.
@@ -349,7 +360,7 @@ int App::run(const CommandLine& commandLine)
         return 1;
     }
 
-    const std::uint32_t events = SDL_RegisterEvents(3);
+    const std::uint32_t events = SDL_RegisterEvents(4);
     if (events == 0) {
         fatal("Couldn't register SDL events.");
         SDL_Quit();
@@ -360,6 +371,7 @@ int App::run(const CommandLine& commandLine)
 #ifndef NDEBUG
     debugSignalEvent = events + 2;
 #endif
+    setSettingsEventType(events + 3);
 
     if (!initVideo(true, iniPath_.empty() ? nullptr : iniPath_.c_str())) {
         shutdownVideo();
@@ -383,6 +395,10 @@ int App::run(const CommandLine& commandLine)
     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, openType, openType) > 0) {
         delete static_cast<std::string*>(event.user.data1);
     }
+    discardSettingsEvents();
+    noteWindowPlacement();
+    notePanels();
+    saveSettings();
     stopAudio();
     logInfo("quit after %llu frames", static_cast<unsigned long long>(framesRendered_));
     shutdownVideo();
@@ -448,13 +464,22 @@ bool App::initVideo(bool visible, const char* iniPath)
         width = std::min(width, usable.w * 9 / 10);
         height = std::min(height, usable.h * 9 / 10);
     }
+    SDL_WindowFlags windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+                                  SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+    if (interactive_) {
+        savedWindowSize(width, height, display);
+        if (savedWindowMaximized()) {
+            windowFlags |= SDL_WINDOW_MAXIMIZED;
+        }
+    }
 
-    window_ = SDL_CreateWindow("flipSID", width, height,
-                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
-                                   SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
+    window_ = SDL_CreateWindow("flipSID", width, height, windowFlags);
     if (!window_) {
         fatal(std::string("Couldn't create the window: ") + SDL_GetError());
         return false;
+    }
+    if (interactive_) {
+        restoreWindowPosition();
     }
     SDL_SetWindowMinimumSize(window_, static_cast<int>(minWindowWidth * scale),
                              static_cast<int>(minWindowHeight * scale));
@@ -553,13 +578,16 @@ void App::startAudio()
     output_->setWakeCallback([this] { wake(); });
     player_ = std::make_unique<Player>(*output_);
     player_->setWakeCallback([this] { wake(); });
+    applyPlayerSettings();
     // The system default, stereo, at the device's own rate if the engines can render at
     // it (48 kHz otherwise); the player renders at whatever rate the output ends up with.
     outputParams_ = AudioOutput::OpenParams{};
     outputParams_.sampleRate = 0;
     outputParams_.minNativeRate = minSampleRate;
     outputParams_.maxNativeRate = maxSampleRate;
-    openOutput(std::string());
+    // The saved device; if it isn't there, the system default plays and the setting stays
+    // for when it's back (DeviceNotFound).
+    openOutput(settings_.outputDevice);
     logInfo("audio started in %lld ms", elapsedMs(start, Clock::now()));
 }
 
@@ -694,6 +722,10 @@ void App::runLoop()
             const Clock::duration untilIdle = std::max(*stopAt - now, Clock::duration::zero());
             wait = wait ? std::min(*wait, untilIdle) : untilIdle;
         }
+        // Nor is saving the settings.
+        if (const auto untilSave = untilSettingsSave(now)) {
+            wait = wait ? std::min(*wait, *untilSave) : *untilSave;
+        }
         if (!wait && playing_ && scheduler_.visible()) {
             wait = playingMaxWait;
         }
@@ -727,6 +759,7 @@ void App::runLoop()
         if (running_ && scheduler_.frameDue(Clock::now())) {
             renderFrame();
         }
+        saveSettingsIfDue(Clock::now());
         if (running_ && !player_) {
             startAudio();
             if (pendingOpen_) {
@@ -764,6 +797,14 @@ void App::handleEvent(const SDL_Event& event)
     case SDL_EVENT_WINDOW_OCCLUDED:
     case SDL_EVENT_WINDOW_EXPOSED:
         updateVisibility();
+        if (event.type == SDL_EVENT_WINDOW_RESTORED || event.type == SDL_EVENT_WINDOW_MAXIMIZED) {
+            noteWindowPlacement();
+        }
+        break;
+
+    case SDL_EVENT_WINDOW_MOVED:
+    case SDL_EVENT_WINDOW_RESIZED:
+        noteWindowPlacement();
         break;
 
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
@@ -780,6 +821,9 @@ void App::handleEvent(const SDL_Event& event)
         if (event.type == openFileEvent.load()) {
             const std::unique_ptr<std::string> path(static_cast<std::string*>(event.user.data1));
             onOpenDialogClosed(path.get());
+            return;
+        }
+        if (handleSettingsEvent(event)) {
             return;
         }
 #ifndef NDEBUG
@@ -830,6 +874,8 @@ void App::runDebugAction()
         commands.nextSubtune = true;
     } else if (action == "previous") {
         commands.previousSubtune = true;
+    } else if (action == "settings") {
+        commands.openSettings = true;
     } else if (action.starts_with("seek:")) {
         commands.seekMs = std::strtoull(action.c_str() + 5, nullptr, 10);
     } else if (action.starts_with("device:")) {
@@ -1007,14 +1053,17 @@ void App::renderFrame()
         displayLink_->resume(); // before the swap, which waits for it
     }
 
-    // Before the player starts, a tune from the command line already shows as loading.
+    // Before the player starts, what the settings will give it (and a tune from the command
+    // line shows as loading); the self-test has neither.
     const PlayerSnapshot& snapshot = player_         ? player_->snapshot()
-                                     : pendingOpen_ ? loadingPlayer
+                                     : interactive_ ? snapshotBeforePlayer()
                                                     : noPlayer;
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     const ui::Commands commands = mainWindow_.draw(snapshot, outputView(), notice_);
+    const ui::SettingsEdits settingsEdits =
+        settingsWindow_.draw(settings_, settingsStatus(snapshot));
     ImGui::Render();
 
     int width = 0;
@@ -1051,6 +1100,8 @@ void App::renderFrame()
     rendering_ = false;
 
     applyCommands(commands, snapshot);
+    applySettingsEdits(settingsEdits, snapshot);
+    notePanels();
 }
 
 void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
@@ -1060,6 +1111,25 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     if (c.openFile) {
         showOpenDialog();
+    }
+    if (c.openSettings) {
+        settingsWindow_.open();
+        scheduler_.requestFrame();
+    }
+    // What the panels change is kept for the next launch.
+    if (c.engine) {
+        settings_.engine = *c.engine;
+        settings_.engine.sampleRate = EngineSettings{}.sampleRate; // the output decides it
+        beforePlayer_.requestedEngine = settings_.engine;
+        settingsChanged();
+    }
+    if (c.volume || c.muted || c.device) {
+        settings_.volume = c.volume.value_or(settings_.volume);
+        settings_.muted = c.muted.value_or(settings_.muted);
+        settings_.outputDevice = c.device.value_or(settings_.outputDevice);
+        beforePlayer_.volume = settings_.volume;
+        beforePlayer_.muted = settings_.muted;
+        settingsChanged();
     }
     const bool playerCommand = c.playPause || c.stop || c.previousSubtune || c.nextSubtune ||
                                c.subtune || c.seekMs || c.engine || c.listDevices || c.device ||
@@ -1180,6 +1250,10 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     notice_.clear();
     logged_.seekRequested.reset();
     lastDirectory_ = utf8FromPath(fsPath.parent_path());
+    if (lastDirectory_ != settings_.lastDirectory) {
+        settings_.lastDirectory = lastDirectory_;
+        settingsChanged();
+    }
     // A missing or bad file shows up as the player's error, and what plays keeps playing.
     if (player_) {
         wakeDevice();
