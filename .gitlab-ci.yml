@@ -1,0 +1,188 @@
+# flipSID CI (DESIGN §2.2): one job per platform fetches the pinned externals, builds a
+# release preset from CMakePresets.json, runs the unit tests and keeps what we ship as
+# artifacts for two weeks. No deploy.
+#
+# Build and test share a job: the tests take seconds, while a separate test job would
+# start another VM (minutes on Windows and macOS, all of it billed) and need the test
+# binary passed along. The scripts in ci/ do the work, so a job can be reproduced outside
+# GitLab.
+#
+# Compute minutes: the dahliazone group is on GitLab.com's Free tier, 400 minutes a month
+# shared by all its projects. Linux and Windows count 1 minute per minute, macOS 6. To make
+# them last:
+# - Jobs only run when something that goes into the build changed (.code-changes), so a
+#   docs-only push starts no pipeline. "Run pipeline" in the web UI always runs them.
+# - In merge requests Windows waits for a manual start; it runs by itself on main.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    # "Run pipeline" in the web UI, e.g. to try the macOS job on another branch.
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+stages:
+  - build
+
+default:
+  # A newer push to the same branch or merge request cancels the running pipeline.
+  interruptible: true
+  # Hosted runners, the Windows ones in particular (beta), sometimes fail to start a job.
+  retry:
+    max: 1
+    when:
+      - runner_system_failure
+      - scheduler_failure
+      - api_failure
+
+variables:
+  # CMake for the Linux and macOS jobs, from pip. flipSID needs 3.25+; pinned to the version
+  # the Ubuntu 20.04 and macOS checks used (2026-09), so a CMake release can't change the
+  # build unannounced. Newer ones install on 20.04 too (manylinux2014 wheels); bump on purpose.
+  CMAKE_PIP_SPEC: "cmake==4.0.3"
+
+# What goes into a build or into CI itself. A push or merge request that touches none of
+# these (docs/, CLAUDE.md, scripts/) gets no jobs. Every job must use it in all its rules:
+# a pipeline with even one job left in it (a manual one too) cancels the running one.
+.code-changes: &code-changes
+  - .gitlab-ci.yml
+  - .gitattributes
+  - ci/**/*
+  - CMakeLists.txt
+  - CMakePresets.json
+  - cmake/**/*
+  - lib/fetch_externals.*
+  - lib/cmake/**/*
+  - src/**/*
+  - apps/**/*
+  - tools/**/*
+  - tests/**/*
+  - assets/**/*
+
+# The lib/ clones are ~750 MB, mostly SDL, ImGui and miniaudio history. Fetching them took
+# ~3 minutes in a local run of the Linux job and 3 s with the clones restored (2026-09;
+# GitLab's own network is unmeasured), so keep them between pipelines.
+# - Only the clone directories: caching lib/ itself would restore stale copies of the
+#   tracked fetch scripts over the checkout. A library missing from this list is still
+#   fetched, just not cached.
+# - The fetch script moves restored clones to their pins, and the key changes with the
+#   fetch scripts (so with every pin bump) anyway.
+# - One cache per job, so each platform gets its own clones.
+# - Saved only from successful jobs, so an interrupted clone can't poison it.
+# - Every job uploads it again (the fetch touches each clone's .git), ~750 MB. If that
+#   turns out slower than cloning, drop the cache, or pull it only outside main (that
+#   needs unprotect: true, since merge requests don't see main's protected cache).
+# - Fastest compression: the clones are mostly git packs, which are compressed already.
+# - Not used on Windows (see the windows job).
+.externals-cache:
+  variables:
+    FF_USE_FASTZIP: "true"
+    CACHE_COMPRESSION_LEVEL: "fastest"
+  cache:
+    key:
+      files:
+        - lib/fetch_externals.sh
+        - lib/fetch_externals.cmd
+      prefix: externals-$CI_JOB_NAME
+    paths:
+      - lib/SDL3/
+      - lib/ocornut-imgui/
+      - lib/miniaudio/
+      - lib/yyjson/
+      - lib/libebur128/
+      - lib/libsidplayfp/
+      - lib/libresidfp/
+      - lib/resid/
+      - lib/doctest/
+      - lib/trompeloeil/
+
+# dist/ holds the app (and flipsid-render when the build has one) with COPYING; the JUnit
+# report puts the test results into merge requests. "always" so a failed test run still
+# reports; dist/ is only written after the tests pass.
+.artifacts:
+  artifacts:
+    when: always
+    expire_in: 2 weeks
+    paths:
+      - dist/
+    reports:
+      junit: ctest-junit.xml
+
+# The Linux baseline (DESIGN §2.2): Ubuntu 20.04 (glibc 2.31) with GCC 10. The binary built
+# here needs glibc 2.29+ and GLIBCXX_3.4.26 (measured 2026-09; ci/build.sh prints both).
+linux:
+  stage: build
+  extends:
+    - .externals-cache
+    - .artifacts
+  image: ubuntu:20.04
+  rules:
+    - changes: *code-changes
+  variables:
+    CC: gcc-10
+    CXX: g++-10
+  before_script:
+    - bash ci/install_ubuntu_deps.sh
+  script:
+    - bash ci/build.sh release
+  artifacts:
+    name: flipsid-linux-x86_64-$CI_COMMIT_SHORT_SHA
+
+# Windows Server 2022 VM with Visual Studio 2022 Build Tools (C++ workload), CMake, Git
+# and Chocolatey; the shell is PowerShell. ci/build.ps1 imports the MSVC environment.
+# - Manual in merge requests (it runs again on main after the merge), automatic on main
+#   and in web-started pipelines.
+# - No cache: on GitLab's Windows runners it's slow (a forum report from 2024-09 measured
+#   minutes to restore and save a few hundred MB, against seconds on Linux; not checked
+#   here), and 750 MB would likely cost more than cloning. So every run clones.
+windows:
+  stage: build
+  extends:
+    - .artifacts
+  tags:
+    - saas-windows-medium-amd64
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: *code-changes
+      when: manual
+      allow_failure: true
+    - changes: *code-changes
+  script:
+    - powershell -NoProfile -ExecutionPolicy Bypass -File ci\build.ps1 -Preset windows-release
+  artifacts:
+    name: flipsid-windows-x64-$CI_COMMIT_SHORT_SHA
+
+# macOS runners need GitLab Premium or Ultimate, and the dahliazone group is on Free. So
+# the job waits for a manual start and may fail (with no runner it stays pending until it
+# times out) without failing the pipeline. Once macOS runners are available, add the CI/CD
+# variable FLIPSID_MACOS_CI = 1 to run it in every pipeline, with "Protect variable"
+# unticked: merge request pipelines from unprotected branches don't see protected ones.
+# - Image: GitLab keeps two GA images and removes the older one three months after a newer
+#   one goes GA. macos-27-xcode-27 is in beta (2026-09), so expect to bump this in 2027.
+#   Xcode 26 builds release-universal for macOS 11.0 (checked locally with 26.1.1).
+# - The timeout caps what a hung job can cost at 6 minutes per minute.
+macos:
+  stage: build
+  extends:
+    - .externals-cache
+    - .artifacts
+  tags:
+    - saas-macos-medium-m1
+  image: macos-26-xcode-26
+  timeout: 30 minutes
+  rules:
+    - if: $FLIPSID_MACOS_CI == "1"
+      changes: *code-changes
+    - changes: *code-changes
+      when: manual
+      allow_failure: true
+  before_script:
+    # The image has no cmake or ninja. pip's wheels are universal and pinned like the
+    # Linux job's, without a Homebrew update.
+    - python3 -m venv "$HOME/ci-tools"
+    - $HOME/ci-tools/bin/pip install --quiet --disable-pip-version-check "$CMAKE_PIP_SPEC" ninja
+    - export PATH="$HOME/ci-tools/bin:$PATH"
+  script:
+    - bash ci/build.sh release-universal
+  artifacts:
+    name: flipsid-macos-universal-$CI_COMMIT_SHORT_SHA

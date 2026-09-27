@@ -94,7 +94,10 @@ recording feature (§8) will need.
   `windows-debug` / `windows-release` (MSVC + Ninja from a developer prompt). CMake 3.25+.
 - **Toolchain minimums [PROPOSED]**: GCC 10, Clang with libstdc++ 10 or libc++, MSVC 19.29
   (VS 2019 16.10), AppleClang from Xcode 13. A configure-time check stops older ones. Ubuntu
-  20.04 builds with its `g++-10` package (checked in Docker, 2026-09).
+  20.04 builds with its `g++-10` package (checked in Docker, 2026-09). That Linux release
+  binary needs **glibc 2.29+** and **GLIBCXX_3.4.26** (libstdc++ from GCC 9), measured on
+  x86_64 and aarch64 (2026-09), so Debian 10 and RHEL 8 (glibc 2.28) can't run it
+  **[OPEN]**.
 - SDL is built static with the subsystems we don't use switched off: audio (miniaudio
   does that), GPU, render, camera, joystick/gamepad, haptic, HIDAPI, sensor, OpenGL ES,
   Vulkan, Metal, offscreen and KMSDRM. Video, events, power, dialog and tray stay on. On
@@ -106,6 +109,22 @@ recording feature (§8) will need.
   which finds HVSC via `$FLIPSID_HVSC_DIR` or a `C64Music/` above the source dir and is
   reported as **Skipped** when it's missing. Engine tests use a tiny hand-made PSID built
   in memory.
+- **CI [PROPOSED]** (GitLab, `.gitlab-ci.yml` + `ci/`): one job per platform builds a
+  release preset, runs `ctest` and keeps the app plus `COPYING` as a 2-week artifact.
+
+  | Job | Runner | Preset | Starts |
+  |---|---|---|---|
+  | `linux` | `ubuntu:20.04` + GCC 10 (hosted, x86_64) | `release` | automatically |
+  | `windows` | `saas-windows-medium-amd64` (VS 2022 Build Tools) | `windows-release` | automatically on `main`, manually in merge requests |
+  | `macos` | `saas-macos-medium-m1`, `macos-26-xcode-26` | `release-universal` | manually (needs Premium, see Open questions); CI/CD variable `FLIPSID_MACOS_CI=1` makes it automatic |
+
+  - Jobs only run when a build input changed (sources, CMake, `lib/cmake/`, the fetch
+    scripts, `ci/`), so docs-only pushes cost nothing. The group's Free tier has 400
+    compute minutes a month; Linux and Windows count 1×, macOS 6×.
+  - Externals are fetched with `lib/fetch_externals.*` over HTTPS (CI has no SSH key).
+    Linux and macOS cache the clones (~750 MB) per job, keyed on the fetch scripts; Windows
+    clones every run, because the hosted Windows cache is reported to take minutes (not
+    measured here).
 - Packaging via CPack: DMG (macOS), zip/installer (Windows), AppImage/tarball (Linux).
 
 ### 2.5 Binary size
@@ -608,6 +627,10 @@ Which API the installed firmware supports must be verified before building on it
 - **Generated libsidplayfp files**: taken from the release tarball and tracked, over
   building the 6502 drivers with `xa65` (one more build tool for three files that change
   rarely).
+- **CI**: GitLab's hosted runners over self-hosted ones (nothing to maintain; the cost is
+  the Free tier's 400 minutes a month and no macOS without Premium). Build and tests share
+  one job per platform over separate test jobs: each job is another VM, billed, while the
+  tests take ~15 s. Windows uses no cache (reportedly slower than cloning there).
 
 ## Open questions
 
@@ -619,3 +642,9 @@ Which API the installed firmware supports must be verified before building on it
   it unmodified, under its original filename, but only in software that's free to end
   users, and it isn't an open-source license. Decision: keep it out of the repo; use it
   only for PETSCII content, loaded from the user's VICE/ROM directory (§5.5).
+- **macOS CI**: GitLab's hosted macOS runners need Premium (the group is on Free), so the
+  `macos` job can't run yet. Options: Premium, a self-hosted runner on a Mac, or keep
+  checking macOS builds locally (§2.2).
+- **Linux floor**: the GCC 10 build on Ubuntu 20.04 needs glibc 2.29+ and GLIBCXX_3.4.26,
+  which rules out Debian 10 and RHEL 8. Accept that as what "distros from ~2020" means, or
+  build on an older base (§2.2)?
