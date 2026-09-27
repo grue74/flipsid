@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cinttypes>
 #include <utility>
+#include <vector>
 
 namespace flipsid::player_detail {
 namespace {
@@ -60,8 +61,21 @@ TuneInfo::Clock clockFrom(SidTuneInfo::clock_t clock)
     }
 }
 
-std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const std::string& path,
-                                             const char* md5, std::uint16_t powerOnDelay)
+// libsidplayfp doesn't expose the PSID/RSID header version, so read it from the file:
+// the magic ID, then the version as a big-endian 16-bit word.
+std::uint16_t formatVersion(const std::vector<std::uint8_t>& data)
+{
+    if (data.size() < 6) {
+        return 0;
+    }
+    const bool sid = (data[0] == 'P' || data[0] == 'R') && data[1] == 'S' && data[2] == 'I' &&
+                     data[3] == 'D';
+    return sid ? static_cast<std::uint16_t>(data[4] << 8 | data[5]) : 0;
+}
+
+std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const TuneFiles& files,
+                                             const std::string& path, const char* md5,
+                                             std::uint16_t powerOnDelay)
 {
     const SidTuneInfo& header = *tune.getInfo();
     auto info = std::make_shared<TuneInfo>();
@@ -71,6 +85,7 @@ std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const std::str
     info->author = strings > 1 ? latin1ToUtf8(header.infoString(1)) : std::string();
     info->released = strings > 2 ? latin1ToUtf8(header.infoString(2)) : std::string();
     info->format = header.formatString() != nullptr ? header.formatString() : "";
+    info->formatVersion = formatVersion(files.data);
     info->md5 = md5;
     info->subtunes = header.songs();
     info->startSubtune = header.startSong();
@@ -310,7 +325,7 @@ void Worker::load(Command& command)
         char md5[SidTune::MD5_LENGTH + 1] = {};
         tune->createMD5New(md5);
         delay = powerOnDelayFor(md5);
-        info = makeTuneInfo(*tune, command.name, md5, delay);
+        info = makeTuneInfo(*tune, *files, command.name, md5, delay);
         const std::uint32_t subtune = command.subtune >= 1 && command.subtune <= info->subtunes
                                           ? command.subtune
                                           : info->startSubtune;

@@ -44,6 +44,7 @@ struct TuneInfo {
     std::string author;
     std::string released;
     std::string format; // libsidplayfp's description, e.g. "PlaySID one-file format (PSID)"
+    std::uint16_t formatVersion = 0; // PSID/RSID header version (1-4); 0 for other formats
     std::string md5;    // HVSC's MD5 (the one Songlengths.md5 uses since HVSC #68)
     std::uint32_t subtunes = 0;
     std::uint32_t startSubtune = 0; // 1-based

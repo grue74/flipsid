@@ -155,6 +155,8 @@ TEST_CASE("Player plays a tune from memory into the ring")
     CHECK(s.tune->subtunes == 3);
     CHECK(s.tune->startSubtune == 1);
     CHECK(s.tune->md5.size() == 32);
+    CHECK(s.tune->format == "PlaySID one-file format (PSID)");
+    CHECK(s.tune->formatVersion == 2);
     CHECK(s.tune->chips[0] == TuneInfo::Chip::Mos6581);
     CHECK(s.tune->clock == TuneInfo::Clock::Pal);
     CHECK(s.subtune == 1);
