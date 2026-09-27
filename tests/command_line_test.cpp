@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// flipsid's command line: flipsid [--subtune N] [file.sid] | --version | --help | --self-test
+
+#include "command_line.h"
+
+#include <doctest/doctest.h>
+
+#include <initializer_list>
+#include <vector>
+
+namespace flipsid {
+namespace {
+
+CommandLine parse(std::initializer_list<const char*> args)
+{
+    std::vector<const char*> argv{"flipsid"};
+    argv.insert(argv.end(), args.begin(), args.end());
+    return parseCommandLine(static_cast<int>(argv.size()), argv.data());
+}
+
+TEST_CASE("command line: no arguments runs the app with nothing opened")
+{
+    const CommandLine result = parse({});
+    CHECK(result.action == CommandLine::Action::Run);
+    CHECK(result.file.empty());
+    CHECK(result.subtune == 0);
+    CHECK(result.error.empty());
+}
+
+TEST_CASE("command line: a file and a subtune, in any order")
+{
+    CommandLine result = parse({"Commando.sid"});
+    CHECK(result.file == "Commando.sid");
+    CHECK(result.subtune == 0);
+
+    result = parse({"--subtune", "3", "Commando.sid"});
+    CHECK(result.error.empty());
+    CHECK(result.file == "Commando.sid");
+    CHECK(result.subtune == 3);
+
+    result = parse({"Commando.sid", "--subtune=256"});
+    CHECK(result.error.empty());
+    CHECK(result.subtune == 256);
+}
+
+TEST_CASE("command line: bad subtunes are errors")
+{
+    for (const char* value : {"0", "257", "-1", "3x", "", "three"}) {
+        CAPTURE(value);
+        CHECK_FALSE(parse({"--subtune", value, "a.sid"}).error.empty());
+    }
+    CHECK_FALSE(parse({"--subtune=0"}).error.empty());
+    CHECK(parse({"a.sid", "--subtune"}).error == "--subtune needs a number");
+}
+
+TEST_CASE("command line: the info actions end parsing")
+{
+    CHECK(parse({"--version"}).action == CommandLine::Action::Version);
+    CHECK(parse({"--help"}).action == CommandLine::Action::Help);
+    CHECK(parse({"-h"}).action == CommandLine::Action::Help);
+    CHECK(parse({"--self-test"}).action == CommandLine::Action::SelfTest);
+    // Whatever follows isn't looked at.
+    CHECK(parse({"--version", "--bogus"}).error.empty());
+}
+
+TEST_CASE("command line: unknown options and extra files are errors")
+{
+    CHECK(parse({"--bogus"}).error == "unknown option '--bogus'");
+    CHECK(parse({"-x", "a.sid"}).error == "unknown option '-x'");
+    // Errors before an info action still count.
+    CHECK_FALSE(parse({"--bogus", "--version"}).error.empty());
+    CHECK(parse({"a.sid", "b.sid"}).error == "only one file can be given, got 'a.sid' and 'b.sid'");
+}
+
+TEST_CASE("command line: -- ends the options")
+{
+    const CommandLine result = parse({"--", "--weird-name.sid"});
+    CHECK(result.error.empty());
+    CHECK(result.file == "--weird-name.sid");
+
+    // A lone "-" is a file name too, not an option.
+    CHECK(parse({"-"}).file == "-");
+}
+
+TEST_CASE("command line: macOS process serial numbers are ignored")
+{
+    const CommandLine result = parse({"-psn_0_1234567", "a.sid"});
+    CHECK(result.error.empty());
+    CHECK(result.file == "a.sid");
+}
+
+TEST_CASE("command line: UTF-8 paths pass through unchanged")
+{
+    const char* path = "/Users/me/Musik/Gr\xc3\xb6nholm \xe2\x80\x93 Tune.sid";
+    CHECK(parse({path}).file == path);
+}
+
+} // namespace
+} // namespace flipsid

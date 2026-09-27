@@ -1,18 +1,48 @@
 # The flipSID player.
 #
-# A console executable for now: the macOS app bundle (MACOSX_BUNDLE) and the Windows GUI
-# subsystem (WIN32_EXECUTABLE) come with the real window (#131) and packaging.
+# macOS: an app bundle, flipSID.app. The bundle's Info.plist is what makes it a proper
+# app: its name in the menu bar and Dock, Retina rendering, the integrated GPU on
+# dual-GPU Macs (NSSupportsAutomaticGraphicsSwitching), and later file associations,
+# microphone access for recording (§8) and a DMG. The executable inside,
+# flipSID.app/Contents/MacOS/flipSID, still runs from a terminal with arguments.
+# Windows: a GUI-subsystem exe (no console window); SDL_main supplies WinMain.
+# Linux: a plain executable.
 
-add_executable(flipsid main.cpp)
+# The command line parser on its own, so the tests can link it.
+add_library(flipsid_cli STATIC command_line.cpp)
+add_library(flipsid::cli ALIAS flipsid_cli)
+target_include_directories(flipsid_cli PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+flipsid_configure_target(flipsid_cli)
+
+add_executable(flipsid
+    app.cpp
+    main.cpp
+)
 
 target_link_libraries(flipsid PRIVATE
+    flipsid::cli
+    flipsid::log
+    flipsid::ui
     flipsid::version
     ext::SDL3
     ext::imgui
     ext::miniaudio
-    ext::yyjson
-    ext::ebur128
-    ext::sidplayfp
 )
+
+if(APPLE)
+    target_sources(flipsid PRIVATE macos/display_link.cpp)
+    target_link_libraries(flipsid PRIVATE "-framework CoreVideo")
+    set_target_properties(flipsid PROPERTIES
+        MACOSX_BUNDLE TRUE
+        OUTPUT_NAME flipSID
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist.in"
+        MACOSX_BUNDLE_BUNDLE_NAME flipSID
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.dahliazone.flipsid
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    )
+elseif(WIN32)
+    set_target_properties(flipsid PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 
 flipsid_configure_app(flipsid)
