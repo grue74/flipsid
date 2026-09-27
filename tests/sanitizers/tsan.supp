@@ -1,0 +1,7 @@
+# ThreadSanitizer suppressions for the tsan preset (CMakePresets.json passes this file in
+# TSAN_OPTIONS). Only races in third-party code we don't patch belong here.
+
+# libresidfp builds its filter tables on several threads that share a noise generator
+# without a lock (upstream bug, DESIGN §2.4). It only adds noise to the table values,
+# which is why reSIDfp's output differs by a few LSB between runs.
+race:reSIDfp::FilterModelConfig::Randomnoise::getNoise

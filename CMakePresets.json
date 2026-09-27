@@ -45,6 +45,36 @@
             }
         },
         {
+            "name": "tsan",
+            "displayName": "Debug with ThreadSanitizer (macOS, Linux)",
+            "inherits": "debug",
+            "cacheVariables": {
+                "CMAKE_C_FLAGS": "-fsanitize=thread -O1",
+                "CMAKE_CXX_FLAGS": "-fsanitize=thread -O1",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
+            },
+            "condition": {
+                "type": "notEquals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "asan",
+            "displayName": "Debug with AddressSanitizer and UBSan (macOS, Linux)",
+            "inherits": "debug",
+            "cacheVariables": {
+                "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -O1",
+                "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -O1",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+            },
+            "condition": {
+                "type": "notEquals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
             "name": "windows-base",
             "hidden": true,
             "inherits": "base",
@@ -84,6 +114,8 @@
         { "name": "debug", "configurePreset": "debug" },
         { "name": "release", "configurePreset": "release" },
         { "name": "release-universal", "configurePreset": "release-universal" },
+        { "name": "tsan", "configurePreset": "tsan" },
+        { "name": "asan", "configurePreset": "asan" },
         { "name": "windows-debug", "configurePreset": "windows-debug" },
         { "name": "windows-release", "configurePreset": "windows-release" }
     ],
@@ -96,6 +128,23 @@
         { "name": "debug", "inherits": "base", "configurePreset": "debug" },
         { "name": "release", "inherits": "base", "configurePreset": "release" },
         { "name": "release-universal", "inherits": "base", "configurePreset": "release-universal" },
+        {
+            "name": "tsan",
+            "inherits": "base",
+            "configurePreset": "tsan",
+            "environment": {
+                "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1:suppressions=${sourceDir}/tests/sanitizers/tsan.supp"
+            }
+        },
+        {
+            "name": "asan",
+            "inherits": "base",
+            "configurePreset": "asan",
+            "environment": {
+                "ASAN_OPTIONS": "strict_string_checks=1",
+                "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
+            }
+        },
         { "name": "windows-debug", "inherits": "base", "configurePreset": "windows-debug" },
         { "name": "windows-release", "inherits": "base", "configurePreset": "windows-release" }
     ]
