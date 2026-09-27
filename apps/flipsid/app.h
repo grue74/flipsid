@@ -80,6 +80,10 @@ private:
     void handleEvent(const SDL_Event& event);
     // Takes the player's snapshot, logs what changed and schedules the frames that show it.
     void updatePlayer();
+    // Stops the audio device after a while without playing, and starts it again before
+    // anything plays (deviceIdleStop in app.cpp).
+    void updateDeviceIdle(const PlayerSnapshot& snapshot);
+    void wakeDevice();
     void logPlayerChanges(const PlayerSnapshot& snapshot);
     void schedulePlayerFrames(const PlayerSnapshot& snapshot);
     void renderFrame();
@@ -118,6 +122,8 @@ private:
     bool outputOpen_ = false;
     std::string outputError_;
     std::optional<ui::FrameScheduler::TimePoint> lastReopen_; // after a lost device
+    std::optional<ui::FrameScheduler::TimePoint> deviceIdleAt_; // when to stop it
+    bool deviceIdle_ = false; // stopped by updateDeviceIdle()
     std::string notice_; // for the status bar
     struct PendingOpen {
         std::string path;

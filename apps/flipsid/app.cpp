@@ -57,6 +57,11 @@ constexpr auto busyPollInterval = milliseconds(100);
 // The audible position moves in device periods (about 10 ms), so the frame for the next
 // whole second comes a little after it.
 constexpr auto secondTickSlack = milliseconds(15);
+// The audio device runs only while something plays or is about to: a running output
+// keeps the machine from idle sleep (macOS: coreaudiod's PreventUserIdleSystemSleep) and
+// wakes its audio thread every period. After this long without playing it's stopped, and
+// it starts again before anything plays.
+constexpr auto deviceIdleStop = std::chrono::seconds(5);
 // A device that's lost again this soon after reopening isn't reopened automatically.
 constexpr auto reopenBackoff = std::chrono::seconds(2);
 constexpr auto underrunLogInterval = std::chrono::seconds(5);
@@ -587,16 +592,23 @@ void App::stopAudio()
 bool App::openOutput(std::string deviceId)
 {
     outputParams_.deviceId = std::move(deviceId);
-    // Player::openOutput() logs the device it got, or why it failed.
+    // Player::openOutput() logs the device it got, or why it failed. It starts the
+    // device, which updateDeviceIdle() stops again if nothing plays.
     const bool ok = player_->openOutput(outputParams_);
+    deviceIdle_ = false;
+    deviceIdleAt_.reset();
     refreshOutputInfo();
     return ok;
 }
 
 void App::refreshOutputInfo()
 {
+    // Stopped counts as open: that's the device resting while nothing plays.
+    const AudioOutput::DeviceState state =
+        output_ ? output_->stats().state : AudioOutput::DeviceState::Closed;
     outputOpen_ = output_ && output_->isOpen() &&
-                  output_->stats().state == AudioOutput::DeviceState::Running;
+                  (state == AudioOutput::DeviceState::Running ||
+                   state == AudioOutput::DeviceState::Stopped);
     activeDevice_ = outputOpen_ ? output_->activeDevice() : AudioOutput::ActiveDevice{};
     if (outputOpen_) {
         outputError_.clear();
@@ -648,7 +660,13 @@ void App::runLoop()
 {
     running_ = true;
     while (running_) {
-        const auto wait = scheduler_.timeUntilNextFrame(Clock::now());
+        const auto now = Clock::now();
+        auto wait = scheduler_.timeUntilNextFrame(now);
+        // Not a frame: stopping an idle audio device is due then, visible window or not.
+        if (deviceIdleAt_) {
+            const Clock::duration untilIdle = std::max(*deviceIdleAt_ - now, Clock::duration::zero());
+            wait = wait ? std::min(*wait, untilIdle) : untilIdle;
+        }
         if (displayLink_ && (!wait || *wait > displayLinkIdleThreshold)) {
             displayLink_->pause();
         }
@@ -797,6 +815,41 @@ void App::updatePlayer()
     pollOutputEvents();
     logPlayerChanges(snapshot);
     schedulePlayerFrames(snapshot);
+    updateDeviceIdle(snapshot);
+}
+
+void App::updateDeviceIdle(const PlayerSnapshot& s)
+{
+    const auto now = Clock::now();
+    const bool running = output_->stats().state == AudioOutput::DeviceState::Running;
+    if (!running || s.state == PlayState::Playing || s.busy) {
+        deviceIdleAt_.reset();
+        return;
+    }
+    if (!deviceIdleAt_) {
+        deviceIdleAt_ = now + deviceIdleStop;
+    } else if (now >= *deviceIdleAt_) {
+        output_->stop();
+        deviceIdleAt_.reset();
+        deviceIdle_ = true;
+        logInfo("audio output: stopped while nothing plays");
+    }
+}
+
+void App::wakeDevice()
+{
+    if (!deviceIdle_ || !output_) {
+        return;
+    }
+    deviceIdle_ = false;
+    const auto start = Clock::now();
+    if (output_->start()) {
+        logInfo("audio output: started again in %lld ms", elapsedMs(start, Clock::now()));
+    } else {
+        // Most likely gone while stopped: open it afresh, as after a lost device.
+        logWarn("audio output: %s; opening it again", output_->lastError().c_str());
+        openOutput(outputParams_.deviceId);
+    }
 }
 
 void App::logPlayerChanges(const PlayerSnapshot& s)
@@ -970,6 +1023,11 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     // They all change what the next frame shows (the device list, the requested engine,
     // the busy state).
     scheduler_.requestFrame();
+    const bool mayPlay = (c.playPause && s.state != PlayState::Playing) || c.previousSubtune ||
+                         c.nextSubtune || c.subtune || (c.seekMs && s.state == PlayState::Playing);
+    if (mayPlay) {
+        wakeDevice();
+    }
     if (c.stop || c.previousSubtune || c.nextSubtune || c.subtune) {
         logged_.seekRequested.reset(); // what the log would time is gone
     }
@@ -1068,6 +1126,7 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     lastDirectory_ = utf8FromPath(fsPath.parent_path());
     // A missing or bad file shows up as the player's error, and what plays keeps playing.
     if (player_) {
+        wakeDevice();
         player_->load(fullPath, static_cast<std::uint32_t>(std::max(subtune, 0)));
     }
 }
