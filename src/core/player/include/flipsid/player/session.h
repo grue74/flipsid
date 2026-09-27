@@ -44,6 +44,9 @@ struct SessionInfo {
     std::uint32_t lineage = 0;
     // The output format the session renders for (AudioRing generation, see Player).
     std::uint32_t generation = 0;
+    // Which load of a tune the session plays (the worker counts them), so the UI can tell
+    // a new tune's sessions from the last one's.
+    std::uint32_t tuneId = 0;
     std::uint32_t subtune = 0; // 1-based
     std::uint32_t sampleRate = 0;
     std::uint32_t channels = 0;
@@ -75,6 +78,7 @@ struct SessionParams {
     std::uint32_t serial = 0;
     std::uint32_t lineage = 0;
     std::uint32_t generation = 0;
+    std::uint32_t tuneId = 0;
 };
 
 // How the chips' outputs add up to the left and right channel, in float gains that also

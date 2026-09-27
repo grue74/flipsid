@@ -192,6 +192,7 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
     info.serial = params.serial;
     info.lineage = params.lineage;
     info.generation = params.generation;
+    info.tuneId = params.tuneId;
     info.subtune = tuneInfo.currentSong();
     info.sampleRate = params.sampleRate;
     info.channels = params.channels;

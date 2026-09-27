@@ -113,6 +113,7 @@ struct RenderPosition {
 
 struct WorkerStatus {
     std::shared_ptr<const TuneInfo> tune;
+    std::uint32_t tuneId = 0; // SessionInfo::tuneId of tune's sessions
     std::uint32_t subtune = 0;
     EngineSettings settings;
     PlayerActivity activity = PlayerActivity::Idle;

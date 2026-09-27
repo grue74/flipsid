@@ -210,6 +210,34 @@ TEST_CASE("Player's position follows what the device has read")
     CHECK(s.bufferedFrames <= rate * 150 / 1000);
 }
 
+TEST_CASE("Player says whether what's heard is the loaded tune")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    CHECK_FALSE(player.snapshot().tuneHeard);
+    player.load(data, "a.sid");
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.tuneHeard; }));
+    CHECK(player.snapshot().tune->path == "a.sid");
+
+    // The next tune is loaded, but the device hasn't got to it: what's heard (the chips,
+    // the clock) is still the last tune's.
+    sink.setRunning(false);
+    std::this_thread::sleep_for(100ms); // let a period in flight finish
+    player.load(data, "b.sid");
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.tune && s.tune->path == "b.sid"; }));
+    CHECK_FALSE(player.snapshot().tuneHeard);
+    CHECK(player.snapshot().sidCount == 1);
+    sink.setRunning(true);
+    CHECK(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.tuneHeard; }));
+
+    // A subtune of the same tune is the same tune.
+    player.selectSubtune(2);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 2; }));
+    CHECK(player.snapshot().tuneHeard);
+}
+
 TEST_CASE("Player reports a bad tune and stays usable")
 {
     Rig rig;

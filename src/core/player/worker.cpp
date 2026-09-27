@@ -336,6 +336,7 @@ void Worker::load(Command& command)
     std::unique_ptr<Session> session;
     std::shared_ptr<const TuneInfo> info;
     std::uint16_t delay = 0;
+    const std::uint32_t tuneId = ++loads_;
     if (ok) {
         char md5[SidTune::MD5_LENGTH + 1] = {};
         tune->createMD5New(md5);
@@ -355,6 +356,7 @@ void Worker::load(Command& command)
         params.serial = newSerial();
         params.lineage = params.serial;
         params.generation = out.generation;
+        params.tuneId = tuneId;
         session = Session::create(params, error);
         ok = session != nullptr;
     }
@@ -367,12 +369,14 @@ void Worker::load(Command& command)
 
     files_ = std::move(files);
     tune_ = info;
+    tuneId_ = tuneId;
     powerOnDelay_ = delay;
     subtune_ = session->info().subtune;
     lineage_ = session->info().lineage;
     playingSettings_ = session->info().settings;
     playingTimeline_ = {session->info().timelineOffset, session->info().cyclesPerFrame};
     status_.tune = info;
+    status_.tuneId = tuneId;
     status_.subtune = subtune_;
     logInfo("Playing \"%s\" by %s, subtune %u of %u (%s)", info->title.c_str(),
             info->author.c_str(), subtune_, info->subtunes, command.name.c_str());
@@ -767,6 +771,7 @@ std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const Engine
     params.serial = newSerial();
     params.lineage = lineage.value_or(params.serial);
     params.generation = out.generation;
+    params.tuneId = tuneId_;
     return Session::create(params, error);
 }
 

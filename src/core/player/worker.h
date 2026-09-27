@@ -110,6 +110,8 @@ private:
     EngineSettings settings_;        // for new sessions
     EngineSettings playingSettings_; // of the newest session handed over
     std::uint32_t lineage_ = 0;      // of the newest Replace handed over; 0 before any
+    std::uint32_t tuneId_ = 0;       // SessionInfo::tuneId of its sessions
+    std::uint32_t loads_ = 0;        // tried, for the next tune's id
     // How the newest session handed over maps its timeline to emulated time.
     struct Timeline {
         std::int64_t offset = 0;

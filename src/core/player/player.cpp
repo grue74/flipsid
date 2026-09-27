@@ -59,6 +59,7 @@ struct Player::Impl {
     // The last engine settings asked for, shown until the worker has caught up with them.
     std::optional<EngineSettings> requestedEngine;
     std::uint32_t requestedEngineCommand = 0;
+    std::uint32_t heardTuneId = 0; // of the last session heard
     PlayerSnapshot snapshot;
 };
 
@@ -441,9 +442,11 @@ const PlayerSnapshot& Player::snapshot()
             s.chipOrigins = session.chipOrigins;
             s.clock = session.clock;
             s.clockOrigin = session.clockOrigin;
+            d.heardTuneId = session.tuneId;
             audible = true;
         }
     }
+    s.tuneHeard = hasTune && d.heardTuneId == w.tuneId;
     if (!hasTune) {
         s.subtune = 0;
         s.positionFrames = 0;

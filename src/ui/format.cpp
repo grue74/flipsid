@@ -310,7 +310,7 @@ std::string clockOriginText(ModelOrigin origin)
 std::string emulatedAs(const PlayerSnapshot& snapshot)
 {
     const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
-    if (count == 0) {
+    if (count == 0 || !snapshot.tuneHeard) {
         return {};
     }
     const EngineSettings& engine = snapshot.engine;

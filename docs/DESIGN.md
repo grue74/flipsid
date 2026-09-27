@@ -815,7 +815,9 @@ Keys **[PROPOSED]**:
   libsidplayfp copies SID 1's model where their header doesn't say. Chips with the same
   reason share it ("8580 + 8580 (forced)"); a filter switched off and a digi boost that
   applies are added to the engine. The Chip and Clock rows stay the header's, so the two
-  can be compared; the line is also logged whenever it changes. **[PROPOSED]**
+  can be compared; the line is also logged whenever it changes. From a load until the new
+  tune is heard it shows nothing, rather than the last tune's chips under the new header
+  (`PlayerSnapshot::tuneHeard`). **[PROPOSED]**
 - Tunes open from the command line (one file, `--subtune N`), by drag and drop, or with
   File > Open (SID tunes: sid, psid, rsid, mus, str; it starts in the last folder used this
   session). Folders can't be opened yet.

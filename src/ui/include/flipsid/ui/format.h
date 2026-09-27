@@ -59,7 +59,8 @@ std::string clockOriginText(ModelOrigin origin);
 // What the audible session emulates and why, in a line (Now Playing's "Emulated as", and
 // the log): "reSIDfp, resample · 6581 (from the tune) · PAL (from the tune) · 44.1 kHz".
 // Chips with the same reason share it ("8580 + 8580 (forced)"); a filter switched off
-// and a digi boost that applies are mentioned. Empty while nothing has been heard.
+// and a digi boost that applies are mentioned. Empty until the snapshot's tune has been
+// heard (a new one's header would otherwise show with the last tune's chips).
 std::string emulatedAs(const PlayerSnapshot& snapshot);
 
 // Where a relative seek (-10 s / +10 s) goes: from the target of a seek that hasn't been

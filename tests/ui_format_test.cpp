@@ -142,6 +142,9 @@ TEST_CASE("ui format: what the playing session emulates, and why")
     s.clock = ClockMode::Pal;
     s.clockOrigin = ModelOrigin::Tune;
     s.sampleRate = 44100;
+    // Still the last tune's session: the new one's header mustn't get its chips.
+    CHECK(emulatedAs(s).empty());
+    s.tuneHeard = true;
     CHECK(emulatedAs(s) ==
           "reSIDfp, resample \xC2\xB7 6581 (from the tune) \xC2\xB7 PAL (from the tune) \xC2\xB7 44.1 kHz");
 

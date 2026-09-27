@@ -166,8 +166,9 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
             ImGui::TextUnformatted(addresses.c_str());
         }
 
-        // Nothing until the tune has been heard: the settings alone don't say what
-        // libsidplayfp makes of the header.
+        // Nothing until this tune has been heard: the settings alone don't say what
+        // libsidplayfp makes of the header, and until then the snapshot has the last
+        // tune's.
         if (const std::string emulated = emulatedAs(player); !emulated.empty()) {
             rowLabel("Emulated as");
             textWrapped(emulated);

@@ -92,6 +92,9 @@ struct PlayerSnapshot {
     std::array<ModelOrigin, 3> chipOrigins{};
     ClockMode clock = ClockMode::Pal;  // resolved: Pal or Ntsc
     ModelOrigin clockOrigin = ModelOrigin::Tune;
+    // Whether what's heard (the fields above) is `tune`: false from a load until the new
+    // tune is heard, while they still describe the one before it.
+    bool tuneHeard = false;
 
     // The settings new sessions use. Differs from engine while a switch is on its way.
     EngineSettings requestedEngine;
