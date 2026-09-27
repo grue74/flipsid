@@ -83,6 +83,36 @@ inline constexpr std::uint8_t volumeDigiPlay[] = {
     0xA5, 0xFB, 0x49, 0x0F, 0x85, 0xFB, 0x8D, 0x18, 0xD4, 0x60,
 };
 
+// An emulation failure, as a broken tune has: the play routine counts down from 25 in
+// $FC and then runs a JAM opcode ($02), which stops the CPU half a second in (PAL).
+//
+//   1003  C6 FC      play:  dec $fc
+//   1005  D0 01             bne done
+//   1007  02                jam
+//   1008  60         done:  rts
+inline constexpr std::uint32_t jamAfterCalls = 25;
+inline constexpr PokeWrite jamInit[] = {
+    {0x00FC, jamAfterCalls}, {0xD418, 0x0F}, {0xD400, 0x45}, {0xD401, 0x1D},
+    {0xD405, 0x00},          {0xD406, 0xF0}, {0xD404, 0x21},
+};
+inline constexpr std::uint8_t jamPlay[] = {0xC6, 0xFC, 0xD0, 0x01, 0x02, 0x60};
+
+// Jams on an 8580 only. Voice 3 runs the combined pulse + sawtooth + triangle waveform,
+// which reads back from OSC3 ($D41B) as values of $80 and up for the top eighth of the
+// oscillator's cycle on reSID's 8580, and never above $7F on its 6581. The play routine
+// jams on the first such read.
+//
+//   1003  AD 1B D4   play:  lda $d41b
+//   1006  30 01             bmi jam
+//   1008  60                rts
+//   1009  02         jam:   jam
+inline constexpr PokeWrite osc3Init[] = {
+    {0xD418, 0x0F}, {0xD400, 0x45}, {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0},
+    {0xD404, 0x21}, {0xD40E, 0x45}, {0xD40F, 0x1D}, {0xD410, 0x00}, {0xD411, 0x00},
+    {0xD412, 0x70},
+};
+inline constexpr std::uint8_t jamOn8580Play[] = {0xAD, 0x1B, 0xD4, 0x30, 0x01, 0x60, 0x02};
+
 inline constexpr std::uint8_t returnOnly[] = {0x60};
 
 inline constexpr std::uint16_t fixtureLoad = 0x1000;
@@ -105,6 +135,7 @@ struct PsidOptions {
     // Middle byte of the second SID's address ($42 is $D420), 0 for none. Makes a PSID v3.
     std::uint8_t secondSid = 0;
     std::string_view name = "Saw Tone";
+    std::string_view author = "flipSID tests";
 };
 
 // A PSID file for the options. Layout from HVSC's DOCUMENTS/SID_file_format.txt, all
@@ -141,7 +172,7 @@ inline std::vector<std::uint8_t> makePsid(const PsidOptions& options = {})
     put16(0x12, 0); // speed, high word
     put16(0x14, 0); // speed, low word
     putText(0x16, options.name);
-    putText(0x36, "flipSID tests");
+    putText(0x36, options.author);
     putText(0x56, "2026 flipSID");
     put16(0x76, options.flags);
     file[0x7A] = options.secondSid;

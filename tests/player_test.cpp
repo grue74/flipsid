@@ -733,6 +733,119 @@ TEST_CASE("Player switches engines while paused, where it paused")
     checkNoUnderruns(rig.output, 0);
 }
 
+TEST_CASE("Player reports an emulation failure and restarts the subtune on play")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    PsidOptions options;
+    options.init = jamInit;
+    options.play = jamPlay;
+    const auto data = makePsid(options);
+    player.setEngineSettings(resid());
+    player.load(data);
+
+    // The CPU jams half a second in: what was rendered plays out, then it's stopped with
+    // the error, and nothing holds the output.
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.errorCount == 1 && s.state == PlayState::Stopped && !s.busy;
+    }));
+    CHECK_FALSE(player.snapshot().lastError.empty());
+    CHECK_FALSE(rig.output.held());
+    const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
+    const std::size_t firstRun = sink.framesRead();
+
+    // Play starts the subtune again from its first frame (and it jams again).
+    player.play();
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.errorCount == 2 && s.state == PlayState::Stopped && !s.busy;
+    }));
+    CHECK_FALSE(rig.output.held());
+    const auto reference = referenceRender(data, resid(), 1, delay, rate / 4);
+    const auto restart = find(sink.frames(), slice(reference, 0, 2400), firstRun > 2400 ? firstRun - 2400 : 0);
+    REQUIRE(restart);
+    CHECK(*restart >= firstRun - 2400);
+    CHECK(firstDifference(slice(sink.frames(), *restart, rate / 4), reference) == -1);
+}
+
+TEST_CASE("Player keeps the old engine when the new one fails while catching up")
+{
+    PsidOptions options;
+    options.init = osc3Init;
+    options.play = jamOn8580Play;
+    const auto data = makePsid(options);
+    EngineSettings on8580 = resid();
+    on8580.chip = ChipModel::Mos8580;
+
+    // The fixture: fine on the 6581, jams early on the 8580.
+    {
+        TuneFiles files;
+        files.name = "tune.sid";
+        files.data = data;
+        SessionParams params;
+        params.files = &files;
+        std::string error;
+        params.settings = resid();
+        auto on6581Session = Session::create(params, error);
+        REQUIRE(on6581Session);
+        CHECK(on6581Session->fastForward(2 * rate, {}) == Session::FastForward::Reached);
+        params.settings = on8580;
+        auto on8580Session = Session::create(params, error);
+        REQUIRE(on8580Session);
+        CHECK(on8580Session->fastForward(rate / 2, {}) == Session::FastForward::Failed);
+    }
+
+    Rig rig;
+    RingSink sink(rig.output.ring(), switchSinkSpeed);
+    Player& player = *rig.player;
+    player.setEngineSettings(resid());
+    player.load(data);
+    REQUIRE(waitUntilIdle(player));
+    REQUIRE(sink.waitForFrames(rate / 2));
+
+    player.setEngineSettings(on8580);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.errorCount == 1 && !s.busy; }));
+    const PlayerSnapshot& s = player.snapshot();
+    CHECK(s.lastError.find("catching up") != std::string::npos);
+    CHECK(s.engine == resid());
+    CHECK(s.requestedEngine == resid()); // back to what plays
+    CHECK(s.state == PlayState::Playing);
+    const std::size_t from = sink.framesRead();
+    CHECK(sink.waitForFrames(from + rate / 4));
+}
+
+TEST_CASE("Player shows PSID texts, which are Latin-1, as UTF-8")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    PsidOptions options;
+    options.name = "Caf\xE9";
+    options.author = "S\xF8ren";
+    rig.player->load(makePsid(options));
+    REQUIRE(waitUntilIdle(*rig.player));
+    const auto tune = rig.player->snapshot().tune;
+    REQUIRE(tune);
+    CHECK(tune->title == "Caf\xC3\xA9");
+    CHECK(tune->author == "S\xC3\xB8ren");
+}
+
+TEST_CASE("Player reports an output rate libsidplayfp can't render at")
+{
+    QuietLog quiet;
+    AudioOutput output{AudioOutput::Backend::Null};
+    if (!output.open(outputParams(384000))) {
+        MESSAGE("the null device doesn't open at 384 kHz: " << output.lastError());
+        return;
+    }
+    Player player(output);
+    player.load(makeSweepPsid());
+    REQUIRE(waitUntilIdle(player));
+    const PlayerSnapshot& s = player.snapshot();
+    CHECK(s.errorCount == 1);
+    CHECK(s.state == PlayState::Empty);
+    CHECK_FALSE(output.held());
+}
+
 TEST_CASE("Player calls the wake callback from the worker")
 {
     Rig rig;
