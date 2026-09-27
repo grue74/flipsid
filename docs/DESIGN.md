@@ -373,11 +373,12 @@ Plan and status:
   `lib/cmake/resid` and driven by our own builder (`flipsid::ReSIDBuilder`, ported from
   libsidplayfp 2.16.1). Its `filter8580new.h/.cc` and `sid.cc` are identical to VICE
   trunk's in 2026-09 (their latest change is r45734, 2025-08).
-- **Filter: `filter8580new.cc`** (`NEW_8580_FILTER=1`, configure's default), as VICE,
-  libsidplayfp 2.16 and sid-device build it: Leandro Nini's transistor-level 8580 model
-  plus his 6581 changes (input noise, filtered voices scaled by 0.93 in the mixer,
-  resonance tables). User decision 2026-09-27 (§10); M1 built Dag Lem's `filter.cc`, which
-  JSIDPlay2 ports. Offering both is #204 (§8).
+- **Filter: `filter8580new.cc`** (`NEW_8580_FILTER=1`, configure's default), as VICE and
+  libsidplayfp 2.16 build it: Leandro Nini's transistor-level 8580 model plus his 6581
+  changes (input noise, filtered voices scaled by 0.93 in the mixer, resonance tables).
+  sid-device builds an older, locally changed copy, which sounds different and takes
+  different 8580 bias values (below). User decision 2026-09-27 (§10); M1 built Dag Lem's
+  `filter.cc`, which JSIDPlay2 ports. Offering both is #204 (§8).
 - **What changed**, measured as the band-pass peak on noise (SID Tester style sweep,
   resonance 0, so a small-signal test; `filter.cc` built from the same clone for the
   comparison, 2026-09-27):
@@ -402,7 +403,7 @@ Plan and status:
   | Program | Setting | Unit, default | In flipSID's mV |
   |---|---|---|---|
   | VICE | `SidResidFilterBias`, `SidResid8580FilterBias` | mV, −5000..5000; +500 (6581), 0 (8580) | the same |
-  | sid-device (WilfredC64) | "6581 Filter Bias" | 10 mV (UI / 100 = volts), −100..100; 24 | UI × 10; its 8580s always get 0 |
+  | sid-device (WilfredC64) | "6581 Filter Bias" | 10 mV (UI / 100 = volts), −100..100; 24 | UI × 10 (6581 only; its filter copy differs, below); its 8580s always get 0 |
   | libsidplayfp 2.16 / sidplayfp | `Bias` | volts (the header says mV), one value for every chip; sidplayfp 0.5 | × 1000, on both models (read, not run) |
   | JSIDPlay2 (its reSID port) | filter curve position p, 0.1–0.9 | – ; 0.5 | (0.5 − p) × 2000, `filter.cc`'s 6581 only |
 
@@ -416,9 +417,8 @@ Plan and status:
     at both ends.
   - Both default to 0 (VICE: +500 / 0). The chip presets set them (below); whether the
     defaults move is **[OPEN]**.
-  - A sid-device user reports the 8580 "sounds right" at 8580 −7 in their local build;
-    if it scales like the 6581 setting that's −70 mV, a cutoff about 1–2 % below bias 0
-    at FC 1024 (interpolated; their scaling unverified).
+  - A sid-device user's "8580 −7" doesn't translate into these millivolts: sid-device's
+    filter copy maps the bias differently, and their scale is unknown (below).
 - **Input noise from `rand()`**: `filter8580new.h` (VICE r45514, 2025-03, "remove
   aliasing noise by dithering") fills each filter's 1024-entry noise table with
   `rand() % 2^19` in its constructor and adds it to every voice on every cycle. The C
@@ -527,16 +527,49 @@ Plan and status:
 #### reSID's 8580 filter bias (sid-device, 2026-09)
 
 - The question that led to the switch to `filter8580new.cc` (above): sid-device
-  (WilfredC64) builds `filter8580new.cc` and applies its bias to 6581 chips only, so its
-  8580s always run at bias 0. A user added a separate 8580 bias locally and reports the
-  8580 filter "sounds right" with 6581 30 (0.30 V) and 8580 −7.
+  (WilfredC64) builds its own copy of `filter8580new.cc` and applies its bias to 6581
+  chips only, so its 8580s always run at bias 0. A user added a separate 8580 bias
+  locally and reports the 8580 filter "sounds right" with 6581 30 (0.30 V) and 8580 −7.
 - Three options were put to the user on 2026-09-27: (1) keep `filter.cc` and maintain
   its fixed 8580 curve ourselves (JSIDPlay2's Light/Average/Dark, 13.4 / 12.5 / 11.7 kHz),
   (2) switch to `filter8580new.cc` with separate 6581 and 8580 biases, (3) offer both
   models. The user picked (2) and kept (3) for later (#204, §8, §10).
-- An earlier note here said `filter8580new.cc`'s constructor calls
-  `adjust_filter_bias(0.0)` for every filter. That's only true of sid-device's own copy;
-  VICE's (and ours) doesn't (above).
+- **sid-device's copy isn't VICE's** (its `src-tauri/resid-sys/src/resid10` at `6ca1f03`,
+  compared with VICE's history on the VICE-Team/svn-mirror, 2026-09-27):
+  - It's VICE's of 2022–23 with local changes: VICE's 6581 constants of r41882 (2022-03),
+    but integer resonance gains (double since r42883, 2023-01) and the 8580 gate voltage
+    taken from the voice DC level (from `Vref` since r43937, 2023-06). It lacks the 6581
+    mixer's 0.93 scaling (2024-09) and the input noise (r45514, 2025-03).
+  - Its 8580 constants are voice range 0.5 V, voice DC 4.838 V, Vdd 13.0 V and Vth 1.0 V,
+    where `lib/resid` has 0.24 / 4.7975 / 9.09 / 0.80. None of the eight VICE revisions
+    checked (2019-03 to 2024-11) or today's trunk has them, so they're probably local
+    (unverified).
+  - Its constructor calls `adjust_filter_bias(0.0)`; none of the six VICE revisions
+    checked (2019-03 to 2023-01) or today's trunk does. An earlier note here said every
+    `filter8580new.cc` does.
+- **Against SOASC's CSG8580R5** (`out/8580/`, not in git, made before #203 with scratch
+  builds of both copies): five tunes written for the 8580, 60 s each, loudness matched,
+  the chip presets' distance (below) with 21 bands and no filter-activity weighting.
+
+  | Engine and setting | Best fit (per tune) | Mean distance at best | At the default |
+  |---|---|---|---|
+  | `lib/resid`'s `filter8580new.cc`, 8580 bias | −2200 mV (−2100…−2400) | 1.33 dB | 2.26 dB (0 mV) |
+  | reSIDfp, 8580 curve | 0.55–0.56 (0.54–0.57) | 1.36 dB | 1.52 dB (0.5) |
+  | sid-device's copy, 8580 bias | −1600 mV (−1500…−1800) | 1.43 dB | 2.08 dB (0 mV, what it plays) |
+  | `filter.cc` (M1's build), 8580 top frequency | 12.5 kHz (12.5–13 kHz) | 1.50 dB | 1.50 dB (12.5 kHz) |
+
+  - Differences under about 0.05 dB are the measure's noise, so `lib/resid` and reSIDfp
+    tie. An 8580 bias doesn't carry over between the two copies (−2200 vs −1600 mV).
+  - At bias 0 both copies are brighter than the chip: by +0.07…+0.19 octave in spectral
+    centroid (`lib/resid`) and +0.05…+0.15 (sid-device's) on four of the five tunes.
+  - At unity gain, `lib/resid`'s 8580 is 8.4–9.3 LU below reSIDfp on these tunes and
+    sid-device's copy 0.3–1.0 LU below. Ours gets VICE's ×2.5 (above).
+- **The user's "−7"** fits neither literal reading, in either copy. As −7 V (−7000 mV,
+  beyond VICE's range) the filter all but closes: the −7 and −6.7 V files are the three
+  worst of every tune, up to 5.7 LU quieter than bias 0 before matching. As −0.07 V
+  (−70 mV) it's within 0.05 dB of bias 0, inside the noise. Their scale isn't in
+  sid-device's public repo, so what they set is unknown. A guess, not a finding: a step
+  of 0.2–0.25 V would put −7 at −1.4…−1.75 V, where sid-device's copy fits best.
 
 #### WebSid and the 6581 filter (Wizball, 2026-09)
 
@@ -1345,10 +1378,11 @@ Which API the installed firmware supports must be verified before building on it
   one job per platform over separate test jobs: each job is another VM, billed, while the
   tests take ~15–20 s. Windows uses no cache (reportedly slower than cloning there).
 - **Classic reSID's filter** (user decision, 2026-09-27): VICE's `filter8580new.cc`, as
-  VICE, libsidplayfp 2.16 and sid-device build it, with separate 6581 and 8580 filter
-  biases in VICE's millivolts (§2.4). Rejected: keeping Dag Lem's `filter.cc` (M1's
-  choice, JSIDPlay2's sound), whose linear 8580 filter has no bias, with a flipSID-kept
-  Light/Average/Dark curve for it. Offering both models is kept for later (#204, §8).
+  VICE and libsidplayfp 2.16 build it (sid-device's is an older, locally changed copy),
+  with separate 6581 and 8580 filter biases in VICE's millivolts (§2.4). Rejected:
+  keeping Dag Lem's `filter.cc` (M1's choice, JSIDPlay2's sound), whose linear 8580
+  filter has no bias, with a flipSID-kept Light/Average/Dark curve for it. Offering both
+  models is kept for later (#204, §8).
 - **Chip presets** (#202, 2026-09-27, **[PROPOSED]**): fitted to SOASC's recordings and
   named after the one chip SOASC recorded per revision (§2.4). Rejected: plain revision
   names ("R3"), since chips of one revision differ about as much as revisions; JSIDPlay2's
