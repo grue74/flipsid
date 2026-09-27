@@ -1,0 +1,21 @@
+# flipsid::output: audio output through miniaudio (DESIGN §2.1, §3). The device callback
+# pulls from an AudioRing that the player's render thread fills.
+
+add_library(flipsid_output STATIC
+    audio_output.cpp
+    output_stage.cpp
+)
+add_library(flipsid::output ALIAS flipsid_output)
+
+target_include_directories(flipsid_output PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+# miniaudio stays PRIVATE: only audio_output.cpp includes it, so our headers don't drag its
+# 95k lines (or its configuration macros) into every user.
+target_link_libraries(flipsid_output
+    PUBLIC flipsid::common
+    PRIVATE ext::miniaudio
+)
+
+flipsid_configure_target(flipsid_output)

@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// OutputStage (what the device callback does) driven by hand, and AudioOutput on
+// miniaudio's null backend, which consumes audio in real time without any hardware.
+
+#include <flipsid/common/audio_ring.h>
+#include <flipsid/output/audio_output.h>
+#include <flipsid/output/output_stage.h>
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <thread>
+#include <vector>
+
+namespace flipsid {
+namespace {
+
+constexpr std::uint32_t testRate = 48000;
+constexpr std::size_t rampFrames = 240; // OutputStage::rampMs at 48 kHz
+
+// Mono frames i = first, first + 1, ... with values that stay well inside [-1, 1].
+std::vector<float> ramp(std::size_t first, std::size_t count)
+{
+    std::vector<float> data(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        data[i] = static_cast<float>((first + i) % 1024) / 2048.0f - 0.25f;
+    }
+    return data;
+}
+
+float rampValue(std::size_t frame)
+{
+    return ramp(frame, 1)[0];
+}
+
+// Runs the stage over an empty ring until the initial fade-in has finished, so later
+// buffers come out exact. The ring must be at its end-of-stream mark (e.g. fresh).
+void settle(OutputStage& stage)
+{
+    std::vector<float> out(1024 * 2);
+    stage.process(out.data(), 1024);
+}
+
+std::vector<float> process(OutputStage& stage, std::uint32_t frames, std::uint32_t channels = 1)
+{
+    std::vector<float> out(std::size_t{frames} * channels, 123.0f);
+    stage.process(out.data(), frames);
+    return out;
+}
+
+TEST_CASE("OutputStage passes frames through at unity gain")
+{
+    AudioRing ring(1024, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+
+    const auto in = ramp(0, 300);
+    REQUIRE(ring.write(in.data(), 300) == 300);
+    const auto out = process(stage, 300);
+    CHECK(out == in);
+    CHECK(stage.framesPlayed() == 300);
+    CHECK(stage.underrunFrames() == 0);
+    CHECK(stage.underrunEvents() == 0);
+    CHECK(ring.framesReadable() == 0);
+}
+
+TEST_CASE("OutputStage fades in the first audio")
+{
+    AudioRing ring(1024, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+
+    const std::vector<float> in(512, 0.5f);
+    REQUIRE(ring.write(in.data(), 512) == 512);
+    const auto out = process(stage, 512);
+    CHECK(out[0] > 0.0f);
+    CHECK(out[0] < 0.01f);
+    for (std::size_t i = 1; i < rampFrames; ++i) {
+        REQUIRE(out[i] > out[i - 1]);
+    }
+    for (std::size_t i = rampFrames - 1; i < 512; ++i) {
+        REQUIRE(out[i] == 0.5f);
+    }
+}
+
+TEST_CASE("OutputStage scales by the volume and clips")
+{
+    AudioRing ring(4096, 2);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    stage.setVolume(0.5f);
+    settle(stage);
+
+    const std::vector<float> in = {0.8f, -0.8f, 0.25f, -1.0f};
+    REQUIRE(ring.write(in.data(), 2) == 2);
+    auto out = process(stage, 2, 2);
+    CHECK(out == std::vector<float>{0.4f, -0.4f, 0.125f, -0.5f});
+
+    stage.setVolume(2.0f);
+    std::vector<float> loud(2 * 1000);
+    for (std::size_t i = 0; i < 1000; ++i) {
+        loud[2 * i] = 0.8f;
+        loud[2 * i + 1] = -0.3f;
+    }
+    REQUIRE(ring.write(loud.data(), 1000) == 1000);
+    out = process(stage, 1000, 2);
+    // The ramp from 0.5 to 2 goes through without a jump...
+    for (std::size_t i = 1; i < rampFrames; ++i) {
+        REQUIRE(out[2 * i + 1] <= out[2 * (i - 1) + 1]);
+    }
+    // ...and then 1.6 clips while -0.6 doesn't.
+    CHECK(out[2 * 999] == 1.0f);
+    CHECK(out[2 * 999 + 1] == doctest::Approx(-0.6f));
+
+    stage.setVolume(-1.0f);
+    CHECK(stage.volume() == 0.0f);
+    stage.setVolume(std::nanf(""));
+    CHECK(stage.volume() == 0.0f);
+    stage.setVolume(100.0f);
+    CHECK(stage.volume() == OutputStage::maxVolume);
+}
+
+TEST_CASE("OutputStage mute silences the output but keeps consuming")
+{
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+
+    const auto in = ramp(0, 2000);
+    REQUIRE(ring.write(in.data(), 2000) == 2000);
+    stage.setMuted(true);
+    auto out = process(stage, 480);
+    CHECK(std::abs(out[0]) > 0.0f); // still fading out
+    for (std::size_t i = rampFrames - 1; i < 480; ++i) {
+        REQUIRE(out[i] == 0.0f);
+    }
+    out = process(stage, 480);
+    CHECK(out == std::vector<float>(480, 0.0f));
+    CHECK(stage.framesPlayed() == 960);
+    CHECK(stage.muted());
+
+    stage.setMuted(false);
+    process(stage, 480);
+    out = process(stage, 10);
+    CHECK(out == ramp(1440, 10)); // playback time moved on while muted
+}
+
+TEST_CASE("OutputStage pause fades out, stops consuming and resumes where it stopped")
+{
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+
+    const auto in = ramp(0, 2000);
+    REQUIRE(ring.write(in.data(), 2000) == 2000);
+    auto out = process(stage, 100);
+    CHECK(out == ramp(0, 100));
+
+    stage.setPaused(true);
+    out = process(stage, 480);
+    CHECK(stage.framesPlayed() == 100 + rampFrames); // exactly the fade-out
+    CHECK(out[0] == doctest::Approx(rampValue(100)).epsilon(0.01));
+    for (std::size_t i = rampFrames - 1; i < 480; ++i) {
+        REQUIRE(out[i] == 0.0f);
+    }
+
+    out = process(stage, 480);
+    CHECK(out == std::vector<float>(480, 0.0f));
+    CHECK(stage.framesPlayed() == 100 + rampFrames);
+    CHECK(ring.framesReadable() == 2000 - 100 - rampFrames);
+    CHECK(stage.underrunEvents() == 0);
+
+    stage.setPaused(false);
+    out = process(stage, 480);
+    const std::size_t resume = 100 + rampFrames;
+    // Fades back in from the next frame...
+    CHECK(std::abs(out[0]) < std::abs(rampValue(resume)) * 0.01f + 1e-6f);
+    // ...and is exact once the ramp is done.
+    for (std::size_t i = rampFrames - 1; i < 480; ++i) {
+        REQUIRE(out[i] == rampValue(resume + i));
+    }
+}
+
+TEST_CASE("OutputStage counts one underrun per starvation")
+{
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+
+    auto in = ramp(0, 100);
+    REQUIRE(ring.write(in.data(), 100) == 100);
+    auto out = process(stage, 256);
+    CHECK(std::vector<float>(out.begin(), out.begin() + 100) == in);
+    CHECK(std::vector<float>(out.begin() + 100, out.end()) == std::vector<float>(156, 0.0f));
+    CHECK(stage.underrunFrames() == 156);
+    CHECK(stage.underrunEvents() == 1);
+
+    process(stage, 256); // still dry: the same event
+    CHECK(stage.underrunFrames() == 156 + 256);
+    CHECK(stage.underrunEvents() == 1);
+
+    in = ramp(100, 512);
+    REQUIRE(ring.write(in.data(), 512) == 512);
+    process(stage, 256);
+    process(stage, 256);
+    CHECK(stage.underrunFrames() == 156 + 256);
+    process(stage, 256);
+    CHECK(stage.underrunEvents() == 2);
+    CHECK(stage.framesPlayed() == 612);
+}
+
+TEST_CASE("OutputStage treats running dry at the end of the stream as intended")
+{
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+
+    auto in = ramp(0, 100);
+    REQUIRE(ring.write(in.data(), 100) == 100);
+    ring.markEndOfStream();
+    process(stage, 256);
+    process(stage, 256);
+    CHECK(stage.underrunFrames() == 0);
+    CHECK(stage.underrunEvents() == 0);
+
+    REQUIRE(ring.write(in.data(), 100) == 100); // a new stream that isn't marked
+    process(stage, 256);
+    CHECK(stage.underrunFrames() == 156);
+    CHECK(stage.underrunEvents() == 1);
+}
+
+TEST_CASE("OutputStage applies a flush while paused, so the producer can refill")
+{
+    AudioRing ring(1000, 2);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+    stage.setPaused(true);
+    process(stage, 480, 2); // fade out over an empty ring at its end: nothing to count
+
+    std::vector<float> in(2 * 1000, 0.5f);
+    REQUIRE(ring.write(in.data(), 1000) == 1000);
+    CHECK(ring.framesWritable() == 0);
+    ring.requestFlush();
+    CHECK(ring.framesWritable() == 0);
+
+    const auto out = process(stage, 480, 2);
+    CHECK(out == std::vector<float>(2 * 480, 0.0f));
+    CHECK(ring.framesWritable() == 1000);
+    CHECK(ring.framesReadable() == 0);
+    CHECK(stage.framesPlayed() == 0);
+    CHECK(stage.underrunEvents() == 0);
+}
+
+// Polls until the condition holds or two seconds pass (the null device runs in real time).
+bool waitFor(const std::function<bool()>& condition)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return true;
+}
+
+void writeSilence(AudioRing& ring, std::size_t frames)
+{
+    const std::vector<float> zeros(frames * ring.channels(), 0.0f);
+    REQUIRE(ring.write(zeros.data(), frames) == frames);
+}
+
+TEST_CASE("AudioOutput lists the null device")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    const auto devices = output.enumerateDevices();
+    REQUIRE(devices.size() == 1);
+    CHECK(devices[0].id == "null:0");
+    CHECK(devices[0].name == "NULL Playback Device");
+    CHECK(devices[0].isDefault);
+}
+
+TEST_CASE("AudioOutput rejects bad parameters")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    AudioOutput::OpenParams params;
+
+    SUBCASE("sample rate") { params.sampleRate = 1000; }
+    SUBCASE("channels") { params.channels = 0; }
+    SUBCASE("period") { params.periodMs = 0; }
+    SUBCASE("buffer shorter than two periods") { params.bufferMs = 30; params.periodMs = 20; }
+
+    CHECK_FALSE(output.open(params));
+    CHECK_FALSE(output.lastError().empty());
+    CHECK_FALSE(output.isOpen());
+    CHECK(output.stats().state == AudioOutput::DeviceState::Closed);
+}
+
+TEST_CASE("AudioOutput opens at 44.1 and 48 kHz")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    for (const std::uint32_t rate : {44100u, 48000u}) {
+        CAPTURE(rate);
+        AudioOutput::OpenParams params;
+        params.sampleRate = rate;
+        REQUIRE_MESSAGE(output.open(params), output.lastError());
+        CHECK(output.sampleRate() == rate);
+        CHECK(output.channels() == 2);
+        CHECK(output.ring().capacity() == rate * 150 / 1000);
+        CHECK(output.ring().channels() == 2);
+
+        const auto device = output.activeDevice();
+        CHECK(device.backend == "Null");
+        CHECK(device.name == "NULL Playback Device");
+        CHECK(device.followsDefault);
+        CHECK(device.deviceSampleRate == rate);
+        CHECK(device.latencyFrames > 0);
+        CHECK(output.stats().state == AudioOutput::DeviceState::Stopped);
+    }
+
+    AudioOutput::OpenParams native;
+    native.sampleRate = 0;
+    REQUIRE(output.open(native));
+    CHECK(output.sampleRate() == output.activeDevice().deviceSampleRate);
+}
+
+TEST_CASE("AudioOutput goes through its states")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    CHECK(output.stats().state == AudioOutput::DeviceState::Closed);
+    CHECK_FALSE(output.start());
+
+    REQUIRE(output.open({}));
+    CHECK(output.stats().state == AudioOutput::DeviceState::Stopped);
+    REQUIRE(output.start());
+    CHECK(output.stats().state == AudioOutput::DeviceState::Running);
+    output.stop();
+    CHECK(output.stats().state == AudioOutput::DeviceState::Stopped);
+    REQUIRE(output.start());
+    output.close();
+    CHECK(output.stats().state == AudioOutput::DeviceState::Closed);
+    CHECK(output.pollEvents().empty()); // stops we asked for aren't events
+}
+
+TEST_CASE("AudioOutput plays the ring through the null device")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    REQUIRE(output.open({}));
+    AudioRing& ring = output.ring();
+
+    writeSilence(ring, 4800); // 100 ms
+    REQUIRE(output.start());
+    REQUIRE(waitFor([&] { return output.stats().framesPlayed == 4800; }));
+    // The ring ran dry without an end-of-stream mark: an underrun.
+    REQUIRE(waitFor([&] { return output.stats().underrunFrames > 0; }));
+    CHECK(output.stats().underrunEvents == 1);
+
+    writeSilence(ring, 2400);
+    ring.markEndOfStream();
+    REQUIRE(waitFor([&] { return output.stats().framesPlayed == 7200; }));
+    const std::uint64_t underrunsAtEnd = output.stats().underrunFrames;
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(output.stats().underrunFrames == underrunsAtEnd); // silence after the end is intended
+    CHECK(output.stats().underrunEvents == 1);
+    CHECK(output.stats().framesPlayed == 7200);
+    CHECK(output.pollEvents().empty());
+    output.close();
+}
+
+TEST_CASE("AudioOutput pause leaves the ring alone")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    REQUIRE(output.open({}));
+    output.setPaused(true);
+    CHECK(output.paused());
+    writeSilence(output.ring(), 4800);
+    REQUIRE(output.start());
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    CHECK(output.stats().framesPlayed == 0);
+    CHECK(output.ring().framesReadable() == 4800);
+
+    output.setPaused(false);
+    CHECK(waitFor([&] { return output.stats().framesPlayed == 4800; }));
+}
+
+TEST_CASE("AudioOutput falls back to the default device for an unknown id")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    int wakes = 0;
+    output.setWakeCallback([&wakes] { ++wakes; });
+
+    AudioOutput::OpenParams params;
+    params.deviceId = "null:0";
+    REQUIRE(output.open(params));
+    CHECK_FALSE(output.activeDevice().followsDefault);
+    CHECK(output.pollEvents().empty());
+    CHECK(wakes == 0);
+    output.close();
+
+    params.deviceId = "coreaudio:NoSuchDevice";
+    REQUIRE(output.open(params));
+    CHECK(output.activeDevice().followsDefault);
+    CHECK(wakes == 1);
+    const auto events = output.pollEvents();
+    REQUIRE(events.size() == 1);
+    CHECK(events[0] == AudioOutput::Event::DeviceNotFound);
+    CHECK(output.pollEvents().empty());
+}
+
+TEST_CASE("AudioOutput keeps the ring across a reopen with the same geometry")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    REQUIRE(output.open({}));
+    const AudioRing* first = &output.ring();
+    writeSilence(output.ring(), 100);
+    output.close();
+    CHECK(output.ring().framesReadable() == 100); // close() keeps it
+
+    REQUIRE(output.open({}));
+    CHECK(&output.ring() == first);
+    CHECK(output.ring().framesReadable() == 100);
+
+    AudioOutput::OpenParams params;
+    params.bufferMs = 200;
+    REQUIRE(output.open(params));
+    CHECK(output.ring().capacity() == 9600);
+    CHECK(output.ring().framesReadable() == 0);
+}
+
+} // namespace
+} // namespace flipsid

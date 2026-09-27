@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <flipsid/output/output_stage.h>
+
+#include <flipsid/common/audio_ring.h>
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+
+namespace flipsid {
+namespace {
+
+float clip(float sample) noexcept
+{
+    return std::clamp(sample, -1.0f, 1.0f);
+}
+
+template <typename T>
+void add(std::atomic<T>& counter, T amount) noexcept
+{
+    counter.store(counter.load(std::memory_order_relaxed) + amount, std::memory_order_relaxed);
+}
+
+} // namespace
+
+void OutputStage::bind(AudioRing* ring, std::uint32_t sampleRate) noexcept
+{
+    ring_ = ring;
+    channels_ = ring ? ring->channels() : 0;
+    rampFrames_ = static_cast<std::uint32_t>(
+        std::max(1L, std::lround(static_cast<double>(sampleRate) * rampMs / 1000.0)));
+    starved_ = false;
+    // A ramp in progress would be measured in the old rate's frames; finish it.
+    gain_ = rampTarget_;
+    rampLeft_ = 0;
+}
+
+void OutputStage::setVolume(float linear) noexcept
+{
+    // !(x > 0) also catches NaN.
+    const float volume = !(linear > 0.0f) ? 0.0f : std::min(linear, maxVolume);
+    volume_.store(volume, std::memory_order_relaxed);
+}
+
+void OutputStage::process(float* out, std::uint32_t frames) noexcept
+{
+    assert(ring_ != nullptr);
+    if (ring_ == nullptr) {
+        return;
+    }
+    const std::size_t channels = channels_;
+
+    const bool paused = paused_.load(std::memory_order_relaxed);
+    const bool silent = paused || muted_.load(std::memory_order_relaxed);
+    const float target = silent ? 0.0f : volume_.load(std::memory_order_relaxed);
+    if (target != rampTarget_) {
+        rampTarget_ = target;
+        rampLeft_ = rampFrames_;
+        rampIncrement_ = (target - gain_) / static_cast<float>(rampFrames_);
+    }
+
+    // Even while paused: after a seek during pause the producer flushes and wants to refill.
+    ring_->applyPendingFlush();
+
+    // While paused, only the fade-out takes frames; the rest stays for resume.
+    const std::size_t wanted = paused ? std::min<std::size_t>(frames, rampLeft_) : frames;
+    const std::size_t got = wanted > 0 ? ring_->read(out, wanted) : 0;
+    if (got > 0) {
+        add<std::uint64_t>(framesPlayed_, got);
+    }
+
+    const bool starved = got < wanted && !ring_->atEndOfStream();
+    if (starved) {
+        add<std::uint64_t>(underrunFrames_, wanted - got);
+        if (!starved_) {
+            add<std::uint32_t>(underrunEvents_, 1);
+        }
+    }
+    starved_ = starved;
+
+    std::fill(out + got * channels, out + std::size_t{frames} * channels, 0.0f);
+    applyGain(out, frames);
+}
+
+void OutputStage::applyGain(float* out, std::size_t frames) noexcept
+{
+    const std::size_t channels = channels_;
+    std::size_t frame = 0;
+
+    for (; frame < frames && rampLeft_ > 0; ++frame) {
+        --rampLeft_;
+        gain_ = rampLeft_ == 0 ? rampTarget_ : gain_ + rampIncrement_;
+        float* sample = out + frame * channels;
+        for (std::size_t c = 0; c < channels; ++c) {
+            sample[c] = clip(sample[c] * gain_);
+        }
+    }
+
+    float* rest = out + frame * channels;
+    const std::size_t samples = (frames - frame) * channels;
+    if (gain_ == 0.0f) {
+        std::fill_n(rest, samples, 0.0f);
+    } else {
+        const float gain = gain_;
+        for (std::size_t i = 0; i < samples; ++i) {
+            rest[i] = clip(rest[i] * gain);
+        }
+    }
+}
+
+} // namespace flipsid
