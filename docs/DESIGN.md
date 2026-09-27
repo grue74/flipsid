@@ -1,6 +1,6 @@
 # flipSID — Design (draft)
 
-Status: **draft, under interview**. Items marked **[OPEN]** are undecided; items marked
+Status: **draft**. Items marked **[OPEN]** are undecided; items marked
 **[PROPOSED]** are defaults awaiting confirmation. See [Open questions](#open-questions).
 
 ## 1. Goals
@@ -75,6 +75,23 @@ recording feature (§8) will need.
   100–150 lines).
 - Packaging via CPack: DMG (macOS), zip/installer (Windows), AppImage/tarball (Linux).
 
+### 2.3 Modularity
+
+- **No dynamic plugins.** They save well under 1 MB on disk and essentially no RAM
+  (unused code isn't loaded into memory until it runs). They'd cost a stable C interface,
+  ImGui context sharing across DLLs, shared libsidplayfp/SDL, and signing and packaging per
+  platform. GPL applies to plugins anyway.
+- Every feature is a **static library with a narrow interface** (core, library, sidstate,
+  output, ultimate, recording, visuals, ui). This keeps boundaries clean without a
+  plugin interface.
+- **No compile-time feature flags for now.** Every feature is always built. Advanced
+  features stay out of the basic player's way in the UI: they appear only after they're
+  enabled or configured (e.g. an Ultimate device added in settings). Flags can be added
+  later if a minimal build is ever wanted.
+- **Ultimate control is core**: it's small and it's an output target.
+- Estimated extra size: Ultimate control ~50–100 KB, recording ~0.4–0.5 MB (mostly
+  libFLAC).
+
 ### 2.4 Emulation engines
 
 Findings from looking at DeepSID's source (2026-09):
@@ -105,23 +122,6 @@ Plan:
   11700 Hz).
 - Multi-SID stereo defaults like JSIDPlay2's (§8).
 - The default engine gets picked after A/B listening in milestone 1. **[OPEN]**
-
-### 2.3 Modularity
-
-- **No dynamic plugins.** They save well under 1 MB on disk and essentially no RAM
-  (unused code isn't loaded into memory until it runs). They'd cost a stable C interface,
-  ImGui context sharing across DLLs, shared libsidplayfp/SDL, and signing and packaging per
-  platform. GPL applies to plugins anyway.
-- Every feature is a **static library with a narrow interface** (core, library, sidstate,
-  output, ultimate, recording, visuals, ui). This keeps boundaries clean without a
-  plugin interface.
-- **No compile-time feature flags for now.** Every feature is always built. Advanced
-  features stay out of the basic player's way in the UI: they appear only after they're
-  enabled or configured (e.g. an Ultimate device added in settings). Flags can be added
-  later if a minimal build is ever wanted.
-- **Ultimate control is core**: it's small and it's an output target.
-- Estimated extra size: Ultimate control ~50–100 KB, recording ~0.4–0.5 MB (mostly
-  libFLAC).
 
 ## 3. Architecture
 
@@ -462,6 +462,51 @@ Which API the installed firmware supports must be verified before building on it
     silence (cable or device problem).
   - Unattended batch runs: progress, retry on failure, a resume point, and a log of what
     was recorded.
+
+## 9. Far-future features (sparsely defined)
+
+- **Other formats than SID, especially `.prg`**: playing a `.prg` needs a full C64
+  (VIC, CIAs, KERNAL/BASIC ROMs, sometimes a drive), not just a SID player.
+  - Easiest path: on the **Ultimate output** a `.prg` just runs on the real machine
+    (the Ultimate can load and run programs directly).
+  - Emulated path: embed a full C64 emulator core (candidates to evaluate later, with
+    licence and size in mind), capture its SID output, and ideally show its screen.
+  - Other music formats (e.g. MUS, or tracker/module formats) would be decided case by case.
+- **Export a playlist to a directory**: copy the tunes (SID/PRG files) into a folder
+  with a sensible layout and names, plus the playlist itself (JSON + `.m3u`) and a
+  `Songlengths.md5` subset, so the folder is self-contained.
+- **Convert on export for real hardware**:
+  - SID → **`.prg`** with a player/relocator (the approach PSID64 uses: relocate the tune
+    and add a small driver and info screen).
+  - Pack several tunes into **disk images** (`.d64` / `.d71` / `.d81`) with a menu
+    program.
+  - Pack a playlist into an **EasyFlash 3 cartridge** (`.crt`) with a launcher menu.
+  - Details to be defined; RSID tunes, and tunes that collide with the driver's memory,
+    need special handling.
+
+## 10. Decisions and alternatives considered
+
+- **UI framework**: Dear ImGui over Qt (too big, with too many libraries to bundle), per-platform
+  native UIs (three times the UI work), RmlUi (better for a stylised look, but fewer
+  ready-made widgets), Slint (Rust toolchain) and JUCE (AGPL/commercial, heavier).
+  **cycfi/Elements** was built and measured (2026-09): a ~490 KB example binary plus about
+  3.5 MB of Cairo/pixman/FreeType/fontconfig/webp dylibs, CPU-rendered via Cairo (its
+  Skia GPU backend is unfinished), GTK3 required on Linux, not production-ready by
+  its own README, and no real-world apps found. Rejected.
+- **Renderer**: OpenGL 3.3 over the SDL3 GPU API. SDL GPU requires D3D12/Vulkan/Metal, which rules out
+  pre-Skylake Intel on Windows, many VMs and older Macs; a SID player gains nothing
+  from it today. SDL_Renderer was the other option (widest reach).
+- **Audio**: miniaudio instead of SDL audio (the user's bad experience with SDL2/SDL3
+  audio).
+- **No plugins**: see §2.3.
+- **Prior art**: JSIDPlay2 (closest in features, Java), ACID64 (Windows only, the best
+  for hardware), sidplaywx (libsidplayfp + wxWidgets, cross-platform), DeepSID (web,
+  the best HVSC browsing), VSID, foobar2000/DeaDBeeF/Audacious SID plugins. None combines
+  per-tune profiles, song-length editing and real-hardware automation.
+- **Name**: flipSID. SIDwinder, SIDStep (the SIDStep2 VSTi) and many "sidplay"
+  variants are already taken; SIDelight is buried by existing "Sidelight" companies.
+  "flipSID" search results get corrected to "flipside", so pair it with "C64" or
+  "SID player" in project texts.
 
 ## Open questions
 
