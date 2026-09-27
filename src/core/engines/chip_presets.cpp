@@ -7,7 +7,7 @@
 namespace flipsid {
 namespace {
 
-// Fitted 2026-09-27 (#202) to SOASC's real-chip recordings (the HVSC #55-#70 FLAC sets):
+// Fitted 2026-09-27 (#202) to SOASC's real-chip recordings (its HVSC #51-#77 FLAC sets):
 // 24 filter-heavy 6581 tunes on each of SOASC's three 6581s, 16 to fit and 8 held out, and
 // for the 8580 six 8580 tunes plus the R5 recordings of the 6581 tunes (30 recordings).
 // Measure: 1/3-octave spectra per 50 ms against the recording, each file's tilt removed,

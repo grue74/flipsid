@@ -609,8 +609,9 @@ to**, and "6581R3 (SOASC)" means SOASC's R3, not every R3.
 
 - **Corpus**: 24 filter-heavy 6581 tunes with SOASC recordings on all three 6581s, 16 to
   fit and 8 held out; 4 combined-waveform tunes; 6 tunes written for the 8580 (3 fit, 3
-  held out), plus the 8580R5 recordings of the 6581 tunes (30 R5 recordings). SOASC's
-  HVSC #55–#70 FLAC sets (44.1 kHz), rendered from the SID file SOASC played.
+  held out), plus the 8580R5 recordings of the 6581 tunes (30 R5 recordings). From
+  SOASC's FLAC sets for HVSC #51–#77 (44.1 kHz, the newest set with each tune), rendered
+  from the SID file SOASC played.
 - **Distance**: 1/3-octave spectra (22 bands, 99 Hz–10.1 kHz) per 50 ms block against the
   recording, after aligning the render; each file's own tilt removed (which also removes
   level), mean |dB| over bands, blocks weighted 1.0 where the register log shows the filter
@@ -633,7 +634,7 @@ to**, and "6581R3 (SOASC)" means SOASC's R3, not every R3.
 - **Optima**: R2 0.369 (90 %: 0.35–0.39) / +256 mV (204–300), R3 0.604 (0.58–0.63) /
   +708 mV (680–746), R4 0.056 (0.04–0.07) / −369 mV (−400…−345), R5 0.552
   (0.547–0.555) / −2187 mV (−2216…−2143). The hold-out tunes alone land within 0.013 in
-  curve and 35 mV of them.
+  curve and 32 mV of them.
 - **The right chip**: the nearest preset is the recording's own chip in 47 of 48 fit and
   22 of 24 hold-out recordings, in both engines; on a wrong chip a preset scores
   2.6–6.0 dB. On the hold-out recordings the preset beats the default on 6–8 of 8 per chip
