@@ -418,7 +418,9 @@ const PlayerSnapshot& Player::snapshot()
             s.engine = session.settings;
             s.sidCount = session.sidCount;
             s.chips = session.chips;
+            s.chipOrigins = session.chipOrigins;
             s.clock = session.clock;
+            s.clockOrigin = session.clockOrigin;
             audible = true;
         }
     }

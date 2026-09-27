@@ -48,10 +48,13 @@ struct SessionInfo {
     std::uint32_t sampleRate = 0;
     std::uint32_t channels = 0;
     EngineSettings settings; // as asked for (sampleRate is the session's)
-    // What the engine actually emulates, after resolving Auto against the tune's header.
+    // What the engine actually emulates, as libsidplayfp set it up after resolving Auto
+    // against the tune's header, and why.
     std::uint32_t sidCount = 0;
     std::array<ChipModel, 3> chips{ChipModel::Mos6581, ChipModel::Mos6581, ChipModel::Mos6581};
+    std::array<ModelOrigin, 3> chipOrigins{};
     ClockMode clock = ClockMode::Pal;
+    ModelOrigin clockOrigin = ModelOrigin::Tune;
     // Emulated CPU cycles per frame, exactly (cyclesPerSample()): what lines sessions up in
     // emulated time, since engines make slightly different numbers of frames per second.
     double cyclesPerFrame = 0.0;

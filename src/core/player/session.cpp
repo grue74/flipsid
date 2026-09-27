@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <optional>
+#include <string_view>
 #include <utility>
 
 namespace flipsid {
@@ -32,6 +34,53 @@ ClockMode resolveClock(const SidTuneInfo& tune, ClockMode requested)
     }
     // As libsidplayfp decides: the tune's clock, or PAL when it's unknown or "any".
     return tune.clockSpeed() == SidTuneInfo::CLOCK_NTSC ? ClockMode::Ntsc : ClockMode::Pal;
+}
+
+// The C64 model libsidplayfp set up. SidInfo has no field for it, but its speed string
+// ends in it: "50 Hz VBI (PAL)", "CIA (NTSC)", "60 Hz VBI (PAL FIXED)" (a PAL machine
+// for an NTSC tune, player.cpp). Nothing for a string in another form.
+std::optional<ClockMode> clockFromSpeed(const char* speed)
+{
+    if (speed == nullptr) {
+        return std::nullopt;
+    }
+    const std::string_view text(speed);
+    const auto open = text.rfind('(');
+    if (open == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::string_view model = text.substr(open + 1);
+    if (model.starts_with("NTSC")) {
+        return ClockMode::Ntsc;
+    }
+    if (model.starts_with("PAL")) {
+        return ClockMode::Pal;
+    }
+    return std::nullopt;
+}
+
+ModelOrigin originOf(bool forced, bool named, bool either)
+{
+    if (forced) {
+        return ModelOrigin::Forced;
+    }
+    if (named) {
+        return ModelOrigin::Tune;
+    }
+    return either ? ModelOrigin::Either : ModelOrigin::Unknown;
+}
+
+ModelOrigin chipOrigin(SidTuneInfo::model_t header, bool forced)
+{
+    return originOf(forced,
+                    header == SidTuneInfo::SIDMODEL_6581 || header == SidTuneInfo::SIDMODEL_8580,
+                    header == SidTuneInfo::SIDMODEL_ANY);
+}
+
+ModelOrigin clockOrigin(SidTuneInfo::clock_t header, bool forced)
+{
+    return originOf(forced, header == SidTuneInfo::CLOCK_PAL || header == SidTuneInfo::CLOCK_NTSC,
+                    header == SidTuneInfo::CLOCK_ANY);
 }
 
 } // namespace
@@ -148,13 +197,18 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
     info.channels = params.channels;
     info.settings = params.settings;
     info.settings.sampleRate = params.sampleRate;
+    // What libsidplayfp made of the settings and the header, from the engine itself rather
+    // than worked out again here; only the reasons are ours.
     const SidInfo& engineInfo = s.engine_->info();
     info.sidCount = std::min<std::uint32_t>(engineInfo.numberOfSIDs(), 3);
     for (std::uint32_t i = 0; i < info.sidCount; ++i) {
         info.chips[i] = engineInfo.sidModel(i) == SidTuneInfo::SIDMODEL_8580 ? ChipModel::Mos8580
                                                                              : ChipModel::Mos6581;
+        info.chipOrigins[i] = chipOrigin(tuneInfo.sidModel(i), settings.chip != ChipModel::Auto);
     }
-    info.clock = resolveClock(tuneInfo, params.settings.clock);
+    info.clock = clockFromSpeed(engineInfo.speedString())
+                     .value_or(resolveClock(tuneInfo, params.settings.clock));
+    info.clockOrigin = clockOrigin(tuneInfo.clockSpeed(), settings.clock != ClockMode::Auto);
     info.cyclesPerFrame = cyclesPerSample(settings, info.clock, params.sampleRate);
     return session;
 }

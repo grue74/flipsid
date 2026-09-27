@@ -488,7 +488,11 @@ GL.
   buffers for status and an atomic for the position.
 
   - **Sessions**: a session is one libsidplayfp engine and builder playing one subtune
-    with one set of settings at one output format. Each counts its frames exactly, and
+    with one set of settings at one output format. It records what libsidplayfp set up,
+    not what the settings should give: the chip models from `SidInfo::sidModel()`, and the
+    C64 model from the end of `SidInfo::speedString()` ("50 Hz VBI (PAL)", "60 Hz VBI (PAL
+    FIXED)"), which has no field of its own. Why (the header, forced, a default) comes
+    from the settings and the header. Each counts its frames exactly, and
     the render thread keeps a small stream map (ring position → session frame, and
     whether that segment began with a flush). The audible position is the ring's read
     position minus the device's latency, never reaching back across a flush.
@@ -751,7 +755,7 @@ theme, the default layout and the volume range are **[PROPOSED]**.
 
 | Panel (default place) | Contents |
 |---|---|
-| Now Playing (top left) | Title, author, released, format ("PSID v2"), chips and clock (and what they're played as when forced), subtune, elapsed time, MD5 (click to copy), path |
+| Now Playing (top left) | Title, author, released, format ("PSID v2"), chips and clock as the header says, "Emulated as", subtune, elapsed time, MD5 (click to copy), path |
 | Transport (bottom left) | Previous, play/pause, stop, next, subtune list, −10 s / +10 s, "go to" a time, seek progress, a large elapsed time. No seek bar until song lengths exist (M2) |
 | Engine (top right) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, the two reSIDfp filter curves or reSID's 6581 bias, chip, clock, digi boost, "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)" |
 | Output (bottom right) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing |
@@ -772,6 +776,14 @@ Keys **[PROPOSED]**:
 - The single keys take over from ImGui's keyboard navigation (Up/Down still navigate; Tab
   no longer moves the focus) and are ignored while text is typed. Without a tune only Tab
   works; Esc does nothing while a popup or drag is active, or when already stopped.
+- **"Emulated as"** says what plays now and why, in one line: the engine and sampling,
+  each chip, the clock and the sample rate, e.g. "reSIDfp, resample · 6581 (from the tune)
+  · PAL (from the tune) · 44.1 kHz". The reasons: "from the tune", "forced", "default; the
+  tune says unknown" (or "either", "PAL/NTSC"), and for SID 2 and 3 "as SID 1; …", since
+  libsidplayfp copies SID 1's model where their header doesn't say. Chips with the same
+  reason share it ("8580 + 8580 (forced)"); a filter switched off and a digi boost that
+  applies are added to the engine. The Chip and Clock rows stay the header's, so the two
+  can be compared; the line is also logged whenever it changes. **[PROPOSED]**
 - Tunes open from the command line (one file, `--subtune N`), by drag and drop, or with
   File > Open (SID tunes: sid, psid, rsid, mus, str; it starts in the last folder used this
   session). Folders can't be opened yet.

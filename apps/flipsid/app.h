@@ -64,6 +64,7 @@ private:
         PlayState state = PlayState::Empty;
         std::uint32_t subtune = 0;
         std::optional<EngineSettings> engine;
+        std::string emulatedAs; // ui::emulatedAs()
         std::uint32_t underrunEvents = 0;
         std::optional<ui::FrameScheduler::TimePoint> lastUnderrunLog;
         // When the last engine change and seek were asked for, to log how long they took.

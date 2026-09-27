@@ -46,6 +46,22 @@ std::string headerChips(const TuneInfo& tune);
 // The chips being emulated, e.g. "6581", "6581 + 8580".
 std::string playingChips(const PlayerSnapshot& snapshot);
 
+// "48 kHz", "44.1 kHz", "22.05 kHz": no trailing zeros, nothing rounded.
+std::string sampleRateText(std::uint32_t rate);
+
+// Why a chip or the clock is emulated as it is: "from the tune", "forced", "default; the
+// tune says unknown", "default; the tune says either" (a clock: "PAL/NTSC"). SID 2 and 3
+// copy SID 1's model where their header doesn't say: "as SID 1; ...". chip is the SID's
+// index; the clock has none.
+std::string chipOriginText(ModelOrigin origin, std::uint32_t chip);
+std::string clockOriginText(ModelOrigin origin);
+
+// What the audible session emulates and why, in a line (Now Playing's "Emulated as", and
+// the log): "reSIDfp, resample · 6581 (from the tune) · PAL (from the tune) · 44.1 kHz".
+// Chips with the same reason share it ("8580 + 8580 (forced)"); a filter switched off
+// and a digi boost that applies are mentioned. Empty while nothing has been heard.
+std::string emulatedAs(const PlayerSnapshot& snapshot);
+
 // Where a relative seek (-10 s / +10 s) goes: from the target of a seek that hasn't been
 // heard yet, so that repeated presses add up, otherwise from the audible position. Never
 // before the start of the subtune.

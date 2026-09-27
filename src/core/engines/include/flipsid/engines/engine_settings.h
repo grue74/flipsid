@@ -25,6 +25,15 @@ enum class Sampling {
 enum class ChipModel { Auto, Mos6581, Mos8580 };
 enum class ClockMode { Auto, Pal, Ntsc };
 
+// Why a session emulates the chip model or clock it does, which the UI shows next to it
+// ("Emulated as"): what the settings and the tune's header made of it together.
+enum class ModelOrigin : std::uint8_t {
+    Tune,    // Auto, and the tune's header names it
+    Forced,  // the settings chose it, whatever the header says
+    Unknown, // Auto, and the header doesn't say: 6581 or PAL (SID 2 and 3 copy SID 1)
+    Either,  // Auto, and the header says either will do: the same as for Unknown
+};
+
 struct EngineSettings {
     Engine engine = Engine::ReSidFp;
     Sampling sampling = Sampling::Resample;

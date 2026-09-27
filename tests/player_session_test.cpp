@@ -17,6 +17,7 @@
 #include <sidplayfp/SidTuneInfo.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -273,6 +274,72 @@ TEST_CASE("A session describes what it emulates")
         std::string error;
         CHECK(Session::create(params, error) == nullptr);
         CHECK_FALSE(error.empty());
+    }
+}
+
+TEST_CASE("A session says why it emulates the chips and clock it does")
+{
+    // PSID flags: bits 2-3 the clock (1 PAL, 2 NTSC, 3 either), bits 4-5 the SID model and
+    // bits 6-7 the second SID's (1 6581, 2 8580, 3 either); 0 is unknown.
+    struct Case {
+        const char* name;
+        std::uint16_t flags;
+        std::uint8_t secondSid;
+        ChipModel chip;
+        ClockMode clock;
+        std::array<ChipModel, 2> chips;
+        std::array<ModelOrigin, 2> chipOrigins;
+        ClockMode playedClock;
+        ModelOrigin clockOrigin;
+    };
+    using O = ModelOrigin;
+    using C = ChipModel;
+    const Case cases[] = {
+        {"the header names both", 0x0014, 0, C::Auto, ClockMode::Auto, {C::Mos6581}, {O::Tune},
+         ClockMode::Pal, O::Tune},
+        {"the header says nothing", 0x0000, 0, C::Auto, ClockMode::Auto, {C::Mos6581},
+         {O::Unknown}, ClockMode::Pal, O::Unknown},
+        {"either chip, NTSC", 0x0038, 0, C::Auto, ClockMode::Auto, {C::Mos6581}, {O::Either},
+         ClockMode::Ntsc, O::Tune},
+        {"8580, either clock", 0x002C, 0, C::Auto, ClockMode::Auto, {C::Mos8580}, {O::Tune},
+         ClockMode::Pal, O::Either},
+        // libsidplayfp's speed string says "(PAL FIXED)" for this one.
+        {"an NTSC 6581 tune forced to PAL and 8580", 0x0018, 0, C::Mos8580, ClockMode::Pal,
+         {C::Mos8580}, {O::Forced}, ClockMode::Pal, O::Forced},
+        {"a second SID that doesn't say copies the first", 0x0024, 0x42, C::Auto, ClockMode::Auto,
+         {C::Mos8580, C::Mos8580}, {O::Tune, O::Unknown}, ClockMode::Pal, O::Tune},
+        {"a second SID of its own", 0x0064, 0x42, C::Auto, ClockMode::Auto,
+         {C::Mos8580, C::Mos6581}, {O::Tune, O::Tune}, ClockMode::Pal, O::Tune},
+        {"forced chips on two SIDs", 0x0064, 0x42, C::Mos6581, ClockMode::Auto,
+         {C::Mos6581, C::Mos6581}, {O::Forced, O::Forced}, ClockMode::Pal, O::Tune},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        PsidOptions options;
+        options.flags = c.flags;
+        options.secondSid = c.secondSid;
+        const auto data = makePsid(options);
+        const TuneFiles files = memoryFiles(data);
+        SessionParams params;
+        params.files = &files;
+        params.settings.chip = c.chip;
+        params.settings.clock = c.clock;
+        std::string error;
+        auto session = Session::create(params, error);
+        REQUIRE_MESSAGE(session != nullptr, error);
+        const SessionInfo& info = session->info();
+        const std::uint32_t sids = c.secondSid != 0 ? 2 : 1;
+        REQUIRE(info.sidCount == sids);
+        for (std::uint32_t i = 0; i < sids; ++i) {
+            CAPTURE(i);
+            CHECK(info.chips[i] == c.chips[i]);
+            CHECK(info.chipOrigins[i] == c.chipOrigins[i]);
+        }
+        CHECK(info.clock == c.playedClock);
+        CHECK(info.clockOrigin == c.clockOrigin);
+        // The clock decides the emulated cycles per frame too.
+        CHECK(info.cyclesPerFrame ==
+              doctest::Approx(cpuClockHz(c.playedClock) / 48000.0).epsilon(0.001));
     }
 }
 

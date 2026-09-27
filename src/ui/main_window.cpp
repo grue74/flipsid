@@ -88,17 +88,6 @@ void scaleDockSizes(ImGuiDockNode* node, ImVec2 scale)
     scaleDockSizes(node->ChildNodes[1], scale);
 }
 
-std::string sampleRateText(std::uint32_t rate)
-{
-    char text[32];
-    if (rate % 1000 == 0) {
-        std::snprintf(text, sizeof(text), "%u kHz", rate / 1000);
-    } else {
-        std::snprintf(text, sizeof(text), "%.1f kHz", rate / 1000.0);
-    }
-    return text;
-}
-
 void statusSeparator()
 {
     ImGui::SameLine();

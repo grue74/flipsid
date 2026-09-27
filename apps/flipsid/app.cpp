@@ -898,6 +898,15 @@ void App::logPlayerChanges(const PlayerSnapshot& s)
         logged.engineRequested.reset();
     }
 
+    // What's emulated and why, when that changes: a new tune, a forced chip, another rate.
+    if (s.tune) {
+        std::string emulated = ui::emulatedAs(s);
+        if (!emulated.empty() && emulated != logged.emulatedAs) {
+            logInfo("emulated as: %s", emulated.c_str());
+            logged.emulatedAs = std::move(emulated);
+        }
+    }
+
     if (logged.seekRequested && !s.busy) {
         logInfo("seek: at %s after %lld ms", ui::formatTime(s.positionMs).c_str(),
                 elapsedMs(*logged.seekRequested, now));

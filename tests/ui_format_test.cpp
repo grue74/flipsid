@@ -102,6 +102,102 @@ TEST_CASE("ui format: chips of the header and of what plays")
     CHECK(playingChips(snapshot) == "6581 + 8580 + 6581");
 }
 
+TEST_CASE("ui format: sample rates in kHz, exactly")
+{
+    CHECK(sampleRateText(48000) == "48 kHz");
+    CHECK(sampleRateText(44100) == "44.1 kHz");
+    CHECK(sampleRateText(22050) == "22.05 kHz");
+    CHECK(sampleRateText(11025) == "11.025 kHz");
+    CHECK(sampleRateText(16000) == "16 kHz");
+    CHECK(sampleRateText(192000) == "192 kHz");
+    CHECK(sampleRateText(8000) == "8 kHz");
+}
+
+TEST_CASE("ui format: why a chip or clock is emulated as it is")
+{
+    CHECK(chipOriginText(ModelOrigin::Tune, 0) == "from the tune");
+    CHECK(chipOriginText(ModelOrigin::Forced, 0) == "forced");
+    CHECK(chipOriginText(ModelOrigin::Unknown, 0) == "default; the tune says unknown");
+    CHECK(chipOriginText(ModelOrigin::Either, 0) == "default; the tune says either");
+    // SID 2 and 3 copy SID 1 where the header doesn't say (libsidplayfp's sidCreate()).
+    CHECK(chipOriginText(ModelOrigin::Unknown, 1) == "as SID 1; the tune says unknown");
+    CHECK(chipOriginText(ModelOrigin::Either, 2) == "as SID 1; the tune says either");
+    CHECK(chipOriginText(ModelOrigin::Tune, 2) == "from the tune");
+
+    CHECK(clockOriginText(ModelOrigin::Tune) == "from the tune");
+    CHECK(clockOriginText(ModelOrigin::Forced) == "forced");
+    CHECK(clockOriginText(ModelOrigin::Unknown) == "default; the tune says unknown");
+    CHECK(clockOriginText(ModelOrigin::Either) == "default; the tune says PAL/NTSC");
+}
+
+TEST_CASE("ui format: what the playing session emulates, and why")
+{
+    PlayerSnapshot s;
+    CHECK(emulatedAs(s).empty()); // nothing heard yet
+
+    // Wizball as the defaults play it on a 44.1 kHz device.
+    s.sidCount = 1;
+    s.chips[0] = ChipModel::Mos6581;
+    s.chipOrigins[0] = ModelOrigin::Tune;
+    s.clock = ClockMode::Pal;
+    s.clockOrigin = ModelOrigin::Tune;
+    s.sampleRate = 44100;
+    CHECK(emulatedAs(s) ==
+          "reSIDfp, resample \xC2\xB7 6581 (from the tune) \xC2\xB7 PAL (from the tune) \xC2\xB7 44.1 kHz");
+
+    SUBCASE("a header that doesn't say gets the defaults")
+    {
+        s.chipOrigins[0] = ModelOrigin::Unknown;
+        s.clockOrigin = ModelOrigin::Either;
+        CHECK(emulatedAs(s) == "reSIDfp, resample \xC2\xB7 6581 (default; the tune says unknown) "
+                               "\xC2\xB7 PAL (default; the tune says PAL/NTSC) \xC2\xB7 44.1 kHz");
+    }
+    SUBCASE("forced chip and clock, reSID with its options")
+    {
+        s.engine.engine = Engine::ReSid;
+        s.engine.sampling = Sampling::Interpolate;
+        s.engine.fastSampling = true;
+        s.engine.filter = false;
+        s.engine.digiBoost = true;
+        s.chips[0] = ChipModel::Mos8580;
+        s.chipOrigins[0] = ModelOrigin::Forced;
+        s.clock = ClockMode::Ntsc;
+        s.clockOrigin = ModelOrigin::Forced;
+        s.sampleRate = 48000;
+        CHECK(emulatedAs(s) == "reSID, interpolate fast, filter off, digi boost \xC2\xB7 8580 (forced) "
+                               "\xC2\xB7 NTSC (forced) \xC2\xB7 48 kHz");
+    }
+    SUBCASE("digi boost and fast sampling only where they apply")
+    {
+        s.engine.digiBoost = true;    // no 8580 plays
+        s.engine.fastSampling = true; // reSIDfp has none
+        CHECK(emulatedAs(s).starts_with("reSIDfp, resample \xC2\xB7 6581"));
+    }
+    SUBCASE("chips that share a reason share it")
+    {
+        s.sidCount = 2;
+        s.chips = {ChipModel::Mos6581, ChipModel::Mos8580, ChipModel::Mos6581};
+        s.chipOrigins = {ModelOrigin::Tune, ModelOrigin::Tune, ModelOrigin::Tune};
+        CHECK(emulatedAs(s) == "reSIDfp, resample \xC2\xB7 6581 + 8580 (from the tune) "
+                               "\xC2\xB7 PAL (from the tune) \xC2\xB7 44.1 kHz");
+    }
+    SUBCASE("chips with their own reasons get one each")
+    {
+        s.sidCount = 3;
+        s.chips = {ChipModel::Mos8580, ChipModel::Mos8580, ChipModel::Mos6581};
+        s.chipOrigins = {ModelOrigin::Tune, ModelOrigin::Unknown, ModelOrigin::Tune};
+        CHECK(emulatedAs(s) ==
+              "reSIDfp, resample \xC2\xB7 8580 (from the tune) + 8580 (as SID 1; the tune says "
+              "unknown) + 6581 (from the tune) \xC2\xB7 PAL (from the tune) \xC2\xB7 44.1 kHz");
+    }
+    SUBCASE("no rate, no rate part")
+    {
+        s.sampleRate = 0;
+        CHECK(emulatedAs(s) ==
+              "reSIDfp, resample \xC2\xB7 6581 (from the tune) \xC2\xB7 PAL (from the tune)");
+    }
+}
+
 TEST_CASE("ui format: engine summaries show what applies to the engine")
 {
     EngineSettings settings;

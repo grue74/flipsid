@@ -145,22 +145,14 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
         ImGui::TextUnformatted(shortFormatName(*tune).c_str());
         ImGui::SetItemTooltip("%s", tune->format.c_str());
 
+        // Chip and clock are the header's; what's emulated, and why, is "Emulated as".
         rowLabel(tune->sidCount > 1 ? "Chips" : "Chip");
-        const std::string wanted = headerChips(*tune);
-        ImGui::TextUnformatted(wanted.c_str());
-        const std::string playing = playingChips(player);
-        if (!playing.empty() && playing != wanted) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(playing as %s)", playing.c_str());
-        }
+        ImGui::TextUnformatted(headerChips(*tune).c_str());
+        ImGui::SetItemTooltip("What the tune's header asks for");
 
         rowLabel("Clock");
         ImGui::TextUnformatted(clockName(tune->clock).data());
-        const std::string_view playingClock = clockName(player.clock);
-        if (clockName(tune->clock) != playingClock) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(playing as %s)", playingClock.data());
-        }
+        ImGui::SetItemTooltip("What the tune's header asks for");
 
         if (tune->sidCount > 1) {
             rowLabel("Addresses");
@@ -172,6 +164,15 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
             }
             ScopedFont mono(f.mono, monoFontSize);
             ImGui::TextUnformatted(addresses.c_str());
+        }
+
+        // Nothing until the tune has been heard: the settings alone don't say what
+        // libsidplayfp makes of the header.
+        if (const std::string emulated = emulatedAs(player); !emulated.empty()) {
+            rowLabel("Emulated as");
+            textWrapped(emulated);
+            ImGui::SetItemTooltip("What plays now: the engine, each SID chip and the C64's "
+                                  "clock as libsidplayfp set them up, why, and the sample rate");
         }
 
         rowLabel("MD5");

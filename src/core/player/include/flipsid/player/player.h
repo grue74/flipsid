@@ -84,10 +84,14 @@ struct PlayerSnapshot {
     std::uint64_t positionMs = 0;
     std::uint64_t positionFrames = 0; // at sampleRate
     std::uint32_t sampleRate = 0;
+    // What libsidplayfp emulates, which may differ from what the tune's header asks for
+    // (TuneInfo), and why (forced by the settings, a default for "unknown"...).
     EngineSettings engine;
     std::uint32_t sidCount = 0;
     std::array<ChipModel, 3> chips{}; // resolved: Mos6581 or Mos8580 per SID
+    std::array<ModelOrigin, 3> chipOrigins{};
     ClockMode clock = ClockMode::Pal;  // resolved: Pal or Ntsc
+    ModelOrigin clockOrigin = ModelOrigin::Tune;
 
     // The settings new sessions use. Differs from engine while a switch is on its way.
     EngineSettings requestedEngine;

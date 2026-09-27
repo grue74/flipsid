@@ -3,6 +3,7 @@
 #include <flipsid/ui/format.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -257,6 +258,104 @@ std::string playingChips(const PlayerSnapshot& snapshot)
 {
     const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
     return joinChips(count, [&snapshot](std::uint32_t i) { return chipName(snapshot.chips[i]); });
+}
+
+std::string sampleRateText(std::uint32_t rate)
+{
+    char text[32];
+    std::snprintf(text, sizeof(text), "%u.%03u", rate / 1000, rate % 1000);
+    std::string digits(text);
+    while (digits.back() == '0') {
+        digits.pop_back();
+    }
+    if (digits.back() == '.') {
+        digits.pop_back();
+    }
+    return digits + " kHz";
+}
+
+std::string chipOriginText(ModelOrigin origin, std::uint32_t chip)
+{
+    const std::string_view fallback = chip == 0 ? "default" : "as SID 1";
+    switch (origin) {
+    case ModelOrigin::Tune:
+        return "from the tune";
+    case ModelOrigin::Forced:
+        return "forced";
+    case ModelOrigin::Unknown:
+        return std::string(fallback) + "; the tune says " +
+               std::string(chipName(TuneInfo::Chip::Unknown));
+    case ModelOrigin::Either:
+        return std::string(fallback) + "; the tune says " +
+               std::string(chipName(TuneInfo::Chip::Any));
+    }
+    return "?";
+}
+
+std::string clockOriginText(ModelOrigin origin)
+{
+    switch (origin) {
+    case ModelOrigin::Tune:
+        return "from the tune";
+    case ModelOrigin::Forced:
+        return "forced";
+    case ModelOrigin::Unknown:
+        return "default; the tune says " + std::string(clockName(TuneInfo::Clock::Unknown));
+    case ModelOrigin::Either:
+        return "default; the tune says " + std::string(clockName(TuneInfo::Clock::Any));
+    }
+    return "?";
+}
+
+std::string emulatedAs(const PlayerSnapshot& snapshot)
+{
+    const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
+    if (count == 0) {
+        return {};
+    }
+    const EngineSettings& engine = snapshot.engine;
+    const EngineCaps caps = engineCaps(engine.engine);
+    const std::string_view separator = " \xC2\xB7 "; // middle dot
+
+    std::string text(engineName(engine.engine));
+    text += ", ";
+    text += samplingName(engine.sampling);
+    if (caps.fastSampling && engine.fastSampling) {
+        text += " fast";
+    }
+    if (!engine.filter) {
+        text += ", filter off";
+    }
+    const auto first = snapshot.chips.begin();
+    if (engine.digiBoost && std::find(first, first + count, ChipModel::Mos8580) != first + count) {
+        text += ", digi boost";
+    }
+
+    text += separator;
+    std::array<std::string, 3> reasons;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        reasons[i] = chipOriginText(snapshot.chipOrigins[i], i);
+    }
+    const bool shared = std::all_of(reasons.begin(), reasons.begin() + count,
+                                    [&reasons](const std::string& r) { return r == reasons[0]; });
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if (i > 0) {
+            text += " + ";
+        }
+        text += chipName(snapshot.chips[i]);
+        if (!shared || i == count - 1) {
+            text += " (" + (shared ? reasons[0] : reasons[i]) + ")";
+        }
+    }
+
+    text += separator;
+    text += clockName(snapshot.clock);
+    text += " (" + clockOriginText(snapshot.clockOrigin) + ")";
+    if (snapshot.sampleRate != 0) {
+        text += separator;
+        text += sampleRateText(snapshot.sampleRate);
+    }
+    return text;
 }
 
 std::uint64_t relativeSeekTarget(std::uint64_t positionMs, std::optional<std::uint64_t> pendingTargetMs,
