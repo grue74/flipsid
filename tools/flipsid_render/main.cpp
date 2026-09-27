@@ -426,6 +426,14 @@ int run(const Options& options)
     const double renderSeconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
+    // At full scale before any gain: the engine clipped (or multi-SID chips added up past
+    // it), which a gain applied afterwards only hides. The WAV writer's count below is its
+    // own 16-bit conversion only.
+    std::uint64_t fullScale = 0;
+    for (const float sample : samples) {
+        fullScale += std::abs(sample) >= 32767.0f / 32768.0f ? 1 : 0;
+    }
+
     Loudness before;
     if (!measure(samples, channels, options.rate, before)) {
         std::fprintf(stderr, "flipsid-render: loudness measurement failed\n");
@@ -474,9 +482,15 @@ int run(const Options& options)
                     renderSeconds, renderSeconds > 0.0 ? seconds / renderSeconds : 0.0,
                     options.output.c_str(), options.floatOutput ? "32-bit float" : "16-bit");
     }
-    std::printf("loudness %.2f LUFS, gain %+.2f dB, true peak %.2f dBTP, clipped %llu\n",
+    std::printf("loudness %.2f LUFS, gain %+.2f dB, true peak %.2f dBTP, clipped %llu, "
+                "engine full scale %llu\n",
                 before.integratedLufs, gainDb, toDb(peakAfter),
-                static_cast<unsigned long long>(clipped));
+                static_cast<unsigned long long>(clipped), static_cast<unsigned long long>(fullScale));
+    if (fullScale > 0) {
+        std::fprintf(stderr, "flipsid-render: warning: %llu samples at full scale in the engine's "
+                             "output: it clipped before any gain\n",
+                     static_cast<unsigned long long>(fullScale));
+    }
     if (clipped > 0) {
         std::fprintf(stderr, "flipsid-render: warning: %llu samples clipped; use --float or a "
                              "lower --lufs\n",

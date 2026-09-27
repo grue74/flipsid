@@ -69,10 +69,13 @@ for entry in "${TUNES[@]}"; do
     done
     chips="$("$RENDER" --engine resid --subtune "$subtune" --seconds 0.1 "$HVSC/$path" /dev/null \
         | sed -nE 's/^chips: +//p')"
-    # The blind copies: X and Y at random, the key in a file not to peek at.
+    # The blind copies: X and Y at random, the key in a file not to peek at. Copies, not
+    # hard links, with one timestamp for the pair: links share the named file's inode and
+    # mtime, and reSIDfp is always rendered first, so sorting by date gave the key away.
     if ((RANDOM % 2)); then x=reSIDfp y=reSID; else x=reSID y=reSIDfp; fi
-    ln -f "$OUT/${name}_${x}.wav" "$OUT/blind/${name}_X.wav"
-    ln -f "$OUT/${name}_${y}.wav" "$OUT/blind/${name}_Y.wav"
+    cp "$OUT/${name}_${x}.wav" "$OUT/blind/${name}_X.wav"
+    cp "$OUT/${name}_${y}.wav" "$OUT/blind/${name}_Y.wav"
+    touch -r "$OUT/${name}_reSIDfp.wav" "$OUT/blind/${name}_X.wav" "$OUT/blind/${name}_Y.wav"
     echo "${name}: X = $x, Y = $y" >> "$key"
     rows+=("| $n | \`$path\` #$subtune | $chips | $lufsResidfp | $lufsResid | $why |")
 done
@@ -88,9 +91,9 @@ done
     echo "- Both engines: resample sampling, filter on, chip and clock from the tune's header,"
     echo "  default filter settings (reSIDfp curves 0.5, reSID 6581 bias 0 mV)${EXTRA[*]:+, plus: \`${EXTRA[*]}\`}."
     echo "- **Loudness-matched**: every file is scaled to **${LUFS} LUFS** integrated (EBU R128,"
-    echo "  mono counted as dual mono), rounded to 16 bits with triangular dither. The columns"
-    echo "  below are the loudness *before* matching: classic reSID comes out louder, by about"
-    echo "  3 dB on the 6581 and about 8 dB on the 8580, which would otherwise decide the test."
+    echo "  mono counted as dual mono), rounded to 16 bits with triangular dither, so a level"
+    echo "  difference can't decide the test. The columns below are the loudness *before*"
+    echo "  matching (the two engines are within 1.5 LU of each other on this set)."
     echo
     echo "| # | Tune (HVSC path, subtune) | Chips, clock | reSIDfp LUFS | reSID LUFS | Why |"
     echo "|---|---|---|---|---|---|"
