@@ -83,8 +83,12 @@ inline constexpr std::uint16_t palMos6581 = 0x0014;
 inline constexpr std::uint16_t palMos8580 = 0x0024;
 
 struct PsidOptions {
+    // Runs first in init, with the song number - 1 in A (PSID's convention).
+    std::span<const std::uint8_t> initCode = {};
     std::span<const PokeWrite> init = sawToneInit;
     std::span<const std::uint8_t> play = returnOnly;
+    std::uint16_t songs = 1;
+    std::uint16_t startSong = 1;
     std::uint16_t flags = palMos6581;
     // Middle byte of the second SID's address ($42 is $D420), 0 for none. Makes a PSID v3.
     std::uint8_t secondSid = 0;
@@ -120,8 +124,8 @@ inline std::vector<std::uint8_t> makePsid(const PsidOptions& options = {})
     put16(0x08, 0);
     put16(0x0A, fixtureInit);
     put16(0x0C, fixturePlay);
-    put16(0x0E, 1);
-    put16(0x10, 1);
+    put16(0x0E, options.songs);
+    put16(0x10, options.startSong);
     put16(0x12, 0); // speed, high word
     put16(0x14, 0); // speed, low word
     putText(0x16, options.name);
@@ -130,11 +134,12 @@ inline std::vector<std::uint8_t> makePsid(const PsidOptions& options = {})
     put16(0x76, options.flags);
     file[0x7A] = options.secondSid;
 
-    // init: jmp start; play: the play code; start: the writes, then rts.
+    // init: jmp start; play: the play code; start: the init code, the writes, then rts.
     const unsigned start = fixturePlay + static_cast<unsigned>(options.play.size());
     std::vector<std::uint8_t> code = {0x4C, static_cast<std::uint8_t>(start & 0xFF),
                                       static_cast<std::uint8_t>(start >> 8)};
     code.insert(code.end(), options.play.begin(), options.play.end());
+    code.insert(code.end(), options.initCode.begin(), options.initCode.end());
     for (const PokeWrite& write : options.init) {
         const auto low = static_cast<std::uint8_t>(write.address & 0xFF);
         const auto high = static_cast<std::uint8_t>(write.address >> 8);
@@ -151,6 +156,43 @@ inline std::vector<std::uint8_t> makePsid(const PsidOptions& options = {})
 inline std::vector<std::uint8_t> makeSawTonePsid()
 {
     return makePsid();
+}
+
+// Three subtunes of a sawtooth sweep. Init sets the frequency's high byte from the subtune
+// (8, 16, 24: about 120, 240 and 360 Hz) and the play routine steps the low byte every
+// frame, so the pitch rises a little each 20 ms and repeats only every 5.12 s.
+//
+//   play:  inc $fb        E6 FB
+//          lda $fb        A5 FB
+//          sta $d400      8D 00 D4
+//          rts            60
+//   init:  asl a; asl a; asl a; clc; adc #$08; sta $d401     (A = subtune - 1)
+//          lda #$00; sta $fb
+//          then volume 15, ADSR, sawtooth + gate as in the saw tone
+inline constexpr std::uint8_t sweepPlay[] = {0xE6, 0xFB, 0xA5, 0xFB, 0x8D, 0x00, 0xD4, 0x60};
+inline constexpr std::uint8_t sweepInitCode[] = {
+    0x0A, 0x0A, 0x0A, 0x18, 0x69, 0x08, 0x8D, 0x01, 0xD4, 0xA9, 0x00, 0x85, 0xFB,
+};
+inline constexpr PokeWrite sweepInit[] = {
+    {0xD418, 0x0F}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x21},
+};
+
+inline std::vector<std::uint8_t> makeSweepPsid(std::uint16_t songs = 3, std::uint16_t startSong = 1)
+{
+    PsidOptions options;
+    options.initCode = sweepInitCode;
+    options.init = sweepInit;
+    options.play = sweepPlay;
+    options.songs = songs;
+    options.startSong = startSong;
+    options.name = "Sweep";
+    return makePsid(options);
+}
+
+// Base frequency of a subtune of the sweep (PAL), before the sweep adds to it.
+inline double sweepBaseFrequency(std::uint32_t subtune)
+{
+    return (8.0 + 8.0 * (subtune - 1)) * 256.0 * 985248.0 / 16777216.0;
 }
 
 // Runs the engine until it has produced frameCount frames (samples per channel);

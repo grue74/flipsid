@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// core/player's building blocks: tune files, sessions and the stream map, without threads.
+
+#include "fixtures/psid_fixture.h"
+#include "fixtures/sanitizers.h"
+
+#include <flipsid/player/session.h>
+#include <flipsid/player/stream_map.h>
+#include <flipsid/player/tune_files.h>
+
+#include <doctest/doctest.h>
+#include <sidplayfp/SidConfig.h>
+#include <sidplayfp/SidTune.h>
+#include <sidplayfp/SidTuneInfo.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace flipsid {
+namespace {
+
+using namespace test;
+
+TuneFiles memoryFiles(const std::vector<std::uint8_t>& data)
+{
+    TuneFiles files;
+    files.name = "tune.sid";
+    files.data = data;
+    return files;
+}
+
+std::unique_ptr<Session> makeSession(const TuneFiles& files, Engine engine, std::uint32_t subtune = 1,
+                                     std::uint32_t channels = 2)
+{
+    SessionParams params;
+    params.files = &files;
+    params.subtune = subtune;
+    params.settings.engine = engine;
+    params.sampleRate = 48000;
+    params.channels = channels;
+    params.powerOnDelay = 100;
+    std::string error;
+    auto session = Session::create(params, error);
+    REQUIRE_MESSAGE(session != nullptr, error);
+    return session;
+}
+
+std::vector<float> take(Session& session, std::size_t frames)
+{
+    const std::uint32_t channels = session.info().channels;
+    std::vector<float> out;
+    while (out.size() < frames * channels) {
+        if (session.stagedFrames() == 0) {
+            REQUIRE(session.refill());
+        }
+        const std::size_t n = std::min(session.stagedFrames(), frames - out.size() / channels);
+        out.insert(out.end(), session.stagedData(), session.stagedData() + n * channels);
+        session.consume(n);
+    }
+    return out;
+}
+
+std::filesystem::path tempPath(const std::string& name)
+{
+    return std::filesystem::temp_directory_path() / ("flipsid_test_" + name);
+}
+
+TEST_CASE("convertFrames maps engine channels onto output channels")
+{
+    const short mono[] = {16384, -32768};
+    const short stereo[] = {16384, -16384, 0, 32767};
+
+    SUBCASE("mono to stereo duplicates")
+    {
+        std::vector<float> out(4);
+        convertFrames(mono, 1, out.data(), 2, 2);
+        CHECK(out == std::vector<float>{0.5f, 0.5f, -1.0f, -1.0f});
+    }
+    SUBCASE("stereo to mono averages")
+    {
+        std::vector<float> out(2);
+        convertFrames(stereo, 2, out.data(), 1, 2);
+        CHECK(out[0] == 0.0f);
+        CHECK(out[1] == doctest::Approx(32767.0 / 65536.0));
+    }
+    SUBCASE("stereo to four channels leaves the rest silent")
+    {
+        std::vector<float> out(8, 9.0f);
+        convertFrames(stereo, 2, out.data(), 4, 2);
+        CHECK(out == std::vector<float>{0.5f, -0.5f, 0.0f, 0.0f, 0.0f, 32767.0f / 32768.0f, 0.0f, 0.0f});
+    }
+}
+
+TEST_CASE("powerOnDelayFor is fixed per MD5 and within libsidplayfp's range")
+{
+    // A copy: the constant has no out-of-class definition, so CHECK can't bind to it.
+    const unsigned maxDelay = SidConfig::MAX_POWER_ON_DELAY;
+    const std::uint16_t a = powerOnDelayFor("0123456789abcdef0123456789abcdef");
+    CHECK(a == powerOnDelayFor("0123456789abcdef0123456789abcdef"));
+    CHECK(a <= maxDelay);
+    CHECK(powerOnDelayFor("fedcba9876543210fedcba9876543210") <= maxDelay);
+}
+
+TEST_CASE("Tune files are read from disk once and parsed from memory")
+{
+    const auto data = makeSweepPsid();
+    const auto path = tempPath("sweep.sid");
+    {
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    }
+
+    TuneFiles files;
+    std::string error;
+    REQUIRE_MESSAGE(readTuneFile(path.string(), files, error), error);
+    CHECK(files.data == data);
+    CHECK(files.readCompanionsFromDisk);
+
+    auto tune = parseTune(files, error);
+    REQUIRE_MESSAGE(tune != nullptr, error);
+    CHECK(tune->getInfo()->songs() == 3);
+    CHECK_FALSE(files.readCompanionsFromDisk);
+    CHECK(files.companions.empty()); // a PSID needs none
+
+    // Later parses work without the file.
+    std::filesystem::remove(path);
+    const TuneFiles& constFiles = files;
+    auto again = parseTune(constFiles, error);
+    REQUIRE_MESSAGE(again != nullptr, error);
+    char md5a[SidTune::MD5_LENGTH + 1] = {};
+    char md5b[SidTune::MD5_LENGTH + 1] = {};
+    tune->createMD5New(md5a);
+    again->createMD5New(md5b);
+    CHECK(std::string(md5a) == md5b);
+}
+
+TEST_CASE("Tune files report what's wrong")
+{
+    TuneFiles files;
+    std::string error;
+
+    SUBCASE("a missing file")
+    {
+        CHECK_FALSE(readTuneFile(tempPath("does-not-exist.sid").string(), files, error));
+        CHECK_FALSE(error.empty());
+    }
+    SUBCASE("a folder")
+    {
+        CHECK_FALSE(readTuneFile(std::filesystem::temp_directory_path().string(), files, error));
+        CHECK(error.find("folder") != std::string::npos);
+    }
+    SUBCASE("an empty file")
+    {
+        const auto path = tempPath("empty.sid");
+        std::ofstream(path).close();
+        CHECK_FALSE(readTuneFile(path.string(), files, error));
+        CHECK(error.find("empty") != std::string::npos);
+        std::filesystem::remove(path);
+    }
+    SUBCASE("not a tune")
+    {
+        files.name = "junk.sid";
+        files.data = std::vector<std::uint8_t>(300, 0x55);
+        CHECK(parseTune(files, error) == nullptr);
+        CHECK_FALSE(error.empty());
+    }
+}
+
+TEST_CASE("A session describes what it emulates")
+{
+    const auto data = makeSweepPsid(3, 2);
+    const TuneFiles files = memoryFiles(data);
+
+    SUBCASE("the start subtune by default")
+    {
+        auto session = makeSession(files, Engine::ReSidFp, 0);
+        CHECK(session->info().subtune == 2);
+    }
+    SUBCASE("a chosen subtune, chips and clock from the header")
+    {
+        auto session = makeSession(files, Engine::ReSid, 3);
+        const SessionInfo& info = session->info();
+        CHECK(info.subtune == 3);
+        CHECK(info.sampleRate == 48000);
+        CHECK(info.channels == 2);
+        CHECK(info.sidCount == 1);
+        CHECK(info.chips[0] == ChipModel::Mos6581);
+        CHECK(info.clock == ClockMode::Pal);
+        CHECK(info.settings.engine == Engine::ReSid);
+    }
+    SUBCASE("forced chip and clock")
+    {
+        SessionParams params;
+        params.files = &files;
+        params.settings.chip = ChipModel::Mos8580;
+        params.settings.clock = ClockMode::Ntsc;
+        std::string error;
+        auto session = Session::create(params, error);
+        REQUIRE_MESSAGE(session != nullptr, error);
+        CHECK(session->info().chips[0] == ChipModel::Mos8580);
+        CHECK(session->info().clock == ClockMode::Ntsc);
+    }
+    SUBCASE("invalid settings fail with a reason")
+    {
+        SessionParams params;
+        params.files = &files;
+        params.settings.filter6581Curve = 2.0;
+        std::string error;
+        CHECK(Session::create(params, error) == nullptr);
+        CHECK_FALSE(error.empty());
+    }
+}
+
+TEST_CASE("A session counts its frames")
+{
+    const auto data = makeSweepPsid();
+    const TuneFiles files = memoryFiles(data);
+    auto session = makeSession(files, Engine::ReSidFp);
+    CHECK(session->nextFrame() == 0);
+    CHECK(session->stagedFrames() == 0);
+
+    REQUIRE(session->refill());
+    const std::size_t chunk = session->stagedFrames();
+    // About 5000 cycles of a PAL C64 at 48 kHz.
+    CHECK(chunk > 200);
+    CHECK(chunk < 300);
+    CHECK(session->nextFrame() == 0);
+    session->consume(10);
+    CHECK(session->nextFrame() == 10);
+    CHECK(session->stagedFrames() == chunk - 10);
+    session->consume(chunk - 10);
+    CHECK(session->nextFrame() == chunk);
+}
+
+TEST_CASE("Mono output from a session")
+{
+    const auto data = makeSweepPsid();
+    const TuneFiles files = memoryFiles(data);
+    auto stereo = makeSession(files, Engine::ReSid, 1, 2);
+    auto mono = makeSession(files, Engine::ReSid, 1, 1);
+    const auto a = take(*stereo, 4800);
+    const auto b = take(*mono, 4800);
+    // One chip panned to the middle: both stereo channels carry the mono signal.
+    for (std::size_t i = 0; i < 4800; i += 97) {
+        REQUIRE(a[2 * i] == a[2 * i + 1]);
+        REQUIRE(std::abs(a[2 * i] - b[i]) <= 1.0f / 32768.0f);
+    }
+}
+
+// Fast-forwarding skips the mixing but must leave the emulation exactly where rendering
+// would have: the frames after the target are the same either way.
+TEST_CASE("Fast-forward lands exactly on the target, in the same state as rendering")
+{
+    const auto data = makeSweepPsid();
+    const TuneFiles files = memoryFiles(data);
+    constexpr std::uint64_t target = 96000 + 123; // 2 s and a bit, not on a chunk boundary
+
+    SUBCASE("reSID (deterministic): identical frames")
+    {
+        auto rendered = makeSession(files, Engine::ReSid);
+        const auto all = take(*rendered, target + 4800);
+        auto forwarded = makeSession(files, Engine::ReSid);
+        REQUIRE(forwarded->fastForward(target, [] { return true; }) ==
+                Session::FastForward::Reached);
+        CHECK(forwarded->nextFrame() == target);
+        const auto after = take(*forwarded, 4800);
+        const std::vector<float> expected(all.begin() + static_cast<std::ptrdiff_t>(target * 2), all.end());
+        CHECK(after == expected);
+    }
+    SUBCASE("reSIDfp: the same within its run-to-run noise")
+    {
+        auto rendered = makeSession(files, Engine::ReSidFp);
+        const auto all = take(*rendered, target + 4800);
+        auto forwarded = makeSession(files, Engine::ReSidFp);
+        REQUIRE(forwarded->fastForward(target, [] { return true; }) ==
+                Session::FastForward::Reached);
+        const auto after = take(*forwarded, 4800);
+        double maxDifference = 0.0;
+        for (std::size_t i = 0; i < after.size(); ++i) {
+            maxDifference = std::max<double>(maxDifference,
+                                             std::abs(after[i] - all[target * 2 + i]));
+        }
+        CHECK(maxDifference * 32768 <= 16.0);
+    }
+}
+
+TEST_CASE("Fast-forward stops when asked and can go on later")
+{
+    const auto data = makeSweepPsid();
+    const TuneFiles files = memoryFiles(data);
+    auto session = makeSession(files, Engine::ReSidFp);
+    int calls = 0;
+    CHECK(session->fastForward(48000, [&] { return ++calls < 3; }) == Session::FastForward::Stopped);
+    CHECK(session->nextFrame() > 0);
+    CHECK(session->nextFrame() < 48000);
+    CHECK(session->fastForward(48000, {}) == Session::FastForward::Reached);
+    CHECK(session->nextFrame() == 48000);
+    // Already there: nothing to do.
+    CHECK(session->fastForward(1000, {}) == Session::FastForward::Reached);
+    CHECK(session->nextFrame() == 48000);
+}
+
+TEST_CASE("Fast-forward speed" * doctest::description("prints the measured speed"))
+{
+    const auto data = makeSweepPsid();
+    const TuneFiles files = memoryFiles(data);
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+        auto session = makeSession(files, engine);
+        constexpr std::uint64_t seconds = 3;
+        const auto start = std::chrono::steady_clock::now();
+        REQUIRE(session->fastForward(seconds * 48000, {}) == Session::FastForward::Reached);
+        const double elapsed =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        MESSAGE(engineName(engine) << " fast-forward: " << seconds / elapsed << "x real time");
+        if (!sanitizedBuild) {
+            CHECK(elapsed < seconds); // faster than real time even in Debug
+        }
+    }
+}
+
+TEST_CASE("StreamMap maps stream positions to session positions")
+{
+    StreamMap map;
+    CHECK_FALSE(map.locate(0).has_value());
+
+    SessionInfo a;
+    a.serial = 1;
+    SessionInfo b;
+    b.serial = 2;
+    map.add({1000, 0, true, a});     // a starts at stream 1000
+    map.add({5000, 96000, true, b}); // b (a seek to 2 s) at stream 5000
+
+    auto p = map.locate(1500);
+    REQUIRE(p);
+    CHECK(p->segment->session.serial == 1);
+    CHECK(p->sessionFrame == 500);
+
+    p = map.locate(5000);
+    REQUIRE(p);
+    CHECK(p->segment->session.serial == 2);
+    CHECK(p->sessionFrame == 96000);
+
+    p = map.locate(7000);
+    CHECK(p->sessionFrame == 98000);
+
+    // Before the oldest segment: its start.
+    p = map.locate(10);
+    CHECK(p->segment->session.serial == 1);
+    CHECK(p->sessionFrame == 0);
+}
+
+TEST_CASE("StreamMap compensates latency within a segment, not back across a flush")
+{
+    StreamMap map;
+    SessionInfo a;
+    a.serial = 1;
+    SessionInfo b;
+    b.serial = 2;
+    map.add({0, 0, true, a});
+    map.add({10000, 96000, true, b}); // a seek
+
+    // Well into a segment: latency frames back.
+    auto p = map.locateAudible(5000, 1440);
+    CHECK(p->sessionFrame == 5000 - 1440);
+    p = map.locateAudible(20000, 1440);
+    CHECK(p->sessionFrame == 96000 + 10000 - 1440);
+
+    // Just after the flush: the new segment's start, not the old audio.
+    p = map.locateAudible(10000, 1440);
+    CHECK(p->segment->session.serial == 2);
+    CHECK(p->sessionFrame == 96000);
+    p = map.locateAudible(10500, 1440);
+    CHECK(p->sessionFrame == 96000);
+
+    // An engine switch continues the timeline, so latency reaches back into the old one.
+    SessionInfo c;
+    c.serial = 3;
+    map.add({30000, 96000 + 20000, false, c});
+    p = map.locateAudible(30100, 1440);
+    CHECK(p->segment->session.serial == 2);
+    CHECK(p->sessionFrame == 96000 + 30100 - 10000 - 1440);
+}
+
+TEST_CASE("StreamMap replaces a segment that never got any frames, and keeps the newest")
+{
+    StreamMap map;
+    SessionInfo info;
+    for (std::uint32_t i = 0; i < StreamMap::capacity + 3; ++i) {
+        info.serial = i;
+        map.add({i * 100u, 0, false, info});
+    }
+    CHECK(map.size() == StreamMap::capacity);
+    CHECK(map[0].session.serial == 3);
+    CHECK(map.newest().session.serial == StreamMap::capacity + 2);
+
+    info.serial = 99;
+    map.add({map.newest().streamStart, 42, false, info});
+    CHECK(map.size() == StreamMap::capacity);
+    CHECK(map.newest().session.serial == 99);
+}
+
+TEST_CASE("StreamMap compares positions across the counter's wrap")
+{
+    StreamMap map;
+    SessionInfo info;
+    const std::size_t nearEnd = std::numeric_limits<std::size_t>::max() - 99;
+    info.serial = 1;
+    map.add({nearEnd, 0, false, info});
+    info.serial = 2;
+    map.add({nearEnd + 200, 7, false, info}); // wrapped to 100
+
+    auto p = map.locate(nearEnd + 50);
+    CHECK(p->segment->session.serial == 1);
+    CHECK(p->sessionFrame == 50);
+    p = map.locate(nearEnd + 250);
+    CHECK(p->segment->session.serial == 2);
+    CHECK(p->sessionFrame == 57);
+}
+
+} // namespace
+} // namespace flipsid
