@@ -65,8 +65,11 @@ public:
     // "until the next event", zero means "render now".
     std::optional<Duration> timeUntilNextFrame(TimePoint now) const;
 
-    // Call after each rendered frame.
-    void frameRendered(TimePoint now);
+    // Call after each rendered frame, with the time the frame started: before it read the
+    // state it shows. It satisfies the requests due by then, and only those: one that fell
+    // due while the frame was being built or waited for vsync (which can take tens of ms)
+    // asked for something the frame may not show yet, so it stays.
+    void frameRendered(TimePoint frameStart);
 
     // Outstanding timed requests, for tests and diagnostics.
     std::size_t pendingDeadlines() const { return deadlines_.size(); }

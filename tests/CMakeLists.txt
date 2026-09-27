@@ -18,6 +18,7 @@ add_executable(flipsid_tests
     frame_scheduler_test.cpp
     log_test.cpp
     ui_format_test.cpp
+    ui_player_frames_test.cpp
     ui_test.cpp
     player_session_test.cpp
     player_test.cpp

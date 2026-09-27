@@ -51,12 +51,9 @@ constexpr int minWindowHeight = 320;
 // frames in quick succession, e.g. while a tooltip is pending.
 constexpr auto displayLinkIdleThreshold = milliseconds(100);
 
-// While the player is busy (loading, seeking, switching engines) the UI looks this often:
-// the render thread finishes transitions without telling anyone (it mustn't take locks).
-constexpr auto busyPollInterval = milliseconds(100);
-// The audible position moves in device periods (about 10 ms), so the frame for the next
-// whole second comes a little after it.
-constexpr auto secondTickSlack = milliseconds(15);
+// While a tune plays, the loop never waits for input without a deadline: a safety net in
+// case a frame for the position display ever goes missing.
+constexpr auto playingMaxWait = std::chrono::seconds(1);
 // The audio device runs only while something plays or is about to: a running output
 // keeps the machine from idle sleep (macOS: coreaudiod's PreventUserIdleSystemSleep) and
 // wakes its audio thread every period. After this long without playing it's stopped, and
@@ -659,6 +656,9 @@ void App::runLoop()
             const Clock::duration untilIdle = std::max(*deviceIdleAt_ - now, Clock::duration::zero());
             wait = wait ? std::min(*wait, untilIdle) : untilIdle;
         }
+        if (!wait && playing_ && scheduler_.visible()) {
+            wait = playingMaxWait;
+        }
         if (displayLink_ && (!wait || *wait > displayLinkIdleThreshold)) {
             displayLink_->pause();
         }
@@ -820,9 +820,10 @@ void App::runDebugAction()
 void App::updatePlayer()
 {
     const PlayerSnapshot& snapshot = player_->snapshot();
+    playing_ = snapshot.state == PlayState::Playing;
     pollOutputEvents();
     logPlayerChanges(snapshot);
-    schedulePlayerFrames(snapshot);
+    playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);
     updateDeviceIdle(snapshot);
 }
 
@@ -919,32 +920,6 @@ void App::logPlayerChanges(const PlayerSnapshot& s)
     }
 }
 
-void App::schedulePlayerFrames(const PlayerSnapshot& s)
-{
-    const auto now = Clock::now();
-    std::optional<Clock::time_point> next;
-    // Without an output there's no ring, so the render thread can't finish a transition
-    // and the player stays busy: polling then would only burn frames. The worker's own
-    // work (loading, seeking) wakes us when it's done either way.
-    const bool transition = (s.busy || s.switchingEngine) && outputOpen_;
-    if (transition || s.activity != PlayerActivity::Idle) {
-        next = now + busyPollInterval;
-    }
-    if (s.state == PlayState::Playing && outputOpen_) {
-        const auto tick = now + milliseconds(ui::msUntilNextSecond(s.positionMs)) + secondTickSlack;
-        next = next ? std::min(*next, tick) : tick;
-    }
-    if (!next) {
-        return;
-    }
-    // Already asked for about then.
-    if (playerFrame_ && *playerFrame_ > now && *playerFrame_ <= *next + secondTickSlack) {
-        return;
-    }
-    scheduler_.requestFrameAt(*next);
-    playerFrame_ = next;
-}
-
 ui::OutputView App::outputView() const
 {
     ui::OutputView view;
@@ -969,6 +944,8 @@ void App::renderFrame()
         return;
     }
     rendering_ = true;
+    // What the frame shows is read from here on; see FrameScheduler::frameRendered().
+    const auto frameStart = Clock::now();
     if (displayLink_) {
         displayLink_->resume(); // before the swap, which waits for it
     }
@@ -1004,8 +981,13 @@ void App::renderFrame()
     SDL_GL_SwapWindow(window_);
 
     const auto now = Clock::now();
-    scheduler_.frameRendered(now);
+    scheduler_.frameRendered(frameStart);
     ui::scheduleImGuiFrames(scheduler_, now);
+    // The next second from what this frame showed, before the loop decides how long to
+    // wait; the swap alone can take a vsync or two.
+    if (player_) {
+        playerFrames_.schedule(scheduler_, now, snapshot, outputOpen_);
+    }
     if (++framesRendered_ == 1 && started_) {
         logInfo("first frame %lld ms after start", elapsedMs(*started_, now));
     }

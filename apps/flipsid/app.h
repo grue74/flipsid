@@ -22,6 +22,7 @@
 #include <flipsid/player/player.h>
 #include <flipsid/ui/frame_scheduler.h>
 #include <flipsid/ui/main_window.h>
+#include <flipsid/ui/player_frames.h>
 
 #include <SDL3/SDL.h>
 
@@ -85,7 +86,6 @@ private:
     void updateDeviceIdle(const PlayerSnapshot& snapshot);
     void wakeDevice();
     void logPlayerChanges(const PlayerSnapshot& snapshot);
-    void schedulePlayerFrames(const PlayerSnapshot& snapshot);
     void renderFrame();
     void applyCommands(const ui::Commands& commands, const PlayerSnapshot& snapshot);
     ui::OutputView outputView() const;
@@ -110,8 +110,8 @@ private:
 
     ui::FrameScheduler scheduler_;
     ui::MainWindow mainWindow_;
-    // The latest frame the player asked for, so each second is asked for once.
-    std::optional<ui::FrameScheduler::TimePoint> playerFrame_;
+    ui::PlayerFrames playerFrames_;
+    bool playing_ = false; // the player's last snapshot said Playing
 
     // The output outlives the player, which plays into it. Both only in run().
     std::unique_ptr<AudioOutput> output_;

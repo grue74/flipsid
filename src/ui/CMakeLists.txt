@@ -11,6 +11,7 @@ add_library(flipsid_ui STATIC
     format.cpp
     frame_scheduler.cpp
     main_window.cpp
+    player_frames.cpp
     player_panels.cpp
     theme.cpp
     widgets.cpp

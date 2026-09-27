@@ -77,6 +77,23 @@ TEST_CASE("frame scheduler: timed requests wake the loop at the earliest one")
     CHECK_FALSE(scheduler.timeUntilNextFrame(t0 + 5s).has_value());
 }
 
+TEST_CASE("frame scheduler: a frame keeps the requests that fell due while it was drawn")
+{
+    // The position display asks for the frame of the next whole second; a frame that
+    // started before that time and finished after it (waiting for vsync) showed the old
+    // second, so the request must stay. Erasing it left the loop waiting for input with
+    // the display frozen (seen in the app, 2026-09).
+    FrameScheduler scheduler;
+    scheduler.requestFrame();
+    const TimePoint start = t0;
+    scheduler.requestFrameAt(t0 + 25ms); // asked for during the frame
+    scheduler.frameRendered(start);      // the swap returned at t0 + 28 ms
+    CHECK(scheduler.pendingDeadlines() == 1);
+    CHECK(scheduler.frameDue(t0 + 28ms));
+    CHECK(renderDue(scheduler, t0 + 28ms) == 1);
+    CHECK(scheduler.pendingDeadlines() == 0);
+}
+
 TEST_CASE("frame scheduler: a request in the past is due now")
 {
     FrameScheduler scheduler;

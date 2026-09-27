@@ -90,13 +90,13 @@ std::optional<FrameScheduler::Duration> FrameScheduler::timeUntilNextFrame(TimeP
     return next <= now ? Duration::zero() : next - now;
 }
 
-void FrameScheduler::frameRendered(TimePoint now)
+void FrameScheduler::frameRendered(TimePoint frameStart)
 {
-    lastFrame_ = now;
+    lastFrame_ = frameStart;
     if (pendingFrames_ > 0) {
         --pendingFrames_;
     }
-    const auto firstLater = std::upper_bound(deadlines_.begin(), deadlines_.end(), now);
+    const auto firstLater = std::upper_bound(deadlines_.begin(), deadlines_.end(), frameStart);
     deadlines_.erase(deadlines_.begin(), firstLater);
 }
 
