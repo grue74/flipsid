@@ -365,9 +365,11 @@ bool AudioOutput::open(const OpenParams& params)
     // through an intermediate buffer.
     config.noFixedSizedCallback = MA_TRUE;
     // When the device runs at another rate, miniaudio's linear resampler steps in. Its
-    // low-pass is what keeps SID treble from aliasing, so use the steepest one. It still
-    // takes 1.5 dB off at 10-15 kHz and 4.5 dB at 18-20 kHz (48 to 44.1 kHz), which is
-    // why the app asks for the device's own rate.
+    // low-pass is what keeps SID treble from aliasing, so use the steepest one. From 48 to
+    // 44.1 kHz it still takes 1.3 dB off at 10 kHz and 5.3 dB at 20 kHz, and leaves
+    // inharmonic images at |f - 3.9 kHz| (-24 dB for 10 kHz), which the low-pass, running
+    // before the interpolation, can't remove. That's why the app asks for the device's own
+    // rate (DESIGN §2.1).
     config.resampling.algorithm = ma_resample_algorithm_linear;
     config.resampling.linear.lpfOrder = MA_MAX_FILTER_ORDER;
     config.pulse.pStreamNamePlayback = "flipSID";

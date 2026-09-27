@@ -22,7 +22,9 @@ struct AudioDeviceInfo {
 // the device's own format and rate inside its callback, which it does without allocating.
 // sampleRate() is the device's own rate when OpenParams::sampleRate is 0, so that nothing
 // needs converting; it stays what it was opened at when miniaudio reroutes the stream to
-// another device, which may then need converting (ActiveDevice::deviceSampleRate).
+// another device, which may then need converting (ActiveDevice::deviceSampleRate). On
+// PulseAudio a reroute leaves deviceSampleRate at the old sink's rate: miniaudio doesn't
+// update it there, and the sound server converts instead.
 //
 // Threads:
 //  - The control thread (the UI) calls everything not marked otherwise. Those calls may

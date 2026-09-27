@@ -659,7 +659,8 @@ void App::pollOutputEvents()
             break;
         case AudioOutput::Event::Rerouted:
             refreshOutputInfo();
-            // miniaudio keeps the stream's rate and converts to the new device's.
+            // miniaudio keeps the stream's rate and converts to the new device's (on
+            // PulseAudio the server does, and the device's rate reads as before).
             logInfo("audio output: rerouted to %s, which runs at %u Hz",
                     activeDevice_.name.c_str(), activeDevice_.deviceSampleRate);
             checkDeviceRate(true);

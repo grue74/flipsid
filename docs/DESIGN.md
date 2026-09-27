@@ -118,9 +118,23 @@ recording feature (§8) will need.
   (nominal) rate: that would change it for the whole system.
 - **Sample rate: the device's own** **[PROPOSED]** (2026-09-27; it was a fixed 48 kHz).
   The engines then resample straight to it, and miniaudio has nothing to convert. Its
-  linear resampler took about 1.5 dB off at 10–15 kHz and 4.5 dB at 18–20 kHz going from
-  48 to 44.1 kHz for a Bluetooth headset (Wizball, measured 2026-09; the emulation itself
-  matched stock libsidplayfp's level and spectrum, and nothing clipped).
+  linear resampler, going from 48 to 44.1 kHz (a Bluetooth headset, where Wizball's highs
+  sounded like clipping), measured with sines and sawtooths through `ma_data_converter`
+  and our settings (miniaudio 0.11.25, 2026-09-27):
+  - It dulls the treble: −1.3 dB at 10 kHz, −1.8 at 12, −2.9 at 15, −4.2 at 18 and −5.3
+    at 20 kHz.
+  - Worse, it adds inharmonic images. Linear interpolation leaves each component's image
+    at 48 − f kHz, damped only by its triangle kernel, and the 44.1 kHz output folds that
+    to |f − 3.9| kHz: a 10 kHz tone gets an image at 6.1 kHz (−24 dB), a 15 kHz tone one
+    at 11.1 kHz (−17 dB), a 20 kHz tone one at 16.1 kHz (−11 dB). Its low-pass runs on the
+    input, before the interpolation, so it can't remove them. A band-limited sawtooth
+    (harmonics up to 20 kHz) came out with inharmonic energy at −38 dB of the signal at
+    220 Hz and −28 dB at 1760 Hz; rendered at 44.1 kHz directly, −152 dB. That fits highs
+    that sound like clipping better than the treble loss does (not yet confirmed by
+    listening).
+  - The emulation's own output doesn't clip: Wizball subtune 2 at 44.1 kHz for 180 s,
+    −3.2 dBTP true peak and 0 clipped samples (`flipsid-render`). Not compared with the
+    stock `sidplayfp` player (none installed here).
   - `OpenParams::sampleRate = 0` opens at the device's rate if it's within
     `minNativeRate..maxNativeRate` (the app passes libsidplayfp's 8–192 kHz), otherwise at
     `fallbackRate` (48 kHz), which miniaudio converts. The rate is known only once the
@@ -138,6 +152,11 @@ recording feature (§8) will need.
     failure, which sends no transition), it moves at once. A load that fails after such a
     reopen brings the tune back where it was (§3). (`RatePolicy` in
     `apps/flipsid/device_policy.h`.)
+  - A reroute moves the rate only where miniaudio updates the device's rate before it
+    reports the reroute: Core Audio and WASAPI do. On PulseAudio (and PipeWire through
+    it), miniaudio only passes the notification on (`ma_device_on_rerouted__pulse`), so
+    the stream keeps the old sink's rate, the sound server converts, and the Output panel
+    says nothing converts. From miniaudio's source; not tried on Linux.
   - The log says which rate was chosen and whether miniaudio converts, and why; the
     Output panel and the status bar's tooltip say it too. Measured on a Mac mini M2 with
     a Stealth 500X headset (44.1 kHz): the stream opened at 44.1 kHz; switching to a
@@ -1104,7 +1123,7 @@ alternatives:
   line up. The cost of a fixed one: a tune that depends on the delay always gets the same.
 - **Audio device**: keeping it running while idle (blocks idle sleep on macOS).
 - **Sample rate**: a fixed 48 kHz that miniaudio converts (its linear resampler dulls the
-  treble, §2.1); setting the device's own rate to ours (miniaudio's
+  treble and adds inharmonic images, §2.1); setting the device's own rate to ours (miniaudio's
   `allowNominalSampleRateChange`, which changes it for every app); moving to a new
   device's rate at once while a tune plays (a gap of 1/20 of the position).
 - **MSVC runtime**: the VC++ Redistributable, or its DLLs next to the exe. `/MT` costs an
