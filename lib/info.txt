@@ -1,2 +1,2 @@
 External libraries, fetched by fetch_externals.sh / .cmd (git-ignored).
-Wrapper CMake targets for them live in ../third_party/.
+Our CMake wrappers for them live in cmake/<lib>/ (tracked in git).

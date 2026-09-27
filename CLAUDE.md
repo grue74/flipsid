@@ -20,12 +20,13 @@ DESIGN section before starting a task.
   adds to the binary when it adds a dependency or a big feature.
 - **New dependencies need a reason**, and are discussed first. Prefer single-file or
   small C/C++ libraries. Libraries are **pinned git clones** in `lib/<name>/`, fetched by
-  `lib/fetch_externals.sh` / `.cmd` (git-ignored except the scripts; keep both scripts in
-  sync). Repos come from the user's mirrors in `gitlab.com/dahliazone/pc/extlib`; if a
-  library isn't mirrored or needs a newer version, clone it from upstream and tell the user
-  to mirror it. Our build glue is one tracked wrapper `third_party/<lib>/CMakeLists.txt`
-  (plus any generated files). Never edit anything under `lib/`. Builds work offline after
-  one fetch. No system packages, no FetchContent.
+  `lib/fetch_externals.sh` / `.cmd` (keep both scripts in sync). The clones are
+  git-ignored; the scripts and `lib/cmake/` are tracked. Repos come from the user's mirrors
+  in `gitlab.com/dahliazone/pc/extlib`; if a library isn't mirrored or needs a newer
+  version, clone it from upstream and tell the user to mirror it. Our build glue is one
+  tracked wrapper `lib/cmake/<lib>/CMakeLists.txt` (plus any generated files). Never edit
+  the clones under `lib/<name>/`. Builds work offline after one fetch. No system packages,
+  no FetchContent.
 - **No dynamic plugins, no feature flags** for now. Features are static libraries with
   narrow interfaces. Advanced features stay hidden in the UI until they're enabled or
   configured.

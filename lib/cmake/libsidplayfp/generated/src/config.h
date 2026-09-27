@@ -52,7 +52,7 @@
  * Other configure outputs: HAVE_BUILTIN_EXPECT only goes into the sidlite builder's
  * sl_defs.h, which we don't build. NDEBUG is defined by the wrapper in every build
  * type, Debug included, as configure does unless --enable-debug (the reason is in
- * third_party/libsidplayfp/CMakeLists.txt).
+ * lib/cmake/libsidplayfp/CMakeLists.txt).
  */
 
 #ifndef FLIPSID_SIDPLAYFP_CONFIG_H

@@ -2,7 +2,7 @@
 #
 # The clones are git-ignored, so a fresh checkout has none of them. Failing early with
 # one message that names every missing library beats a wall of "file not found" errors
-# from the wrappers in third_party/.
+# from the wrappers in lib/cmake/.
 
 # flipsid_require_externals(<dir/sentinel-file>...)
 #

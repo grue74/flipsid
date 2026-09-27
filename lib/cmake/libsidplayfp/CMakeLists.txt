@@ -28,7 +28,7 @@
 # stripped executable (about 350 KB for a universal macOS binary).
 
 if(NOT DEFINED FLIPSID_LIB_DIR)
-    set(FLIPSID_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../../lib")
+    set(FLIPSID_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
 endif()
 set(sidplayfpDir "${FLIPSID_LIB_DIR}/libsidplayfp")
 set(sidplayfpGenerated "${CMAKE_CURRENT_LIST_DIR}/generated")
@@ -39,7 +39,7 @@ if(NOT EXISTS "${sidplayfpDir}/configure.ac")
         "Run lib/fetch_externals.sh (lib\\fetch_externals.cmd on Windows), then configure again.")
 endif()
 if(NOT TARGET ext::residfp)
-    message(FATAL_ERROR "libsidplayfp: add_subdirectory(third_party/libresidfp) must come first.")
+    message(FATAL_ERROR "libsidplayfp: add_subdirectory(lib/cmake/libresidfp) must come first.")
 endif()
 
 # generated/ has to match the clone: the .bin drivers and config.h come from one release.
@@ -59,9 +59,9 @@ function(flipsid_sidplayfp_check_version)
     if(NOT cloneVersion STREQUAL generatedVersion)
         message(FATAL_ERROR
             "libsidplayfp: lib/libsidplayfp is ${cloneVersion} but "
-            "third_party/libsidplayfp/generated is for ${generatedVersion}.\n"
-            "Run third_party/libsidplayfp/update_generated.sh ${cloneVersion} and check "
-            "Makefile.am's source lists against third_party/libsidplayfp/CMakeLists.txt.")
+            "lib/cmake/libsidplayfp/generated is for ${generatedVersion}.\n"
+            "Run lib/cmake/libsidplayfp/update_generated.sh ${cloneVersion} and check "
+            "Makefile.am's source lists against lib/cmake/libsidplayfp/CMakeLists.txt.")
     endif()
 endfunction()
 # file(READ) doesn't make CMake watch a file. Without this, a pin bump or a refreshed
@@ -151,7 +151,7 @@ target_link_libraries(ext_sidplayfp PRIVATE ext::residfp)
 # headers behind these would get our /W4 (e.g. C4267 in sidbuilder.h), hence the pragma.
 set(sidplayfpInclude "${CMAKE_CURRENT_BINARY_DIR}/include")
 set(sidplayfpForwardTemplate [=[
-// Written by third_party/libsidplayfp/CMakeLists.txt.
+// Written by lib/cmake/libsidplayfp/CMakeLists.txt.
 #ifdef _MSC_VER
 #pragma warning(push, 0)
 #endif

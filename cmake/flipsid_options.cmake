@@ -25,7 +25,7 @@ endfunction()
 
 # flipsid_configure_third_party(<target>)
 #
-# For every compiled target a third_party/<lib> wrapper defines. Keep it to settings that
+# For every compiled target a lib/cmake/<lib> wrapper defines. Keep it to settings that
 # don't change the library's behaviour; its warnings stay its own business.
 function(flipsid_configure_third_party target)
     flipsid_enable_section_gc(${target})

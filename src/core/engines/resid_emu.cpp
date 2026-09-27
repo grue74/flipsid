@@ -116,7 +116,7 @@ private:
     // fractionBits. VICE's reSID amplifies by scaleFactor / 2 instead (x1.5 on the 6581,
     // x2.5 on the 8580, VICE r45158), a gain chosen to go with filter8580new.cc, which
     // VICE and libsidplayfp 2.16 build. With Dag Lem's filter.cc, which we build
-    // (third_party/resid), that made reSID 3.5 dB (6581) and 8 dB (8580) louder than
+    // (lib/cmake/resid), that made reSID 3.5 dB (6581) and 8 dB (8580) louder than
     // reSIDfp and hard-clipped loud 8580 tunes. At unity it's the level reSID 1.0 itself
     // (and JSIDPlay2's port of it) has: within 0.7 LU of reSIDfp on eight HVSC tunes
     // (6581, 8580 and 2SID; EBU R128 over 30 s, measured 2026-09), none clipping.

@@ -2,7 +2,7 @@
 #
 # Target-based throughout: no global compile flags or include_directories(). Third-party
 # code builds from the pinned clones under lib/ (lib/fetch_externals.sh) through the
-# wrappers in third_party/<lib>/, and is exposed as ext::<lib> targets.
+# wrappers in lib/cmake/<lib>/, and is exposed as ext::<lib> targets.
 
 # 3.25 for add_subdirectory(SYSTEM), which keeps SDL's headers out of our warnings. The
 # ...3.31 upper bound opts into newer policies where available, e.g. CMP0156, so a library
@@ -70,18 +70,18 @@ endif()
 flipsid_require_externals(${flipsidExternals})
 
 # Third-party libraries (ext::* targets)
-add_subdirectory(third_party/SDL3)
-add_subdirectory(third_party/imgui)
-add_subdirectory(third_party/miniaudio)
-add_subdirectory(third_party/yyjson)
-add_subdirectory(third_party/libebur128)
+add_subdirectory(lib/cmake/SDL3)
+add_subdirectory(lib/cmake/imgui)
+add_subdirectory(lib/cmake/miniaudio)
+add_subdirectory(lib/cmake/yyjson)
+add_subdirectory(lib/cmake/libebur128)
 # libresidfp first: the libsidplayfp wrapper links ext::residfp and checks it exists.
-add_subdirectory(third_party/libresidfp)
-add_subdirectory(third_party/libsidplayfp)
-add_subdirectory(third_party/resid)
+add_subdirectory(lib/cmake/libresidfp)
+add_subdirectory(lib/cmake/libsidplayfp)
+add_subdirectory(lib/cmake/resid)
 if(FLIPSID_BUILD_TESTS)
-    add_subdirectory(third_party/doctest)
-    add_subdirectory(third_party/trompeloeil)
+    add_subdirectory(lib/cmake/doctest)
+    add_subdirectory(lib/cmake/trompeloeil)
 endif()
 
 # flipSID

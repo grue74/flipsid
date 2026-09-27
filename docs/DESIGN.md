@@ -30,7 +30,7 @@ Status: **draft**. Items marked **[OPEN]** are undecided; items marked
 | Area | Choice | Notes |
 |---|---|---|
 | Language | C++20 | |
-| Build | **CMake** (modern, target-based) + `CMakePresets.json`, Ninja by default; dependencies are **pinned git clones** under `lib/` (fetched by a script), with our wrapper CMake in `third_party/` | See §2.2 |
+| Build | **CMake** (modern, target-based) + `CMakePresets.json`, Ninja by default; dependencies are **pinned git clones** under `lib/` (fetched by a script), with our wrapper CMake in `lib/cmake/` | See §2.2 |
 | Window, input | SDL3 | Also file dialogs, tray, clipboard |
 | Audio output | **miniaudio** (not SDL audio, after bad past experience) | See §2.1 |
 | Rendering | **OpenGL 3.3** core (ImGui `opengl3` backend) | Runs on nearly any GPU since ~2010. It's deprecated on macOS; the renderer stays behind a thin seam so Metal/SDL GPU can replace it later |
@@ -71,18 +71,19 @@ recording feature (§8) will need.
   projects (Visual Studio, Xcode) are generated from the same presets.
 - **Dependencies** (same scheme as the user's other projects): `lib/fetch_externals.sh`
   (and `.cmd` for Windows) clones each library into `lib/<name>/` at a **pinned tag or
-  commit**. `lib/*` is git-ignored except the scripts. Repos come from our own mirrors in
+  commit**. The clones are git-ignored; the scripts and our wrappers in `lib/cmake/` are
+  tracked. Repos come from our own mirrors in
   `gitlab.com/dahliazone/pc/extlib`, so a library stays available if its authors delete or
   move it; a new library or version is mirrored there first. After one fetch, builds are
   fully offline.
 - Pinned versions (2026-09): SDL 3.4.16, Dear ImGui 1.92.9b (docking), miniaudio 0.11.25,
   yyjson 0.13.0, libebur128 1.2.6, libsidplayfp 3.1.1, libresidfp 1.2.2, reSID (VICE,
   commit `3bf8eff`, the one libsidplayfp 2.16.1 uses), doctest 2.5.2, trompeloeil v49.
-- Each library has one tracked wrapper `third_party/<lib>/CMakeLists.txt` that defines a
-  static or interface target (`ext::<lib>`). Nothing under `lib/` is ever modified.
+- Each library has one tracked wrapper `lib/cmake/<lib>/CMakeLists.txt` that defines a
+  static or interface target (`ext::<lib>`). The clones in `lib/<name>/` are never modified.
 - **libsidplayfp and libresidfp use autotools**, so they get their own CMake build: their
   sources plus the files `configure` and the build would normally generate, kept in
-  `third_party/<lib>/generated/`. That includes three small 6502 driver blobs
+  `lib/cmake/<lib>/generated/`. That includes three small 6502 driver blobs
   (`psiddrv.bin`, `sidplayer1.bin`, `sidplayer2.bin`) which upstream assembles with `xa65`.
   We take them from the official release tarball of the pinned version (a script refreshes
   them) instead of adding an assembler to the build.

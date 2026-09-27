@@ -1,7 +1,7 @@
 # libsidplayfp generated files
 
 What a libsidplayfp release tarball has on top of the git tree, for **libsidplayfp
-3.1.1**. `third_party/libsidplayfp/CMakeLists.txt` compiles the pinned clone in
+3.1.1**. `lib/cmake/libsidplayfp/CMakeLists.txt` compiles the pinned clone in
 `lib/libsidplayfp` with these. Paths under `src/` mirror the source tree.
 
 | File | Origin |
@@ -13,6 +13,6 @@ What a libsidplayfp release tarball has on top of the git tree, for **libsidplay
 
 Source: libsidplayfp-3.1.1.tar.gz (sha256 12b79190593bf480b2d11481b5c2de62bac07f344437a66cd8d887329875c626).
 
-Regenerate with `third_party/libsidplayfp/update_generated.sh VERSION [SOURCE_DIR]`
+Regenerate with `lib/cmake/libsidplayfp/update_generated.sh VERSION [SOURCE_DIR]`
 whenever the pin in `lib/fetch_externals.sh` changes, and compare Makefile.am's source
 lists with the wrapper. Don't edit the generated files by hand.

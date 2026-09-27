@@ -8,7 +8,7 @@
 #
 # Each row is "dir|git-url|ref". The ref (a tag or a commit) pins the version; bump it here
 # to update a library, and keep fetch_externals.cmd in sync. Wrapper CMake targets for the
-# libraries live in ../third_party/<lib>/.
+# libraries live in cmake/<lib>/ next to this script (tracked).
 #
 # Repos come from our own mirrors in gitlab.com/dahliazone/pc/extlib so a library stays
 # available if its authors delete or move it. A new library or version gets mirrored there

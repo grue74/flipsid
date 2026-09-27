@@ -13,7 +13,7 @@
 # architecture before dead-stripping.
 
 if(NOT DEFINED FLIPSID_LIB_DIR)
-    set(FLIPSID_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../../lib")
+    set(FLIPSID_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
 endif()
 set(residfpDir "${FLIPSID_LIB_DIR}/libresidfp")
 set(residfpGenerated "${CMAKE_CURRENT_LIST_DIR}/generated")
@@ -41,10 +41,10 @@ function(flipsid_residfp_check_version)
     list(JOIN generatedVersion "." generatedVersion)
     if(NOT cloneVersion STREQUAL generatedVersion)
         message(FATAL_ERROR
-            "libresidfp: lib/libresidfp is ${cloneVersion} but third_party/libresidfp/generated "
+            "libresidfp: lib/libresidfp is ${cloneVersion} but lib/cmake/libresidfp/generated "
             "is for ${generatedVersion}.\n"
-            "Run third_party/libresidfp/update_generated.sh ${cloneVersion} and check "
-            "Makefile.am's source list against third_party/libresidfp/CMakeLists.txt.")
+            "Run lib/cmake/libresidfp/update_generated.sh ${cloneVersion} and check "
+            "Makefile.am's source list against lib/cmake/libresidfp/CMakeLists.txt.")
     endif()
 endfunction()
 # file(READ) doesn't make CMake watch a file, so without this a pin bump or a refreshed
@@ -111,7 +111,7 @@ target_include_directories(ext_residfp PRIVATE
 # /W4. Clang and GCC already treat them as system headers.
 set(residfpInclude "${CMAKE_CURRENT_BINARY_DIR}/include")
 set(residfpForwardTemplate [=[
-// Written by third_party/libresidfp/CMakeLists.txt.
+// Written by lib/cmake/libresidfp/CMakeLists.txt.
 #ifdef _MSC_VER
 #pragma warning(push, 0)
 #endif

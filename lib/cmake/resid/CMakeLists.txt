@@ -37,7 +37,7 @@
 # in .bss: MinGW GCC's -fdata-sections would move them into the file (flipsid_options.cmake).
 
 if(NOT DEFINED FLIPSID_LIB_DIR)
-    set(FLIPSID_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../../lib")
+    set(FLIPSID_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
 endif()
 set(residDir "${FLIPSID_LIB_DIR}/resid")
 set(residGenerated "${CMAKE_CURRENT_LIST_DIR}/generated")
@@ -76,16 +76,16 @@ file(SHA256 "${residDir}/siddefs.h.in" residTemplateHash)
 file(READ "${residGenerated}/siddefs.h" residSiddefs)
 if(NOT residSiddefs MATCHES "sha256 ${residTemplateHash}")
     message(FATAL_ERROR
-        "reSID: third_party/resid/generated/siddefs.h wasn't made from lib/resid/siddefs.h.in.\n"
-        "Run third_party/resid/update_generated.sh and check Makefile.am's source list "
-        "against third_party/resid/CMakeLists.txt.")
+        "reSID: lib/cmake/resid/generated/siddefs.h wasn't made from lib/resid/siddefs.h.in.\n"
+        "Run lib/cmake/resid/update_generated.sh and check Makefile.am's source list "
+        "against lib/cmake/resid/CMakeLists.txt.")
 endif()
 
 # The header decides which filter is built, so the two can't disagree.
 if(residSiddefs MATCHES "\n#define NEW_8580_FILTER ([01])\n")
     set(residNew8580Filter ${CMAKE_MATCH_1})
 else()
-    message(FATAL_ERROR "reSID: no NEW_8580_FILTER in third_party/resid/generated/siddefs.h")
+    message(FATAL_ERROR "reSID: no NEW_8580_FILTER in lib/cmake/resid/generated/siddefs.h")
 endif()
 
 # AC_INIT([reSID], [1.0-pre2], ...): VERSION goes into resid_version_string.
@@ -111,7 +111,7 @@ foreach(dat IN LISTS residDats)
     # file(CONFIGURE) leaves an unchanged file alone, so reconfiguring doesn't rebuild.
     file(CONFIGURE OUTPUT "${residWaveDir}/${dat}.h"
         CONTENT
-            "// Written by third_party/resid/CMakeLists.txt from lib/resid/${dat}.dat.\n{\n${body}},\n"
+            "// Written by lib/cmake/resid/CMakeLists.txt from lib/resid/${dat}.dat.\n{\n${body}},\n"
         @ONLY)
 endforeach()
 
