@@ -35,7 +35,7 @@ Status: **draft, under interview**. Items marked **[OPEN]** are undecided; items
 | Audio output | **miniaudio** (not SDL audio, after bad past experience) | See §2.1 |
 | Rendering | **OpenGL 3.3** core (ImGui `opengl3` backend) | Runs on nearly any GPU since ~2010. It's deprecated on macOS; the renderer stays behind a thin seam so Metal/SDL GPU can replace it later |
 | UI | Dear ImGui (docking branch), custom theme, FreeType fonts | Redraw only on events or while playing visuals |
-| Emulation | libsidplayfp (reSIDfp + reSID) | GPL-2.0-or-later ⇒ the app is GPL |
+| Emulation | libsidplayfp **3.x** (reSIDfp) + **classic reSID 1.0** via our own builder | See §2.4. GPL-2.0-or-later ⇒ the app is GPL |
 | License | **GPL-2.0-or-later** | Same as libsidplayfp; "or later" lets anyone use it under GPL-3 as well |
 | Loudness analysis | **libebur128** (MIT), vendored | EBU R128 integrated loudness + true peak, for auto-normalize and recording level checks |
 | Hardware SID | Later, but designed for from the start: **1541 Ultimate-II+ and Ultimate 64 / C64 Ultimate** only | See §7 |
@@ -74,6 +74,37 @@ recording feature (§8) will need.
   config headers that `configure` would normally generate (a one-time job of about
   100–150 lines).
 - Packaging via CPack: DMG (macOS), zip/installer (Windows), AppImage/tarball (Linux).
+
+### 2.4 Emulation engines
+
+Findings from looking at DeepSID's source (2026-09):
+
+- **DeepSID's JSIDPlay2 handler**, which many people find sounds best, runs JSIDPlay2's
+  Java port of **Dag Lem's classic reSID 1.0** (not reSIDfp), with the stock
+  `FilterAverage6581`/`FilterAverage8580` presets (6581 bias 0, 8580 linear filter at
+  12500 Hz), **interpolating sampling without an anti-alias sinc**, 48 kHz output and
+  triangular dither. There's no reverb or delay. 2SID/3SID tunes get 30/70 panning plus a
+  ~10 ms Haas delay; mono tunes stay centred.
+- DeepSID's default "WebSid" handler is Jürgen Wothke's own emulator; its "reSID (BETA)"
+  handler is actually libsidplayfp's reSIDfp 2.8.
+- **libsidplayfp 3.x dropped the reSID builder** (only residfp, sidlite, exsid, usbsid
+  remain). Version 2.16 still has it.
+- JSIDPlay2's own reSIDfp is Antti Lankila's original model with presets such as
+  `FilterAlankila6581R4AR_3789`. libsidplayfp's reSIDfp has since moved to a newer model
+  (Leandro Nini), so those presets can't be copied over as numbers.
+
+Plan:
+
+- Base on **libsidplayfp 3.x** for the newest reSIDfp (6581/8580 filters, combined
+  waveforms, `dacLeakage`, `offset6581`, …).
+- Add a **classic reSID 1.0 engine** through our own `sidbuilder` (vendored reSID 1.0 plus
+  the builder from libsidplayfp 2.16), to get the JSIDPlay2/DeepSID sound.
+- Sampling option **interpolate** (no sinc) vs. **resample**, and optional **triangular
+  dither**.
+- An 8580 "Light / Average / Dark" option for reSID (a linear filter at 13400 / 12500 /
+  11700 Hz).
+- Multi-SID stereo defaults like JSIDPlay2's (§8).
+- The default engine gets picked after A/B listening in milestone 1. **[OPEN]**
 
 ### 2.3 Modularity
 
@@ -157,20 +188,23 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 
 | Group | Setting | v1 | Notes |
 |---|---|---|---|
-| Engine | Emulation: reSIDfp / reSID | ✅ | |
+| Engine | Emulation: reSIDfp / classic reSID 1.0 | ✅ | §2.4 |
 | Chip | Model 6581 / 8580 + force (vs. default only when the header is unknown) | ✅ | |
 | Chip | Chip revision preset (6581R2, R3, R4, R4AR, 8580R5 …) | | Named presets over the filter parameters |
 | Filter | Filter on/off | ✅ | |
 | Filter | reSIDfp 6581 filter curve | ✅ | "Filter character" slider |
 | Filter | reSIDfp 6581 filter range | | Depends on the libsidplayfp version |
 | Filter | reSIDfp 8580 filter curve | ✅ | |
-| Filter | reSID filter bias | | reSID engine only |
+| Filter | reSID filter bias (mV) | | Classic reSID only |
+| Filter | reSID 8580 Light / Average / Dark | | Classic reSID only |
+| Filter | reSIDfp DAC leakage, 6581 offset, DC-blocker resistance, old 6581 caps | | libsidplayfp 3.x |
 | Waveforms | Combined waveform strength (average / weak / strong) | | reSIDfp |
 | Digis | 8580 digi boost | ✅ | |
 | Machine | Clock: PAL / NTSC / old NTSC / Drean / PAL-M + force | ✅ PAL/NTSC | |
 | Machine | CIA model (6526 / 8521 / 6526W4485) | | Affects some CIA-timed tunes |
 | Machine | Power-on delay | | Affects some RSID tunes |
-| Sampling | Method: interpolate / resample-interpolate; fast sampling | | Quality vs. CPU |
+| Sampling | Method: interpolate / resample-interpolate; fast sampling | ✅ | Affects brightness (§2.4) |
+| Sampling | Triangular dither | | |
 | Output | **Gain** (dB) | ✅ | 6581 and 8580 levels differ a lot |
 | Output | C64 output stage / DC and low-pass colouration | | Mimics a real C64 audio output |
 | Output | Fade-out length at song end | | |
@@ -356,7 +390,8 @@ Incremental search plus filters, over:
 ## 6. Milestones (proposed)
 
 1. **Skeleton**: CMake, SDL3 + ImGui window, libsidplayfp plays a file from the command
-   line/drag and drop, audio via miniaudio.
+   line/drag and drop, audio via miniaudio. Both engines (reSIDfp and classic reSID) with
+   an A/B switch to pick the default.
 2. **HVSC library**: scan, index, browser, song lengths, STIL, search.
 3. **Playlists**: model, UI, persistence, auto-advance.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
