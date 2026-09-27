@@ -17,6 +17,7 @@ add_executable(flipsid_tests
     engines_render_test.cpp
     engines_resid_rand_test.cpp
     library_md5_test.cpp
+    library_tune_info_test.cpp
     command_line_test.cpp
     device_policy_test.cpp
     frame_scheduler_test.cpp
