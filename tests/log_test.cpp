@@ -94,8 +94,17 @@ TEST_CASE("log: formatLine pads the level and keeps the message as is")
 
 TEST_CASE("log: formatIsoTime is ISO 8601 with a UTC offset")
 {
-    const std::string text = log::formatIsoTime(std::time(nullptr));
-    CHECK(std::regex_match(text, std::regex(R"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d([+-]\d\d:\d\d)?)")));
+    const std::time_t now = std::time(nullptr);
+    const std::string text = log::formatIsoTime(now);
+    CHECK_MESSAGE(std::regex_match(text, std::regex(R"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d)")),
+                  text);
+    // The offset is local time minus UTC; zones are within -12:00 .. +14:00, in whole
+    // quarter hours.
+    const int sign = text[19] == '-' ? -1 : 1;
+    const int minutes = sign * (std::stoi(text.substr(20, 2)) * 60 + std::stoi(text.substr(23, 2)));
+    CHECK(minutes >= -12 * 60);
+    CHECK(minutes <= 14 * 60);
+    CHECK(minutes % 15 == 0);
 }
 
 TEST_CASE("log: init writes the launch marker and appends lines")

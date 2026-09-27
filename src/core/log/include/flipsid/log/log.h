@@ -25,7 +25,13 @@
 #include <string>
 #include <string_view>
 
-#if defined(__GNUC__) || defined(__clang__)
+// On MinGW, format(printf) means msvcrt's printf, which lacks %zu and %lld. log.cpp's
+// vsnprintf is the C99 one there (libstdc++ turns on __USE_MINGW_ANSI_STDIO), so check
+// against that.
+#if defined(__MINGW32__)
+#define FLIPSID_PRINTF_FORMAT(formatIndex, firstArg) \
+    __attribute__((format(__MINGW_PRINTF_FORMAT, formatIndex, firstArg)))
+#elif defined(__GNUC__) || defined(__clang__)
 #define FLIPSID_PRINTF_FORMAT(formatIndex, firstArg) \
     __attribute__((format(printf, formatIndex, firstArg)))
 #else

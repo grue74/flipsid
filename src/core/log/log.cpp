@@ -73,6 +73,29 @@ std::tm localTime(std::time_t time)
     return result;
 }
 
+// A broken-down time's fields read as UTC, in seconds since 1970 (Howard Hinnant's
+// days_from_civil), so local time minus this gives the UTC offset without timegm(), which
+// Windows lacks.
+std::int64_t secondsAsUtc(const std::tm& t)
+{
+    std::int64_t year = std::int64_t{t.tm_year} + 1900;
+    const int month = t.tm_mon + 1;
+    year -= month <= 2 ? 1 : 0;
+    const std::int64_t era = (year >= 0 ? year : year - 399) / 400;
+    const std::int64_t yearOfEra = year - era * 400;
+    const std::int64_t dayOfYear = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + t.tm_mday - 1;
+    const std::int64_t dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
+    const std::int64_t days = era * 146097 + dayOfEra - 719468;
+    return days * 86400 + t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec;
+}
+
+// For text headed to the log, which is UTF-8. path.string() is the ANSI code page on MSVC.
+std::string utf8(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
 std::FILE* openForAppend(const std::filesystem::path& path)
 {
 #ifdef _WIN32
@@ -190,10 +213,10 @@ bool init(const std::filesystem::path& path, std::uintmax_t maxBytesBeforeRotate
         writeLocked(s, marker);
     }
     if (!rotateError.empty()) {
-        logWarn("log: couldn't rotate %s: %s", path.string().c_str(), rotateError.c_str());
+        logWarn("log: couldn't rotate %s: %s", utf8(path).c_str(), rotateError.c_str());
     }
     if (!s.file) {
-        logError("log: couldn't open %s; logging to stderr only", path.string().c_str());
+        logError("log: couldn't open %s; logging to stderr only", utf8(path).c_str());
         return false;
     }
     return true;
@@ -263,15 +286,16 @@ std::string formatIsoTime(std::time_t time)
 {
     const std::tm local = localTime(time);
     std::array<char, 40> text;
-    std::size_t length = std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%S%z", &local);
+    const std::size_t length = std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%S", &local);
     std::string result(text.data(), length);
-    // strftime's %z gives "+0300"; ISO 8601's extended format wants "+03:00".
-    if (result.size() >= 5) {
-        const char sign = result[result.size() - 5];
-        if (sign == '+' || sign == '-') {
-            result.insert(result.size() - 2, 1, ':');
-        }
-    }
+    // The offset is worked out rather than taken from strftime's %z: msvcrt.dll (MinGW's
+    // default C runtime) writes the time zone's name there, not "+0300".
+    const std::int64_t offset = secondsAsUtc(local) - static_cast<std::int64_t>(time);
+    const std::int64_t minutes = (offset < 0 ? -offset : offset) / 60;
+    std::array<char, 16> zone;
+    std::snprintf(zone.data(), zone.size(), "%c%02d:%02d", offset < 0 ? '-' : '+',
+                  static_cast<int>(minutes / 60), static_cast<int>(minutes % 60));
+    result += zone.data();
     return result;
 }
 
