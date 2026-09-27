@@ -44,7 +44,7 @@ struct ChipOverrides {
     }
 };
 
-// Applies a model's overrides after its preset, and names it Custom if they changed it.
+// Applies a model's overrides after its preset, as a hand edit.
 template <typename Preset>
 void applyChip(EngineSettings& settings, ChipModel model, Preset preset,
                const ChipOverrides& overrides)
@@ -52,10 +52,7 @@ void applyChip(EngineSettings& settings, ChipModel model, Preset preset,
     applyPreset(settings, preset);
     ChipValues values = chipValues(settings, model);
     overrides.applyTo(values);
-    if (values != chipValues(settings, model)) {
-        setChipValues(settings, model, values);
-        applyPreset(settings, Preset::Custom);
-    }
+    editChipValues(settings, model, values);
 }
 
 } // namespace

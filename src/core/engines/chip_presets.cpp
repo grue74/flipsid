@@ -191,6 +191,19 @@ void applyPreset(EngineSettings& settings, Preset8580 preset)
     settings.preset8580 = preset;
 }
 
+void editChipValues(EngineSettings& settings, ChipModel model, const ChipValues& values)
+{
+    if (model == ChipModel::Auto || values == chipValues(settings, model)) {
+        return;
+    }
+    setChipValues(settings, model, values);
+    if (model == ChipModel::Mos6581) {
+        settings.preset6581 = Preset6581::Custom;
+    } else {
+        settings.preset8580 = Preset8580::Custom;
+    }
+}
+
 std::string_view combinedWaveformsName(CombinedWaveforms strength)
 {
     switch (strength) {

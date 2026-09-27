@@ -160,6 +160,41 @@ TEST_CASE("chip presets: Custom keeps the values it's given")
     CHECK(isValid(settings));
 }
 
+TEST_CASE("chip presets: a hand edit makes its own model Custom, if it changes anything")
+{
+    EngineSettings settings;
+    applyPreset(settings, Preset6581::R2Soasc);
+    applyPreset(settings, Preset8580::R5Soasc);
+
+    // The same values: nothing changes, the presets keep their names.
+    editChipValues(settings, ChipModel::Mos6581, chipValues(settings, ChipModel::Mos6581));
+    CHECK(settings.preset6581 == Preset6581::R2Soasc);
+
+    // Any one setting of a model, in either engine.
+    ChipValues values = chipValues(settings, ChipModel::Mos6581);
+    values.residBias = 300.0; // reSID's, while reSIDfp may be the engine
+    editChipValues(settings, ChipModel::Mos6581, values);
+    CHECK(settings.preset6581 == Preset6581::Custom);
+    CHECK(settings.residBias6581 == 300.0);
+    CHECK(settings.filter6581Curve == 0.37);
+    CHECK(settings.preset8580 == Preset8580::R5Soasc);
+
+    values = chipValues(settings, ChipModel::Mos8580);
+    values.combinedWaveforms = CombinedWaveforms::Strong;
+    editChipValues(settings, ChipModel::Mos8580, values);
+    CHECK(settings.preset8580 == Preset8580::Custom);
+    CHECK(settings.combinedWaveforms8580 == CombinedWaveforms::Strong);
+
+    // Picking a preset again replaces the hand edits.
+    applyPreset(settings, Preset6581::R2Soasc);
+    CHECK(settings.residBias6581 == 250.0);
+    CHECK(settings.preset6581 == Preset6581::R2Soasc);
+
+    const EngineSettings before = settings;
+    editChipValues(settings, ChipModel::Auto, ChipValues{.filterCurve = 0.9});
+    CHECK(settings == before);
+}
+
 TEST_CASE("chip presets: a model's values read and write its own settings only")
 {
     EngineSettings settings;

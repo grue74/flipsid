@@ -60,6 +60,10 @@ void setChipValues(EngineSettings& settings, ChipModel model, const ChipValues& 
 void applyPreset(EngineSettings& settings, Preset6581 preset);
 void applyPreset(EngineSettings& settings, Preset8580 preset);
 
+// A hand edit of a model's settings: sets them and, if that changed them, makes the
+// model's preset Custom.
+void editChipValues(EngineSettings& settings, ChipModel model, const ChipValues& values);
+
 std::string_view combinedWaveformsName(CombinedWaveforms strength); // "average", ...
 
 } // namespace flipsid
