@@ -71,6 +71,23 @@ void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
     ImGui::DockBuilderFinish(dockspace);
 }
 
+// ImGui gives a dockspace's size changes to its central node alone: the other panels
+// keep their sizes in points. That left the Engine and Output column a 33 pt sliver in a
+// 480 pt window, and Output absorbing all the extra room in a big one. Scaling every
+// node's reference size with the dockspace keeps the proportions instead (the central
+// node takes what's left, as before). User-dragged splitters set those same sizes, so
+// they scale too.
+void scaleDockSizes(ImGuiDockNode* node, ImVec2 scale)
+{
+    if (node == nullptr) {
+        return;
+    }
+    node->SizeRef.x *= scale.x;
+    node->SizeRef.y *= scale.y;
+    scaleDockSizes(node->ChildNodes[0], scale);
+    scaleDockSizes(node->ChildNodes[1], scale);
+}
+
 std::string sampleRateText(std::uint32_t rate)
 {
     char text[32];
@@ -119,6 +136,17 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         buildDefaultLayout(dockspace, viewport);
         resetLayout_ = false;
         showNowPlaying_ = showTransport_ = showEngine_ = showOutput_ = true;
+    }
+    if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace)) {
+        // The first time, the size the layout was saved (or built) at.
+        const ImVec2 from = dockWidth_ > 0.0f ? ImVec2(dockWidth_, dockHeight_) : root->Size;
+        const ImVec2 to = viewport->WorkSize;
+        if (from.x > 0.0f && from.y > 0.0f && to.x > 0.0f && to.y > 0.0f &&
+            (from.x != to.x || from.y != to.y)) {
+            scaleDockSizes(root, ImVec2(to.x / from.x, to.y / from.y));
+        }
+        dockWidth_ = to.x;
+        dockHeight_ = to.y;
     }
     ImGui::DockSpaceOverViewport(dockspace, viewport);
 
@@ -289,10 +317,13 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         ImGui::SetItemTooltip("Times the audio device ran dry; %llu frames of silence in all",
                               static_cast<unsigned long long>(player.underrunFrames));
 
-        statusSeparator();
-        ImGui::Text("Load %.0f %%", static_cast<double>(player.renderLoad) * 100.0);
-        ImGui::SetItemTooltip("Emulation time per audio time: 100 %% is as much as the machine "
-                              "can keep up with");
+        // Only while it renders: paused or stopped, the last value would just stay up.
+        if (player.state == PlayState::Playing || player.busy) {
+            statusSeparator();
+            ImGui::Text("Load %.0f %%", static_cast<double>(player.renderLoad) * 100.0);
+            ImGui::SetItemTooltip("Emulation time per audio time: 100 %% is as much as the "
+                                  "machine can keep up with");
+        }
 
         const bool showError = !player.lastError.empty() && player.errorCount != dismissedError_;
         if (showError || !notice.empty()) {

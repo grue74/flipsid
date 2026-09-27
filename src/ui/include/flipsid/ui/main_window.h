@@ -81,6 +81,9 @@ private:
     bool showEngine_ = true;
     bool showOutput_ = true;
     bool resetLayout_ = false;
+    // The dockspace's size last frame, to keep the panels' proportions when it changes.
+    float dockWidth_ = 0.0f;
+    float dockHeight_ = 0.0f;
 
     // A seek sent but not heard yet, so repeated -10 s/+10 s presses add up.
     std::optional<std::uint64_t> pendingSeekMs_;

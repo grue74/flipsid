@@ -221,6 +221,42 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
     }
 }
 
+TEST_CASE("ui: the panels keep their proportions when the window is resized")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGui::GetIO().DisplaySize = ImVec2(1100.0f, 720.0f);
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playingSnapshot(), openOutput());
+    }
+    const auto widthOf = [](const char* name) {
+        const ImGuiWindow* panel = ImGui::FindWindowByName(name);
+        REQUIRE(panel != nullptr);
+        return panel->Size.x;
+    };
+    const auto heightOf = [](const char* name) { return ImGui::FindWindowByName(name)->Size.y; };
+    const float nowPlaying = widthOf(nowPlayingPanelName) / 1100.0f;
+    const float engine = widthOf(enginePanelName) / 1100.0f;
+
+    for (const ImVec2 size : {ImVec2(480.0f, 320.0f), ImVec2(1900.0f, 1000.0f), ImVec2(1100.0f, 720.0f)}) {
+        CAPTURE(size.x);
+        ImGui::GetIO().DisplaySize = size;
+        for (int i = 0; i < 3; ++i) {
+            imgui.frame(window, playingSnapshot(), openOutput());
+        }
+        // Each column keeps its share of the width (the separator takes a few points).
+        CHECK(widthOf(nowPlayingPanelName) / size.x == doctest::Approx(nowPlaying).epsilon(0.03));
+        CHECK(widthOf(enginePanelName) / size.x == doctest::Approx(engine).epsilon(0.03));
+        CHECK(widthOf(outputPanelName) == doctest::Approx(widthOf(enginePanelName)));
+        // No panel collapses to a sliver, even at the smallest window.
+        for (const char* name : {nowPlayingPanelName, transportPanelName, enginePanelName, outputPanelName}) {
+            CAPTURE(name);
+            CHECK(widthOf(name) > size.x / 4.0f);
+            CHECK(heightOf(name) > size.y / 5.0f);
+        }
+    }
+}
+
 TEST_CASE("ui: the player's keys")
 {
     HeadlessImGui imgui;
