@@ -20,6 +20,10 @@
 # called. To switch, set NEW_8580_FILTER in update_generated.sh and regenerate; the
 # source list below follows the header.
 #
+# resid_rand.cc (ours, included by the generated siddefs.h) gives reSID a per-thread,
+# seedable rand() of its own for filter8580new.h's input noise, instead of the C library's
+# process-wide one; see resid_rand.h.
+#
 # Target:
 #   ext::resid   the library. Users include <resid/sid.h> (and the rest of reSID's
 #                headers under resid/). The prefix matters: libresidfp has SID.h, Filter.h,
@@ -124,6 +128,8 @@ foreach(header IN LISTS residHeaders)
     configure_file("${residDir}/${header}" "${residInclude}/resid/${header}" COPYONLY)
 endforeach()
 configure_file("${residGenerated}/siddefs.h" "${residInclude}/resid/siddefs.h" COPYONLY)
+# siddefs.h includes it by bare name.
+configure_file("${CMAKE_CURRENT_LIST_DIR}/resid_rand.h" "${residInclude}/resid/resid_rand.h" COPYONLY)
 
 if(residNew8580Filter)
     set(residFilterSource filter8580new.cc)
@@ -144,6 +150,7 @@ set(residSources
     version.cc
 )
 list(TRANSFORM residSources PREPEND "${residDir}/")
+list(APPEND residSources "${CMAKE_CURRENT_LIST_DIR}/resid_rand.cc")
 
 add_library(ext_resid STATIC ${residSources})
 add_library(ext::resid ALIAS ext_resid)

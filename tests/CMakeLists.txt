@@ -14,6 +14,7 @@ add_executable(flipsid_tests
     engines_factory_test.cpp
     engines_hvsc_test.cpp
     engines_render_test.cpp
+    engines_resid_rand_test.cpp
     command_line_test.cpp
     device_policy_test.cpp
     frame_scheduler_test.cpp
@@ -32,6 +33,7 @@ target_link_libraries(flipsid_tests PRIVATE
     ext::yyjson
     ext::ebur128
     ext::sidplayfp
+    ext::resid # for resid/resid_rand.h
     flipsid::common
     flipsid::output
     flipsid::engines

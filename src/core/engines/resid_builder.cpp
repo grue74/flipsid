@@ -43,8 +43,8 @@ void ReSIDBuilder::forEachChip(Apply apply)
 libsidplayfp::sidemu* ReSIDBuilder::create()
 {
     // lock() calls this once per SID the tune uses, before it adds the chip to sidobjs, so
-    // the count numbers them from 0 on every load: the same dither sequence each time a
-    // tune plays, and a different one for each chip in multi-SID tunes.
+    // the count numbers them from 0 on every load: the same dither and input noise each
+    // time a tune plays, and different ones for each chip in multi-SID tunes.
     const auto chipIndex = static_cast<std::uint32_t>(usedDevices());
     try {
         auto* chip = new ReSIDEmu(this, 0x9E3779B9u * (chipIndex + 1));

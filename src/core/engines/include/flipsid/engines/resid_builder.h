@@ -37,6 +37,8 @@ namespace flipsid {
 //   overflow, which put errors of up to 50 LSB into SAMPLE_RESAMPLE's output.
 // - Unity output gain instead of VICE's scaleFactor / 2 (x1.5 on the 6581, x2.5 on the
 //   8580), which was tuned for filter8580new.cc; we build filter.cc (resid_emu.cpp).
+// - reSID's input-noise table comes from a seeded generator (lib/cmake/resid/resid_rand.h)
+//   rather than the C library's rand(), so renders repeat.
 //
 // Settings apply to the chips that exist and to the ones lock() creates later, except
 // fastSampling(), which reSID applies when libsidplayfp next sets up sampling (in

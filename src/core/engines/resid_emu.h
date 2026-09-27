@@ -35,7 +35,9 @@ namespace flipsid {
 class ReSIDEmu final : public libsidplayfp::sidemu
 {
 public:
-    ReSIDEmu(sidbuilder* builder, std::uint32_t ditherSeed);
+    // seed makes the chip's random sequences (dither, reSID's input noise) repeatable;
+    // ReSIDBuilder gives each chip in a tune its own.
+    ReSIDEmu(sidbuilder* builder, std::uint32_t seed);
     ~ReSIDEmu() override;
 
     ReSIDEmu(const ReSIDEmu&) = delete;

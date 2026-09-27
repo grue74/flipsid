@@ -97,4 +97,8 @@ const char* resid_version_string = VERSION;
 #endif
 }
 
+// flipSID: reSID::rand() for filter8580new.h, in place of the C library's
+// (lib/cmake/resid/resid_rand.h).
+#include "resid_rand.h"
+
 #endif // not RESID_SIDDEFS_H

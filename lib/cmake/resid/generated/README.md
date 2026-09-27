@@ -6,7 +6,7 @@ What reSID's `configure` would generate, for the classic reSID 1.0 that
 
 | File | Made from | Notes |
 |---|---|---|
-| `siddefs.h` | `siddefs.h.in` | Default configure values (inlining and branch hints on), except `NEW_8580_FILTER` = 0 (the classic filter; see the wrapper's CMakeLists.txt) and `HAVE_BUILTIN_EXPECT`, decided per compiler (MSVC has no `__builtin_expect`) |
+| `siddefs.h` | `siddefs.h.in` | Default configure values (inlining and branch hints on), except `NEW_8580_FILTER` = 0 (the classic filter; see the wrapper's CMakeLists.txt) and `HAVE_BUILTIN_EXPECT`, decided per compiler (MSVC has no `__builtin_expect`). One addition: it includes flipSID's `resid_rand.h`, reSID's own `rand()` (see that header) |
 
 Not tracked: the eight waveform tables (`wave6581__ST.h` ...) that the reSID build makes
 from the `.dat` samples with `samp2src.pl` (Perl). They're a plain byte-to-text

@@ -280,10 +280,15 @@ const char* ReSIDEmu::credits()
     return text.c_str();
 }
 
-ReSIDEmu::ReSIDEmu(sidbuilder* builder, std::uint32_t ditherSeed) : sidemu(builder)
+ReSIDEmu::ReSIDEmu(sidbuilder* builder, std::uint32_t seed) : sidemu(builder)
 {
     initReSidTables();
-    m_sid = std::make_unique<Sid>(ditherSeed);
+    // filter8580new.h's Filter constructor fills the chip's input-noise table from
+    // reSID::rand(), which is ours (lib/cmake/resid/resid_rand.h): seeded here, it's the
+    // same table every time this chip is built, whatever else ran before. A different
+    // sequence from the dither's.
+    reSID::seed_rand(seed ^ 0x6A09E667u);
+    m_sid = std::make_unique<Sid>(seed);
     reset(0);
 }
 
