@@ -57,11 +57,14 @@ private:
     bool skipSuperseded(Command& command);
     void handle(Command& command);
     void load(Command& command);
+    // How replaceAt() ended: handed the session over, failed (reported), or cut short by a
+    // command it leaves to the main loop (or by quitting).
+    enum class Replaced { Done, Failed, CutShort };
     // Plays the subtune from ms with a new session, fast-forwarded there. Or, with
     // exactFrame, from that frame of the playing session's timeline: at the same emulated
     // time, continuing that timeline.
-    void replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
-                   bool seeking, std::optional<std::uint64_t> exactFrame = std::nullopt);
+    Replaced replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
+                       bool seeking, std::optional<std::uint64_t> exactFrame = std::nullopt);
     void switchEngine(const EngineSettings& settings);
     // Puts a new session of the playing lineage on the playing timeline, so that its frame
     // `frame` is at the same emulated time as the playing session's.
@@ -69,6 +72,9 @@ private:
     // An engine switch while the output is paused: a Replace at the paused position.
     void switchWhilePaused();
     void restore();
+    // After a command: brings back a restore it cut short, if it didn't replace what
+    // played after all (a load of a bad file).
+    void resumeInterrupted();
     // Runs a job, turning an exception into a reported error that releases its hold.
     template <typename Job>
     void guarded(std::optional<std::uint32_t> hold, Job&& job);
@@ -125,6 +131,15 @@ private:
         std::optional<std::uint32_t> hold;
     };
     std::optional<Restore> restore_;
+    // A restore cut short by a command that ends what plays anyway, until that command
+    // has run. Nothing of the tune plays meanwhile, so if the command fails, the restore
+    // must still happen (resumeInterrupted()).
+    struct Interrupted {
+        std::uint32_t lineage;
+        std::uint32_t subtune;
+        std::uint64_t ms;
+    };
+    std::optional<Interrupted> interrupted_;
 
     WorkerStatus status_;
     Clock::time_point lastProgress_{};

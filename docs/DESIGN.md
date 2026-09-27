@@ -134,7 +134,8 @@ recording feature (§8) will need.
     while a tune plays or is paused in it, the stream keeps its rate (the ring and the
     sessions stay, so a device switch is still seamless) and miniaudio converts; the
     stream moves to the device's rate just before the next load, subtune change, stop or
-    seek, which start over anyway. With nothing loaded, or stopped, it moves at once.
+    seek, which start over anyway. With nothing loaded, or stopped, it moves at once. A
+    load that fails after such a reopen brings the tune back where it was (§3).
     (`RatePolicy` in `apps/flipsid/device_policy.h`.)
   - The log says which rate was chosen and whether miniaudio converts, and why; the
     Output panel and the status bar's tooltip say it too. Measured on a Mac mini M2 with
@@ -549,7 +550,10 @@ GL.
     made for 48 kHz stereo, but a transition never finishes, because the hold lifts only
     once the device has applied the flush: the player stays busy and the UI shows
     "Playing 0:00" (seen during M1, not re-run after the review fixes). The app changes
-    the rate only when that interrupts nothing (§2.1).
+    the rate only when that interrupts nothing (§2.1). A recreation that a load, stop or
+    subtune change cuts short comes back if that command fails (a bad file), so a reopen
+    at a new rate just before a load can't leave the device silent while it says
+    "Playing".
   - **Failures**: a CPU jam stops playback with the error in the snapshot, and play
     restarts the subtune. The worker catches libsidplayfp's exceptions per job. Tune files
     are capped at 4 MB, and header strings are read as Latin-1 and converted to UTF-8.

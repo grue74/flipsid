@@ -687,6 +687,32 @@ TEST_CASE("Player keeps playing through an output reopen")
     }
 }
 
+TEST_CASE("Player keeps the tune through a reopen at another rate and a failed load")
+{
+    // The app reopens at the device's rate just before a load (RatePolicy). That makes the
+    // worker recreate the playing tune, and the load cuts that short; a load that then
+    // fails must bring the tune back instead of leaving the device silent.
+    Rig rig(/*startDevice=*/true);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 1500; }));
+
+    const std::uint64_t before = player.snapshot().positionMs;
+    REQUIRE(player.openOutput(outputParams(44100)));
+    player.load("/nonexistent/flipsid/nothing.sid");
+    REQUIRE(waitUntilIdle(player));
+    CHECK(player.snapshot().errorCount == 1);
+    CHECK(player.snapshot().state == PlayState::Playing);
+    REQUIRE(player.snapshot().tune);
+    CHECK(player.snapshot().tune->title == "Sweep");
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.sampleRate == 44100; }));
+    CHECK(player.snapshot().positionMs + 50 >= before);
+    CHECK(player.snapshot().positionMs < before + 1000);
+    CHECK(waitForSnapshot(player, [&](const PlayerSnapshot& s) { return s.positionMs > before + 300; }));
+    CHECK_FALSE(rig.output.held());
+}
+
 TEST_CASE("Player transitions keep the device fed")
 {
     // The hold of a subtune change or seek lifts only once the device has applied the

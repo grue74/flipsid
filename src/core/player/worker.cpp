@@ -156,6 +156,7 @@ void Worker::run()
         if (takeCommand(command)) {
             guarded(command.hold, [this, &command] { handle(command); });
             ++status_.commandsDone;
+            resumeInterrupted();
             publish(true);
             continue;
         }
@@ -383,8 +384,9 @@ void Worker::load(Command& command)
     send(std::move(message));
 }
 
-void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
-                       bool seeking, std::optional<std::uint64_t> exactFrame)
+Worker::Replaced Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms,
+                                   std::optional<std::uint32_t> hold, bool seeking,
+                                   std::optional<std::uint64_t> exactFrame)
 {
     subtune_ = subtune;
     status_.subtune = subtune;
@@ -397,7 +399,7 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
 
     for (;;) {
         if (s_.quit.load(std::memory_order_acquire)) {
-            return;
+            return Replaced::CutShort;
         }
         if (!session) {
             session = makeSession(subtune_, settings_, std::nullopt, error);
@@ -408,7 +410,7 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
                 // Most likely the settings: keep what plays.
                 settings_ = playingSettings_;
                 status_.settings = settings_;
-                return;
+                return Replaced::Failed;
             }
             if (exactFrame) {
                 align(*session, *exactFrame);
@@ -486,12 +488,12 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
             status_.activity = PlayerActivity::Idle;
             reportError("The tune stopped while seeking: " + session->failure());
             releaseHold(hold);
-            return;
+            return Replaced::Failed;
         }
         if (abort || s_.quit.load(std::memory_order_acquire)) {
             status_.activity = PlayerActivity::Idle;
             releaseHold(hold);
-            return;
+            return Replaced::CutShort;
         }
         if (restart) {
             session.reset();
@@ -515,6 +517,7 @@ void Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<st
     message.hold = hold;
     message.session = std::move(session);
     send(std::move(message));
+    return Replaced::Done;
 }
 
 void Worker::switchEngine(const EngineSettings& requested)
@@ -720,7 +723,27 @@ void Worker::restore()
         releaseHold(restore.hold);
         return;
     }
-    replaceAt(subtune_, restore.ms, restore.hold, false);
+    const std::uint32_t subtune = subtune_;
+    if (replaceAt(subtune, restore.ms, restore.hold, false) == Replaced::CutShort) {
+        // By a load, stop or subtune change, which replaces the tune unless it fails (a
+        // bad file); then the tune must come back. The app reopens at a new rate just
+        // before such commands (its RatePolicy), so this is the usual order.
+        interrupted_ = Interrupted{restore.lineage, subtune, restore.ms};
+    }
+}
+
+void Worker::resumeInterrupted()
+{
+    const std::optional<Interrupted> interrupted = std::exchange(interrupted_, std::nullopt);
+    if (!interrupted || !files_ || interrupted->lineage != lineage_ || restore_) {
+        return; // replaced after all, or already being restored
+    }
+    logInfo("Bringing the tune back at %.1f s", static_cast<double>(interrupted->ms) / 1000.0);
+    subtune_ = interrupted->subtune;
+    status_.subtune = subtune_;
+    // The command's own hold is gone with its failure; this one keeps the device quiet
+    // until the tune is back, and fades it in.
+    restore_ = Restore{lineage_, interrupted->ms, s_.output.hold()};
 }
 
 std::uint32_t Worker::stepSubtune(int step) const
