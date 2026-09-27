@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 
@@ -74,6 +75,19 @@ class ReSIDEmu::Sid final : public reSID::SID
 {
 public:
     explicit Sid(std::uint32_t ditherSeed) : m_dither(ditherSeed) {}
+
+    // reSID's Filter constructor calls set_w0() before reset() has set fc, so it indexes
+    // its cutoff table with whatever was in the memory: out of bounds on recycled heap
+    // memory, which crashed under AddressSanitizer (it fills new blocks with garbage) and
+    // could in the player, which creates and destroys chips all the time. Zeroed memory
+    // makes fc 0 there, as reset() then sets it anyway.
+    static void* operator new(std::size_t size)
+    {
+        void* memory = ::operator new(size);
+        std::memset(memory, 0, size);
+        return memory;
+    }
+    static void operator delete(void* memory) noexcept { ::operator delete(memory); }
 
     void setDither(bool enable) { m_ditherEnabled = enable; }
 
