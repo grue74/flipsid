@@ -12,7 +12,9 @@ void PlayerFrames::schedule(FrameScheduler& scheduler, TimePoint now, const Play
                             bool outputOpen)
 {
     std::optional<TimePoint> next;
-    const bool transition = (player.busy || player.switchingEngine) && outputOpen;
+    // busy covers an engine switch too, except one that waits for a paused player to play
+    // again: nothing changes until then, so nothing to poll for.
+    const bool transition = player.busy && outputOpen;
     if (transition || player.activity != PlayerActivity::Idle) {
         next = now + busyPollInterval;
     }

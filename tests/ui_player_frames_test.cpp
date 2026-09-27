@@ -80,10 +80,12 @@ TEST_CASE("PlayerFrames polls while busy, but not without an output")
     REQUIRE(frames.requested());
     CHECK(*frames.requested() == t0 + PlayerFrames::busyPollInterval);
 
-    // Paused and idle: nothing to draw.
+    // Paused and idle: nothing to draw, also with an engine switch that completes only
+    // once it plays again (the snapshot doesn't count that as busy).
     FrameScheduler idle;
     PlayerFrames none;
     s.busy = false;
+    s.switchingEngine = true;
     none.schedule(idle, t0, s, true);
     CHECK_FALSE(idle.timeUntilNextFrame(t0).has_value());
 }
