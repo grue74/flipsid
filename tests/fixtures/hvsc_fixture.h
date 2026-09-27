@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Finds the optional local HVSC copy for the tests in the "hvsc" suite (CLAUDE.md). A test
-// that can't find it prints "HVSC not found" and returns, which CTest's
-// flipsid_hvsc_tests entry reports as skipped.
+// that can't find it prints "HVSC not found", calls test::markSkipped() and returns, which
+// CTest's flipsid_hvsc_tests entry reports as skipped (fixtures/skip.h).
 //
 // HVSC is looked up in $FLIPSID_HVSC_DIR, else as C64Music/ in the source tree or any
 // directory above it. (hvsc_songlengths_test.cpp has its own copy of this.)

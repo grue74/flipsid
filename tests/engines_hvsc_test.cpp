@@ -6,6 +6,7 @@
 #include "fixtures/engine_fixture.h"
 #include "fixtures/hvsc_fixture.h"
 #include "fixtures/psid_fixture.h"
+#include "fixtures/skip.h"
 
 #include <flipsid/engines/engine_settings.h>
 
@@ -26,6 +27,7 @@ TEST_CASE("both engines play Commando" * doctest::test_suite("hvsc"))
         test::findHvscTune("/MUSICIANS/H/Hubbard_Rob/Commando.sid", whyNot);
     if (path.empty()) {
         MESSAGE("HVSC not found (" << whyNot << "), skipping");
+        test::markSkipped();
         return;
     }
 

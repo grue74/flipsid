@@ -55,6 +55,8 @@ flipsid_configure_target(flipsid_tests)
 add_test(NAME flipsid_tests COMMAND flipsid_tests --test-suite-exclude=hvsc)
 
 # The tests that need a local HVSC copy get their own entry, so that without one CTest
-# reports them as skipped instead of passed. The test prints the marker and returns.
+# reports them as skipped instead of passed. The binary exits with 77 when every test that
+# ran skipped itself (fixtures/skip.h); a failure still fails the entry. (Matching the
+# output instead reported a failing HVSC test as skipped when another one had no HVSC.)
 add_test(NAME flipsid_hvsc_tests COMMAND flipsid_tests --test-suite=hvsc)
-set_tests_properties(flipsid_hvsc_tests PROPERTIES SKIP_REGULAR_EXPRESSION "HVSC not found")
+set_tests_properties(flipsid_hvsc_tests PROPERTIES SKIP_RETURN_CODE 77)

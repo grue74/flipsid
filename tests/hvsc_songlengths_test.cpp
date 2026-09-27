@@ -1,10 +1,12 @@
 // Checks libsidplayfp's HVSC MD5 for a few tunes against DOCUMENTS/Songlengths.md5 in a
 // local HVSC copy. Optional (CLAUDE.md): without HVSC, or with a copy that lacks those
-// tunes, it prints "HVSC not found" and returns, and CTest's flipsid_hvsc_tests entry
-// reports that as skipped.
+// tunes, it skips itself (fixtures/skip.h), and CTest's flipsid_hvsc_tests entry reports
+// that as skipped.
 //
 // HVSC is looked up in $FLIPSID_HVSC_DIR, else as C64Music/ in the source tree or any
 // directory above it.
+
+#include "fixtures/skip.h"
 
 #include <doctest/doctest.h>
 #include <sidplayfp/SidTune.h>
@@ -98,6 +100,7 @@ TEST_CASE("HVSC MD5s match Songlengths.md5" * doctest::test_suite("hvsc"))
     const fs::path hvsc = findHvsc(whyNot);
     if (hvsc.empty()) {
         MESSAGE("HVSC not found (" << whyNot << "), skipping");
+        test::markSkipped();
         return;
     }
 
@@ -114,6 +117,7 @@ TEST_CASE("HVSC MD5s match Songlengths.md5" * doctest::test_suite("hvsc"))
         std::error_code error;
         if (!fs::is_regular_file(hvsc / fs::path(path).relative_path(), error)) {
             MESSAGE("HVSC not found (" << hvsc.string() << " lacks " << path << "), skipping");
+            test::markSkipped();
             return;
         }
     }
