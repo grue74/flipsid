@@ -1,12 +1,15 @@
 @echo off
 REM Fetch or verify flipSID's external dependencies under lib/.
 REM   fetch_externals.cmd            clone missing repos and move existing ones to their pinned ref
-REM   fetch_externals.cmd --check    quick check that every expected dir exists (no network)
+REM   fetch_externals.cmd --check    quick check that every expected clone exists (no network)
 REM   fetch_externals.cmd -h         show this help
 REM
 REM Keep the :fetch clone list and the :check list in sync with fetch_externals.sh.
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
+REM lib\ sits inside the flipSID repo. Without a ceiling, "git -C DIR" on a directory
+REM that isn't a clone would find and change flipSID's own repo instead.
+set "GIT_CEILING_DIRECTORIES=%CD%"
 
 IF "%~1"=="-h"      goto :help
 IF "%~1"=="--help"  goto :help
@@ -38,21 +41,33 @@ exit /b 0
 
 :clone
 REM %1 = dir, %2 = url, %3 = pinned ref (tag or commit)
-IF EXIST "%~1" (
-	echo --- updating %~1 -^> %~3 ---
-	git -C "%~1" remote set-url origin "%~2"
-	git -C "%~1" fetch --quiet --tags origin || set /a failed+=1
-) ELSE (
-	echo --- cloning %~1 @ %~3 ---
-	git clone --quiet "%~2" "%~1" || ( set /a failed+=1 & exit /b 0 )
+IF EXIST "%~1\.git" goto :clone_update
+REM A directory without .git: rmdir only removes it when empty (left by an interrupted
+REM clone). Anything else in it isn't ours to delete.
+IF EXIST "%~1\" (
+	rmdir "%~1" 2>nul || (
+		echo lib/%~1 exists but isn't a git clone; move it away and run again 1>&2
+		set /a failed+=1
+		exit /b 0
+	)
 )
+echo --- cloning %~1 @ %~3 ---
+git clone --quiet "%~2" "%~1" || ( set /a failed+=1 & exit /b 0 )
+goto :clone_checkout
+
+:clone_update
+echo --- updating %~1 -^> %~3 ---
+git -C "%~1" remote set-url origin "%~2"
+git -C "%~1" fetch --quiet --tags origin || set /a failed+=1
+
+:clone_checkout
 git -C "%~1" -c advice.detachedHead=false checkout --quiet "%~3" || set /a failed+=1
 exit /b 0
 
 :check
 set missing=0
 for %%D in (SDL3 ocornut-imgui miniaudio yyjson libebur128 libsidplayfp libresidfp resid doctest trompeloeil) do (
-	IF NOT EXIST "%%D" (
+	IF NOT EXIST "%%D\.git" (
 		echo missing: lib/%%D 1>&2
 		set /a missing+=1
 	)
@@ -67,6 +82,6 @@ exit /b 0
 :help
 echo Fetch or verify flipSID's external dependencies under lib/.
 echo   fetch_externals.cmd            clone missing repos and move existing ones to their pinned ref
-echo   fetch_externals.cmd --check    quick check that every expected dir exists (no network)
+echo   fetch_externals.cmd --check    quick check that every expected clone exists (no network)
 echo   fetch_externals.cmd -h         show this help
 exit /b 0

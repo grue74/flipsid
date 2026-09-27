@@ -1,0 +1,6 @@
+# Script line endings that don't depend on each clone's core.autocrlf: cmd.exe can
+# misread labels (call :clone, goto :check) in an LF-only batch file, and bash stops at
+# "set -euo pipefail\r" in a CRLF one.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.sh  text eol=lf

@@ -3,7 +3,7 @@
 # Fetch or verify flipSID's external dependencies under lib/.
 #
 #   fetch_externals.sh           clone missing repos and move existing ones to their pinned ref
-#   fetch_externals.sh --check   quick check that every expected dir exists (no network)
+#   fetch_externals.sh --check   quick check that every expected clone exists (no network)
 #   fetch_externals.sh -h        show this help
 #
 # Each row is "dir|git-url|ref". The ref (a tag or a commit) pins the version; bump it here
@@ -17,6 +17,10 @@
 set -euo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 cd "$(dirname "$SELF")"   # always operate relative to lib/
+# lib/ sits inside the flipSID repo. Without a ceiling, `git -C <dir>` on a directory that
+# isn't a clone (e.g. left empty by an interrupted clone) would find and change flipSID's
+# own repo: its origin URL, tags and checked-out commit.
+export GIT_CEILING_DIRECTORIES="$(pwd -P)"
 
 REPOS=(
 	"SDL3|git@gitlab.com:dahliazone/pc/extlib/SDL3.git|release-3.4.16"
@@ -42,7 +46,7 @@ case "${1:-}" in
 	--check)
 		missing=()
 		for dir in "${EXPECTED_DIRS[@]}"; do
-			[[ -d "$dir" ]] || missing+=("lib/$dir")
+			[[ -e "$dir/.git" ]] || missing+=("lib/$dir")
 		done
 		if (( ${#missing[@]} )); then
 			echo "Missing ${#missing[@]}/${#EXPECTED_DIRS[@]} external(s): ${missing[*]}" >&2
@@ -57,14 +61,18 @@ case "${1:-}" in
 	*) echo "fetch_externals.sh: unknown option '$1' (try --check or --help)" >&2; exit 2 ;;
 esac
 
+# gitlab.com (behind Cloudflare) resets SSH connections when too many clones hit it at
+# once, so fetch in batches of at most MAX_JOBS.
+MAX_JOBS="${MAX_JOBS:-4}"
+if [[ ! "$MAX_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+	echo "fetch_externals.sh: MAX_JOBS must be a positive integer, got '$MAX_JOBS'" >&2
+	exit 2
+fi
+
 echo "flipSID: fetching externals (parallel)..."
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-
-# gitlab.com (behind Cloudflare) resets SSH connections when too many clones hit it at
-# once, so fetch in batches of at most MAX_JOBS.
-MAX_JOBS="${MAX_JOBS:-4}"
 
 # Transient SSH resets are common; retry a few times.
 git_retry() {
@@ -80,14 +88,21 @@ git_retry() {
 fetch_one() {
 	local dir url ref
 	IFS='|' read -r dir url ref <<< "$1"
-	if [[ ! -d "$dir" ]]; then
-		echo "cloning $dir @ $ref"
-		git_retry git clone --quiet "$url" "$dir"
-	else
+	if [[ -e "$dir/.git" ]]; then
 		# Follow a repointed URL (e.g. upstream -> our GitLab mirror).
 		git -C "$dir" remote set-url origin "$url"
 		echo "updating $dir -> $ref"
 		git_retry git -C "$dir" fetch --quiet --tags origin
+	else
+		if [[ -d "$dir" ]]; then
+			if [[ -n "$(ls -A "$dir")" ]]; then
+				echo "lib/$dir exists but isn't a git clone; move it away and run again" >&2
+				return 1
+			fi
+			rmdir "$dir"   # left empty by an interrupted clone
+		fi
+		echo "cloning $dir @ $ref"
+		git_retry git clone --quiet "$url" "$dir"
 	fi
 	git -C "$dir" -c advice.detachedHead=false checkout --quiet "$ref"
 	echo "$dir: $(git -C "$dir" describe --tags --always)"
