@@ -337,6 +337,49 @@ TEST_CASE("OutputStage cut short: old audio shorter than the fade ends at the fl
     CHECK(stage.underrunEvents() == 0); // dry at a flush mark is intended
 }
 
+TEST_CASE("OutputStage fades out at the end of the stream without taking the new audio")
+{
+    // A load on a started device before anything played, or after a tune ended: the stage
+    // is at full gain over an empty ring when the hold comes, and the producer flushes the
+    // empty ring and writes the next tune's first frames before the next callback.
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+    std::uint64_t played = 0;
+    SUBCASE("nothing played yet") {}
+    SUBCASE("after a tune ended")
+    {
+        const auto tune = ramp(500, 300);
+        REQUIRE(ring.write(tune.data(), 300) == 300);
+        ring.markEndOfStream();
+        process(stage, 480);
+        played = 300;
+    }
+    REQUIRE(stage.framesPlayed() == played);
+
+    const std::uint32_t token = stage.hold();
+    ring.requestFlush();
+    const auto in = ramp(0, 1000);
+    REQUIRE(ring.write(in.data(), 100) == 100); // fewer than the fade-out's frames
+
+    // Nothing to fade: the new frames stay, and that's not an underrun.
+    auto out = process(stage, 480);
+    CHECK(out == std::vector<float>(480, 0.0f));
+    CHECK(stage.framesPlayed() == played);
+    CHECK(stage.underrunEvents() == 0);
+
+    // Once the hold lifts, the new tune starts at its first frame.
+    REQUIRE(ring.write(in.data() + 100, 900) == 900);
+    stage.releaseHold(token);
+    out = process(stage, 480);
+    for (std::size_t i = rampFrames - 1; i < 480; ++i) {
+        REQUIRE(out[i] == rampValue(i));
+    }
+    CHECK(stage.framesPlayed() == played + 480);
+    CHECK(stage.underrunEvents() == 0);
+}
+
 TEST_CASE("OutputStage hold behaves like pause and lifts on release")
 {
     AudioRing ring(4096, 1);

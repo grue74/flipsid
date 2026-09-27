@@ -93,7 +93,9 @@ recording feature (§8) will need.
   ring.
 - **Flushes** are requested by the writer and applied by the callback only while silent.
   While audible, the stage first fades out over the frames before the flush mark, so a
-  flush never cuts the sound off, with or without a hold.
+  flush never cuts the sound off, with or without a hold. At the end of the stream a
+  fade-out takes no frames: a flush of an empty ring leaves no mark, so it used to take
+  the next tune's first frames and count an underrun (a flaky player test, 2026-09).
 - **Underruns**: running dry at an end-of-stream mark or a flush isn't one; consecutive
   short buffers count as one event.
 - **Device ids** are `"<backend>:<native id>"` (e.g. `coreaudio:BuiltInSpeakerDevice`),

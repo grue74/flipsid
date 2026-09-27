@@ -95,8 +95,14 @@ void OutputStage::process(float* out, std::uint32_t frames) noexcept
     }
 
     // While paused, only the fade-out takes frames; the rest stays for resume. Never past a
-    // flush mark: frames after it are the new audio, which starts with a fade-in.
-    const std::size_t wanted = paused ? std::min<std::size_t>(frames, rampLeft_) : frames;
+    // flush mark: frames after it are the new audio, which starts with a fade-in. At the
+    // end of the stream there's nothing to fade: a flush of an empty ring (a load before
+    // anything played, or after a tune ended) leaves no mark between the read position
+    // and the next tune's first frames, which would otherwise be taken here.
+    std::size_t wanted = frames;
+    if (paused) {
+        wanted = ring_->atEndOfStream() ? 0 : std::min<std::size_t>(frames, rampLeft_);
+    }
     const std::size_t got = wanted > 0 ? ring_->readUpToFlush(out, wanted) : 0;
     if (got > 0) {
         add<std::uint64_t>(framesPlayed_, got);
