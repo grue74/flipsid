@@ -8,6 +8,8 @@
 //   flipsid-render --engine resid --seconds 60 tune.sid tune-resid.wav
 //   flipsid-render --lufs -20 tune.sid out.wav        normalised to -20 LUFS
 
+#include "utf8_args.h"
+
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/engines/tpdf_dither.h>
 #include <flipsid/player/session.h>
@@ -24,6 +26,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -328,12 +332,16 @@ bool writeWav(const std::string& path, const std::vector<float>& samples, std::u
         out[4 + i] = static_cast<std::uint8_t>(riffSize >> (8 * i));
     }
 
-    std::FILE* file = std::fopen(path.c_str(), "wb");
-    if (file == nullptr) {
+    // Through a UTF-8 path: fopen() would read the name in the ANSI code page on Windows.
+    // /dev/null (to print a tune's chips only) stays as it is.
+    std::ofstream file(std::filesystem::path(std::u8string(path.begin(), path.end())),
+                       std::ios::binary);
+    if (!file) {
         return false;
     }
-    const bool ok = std::fwrite(out.data(), 1, out.size(), file) == out.size();
-    return std::fclose(file) == 0 && ok;
+    file.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    file.close();
+    return !file.fail();
 }
 
 struct Loudness {
@@ -504,8 +512,9 @@ int run(const Options& options)
 
 int main(int argc, char* argv[])
 {
+    flipsid::tools::Utf8Args args(argc, argv);
     flipsid::Options options;
-    if (!flipsid::parse(argc, argv, options)) {
+    if (!flipsid::parse(args.argc(), args.argv(), options)) {
         std::fputc('\n', stderr);
         flipsid::printUsage(stderr);
         return 2;

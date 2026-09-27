@@ -6,3 +6,8 @@
 add_executable(player_probe main.cpp)
 target_link_libraries(player_probe PRIVATE flipsid::player ext::sidplayfp)
 flipsid_configure_target(player_probe)
+# tools/common: the UTF-8 command line (Windows reads it from the wide one, with shell32).
+target_include_directories(player_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../common")
+if(WIN32)
+    target_link_libraries(player_probe PRIVATE shell32)
+endif()

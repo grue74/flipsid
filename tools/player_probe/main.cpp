@@ -6,6 +6,8 @@
 //   player_probe --seconds 5 --seek 60000 --switch 2 tune.sid   play, seek, A/B every 2 s
 //   player_probe --bench tune.sid ...                           fast-forward speeds
 
+#include "utf8_args.h"
+
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
 #include <flipsid/player/session.h>
@@ -239,8 +241,9 @@ int bench(const Options& options)
 
 int main(int argc, char* argv[])
 {
+    flipsid::tools::Utf8Args args(argc, argv);
     flipsid::Options options;
-    if (!flipsid::parse(argc, argv, options)) {
+    if (!flipsid::parse(args.argc(), args.argv(), options)) {
         flipsid::printUsage();
         return 2;
     }
