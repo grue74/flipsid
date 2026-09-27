@@ -6,6 +6,9 @@ add_executable(flipsid_tests
     smoke_test.cpp
     engine_smoke_test.cpp
     hvsc_songlengths_test.cpp
+    common_spsc_queue_test.cpp
+    common_audio_ring_test.cpp
+    common_triple_buffer_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE
@@ -15,6 +18,7 @@ target_link_libraries(flipsid_tests PRIVATE
     ext::yyjson
     ext::ebur128
     ext::sidplayfp
+    flipsid::common
 )
 
 # Where the HVSC tests start looking for C64Music/ (see hvsc_songlengths_test.cpp).

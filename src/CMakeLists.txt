@@ -1,5 +1,6 @@
 # flipSID's modules, each a static library with a narrow interface (DESIGN §2.3, §3):
 #
+#   core/common        lock-free queue, audio ring and triple buffer
 #   core/player        libsidplayfp engine on the audio thread, command queue
 #   core/library       HVSC index, STIL, Songlengths, search
 #   core/songlengths   HVSC song lengths plus the user overlay
@@ -18,6 +19,7 @@
 # link ext::imgui or ui. Modules are added here as they land.
 
 set(flipsidModules
+    core/common
     core/sidstate
     core/songlengths
     core/profiles
