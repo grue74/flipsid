@@ -385,7 +385,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, Commands& commands)
             released |= releasedSlider("##curve8580", curve8580, 0.0f, 1.0f,
                                        sliderFormat("%.2f", controls.uses8580).c_str(), dragging);
             settings.filter8580Curve = curve8580;
-            ImGui::SetItemTooltip("Filter centre frequency: 0 dark, 1 bright");
+            ImGui::SetItemTooltip("Filter centre frequency: 0 bright, 1 dark (the other way "
+                                  "round from the 6581)");
             ImGui::EndDisabled();
         }
         if (controls.filterBias) {

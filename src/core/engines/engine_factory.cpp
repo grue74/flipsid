@@ -2,17 +2,38 @@
 
 #include <flipsid/engines/engine_factory.h>
 
+#include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/resid_builder.h>
 
+#include <sidplayfp/SidInfo.h>
+#include <sidplayfp/SidTuneInfo.h>
 #include <sidplayfp/builders/residfp.h>
 #include <sidplayfp/sidplayfp.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
 
 namespace flipsid {
+namespace {
+
+SidConfig::sid_cw_t sidCombinedWaveforms(CombinedWaveforms strength)
+{
+    switch (strength) {
+    case CombinedWaveforms::Weak:
+        return SidConfig::WEAK;
+    case CombinedWaveforms::Strong:
+        return SidConfig::STRONG;
+    case CombinedWaveforms::Average:
+        break;
+    }
+    return SidConfig::AVERAGE;
+}
+
+} // namespace
 
 bool isValid(const EngineSettings& settings, std::string* why)
 {
@@ -45,7 +66,30 @@ bool isValid(const EngineSettings& settings, std::string* why)
         return fail("8580 filter bias must be within +-" +
                     std::to_string(static_cast<int>(maxResidBias8580)) + " mV");
     }
+    // Enums too, since settings will come from files.
+    const auto strength = [](CombinedWaveforms value) {
+        return value == CombinedWaveforms::Average || value == CombinedWaveforms::Weak ||
+               value == CombinedWaveforms::Strong;
+    };
+    if (!strength(settings.combinedWaveforms6581) || !strength(settings.combinedWaveforms8580)) {
+        return fail("combined waveforms must be average, weak or strong");
+    }
+    if (chipPreset(settings.preset6581) == nullptr && settings.preset6581 != Preset6581::Custom) {
+        return fail("unknown 6581 preset");
+    }
+    if (chipPreset(settings.preset8580) == nullptr && settings.preset8580 != Preset8580::Custom) {
+        return fail("unknown 8580 preset");
+    }
     return true;
+}
+
+CombinedWaveforms combinedWaveformsFor(const EngineSettings& settings,
+                                       std::span<const ChipModel> chips)
+{
+    const bool all8580 = !chips.empty() && std::ranges::all_of(chips, [](ChipModel chip) {
+        return chip == ChipModel::Mos8580;
+    });
+    return all8580 ? settings.combinedWaveforms8580 : settings.combinedWaveforms6581;
 }
 
 std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::string& error)
@@ -129,7 +173,7 @@ double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uin
     return first * second / (1024.0 * 1024.0);
 }
 
-void applyAfterLoad(sidplayfp& engine, const EngineSettings& settings)
+void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings& settings)
 {
     // No chips means no tune loaded (load() failed); libsidplayfp's mixer has no case for
     // zero chips and would hit std::unreachable().
@@ -137,6 +181,20 @@ void applyAfterLoad(sidplayfp& engine, const EngineSettings& settings)
         return;
     }
     engine.initMixer(settings.stereo);
+    // Only now are the chips' models known. The builder sets the strength on every chip it
+    // made (they rebuild their pulldown tables, cached by libresidfp), and on any it makes
+    // later.
+    if (auto* residfp = dynamic_cast<ReSIDfpBuilder*>(&builder)) {
+        const SidInfo& info = engine.info();
+        std::array<ChipModel, 3> chips{};
+        const unsigned count = std::min<unsigned>(engine.installedSIDs(), chips.size());
+        for (unsigned i = 0; i < count; ++i) {
+            chips[i] = info.sidModel(i) == SidTuneInfo::SIDMODEL_8580 ? ChipModel::Mos8580
+                                                                      : ChipModel::Mos6581;
+        }
+        residfp->combinedWaveformsStrength(sidCombinedWaveforms(
+            combinedWaveformsFor(settings, std::span<const ChipModel>(chips.data(), count))));
+    }
     // The 3.x reSIDfp builder has no filter switch. This one keeps voices out of the
     // filter by masking the routing bits of register $17 as the tune writes it. reSID gets
     // it too, rather than its own enable_filter(false): that one also ignores the 3OFF

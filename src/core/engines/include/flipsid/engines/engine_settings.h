@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -24,6 +25,16 @@ enum class Sampling {
 
 enum class ChipModel { Auto, Mos6581, Mos8580 };
 enum class ClockMode { Auto, Pal, Ntsc };
+
+// reSIDfp's combined waveforms: how strongly the bits of two waveforms played together pull
+// each other down. libresidfp fits each strength to one sampled chip per model; upstream
+// found no pattern across revisions (libsidplayfp#97).
+enum class CombinedWaveforms : std::uint8_t { Average, Weak, Strong };
+
+// Named sets of one chip model's settings in both engines (chip_presets.h), after the real
+// chip they were fitted to. Custom: changed by hand since.
+enum class Preset6581 : std::uint8_t { Default, R2Soasc, R3Soasc, R4Soasc, Custom };
+enum class Preset8580 : std::uint8_t { Default, R5Soasc, Custom };
 
 // Why a session emulates the chip model or clock it does, which the UI shows next to it
 // ("Emulated as"): what the settings and the tune's header made of it together.
@@ -51,9 +62,21 @@ struct EngineSettings {
     // 8580 only: feeds a DC level into EXT IN so volume-register digis are audible, as the
     // common hardware mod does.
     bool digiBoost = false;
-    // reSIDfp only: filter centre frequency, 0 (dark) to 1 (bright).
+    // The presets the per-chip settings below come from. Picking one sets its model's
+    // settings for both engines (applyPreset()); changing one of them by hand makes it
+    // Custom. The settings are what the engines use, the preset only names them.
+    Preset6581 preset6581 = Preset6581::Default;
+    Preset8580 preset8580 = Preset8580::Default;
+    // reSIDfp only: filter centre frequency, 0..1. On the 6581 0 is dark and 1 bright; on
+    // the 8580 it's the other way round, whatever libsidplayfp's header says (measured
+    // 2026-09: 13.9 kHz at 0, 7.2 kHz at 0.5 and 0.64 kHz at 1 for FC 1024).
     double filter6581Curve = 0.5;
     double filter8580Curve = 0.5;
+    // reSIDfp only. Its builder sets one strength on every chip of a tune, so a tune with
+    // a 6581 gets the 6581's on all its chips, and only an all-8580 tune gets the 8580's
+    // (combinedWaveformsFor()). One HVSC #85 tune mixes the models.
+    CombinedWaveforms combinedWaveforms6581 = CombinedWaveforms::Average;
+    CombinedWaveforms combinedWaveforms8580 = CombinedWaveforms::Average;
     // reSID only: filter bias in millivolts, the same numbers as VICE's reSID settings
     // (SidResidFilterBias, SidResid8580FilterBias). Positive values raise the cutoff for
     // a given FC register value. On the 6581 it's added to the cutoff DAC's output (VICE's
@@ -85,6 +108,7 @@ struct EngineCaps {
     bool fastSampling;
     bool bias;
     bool filterCurves;
+    bool combinedWaveforms;
 };
 
 constexpr std::string_view engineName(Engine engine)
@@ -105,20 +129,34 @@ constexpr EngineCaps engineCaps(Engine engine)
     case Engine::ReSidFp:
         // libresidfp rounds to 16 bits inside its resampler and only hands out the
         // rounded samples, and libsidplayfp 3.x has no fast sampling mode for it.
-        return {.dither = false, .fastSampling = false, .bias = false, .filterCurves = true};
+        return {.dither = false,
+                .fastSampling = false,
+                .bias = false,
+                .filterCurves = true,
+                .combinedWaveforms = true};
     case Engine::ReSid:
-        return {.dither = true, .fastSampling = true, .bias = true, .filterCurves = false};
+        return {.dither = true,
+                .fastSampling = true,
+                .bias = true,
+                .filterCurves = false,
+                .combinedWaveforms = false};
     }
     return {};
 }
 
-// Checks the numeric ranges. On failure returns false and, if why isn't null, says
-// which setting is out of range.
+// Checks the numeric ranges and the enums. On failure returns false and, if why isn't
+// null, says which setting is out of range.
 bool isValid(const EngineSettings& settings, std::string* why = nullptr);
+
+// The combined waveforms strength reSIDfp gets for a tune whose chips are `chips`
+// (Mos6581 or Mos8580 each): the 8580's when they're all 8580s, else the 6581's.
+CombinedWaveforms combinedWaveformsFor(const EngineSettings& settings,
+                                       std::span<const ChipModel> chips);
 
 // Whether two settings make the same sound, so switching from one to the other is a no-op.
 // The sample rate doesn't count: the player renders at the output's rate whatever the
-// settings say. Stereo does: it changes how multi-SID tunes are mixed.
+// settings say. Stereo does: it changes how multi-SID tunes are mixed. So do the presets'
+// names, although they change nothing by themselves: the UI shows the playing session's.
 inline bool sameSound(EngineSettings a, const EngineSettings& b)
 {
     a.sampleRate = b.sampleRate;

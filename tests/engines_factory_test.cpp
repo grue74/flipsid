@@ -10,6 +10,7 @@
 #include <sidplayfp/builders/residfp.h>
 #include <sidplayfp/sidplayfp.h>
 
+#include <array>
 #include <limits>
 #include <memory>
 #include <string>
@@ -24,6 +25,7 @@ TEST_CASE("engines have names and say what they support")
 
     constexpr EngineCaps fp = engineCaps(Engine::ReSidFp);
     CHECK(fp.filterCurves);
+    CHECK(fp.combinedWaveforms);
     CHECK_FALSE(fp.dither);
     CHECK_FALSE(fp.fastSampling);
     CHECK_FALSE(fp.bias);
@@ -33,6 +35,7 @@ TEST_CASE("engines have names and say what they support")
     CHECK(classic.fastSampling);
     CHECK(classic.bias);
     CHECK_FALSE(classic.filterCurves);
+    CHECK_FALSE(classic.combinedWaveforms);
 }
 
 TEST_CASE("EngineSettings compare by value")
@@ -60,6 +63,20 @@ TEST_CASE("sameSound ignores only the sample rate")
     CHECK_FALSE(sameSound(a, b));
     b = a;
     b.residBias8580 = -500.0;
+    CHECK_FALSE(sameSound(a, b));
+    b = a;
+    b.combinedWaveforms6581 = CombinedWaveforms::Strong;
+    CHECK_FALSE(sameSound(a, b));
+    b = a;
+    b.combinedWaveforms8580 = CombinedWaveforms::Weak;
+    CHECK_FALSE(sameSound(a, b));
+    // A preset's name alone changes nothing audible, but the UI shows what the playing
+    // session was made with, so it counts.
+    b = a;
+    b.preset6581 = Preset6581::Custom;
+    CHECK_FALSE(sameSound(a, b));
+    b = a;
+    b.preset8580 = Preset8580::Custom;
     CHECK_FALSE(sameSound(a, b));
 }
 
@@ -117,6 +134,44 @@ TEST_CASE("isValid checks the numeric ranges")
         settings.residBias8580 = nan;
         CHECK_FALSE(isValid(settings));
     }
+    SUBCASE("enums")
+    {
+        settings.combinedWaveforms6581 = CombinedWaveforms::Strong;
+        settings.combinedWaveforms8580 = CombinedWaveforms::Weak;
+        settings.preset6581 = Preset6581::Custom;
+        settings.preset8580 = Preset8580::R5Soasc;
+        CHECK(isValid(settings));
+        settings.combinedWaveforms8580 = static_cast<CombinedWaveforms>(3);
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("combined waveforms") != std::string::npos);
+        settings.combinedWaveforms8580 = CombinedWaveforms::Average;
+        settings.preset6581 = static_cast<Preset6581>(5);
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("6581 preset") != std::string::npos);
+        settings.preset6581 = Preset6581::Default;
+        settings.preset8580 = static_cast<Preset8580>(3);
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("8580 preset") != std::string::npos);
+    }
+}
+
+TEST_CASE("reSIDfp's combined waveforms follow the tune's chips")
+{
+    // One strength for all of a tune's chips (the builder sets it on each): the 8580's only
+    // when there's no 6581.
+    EngineSettings settings;
+    settings.combinedWaveforms6581 = CombinedWaveforms::Strong;
+    settings.combinedWaveforms8580 = CombinedWaveforms::Weak;
+    constexpr ChipModel sid6581 = ChipModel::Mos6581;
+    constexpr ChipModel sid8580 = ChipModel::Mos8580;
+    CHECK(combinedWaveformsFor(settings, std::array{sid6581}) == CombinedWaveforms::Strong);
+    CHECK(combinedWaveformsFor(settings, std::array{sid8580}) == CombinedWaveforms::Weak);
+    CHECK(combinedWaveformsFor(settings, std::array{sid8580, sid8580, sid8580}) ==
+          CombinedWaveforms::Weak);
+    CHECK(combinedWaveformsFor(settings, std::array{sid8580, sid6581}) ==
+          CombinedWaveforms::Strong);
+    // No chips: libsidplayfp's default model.
+    CHECK(combinedWaveformsFor(settings, {}) == CombinedWaveforms::Strong);
 }
 
 TEST_CASE("makeSidConfig maps the settings")
@@ -205,8 +260,9 @@ TEST_CASE("applyAfterLoad leaves an engine without a tune alone")
 {
     // libsidplayfp's mixer has no case for zero chips (std::unreachable()), so this
     // would crash if applyAfterLoad() set it up after a failed load().
+    ReSIDfpBuilder builder("test");
     sidplayfp engine;
-    applyAfterLoad(engine, EngineSettings{});
+    applyAfterLoad(engine, builder, EngineSettings{});
     CHECK(engine.installedSIDs() == 0);
 }
 

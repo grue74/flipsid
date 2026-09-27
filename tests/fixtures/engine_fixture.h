@@ -50,7 +50,7 @@ inline RenderResult renderTune(SidTune& tune, const EngineSettings& settings, st
     const auto setupStart = std::chrono::steady_clock::now();
     REQUIRE_MESSAGE(engine.config(config), std::string(engine.error()));
     REQUIRE_MESSAGE(engine.load(&tune), std::string(engine.error()));
-    applyAfterLoad(engine, settings);
+    applyAfterLoad(engine, *builder, settings);
     result.setupSeconds = secondsSince(setupStart);
 
     result.sids = engine.installedSIDs();

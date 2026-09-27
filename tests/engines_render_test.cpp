@@ -479,6 +479,55 @@ TEST_CASE("reSID dither changes the low bits, not the level")
     }
 }
 
+TEST_CASE("reSIDfp's combined waveforms change their own chip model only")
+{
+    // Triangle and sawtooth together, on each model with each model's setting at its
+    // weakest and strongest. The strength decides how far the bits pull each other down,
+    // so it changes the tone of its own model; the other model plays as before, up to
+    // reSIDfp's noise. reSID has no such setting.
+    PsidOptions options;
+    options.init = combinedWaveInit;
+    const std::vector<std::uint8_t> file = makePsid(options);
+    struct Knob {
+        std::string_view name;
+        CombinedWaveforms EngineSettings::*strength;
+        ChipModel chip;
+    };
+    const Knob knobs[] = {
+        {"6581 combined waveforms", &EngineSettings::combinedWaveforms6581, ChipModel::Mos6581},
+        {"8580 combined waveforms", &EngineSettings::combinedWaveforms8580, ChipModel::Mos8580},
+    };
+    for (const Knob& knob : knobs) {
+        for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            const std::string name = std::string(knob.name) + " on a " + modelName(chip);
+            CAPTURE(name);
+            EngineSettings settings = monoSettings(Engine::ReSidFp);
+            settings.chip = chip;
+            const RenderResult average = renderPsid(file, settings, halfSecond);
+            settings.*knob.strength = CombinedWaveforms::Weak;
+            const RenderResult weak = renderPsid(file, settings, halfSecond);
+            settings.*knob.strength = CombinedWaveforms::Strong;
+            const RenderResult strong = renderPsid(file, settings, halfSecond);
+            const double toWeak = relativeDifference(steady(average.samples), steady(weak.samples));
+            const double toStrong =
+                relativeDifference(steady(average.samples), steady(strong.samples));
+            MESSAGE(name << ": average vs weak " << toWeak << ", vs strong " << toStrong);
+            if (chip == knob.chip) {
+                CHECK(toWeak > 0.05);
+                CHECK(toStrong > 0.05);
+            } else {
+                CHECK(toWeak < 0.01);
+                CHECK(toStrong < 0.01);
+            }
+        }
+    }
+
+    EngineSettings settings = monoSettings(Engine::ReSid);
+    const RenderResult plain = renderPsid(file, settings, halfSecond);
+    settings.combinedWaveforms6581 = CombinedWaveforms::Strong;
+    CHECK(renderPsid(file, settings, halfSecond).samples == plain.samples);
+}
+
 // filteredSawToneInit without resonance and with a lower cutoff register, $030, below the
 // tone on an 8580. At full resonance the 8580's filter peak moves across the saw's
 // harmonics as the cutoff rises, so the level goes down and up again.

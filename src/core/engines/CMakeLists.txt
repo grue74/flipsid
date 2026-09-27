@@ -18,6 +18,7 @@ target_link_libraries(flipsid_engines_resid
 flipsid_configure_target(flipsid_engines_resid)
 
 add_library(flipsid_engines STATIC
+    chip_presets.cpp
     engine_factory.cpp
 )
 add_library(flipsid::engines ALIAS flipsid_engines)

@@ -10,6 +10,7 @@ add_executable(flipsid_tests
     common_audio_ring_test.cpp
     common_triple_buffer_test.cpp
     audio_output_test.cpp
+    engines_chip_presets_test.cpp
     engines_dither_test.cpp
     engines_factory_test.cpp
     engines_hvsc_test.cpp

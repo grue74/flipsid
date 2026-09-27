@@ -386,7 +386,8 @@ Plan and status:
     2.1 / 10.0 / 16.3 kHz at FC 256 / 1024 / 1792, against 1.6 / 6.3 / 11.4 kHz. At
     −2000 mV it's within 0.1 octave of `filter.cc` (1.6 / 6.6 / 12.3 kHz). For comparison
     (not the same measurement): reSIDfp's default is 7.2 kHz at FC 1024, and JSIDPlay2's
-    fits of real 8580R5s 5.8–6.7 kHz. Calibrating on real chips is #202.
+    fits of real 8580R5s 5.8–6.7 kHz. Fitted to SOASC's 8580R5: −2200 mV (chip presets,
+    below).
 - **Filter bias**: reSID has one `adjust_filter_bias(volts)` for both models. The 6581
   adds it to its cutoff DAC's output; the 8580 turns it into the gate voltage of its
   integrators' transistors, Vg = 4.80 V × (1.6 + 0.06 × bias). flipSID has **two
@@ -410,7 +411,8 @@ Plan and status:
     FC 1024 from 2.9 kHz (−5000) through 7.7 (−1000), 10.0 (0) and 11.1 (+1000) to
     15.4 kHz (+5000). Debug builds' asserts (reSID checks its table indexes) stay quiet
     at both ends.
-  - Both default to 0 (VICE: +500 / 0) until the presets (#202).
+  - Both default to 0 (VICE: +500 / 0). The chip presets set them (below); whether the
+    defaults move is **[OPEN]**.
   - A sid-device user reports the 8580 "sounds right" at 8580 −7 in their local build;
     if it scales like the 6581 setting that's −70 mV, a cutoff about 1–2 % below bias 0
     at FC 1024 (interpolated; their scaling unverified).
@@ -560,8 +562,118 @@ default "WebSid" clean. Findings (renders and real-chip recordings in `out/wizba
   other large-signal behaviour, so they're redone in #202.
 - A GPL route to a deliberately clean 6581 exists: **reSID 0.16** (Dag Lem, 2004) has a
   linear 6581 filter over the summed voices with WebSid's Q formula. Not rendered yet.
-- **[OPEN]**: whether flipSID should offer an idealised "clean 6581" at all, or only
-  chip-revision presets (§4.2), and whether reSID's default bias moves to +500 mV.
+- **[OPEN]**: whether flipSID should offer an idealised "clean 6581" as well as the chip
+  presets (built, below), and whether reSID's default bias moves to +500 mV.
+
+#### Chip presets (#202, 2026-09-27)
+
+No R1/R2/R3/R4/R4AR presets exist for libsidplayfp's reSIDfp or for classic reSID
+(JSIDPlay2's are for Antti Lankila's older reSIDfp model), so flipSID fits its own to
+**SOASC's real-chip recordings**. SOASC recorded HVSC with one chip per revision: MOS6581R2,
+MOS6581R3, MOS6581R4 and CSG8580R5 (no R1, R4AR or 6582). Chips of one revision differ
+about as much as revisions do, so each preset is **named after the chip it was fitted
+to**, and "6581R3 (SOASC)" means SOASC's R3, not every R3.
+
+| Preset | The chip | reSIDfp | reSID (`filter8580new.cc`) |
+|---|---|---|---|
+| Default | – | 6581 curve 0.5 / 8580 curve 0.5 | 0 mV / 0 mV |
+| **6581R2 (SOASC)** | MOS 6581 4982 (week 49, 1982) | curve **0.37** | bias **+250 mV** |
+| **6581R3 (SOASC)** | MOS 6581 2383 (1983; SOASC called it R2 until 2015) | curve **0.60** | **+700 mV** |
+| **6581R4 (SOASC)** | MOS 6581R4 3387 | curve **0.06**, combined waveforms **strong** | **−375 mV** |
+| **8580R5 (SOASC)** | CSG 8580R5 in SOASC's C64C | 8580 curve **0.55** | 8580 bias **−2200 mV** |
+
+- **As built**: `core/engines/chip_presets.h` holds the table. `EngineSettings` has
+  `preset6581` and `preset8580` (the presets above plus **Custom**) next to the per-chip
+  settings, which stay what the engines use: picking a preset sets its model's settings
+  for both engines, and changing one by hand makes that model Custom. `sameSound()`
+  counts the preset names too, since the UI shows the playing session's. **[PROPOSED]**
+- **Combined waveforms** are now a setting per model (`combinedWaveforms6581` and
+  `…8580`, average / weak / strong, reSIDfp only). libsidplayfp's builder sets one
+  strength on every chip of a tune, so a tune with a 6581 gets the 6581's on all its chips
+  and only an all-8580 tune gets the 8580's. It's applied after `load()`, when the models
+  are known. One HVSC #85 tune mixes the models (Lft's *Machine Yearning*, 2SID, by its
+  header flags).
+- **Not in any preset**: reSIDfp's 6581 filter range and old 6581 caps are shared by every
+  reSIDfp chip in the process and read while rendering, so changing them while another
+  session renders is a data race (`Filter6581.h:374-387`, `Integrator6581.cpp:49,68-69`).
+  They stay at libresidfp's defaults, and the real floors (208–222 Hz) already match.
+  DAC leakage and `offset6581` made no chip-specific difference (below).
+- **reSIDfp's 8580 curve runs the other way** from the 6581's: 0 is bright (13.9 kHz at
+  FC 1024), 0.5 7.2 kHz, 1 dark (0.64 kHz). libsidplayfp's header says "0.0 (dark) to 1.0
+  (bright)" for both; flipSID's comment and tooltip said the same until this change.
+
+**Method** (scripts, corpus and results in the session's scratchpad, not in the repo):
+
+- **Corpus**: 24 filter-heavy 6581 tunes with SOASC recordings on all three 6581s, 16 to
+  fit and 8 held out; 4 combined-waveform tunes; 6 tunes written for the 8580 (3 fit, 3
+  held out), plus the 8580R5 recordings of the 6581 tunes (30 R5 recordings). SOASC's
+  HVSC #55–#70 FLAC sets (44.1 kHz), rendered from the SID file SOASC played.
+- **Distance**: 1/3-octave spectra (22 bands, 99 Hz–10.1 kHz) per 50 ms block against the
+  recording, after aligning the render; each file's own tilt removed (which also removes
+  level), mean |dB| over bands, blocks weighted 1.0 where the register log shows the filter
+  in use and 0.2 elsewhere.
+- **Grids**: reSIDfp curves in 0.05 then 0.01 steps, reSID biases in 250 then 50 mV steps;
+  the optimum from a parabola through the best three points, a 90 % interval from 2000
+  bootstrap resamples of the tunes. 5,364 renders (48 kHz, resample) of the build at
+  `5591bc3`.
+
+**Results** (mean distance in dB, smaller is closer):
+
+| | Fit R2 | Fit R3 | Fit R4 | Hold-out R2 | Hold-out R3 | Hold-out R4 |
+|---|---|---|---|---|---|---|
+| reSIDfp preset of that chip | **2.57** | **1.79** | **2.11** | **2.09** | **1.69** | **1.93** |
+| reSIDfp default 0.5 | 3.08 | 2.34 | 5.62 | 2.38 | 1.95 | 3.81 |
+| reSID preset of that chip | **2.57** | **1.74** | **2.14** | **2.10** | **1.67** | **1.91** |
+| reSID default 0 mV | 3.27 | 4.88 | 3.87 | 2.46 | 3.36 | 2.67 |
+| reSID +500 mV (VICE's default) | 3.03 | 2.33 | 5.65 | 2.39 | 1.95 | 3.80 |
+
+- **Optima**: R2 0.369 (90 %: 0.35–0.39) / +256 mV (204–300), R3 0.604 (0.58–0.63) /
+  +708 mV (680–746), R4 0.056 (0.04–0.07) / −369 mV (−400…−345), R5 0.552
+  (0.547–0.555) / −2187 mV (−2216…−2143). The hold-out tunes alone land within 0.013 in
+  curve and 35 mV of them.
+- **The right chip**: the nearest preset is the recording's own chip in 47 of 48 fit and
+  22 of 24 hold-out recordings, in both engines; on a wrong chip a preset scores
+  2.6–6.0 dB. On the hold-out recordings the preset beats the default on 6–8 of 8 per chip
+  and engine (reSID R2 is worse on 2).
+- **The engines agree**: at their presets within 0.06 dB of each other everywhere, and the
+  6581 fits line up as reSID bias ≈ 2000 × curve − 500 mV, the models' nominal relation.
+  So reSIDfp's default 0.5 corresponds to reSID +500 mV.
+- **8580**: reSIDfp 0.55 against 0.5 is 1.54 vs 1.66 dB on the native fit tunes and 1.26
+  vs 1.42 on the native hold-out, closer on 24 of 30 recordings and worse on none. reSID
+  −2200 mV against 0 mV: 1.55 vs 2.58 and 1.27 vs 2.42, closer on all 30.
+- **Crackle** (the Wizball measure, median over the fit tunes, real vs reSIDfp / reSID at
+  the preset): R2 10.3 vs 10.0 / 9.1 %, R3 8.0 vs 6.4 / 5.3 %, R4 31.2 vs 30.6 / 29.9 %.
+  The defaults stay at about 7.5 % (reSIDfp) and 12 % (reSID) whatever the chip. On
+  Wizball's R4 the renders crackle less than the chip (13 % vs 18.9 %).
+- **Wizball alone** puts the optima at R2 0.33, R3 0.65 and R4 0.09, as the earlier
+  Wizball study found (above). Fitting without the filter-activity weighting moves no
+  optimum by more than 0.001 in curve or 1 mV.
+- **Other knobs**, at each chip's curve: average combined waveforms is clearly right for
+  R2 and R3 (weak 1.3 dB, strong 0.6 dB worse on the combined-waveform tunes). R4 is
+  closer with strong on all four such tunes (−0.26 dB fit, −0.05 hold-out), by more than
+  0.1 dB on only one: weak evidence, kept in the R4 preset. DAC leakage moves the fit by
+  0.06 dB at most and 1 is never beaten on average. `offset6581` 0 is 0.02–0.09 dB closer
+  on all three chips (most on the digi tune), so it's a question for the default, not a
+  preset. On the 8580 combined waveforms and leakage make no difference.
+
+**Caveats**:
+
+- One chip per revision and one 8580: the presets describe SOASC's chips. There is no
+  R1 or R4AR data.
+- SOASC's own repeat recordings of Wizball differ by 1.2–3.3 dB, so per-tune distances of
+  1–3 dB are near the noise. The distance measures the spectrum over time (mostly the
+  cutoff); distortion is only covered by the crackle measure.
+- R2 is a compromise: music puts it at 0.37 / +250 mV, the small-signal SID Tester sweep at
+  0.48 / +475 mV, and two fit tunes (a notch, and resonance 0) prefer brighter.
+- The reSID values are for `filter8580new.cc`; with `filter.cc` (#204) only the 6581
+  cutoffs carry over (above).
+- All six native 8580 tunes use resonance 15. PAL only, and the recording machines'
+  output stages aren't modelled.
+- Nobody has listened yet: `out/presets/` (not in git) has six tunes with each real chip,
+  both engines' presets, the defaults and reSID at +500 mV, all at −21 LUFS, and a
+  README with the listening order and per-file distances.
+- Whether the defaults should move (reSID's 6581 bias to +500 mV, its 8580 bias to
+  −2200 mV, reSIDfp's 8580 curve to 0.55) is in the Open questions. **[OPEN]**
 
 ### 2.5 Binary size
 
@@ -746,15 +858,15 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 |---|---|---|---|
 | Engine | Emulation: reSIDfp / classic reSID 1.0 | ✅ | §2.4 |
 | Chip | Model 6581 / 8580 + force (vs. default only when the header is unknown) | ✅ | |
-| Chip | Chip revision preset (6581R2, R3, R4, R4AR, 8580R5 …) | | Named presets over the filter parameters |
+| Chip | Chip preset, one per model: 6581R2, 6581R3, 6581R4 (SOASC); 8580R5 (SOASC); Default; Custom | ✅ | Built 2026-09 (#202): named after the real chip it was fitted to, sets that model's settings in both engines (§2.4) |
 | Filter | Filter on/off | ✅ | |
 | Filter | reSIDfp 6581 filter curve | ✅ | "Filter character" slider |
-| Filter | reSIDfp 6581 filter range | | Depends on the libsidplayfp version |
+| Filter | reSIDfp 6581 filter range | | Shared by every reSIDfp chip in the process (libresidfp 1.2.2), so not per profile as it stands (§2.4) |
 | Filter | reSIDfp 8580 filter curve | ✅ | |
 | Filter | reSID 6581 and 8580 filter bias (mV, VICE's units) | | Classic reSID only (§2.4) |
 | Filter | reSID filter model (`filter8580new.cc` / `filter.cc`) | | Later (#204, §8) |
-| Filter | reSIDfp DAC leakage, 6581 offset, DC-blocker resistance, old 6581 caps | | libsidplayfp 3.x |
-| Waveforms | Combined waveform strength (average / weak / strong) | | reSIDfp |
+| Filter | reSIDfp DAC leakage, 6581 offset, DC-blocker resistance, old 6581 caps | | libsidplayfp 3.x. Old caps is process-wide, like the range |
+| Waveforms | Combined waveform strength (average / weak / strong), per model | | reSIDfp. Built (§2.4); the R4 preset sets strong |
 | Digis | 8580 digi boost | ✅ | |
 | Machine | Clock: PAL / NTSC / old NTSC / Drean / PAL-M + force | ✅ PAL/NTSC | |
 | Machine | CIA model (6526 / 8521 / 6526W4485) | | Affects some CIA-timed tunes |

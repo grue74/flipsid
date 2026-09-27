@@ -177,7 +177,7 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
         error = s.engine_->error();
         return nullptr;
     }
-    applyAfterLoad(*s.engine_, settings);
+    applyAfterLoad(*s.engine_, *s.builder_, settings);
     if (s.engine_->installedSIDs() > ChipMix::maxChips) {
         error = "the tune needs more SID chips than flipSID mixes";
         return nullptr;
