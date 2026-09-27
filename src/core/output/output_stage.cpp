@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 
 namespace flipsid {
 namespace {
@@ -42,6 +43,30 @@ void OutputStage::setVolume(float linear) noexcept
     volume_.store(volume, std::memory_order_relaxed);
 }
 
+std::uint32_t OutputStage::hold() noexcept
+{
+    return holdsTaken_.fetch_add(1, std::memory_order_acq_rel) + 1;
+}
+
+void OutputStage::releaseHold(std::uint32_t token) noexcept
+{
+    std::uint32_t released = holdsReleased_.load(std::memory_order_relaxed);
+    // Only ever forward (in modular order), so a late release of an older token can't
+    // re-arm a hold that a newer release has already lifted. Release: whatever the
+    // producer wrote or flushed before releasing is visible to process() once it sees the
+    // hold lifted.
+    while (static_cast<std::int32_t>(token - released) > 0 &&
+           !holdsReleased_.compare_exchange_weak(released, token, std::memory_order_release,
+                                                 std::memory_order_relaxed)) {
+    }
+}
+
+bool OutputStage::held() const noexcept
+{
+    return holdsTaken_.load(std::memory_order_acquire) !=
+           holdsReleased_.load(std::memory_order_acquire);
+}
+
 void OutputStage::process(float* out, std::uint32_t frames) noexcept
 {
     assert(ring_ != nullptr);
@@ -50,7 +75,7 @@ void OutputStage::process(float* out, std::uint32_t frames) noexcept
     }
     const std::size_t channels = channels_;
 
-    const bool paused = paused_.load(std::memory_order_relaxed);
+    const bool paused = paused_.load(std::memory_order_relaxed) || held();
     const bool silent = paused || muted_.load(std::memory_order_relaxed);
     const float target = silent ? 0.0f : volume_.load(std::memory_order_relaxed);
     if (target != rampTarget_) {

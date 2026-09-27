@@ -510,6 +510,21 @@ bool AudioOutput::paused() const
     return impl_->stage.paused();
 }
 
+std::uint32_t AudioOutput::hold()
+{
+    return impl_->stage.hold();
+}
+
+void AudioOutput::releaseHold(std::uint32_t token)
+{
+    impl_->stage.releaseHold(token);
+}
+
+bool AudioOutput::held() const
+{
+    return impl_->stage.held();
+}
+
 AudioOutput::Stats AudioOutput::stats() const
 {
     const OutputStage& stage = impl_->stage;

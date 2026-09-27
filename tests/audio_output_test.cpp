@@ -261,6 +261,82 @@ TEST_CASE("OutputStage applies a flush while paused, so the producer can refill"
     CHECK(stage.underrunEvents() == 0);
 }
 
+TEST_CASE("OutputStage hold behaves like pause and lifts on release")
+{
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+
+    const auto in = ramp(0, 2000);
+    REQUIRE(ring.write(in.data(), 2000) == 2000);
+    process(stage, 100);
+
+    const std::uint32_t token = stage.hold();
+    CHECK(stage.held());
+    CHECK_FALSE(stage.paused());
+    auto out = process(stage, 480);
+    CHECK(stage.framesPlayed() == 100 + rampFrames);
+    for (std::size_t i = rampFrames - 1; i < 480; ++i) {
+        REQUIRE(out[i] == 0.0f);
+    }
+    process(stage, 480);
+    CHECK(stage.framesPlayed() == 100 + rampFrames);
+
+    stage.releaseHold(token);
+    CHECK_FALSE(stage.held());
+    out = process(stage, 480);
+    const std::size_t resume = 100 + rampFrames;
+    for (std::size_t i = rampFrames - 1; i < 480; ++i) {
+        REQUIRE(out[i] == rampValue(resume + i));
+    }
+    CHECK(stage.underrunEvents() == 0);
+}
+
+TEST_CASE("OutputStage holds are ordered: the newest release lifts them all")
+{
+    AudioRing ring(64, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+
+    const std::uint32_t first = stage.hold();
+    const std::uint32_t second = stage.hold();
+    CHECK(second != first);
+
+    stage.releaseHold(first);
+    CHECK(stage.held()); // the newer hold is still outstanding
+    stage.releaseHold(second);
+    CHECK_FALSE(stage.held());
+
+    // A late release of an older token doesn't bring a hold back.
+    stage.releaseHold(first);
+    CHECK_FALSE(stage.held());
+
+    // Nor does a repeated release of the same one.
+    const std::uint32_t third = stage.hold();
+    stage.releaseHold(third);
+    stage.releaseHold(third);
+    CHECK_FALSE(stage.held());
+}
+
+TEST_CASE("OutputStage pause and hold are independent")
+{
+    AudioRing ring(64, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+
+    stage.setPaused(true);
+    const std::uint32_t token = stage.hold();
+    stage.releaseHold(token);
+    CHECK(stage.paused()); // lifting the hold doesn't undo the user's pause
+
+    const std::uint32_t again = stage.hold();
+    stage.setPaused(false);
+    CHECK(stage.held()); // and resuming doesn't lift the hold
+    stage.releaseHold(again);
+    CHECK_FALSE(stage.held());
+}
+
 // Polls until the condition holds or two seconds pass (the null device runs in real time).
 bool waitFor(const std::function<bool()>& condition)
 {

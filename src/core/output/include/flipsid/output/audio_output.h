@@ -121,6 +121,12 @@ public:
     bool paused() const;
     Stats stats() const;
 
+    // Any thread, real-time safe: the producer's own pause for its transitions (see
+    // OutputStage). hold() returns a token; releaseHold(token) lifts it and every older one.
+    std::uint32_t hold();
+    void releaseHold(std::uint32_t token);
+    bool held() const;
+
     // Events since the last call, each at most once, in enum order.
     std::vector<Event> pollEvents();
 

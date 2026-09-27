@@ -28,6 +28,15 @@ FLIPSID_BEGIN_CACHE_ALIGNED
 // underrun unless the ring ran dry exactly at its end-of-stream mark or last flush
 // (AudioRing::markEndOfStream()), where silence is intended. Consecutive short buffers are
 // one underrun event.
+//
+// Holds are a second pause that belongs to the producer rather than the user: the player
+// takes one the moment the user asks for a new tune, subtune or position, so the old audio
+// fades out at once, and releases it when the new audio is in the ring, which then fades
+// in. A hold behaves exactly like pause. Holds are numbered: releasing a hold also
+// releases every older one, and the stage stays held while any newer one is outstanding,
+// so overlapping transitions end only when the last one does. Pause and holds are
+// separate flags because they have different owners; with one flag, the player lifting
+// its hold could undo a pause the user pressed a moment earlier.
 class OutputStage {
 public:
     static constexpr float rampMs = 5.0f;
@@ -51,6 +60,14 @@ public:
     float volume() const noexcept { return volume_.load(std::memory_order_relaxed); }
     bool muted() const noexcept { return muted_.load(std::memory_order_relaxed); }
     bool paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
+
+    // Any thread. Takes a new hold and returns its token for releaseHold().
+    std::uint32_t hold() noexcept;
+    // Any thread. Releases the hold with this token and all older ones; releasing an
+    // already released token does nothing. Release only after the audio that should follow
+    // the hold is in the ring (or has been flushed away): the release publishes it.
+    void releaseHold(std::uint32_t token) noexcept;
+    bool held() const noexcept;
 
     // Any thread. Counters over the stage's whole lifetime; framesPlayed counts frames taken
     // from the ring (not the silence inserted for underruns or pauses).
@@ -95,6 +112,9 @@ private:
     alignas(cacheLineSize) std::atomic<float> volume_{1.0f};
     std::atomic<bool> muted_{false};
     std::atomic<bool> paused_{false};
+    // Tokens are counters: held while the newest hold taken isn't the newest released.
+    std::atomic<std::uint32_t> holdsTaken_{0};
+    std::atomic<std::uint32_t> holdsReleased_{0};
 
     static_assert(std::atomic<float>::is_always_lock_free);
     static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
