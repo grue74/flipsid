@@ -51,6 +51,7 @@ set(flipsidExternals
     libebur128/ebur128/ebur128.c
     libresidfp/configure.ac
     libsidplayfp/configure.ac
+    resid/siddefs.h.in
 )
 if(FLIPSID_BUILD_TESTS)
     list(APPEND flipsidExternals
@@ -69,6 +70,7 @@ add_subdirectory(third_party/libebur128)
 # libresidfp first: the libsidplayfp wrapper links ext::residfp and checks it exists.
 add_subdirectory(third_party/libresidfp)
 add_subdirectory(third_party/libsidplayfp)
+add_subdirectory(third_party/resid)
 if(FLIPSID_BUILD_TESTS)
     add_subdirectory(third_party/doctest)
     add_subdirectory(third_party/trompeloeil)
