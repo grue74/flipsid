@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The emulation settings a SID profile carries (DESIGN §2.4, §4.2), independent of
+// libsidplayfp's types so that profiles, playlists and the UI don't need its headers.
+// engine_factory.h turns them into a libsidplayfp builder and SidConfig.
+
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace flipsid {
+
+enum class Engine {
+    ReSidFp, // libresidfp (reSIDfp), libsidplayfp 3.x's engine
+    ReSid,   // classic reSID 1.0 through our own builder (resid_builder.h)
+};
+
+enum class Sampling {
+    Interpolate, // linear interpolation, no anti-alias filter (JSIDPlay2/DeepSID's choice)
+    Resample,    // windowed-sinc resampling
+};
+
+enum class ChipModel { Auto, Mos6581, Mos8580 };
+enum class ClockMode { Auto, Pal, Ntsc };
+
+struct EngineSettings {
+    Engine engine = Engine::ReSidFp;
+    Sampling sampling = Sampling::Resample;
+    // reSID only: Interpolate becomes reSID's SAMPLE_FAST (no per-cycle clocking, audible
+    // aliasing) and Resample its SAMPLE_RESAMPLE_FASTMEM, as libsidplayfp 2.x did.
+    // Takes effect when the chips are next created (sidplayfp::load() or config()).
+    bool fastSampling = false;
+    // reSID only: high-pass triangular dither of +-1 LSB where the output is rounded to
+    // 16 bits (tpdf_dither.h).
+    bool dither = false;
+    bool filter = true;
+    // Auto follows the tune's header, with 6581 and PAL when it doesn't say.
+    ChipModel chip = ChipModel::Auto;
+    ClockMode clock = ClockMode::Auto;
+    // 8580 only: feeds a DC level into EXT IN so volume-register digis are audible, as the
+    // common hardware mod does.
+    bool digiBoost = false;
+    // reSIDfp only: filter centre frequency, 0 (dark) to 1 (bright).
+    double filter6581Curve = 0.5;
+    double filter8580Curve = 0.5;
+    // reSID only: 6581 filter DAC bias in millivolts. Positive values raise the cutoff
+    // for a given FC register value. JSIDPlay2's reSID presets use 0.
+    double residBias6581 = 0.0;
+    // libsidplayfp accepts 8000..192000 Hz.
+    std::uint32_t sampleRate = 48000;
+    bool stereo = true;
+
+    bool operator==(const EngineSettings&) const = default;
+};
+
+inline constexpr std::uint32_t minSampleRate = 8000;
+inline constexpr std::uint32_t maxSampleRate = 192000;
+// +-millivolts. That covers the whole useful range: below -2500 mV the filter is closed
+// at every FC value, and from about +3500 mV reSID's cutoff arithmetic folds back at high
+// FC values (measured 2026-09).
+inline constexpr double maxResidBias6581 = 2500.0;
+
+// What an engine can do, so the UI can hide the settings that have no effect.
+struct EngineCaps {
+    bool dither;
+    bool fastSampling;
+    bool bias;
+    bool filterCurves;
+};
+
+constexpr std::string_view engineName(Engine engine)
+{
+    // String literals, so data() is null-terminated (sidbuilder keeps the pointer).
+    switch (engine) {
+    case Engine::ReSidFp:
+        return "reSIDfp";
+    case Engine::ReSid:
+        return "reSID";
+    }
+    return "unknown";
+}
+
+constexpr EngineCaps engineCaps(Engine engine)
+{
+    switch (engine) {
+    case Engine::ReSidFp:
+        // libresidfp rounds to 16 bits inside its resampler and only hands out the
+        // rounded samples, and libsidplayfp 3.x has no fast sampling mode for it.
+        return {.dither = false, .fastSampling = false, .bias = false, .filterCurves = true};
+    case Engine::ReSid:
+        return {.dither = true, .fastSampling = true, .bias = true, .filterCurves = false};
+    }
+    return {};
+}
+
+// Checks the numeric ranges. On failure returns false and, if why isn't null, says
+// which setting is out of range.
+bool isValid(const EngineSettings& settings, std::string* why = nullptr);
+
+} // namespace flipsid

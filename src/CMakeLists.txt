@@ -3,6 +3,7 @@
 #   core/common        lock-free queue, audio ring and triple buffer
 #   core/player        libsidplayfp engine on the audio thread, command queue
 #   core/library       HVSC index, STIL, Songlengths, search
+#   core/engines       emulation settings, libsidplayfp builders (reSIDfp, classic reSID)
 #   core/songlengths   HVSC song lengths plus the user overlay
 #   core/profiles      SID profiles and their resolution per tune
 #   core/playlist      playlist model and persistence
@@ -25,6 +26,7 @@ set(flipsidModules
     core/profiles
     core/playlist
     core/library
+    core/engines
     core/output
     core/player
     ultimate
