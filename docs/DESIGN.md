@@ -1247,7 +1247,11 @@ the editor (#156) and loading the file in the app come next. **[PROPOSED]**
     corrected (noted), and one with no `model` takes its engine's chip.
   - Multi-SID tunes play every chip as the profile's model, including the one HVSC #85
     tune that mixes models, until per-chip multi-SID settings exist.
-  - The clock stays Auto (follow the header) or forced PAL/NTSC, per profile.
+  - **Two profiles, not one per clock** (decided with the user, 2026-09-29). The chip
+    carries sound settings (filter curves, bias, presets); the clock carries none, and
+    is about playing the tune right. Built-ins per chip *and* clock would make every
+    sound profile exist twice. So the clock is resolved beside the profile (below), and
+    a profile's clock stays Auto (follow the header) unless it forces PAL or NTSC.
   - The sample rate isn't part of a profile, because the output decides it.
   - **Profiles grow.** Only the settings that are built are in the schema; unbuilt ones
     (the CIA model, the output stage, multi-SID) come later as new members. A member
@@ -1303,8 +1307,26 @@ the editor (#156) and loading the file in the app come next. **[PROPOSED]**
    setting that picks the 6581 or 8580 default). *Future:* a heuristic guess (release year, STIL hints) before
    falling back to the default.
 
-**Overrides are stored in both places.** A playlist entry can hold its own override, and
-a "save for this tune everywhere" action writes a tune/subtune assignment.
+**The clock** is resolved beside the profile: the profile's forced clock if it has one,
+else the header's PAL or NTSC, else (both or unknown) the user's preferred clock
+(default PAL). Real machines have more models (old NTSC, Drean, PAL-M; libsidplayfp
+emulates them) but headers only say PAL or NTSC, so they'd be advanced choices later.
+
+**Overrides are a profile plus a few changed settings** (decided with the user,
+2026-09-29). A playlist entry, a tune or subtune assignment, and the live player can each
+hold a profile id and a sparse set of settings on top of it, in the profile's own JSON
+spellings: `{ "profile": "<id>", "overrides": { "engine": { "clock": "ntsc" } } }`
+keeps "Default 6581, but NTSC" without a new profile. That's how a playlist stores a
+tune played "wrong" on purpose (a PAL tune on NTSC, a 6581 tune on an 8580). The
+overrides are applied by merging them into the profile's JSON and reading the result, so
+they take any member a profile has, unknown ones included. **[PROPOSED]**
+
+- **Live overrides**: while a tune plays, the chip, clock and engine settings can be
+  switched. That changes the playing tune only and shows "modified" (status bar, #210),
+  with actions to drop it, save it as a new profile, save it for this tune or subtune,
+  or keep it in the playlist entry. **[PROPOSED]**
+- **Overrides are stored in both places.** A playlist entry can hold its own, and a
+  "save for this tune everywhere" action writes a tune/subtune assignment.
 
 #### Portable profiles
 
@@ -1428,8 +1450,8 @@ submissions.
 ### 4.4 Playlists
 
 A native JSON format (see the example in §4.2). Each entry stores md5 + subtune + path
-hint + an optional profile override (referring to the embedded `profiles` table) + an
-optional song-length override. Playlists can also import and export `.m3u` (paths only).
+hint + an optional profile override (referring to the embedded `profiles` table, plus
+sparse setting overrides on top of it, §4.2) + an optional song-length override. Playlists can also import and export `.m3u` (paths only).
 
 When a tune is loaded, the path hint is tried first. If the file is missing or its MD5
 doesn't match, the tune is looked up by MD5 in the HVSC index.
@@ -2323,6 +2345,10 @@ most worth a look. Each names the section with the details.
 - The per-chip defaults and the unknown-chip default live in `profiles.json`; a save
   writes the whole list, and the last save wins (§4.2, §4.5). **[PROPOSED]**
 - Built-ins can't be edited, only duplicated (§4.2). **[PROPOSED]**
+- Two profiles (per chip), with the clock resolved beside them (the profile's forced
+  clock, the header, then a preferred clock), decided with the user 2026-09-29 (§4.2).
+- Overrides as a profile plus sparse settings in the profile's JSON spellings, for
+  playlist entries, tune assignments and live switching (§4.2). **[PROPOSED]**
 
 **Library, settings and song ends (M2)**
 
