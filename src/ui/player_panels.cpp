@@ -379,13 +379,27 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
         const std::string length =
             loaded && player.lengthMs > 0 ? " / " + formatTime(player.lengthMs) : std::string();
         const float width = ImGui::CalcTextSize((time + length).c_str()).x;
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
         ImGui::SameLine();
+        // Too narrow for both (the default layout's middle column, at 1280 points), the
+        // time goes on a line of its own under the buttons. Whether it fits is judged by
+        // the widest the tune's time can get, so it doesn't jump between lines as the
+        // digits change.
+        std::string widest = formatTime(std::max<std::uint64_t>(player.lengthMs, player.positionMs));
+        std::replace_if(widest.begin(), widest.end(), [](char c) { return c >= '0' && c <= '9'; }, '8');
+        const float widestWidth =
+            ImGui::CalcTextSize(length.empty() ? widest.c_str() : (widest + " / " + widest).c_str()).x;
+        const bool fits = ImGui::GetContentRegionAvail().x >= std::max(width, widestWidth) + spacing;
+        if (!fits) {
+            ImGui::NewLine();
+        }
         const float x = ImGui::GetCursorPosX() +
-                        std::max(ImGui::GetStyle().ItemSpacing.x,
-                                 ImGui::GetContentRegionAvail().x - width);
+                        std::max(fits ? spacing : 0.0f, ImGui::GetContentRegionAvail().x - width);
         ImGui::SetCursorPosX(x);
-        // Vertically centred on the buttons.
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (button - ImGui::GetTextLineHeight()) * 0.5f);
+        if (fits) {
+            // Vertically centred on the buttons.
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (button - ImGui::GetTextLineHeight()) * 0.5f);
+        }
         ImGui::TextUnformatted(time.c_str());
         if (!length.empty()) {
             // Drawn onto the same baseline: a second text item after SameLine() lands a
