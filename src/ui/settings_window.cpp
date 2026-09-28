@@ -194,6 +194,13 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         ImGui::End();
         return edits;
     }
+    // Escape closes it, as a dialog's does; the player's keys leave this window alone
+    // (MainWindow). Not while a field or a popup has it.
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
+        ImGui::Shortcut(ImGuiKey_Escape)) {
+        open_ = false;
+    }
     if (ImGui::IsWindowAppearing()) {
         lengthInvalid_ = false;
     }
@@ -259,9 +266,15 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         widgets::textDim(lengthInvalid_ ? "type a time like 3:00"
                                         : "for tunes whose length isn't known");
 
+        // The width covers the -/+ buttons too: room for the widest value, and them.
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const auto stepperWidth = [&style](const char* widest) {
+            return ImGui::CalcTextSize(widest).x + style.FramePadding.x * 2.0f +
+                   (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x) * 2.0f;
+        };
         widgets::rowLabel("Silence", true);
         int silence = static_cast<int>(settings.silenceSeconds);
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+        ImGui::SetNextItemWidth(stepperWidth("600"));
         if (ImGui::InputInt("##silence", &silence, 1, 5)) {
             changed.silenceSeconds = static_cast<std::uint32_t>(
                 std::clamp(silence, 0, static_cast<int>(maxSilenceSeconds)));
@@ -274,7 +287,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
 
         widgets::rowLabel("Fade out", true);
         float fade = static_cast<float>(settings.fadeOutMs) / 1000.0f;
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+        ImGui::SetNextItemWidth(stepperWidth("30.0 s"));
         if (ImGui::InputFloat("##fade", &fade, 0.5f, 1.0f, "%.1f s")) {
             const float seconds = std::clamp(fade, 0.0f, static_cast<float>(maxFadeOutMs) / 1000.0f);
             changed.fadeOutMs = static_cast<std::uint32_t>(std::lround(seconds * 1000.0f));

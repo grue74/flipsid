@@ -12,6 +12,7 @@
 #include <imgui_internal.h>
 
 #include <map>
+#include <memory>
 #include <string>
 
 namespace flipsid::ui {
@@ -38,12 +39,12 @@ public:
     };
 
     Result frame(MainWindow& main, SettingsWindow& settingsWindow, const Settings& settings,
-                 const SettingsStatus& status = {})
+                 const SettingsStatus& status = {}, const PlayerSnapshot& player = {})
     {
         ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
         ImGui::NewFrame();
         Result result;
-        result.commands = main.draw(PlayerSnapshot{}, OutputView{});
+        result.commands = main.draw(player, OutputView{});
         result.edits = settingsWindow.draw(settings, status);
         ImGui::Render();
         if (ImDrawData* data = ImGui::GetDrawData(); data && data->Textures) {
@@ -122,6 +123,49 @@ TEST_CASE("ui settings: File > Settings' shortcut")
     io.AddKeyEvent(command, false);
     opened |= imgui.frame(main, window, settings).commands.openSettings;
     CHECK(opened);
+}
+
+TEST_CASE("ui settings: its keys are its own, and Escape closes it")
+{
+    Headless imgui;
+    MainWindow main;
+    SettingsWindow window;
+    const Settings settings;
+    PlayerSnapshot playing;
+    auto tune = std::make_shared<TuneInfo>();
+    tune->path = "/x/Commando.sid";
+    tune->subtunes = 3;
+    tune->startSubtune = 1;
+    playing.tune = tune;
+    playing.state = PlayState::Playing;
+    playing.subtune = 1;
+    window.open();
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(main, window, settings, {}, playing);
+    }
+    REQUIRE(window.isOpen());
+
+    // Space and Escape don't reach the player while it has the focus.
+    bool playerGotOne = false;
+    for (const ImGuiKey key : {ImGuiKey_Space, ImGuiKey_Escape}) {
+        ImGui::GetIO().AddKeyEvent(key, true);
+        ImGui::GetIO().AddKeyEvent(key, false);
+        for (int i = 0; i < 3; ++i) {
+            const Commands c = imgui.frame(main, window, settings, {}, playing).commands;
+            playerGotOne = playerGotOne || c.playPause || c.stop;
+        }
+    }
+    CHECK_FALSE(playerGotOne);
+    CHECK_FALSE(window.isOpen());
+
+    // Closed, Escape stops the music again.
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+    bool stopped = false;
+    for (int i = 0; i < 3; ++i) {
+        stopped = imgui.frame(main, window, settings, {}, playing).commands.stop || stopped;
+    }
+    CHECK(stopped);
 }
 
 TEST_CASE("ui settings: which panels are open goes to and from the settings")

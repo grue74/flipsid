@@ -6,11 +6,13 @@
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/main_window.h>
+#include <flipsid/ui/settings_window.h>
 
 #include <imgui.h>
 #include <imgui_internal.h> // DockBuilder: the default layout; the status bar
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace flipsid::ui {
@@ -262,8 +264,15 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& command
         search_.focus();
     }
 
-    // The player's single keys. While text is being typed they edit the text instead.
+    // The player's single keys. While text is being typed they edit the text instead, and
+    // the Settings window, a form, keeps them: Tab between fields, Space on a button,
+    // Escape to close it.
     if (ImGui::GetIO().WantTextInput) {
+        return;
+    }
+    if (const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
+        focused != nullptr && focused->RootWindow != nullptr &&
+        std::strcmp(focused->RootWindow->Name, settingsWindowName) == 0) {
         return;
     }
     // Over ImGui's keyboard navigation, which would otherwise take Space to press the
