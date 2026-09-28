@@ -77,9 +77,37 @@ struct SearchFilters {
     bool operator==(const SearchFilters&) const = default;
 };
 
+// The order of the results: the ranking above (Relevance), or one of the Search panel's
+// columns. Text compares folded (text_fold.h), so case and accents don't matter; ties keep
+// the ranking's order. Tunes without the value (no header, no known length, no year) come
+// last whichever the direction, so sorting by length descending starts with the longest
+// known length. Sorting is part of the search, on the search's thread: the 61k hits of a
+// filter alone take a few milliseconds to sort (hvsc test).
+enum class SortKey : std::uint8_t {
+    Relevance,
+    Title,    // a tune without a header by its file name
+    Author,
+    Released, // the year first, then the text
+    Path,     // browser order
+    Subtunes,
+    Length,   // startSongLengthMs()
+    Chip,     // 6581, 8580, either, mixed, unknown
+    Sids,
+    Format,   // PSID v1-v4, then RSID v2-v4
+};
+
+struct SearchSort {
+    SortKey key = SortKey::Relevance;
+    bool descending = false; // not for Relevance, which is always best first
+
+    bool operator==(const SearchSort&) const = default;
+};
+
 struct SearchQuery {
     std::string text;
     SearchFilters filters;
+    // "= {}" lets {text, filters} leave it out without -Wmissing-field-initializers.
+    SearchSort sort = {};
 
     bool operator==(const SearchQuery&) const = default;
 };
@@ -94,8 +122,9 @@ struct SearchResults {
     // replaced by a newer one.
     std::shared_ptr<const LibraryIndex> index;
     SearchQuery query;
-    // Best first, ties in browser order. An empty query without filters finds nothing;
-    // filters alone find every tune that passes them, in browser order.
+    // Best first, ties in browser order, unless query.sort says otherwise. An empty query
+    // without filters finds nothing; filters alone find every tune that passes them, in
+    // browser order.
     std::vector<SearchHit> hits;
     bool cancelled = false; // stopped early; hits is incomplete
     bool narrowed = false;  // only the previous query's results were searched
@@ -111,8 +140,16 @@ std::vector<std::string> searchTerms(std::string_view text);
 bool passesFilters(const LibraryIndex& index, const LibraryTune& tune,
                    const SearchFilters& filters);
 
+// The length the Search panel shows and sorts by: the start song's, as Songlengths.md5
+// has it (subtune 1 without a header). nullopt when it isn't known.
+std::optional<std::uint32_t> startSongLengthMs(const LibraryIndex& index, const LibraryTune& tune);
+
+// Puts hits (in the ranking's order, as search() makes them) in sort's order. Stable: equal
+// values keep their order. Relevance leaves them as they are.
+void sortHits(const LibraryIndex& index, std::vector<SearchHit>& hits, SearchSort sort);
+
 // Searches index; cancel, when set, stops it within a millisecond or so and marks the
-// results cancelled.
+// results cancelled. The hits come in query.sort's order.
 SearchResults search(std::shared_ptr<const LibraryIndex> index, const SearchQuery& query,
                      const std::atomic<bool>* cancel = nullptr);
 

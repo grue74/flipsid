@@ -318,6 +318,83 @@ TEST_CASE("search: narrowing while typing, and new indexes")
     }
 }
 
+TEST_CASE("search: sorting by a column")
+{
+    FakeCollection collection;
+    const auto index = buildIndex(collection);
+    using Names = std::vector<std::string>;
+    using library::SortKey;
+    // Every tune, in browser order: 2SID_Demo, Ace, Wizball, Commando, Delta, Filter Copy.
+    SearchFilters all;
+    all.categories = 0x0F;
+    const auto sorted = [&](SortKey key, bool descending = false, std::string text = "") {
+        SearchQuery query{std::move(text), all, {key, descending}};
+        return names(library::search(index, query));
+    };
+
+    CHECK(sorted(SortKey::Relevance) ==
+          Names{"2SID_Demo.sid", "Ace.sid", "Wizball.sid", "Commando.sid", "Delta.sid",
+                "Filter Copy.sid"});
+    CHECK(sorted(SortKey::Relevance, true) == sorted(SortKey::Relevance));
+    CHECK(sorted(SortKey::Path, true) ==
+          Names{"Filter Copy.sid", "Delta.sid", "Commando.sid", "Wizball.sid", "Ace.sid",
+                "2SID_Demo.sid"});
+    // Ace, Commando, Delta, Filter, Stereo Demo, Wizball.
+    CHECK(sorted(SortKey::Title) == Names{"Ace.sid", "Commando.sid", "Delta.sid",
+                                          "Filter Copy.sid", "2SID_Demo.sid", "Wizball.sid"});
+    CHECK(sorted(SortKey::Title, true) ==
+          Names{"Wizball.sid", "2SID_Demo.sid", "Filter Copy.sid", "Delta.sid", "Commando.sid",
+                "Ace.sid"});
+    // Folded: "4-mat", "<?>", "martin galway", "mork" (Mörk), "rob hubbard" twice, which
+    // keep their order.
+    CHECK(sorted(SortKey::Author) == Names{"Filter Copy.sid", "Ace.sid", "Wizball.sid",
+                                           "2SID_Demo.sid", "Commando.sid", "Delta.sid"});
+    // By year, then the text ("1987 ocean" before "1987 thalamus"); "198? Cascade" has no
+    // year and comes last either way.
+    CHECK(sorted(SortKey::Released) == Names{"Commando.sid", "Wizball.sid", "Delta.sid",
+                                             "Filter Copy.sid", "2SID_Demo.sid", "Ace.sid"});
+    CHECK(sorted(SortKey::Released, true) ==
+          Names{"2SID_Demo.sid", "Filter Copy.sid", "Delta.sid", "Wizball.sid", "Commando.sid",
+                "Ace.sid"});
+    // The start song's length; Filter Copy has none and is last either way.
+    CHECK(sorted(SortKey::Length) == Names{"Ace.sid", "2SID_Demo.sid", "Commando.sid",
+                                           "Wizball.sid", "Delta.sid", "Filter Copy.sid"});
+    CHECK(sorted(SortKey::Length, true) ==
+          Names{"Delta.sid", "Wizball.sid", "Commando.sid", "2SID_Demo.sid", "Ace.sid",
+                "Filter Copy.sid"});
+    CHECK(sorted(SortKey::Subtunes, true) ==
+          Names{"Commando.sid", "Delta.sid", "2SID_Demo.sid", "Ace.sid", "Wizball.sid",
+                "Filter Copy.sid"});
+    CHECK(sorted(SortKey::Chip) == Names{"Ace.sid", "Wizball.sid", "Commando.sid",
+                                         "Filter Copy.sid", "2SID_Demo.sid", "Delta.sid"});
+    CHECK(sorted(SortKey::Sids, true).front() == "2SID_Demo.sid");
+    // PSID v2, PSID v3, RSID v2.
+    CHECK(sorted(SortKey::Format) == Names{"Wizball.sid", "Commando.sid", "Delta.sid",
+                                           "Filter Copy.sid", "2SID_Demo.sid", "Ace.sid"});
+    // With words, ties keep the ranking's order.
+    CHECK(sorted(SortKey::Title, true, "hubbard") == Names{"Delta.sid", "Commando.sid"});
+    CHECK(sorted(SortKey::Author, false, "1987") == Names{"Wizball.sid", "Delta.sid"});
+
+    // Without headers the file name stands in for the title, and the header's columns
+    // keep the ranking's order.
+    const auto lengthsOnly = buildIndex(collection, false);
+    SearchQuery query{"", all, {SortKey::Title, false}};
+    CHECK(names(library::search(lengthsOnly, query)) ==
+          Names{"2SID_Demo.sid", "Ace.sid", "Commando.sid", "Delta.sid", "Wizball.sid"});
+    query.sort = {SortKey::Chip, true};
+    CHECK(names(library::search(lengthsOnly, query)) ==
+          Names{"2SID_Demo.sid", "Ace.sid", "Wizball.sid", "Commando.sid", "Delta.sid"});
+
+    // The panel's length is the start song's.
+    const LibraryIndex& ix = *index;
+    const auto commando = ix.findPath("/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    REQUIRE(commando);
+    CHECK(library::startSongLengthMs(ix, ix.tune(*commando)) == 235594u);
+    const auto own = ix.findPath("/my tunes/Filter Copy.sid");
+    REQUIRE(own);
+    CHECK_FALSE(library::startSongLengthMs(ix, ix.tune(*own)));
+}
+
 TEST_CASE("search: cancelled, and no index")
 {
     FakeCollection collection;

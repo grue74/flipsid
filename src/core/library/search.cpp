@@ -254,6 +254,119 @@ void sortByScore(std::vector<SearchHit>& hits)
     hits = std::move(sorted);
 }
 
+// A tune's field in the search text: folded, without the '\x01' after it.
+std::string_view foldedField(const LibraryIndex& index, std::uint32_t tune, TextField field)
+{
+    const auto& bounds = index.textBounds(tune);
+    const auto f = static_cast<std::size_t>(field);
+    return index.searchText().substr(bounds[f], bounds[f + 1] - bounds[f] - 1);
+}
+
+// What a hit sorts by (sortHits()).
+struct SortItem {
+    // The value; for text, its first 8 bytes big-endian, which settles most comparisons
+    // without touching the text (61k random reads into 12 MB of it are the slow part).
+    std::uint64_t key = 0;
+    std::string_view text; // text keys only
+    std::uint32_t order = 0; // the hit's place before sorting, for ties
+    // 0 for a value; higher tiers come after it whichever the direction: 1 for a partial
+    // one (a release without a year), 2 for none.
+    std::uint8_t tier = 0;
+    SearchHit hit;
+};
+
+std::uint64_t textPrefix(std::string_view text)
+{
+    std::uint64_t key = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+        // Folded text has no zero bytes, so padding with them sorts "ab" before "abc".
+        key = (key << 8) | (i < text.size() ? static_cast<unsigned char>(text[i]) : 0u);
+    }
+    return key;
+}
+
+// 6581, 8580, either, a mix of models, unknown; nullopt without a header.
+std::optional<std::uint64_t> chipRank(const LibraryTune& tune)
+{
+    if (!tune.hasHeader) {
+        return std::nullopt;
+    }
+    const auto only = [&](SidModel model) {
+        return tune.sidModels == (1u << static_cast<unsigned>(model));
+    };
+    if (only(SidModel::Mos6581)) {
+        return 0;
+    }
+    if (only(SidModel::Mos8580)) {
+        return 1;
+    }
+    if (only(SidModel::Both)) {
+        return 2;
+    }
+    return only(SidModel::Unknown) ? 4 : 3;
+}
+
+SortItem sortItem(const LibraryIndex& index, const SearchHit& hit, SortKey key)
+{
+    const LibraryTune& tune = index.tune(hit.tune);
+    SortItem item;
+    item.hit = hit;
+    const auto number = [&item](std::optional<std::uint64_t> value) {
+        item.key = value.value_or(0);
+        item.tier = value ? 0 : 2;
+    };
+    const auto text = [&item](std::string_view value) {
+        item.text = value;
+        item.key = textPrefix(value);
+        item.tier = value.empty() ? 2 : 0;
+    };
+    switch (key) {
+    case SortKey::Relevance:
+        break;
+    case SortKey::Title:
+        if (tune.hasHeader) {
+            text(foldedField(index, hit.tune, TextField::Title));
+        } else {
+            // The file name stands in for the title, as the panel shows it.
+            const std::string_view path = foldedField(index, hit.tune, TextField::Path);
+            const std::size_t slash = path.rfind('/');
+            text(slash == std::string_view::npos ? path : path.substr(slash + 1));
+        }
+        break;
+    case SortKey::Author:
+        text(foldedField(index, hit.tune, TextField::Author));
+        break;
+    case SortKey::Released:
+        item.text = foldedField(index, hit.tune, TextField::Released);
+        item.key = tune.year;
+        item.tier = tune.year != 0 ? 0 : item.text.empty() ? 2 : 1;
+        break;
+    case SortKey::Path:
+        item.key = hit.tune; // the index is in browser order
+        break;
+    case SortKey::Subtunes:
+        number(tune.songs != 0 ? std::optional<std::uint64_t>(tune.songs) : std::nullopt);
+        break;
+    case SortKey::Length: {
+        const auto length = startSongLengthMs(index, tune);
+        number(length ? std::optional<std::uint64_t>(*length) : std::nullopt);
+        break;
+    }
+    case SortKey::Chip:
+        number(chipRank(tune));
+        break;
+    case SortKey::Sids:
+        number(tune.sidCount != 0 ? std::optional<std::uint64_t>(tune.sidCount) : std::nullopt);
+        break;
+    case SortKey::Format:
+        number(tune.hasHeader ? std::optional<std::uint64_t>(
+                                    static_cast<unsigned>(tune.format) * 8u + tune.version)
+                              : std::nullopt);
+        break;
+    }
+    return item;
+}
+
 SearchResults runSearch(std::shared_ptr<const LibraryIndex> indexPointer, const SearchQuery& query,
                         const std::atomic<bool>* cancel,
                         const std::vector<std::uint32_t>* within)
@@ -341,11 +454,48 @@ SearchResults runSearch(std::shared_ptr<const LibraryIndex> indexPointer, const 
     }
 
     sortByScore(results.hits);
+    if (!results.cancelled) {
+        sortHits(index, results.hits, query.sort);
+    }
     results.seconds = std::chrono::duration<double>(Clock::now() - start).count();
     return results;
 }
 
 } // namespace
+
+std::optional<std::uint32_t> startSongLengthMs(const LibraryIndex& index, const LibraryTune& tune)
+{
+    return index.lengthMs(tune, tune.hasHeader ? tune.startSong : 1u);
+}
+
+void sortHits(const LibraryIndex& index, std::vector<SearchHit>& hits, SearchSort sort)
+{
+    if (sort.key == SortKey::Relevance || hits.size() < 2) {
+        return;
+    }
+    std::vector<SortItem> items;
+    items.reserve(hits.size());
+    for (std::size_t i = 0; i < hits.size(); ++i) {
+        items.push_back(sortItem(index, hits[i], sort.key));
+        items.back().order = static_cast<std::uint32_t>(i);
+    }
+    const bool descending = sort.descending;
+    std::sort(items.begin(), items.end(), [descending](const SortItem& a, const SortItem& b) {
+        if (a.tier != b.tier) {
+            return a.tier < b.tier;
+        }
+        if (a.key != b.key) {
+            return descending ? a.key > b.key : a.key < b.key;
+        }
+        if (const int c = a.text.compare(b.text); c != 0) {
+            return descending ? c > 0 : c < 0;
+        }
+        return a.order < b.order;
+    });
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        hits[i] = items[i].hit;
+    }
+}
 
 std::vector<std::string> searchTerms(std::string_view text)
 {

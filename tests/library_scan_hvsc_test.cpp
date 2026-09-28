@@ -257,6 +257,25 @@ TEST_CASE("library: scan, cache, index and search HVSC" * doctest::test_suite("h
                                                << " ms");
     worst = std::max(worst, filterMs);
     MESSAGE("worst keystroke over all queries: " << worst << " ms");
+
+    // Sorting by a column, the worst case: every tune (a filter that passes them all).
+    library::SearchFilters everything;
+    everything.categories = 0x0F;
+    const library::SearchResults all = library::search(index, {"", everything});
+    for (const auto key : {library::SortKey::Title, library::SortKey::Author,
+                           library::SortKey::Released, library::SortKey::Length,
+                           library::SortKey::Chip}) {
+        double best = 1e9;
+        for (int run = 0; run < 3; ++run) {
+            std::vector<library::SearchHit> hits = all.hits;
+            start = Clock::now();
+            library::sortHits(*index, hits, {key, run == 1});
+            best = std::min(best, msSince(start));
+        }
+        MESSAGE("sorting " << all.hits.size() << " hits by column " << static_cast<int>(key)
+                           << ": " << best << " ms");
+        worst = std::max(worst, best);
+    }
 #ifdef NDEBUG
     WARN(worst < 16.0); // as the warm start above
 #endif
