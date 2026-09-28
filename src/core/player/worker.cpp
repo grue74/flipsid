@@ -130,17 +130,19 @@ void logPassedOver(const TuneInfo& info)
     const std::string why = request.subtune == 0
                                 ? std::string("subtunes count from 1")
                                 : "the tune has " + std::to_string(info.subtunes);
+    // The file name rather than the title, which can be empty.
+    std::string_view name = info.path;
+    if (const auto slash = name.find_last_of("/\\"); slash != std::string_view::npos) {
+        name.remove_prefix(slash + 1);
+    }
     if (request.source == SubtuneSource::FileName) {
-        std::string_view name = info.path;
-        if (const auto slash = name.find_last_of("/\\"); slash != std::string_view::npos) {
-            name.remove_prefix(slash + 1);
-        }
         logWarn("the file name \"%.*s\" asks for subtune %u, but %s; playing the start subtune (%u)",
                 static_cast<int>(name.size()), name.data(), request.subtune, why.c_str(),
                 info.startSubtune);
     } else {
-        logWarn("subtune %u was asked for \"%s\", but %s; playing the start subtune (%u)",
-                request.subtune, info.title.c_str(), why.c_str(), info.startSubtune);
+        logWarn("subtune %u was asked for \"%.*s\", but %s; playing the start subtune (%u)",
+                request.subtune, static_cast<int>(name.size()), name.data(), why.c_str(),
+                info.startSubtune);
     }
 }
 
