@@ -19,6 +19,7 @@ add_executable(flipsid_tests
     library_buglist_test.cpp
     library_hvsc_test.cpp
     library_md5_test.cpp
+    library_scan_test.cpp
     library_song_lengths_test.cpp
     library_stil_hvsc_test.cpp
     library_stil_test.cpp
