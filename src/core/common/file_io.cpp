@@ -135,9 +135,12 @@ bool writeAndFlush(const std::filesystem::path& path, std::string_view data,
     }
     // On macOS fsync() only hands the data to the drive, which may write it later and out
     // of order, so after a power loss the rename could be there without the data.
-    // F_FULLFSYNC waits for the drive; some file systems (network, FAT) don't support it.
+    // F_BARRIERFSYNC makes the drive write it before anything issued after, the rename
+    // included, which is the order that matters here; waiting for the drive to empty its
+    // cache (F_FULLFSYNC) made a settings save 12 ms instead of 2 on the UI thread. File
+    // systems that support neither (network, FAT) get fsync().
 #ifdef __APPLE__
-    const bool flushed = ok && (::fcntl(fd, F_FULLFSYNC) == 0 || ::fsync(fd) == 0);
+    const bool flushed = ok && (::fcntl(fd, F_BARRIERFSYNC) == 0 || ::fsync(fd) == 0);
 #else
     const bool flushed = ok && ::fsync(fd) == 0;
 #endif

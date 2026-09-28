@@ -26,7 +26,7 @@ bool readWholeFile(const std::filesystem::path& path, std::string& data, std::st
 
 // Replaces `path` with `data` so that the file is always either the old or the new
 // content, never a mix or a truncated file, even after a crash or power loss (as far as
-// the drive keeps its promises; on macOS F_FULLFSYNC asks it to):
+// the drive keeps its promises; on macOS F_BARRIERFSYNC asks it to write in order):
 //  - when path is a symbolic link, the file it leads to is replaced, and the link kept;
 //  - the data goes to a temporary file next to it (temporaryPathFor()), which is flushed
 //    to the disk,
