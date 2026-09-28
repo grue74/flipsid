@@ -9,6 +9,7 @@
 #pragma once
 
 #include <flipsid/common/spsc_queue.h>
+#include <flipsid/common/timed_wait.h>
 #include <flipsid/common/triple_buffer.h>
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/output/audio_output.h>
@@ -164,18 +165,6 @@ struct RenderStatus {
     float load = 0.0f;
 };
 
-// GCC 10's libstdc++ waits on steady_clock with pthread_cond_clockwait, which GCC 10's
-// ThreadSanitizer doesn't intercept: it then misses the unlock inside the wait and reports
-// false double locks and races. Its interceptors do know pthread_cond_timedwait, which a
-// system_clock deadline uses. Only in such builds: a wall-clock jump would stretch a wait.
-#if defined(__GLIBCXX__) && defined(__SANITIZE_THREAD__)
-#define FLIPSID_WAIT_ON_SYSTEM_CLOCK 1
-#elif defined(__GLIBCXX__) && defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define FLIPSID_WAIT_ON_SYSTEM_CLOCK 1
-#endif
-#endif
-
 // Wakes a sleeping thread. notify() is sticky: a wait that starts after it returns at once.
 class Wakeup {
 public:
@@ -193,14 +182,7 @@ public:
     bool waitFor(std::chrono::duration<Rep, Period> timeout)
     {
         std::unique_lock lock(mutex_);
-#ifdef FLIPSID_WAIT_ON_SYSTEM_CLOCK
-        cv_.wait_until(lock,
-                       std::chrono::system_clock::now() +
-                           std::chrono::duration_cast<std::chrono::system_clock::duration>(timeout),
-                       [this] { return signaled_; });
-#else
-        cv_.wait_for(lock, timeout, [this] { return signaled_; });
-#endif
+        flipsid::waitFor(cv_, lock, timeout, [this] { return signaled_; });
         const bool notified = signaled_;
         signaled_ = false;
         return notified;

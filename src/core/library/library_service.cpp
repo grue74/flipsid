@@ -2,6 +2,7 @@
 #include <flipsid/library/library_service.h>
 
 #include <flipsid/common/file_io.h>
+#include <flipsid/common/timed_wait.h>
 #include <flipsid/log/log.h>
 
 #include <algorithm>
@@ -181,7 +182,7 @@ std::shared_ptr<const SearchResults> LibraryService::searchResults() const
 bool LibraryService::waitUntilIdle(std::chrono::milliseconds timeout) const
 {
     std::unique_lock lock(mutex_);
-    return idle_.wait_for(lock, timeout, [this] {
+    return waitFor(idle_, lock, timeout, [this] {
         return !loaderBusy_ && !pendingSources_ && !pendingRefresh_ && !searchBusy_ &&
                !pendingQuery_;
     });

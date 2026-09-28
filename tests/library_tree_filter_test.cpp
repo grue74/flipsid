@@ -6,6 +6,7 @@
 
 #include "fixtures/fake_library.h"
 
+#include <flipsid/common/timed_wait.h>
 #include <flipsid/library/search.h>
 #include <flipsid/library/tree_filter.h>
 
@@ -163,7 +164,7 @@ TEST_CASE("tree filter: the worker runs the latest text and wakes its owner")
     };
     {
         std::unique_lock lock(mutex);
-        REQUIRE(done.wait_for(lock, std::chrono::seconds(10), [&] {
+        REQUIRE(waitFor(done, lock, std::chrono::seconds(10), [&] {
             lock.unlock();
             const bool ok = finished();
             lock.lock();
