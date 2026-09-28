@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The app's side of the library (app.h): the LibraryService fed from the settings' paths,
-// the browser's filter on a thread of its own, and what the Browser and Tune Info panels
-// ask for. Everything here runs on the UI thread and returns at once; the service and the
-// filter wake the loop when they have something new.
+// the browser's filter on a thread of its own, what the Browser, Search and Tune Info
+// panels ask for, and how long searches take to show. Everything here runs on the UI
+// thread and returns at once; the service and the filter wake the loop when they have
+// something new.
 
 #include "app.h"
 #include "reveal.h"
@@ -25,6 +26,15 @@ using Clock = ui::FrameScheduler::Clock;
 // service's scan progress is a set of counters that nothing announces.
 constexpr auto libraryPollInterval = std::chrono::milliseconds(250);
 
+// Release builds log a search only when it took this long from the keystroke to the
+// screen; debug builds log them all.
+constexpr double slowSearchSeconds = 0.1;
+#ifdef NDEBUG
+constexpr bool logEverySearch = false;
+#else
+constexpr bool logEverySearch = true;
+#endif
+
 std::filesystem::path pathOf(const std::string& utf8)
 {
     try {
@@ -41,6 +51,8 @@ void App::startLibrary(const std::string& prefDir)
     if (!prefDir.empty()) {
         libraryCache_ = pathOf(prefDir) / "cache" / "library.index";
     }
+    // onChange runs on the service's threads; wake() is safe from any thread but the
+    // audio ones.
     library_ = std::make_unique<library::LibraryService>([this] { wake(); });
     browserFilter_ = std::make_unique<library::TreeFilterWorker>([this] { wake(); });
     applyLibrarySources();
@@ -93,6 +105,7 @@ ui::LibraryView App::libraryView()
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
     if (library_) {
         view.index = library_->index();
+        view.searchResults = library_->searchResults();
         view.status = &libraryStatus_;
     }
     if (browserFilter_) {
@@ -104,6 +117,23 @@ ui::LibraryView App::libraryView()
 
 void App::applyLibraryCommands(const ui::Commands& c)
 {
+    if (c.redrawIn) {
+        // A search held back by the throttle goes out then.
+        scheduler_.requestFrameAt(Clock::now() + std::chrono::ceil<Clock::duration>(
+                                                     std::chrono::duration<double>(*c.redrawIn)));
+    }
+    if (c.search && library_) {
+        library_->search(*c.search);
+    }
+    if (c.searchShown) {
+        const ui::SearchCommands::Shown& shown = *c.searchShown;
+        if (logEverySearch || shown.latencySeconds >= slowSearchSeconds) {
+            logInfo("search: \"%s\" found %zu tunes; the search took %.1f ms, the change to "
+                    "the screen %.0f ms",
+                    shown.text.c_str(), shown.tunes, shown.querySeconds * 1000.0,
+                    shown.latencySeconds * 1000.0);
+        }
+    }
     if (c.browserFilter && library_) {
         browserFilterText_ = *c.browserFilter;
         if (browserFilterText_.empty()) {

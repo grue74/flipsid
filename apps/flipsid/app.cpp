@@ -7,6 +7,7 @@
 #include <flipsid/ui/context.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/search_format.h>
 #include <flipsid/ui/theme.h>
 #include <flipsid/version.h>
 
@@ -311,8 +312,10 @@ App::App() = default;
 
 App::~App()
 {
-    // Its thread wakes the loop when it's done.
+    // Their threads wake the loop through SDL's event queue, so they go before SDL does.
     songLengthsLoader_.reset();
+    library_.reset();
+    browserFilter_.reset();
     stopAudio();
     shutdownVideo();
 }
@@ -896,11 +899,10 @@ void App::runDebugAction()
         commands.openSettings = true;
     } else if (action == "forever") {
         commands.playForever = !settings_.playForever;
-    } else if (action.starts_with("filter:")) {
+    } else if (action.starts_with("browserfilter:")) {
         // The Browser's filter box, as if typed.
-        mainWindow_.setBrowserFilter(action.substr(7));
-        commands.browserFilter = action.substr(7);
-        applyLibraryCommands(commands);
+        mainWindow_.setBrowserFilter(action.substr(14));
+        commands.browserFilter = action.substr(14);
     } else if (action.starts_with("reveal:") || action.starts_with("play:")) {
         // A tune by HVSC path: shown in the Browser, or played.
         const bool play = action.starts_with("play:");
@@ -912,12 +914,48 @@ void App::runDebugAction()
         } else if (play) {
             commands.playFile = ui::PlayRequest{
                 utf8FromPath(index->filePath(index->tune(*tune))), 0};
-            applyLibraryCommands(commands);
-            commands.playFile.reset();
         } else {
             mainWindow_.showInBrowser(*tune);
             scheduler_.requestFrame();
         }
+    } else if (action.starts_with("search:")) {
+        mainWindow_.searchPanel().setText(action.substr(7));
+    } else if (action.starts_with("filter:")) {
+        library::SearchFilters filters = mainWindow_.searchPanel().query().filters;
+        if (ui::applyFilterSpec(filters, action.substr(7))) {
+            mainWindow_.searchPanel().setFilters(std::move(filters));
+        } else {
+            logWarn("debug action: not a filter: %s", action.c_str() + 7);
+        }
+    } else if (action.starts_with("sort:")) {
+        // sort:<column>[:desc], the column as the table names it; "relevance" for none.
+        static constexpr std::pair<std::string_view, library::SortKey> keys[] = {
+            {"relevance", library::SortKey::Relevance}, {"title", library::SortKey::Title},
+            {"author", library::SortKey::Author},       {"released", library::SortKey::Released},
+            {"path", library::SortKey::Path},           {"subtunes", library::SortKey::Subtunes},
+            {"length", library::SortKey::Length},       {"chip", library::SortKey::Chip},
+            {"sids", library::SortKey::Sids},           {"format", library::SortKey::Format},
+        };
+        std::string_view spec = std::string_view(action).substr(5);
+        library::SearchSort sort;
+        if (spec.ends_with(":desc")) {
+            sort.descending = true;
+            spec.remove_suffix(5);
+        }
+        const auto key = std::find_if(std::begin(keys), std::end(keys),
+                                      [&](const auto& k) { return k.first == spec; });
+        if (key != std::end(keys)) {
+            sort.key = key->second;
+            mainWindow_.searchPanel().setSort(sort);
+        } else {
+            logWarn("debug action: no column %.*s", static_cast<int>(spec.size()), spec.data());
+        }
+    } else if (action.starts_with("select:")) {
+        mainWindow_.searchPanel().selectRow(std::strtoull(action.c_str() + 7, nullptr, 10));
+    } else if (action == "playselected") {
+        mainWindow_.searchPanel().playSelected();
+    } else if (action == "filters") {
+        mainWindow_.searchPanel().openFilters();
     } else if (action.starts_with("seek:")) {
         commands.seekMs = std::strtoull(action.c_str() + 5, nullptr, 10);
     } else if (action.starts_with("device:")) {
@@ -940,6 +978,7 @@ void App::runDebugAction()
         logWarn("unknown debug action: %s", action.c_str());
     }
     applyCommands(commands, player_->snapshot());
+    scheduler_.requestFrame();
 }
 #endif
 
@@ -1144,7 +1183,6 @@ void App::renderFrame()
     rendering_ = false;
 
     applyCommands(commands, snapshot);
-    applyLibraryCommands(commands);
     applySettingsEdits(settingsEdits, snapshot);
     notePanels();
 }
@@ -1162,6 +1200,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         settingsWindow_.open();
         scheduler_.requestFrame();
     }
+    applyLibraryCommands(c);
     // What the panels change is kept for the next launch.
     if (c.engine) {
         settings_.engine = *c.engine;

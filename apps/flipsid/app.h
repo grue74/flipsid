@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The flipSID app: the SDL window with an OpenGL 3.3 core context, Dear ImGui on top, the
-// event-driven main loop (DESIGN §5.1), and the player with its audio output.
+// event-driven main loop (DESIGN §5.1), the player with its audio output, and the library
+// (the index and its search, on the LibraryService's threads).
 //
 // The loop sleeps in SDL_WaitEventTimeout() until input arrives, another thread calls
 // wake(), or a frame the UI asked for falls due (ui::FrameScheduler). An idle window
@@ -9,9 +10,10 @@
 // display reaches its next whole second, and every 100 ms while the player is busy with a
 // load, seek or engine switch.
 //
-// The UI draws the player's snapshot and returns what the user asked for as
-// ui::Commands; the app carries them out on the Player and the AudioOutput, and writes
-// the key events (loads, errors, device changes) to the log, all on the UI thread.
+// The UI draws the player's snapshot and the library's index and returns what the user
+// asked for as ui::Commands; the app carries them out on the Player, the AudioOutput and
+// the LibraryService, and writes the key events (loads, errors, device changes) to the
+// log, all on the UI thread.
 
 #pragma once
 
@@ -236,8 +238,11 @@ private:
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
     // seek:<ms>, device:default, device:<part of a device name>, settings (open the window),
-    // forever (toggle play forever), filter:<text> (the Browser's filter),
-    // reveal:<HVSC path> (select a tune in the Browser), play:<HVSC path>.
+    // forever (toggle play forever), browserfilter:<text> (the Browser's filter),
+    // reveal:<HVSC path> (select a tune in the Browser), play:<HVSC path>, search:<text>
+    // (as if typed), filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column>
+    // or sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
+    // playselected, filters (open the Filters popup).
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp
