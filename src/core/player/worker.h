@@ -22,6 +22,12 @@
 
 namespace flipsid::player_detail {
 
+// What a forward seek got back from the render thread (Worker::borrowForSeek()).
+struct Borrowed {
+    bool lent = false;                // the render thread has nothing to play now
+    std::unique_ptr<Session> session; // what it played, to fast-forward; may be null
+};
+
 class Worker {
 public:
     // An engine switch brings the new session this far ahead of the render thread, and
@@ -63,9 +69,16 @@ private:
     enum class Replaced { Done, Failed, CutShort };
     // Plays the subtune from ms with a new session, fast-forwarded there. Or, with
     // exactFrame, from that frame of the playing session's timeline: at the same emulated
-    // time, continuing that timeline.
+    // time, continuing that timeline. With a borrowed session, fast-forwards that one
+    // instead of starting from the subtune's start.
     Replaced replaceAt(std::uint32_t subtune, std::uint64_t ms, std::optional<std::uint32_t> hold,
-                       bool seeking, std::optional<std::uint64_t> exactFrame = std::nullopt);
+                       bool seeking, std::optional<std::uint64_t> exactFrame = std::nullopt,
+                       Borrowed borrowed = {});
+    // For a seek to ms: the playing session, if it's of the current settings and hasn't
+    // been rendered past ms, so the seek costs only the distance. Nothing (and nothing
+    // lent) when the seek has to start from the subtune's start: backward, or while
+    // something else plays.
+    Borrowed borrowForSeek(std::uint64_t ms);
     void switchEngine(const EngineSettings& settings);
     // Puts a new session of the playing lineage on the playing timeline, so that its frame
     // `frame` is at the same emulated time as the playing session's.
@@ -128,6 +141,9 @@ private:
     EngineSettings awaitedSettings_;
     Timeline awaitedTimeline_;
     std::unique_ptr<Session> rejected_;
+    // The render thread's answer to a Lend (collectRetired()).
+    bool lendAnswered_ = false;
+    std::unique_ptr<Session> lent_;
     // A session that went stale with a device change, to be recreated at this position.
     struct Restore {
         std::uint32_t lineage;
@@ -135,9 +151,9 @@ private:
         std::optional<std::uint32_t> hold;
     };
     std::optional<Restore> restore_;
-    // A restore cut short by a command that ends what plays anyway, until that command
-    // has run. Nothing of the tune plays meanwhile, so if the command fails, the restore
-    // must still happen (resumeInterrupted()).
+    // A restore, or a seek that borrowed the playing session, cut short by a command that
+    // ends what plays anyway, until that command has run. Nothing of the tune plays
+    // meanwhile, so if the command fails, the tune must come back (resumeInterrupted()).
     struct Interrupted {
         std::uint32_t lineage;
         std::uint32_t subtune;

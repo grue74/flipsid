@@ -82,7 +82,8 @@ void Renderer::run()
             performFlush();
         }
         const std::size_t written = ring_ != nullptr && current_ ? renderAvailable() : 0;
-        if (holdToRelease_ && readyToRelease()) {
+        // Without a session (lent to a seek) there's no new audio to wait for.
+        if (holdToRelease_ && (!current_ || readyToRelease())) {
             releaseHoldNow();
         }
         publishPosition();
@@ -195,6 +196,9 @@ bool Renderer::processMessages()
                 requestRelease(*message.hold);
             }
             break;
+        case RenderMessage::Kind::Lend:
+            lend();
+            break;
         }
         assert(!message.session); // never destroyed here
     }
@@ -244,6 +248,32 @@ void Renderer::applyContinue(RenderMessage& message)
     }
     next_ = std::move(message.session);
     s_.acceptedSerial.store(next_->info().serial, std::memory_order_release);
+}
+
+void Renderer::lend()
+{
+    // An engine switch that's waiting for its frame or crossfading has the settings the
+    // worker counts as playing; the session it replaces has done its part.
+    std::unique_ptr<Session> session;
+    if (next_) {
+        session = std::move(next_);
+        retire(Retired::Reason::Finished, current_);
+    } else {
+        session = std::move(current_);
+    }
+    crossfading_ = false;
+    // A Replace not flushed yet: the seek's own Replace flushes instead.
+    flushPending_ = false;
+    // Always answered, with or without a session: the worker waits for it.
+    Retired retired;
+    retired.reason = Retired::Reason::Lent;
+    retired.session = std::move(session);
+    if (backlogCount_ > 0 || !s_.retired.tryPush(std::move(retired))) {
+        assert(backlogCount_ < backlogCapacity);
+        backlog_[backlogCount_++] = std::move(retired);
+    }
+    status_.hasSession = false;
+    statusDirty_ = true;
 }
 
 void Renderer::requestRelease(std::uint32_t hold)

@@ -7,6 +7,7 @@
 // those comparisons are exact; reSIDfp's use thresholds (DESIGN §2.4).
 
 #include "fixtures/player_fixture.h"
+#include "fixtures/player_rig.h"
 #include "fixtures/psid_fixture.h"
 
 #include <flipsid/engines/engine_factory.h>
@@ -35,115 +36,6 @@ namespace {
 
 using namespace test;
 using namespace std::chrono_literals;
-
-constexpr std::uint32_t rate = 48000;
-
-// The player logs loads, seeks and errors; keep that out of the test output.
-struct QuietLog {
-    QuietLog() { log::setStderrEcho(false); }
-    ~QuietLog() { log::setStderrEcho(true); }
-};
-
-AudioOutput::OpenParams outputParams(std::uint32_t sampleRate = rate)
-{
-    AudioOutput::OpenParams params;
-    params.sampleRate = sampleRate;
-    params.channels = 2;
-    params.bufferMs = 150;
-    return params;
-}
-
-// An output on the null backend and a player on it. With startDevice the null device
-// consumes the ring in real time; without, the test does (RingSink).
-struct Rig {
-    explicit Rig(bool startDevice = false)
-    {
-        REQUIRE(output.open(outputParams()));
-        if (startDevice) {
-            REQUIRE(output.start());
-        }
-        player = std::make_unique<Player>(output);
-    }
-    ~Rig() { player.reset(); }
-
-    QuietLog quiet;
-    AudioOutput output{AudioOutput::Backend::Null};
-    std::unique_ptr<Player> player;
-};
-
-// No new underruns since `before`, where the machine can be expected to keep up.
-void checkNoUnderruns(AudioOutput& output, std::uint32_t before)
-{
-    const std::uint32_t now = output.stats().underrunEvents;
-    if (realtimeChecks()) {
-        CHECK(now == before);
-    } else if (now != before) {
-        MESSAGE((now - before) << " underruns (not checked)");
-    }
-}
-
-EngineSettings resid()
-{
-    EngineSettings settings;
-    settings.engine = Engine::ReSid;
-    return settings;
-}
-
-std::vector<short> toShorts(const std::vector<float>& frames, std::size_t first, std::size_t count)
-{
-    std::vector<short> out(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        out[i] = static_cast<short>(std::lround(frames[(first + i) * 2] * 32767.0f));
-    }
-    return out;
-}
-
-// Where `pattern` (interleaved stereo) starts in `frames`, searching from `from`.
-std::optional<std::size_t> find(const std::vector<float>& frames, const std::vector<float>& pattern,
-                                std::size_t from = 0)
-{
-    const std::size_t total = frames.size() / 2;
-    const std::size_t length = pattern.size() / 2;
-    for (std::size_t i = from; i + length <= total; ++i) {
-        if (std::equal(pattern.begin(), pattern.end(), frames.begin() + static_cast<std::ptrdiff_t>(i * 2))) {
-            return i;
-        }
-    }
-    return std::nullopt;
-}
-
-std::optional<std::size_t> findLast(const std::vector<float>& frames, const std::vector<float>& pattern)
-{
-    const std::size_t total = frames.size() / 2;
-    const std::size_t length = pattern.size() / 2;
-    for (std::size_t i = total >= length ? total - length + 1 : 0; i-- > 0;) {
-        if (std::equal(pattern.begin(), pattern.end(), frames.begin() + static_cast<std::ptrdiff_t>(i * 2))) {
-            return i;
-        }
-    }
-    return std::nullopt;
-}
-
-std::vector<float> slice(const std::vector<float>& frames, std::size_t first, std::size_t count)
-{
-    return {frames.begin() + static_cast<std::ptrdiff_t>(first * 2),
-            frames.begin() + static_cast<std::ptrdiff_t>((first + count) * 2)};
-}
-
-// The first frame where two runs of stereo frames differ, or -1 if they're the same (a
-// readable failure message instead of two dumped vectors).
-long firstDifference(const std::vector<float>& a, const std::vector<float>& b)
-{
-    if (a.size() != b.size()) {
-        return -2;
-    }
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (a[i] != b[i]) {
-            return static_cast<long>(i / 2);
-        }
-    }
-    return -1;
-}
 
 TEST_CASE("Player plays a tune from memory into the ring")
 {
@@ -488,15 +380,183 @@ TEST_CASE("Player seeks back and forth, and a newer seek takes over")
     CHECK(player.snapshot().errorCount == 0);
 }
 
-// The engine switch continues the stream without a flush: the frames up to the swap are
-// the old engine's, sample for sample from the start, and after the crossfade the new
-// engine's, as if it had played from the start.
-// A new session catches up by emulating faster than the ring is consumed: in real time,
-// as a device does. Sanitizer builds emulate slower than real time, so there the sink
-// goes slower still.
+// An engine switch's new session catches up by emulating faster than the ring is
+// consumed: in real time, as a device does. Sanitizer builds emulate slower than real
+// time, so there the sink goes slower still.
 constexpr double switchSinkSpeed = sanitizedBuild ? 0.15 : 1.0;
 constexpr std::size_t switchLeadIn = rate / 8;
 
+// How long the player takes to finish a seek, from asking until it's not busy.
+double timedSeek(Player& player, std::uint64_t ms)
+{
+    const auto start = std::chrono::steady_clock::now();
+    player.seek(ms);
+    REQUIRE(waitUntilIdle(player, 60s));
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+TEST_CASE("Player seeks forward from where it plays, and back from the start")
+{
+    // Forward seeks fast-forward the playing session, so they cost the distance; backward
+    // ones start over from the subtune's start. Both land on the exact frame.
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0, rate * 40);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    player.setEngineSettings(resid());
+    player.load(data);
+    REQUIRE(waitUntilIdle(player));
+    REQUIRE(sink.waitForFrames(rate / 4));
+    const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
+    const auto reference = referenceRender(data, resid(), 1, delay, 8 * rate);
+
+    // Where the stream shows `ms` into the tune after a seek there: the frames right
+    // after the seek's flush, which is the last place the reference's frames at ms begin.
+    const auto checkLanding = [&](std::uint64_t ms) {
+        REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) {
+            return s.positionFrames >= ms * rate / 1000;
+        }));
+        REQUIRE(sink.waitForFrames(sink.framesRead() + rate / 4));
+        const auto frames = sink.frames();
+        const std::size_t at = static_cast<std::size_t>(ms * rate / 1000);
+        const auto flush = findLast(frames, slice(reference, at, 2400));
+        REQUIRE(flush);
+        CHECK(firstDifference(slice(frames, *flush, rate / 4), slice(reference, at, rate / 4)) == -1);
+    };
+
+    const double toSix = timedSeek(player, 6000);
+    checkLanding(6000);
+    const double sixToSeven = timedSeek(player, 7000);
+    checkLanding(7000);
+    const double backToFive = timedSeek(player, 5000);
+    checkLanding(5000);
+    MESSAGE("seek 0:00.25 -> 0:06 " << toSix * 1000 << " ms, 0:06 -> 0:07 " << sixToSeven * 1000
+                                    << " ms, back to 0:05 (from the start) " << backToFive * 1000 << " ms");
+    // One second of emulation against five.
+    if (realtimeChecks()) {
+        CHECK(sixToSeven < backToFive / 2.0);
+    }
+    CHECK(player.snapshot().state == PlayState::Playing);
+    CHECK(player.snapshot().errorCount == 0);
+    CHECK_FALSE(rig.output.held());
+}
+
+TEST_CASE("Player switches engines seamlessly after a forward seek")
+{
+    // The seek hands the playing session a lineage of its own; an engine switch after it
+    // must still line up with it, frame for frame.
+    Rig rig;
+    RingSink sink(rig.output.ring(), switchSinkSpeed);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    const EngineSettings before = resid();
+    EngineSettings after = resid();
+    after.chip = ChipModel::Mos8580;
+    player.setEngineSettings(before);
+    player.load(data);
+    REQUIRE(waitUntilIdle(player));
+    const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
+    REQUIRE(sink.waitForFrames(switchLeadIn));
+
+    player.seek(2000);
+    REQUIRE(waitUntilIdle(player));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionFrames >= 2 * rate; }));
+    REQUIRE(sink.waitForFrames(sink.framesRead() + switchLeadIn));
+    player.setEngineSettings(after);
+    REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) { return s.engine == after && !s.busy; }));
+    REQUIRE(sink.waitForFrames(sink.framesRead() + switchLeadIn, 30s));
+
+    const auto frames = sink.frames();
+    const std::size_t total = frames.size() / 2;
+    const std::size_t seekFrame = 2 * rate;
+    const auto old = referenceRender(data, before, 1, delay, seekFrame + total);
+    const auto fresh = referenceRender(data, after, 1, delay, seekFrame + total);
+    // The stream from the seek's flush on is the tune from exactly 2 s on.
+    const auto flush = findLast(frames, slice(old, seekFrame, 2400));
+    REQUIRE(flush);
+    const auto timeline = [&](std::size_t streamFrame) { return streamFrame - *flush + seekFrame; };
+    std::size_t swap = *flush;
+    while (swap < total && frames[swap * 2] == old[timeline(swap) * 2] &&
+           frames[swap * 2 + 1] == old[timeline(swap) * 2 + 1]) {
+        ++swap;
+    }
+    MESSAGE("seek flush at stream frame " << *flush << ", engine switch heard from " << swap);
+    const std::size_t fade = rate * 10 / 1000;
+    REQUIRE(swap > *flush);
+    REQUIRE(swap + fade + rate / 10 < total);
+    // An equal-gain fade from the old chip to the new one at the same timeline frame...
+    for (std::size_t i = 0; i < fade; ++i) {
+        const double t = (static_cast<double>(i) + 0.5) / static_cast<double>(fade);
+        const double expected = old[timeline(swap + i) * 2] * (1.0 - t) + fresh[timeline(swap + i) * 2] * t;
+        REQUIRE(frames[(swap + i) * 2] == doctest::Approx(expected).epsilon(1e-5));
+    }
+    // ...and then the new chip exactly as if it had played from the start.
+    const std::size_t after_ = swap + fade;
+    CHECK(firstDifference(slice(frames, after_, total - after_),
+                          slice(fresh, timeline(after_), total - after_)) == -1);
+    CHECK(player.snapshot().errorCount == 0);
+}
+
+TEST_CASE("Player brings the tune back when a load cuts a forward seek short and fails")
+{
+    // A forward seek takes the playing session off the render thread; a failed load that
+    // interrupts it must not leave nothing playing.
+    Rig rig(/*startDevice=*/true);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    player.setEngineSettings(resid()); // the faster to catch up with
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 200; }));
+
+    // (A load queued behind the seek would make the seek moot before it starts.)
+    player.seek(30'000);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.activity == PlayerActivity::Seeking;
+    }));
+    player.load("/nonexistent/flipsid/nothing.sid");
+    REQUIRE(waitUntilIdle(player, 60s));
+    const PlayerSnapshot& s = player.snapshot();
+    CHECK(s.errorCount == 1);
+    CHECK(s.state == PlayState::Playing);
+    REQUIRE(s.tune);
+    CHECK(s.tune->title == "Sweep");
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& snap) { return snap.positionMs >= 30'000; }));
+    CHECK(player.snapshot().positionMs < 32'000);
+    CHECK_FALSE(rig.output.held());
+}
+
+TEST_CASE("Player stops when the tune fails during a forward seek")
+{
+    // Jams 2 s in: a seek past that fails while fast-forwarding what played, which is
+    // gone then, so the player stops as after a jam while playing.
+    static constexpr PokeWrite jamLaterInit[] = {
+        {0x00FC, 100}, {0xD418, 0x0F}, {0xD400, 0x45}, {0xD401, 0x1D},
+        {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x21},
+    };
+    PsidOptions options;
+    options.init = jamLaterInit;
+    options.play = jamPlay;
+    const auto data = makePsid(options);
+    Rig rig;
+    RingSink sink(rig.output.ring(), 1.0);
+    Player& player = *rig.player;
+    player.setEngineSettings(resid());
+    player.load(data);
+    REQUIRE(waitUntilIdle(player));
+    REQUIRE(sink.waitForFrames(rate / 4));
+
+    player.seek(5000);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.errorCount >= 1 && s.state == PlayState::Stopped && !s.busy;
+    }));
+    CHECK(player.snapshot().errorCount == 1);
+    CHECK(player.snapshot().lastError.find("while seeking") != std::string::npos);
+    CHECK_FALSE(rig.output.held());
+}
+
+// The engine switch continues the stream without a flush: the frames up to the swap are
+// the old engine's, sample for sample from the start, and after the crossfade the new
+// engine's, as if it had played from the start.
 TEST_CASE("Player switches engines at the same position without a gap")
 {
     Rig rig;

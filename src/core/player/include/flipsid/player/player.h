@@ -5,7 +5,8 @@
 // the player's own:
 //
 //  - The worker reads files, parses tunes, creates and configures engines and
-//    fast-forwards them for seeks and engine switches. It gets commands through a
+//    fast-forwards them for seeks and engine switches (a forward seek borrows the playing
+//    session from the render thread and runs it on). It gets commands through a
 //    lock-free queue, and it alone allocates, logs and calls the wake callback.
 //  - The render thread plays the current Session into the output's AudioRing. It never
 //    allocates, logs or does I/O, and takes a lock only to sleep when it has nothing to do.
@@ -171,8 +172,10 @@ public:
     // snapshot().subtune shows only once it's heard.
     bool canStepSubtune(int step) const;
 
-    // Continues from ms into the current subtune, keeping play/pause. Always emulates
-    // from the start of the subtune, so far seeks take a while (activity Seeking).
+    // Continues from ms into the current subtune, keeping play/pause. Forward, the
+    // playing emulation runs on to ms, so a seek costs the distance; backward, a new one
+    // runs from the start of the subtune. Either way far seeks take a while (activity
+    // Seeking): about 1/20 of the distance with reSIDfp.
     void seek(std::uint64_t ms);
 
     // Switches the emulation settings. With a tune playing, it continues from the same

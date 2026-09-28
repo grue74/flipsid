@@ -4,6 +4,7 @@
 // of the player on each platform, not a unit test: it needs tunes and makes sound.
 //
 //   player_probe --seconds 5 --seek 60000 --switch 2 tune.sid   play, seek, A/B every 2 s
+//   player_probe --seconds 20 --seek 60000,120000 tune.sid      seek on from where it plays
 //   player_probe --bench tune.sid ...                           fast-forward speeds
 
 #include "utf8_args.h"
@@ -37,7 +38,7 @@ struct Options {
     bool bench = false;
     std::string deviceId;
     double seconds = 5.0;
-    long long seekMs = -1;
+    std::vector<std::uint64_t> seeksMs;
     double switchEvery = 0.0; // seconds between engine switches, 0 = none
     double volume = 0.1;      // -20 dB: this runs unattended
     std::uint32_t subtune = 0;
@@ -47,11 +48,12 @@ struct Options {
 void printUsage()
 {
     std::puts(
-        "Usage: player_probe [--null] [--device ID] [--seconds S] [--seek MS] [--switch S]\n"
-        "                    [--volume LINEAR] [--subtune N] tune.sid\n"
+        "Usage: player_probe [--null] [--device ID] [--seconds S] [--seek MS[,MS...]]\n"
+        "                    [--switch S] [--volume LINEAR] [--subtune N] tune.sid\n"
         "       player_probe --bench [--seconds S] tune.sid...\n"
         "Plays the tune (default 5 s at volume 0.1) and prints the player's snapshot every\n"
-        "0.5 s. --seek jumps there after 1 s; --switch toggles reSIDfp/reSID every S seconds.\n"
+        "0.5 s. --seek jumps there after 1 s, and to each further position 1 s after the\n"
+        "last seek is done; --switch toggles reSIDfp/reSID every S seconds.\n"
         "--bench measures session setup and fast-forward speed for each engine instead\n"
         "(--seconds is then how far to fast-forward, default 60).");
 }
@@ -74,7 +76,14 @@ bool parse(int argc, char* argv[], Options& options)
             secondsGiven = true;
             ++i;
         } else if (value && std::strcmp(arg, "--seek") == 0) {
-            options.seekMs = std::strtoll(value, nullptr, 10);
+            for (const char* p = value; *p != '\0';) {
+                char* end = nullptr;
+                options.seeksMs.push_back(std::strtoull(p, &end, 10));
+                if (end == p) {
+                    return false;
+                }
+                p = *end == ',' ? end + 1 : end;
+            }
             ++i;
         } else if (value && std::strcmp(arg, "--switch") == 0) {
             options.switchEvery = std::strtod(value, nullptr);
@@ -141,17 +150,27 @@ int play(const Options& options)
     const auto seconds = [&] { return std::chrono::duration<double>(Clock::now() - start).count(); };
     double nextPrint = 0.0;
     double nextSwitch = options.switchEvery > 0.0 ? options.switchEvery : 1e9;
-    bool seeked = options.seekMs < 0;
+    std::size_t seeks = 0;
+    double nextSeek = 1.0;
+    bool seeking = false;
+    auto seekAsked = Clock::now();
     bool resid = false;
     auto switchAsked = Clock::now();
     bool switching = false;
     while (seconds() < options.seconds) {
         const PlayerSnapshot& s = player.snapshot();
         const double t = seconds();
-        if (!seeked && t >= 1.0) {
-            std::printf("-- seek to %lld ms\n", options.seekMs);
-            player.seek(static_cast<std::uint64_t>(options.seekMs));
-            seeked = true;
+        if (seeking && !s.busy) {
+            std::printf("-- seek done in %.0f ms\n",
+                        std::chrono::duration<double, std::milli>(Clock::now() - seekAsked).count());
+            seeking = false;
+            nextSeek = t + 1.0;
+        }
+        if (!seeking && seeks < options.seeksMs.size() && t >= nextSeek) {
+            std::printf("-- seek to %llu ms\n", static_cast<unsigned long long>(options.seeksMs[seeks]));
+            player.seek(options.seeksMs[seeks++]);
+            seekAsked = Clock::now();
+            seeking = true;
         }
         if (t >= nextSwitch) {
             resid = !resid;

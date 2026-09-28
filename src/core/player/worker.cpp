@@ -164,7 +164,12 @@ void Worker::run()
         if (takeCommand(command)) {
             guarded(command.hold, [this, &command] { handle(command); });
             ++status_.commandsDone;
-            resumeInterrupted();
+            // Not while commands wait: the one that cut a job short is still queued, and
+            // only once it has run is it known whether it replaced the tune.
+            fetchCommands();
+            if (pending_.empty()) {
+                resumeInterrupted();
+            }
             publish(true);
             continue;
         }
@@ -318,9 +323,11 @@ void Worker::handle(Command& command)
         // one that runs off the end restarts the first or last subtune.
         replaceAt(stepSubtune(command.step), 0, command.hold, false);
         break;
-    case Kind::Seek:
-        replaceAt(subtune_, command.ms, command.hold, true);
+    case Kind::Seek: {
+        Borrowed playing = borrowForSeek(command.ms);
+        replaceAt(subtune_, command.ms, command.hold, true, std::nullopt, std::move(playing));
         break;
+    }
     default:
         break;
     }
@@ -414,15 +421,26 @@ void Worker::load(Command& command)
 
 Worker::Replaced Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms,
                                    std::optional<std::uint32_t> hold, bool seeking,
-                                   std::optional<std::uint64_t> exactFrame)
+                                   std::optional<std::uint64_t> exactFrame, Borrowed borrowed)
 {
     subtune_ = subtune;
     status_.subtune = subtune;
     const auto started = Clock::now();
-    std::unique_ptr<Session> session;
+    std::unique_ptr<Session> session = std::move(borrowed.session);
+    // Where the fast-forward starts, for the log: a borrowed session is already on its way.
+    std::uint64_t fromMs =
+        session ? session->nextFrame() * 1000 / std::max(session->info().sampleRate, 1u) : 0;
     std::string error;
     const auto targetFor = [&](const Session& s) {
         return exactFrame ? *exactFrame : framesFor(ms, s.info().sampleRate);
+    };
+    // With the playing session lent, nothing plays until this hands one over: a job cut
+    // short must make sure the tune comes back, and a failure must say it stopped.
+    const auto cutShort = [&] {
+        if (borrowed.lent && !s_.quit.load(std::memory_order_acquire)) {
+            interrupted_ = Interrupted{lineage_, subtune_, ms};
+        }
+        return Replaced::CutShort;
     };
 
     for (;;) {
@@ -434,6 +452,10 @@ Worker::Replaced Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms,
             if (!session) {
                 status_.activity = PlayerActivity::Idle;
                 reportError("Can't play subtune " + std::to_string(subtune_) + ": " + error);
+                if (borrowed.lent) {
+                    // Nothing plays to keep: bring the tune back where the seek went.
+                    interrupted_ = Interrupted{lineage_, subtune_, ms};
+                }
                 releaseHold(hold);
                 // Most likely the settings: keep what plays.
                 settings_ = playingSettings_;
@@ -515,24 +537,39 @@ Worker::Replaced Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms,
         if (result == Session::FastForward::Failed) {
             status_.activity = PlayerActivity::Idle;
             reportError("The tune stopped while seeking: " + session->failure());
-            releaseHold(hold);
+            if (borrowed.lent) {
+                // What played is gone, so don't pretend it plays on: the render thread
+                // takes the failed session and stops as after a jam (its lineage isn't
+                // ours, so that isn't reported twice).
+                RenderMessage message;
+                message.kind = RenderMessage::Kind::Replace;
+                message.hold = hold;
+                message.session = std::move(session);
+                send(std::move(message));
+            } else {
+                releaseHold(hold);
+            }
             return Replaced::Failed;
         }
         if (abort || s_.quit.load(std::memory_order_acquire)) {
             status_.activity = PlayerActivity::Idle;
             releaseHold(hold);
-            return Replaced::CutShort;
+            return cutShort();
         }
         if (restart) {
             session.reset();
+            fromMs = 0;
         }
         // Reached, or retargeted: the loop checks the (new) target.
     }
 
     if (seeking && ms > 0) {
         const double seconds = std::chrono::duration<double>(Clock::now() - started).count();
-        logInfo("Seeked to %.1f s in %.0f ms (%.0fx real time)", static_cast<double>(ms) / 1000.0,
-                seconds * 1000.0, static_cast<double>(ms) / 1000.0 / std::max(seconds, 1e-6));
+        const std::uint64_t from = std::min(fromMs, ms);
+        logInfo("Seeked to %.1f s from %.1f s in %.0f ms (%.0fx real time)",
+                static_cast<double>(ms) / 1000.0, static_cast<double>(from) / 1000.0,
+                seconds * 1000.0,
+                static_cast<double>(ms - from) / 1000.0 / std::max(seconds, 1e-6));
     }
     status_.activity = PlayerActivity::Idle;
     status_.progress = 1.0f;
@@ -546,6 +583,62 @@ Worker::Replaced Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms,
     message.session = std::move(session);
     send(std::move(message));
     return Replaced::Done;
+}
+
+Borrowed Worker::borrowForSeek(std::uint64_t ms)
+{
+    Borrowed borrowed;
+    if (!files_ || lineage_ == 0) {
+        return borrowed;
+    }
+    // An engine switch on its way: whether the render thread takes it decides which
+    // session plays, so wait for the verdict (it comes within a render pass or two).
+    for (int i = 0; awaitedSerial_ != 0 && i < 100; ++i) {
+        collectRetired();
+        if (awaitedSerial_ != 0) {
+            s_.workerWake.waitFor(std::chrono::milliseconds(1));
+        }
+    }
+    if (awaitedSerial_ != 0 || !sameSound(settings_, playingSettings_)) {
+        return borrowed; // new settings: the seek starts a session with them anyway
+    }
+    const OutputFormat out = format();
+    const auto position = RenderPosition::unpack(s_.renderPosition.load(std::memory_order_acquire));
+    if (position.lineage != (lineage_ & RenderPosition::lineageMask) ||
+        framesFor(ms, out.sampleRate) < position.frame) {
+        return borrowed; // something else plays, or it has rendered past the target
+    }
+
+    lendAnswered_ = false;
+    lent_.reset();
+    RenderMessage message;
+    message.kind = RenderMessage::Kind::Lend;
+    send(std::move(message));
+    while (!lendAnswered_) {
+        if (s_.quit.load(std::memory_order_acquire)) {
+            return borrowed;
+        }
+        collectRetired();
+        if (!lendAnswered_) {
+            s_.workerWake.waitFor(std::chrono::milliseconds(1));
+        }
+    }
+    borrowed.lent = true;
+    std::unique_ptr<Session> session = std::move(lent_);
+    if (!session || session->info().generation != out.generation ||
+        !sameSound(session->info().settings, settings_)) {
+        return borrowed; // it went stale or was replaced meanwhile: from the start
+    }
+    // The seek's timeline is the tune's own (a session from an engine switch ran on its
+    // predecessor's).
+    session->setTimelineOffset(0);
+    if (session->nextFrame() > framesFor(ms, session->info().sampleRate)) {
+        return borrowed;
+    }
+    const std::uint32_t serial = newSerial();
+    session->setIdentity(serial, serial);
+    borrowed.session = std::move(session);
+    return borrowed;
 }
 
 void Worker::switchEngine(const EngineSettings& requested)
@@ -890,8 +983,17 @@ void Worker::collectRetired()
     }
     Retired retired;
     while (s_.retired.tryPop(retired)) {
-        --outstanding_;
         std::unique_ptr<Session> session = std::move(retired.session);
+        if (retired.reason == Retired::Reason::Lent) {
+            lendAnswered_ = true;
+            if (session) {
+                --outstanding_;
+            }
+            lent_ = std::move(session);
+            retired = Retired{};
+            continue;
+        }
+        --outstanding_;
         const SessionInfo info = session->info();
         switch (retired.reason) {
         case Retired::Reason::Rejected:
@@ -918,6 +1020,7 @@ void Worker::collectRetired()
             break;
         case Retired::Reason::Finished:
         case Retired::Reason::Superseded:
+        case Retired::Reason::Lent: // above
             break;
         }
         retired = Retired{};

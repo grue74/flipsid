@@ -56,6 +56,10 @@ struct RenderMessage {
         Replace,     // flush the ring and play this session from its position
         Continue,    // switch to this session where the playing one reaches its position
         ReleaseHold, // a transition was abandoned: let the old audio play on
+        // Hand the playing session back (Retired::Reason::Lent), for a forward seek to
+        // fast-forward it. The seek's hold has already silenced the output, so stopping
+        // it there loses nothing that would have been heard.
+        Lend,
     };
     Kind kind = Kind::ReleaseHold;
     std::optional<std::uint32_t> hold; // Replace, ReleaseHold
@@ -69,9 +73,10 @@ struct Retired {
         Rejected,   // a Continue the render thread couldn't take (it had played past it)
         Failed,     // the emulation stopped (CPU jam)
         Stale,      // made for an output format that has since changed
+        Lent,       // the answer to a Lend: what played, or null when nothing did
     };
     Reason reason = Reason::Finished;
-    std::unique_ptr<Session> session;
+    std::unique_ptr<Session> session; // never null, except for Lent
     std::optional<std::uint32_t> hold; // Stale: the hold its Replace carried
     std::uint64_t resumeFrame = 0;     // Stale: where to recreate it, at its own rate
 };

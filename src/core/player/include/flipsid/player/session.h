@@ -3,8 +3,9 @@
 // A Session is one emulation of one subtune: a SidTune, a builder and a sidplayfp engine,
 // plus the buffers that turn its output into float frames for the AudioRing. The player's
 // worker thread creates sessions (which allocates) and fast-forwards them; the render
-// thread plays them without allocating. A session can't be copied or rewound, so every
-// seek or engine switch starts a new one from the beginning of the subtune.
+// thread plays them without allocating. A session can't be copied or rewound, so an engine
+// switch or a backward seek starts a new one from the beginning of the subtune; a forward
+// seek fast-forwards the playing one.
 //
 // This header is the player's internals, public so that tests can make reference renders
 // the same way the player does.
@@ -134,6 +135,15 @@ public:
     // Puts this session's frames on a timeline that runs `offset` frames ahead of its own
     // count (SessionInfo::timelineOffset). Before it's handed to the render thread.
     void setTimelineOffset(std::int64_t offset) noexcept { info_.timelineOffset = offset; }
+
+    // Gives a session that played before a new serial and lineage, as if it had just been
+    // made: a forward seek fast-forwards the playing session and hands it back after a
+    // flush, where it begins a lineage of its own. Only while the worker holds it.
+    void setIdentity(std::uint32_t serial, std::uint32_t lineage) noexcept
+    {
+        info_.serial = serial;
+        info_.lineage = lineage;
+    }
 
     // Frames rendered but not handed out yet, interleaved at info().channels.
     std::size_t stagedFrames() const noexcept { return stagedEnd_ - stagedBegin_; }

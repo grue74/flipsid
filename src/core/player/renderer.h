@@ -60,6 +60,7 @@ private:
     bool processMessages();
     void applyReplace(RenderMessage& message);
     void applyContinue(RenderMessage& message);
+    void lend();
     void requestRelease(std::uint32_t hold);
     bool readyToRelease() const;
     void performFlush();
