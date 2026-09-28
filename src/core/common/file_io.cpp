@@ -210,7 +210,6 @@ bool readWholeFile(const std::filesystem::path& path, std::string& data, std::st
 
 std::filesystem::path temporaryPathFor(const std::filesystem::path& path)
 {
-    // Appended piece by piece: GCC 12 warns (-Wrestrict, wrongly) about "." + std::string.
     std::string suffix = ".";
     suffix += std::to_string(processId());
     suffix += ".tmp";

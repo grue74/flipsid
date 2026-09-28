@@ -163,8 +163,8 @@ std::uint32_t termScore(const LibraryIndex& index, std::uint32_t tune, const Ter
     if (best != 0) {
         return best;
     }
-    for (const auto [field, weight] : {std::pair{TextField::Stil, weightStil},
-                                       std::pair{TextField::Bug, weightBug}}) {
+    for (const auto& [field, weight] : {std::pair{TextField::Stil, weightStil},
+                                        std::pair{TextField::Bug, weightBug}}) {
         const char* begin = text + bounds[at(field)];
         const char* stop = fieldEnd(field);
         for (const char* hit = findTerm(begin, stop, term); hit != nullptr;

@@ -273,10 +273,10 @@ std::string tuneChipText(const library::LibraryTune& tune)
         return {};
     }
     std::string text;
-    for (const auto [model, name] : {std::pair{SidModel::Mos6581, "6581"},
-                                     std::pair{SidModel::Mos8580, "8580"},
-                                     std::pair{SidModel::Both, "either"},
-                                     std::pair{SidModel::Unknown, "unknown"}}) {
+    for (const auto& [model, name] : {std::pair{SidModel::Mos6581, "6581"},
+                                      std::pair{SidModel::Mos8580, "8580"},
+                                      std::pair{SidModel::Both, "either"},
+                                      std::pair{SidModel::Unknown, "unknown"}}) {
         if ((tune.sidModels & bit(model)) != 0) {
             text += text.empty() ? "" : " + ";
             text += name;

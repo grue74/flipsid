@@ -863,7 +863,13 @@ unsigned readHvscVersion(const fs::path& root)
     std::error_code ec;
     for (auto it = fs::directory_iterator(documents, ec); !ec && it != fs::directory_iterator();
          it.increment(ec)) {
-        const std::string name = it->path().filename().string();
+        std::string name;
+        try {
+            // Not path::string(): with MSVC that's the ANSI code page, which can throw.
+            name = fileio::utf8FromPath(it->path().filename());
+        } catch (const std::exception&) {
+            continue;
+        }
         constexpr std::string_view prefix = "update";
         constexpr std::string_view suffix = ".hvs";
         if (name.size() <= prefix.size() + suffix.size() || !endsWithIgnoringCase(name, suffix) ||

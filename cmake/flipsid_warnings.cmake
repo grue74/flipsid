@@ -28,6 +28,13 @@ else()
         -Wimplicit-fallthrough
         "$<$<COMPILE_LANGUAGE:CXX>:-Wnon-virtual-dtor;-Woverloaded-virtual>"
     )
+    # GCC 12's -Wrestrict misfires inside libstdc++'s inlined string code: "literal" +
+    # std::string and string::insert(pos, "x") get flagged (GCC bug 105329). It failed the
+    # MinGW-w64 GCC 12.2 build in five of our files. Other versions keep the warning.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 12
+       AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+        target_compile_options(flipsid_warnings INTERFACE -Wno-restrict)
+    endif()
     if(FLIPSID_WARNINGS_AS_ERRORS)
         target_compile_options(flipsid_warnings INTERFACE -Werror)
     endif()

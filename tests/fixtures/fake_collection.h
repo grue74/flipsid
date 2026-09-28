@@ -23,6 +23,16 @@
 #include <string_view>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace flipsid::test {
 
 // A tune file's header fields (SID_file_format.txt); strings are Windows-1252 bytes.
@@ -218,9 +228,34 @@ public:
     // don't depend on the file system's time resolution.
     static void setTime(const std::filesystem::path& path, int seconds)
     {
+#ifdef _WIN32
+        // MinGW's libstdc++ can't set a folder's time ("Permission denied"): it doesn't
+        // open folders with backup semantics, which SetFileTime() needs.
+        constexpr std::int64_t ticksPerSecond = 10000000; // FILETIME's 100 ns
+        static const std::int64_t base = [] {
+            FILETIME now{};
+            GetSystemTimeAsFileTime(&now);
+            const std::uint64_t ticks =
+                (static_cast<std::uint64_t>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+            return static_cast<std::int64_t>(ticks) - 24 * 3600 * ticksPerSecond;
+        }();
+        const auto ticks = static_cast<std::uint64_t>(base + seconds * ticksPerSecond);
+        FILETIME time{};
+        time.dwLowDateTime = static_cast<DWORD>(ticks & 0xFFFFFFFFu);
+        time.dwHighDateTime = static_cast<DWORD>(ticks >> 32);
+        const HANDLE file =
+            CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        REQUIRE_MESSAGE(file != INVALID_HANDLE_VALUE, "can't open " << path.string());
+        const bool set = SetFileTime(file, nullptr, nullptr, &time) != 0;
+        CloseHandle(file);
+        REQUIRE_MESSAGE(set, "can't set the time of " << path.string());
+#else
         static const auto base =
             std::filesystem::file_time_type::clock::now() - std::chrono::hours(24);
         std::filesystem::last_write_time(path, base + std::chrono::seconds(seconds));
+#endif
     }
 
 private:

@@ -98,16 +98,17 @@ TEST_CASE("library service: first start, cached start, refresh")
         added.dataByte = 30;
         test::writeBytes(collection.root() / added.path, test::makeTuneFile(added));
         FakeCollection::setTime(collection.root() / "MUSICIANS", 100);
-        const auto cacheBefore = fs::last_write_time(sources.cacheFile);
         service.refresh();
         REQUIRE(service.waitUntilIdle(timeout));
         CHECK(service.status().generation == 2);
         CHECK(service.index()->size() == 7);
         CHECK(service.index()->findPath("/MUSICIANS/T/Tel_Jeroen/Cybernoid.sid"));
         CHECK(service.status().lastScan->filesRead == 1);
-        // (A bool: doctest would print the times with std::format, which macOS 11 lacks.)
-        const bool cacheRewritten = fs::last_write_time(sources.cacheFile) != cacheBefore;
-        CHECK(cacheRewritten);
+        // The new cache has it. (Not its file time, which under wine stayed as it was.)
+        std::string error;
+        const auto cached = library::loadCatalog(sources.cacheFile, error);
+        REQUIRE_MESSAGE(cached, error);
+        CHECK(cached->tuneCount() == 7);
 
         // A changed STIL.txt alone gives a new index too.
         test::writeText(collection.root() / "DOCUMENTS" / "STIL.txt",
