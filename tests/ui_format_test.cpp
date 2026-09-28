@@ -279,6 +279,13 @@ TEST_CASE("ui format: relative seeks add up while a seek is on its way, and stop
     CHECK(relativeSeekTarget(30'000, 40'000, -10'000) == 30'000u);
 }
 
+TEST_CASE("ui format: where a length comes from")
+{
+    CHECK(lengthSourceText(LengthSource::Songlengths).find("Songlengths.md5") != std::string::npos);
+    CHECK(lengthSourceText(LengthSource::Default).find("default") != std::string::npos);
+    CHECK(lengthSourceText(LengthSource::None).empty());
+}
+
 TEST_CASE("ui format: the next whole second")
 {
     CHECK(msUntilNextSecond(0) == 1000u);

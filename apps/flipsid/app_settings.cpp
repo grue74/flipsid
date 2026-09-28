@@ -138,6 +138,7 @@ void App::loadSettings(const std::string& prefDir)
     beforePlayer_.requestedEngine = settings_.engine;
     beforePlayer_.volume = settings_.volume;
     beforePlayer_.muted = settings_.muted;
+    beforePlayer_.songEnd = songEndOptions();
 }
 
 void App::savedWindowSize(int& width, int& height, SDL_DisplayID display) const
@@ -195,6 +196,8 @@ void App::applyPlayerSettings()
     if (!settings_.romDirectory.empty()) {
         player_->setRomDirectory(settings_.romDirectory);
     }
+    player_->setSongEnd(songEndOptions());
+    installSongLengths();
 }
 
 void App::settingsChanged()
@@ -326,14 +329,21 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     if (romsChanged) {
         logPath("ROM folder", changed.romDirectory);
     }
+    const bool lengthsMoved = changed.hvscPath != settings_.hvscPath ||
+                              changed.songlengthsPath != settings_.songlengthsPath;
     settings_.hvscPath = changed.hvscPath;
     settings_.songlengthsPath = changed.songlengthsPath;
     settings_.stilPath = changed.stilPath;
     settings_.romDirectory = changed.romDirectory;
     settings_.defaultSongLengthMs = changed.defaultSongLengthMs;
     settings_.silenceSeconds = changed.silenceSeconds;
+    settings_.fadeOutMs = changed.fadeOutMs;
     settingsChanged();
     checkSettingsPaths();
+    applySongEnd();
+    if (lengthsMoved) {
+        loadSongLengths();
+    }
 
     if (romsChanged && player_) {
         player_->setRomDirectory(settings_.romDirectory);

@@ -2,6 +2,8 @@
 
 #include "widgets.h"
 
+#include <flipsid/ui/format.h>
+
 #include <imgui_internal.h> // ImFormatString
 
 #include <algorithm>
@@ -58,9 +60,17 @@ bool segmented(const char* id, int& selected, std::span<const char* const> label
     return changed;
 }
 
-bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip)
+bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, bool on)
 {
+    if (on) {
+        const ImGuiStyle& style = ImGui::GetStyle();
+        ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonActive]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_ButtonActive]);
+    }
     const bool pressed = ImGui::Button(id, size);
+    if (on) {
+        ImGui::PopStyleColor(2);
+    }
     if (tooltip != nullptr) {
         ImGui::SetItemTooltip("%s", tooltip);
     }
@@ -103,8 +113,83 @@ bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip)
         triangle(c.x - s * 1.0f, 1.0f);
         draw->AddRectFilled(ImVec2(c.x + s * 0.7f, c.y - s), ImVec2(c.x + s * 1.1f, c.y + s), color);
         break;
+    case Icon::Forever: {
+        // The lemniscate of Bernoulli, as the fonts have no infinity sign.
+        constexpr int segments = 48;
+        ImVec2 points[segments];
+        const float a = s * 1.5f;
+        for (int i = 0; i < segments; ++i) {
+            const float t = 2.0f * 3.14159265f * static_cast<float>(i) / segments;
+            const float d = 1.0f + std::sin(t) * std::sin(t);
+            points[i] = ImVec2(c.x + a * std::cos(t) / d, c.y + a * std::sin(t) * std::cos(t) / d);
+        }
+        draw->AddPolyline(points, segments, color, std::max(1.0f, s * 0.3f), ImDrawFlags_Closed);
+        break;
+    }
     }
     return pressed;
+}
+
+std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, std::uint64_t lengthMs,
+                                     std::optional<std::uint64_t> shownTargetMs, bool enabled)
+{
+    ImGui::PushID(id);
+    const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const float height = ImGui::GetFrameHeight();
+    ImGui::BeginDisabled(!enabled || lengthMs == 0);
+    ImGui::InvisibleButton("##bar", ImVec2(width, height));
+    const bool active = ImGui::IsItemActive();
+    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    const bool released = ImGui::IsItemDeactivated();
+    ImGui::EndDisabled();
+
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+    // The knob's radius keeps it inside the item at both ends.
+    const float radius = std::round(height * 0.3f);
+    const float left = min.x + radius;
+    const float right = std::max(left + 1.0f, max.x - radius);
+    const float mouseX = ImGui::GetIO().MousePos.x;
+    const auto msAt = [&](float x) {
+        const float t = std::clamp((x - left) / (right - left), 0.0f, 1.0f);
+        return static_cast<std::uint64_t>(std::llround(static_cast<double>(t) * static_cast<double>(lengthMs)));
+    };
+    const auto xAt = [&](std::uint64_t ms) {
+        const double t = lengthMs > 0 ? std::min(1.0, static_cast<double>(ms) / static_cast<double>(lengthMs)) : 0.0;
+        return left + static_cast<float>(t) * (right - left);
+    };
+
+    std::uint64_t shown = shownTargetMs.value_or(positionMs);
+    if (active) {
+        shown = msAt(mouseX);
+    }
+    const float y = std::round((min.y + max.y) * 0.5f);
+    const float track = std::max(2.0f, std::round(height * 0.18f));
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const float alpha = enabled && lengthMs > 0 ? 1.0f : style.DisabledAlpha;
+    draw->AddRectFilled(ImVec2(left, y - track * 0.5f), ImVec2(right, y + track * 0.5f),
+                        ImGui::GetColorU32(ImGuiCol_FrameBg, alpha), track * 0.5f);
+    const float x = xAt(shown);
+    draw->AddRectFilled(ImVec2(left, y - track * 0.5f), ImVec2(x, y + track * 0.5f),
+                        ImGui::GetColorU32(ImGuiCol_SliderGrabActive, alpha), track * 0.5f);
+    if (enabled && lengthMs > 0) {
+        const ImU32 knob = ImGui::GetColorU32(active ? ImGuiCol_SliderGrabActive : ImGuiCol_Text);
+        draw->AddCircleFilled(ImVec2(x, y), active || hovered ? radius : radius * 0.7f, knob);
+    }
+
+    std::optional<std::uint64_t> seek;
+    if (enabled && lengthMs > 0) {
+        if (active || hovered) {
+            // Where a release would go, at the mouse.
+            ImGui::SetTooltip("%s", formatTime(msAt(mouseX)).c_str());
+        }
+        if (released) {
+            seek = msAt(mouseX);
+        }
+    }
+    ImGui::PopID();
+    return seek;
 }
 
 void textDim(std::string_view text)

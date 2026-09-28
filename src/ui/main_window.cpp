@@ -216,6 +216,10 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& command
         commands.engine = toggledEngine(engineDraft_.value_or(player.requestedEngine));
         engineDraft_.reset();
     }
+    // A mode, like the engine: it works without a tune too.
+    if (ImGui::Shortcut(ImGuiKey_F, keys)) {
+        commands.playForever = !player.songEnd.playForever;
+    }
     const bool loaded = player.tune != nullptr;
     if (ImGui::Shortcut(ImGuiKey_Space, keys) && loaded) {
         commands.playPause = true;

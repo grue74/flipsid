@@ -420,6 +420,20 @@ std::uint64_t relativeSeekTarget(std::uint64_t positionMs, std::optional<std::ui
     return base + static_cast<std::uint64_t>(deltaMs);
 }
 
+std::string lengthSourceText(LengthSource source)
+{
+    switch (source) {
+    case LengthSource::Songlengths:
+        return "from HVSC's Songlengths.md5";
+    case LengthSource::Default:
+        return "the default length (File > Settings): Songlengths.md5 doesn't have this tune, "
+               "or none is set";
+    case LengthSource::None:
+        break;
+    }
+    return {};
+}
+
 std::uint64_t msUntilNextSecond(std::uint64_t positionMs)
 {
     return 1000 - positionMs % 1000;

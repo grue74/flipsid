@@ -309,6 +309,8 @@ App::App() = default;
 
 App::~App()
 {
+    // Its thread wakes the loop when it's done.
+    songLengthsLoader_.reset();
     stopAudio();
     shutdownVideo();
 }
@@ -351,6 +353,9 @@ int App::run(const CommandLine& commandLine)
     }
     // Before the window and the audio device, which they describe.
     loadSettings(pref);
+    // On a thread of its own meanwhile; a tune loaded before it's done gets its length
+    // when it is.
+    loadSongLengths();
 
     SDL_SetAppMetadata("flipSID", versionString, bundleId);
     // SDL keeps the display awake by default (a game's choice); a music player shouldn't.
@@ -399,6 +404,7 @@ int App::run(const CommandLine& commandLine)
     noteWindowPlacement();
     notePanels();
     saveSettings();
+    songLengthsLoader_.reset();
     stopAudio();
     logInfo("quit after %llu frames", static_cast<unsigned long long>(framesRendered_));
     shutdownVideo();
@@ -752,6 +758,7 @@ void App::runLoop()
                 handleEvent(event);
             }
         }
+        pollSongLengths();
         // Also while the window is hidden, so the log still hears about loads and errors.
         if (player_) {
             updatePlayer();
@@ -876,6 +883,8 @@ void App::runDebugAction()
         commands.previousSubtune = true;
     } else if (action == "settings") {
         commands.openSettings = true;
+    } else if (action == "forever") {
+        commands.playForever = !settings_.playForever;
     } else if (action.starts_with("seek:")) {
         commands.seekMs = std::strtoull(action.c_str() + 5, nullptr, 10);
     } else if (action.starts_with("device:")) {
@@ -976,9 +985,11 @@ void App::logPlayerChanges(const PlayerSnapshot& s)
         // Nothing audible yet (or no output): what the tune asks for.
         const std::string chips =
             s.sidCount > 0 ? ui::playingChips(s) : ui::headerChips(*s.tune);
-        logInfo("%s subtune %u/%u at %s (%s, %s; frames played %llu, underruns %u)",
+        logInfo("%s subtune %u/%u at %s of %s%s (%s, %s; frames played %llu, underruns %u)",
                 ui::stateName(s.state).data(), s.subtune, s.tune->subtunes,
-                ui::formatTime(s.positionMs).c_str(), chips.c_str(), ui::clockName(s.clock).data(),
+                ui::formatTime(s.positionMs).c_str(), ui::formatTime(s.lengthMs).c_str(),
+                s.lengthSource == LengthSource::Songlengths ? "" : " (default length)",
+                chips.c_str(), ui::clockName(s.clock).data(),
                 static_cast<unsigned long long>(stats.framesPlayed), stats.underrunEvents);
         logged.state = s.state;
         logged.subtune = s.subtune;
@@ -1131,6 +1142,13 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         beforePlayer_.volume = settings_.volume;
         beforePlayer_.muted = settings_.muted;
         settingsChanged();
+    }
+    if (c.playForever && *c.playForever != settings_.playForever) {
+        logInfo("play forever: %s", *c.playForever ? "on" : "off");
+        settings_.playForever = *c.playForever;
+        settingsChanged();
+        applySongEnd();
+        scheduler_.requestFrame();
     }
     const bool playerCommand = c.playPause || c.stop || c.previousSubtune || c.nextSubtune ||
                                c.subtune || c.seekMs || c.engine || c.listDevices || c.device ||

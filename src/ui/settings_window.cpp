@@ -8,6 +8,8 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 
@@ -265,10 +267,23 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                 std::clamp(silence, 0, static_cast<int>(maxSilenceSeconds)));
             any |= changed.silenceSeconds != settings.silenceSeconds;
         }
-        ImGui::SetItemTooltip("0 turns it off");
+        ImGui::SetItemTooltip("0 turns it off. A tune whose length is known plays to it.");
         ImGui::SameLine();
         widgets::textDim(changed.silenceSeconds == 0 ? "off: silence doesn't end tunes"
                                                      : "seconds of silence end such a tune too");
+
+        widgets::rowLabel("Fade out", true);
+        float fade = static_cast<float>(settings.fadeOutMs) / 1000.0f;
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+        if (ImGui::InputFloat("##fade", &fade, 0.5f, 1.0f, "%.1f s")) {
+            const float seconds = std::clamp(fade, 0.0f, static_cast<float>(maxFadeOutMs) / 1000.0f);
+            changed.fadeOutMs = static_cast<std::uint32_t>(std::lround(seconds * 1000.0f));
+            any |= changed.fadeOutMs != settings.fadeOutMs;
+        }
+        ImGui::SetItemTooltip("0 ends tunes at full volume");
+        ImGui::SameLine();
+        widgets::textDim(changed.fadeOutMs == 0 ? "off: tunes end at full volume"
+                                                : "over the end of every tune");
         ImGui::EndTable();
     }
 

@@ -51,6 +51,7 @@ struct Commands {
     bool nextSubtune = false;
     std::optional<std::uint32_t> subtune; // 1-based
     std::optional<std::uint64_t> seekMs;  // from the start of the subtune
+    std::optional<bool> playForever;      // turn play forever on or off
 
     std::optional<EngineSettings> engine;
 
@@ -94,7 +95,8 @@ private:
     float dockWidth_ = 0.0f;
     float dockHeight_ = 0.0f;
 
-    // A seek sent but not heard yet, so repeated -10 s/+10 s presses add up.
+    // A seek sent but not heard yet, so repeated -10 s/+10 s presses add up, and the seek
+    // bar shows where it's going.
     std::optional<std::uint64_t> pendingSeekMs_;
     std::array<char, 32> goToText_{};
     bool goToInvalid_ = false;

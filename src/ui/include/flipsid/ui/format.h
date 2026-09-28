@@ -81,6 +81,10 @@ std::uint64_t relativeSeekTarget(std::uint64_t positionMs,
                                  std::optional<std::uint64_t> pendingTargetMs,
                                  std::int64_t deltaMs);
 
+// Where a subtune's length comes from, for a tooltip: "from HVSC's Songlengths.md5",
+// "the default length: Songlengths.md5 doesn't have this tune"; "" for None.
+std::string lengthSourceText(LengthSource source);
+
 // Time until the audible position reaches its next whole second, which is when the "m:ss"
 // display changes (DESIGN §5.1: it updates once a second). 1..1000 ms.
 std::uint64_t msUntilNextSecond(std::uint64_t positionMs);

@@ -19,6 +19,7 @@
 #include "device_policy.h"
 #include "display_link.h"
 
+#include <flipsid/library/song_lengths.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
 #include <flipsid/settings/settings.h>
@@ -31,6 +32,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -140,6 +142,16 @@ private:
     // What the UI shows before there's a player: the saved settings.
     const PlayerSnapshot& snapshotBeforePlayer();
 
+    // Song lengths and ends (app_song_end.cpp). Songlengths.md5 from the settings' paths
+    // (a standalone one, or HVSC's own), loaded on a thread of its own and handed to the
+    // player as its length lookup; the song-end settings, for the player.
+    std::filesystem::path songLengthsFile() const;
+    void loadSongLengths();    // at startup, and again when the paths change
+    void pollSongLengths();    // takes a finished load
+    void installSongLengths(); // gives the player the database (or none)
+    SongEndOptions songEndOptions() const;
+    void applySongEnd();       // the settings' song ends, to the player and the UI
+
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
     SDL_Window* window_ = nullptr;
@@ -187,6 +199,11 @@ private:
     ui::SettingsWindow settingsWindow_;
     ui::SettingsStatus pathStatus_; // checkSettingsPaths()
     PlayerSnapshot beforePlayer_;
+
+    std::unique_ptr<library::SongLengthsLoader> songLengthsLoader_;
+    std::shared_ptr<const library::SongLengths> songLengths_;
+    std::filesystem::path songLengthsFile_; // loaded or being loaded; empty: none
+
     std::uint32_t wakeEvent_ = 0;
     std::atomic<bool> wakePending_ = false;
     std::uint64_t framesRendered_ = 0;
@@ -194,7 +211,8 @@ private:
 #ifndef NDEBUG
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
-    // seek:<ms>, device:default, device:<part of a device name>, settings (open the window).
+    // seek:<ms>, device:default, device:<part of a device name>, settings (open the window),
+    // forever (toggle play forever).
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp

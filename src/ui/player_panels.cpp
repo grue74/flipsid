@@ -246,8 +246,21 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
             ImGui::TextDisabled("(start %u)", tune->startSubtune);
         }
 
-        rowLabel("Elapsed");
+        rowLabel("Time");
         ImGui::TextUnformatted(formatTime(player.positionMs).c_str());
+        if (player.lengthMs > 0) {
+            ImGui::SameLine(0.0f, 0.0f);
+            ImGui::TextUnformatted((" / " + formatTime(player.lengthMs)).c_str());
+            std::string tooltip = "The length: " + lengthSourceText(player.lengthSource) + ".";
+            if (player.songEnd.playForever) {
+                tooltip += "\nPlay forever is on, so it plays on past it.";
+            }
+            ImGui::SetItemTooltip("%s", tooltip.c_str());
+            if (player.lengthSource == LengthSource::Default || player.songEnd.playForever) {
+                ImGui::SameLine();
+                textDim(player.songEnd.playForever ? "playing forever" : "default length");
+            }
+        }
 
         rowLabel("Format");
         ImGui::TextUnformatted(shortFormatName(*tune).c_str());
@@ -346,12 +359,26 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
     if (widgets::iconButton("##next", Icon::Next, size, "Next subtune (Right)")) {
         commands.nextSubtune = true;
     }
+    // A mode rather than an action on the tune, so it works without one too.
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    const bool forever = player.songEnd.playForever;
+    if (widgets::iconButton("##forever", Icon::Forever, size,
+                            forever ? "Play forever is on: tunes don't end (F)"
+                                    : "Play forever (F): tunes don't end at their length or on "
+                                      "silence",
+                            forever)) {
+        commands.playForever = !forever;
+    }
+    ImGui::BeginDisabled(!loaded);
 
-    // The elapsed time, big, at the end of the row.
+    // The elapsed time and the length, big, at the end of the row.
     {
         ScopedFont title(fonts().semiBold, titleFontSize * 1.4f);
         const std::string time = formatTime(player.positionMs);
-        const float width = ImGui::CalcTextSize(time.c_str()).x;
+        const std::string length =
+            loaded && player.lengthMs > 0 ? " / " + formatTime(player.lengthMs) : std::string();
+        const float width = ImGui::CalcTextSize((time + length).c_str()).x;
         ImGui::SameLine();
         const float x = ImGui::GetCursorPosX() +
                         std::max(ImGui::GetStyle().ItemSpacing.x,
@@ -360,6 +387,25 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
         // Vertically centred on the buttons.
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (button - ImGui::GetTextLineHeight()) * 0.5f);
         ImGui::TextUnformatted(time.c_str());
+        if (!length.empty()) {
+            // Drawn onto the same baseline: a second text item after SameLine() lands a
+            // few pixels higher, since the row's frame padding applies to the first only.
+            const ImVec2 at(ImGui::GetItemRectMax().x, ImGui::GetItemRectMin().y);
+            ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                                length.c_str());
+        }
+    }
+
+    // Where a seek is going (sent and not heard yet, or being worked on) shows at once.
+    std::optional<std::uint64_t> target = pendingSeekMs_;
+    if (!target && player.activity == PlayerActivity::Seeking) {
+        target = player.seekTargetMs;
+    }
+    // Played on past its length (play forever): full.
+    const std::uint64_t range = std::max<std::uint64_t>(player.lengthMs, player.positionMs);
+    if (const auto seek = widgets::seekBar("seekbar", player.positionMs, range, target, loaded)) {
+        commands.seekMs = *seek;
+        pendingSeekMs_ = *seek;
     }
 
     ImGui::Spacing();
@@ -370,8 +416,10 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
         if (ImGui::BeginCombo("##subtune", subtuneText(player).c_str(),
                               ImGuiComboFlags_HeightLarge)) {
             for (std::uint32_t i = 1; i <= count; ++i) {
-                char label[32];
-                std::snprintf(label, sizeof(label), "%u%s", i,
+                char label[48];
+                const bool known = player.lengths && i <= player.lengths->size();
+                std::snprintf(label, sizeof(label), "%u   %s%s", i,
+                              known ? formatTime((*player.lengths)[i - 1].ms).c_str() : "",
                               loaded && i == player.tune->startSubtune ? "  (start)" : "");
                 const bool selected = i == player.subtune;
                 if (ImGui::Selectable(label, selected) && !selected) {

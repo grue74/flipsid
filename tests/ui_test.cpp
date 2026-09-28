@@ -15,7 +15,9 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace flipsid::ui {
 namespace {
@@ -133,6 +135,12 @@ PlayerSnapshot playingSnapshot()
     s.sidCount = 1;
     s.chips[0] = ChipModel::Mos6581;
     s.clock = ClockMode::Pal;
+    s.lengthMs = 200'000;
+    s.lengthSource = LengthSource::Songlengths;
+    s.lengths = std::make_shared<const std::vector<SubtuneLength>>(std::vector<SubtuneLength>{
+        {235'594, LengthSource::Songlengths}, {200'000, LengthSource::Songlengths},
+        {180'000, LengthSource::Default}});
+    s.songEnd.playForever = false;
     return s;
 }
 
@@ -172,6 +180,9 @@ Commands press(HeadlessImGui& imgui, MainWindow& window, const PlayerSnapshot& p
     // Merge the few fields the tests look at; a press fires in one of the two frames.
     commands.playPause |= after.playPause;
     commands.stop |= after.stop;
+    if (!commands.playForever) {
+        commands.playForever = after.playForever;
+    }
     commands.previousSubtune |= after.previousSubtune;
     commands.nextSubtune |= after.nextSubtune;
     if (!commands.seekMs) {
@@ -312,6 +323,10 @@ TEST_CASE("ui: the player's keys")
 
     CHECK(press(imgui, window, playing, ImGuiKey_Space).playPause);
     CHECK(press(imgui, window, playing, ImGuiKey_Escape).stop);
+    CHECK(press(imgui, window, playing, ImGuiKey_F).playForever == std::optional<bool>(true));
+    PlayerSnapshot forever = playing;
+    forever.songEnd.playForever = true;
+    CHECK(press(imgui, window, forever, ImGuiKey_F).playForever == std::optional<bool>(false));
     CHECK(press(imgui, window, playing, ImGuiKey_LeftArrow).previousSubtune);
     CHECK(press(imgui, window, playing, ImGuiKey_RightArrow).nextSubtune);
 
@@ -351,6 +366,61 @@ TEST_CASE("ui: without a tune, only the engine toggle works")
     CHECK_FALSE(press(imgui, window, empty, ImGuiKey_Escape).stop);
     CHECK_FALSE(press(imgui, window, empty, ImGuiMod_Shift | ImGuiKey_RightArrow).seekMs);
     CHECK(press(imgui, window, empty, ImGuiKey_Tab).engine.has_value());
+    // A mode, like the engine.
+    CHECK(press(imgui, window, empty, ImGuiKey_F).playForever.has_value());
+}
+
+TEST_CASE("ui: the seek bar seeks where it's let go")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    const PlayerSnapshot playing = playingSnapshot();
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playing, openOutput());
+    }
+    ImGuiWindow* transport = ImGui::FindWindowByName(transportPanelName);
+    REQUIRE(transport != nullptr);
+    const ImGuiID bar = ImHashStr("##bar", 0, ImHashStr("seekbar", 0, transport->ID));
+
+    // Find it: down the middle of the panel until the mouse is over it.
+    ImGuiIO& io = ImGui::GetIO();
+    const ImRect inner = transport->InnerRect;
+    std::optional<float> barY;
+    for (float y = inner.Min.y; y < inner.Max.y && !barY; y += 2.0f) {
+        io.AddMousePosEvent(inner.GetCenter().x, y);
+        imgui.frame(window, playing, openOutput());
+        if (ImGui::GetCurrentContext()->HoveredId == bar) {
+            barY = y;
+        }
+    }
+    REQUIRE(barY);
+
+    // A click in the middle: about half the length. Nothing until it's let go.
+    io.AddMouseButtonEvent(0, true);
+    CHECK_FALSE(imgui.frame(window, playing, openOutput()).seekMs);
+    io.AddMouseButtonEvent(0, false);
+    const Commands clicked = imgui.frame(window, playing, openOutput());
+    REQUIRE(clicked.seekMs);
+    CHECK(*clicked.seekMs > playing.lengthMs * 4 / 10);
+    CHECK(*clicked.seekMs < playing.lengthMs * 6 / 10);
+
+    // Dragged to the far left, and let go there: the start.
+    io.AddMouseButtonEvent(0, true);
+    imgui.frame(window, playing, openOutput());
+    io.AddMousePosEvent(inner.Min.x - 50.0f, *barY);
+    CHECK_FALSE(imgui.frame(window, playing, openOutput()).seekMs);
+    io.AddMouseButtonEvent(0, false);
+    const Commands dragged = imgui.frame(window, playing, openOutput());
+    REQUIRE(dragged.seekMs);
+    CHECK(*dragged.seekMs == 0);
+
+    // Without a tune there's nothing to seek.
+    io.AddMousePosEvent(inner.GetCenter().x, *barY);
+    imgui.frame(window, PlayerSnapshot{}, openOutput());
+    io.AddMouseButtonEvent(0, true);
+    imgui.frame(window, PlayerSnapshot{}, openOutput());
+    io.AddMouseButtonEvent(0, false);
+    CHECK_FALSE(imgui.frame(window, PlayerSnapshot{}, openOutput()).seekMs);
 }
 
 TEST_CASE("ui: a layout saved before the player panels existed is replaced")
