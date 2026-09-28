@@ -15,6 +15,10 @@
 namespace flipsid {
 namespace {
 
+// A settings file is a few KB; anything this big isn't one, and gets the corrupt file's
+// treatment rather than being read into memory.
+constexpr std::uintmax_t maxFileBytes = 1024 * 1024;
+
 // JSON spellings, in enum order.
 constexpr std::array<std::string_view, 2> engineNames{"residfp", "resid"};
 constexpr std::array<std::string_view, 2> samplingNames{"interpolate", "resample"};
@@ -277,30 +281,41 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     return true;
 }
 
-std::string serializeSettings(const Settings& s, std::string_view preserve)
+namespace {
+
+// Member by member, recursively: where ours has the value base has (it hasn't changed here
+// since the file was read or written), the file's own value goes in instead, when the file
+// has one. The schema is ours to decide.
+void takeUnchanged(yyjson_mut_doc* doc, yyjson_mut_val* ours, yyjson_mut_val* base,
+                   yyjson_val* file, bool top)
 {
-    const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
-    if (!doc) {
-        return {};
+    if (!yyjson_mut_is_obj(ours) || !yyjson_mut_is_obj(base) || !yyjson_is_obj(file)) {
+        return;
     }
-    yyjson_mut_val* root = yyjson_mut_obj(doc.get());
-    yyjson_mut_doc_set_root(doc.get(), root);
+    yyjson_mut_obj_iter iter = yyjson_mut_obj_iter_with(ours);
+    while (yyjson_mut_val* key = yyjson_mut_obj_iter_next(&iter)) {
+        const char* name = yyjson_mut_get_str(key);
+        const std::size_t length = yyjson_mut_get_len(key);
+        if (top && std::string_view(name, length) == "schema") {
+            continue;
+        }
+        yyjson_mut_val* value = yyjson_mut_obj_iter_get_val(key);
+        yyjson_mut_val* before = yyjson_mut_obj_getn(base, name, length);
+        yyjson_val* theirs = yyjson_obj_getn(file, name, length);
+        if (before == nullptr || theirs == nullptr) {
+            continue;
+        }
+        if (yyjson_mut_is_obj(value)) {
+            takeUnchanged(doc, value, before, theirs, false);
+        } else if (yyjson_mut_equals(value, before)) {
+            // Replaces the value where it is, which leaves the iteration alone.
+            yyjson_mut_obj_replace(ours, key, yyjson_val_mut_copy(doc, theirs));
+        }
+    }
+}
 
-    json::Doc old;
-    if (!preserve.empty()) {
-        std::string ignored;
-        old = json::parse(preserve, ignored);
-    }
-    yyjson_val* oldRoot = old ? yyjson_doc_get_root(old.get()) : nullptr;
-    int schema = Settings::schemaVersion;
-    if (yyjson_val* oldSchema = yyjson_obj_get(oldRoot, "schema"); yyjson_is_int(oldSchema)) {
-        // A newer version's file stays theirs: it keeps its schema, so that version doesn't
-        // take it for an old file to migrate.
-        schema = static_cast<int>(std::clamp<std::int64_t>(yyjson_get_sint(oldSchema), schema,
-                                                           std::numeric_limits<int>::max()));
-    }
-
-    json::Writer top(doc.get(), root);
+void writeSettings(json::Writer& top, const Settings& s, int schema)
+{
     top.integer("schema", schema);
 
     json::Writer paths = top.object("paths");
@@ -340,7 +355,41 @@ std::string serializeSettings(const Settings& s, std::string_view preserve)
         window.integer("y", s.window.y);
     }
     window.boolean("maximized", s.window.maximized);
+}
 
+} // namespace
+
+std::string serializeSettings(const Settings& s, std::string_view preserve, const Settings* base)
+{
+    const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
+    if (!doc) {
+        return {};
+    }
+    yyjson_mut_val* root = yyjson_mut_obj(doc.get());
+    yyjson_mut_doc_set_root(doc.get(), root);
+
+    json::Doc old;
+    if (!preserve.empty()) {
+        std::string ignored;
+        old = json::parse(preserve, ignored);
+    }
+    yyjson_val* oldRoot = old ? yyjson_doc_get_root(old.get()) : nullptr;
+    int schema = Settings::schemaVersion;
+    if (yyjson_val* oldSchema = yyjson_obj_get(oldRoot, "schema"); yyjson_is_int(oldSchema)) {
+        // A newer version's file stays theirs: it keeps its schema, so that version doesn't
+        // take it for an old file to migrate.
+        schema = static_cast<int>(std::clamp<std::int64_t>(yyjson_get_sint(oldSchema), schema,
+                                                           std::numeric_limits<int>::max()));
+    }
+
+    json::Writer top(doc.get(), root);
+    writeSettings(top, s, schema);
+    if (base != nullptr && oldRoot != nullptr) {
+        yyjson_mut_val* baseRoot = yyjson_mut_obj(doc.get());
+        json::Writer baseTop(doc.get(), baseRoot);
+        writeSettings(baseTop, *base, schema);
+        takeUnchanged(doc.get(), root, baseRoot, oldRoot, true);
+    }
     json::mergeMissing(doc.get(), root, oldRoot);
     return json::write(doc.get());
 }
@@ -362,6 +411,7 @@ SettingsRead SettingsStore::load(Status* status)
         }
     };
     preserved_.clear();
+    base_ = Settings{};
     saveRefused_ = false;
 
     SettingsRead read;
@@ -381,12 +431,9 @@ SettingsRead SettingsStore::load(Status* status)
 
     std::string text;
     std::string error;
-    // A settings file is a few KB; anything this big isn't one, and gets the corrupt
-    // file's treatment rather than being read into memory.
-    constexpr std::uintmax_t maxSize = 1024 * 1024;
     const std::uintmax_t size = std::filesystem::file_size(path_, ec);
-    const bool tooLarge = !ec && size > maxSize;
-    if (!tooLarge && !fileio::readWholeFile(path_, text, error, maxSize)) {
+    const bool tooLarge = !ec && size > maxFileBytes;
+    if (!tooLarge && !fileio::readWholeFile(path_, text, error, maxFileBytes)) {
         saveRefused_ = true;
         read.notes.push_back("can't read " + fileio::utf8FromPath(path_) + ": " + error +
                              "; not saving settings this session");
@@ -396,6 +443,7 @@ SettingsRead SettingsStore::load(Status* status)
 
     if (!tooLarge && parseSettings(text, read)) {
         preserved_ = std::move(text);
+        base_ = read.settings;
         report(Status::Loaded);
         return read;
     }
@@ -423,7 +471,19 @@ bool SettingsStore::save(const Settings& settings, std::string& error)
         error = "the settings file couldn't be read at startup, so it isn't replaced";
         return false;
     }
-    std::string text = serializeSettings(settings, preserved_);
+    // The file as it is now, which another flipSID or a hand edit may have changed since
+    // it was read; what it has that this process didn't change stays as it is there.
+    std::string onDisk;
+    std::string readError;
+    if (fileio::readWholeFile(path_, onDisk, readError, maxFileBytes)) {
+        std::string parseError;
+        const json::Doc doc = json::parse(onDisk, parseError);
+        if (!doc || !yyjson_is_obj(yyjson_doc_get_root(doc.get()))) {
+            onDisk.clear();
+        }
+    }
+    std::string text =
+        serializeSettings(settings, onDisk.empty() ? std::string_view(preserved_) : onDisk, &base_);
     if (text.empty()) {
         error = "couldn't write the settings as JSON";
         return false;
@@ -432,6 +492,7 @@ bool SettingsStore::save(const Settings& settings, std::string& error)
         return false;
     }
     preserved_ = std::move(text);
+    base_ = settings;
     return true;
 }
 

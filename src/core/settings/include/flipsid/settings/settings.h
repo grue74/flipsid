@@ -8,8 +8,13 @@
 // versions of flipSID keep working in both directions:
 //  - a missing member keeps its default, and one of the wrong type or out of range too
 //    (the load's notes say which);
-//  - members this version doesn't know are kept and written back unchanged, so running
-//    an older version doesn't lose what a newer one saved;
+//  - members this version doesn't know are kept and written back unchanged, and so are
+//    values it can't use (a newer version's engine name, a range it doesn't allow) until
+//    the setting is changed here, so running an older version doesn't lose what a newer
+//    one saved;
+//  - a save writes only what this process changed: the rest stays as the file has it
+//    then, so two flipSIDs running at once, or a hand edit while one runs, don't undo each
+//    other's changes (the last save wins for a setting both changed);
 //  - a file that isn't JSON at all is copied to settings.json.bad, and the defaults are
 //    used (and written at the next save).
 // The schema number goes up only when a member changes its meaning, which a new name
@@ -96,10 +101,13 @@ struct SettingsRead {
 // object at all (read.notes then says why). Anything less is only noted.
 bool parseSettings(std::string_view json, SettingsRead& read);
 
-// The settings as a JSON document. With `preserve` (the document the settings were read
-// from), members this version doesn't know are carried over from it, as is its schema
-// number when that's newer than ours. Empty only if yyjson runs out of memory.
-std::string serializeSettings(const Settings& settings, std::string_view preserve = {});
+// The settings as a JSON document. With `preserve` (the document as the file has it),
+// members this version doesn't know are carried over from it, as is its schema number when
+// that's newer than ours. With `base` too (the settings as last read from or written to
+// the file), every setting that is the same in `settings` as in `base` (not changed since)
+// keeps the document's value. Empty only if yyjson runs out of memory.
+std::string serializeSettings(const Settings& settings, std::string_view preserve = {},
+                              const Settings* base = nullptr);
 
 // The settings file: loads it once, then saves the settings when they change.
 class SettingsStore {
@@ -118,10 +126,11 @@ public:
     // Reads the file. Never fails: without a usable file, the settings are the defaults.
     SettingsRead load(Status* status = nullptr);
 
-    // Writes the settings atomically (fileio::writeFileAtomically()), keeping the members
-    // of the loaded file that this version doesn't know. Refused after an Unreadable
-    // load, so a file that was there doesn't get replaced with the defaults. On failure
-    // returns false with the reason in error.
+    // Writes the settings atomically (fileio::writeFileAtomically()): what changed since
+    // the last load or save goes in, and the rest stays as the file has it now (read
+    // again first), members this version doesn't know included. Refused after an
+    // Unreadable load, so a file that was there doesn't get replaced with the defaults. On
+    // failure returns false with the reason in error.
     bool save(const Settings& settings, std::string& error);
 
     // Where a corrupt file's copy goes: "<name>.bad" next to it.
@@ -130,6 +139,7 @@ public:
 private:
     std::filesystem::path path_;
     std::string preserved_; // the document as last read or written
+    Settings base_;         // the settings as last read or written
     bool saveRefused_ = false;
 };
 

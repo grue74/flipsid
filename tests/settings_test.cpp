@@ -398,6 +398,129 @@ TEST_CASE("settings store: unknown members survive a load and save through the f
     CHECK(contains(text, "\"muted\": true"));
 }
 
+TEST_CASE("settings store: values a newer version wrote, which this one can't use, survive")
+{
+    // A newer flipSID's engine and preset names, and a range this version doesn't allow.
+    test::TempDir dir;
+    const fs::path file = dir / "settings.json";
+    writeText(file, R"({"schema": 2,
+        "engine": {"engine": "websid", "preset6581": "r2-future"},
+        "playback": {"silenceSeconds": 1200},
+        "ui": {"window": {"width": 1200, "height": 760}}})");
+    SettingsStore store(file);
+    SettingsRead read = store.load();
+    CHECK(read.settings.engine.engine == Engine::ReSidFp); // ours, for now
+    CHECK(read.settings.silenceSeconds == Settings{}.silenceSeconds);
+
+    // The window moved: that is saved, and the rest stays the newer version's.
+    read.settings.window.width = 1000;
+    std::string error;
+    REQUIRE_MESSAGE(store.save(read.settings, error), error);
+    std::string text = readText(file);
+    CHECK(contains(text, "\"schema\": 2"));
+    CHECK(contains(text, "\"engine\": \"websid\""));
+    CHECK(contains(text, "\"preset6581\": \"r2-future\""));
+    CHECK(contains(text, "\"silenceSeconds\": 1200"));
+    CHECK(contains(text, "\"width\": 1000"));
+
+    // Once the user picks an engine here, it's theirs.
+    read.settings.engine.engine = Engine::ReSid;
+    REQUIRE_MESSAGE(store.save(read.settings, error), error);
+    text = readText(file);
+    CHECK(contains(text, "\"engine\": \"resid\""));
+    CHECK(contains(text, "\"silenceSeconds\": 1200"));
+}
+
+TEST_CASE("settings store: two instances, and a hand edit, keep each other's changes")
+{
+    test::TempDir dir;
+    const fs::path file = dir / "settings.json";
+    writeText(file, R"({"schema": 1, "output": {"volume": 1.0}})");
+    SettingsStore first(file);
+    SettingsStore second(file);
+    Settings a = first.load().settings;
+    Settings b = second.load().settings;
+    std::string error;
+
+    a.playForever = true;
+    REQUIRE_MESSAGE(first.save(a, error), error);
+    b.volume = 0.5f;
+    REQUIRE_MESSAGE(second.save(b, error), error);
+    SettingsRead both = SettingsStore(file).load();
+    CHECK(both.settings.playForever);
+    CHECK(both.settings.volume == 0.5f);
+
+    // Edited by hand while the first one runs; its next save of something else keeps it.
+    std::string text = readText(file);
+    const std::string unmuted = "\"muted\": false";
+    const std::size_t at = text.find(unmuted);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, unmuted.size(), "\"muted\": true");
+    writeText(file, text);
+    a.fadeOutMs = 2000;
+    REQUIRE_MESSAGE(first.save(a, error), error);
+    const SettingsRead after = SettingsStore(file).load();
+    CHECK(after.settings.muted);
+    CHECK(after.settings.volume == 0.5f);
+    CHECK(after.settings.fadeOutMs == 2000);
+    CHECK(after.settings.playForever);
+
+    // A setting both changed: the last save wins.
+    a.volume = 0.25f;
+    REQUIRE_MESSAGE(first.save(a, error), error);
+    CHECK(SettingsStore(file).load().settings.volume == 0.25f);
+}
+
+TEST_CASE("settings: text that isn't UTF-8 is kept as its bytes, both ways")
+{
+    // A folder name in Latin-1 on Linux, as a dropped file or the command line gives it.
+    Settings settings;
+    settings.lastDirectory = "/tmp/M\xFCsik";
+    settings.hvscPath = "/home/x/M\xFCsik/C64Music";
+    const std::string text = serializeSettings(settings);
+    REQUIRE_FALSE(text.empty());
+    const SettingsRead read = parse(text);
+    CHECK(read.settings == settings);
+
+    // A hand edit saved in Latin-1: only that string is odd, the rest is read.
+    const SettingsRead edited = parse("{\"schema\": 1, \"paths\": {\"hvsc\": "
+                                      "\"/Users/x/M\xFCsik\"}, \"output\": {\"volume\": 0.3}}");
+    CHECK(edited.settings.hvscPath == "/Users/x/M\xFCsik");
+    CHECK(edited.settings.volume == 0.3f);
+
+    test::TempDir dir;
+    SettingsStore store(dir / "settings.json");
+    std::string error;
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    settings.volume = 0.5f; // saved again, still with the odd bytes
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    CHECK(SettingsStore(dir / "settings.json").load().settings == settings);
+}
+
+TEST_CASE("settings: a document nested too deep isn't settings")
+{
+    // Written back pretty-printed, 10,000 levels would be 200 MB.
+    std::string deep = "{\"schema\": 1, \"x\": ";
+    for (int i = 0; i < 10000; ++i) {
+        deep += "{\"a\": ";
+    }
+    deep += "1";
+    deep += std::string(10000, '}');
+    deep += "}";
+    SettingsRead read;
+    CHECK_FALSE(parseSettings(deep, read));
+    CHECK(anyNoteMentions(read.notes, "nested"));
+
+    // Settings' own depth, and some to spare, is fine.
+    std::string fine = "{\"schema\": 1, \"x\": ";
+    for (int i = 0; i < 20; ++i) {
+        fine += "[";
+    }
+    fine += std::string(20, ']') + "}";
+    SettingsRead ok;
+    CHECK(parseSettings(fine, ok));
+}
+
 TEST_CASE("settings store: works in a directory with a non-ASCII name")
 {
     test::TempDir dir;

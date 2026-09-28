@@ -30,13 +30,17 @@ struct MutDocFree {
 using Doc = std::unique_ptr<yyjson_doc, DocFree>;
 using MutDoc = std::unique_ptr<yyjson_mut_doc, MutDocFree>;
 
+// Objects and arrays nested deeper than this aren't flipSID's (its files are a few levels
+// deep), and parse() refuses them.
+inline constexpr int maxDepth = 64;
+
 // Parses JSON the way people edit it: comments, trailing commas and a byte order mark are
-// allowed. On failure returns null and says what and where in error ("unexpected
-// character at line 3, column 7").
+// allowed, and strings that aren't valid UTF-8 are kept as their bytes. On failure returns
+// null and says what and where in error ("unexpected character at line 3, column 7").
 Doc parse(std::string_view text, std::string& error);
 
-// Pretty-printed with two-space indents and a newline at the end; empty on failure (out of
-// memory, or a NaN or infinity).
+// Pretty-printed with two-space indents and a newline at the end, strings that aren't
+// valid UTF-8 as their bytes; empty on failure (out of memory, or a NaN or infinity).
 std::string write(const yyjson_mut_doc* doc);
 
 // The members of an object, read with type checks. Notes go to `notes` (may be null),

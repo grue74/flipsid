@@ -43,26 +43,64 @@ std::string typeName(yyjson_val* value)
     return desc != nullptr ? desc : "unknown";
 }
 
+// Whether objects and arrays nest more than `levels` deep under value. Stops looking at
+// that depth, so it's quick however deep they go.
+bool nestedDeeperThan(yyjson_val* value, int levels)
+{
+    if (!yyjson_is_ctn(value)) {
+        return false;
+    }
+    if (levels == 0) {
+        return true;
+    }
+    if (yyjson_is_obj(value)) {
+        yyjson_obj_iter iter = yyjson_obj_iter_with(value);
+        while (yyjson_val* key = yyjson_obj_iter_next(&iter)) {
+            if (nestedDeeperThan(yyjson_obj_iter_get_val(key), levels - 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    yyjson_arr_iter iter = yyjson_arr_iter_with(value);
+    while (yyjson_val* item = yyjson_arr_iter_next(&iter)) {
+        if (nestedDeeperThan(item, levels - 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 Doc parse(std::string_view text, std::string& error)
 {
-    constexpr yyjson_read_flag flags =
-        YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS | YYJSON_READ_ALLOW_BOM;
+    // Strings that aren't valid UTF-8 are read as their bytes: a path from a Linux file
+    // system can be any bytes, and a hand edit saved in Latin-1 shouldn't cost the whole
+    // file. write() writes them back the same way.
+    constexpr yyjson_read_flag flags = YYJSON_READ_ALLOW_COMMENTS |
+                                       YYJSON_READ_ALLOW_TRAILING_COMMAS | YYJSON_READ_ALLOW_BOM |
+                                       YYJSON_READ_ALLOW_INVALID_UNICODE;
     yyjson_read_err err{};
     // Without YYJSON_READ_INSITU yyjson only reads the text, whatever the cast says.
     Doc doc(yyjson_read_opts(const_cast<char*>(text.data()), text.size(), flags, nullptr, &err));
     if (!doc) {
         error = std::string(err.msg != nullptr ? err.msg : "invalid JSON") + " at " +
                 locate(text, err.pos);
+    } else if (nestedDeeperThan(yyjson_doc_get_root(doc.get()), maxDepth)) {
+        // Pretty-printed, each level repeats the indent of all above it: 10,000 levels in a
+        // 20 KB file would be written back as 200 MB.
+        error = "nested more than " + std::to_string(maxDepth) + " levels deep";
+        doc.reset();
     }
     return doc;
 }
 
 std::string write(const yyjson_mut_doc* doc)
 {
-    constexpr yyjson_write_flag flags =
-        YYJSON_WRITE_PRETTY_TWO_SPACES | YYJSON_WRITE_NEWLINE_AT_END;
+    constexpr yyjson_write_flag flags = YYJSON_WRITE_PRETTY_TWO_SPACES |
+                                        YYJSON_WRITE_NEWLINE_AT_END |
+                                        YYJSON_WRITE_ALLOW_INVALID_UNICODE;
     std::size_t length = 0;
     char* text = yyjson_mut_write(doc, flags, &length);
     if (text == nullptr) {
