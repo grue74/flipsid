@@ -129,7 +129,8 @@ TEST_CASE("ui settings: which panels are open goes to and from the settings")
     MainWindow main;
     const std::map<std::string, bool> all = main.panelVisibility();
     for (const char* name : {nowPlayingPanelName, transportPanelName, enginePanelName,
-                             outputPanelName, browserPanelName, tuneInfoPanelName}) {
+                             outputPanelName, browserPanelName, searchPanelName,
+                             tuneInfoPanelName}) {
         CAPTURE(name);
         CHECK(all.count(name) == 1);
     }

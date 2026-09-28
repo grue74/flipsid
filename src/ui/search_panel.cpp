@@ -1,0 +1,898 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "widgets.h"
+
+#include <flipsid/ui/search_format.h>
+#include <flipsid/ui/search_panel.h>
+
+#include <imgui.h>
+#include <imgui_internal.h> // ScrollToItem(), TableSetColumnSortDirection()
+
+#include <algorithm>
+#include <cfloat>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <span>
+#include <utility>
+
+namespace flipsid::ui {
+namespace {
+
+using library::IndexMode;
+using library::LibraryActivity;
+using library::LibraryIndex;
+using library::LibraryTune;
+using library::SearchFilters;
+using library::SearchQuery;
+using library::SearchResults;
+using library::SearchSort;
+using library::SortKey;
+using widgets::rowLabel;
+using widgets::textDim;
+
+constexpr const char* filtersPopupName = "Filters";
+
+// The results table's columns; ColumnUserID is the SortKey. Stretch columns share what the
+// fixed ones leave by weight. SIDs and Format start hidden: in the default layout's 600 pt
+// they'd leave the text columns too narrow to read, and the table's context menu (a
+// right-click on the header) shows them.
+struct Column {
+    const char* name;
+    SortKey key;
+    float weight;       // stretch columns
+    const char* widest; // fixed columns: the widest text they usually show
+    ImGuiTableColumnFlags flags = ImGuiTableColumnFlags_None;
+};
+
+constexpr Column columns[] = {
+    {"Title", SortKey::Title, 3.0f, nullptr, ImGuiTableColumnFlags_NoHide},
+    {"Author", SortKey::Author, 2.2f, nullptr},
+    {"Released", SortKey::Released, 2.2f, nullptr},
+    {"Path", SortKey::Path, 2.6f, nullptr},
+    // Big counts and long tunes are what one sorts these for.
+    {"Subtunes", SortKey::Subtunes, 0.0f, "256", ImGuiTableColumnFlags_PreferSortDescending},
+    {"Length", SortKey::Length, 0.0f, "00:00", ImGuiTableColumnFlags_PreferSortDescending},
+    {"Chip", SortKey::Chip, 0.0f, "unknown"},
+    {"SIDs", SortKey::Sids, 0.0f, "3",
+     ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_DefaultHide},
+    {"Format", SortKey::Format, 0.0f, "RSID v4", ImGuiTableColumnFlags_DefaultHide},
+};
+
+int columnOf(SortKey key)
+{
+    for (int i = 0; i < static_cast<int>(std::size(columns)); ++i) {
+        if (columns[i].key == key) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+template <typename Enum>
+constexpr std::uint8_t bit(Enum value)
+{
+    return static_cast<std::uint8_t>(1u << static_cast<unsigned>(value));
+}
+
+struct Toggle {
+    const char* label;
+    std::uint8_t mask;
+    const char* tooltip = nullptr;
+};
+
+// Buttons across the row that switch bits of a set on and off. Returns true on a change.
+bool bitToggles(const char* id, std::uint8_t& set, std::span<const Toggle> toggles)
+{
+    ImGui::PushID(id);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float gap = std::max(1.0f, style.FrameBorderSize); // one control, as segmented()
+    const auto count = static_cast<float>(toggles.size());
+    const float width = std::max(1.0f, (ImGui::GetContentRegionAvail().x - gap * (count - 1.0f)) / count);
+    bool changed = false;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, style.ItemSpacing.y));
+    for (std::size_t i = 0; i < toggles.size(); ++i) {
+        const Toggle& toggle = toggles[i];
+        if (i > 0) {
+            ImGui::SameLine();
+        }
+        const bool on = (set & toggle.mask) != 0;
+        if (on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonActive]);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_ButtonActive]);
+        }
+        const float w = i + 1 == toggles.size() ? std::max(1.0f, ImGui::GetContentRegionAvail().x) : width;
+        if (ImGui::Button(toggle.label, ImVec2(w, 0.0f))) {
+            set = static_cast<std::uint8_t>(set ^ toggle.mask);
+            changed = true;
+        }
+        if (on) {
+            ImGui::PopStyleColor(2);
+        }
+        if (toggle.tooltip != nullptr) {
+            ImGui::SetItemTooltip("%s", toggle.tooltip);
+        }
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopID();
+    return changed;
+}
+
+bool queryIsEmpty(const SearchQuery& query)
+{
+    return library::searchTerms(query.text).empty() && !query.filters.any();
+}
+
+// The same words and filters (the sort may differ).
+bool sameSearch(const SearchQuery& a, const SearchQuery& b)
+{
+    return a.text == b.text && a.filters == b.filters;
+}
+
+std::string progressText(const library::LibraryStatus& status)
+{
+    switch (status.activity) {
+    case LibraryActivity::Idle:
+    case LibraryActivity::Loading:
+        return "Loading the library\xE2\x80\xA6";
+    case LibraryActivity::Checking:
+        return "Looking through the collection: " + countText(status.foldersChecked) + " folders, " +
+               countText(status.filesFound) + " files";
+    case LibraryActivity::Reading:
+        return "Reading tunes: " + countText(status.filesRead) + " of " + countText(status.filesToRead);
+    case LibraryActivity::Indexing:
+        return "Building the index\xE2\x80\xA6";
+    case LibraryActivity::Saving:
+        return "Saving the index cache\xE2\x80\xA6";
+    }
+    return {};
+}
+
+int historyCallback(ImGuiInputTextCallbackData* data)
+{
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
+        *static_cast<int*>(data->UserData) += data->EventKey == ImGuiKey_UpArrow ? -1 : 1;
+    }
+    return 0;
+}
+
+// The start of a line of text, shown dimmed or not.
+void text(std::string_view value, bool dim = false)
+{
+    if (dim) {
+        textDim(value);
+    } else {
+        ImGui::TextUnformatted(value.data(), value.data() + value.size());
+    }
+}
+
+} // namespace
+
+std::optional<SearchQuery> SearchThrottle::update(const SearchQuery& query, double now)
+{
+    if (query == sent_) {
+        held_ = false;
+        return std::nullopt;
+    }
+    // A frame asked for at exactly the due time must not come out a hair early.
+    constexpr double slack = 1e-6;
+    if (sentAt_ && now - *sentAt_ < interval_ - slack) {
+        held_ = true;
+        return std::nullopt;
+    }
+    sent_ = query;
+    sentAt_ = now;
+    held_ = false;
+    return query;
+}
+
+std::optional<double> SearchThrottle::dueIn(double now) const
+{
+    if (!held_ || !sentAt_) {
+        return std::nullopt;
+    }
+    return std::max(0.0, *sentAt_ + interval_ - now);
+}
+
+void SearchPanel::focus()
+{
+    focusRequested_ = true;
+}
+
+void SearchPanel::setText(std::string_view text)
+{
+    const std::size_t size = std::min(text.size(), text_.size() - 1);
+    std::memcpy(text_.data(), text.data(), size);
+    text_[size] = '\0';
+    query_.text.assign(text_.data(), size);
+}
+
+void SearchPanel::setFilters(SearchFilters filters)
+{
+    query_.filters = std::move(filters);
+}
+
+void SearchPanel::setSort(SearchSort sort)
+{
+    sortRequested_ = sort;
+}
+
+void SearchPanel::selectRow(std::size_t row)
+{
+    rowRequested_ = row;
+}
+
+void SearchPanel::playSelected()
+{
+    playRequested_ = true;
+}
+
+void SearchPanel::openFilters()
+{
+    filtersRequested_ = true;
+}
+
+SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
+                                 SelectionModel& selection)
+{
+    SearchCommands commands;
+    const double now = ImGui::GetTime();
+
+    // Only the results of the query sent last: an older query's are stale.
+    if (library.searchResults && library.searchResults != shown_ &&
+        library.searchResults->query == throttle_.sent()) {
+        accept(library.searchResults, now, commands);
+    }
+    if (player.tune != playingTune_) {
+        playingTune_ = player.tune;
+        playingMd5_ = player.tune ? library::Md5::fromHex(player.tune->md5) : std::nullopt;
+    }
+
+    if (focusRequested_) {
+        ImGui::SetNextWindowFocus();
+    }
+    if (ImGui::Begin(searchPanelName, open)) {
+        drawSearchRow(selection, commands);
+        drawFilterTags();
+        drawStatusLine(library, commands);
+        drawTable(selection, commands);
+    }
+    ImGui::End();
+
+    if (query_ != lastQuery_) {
+        lastQuery_ = query_;
+        changedAt_ = now;
+        latencyShown_ = queryIsEmpty(query_);
+    }
+    // Also while the panel is hidden: a query set by a debug action still goes out.
+    if (auto query = throttle_.update(query_, now)) {
+        commands.search = std::move(query);
+    }
+    commands.redrawIn = throttle_.dueIn(now);
+    return commands;
+}
+
+void SearchPanel::accept(std::shared_ptr<const SearchResults> results, double now,
+                         SearchCommands& commands)
+{
+    const bool newSearch = !shown_ || !sameSearch(shown_->query, results->query);
+    shown_ = std::move(results);
+    selectedRow_.reset();
+    if (newSearch) {
+        // Other words or filters: a new list, read from the top.
+        selected_.reset();
+        scrollToTop_ = true;
+    } else if (selected_ && shown_->index) {
+        // Another order, or a new index: keep the selected tune, found again by path when
+        // the index is new.
+        std::optional<std::uint32_t> tune;
+        if (selected_->index == shown_->index) {
+            tune = selected_->tune;
+        } else if (selected_->index) {
+            tune = shown_->index->findPath(selected_->index->tune(selected_->tune).path);
+        }
+        const auto& hits = shown_->hits;
+        const auto found = tune ? std::find_if(hits.begin(), hits.end(),
+                                               [&](const library::SearchHit& hit) {
+                                                   return hit.tune == *tune;
+                                               })
+                                : hits.end();
+        if (found != hits.end()) {
+            selectedRow_ = static_cast<std::size_t>(found - hits.begin());
+            selected_ = Selected{shown_->index, *tune};
+            scrollToSelection_ = true;
+        } else {
+            selected_.reset();
+        }
+    }
+    // Without an index there was nothing to search; the service searches again when the
+    // first index comes, and that's when the user sees results.
+    if (!latencyShown_ && shown_->index && shown_->query == query_) {
+        latencyShown_ = true;
+        commands.shown = SearchCommands::Shown{shown_->query.text, shown_->hits.size(),
+                                               shown_->seconds, now - changedAt_};
+    }
+}
+
+void SearchPanel::drawSearchRow(SelectionModel& selection, SearchCommands& commands)
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const std::size_t filterCount = filterTags(query_.filters).size();
+    // "###filters": the same button whatever count it shows.
+    const std::string filterLabel =
+        filterCount > 0 ? "Filters (" + std::to_string(filterCount) + ")###filters" : "Filters###filters";
+    const float buttonWidth =
+        ImGui::CalcTextSize(filterLabel.c_str(), nullptr, true).x + style.FramePadding.x * 2.0f;
+    ImGui::SetNextItemWidth(
+        std::max(ImGui::GetFontSize() * 4.0f,
+                 ImGui::GetContentRegionAvail().x - buttonWidth - style.ItemSpacing.x));
+    if (focusRequested_) {
+        ImGui::SetKeyboardFocusHere();
+        focusRequested_ = false;
+    }
+    constexpr ImGuiInputTextFlags flags =
+        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
+        ImGuiInputTextFlags_EscapeClearsAll | ImGuiInputTextFlags_AutoSelectAll;
+    int move = 0;
+    const bool entered = ImGui::InputTextWithHint(
+        "##search", "Search titles, authors, released, paths, STIL\xE2\x80\xA6", text_.data(),
+        text_.size(), flags, historyCallback, &move);
+    const bool typing = ImGui::IsItemActive();
+    if (std::string_view(text_.data()) != query_.text) {
+        query_.text = text_.data();
+    }
+    if (move != 0) {
+        moveSelection(move, selection);
+    }
+    if (typing) {
+        if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) {
+            moveSelection(static_cast<std::ptrdiff_t>(pageRows_), selection);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) {
+            moveSelection(-static_cast<std::ptrdiff_t>(pageRows_), selection);
+        }
+    }
+    if (entered && !queryIsEmpty(query_)) {
+        if (!selectedRow_) {
+            select(0, selection);
+        }
+        if (selectedRow_) {
+            play(*selectedRow_, commands);
+        }
+    }
+
+    ImGui::SameLine();
+    if (ImGui::Button(filterLabel.c_str()) || filtersRequested_) {
+        ImGui::OpenPopup(filtersPopupName);
+        filtersRequested_ = false;
+    }
+    ImGui::SetItemTooltip("Chip, clock, SIDs, format, speed, subtunes, length, year, category, "
+                          "STIL and BUGlist");
+    // Under the button, lined up with its right edge, so it doesn't cover the field.
+    const ImVec2 button = ImGui::GetItemRectMax();
+    ImGui::SetNextWindowPos(ImVec2(button.x, button.y + style.ItemSpacing.y * 0.5f),
+                            ImGuiCond_Appearing, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 26.0f, 0.0f),
+                                        ImVec2(FLT_MAX, FLT_MAX));
+    if (ImGui::BeginPopup(filtersPopupName)) {
+        drawFiltersPopup();
+        ImGui::EndPopup();
+    }
+}
+
+void SearchPanel::drawFilterTags()
+{
+    const std::vector<FilterTag> tags = filterTags(query_.filters);
+    if (tags.empty()) {
+        return;
+    }
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    std::optional<FilterKind> remove;
+    bool clearAll = false;
+    for (std::size_t i = 0; i <= tags.size(); ++i) {
+        const bool last = i == tags.size();
+        if (last && tags.size() < 2) {
+            break;
+        }
+        // The multiplication sign, as a "remove" cross.
+        const std::string label = last ? "Clear all" : tags[i].label + "  \xC3\x97";
+        const float width = ImGui::CalcTextSize(label.c_str()).x + style.FramePadding.x * 2.0f;
+        if (i > 0) {
+            ImGui::SameLine();
+            if (ImGui::GetCursorScreenPos().x + width > right) {
+                ImGui::NewLine();
+            }
+        }
+        ImGui::PushID(static_cast<int>(i));
+        if (ImGui::SmallButton(label.c_str())) {
+            if (last) {
+                clearAll = true;
+            } else {
+                remove = tags[i].kind;
+            }
+        }
+        ImGui::SetItemTooltip(last ? "Remove every filter" : "Remove this filter");
+        ImGui::PopID();
+    }
+    if (clearAll) {
+        query_.filters = {};
+    } else if (remove) {
+        clearFilter(query_.filters, *remove);
+    }
+}
+
+void SearchPanel::drawStatusLine(const LibraryView& library, SearchCommands& commands)
+{
+    const library::LibraryStatus* status = library.status;
+    const bool busy = status != nullptr && status->activity != LibraryActivity::Idle;
+    if (!library.index) {
+        textDim(status != nullptr ? progressText(*status) : "No library");
+        return;
+    }
+    const LibraryIndex& index = *library.index;
+    if (index.mode() == IndexMode::Empty) {
+        ImGui::AlignTextToFramePadding();
+        textDim("No tunes to search: set the HVSC folder, or a Songlengths.md5 on its own.");
+        ImGui::SameLine();
+        if (ImGui::Button("Settings\xE2\x80\xA6")) {
+            commands.openSettings = true;
+        }
+    } else {
+        std::string line;
+        bool dim = false;
+        if (queryIsEmpty(query_)) {
+            line = "Type to search " + countText(index.size()) + " tunes";
+            if (index.hvscVersion() != 0) {
+                line += " (HVSC #" + std::to_string(index.hvscVersion()) + ")";
+            }
+            dim = true;
+        } else if (!shown_ || !sameSearch(shown_->query, query_)) {
+            line = shown_ ? resultCountText(shown_->hits.size(), shown_->seconds) : "Searching\xE2\x80\xA6";
+            dim = true; // the results of the words or filters before
+        } else {
+            line = resultCountText(shown_->hits.size(), shown_->seconds);
+        }
+        text(line, dim);
+        if (index.mode() == IndexMode::SongLengthsOnly) {
+            ImGui::SameLine();
+            textDim("\xC2\xB7 from Songlengths.md5 alone: set the HVSC folder to play them");
+        }
+    }
+    if (busy) {
+        ImGui::SameLine();
+        textDim("\xC2\xB7 " + progressText(*status));
+    }
+    if (status != nullptr && !status->problems.empty()) {
+        ImGui::SameLine();
+        ImGui::TextColored(widgets::errorColor(), "%zu problem%s", status->problems.size(),
+                           status->problems.size() == 1 ? "" : "s");
+        if (ImGui::BeginItemTooltip()) {
+            for (const std::string& problem : status->problems) {
+                ImGui::BulletText("%s", problem.c_str());
+            }
+            ImGui::EndTooltip();
+        }
+    }
+    if (queryIsEmpty(query_) && index.mode() != IndexMode::Empty) {
+        ImGui::PushTextWrapPos(0.0f);
+        textDim("Every word must be somewhere in the title, author, released, path or STIL "
+                "entry; \"quotes\" keep a phrase together. Filters alone list every tune that "
+                "passes them.");
+        ImGui::PopTextWrapPos();
+    }
+}
+
+void SearchPanel::syncRangeFields()
+{
+    const SearchFilters& f = query_.filters;
+    const std::string texts[] = {countRangeText(f.minSubtunes, f.maxSubtunes),
+                                 lengthRangeText(f.minLengthMs, f.maxLengthMs),
+                                 countRangeText(f.minYear, f.maxYear)};
+    std::array<char, 32>* fields[] = {&subtunesText_, &lengthText_, &yearText_};
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (rangeEditing_[i]) {
+            continue;
+        }
+        const std::size_t size = std::min(texts[i].size(), fields[i]->size() - 1);
+        std::memcpy(fields[i]->data(), texts[i].data(), size);
+        (*fields[i])[size] = '\0';
+        rangeInvalid_[i] = false;
+    }
+}
+
+void SearchPanel::drawFiltersPopup()
+{
+    SearchFilters& f = query_.filters;
+    syncRangeFields();
+    if (!ImGui::BeginTable("filters", 2, ImGuiTableFlags_SizingFixedFit)) {
+        return;
+    }
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+
+    using library::Category;
+    using library::SidModel;
+    using library::SongSpeed;
+    using library::TuneFormat;
+    using library::VideoStandard;
+
+    rowLabel("Chip", true);
+    const Toggle chips[] = {
+        {"6581", bit(SidModel::Mos6581)},
+        {"8580", bit(SidModel::Mos8580)},
+        {"Either", bit(SidModel::Both), "The header says the tune plays on both"},
+        {"Unknown", bit(SidModel::Unknown)},
+    };
+    bitToggles("chips", f.chips, chips);
+
+    rowLabel("Clock", true);
+    const Toggle clocks[] = {
+        {"PAL", bit(VideoStandard::Pal)},
+        {"NTSC", bit(VideoStandard::Ntsc)},
+        {"Either", bit(VideoStandard::Both), "The header says the tune plays on both"},
+        {"Unknown", bit(VideoStandard::Unknown)},
+    };
+    bitToggles("clocks", f.clocks, clocks);
+
+    rowLabel("SIDs", true);
+    {
+        // Any, 1, 2, 3, 2 or more: (min, max), 0 open.
+        constexpr std::pair<std::uint8_t, std::uint8_t> choices[] = {{0, 0}, {1, 1}, {2, 2}, {3, 3}, {2, 0}};
+        const char* const labels[] = {"Any", "1", "2", "3", "2+"};
+        int selected = -1;
+        for (int i = 0; i < 5; ++i) {
+            if (choices[i].first == f.minSids && choices[i].second == f.maxSids) {
+                selected = i;
+            }
+        }
+        if (widgets::segmented("sids", selected, labels)) {
+            f.minSids = choices[selected].first;
+            f.maxSids = choices[selected].second;
+        }
+    }
+
+    rowLabel("Format", true);
+    const Toggle formats[] = {
+        {"PSID", bit(TuneFormat::Psid)},
+        {"RSID", bit(TuneFormat::Rsid), "Tunes that need a real C64 environment"},
+    };
+    bitToggles("formats", f.formats, formats);
+
+    rowLabel("Speed", true);
+    const Toggle speeds[] = {
+        {"VBI", bit(SongSpeed::Vbi), "Played at the video interrupt (50 Hz PAL, 60 Hz NTSC)"},
+        {"CIA", bit(SongSpeed::Cia), "Played by a CIA timer, at any rate"},
+    };
+    bitToggles("speeds", f.speeds, speeds);
+
+    const auto rangeRow = [this](std::size_t which, const char* label, const char* hint,
+                                 std::array<char, 32>& field, auto parse, auto apply) {
+        rowLabel(label, true);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool invalid = rangeInvalid_[which];
+        if (invalid) {
+            ImVec4 tint = widgets::errorColor();
+            tint.w = 0.35f;
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, tint);
+        }
+        ImGui::PushID(label);
+        const bool edited = ImGui::InputTextWithHint("##range", hint, field.data(), field.size());
+        ImGui::PopID();
+        rangeEditing_[which] = ImGui::IsItemActive();
+        if (invalid) {
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("Not a range: %s", hint);
+        }
+        if (edited) {
+            const auto range = parse(std::string_view(field.data()));
+            rangeInvalid_[which] = !range;
+            if (range) {
+                apply(*range);
+            }
+        }
+    };
+    rangeRow(0, "Subtunes", "e.g. 2-10, 5+, 1",
+             subtunesText_, [](std::string_view t) { return parseCountRange(t, library::maxSongs); },
+             [&f](NumberRange r) {
+                 f.minSubtunes = static_cast<std::uint16_t>(r.min);
+                 f.maxSubtunes = static_cast<std::uint16_t>(r.max);
+             });
+    rangeRow(1, "Length", "e.g. 1:00-3:00, 5:00+ (any subtune)", lengthText_,
+             [](std::string_view t) { return parseLengthRange(t); },
+             [&f](NumberRange r) {
+                 f.minLengthMs = r.min;
+                 f.maxLengthMs = r.max;
+             });
+    rangeRow(2, "Year", "e.g. 1985-1989, 1990+", yearText_,
+             [](std::string_view t) { return parseYearRange(t); },
+             [&f](NumberRange r) {
+                 f.minYear = static_cast<std::uint16_t>(r.min);
+                 f.maxYear = static_cast<std::uint16_t>(r.max);
+             });
+
+    rowLabel("Category", true);
+    const Toggle categories[] = {
+        {"Musicians", bit(Category::Musicians)},
+        {"Games", bit(Category::Games)},
+        {"Demos", bit(Category::Demos)},
+        {"Other", bit(Category::Other), "Folders of your own in the collection"},
+    };
+    bitToggles("categories", f.categories, categories);
+
+    const auto yesNo = [](const char* id, const char* label, std::optional<bool>& value) {
+        rowLabel(label, true);
+        const char* const labels[] = {"Any", "Yes", "No"};
+        int selected = !value ? 0 : *value ? 1 : 2;
+        if (widgets::segmented(id, selected, labels)) {
+            value = selected == 0 ? std::nullopt : std::optional<bool>(selected == 1);
+        }
+    };
+    yesNo("stil", "STIL entry", f.hasStil);
+    yesNo("bug", "In BUGlist", f.hasBug);
+    ImGui::EndTable();
+
+    ImGui::Spacing();
+    ImGui::BeginDisabled(!f.any());
+    if (ImGui::Button("Clear filters")) {
+        f = {};
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    textDim("Header filters leave out tunes without a header.");
+}
+
+void SearchPanel::readSortSpecs()
+{
+    ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs();
+    if (specs == nullptr) {
+        return;
+    }
+    if (sortRequested_) {
+        const SearchSort sort = *sortRequested_;
+        sortRequested_.reset();
+        if (sort.key == SortKey::Relevance) {
+            if (const int column = columnOf(query_.sort.key); column >= 0) {
+                ImGui::TableSetColumnSortDirection(column, ImGuiSortDirection_None, false);
+            }
+        } else if (const int column = columnOf(sort.key); column >= 0) {
+            ImGui::TableSetColumnSortDirection(
+                column, sort.descending ? ImGuiSortDirection_Descending : ImGuiSortDirection_Ascending,
+                false);
+        }
+        specs = ImGui::TableGetSortSpecs();
+    }
+    if (specs == nullptr || !specs->SpecsDirty) {
+        return;
+    }
+    SearchSort sort;
+    if (specs->SpecsCount > 0) {
+        sort.key = static_cast<SortKey>(specs->Specs[0].ColumnUserID);
+        sort.descending = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+    }
+    query_.sort = sort;
+    specs->SpecsDirty = false;
+}
+
+void SearchPanel::handleTableKeys(SelectionModel& selection, SearchCommands& commands)
+{
+    // A text field has them: the search field moves the selection itself.
+    if (ImGui::GetIO().WantTextInput) {
+        return;
+    }
+    // Routed to this panel while it or its table has the focus; owning the keys keeps
+    // ImGui's own keyboard navigation from moving between the rows as well.
+    constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
+    const auto page = static_cast<std::ptrdiff_t>(pageRows_);
+    const auto all = static_cast<std::ptrdiff_t>(shown_ ? shown_->hits.size() : 0);
+    if (ImGui::Shortcut(ImGuiKey_DownArrow, repeat)) {
+        moveSelection(1, selection);
+    }
+    if (ImGui::Shortcut(ImGuiKey_UpArrow, repeat)) {
+        moveSelection(-1, selection);
+    }
+    if (ImGui::Shortcut(ImGuiKey_PageDown, repeat)) {
+        moveSelection(page, selection);
+    }
+    if (ImGui::Shortcut(ImGuiKey_PageUp, repeat)) {
+        moveSelection(-page, selection);
+    }
+    if (ImGui::Shortcut(ImGuiKey_Home)) {
+        moveSelection(-all, selection);
+    }
+    if (ImGui::Shortcut(ImGuiKey_End)) {
+        moveSelection(all, selection);
+    }
+    const bool enter = ImGui::Shortcut(ImGuiKey_Enter);
+    if ((ImGui::Shortcut(ImGuiKey_KeypadEnter) || enter) && selectedRow_) {
+        play(*selectedRow_, commands);
+    }
+}
+
+void SearchPanel::moveSelection(std::ptrdiff_t delta, SelectionModel& selection)
+{
+    if (!shown_ || shown_->hits.empty() || queryIsEmpty(query_)) {
+        return;
+    }
+    const auto count = static_cast<std::ptrdiff_t>(shown_->hits.size());
+    // Without a selection, moving down starts just above the first row and moving up just
+    // below the last: Down selects the first, End the last, Up the last.
+    const std::ptrdiff_t from = selectedRow_ ? static_cast<std::ptrdiff_t>(*selectedRow_)
+                                             : (delta > 0 ? -1 : count);
+    const std::ptrdiff_t row = std::clamp<std::ptrdiff_t>(from + delta, 0, count - 1);
+    select(static_cast<std::size_t>(row), selection);
+    scrollToSelection_ = true;
+}
+
+void SearchPanel::select(std::size_t row, SelectionModel& selection)
+{
+    if (!shown_ || !shown_->index || row >= shown_->hits.size()) {
+        return;
+    }
+    selectedRow_ = row;
+    const std::uint32_t tune = shown_->hits[row].tune;
+    selected_ = Selected{shown_->index, tune};
+    const LibraryTune& t = shown_->index->tune(tune);
+    selection.select(LibrarySelection{t.md5, std::string(t.path), 0}, SelectionModel::Source::Search);
+}
+
+void SearchPanel::play(std::size_t row, SearchCommands& commands) const
+{
+    if (!shown_ || !shown_->index || row >= shown_->hits.size()) {
+        return;
+    }
+    const LibraryIndex& index = *shown_->index;
+    // Empty with Songlengths.md5 alone: there's no file to play.
+    const std::filesystem::path file = index.filePath(index.tune(shown_->hits[row].tune));
+    if (file.empty()) {
+        return;
+    }
+    const std::u8string path = file.u8string();
+    commands.play = PlayRequest{std::string(path.begin(), path.end()), 0};
+}
+
+void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
+{
+    handleTableKeys(selection, commands);
+
+    constexpr ImGuiTableFlags flags =
+        ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable |
+        ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_ScrollY |
+        ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
+    const float height = std::max(ImGui::GetFrameHeight() * 3.0f, ImGui::GetContentRegionAvail().y);
+    if (!ImGui::BeginTable("results", static_cast<int>(std::size(columns)), flags, ImVec2(0.0f, height))) {
+        return;
+    }
+    ImGui::TableSetupScrollFreeze(0, 1);
+    for (const Column& column : columns) {
+        if (column.widest != nullptr) {
+            // The header's name and, mostly, its sort arrow (a full arrow's room took 60 pt
+            // from the text columns in the default layout).
+            const float width = std::max(ImGui::CalcTextSize(column.name).x + ImGui::GetFontSize() * 0.7f,
+                                         ImGui::CalcTextSize(column.widest).x);
+            ImGui::TableSetupColumn(column.name, ImGuiTableColumnFlags_WidthFixed | column.flags,
+                                    width, static_cast<ImGuiID>(column.key));
+        } else {
+            ImGui::TableSetupColumn(column.name, ImGuiTableColumnFlags_WidthStretch | column.flags,
+                                    column.weight, static_cast<ImGuiID>(column.key));
+        }
+    }
+    ImGui::TableHeadersRow();
+    readSortSpecs();
+
+    const float rowHeight = ImGui::GetTextLineHeight() + ImGui::GetStyle().CellPadding.y * 2.0f;
+    pageRows_ = std::max<std::size_t>(1, static_cast<std::size_t>((height - rowHeight) / rowHeight) - 1);
+    if (scrollToTop_) {
+        ImGui::SetScrollY(0.0f);
+        scrollToTop_ = false;
+    }
+
+    const bool current = shown_ && shown_->index && !queryIsEmpty(query_);
+    if (rowRequested_) {
+        if (current) {
+            select(*rowRequested_, selection);
+            scrollToSelection_ = true;
+        }
+        rowRequested_.reset();
+    }
+    if (playRequested_ && selectedRow_) {
+        play(*selectedRow_, commands);
+    }
+    playRequested_ = false;
+    const std::size_t rows = current ? shown_->hits.size() : 0;
+    if (current && rows == 0 && sameSearch(shown_->query, query_)) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        textDim("No tunes match.");
+    }
+
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(rows));
+    if (scrollToSelection_ && selectedRow_ && *selectedRow_ < rows) {
+        clipper.IncludeItemByIndex(static_cast<int>(*selectedRow_));
+    }
+    const ImVec4 playingColor = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+    while (clipper.Step()) {
+        const LibraryIndex& index = *shown_->index;
+        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+            const auto r = static_cast<std::size_t>(row);
+            const LibraryTune& tune = index.tune(shown_->hits[r].tune);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::PushID(row);
+            const bool isSelected = selectedRow_ == r;
+            constexpr ImGuiSelectableFlags rowFlags =
+                ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick;
+            if (ImGui::Selectable("##row", isSelected, rowFlags)) {
+                select(r, selection);
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    play(r, commands);
+                }
+            }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                select(r, selection);
+            }
+            if (ImGui::BeginPopupContextItem("row")) {
+                const bool playable = !index.filePath(tune).empty();
+                if (ImGui::MenuItem("Play", "Enter", false, playable)) {
+                    play(r, commands);
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Copy Path")) {
+                    ImGui::SetClipboardText(std::string(tune.path).c_str());
+                }
+                if (ImGui::MenuItem("Copy MD5")) {
+                    ImGui::SetClipboardText(tune.md5.hex().c_str());
+                }
+                ImGui::EndPopup();
+            }
+            if (isSelected && scrollToSelection_) {
+                ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
+                scrollToSelection_ = false;
+            }
+            ImGui::SameLine(0.0f, 0.0f);
+            if (playingMd5_ && tune.md5 == *playingMd5_) {
+                // The tune that's loaded: a play mark (the fonts have U+25B6) before it.
+                ImGui::TextColored(playingColor, "\xE2\x96\xB6");
+                ImGui::SameLine();
+            }
+            text(tuneTitle(tune), !tune.hasHeader);
+
+            ImGui::TableNextColumn();
+            text(tune.author);
+            ImGui::TableNextColumn();
+            text(tune.released);
+            ImGui::TableNextColumn();
+            text(tune.path, true);
+            ImGui::TableNextColumn();
+            if (tune.songs != 0) {
+                text(std::to_string(tune.songs));
+            }
+            ImGui::TableNextColumn();
+            text(tuneLengthText(index, tune));
+            if (tune.songs > 1 || index.lengthsMs(tune).size() > 1) {
+                if (ImGui::BeginItemTooltip()) {
+                    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+                    ImGui::TextUnformatted(tuneLengthsText(index, tune).c_str());
+                    ImGui::PopTextWrapPos();
+                    ImGui::EndTooltip();
+                }
+            }
+            ImGui::TableNextColumn();
+            text(tuneChipText(tune));
+            ImGui::TableNextColumn();
+            if (tune.sidCount != 0) {
+                text(std::to_string(tune.sidCount));
+            }
+            ImGui::TableNextColumn();
+            text(tuneFormatText(tune));
+            ImGui::PopID();
+        }
+    }
+    clipper.End();
+    // A selection that isn't in the clipped range any more (the list got shorter).
+    scrollToSelection_ = false;
+    ImGui::EndTable();
+}
+
+} // namespace flipsid::ui

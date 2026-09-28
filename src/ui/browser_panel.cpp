@@ -144,9 +144,10 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
     const LibraryIndex& index = *tree_.index();
     if (cursor_->kind == BrowserRow::Kind::Tune) {
         const LibraryTune& tune = index.tune(cursor_->item);
-        selection.select({tune.md5, std::string(tune.path)});
+        selection.select({tune.md5, std::string(tune.path)}, SelectionModel::Source::Browser);
     } else {
-        selection.select({std::nullopt, std::string(index.folders()[cursor_->item].path)});
+        selection.select({std::nullopt, std::string(index.folders()[cursor_->item].path)},
+                         SelectionModel::Source::Browser);
     }
     selectionGeneration_ = selection.generation();
 }
@@ -163,7 +164,7 @@ void BrowserPanel::activate(std::size_t row, Commands& commands)
         return;
     }
     if (std::string file = tuneFile(*tree_.index(), r.item); !file.empty()) {
-        commands.playFile = Commands::PlayFile{std::move(file), 0};
+        commands.playFile = PlayRequest{std::move(file), 0};
     }
 }
 
@@ -244,7 +245,7 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
     const std::string file = tuneFile(index, tune);
     const bool playable = !file.empty();
     if (ImGui::MenuItem("Play", "Enter", false, playable)) {
-        commands.playFile = Commands::PlayFile{file, 0};
+        commands.playFile = PlayRequest{file, 0};
     }
     if (ImGui::BeginMenu("Play Subtune", playable && t.songs > 1)) {
         for (std::uint32_t s = 1; s <= t.songs; ++s) {
@@ -255,7 +256,7 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
                 length = formatSongLength(*ms);
             }
             if (ImGui::MenuItem(label, length.c_str())) {
-                commands.playFile = Commands::PlayFile{file, s};
+                commands.playFile = PlayRequest{file, s};
             }
         }
         ImGui::EndMenu();

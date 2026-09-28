@@ -910,7 +910,7 @@ void App::runDebugAction()
         if (!tune) {
             logWarn("debug action: the library has no %s", path.c_str());
         } else if (play) {
-            commands.playFile = ui::Commands::PlayFile{
+            commands.playFile = ui::PlayRequest{
                 utf8FromPath(index->filePath(index->tune(*tune))), 0};
             applyLibraryCommands(commands);
             commands.playFile.reset();

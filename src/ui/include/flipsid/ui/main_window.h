@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Everything inside the app window: the menu bar, the status bar, and a dockspace with the
-// player's panels (Now Playing, Transport, Engine, Output) and the library's (Browser, Tune
-// Info; library_panels.h). Pure ImGui: it shows a PlayerSnapshot and a LibraryView and
-// hands what the user asked for back as Commands, which the app carries out on the Player,
-// the AudioOutput and the library after the frame. So the panels need no threads or
-// devices, and the tests draw them with made-up snapshots.
+// player's panels (Now Playing, Transport, Engine, Output) and the library's (Browser,
+// Search, Tune Info; library_panels.h, search_panel.h). Pure ImGui: it shows a
+// PlayerSnapshot and a LibraryView and hands what the user asked for back as Commands,
+// which the app carries out on the Player, the AudioOutput and the library after the
+// frame. So the panels need no threads or devices, and the tests draw them with made-up
+// snapshots.
 
 #pragma once
 
@@ -13,6 +14,8 @@
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
 #include <flipsid/ui/library_panels.h>
+#include <flipsid/ui/library_view.h>
+#include <flipsid/ui/search_panel.h>
 #include <flipsid/ui/selection.h>
 
 #include <array>
@@ -64,16 +67,15 @@ struct Commands {
     std::optional<float> volume;       // linear gain
     std::optional<bool> muted;
 
-    // The library's panels (library_panels.h).
-    struct PlayFile {
-        std::string path;          // UTF-8
-        std::uint32_t subtune = 0; // 1-based; 0 for the tune's start subtune
-    };
-    std::optional<PlayFile> playFile;
-    std::optional<std::string> reveal;        // show this file or folder (UTF-8) in the file manager
-    bool refreshLibrary = false;              // check the collection for changes
-    bool rereadLibrary = false;               // read every tune in it again
-    std::optional<std::string> browserFilter; // the browser's filter text changed; "" is none
+    // The library's panels (library_panels.h, search_panel.h).
+    std::optional<PlayRequest> playFile;        // open this tune from the library
+    std::optional<std::string> reveal;          // show this file or folder (UTF-8) in the file manager
+    bool refreshLibrary = false;                // check the collection for changes
+    bool rereadLibrary = false;                 // read every tune in it again
+    std::optional<std::string> browserFilter;   // the browser's filter text changed; "" is none
+    std::optional<library::SearchQuery> search; // LibraryService::search()
+    std::optional<double> redrawIn;             // seconds: draw again then, without input
+    std::optional<SearchCommands::Shown> searchShown; // new results on screen, for the log
 };
 
 class MainWindow {
@@ -85,6 +87,7 @@ public:
 
     // The library selection the panels share (selection.h).
     SelectionModel& selection() { return selection_; }
+    const SelectionModel& selection() const { return selection_; }
     // Opens the Browser at a tune of the current index: its folders open, selected and
     // scrolled to.
     void showInBrowser(std::uint32_t tune);
@@ -96,6 +99,9 @@ public:
     // state).
     std::map<std::string, bool> panelVisibility() const;
     void setPanelVisibility(const std::map<std::string, bool>& panels);
+
+    // The Search panel, for what the user would otherwise type or click (debug actions).
+    SearchPanel& searchPanel() { return search_; }
 
 private:
     void drawMenuBar(Commands& commands);
@@ -114,6 +120,7 @@ private:
     bool showOutput_ = true;
     bool showBrowser_ = true;
     bool showTuneInfo_ = true;
+    bool showSearch_ = true;
     bool resetLayout_ = false;
     // The dockspace's size last frame, to keep the panels' proportions when it changes.
     float dockWidth_ = 0.0f;
@@ -138,6 +145,7 @@ private:
     SelectionModel selection_;
     BrowserPanel browser_;
     TuneInfoPanel tuneInfo_;
+    SearchPanel search_;
 };
 
 // The panel names, which also key their docking state in the ini file.

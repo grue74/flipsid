@@ -2,9 +2,9 @@
 //
 // The library's panels (DESIGN §5): the Browser, HVSC's folder tree with a filter box, and
 // Tune info, everything known about the selected tune (§5.3). Like the player's panels
-// they're pure ImGui: they draw what the app hands them in a LibraryView and ask for
-// things through Commands (main_window.h). The models they draw are browser_tree.h and
-// tune_details.h, which are tested without ImGui.
+// they're pure ImGui: they draw what the app hands them in a LibraryView (library_view.h)
+// and ask for things through Commands (main_window.h). The models they draw are
+// browser_tree.h and tune_details.h, which are tested without ImGui.
 
 #pragma once
 
@@ -13,6 +13,7 @@
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/player/player.h>
 #include <flipsid/ui/browser_tree.h>
+#include <flipsid/ui/library_view.h>
 #include <flipsid/ui/selection.h>
 #include <flipsid/ui/tune_details.h>
 
@@ -27,20 +28,6 @@
 namespace flipsid::ui {
 
 struct Commands;
-
-// The library as the panels show it; the app fills it in each frame.
-struct LibraryView {
-    std::shared_ptr<const library::LibraryIndex> index; // null until the first is built
-    const library::LibraryStatus* status = nullptr;
-    // An HVSC folder, a Songlengths.md5 or a STIL.txt is set in the settings.
-    bool configured = false;
-    // The browser's filter as far as it's done: the result for Commands::browserFilter's
-    // text, or an older one while the newest is still being worked on.
-    std::shared_ptr<const library::TreeFilterResult> filter;
-    bool filterBusy = false;
-    // What plays when Songlengths.md5 doesn't know a subtune (Settings).
-    std::uint32_t defaultSongLengthMs = 3 * 60 * 1000;
-};
 
 class BrowserPanel {
 public:

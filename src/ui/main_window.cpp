@@ -17,7 +17,8 @@ namespace flipsid::ui {
 namespace {
 
 constexpr const char* panelNames[] = {nowPlayingPanelName, transportPanelName, enginePanelName,
-                                      outputPanelName, browserPanelName, tuneInfoPanelName};
+                                      outputPanelName, browserPanelName, searchPanelName,
+                                      tuneInfoPanelName};
 
 constexpr std::int64_t seekStepMs = 10'000;
 
@@ -48,9 +49,11 @@ bool layoutKnowsAllPanels(ImGuiID dockspace)
     return true;
 }
 
-// The Browser down the left, tall, as file managers have their trees; Now Playing and
-// Transport in the middle, where the eye settles; Tune Info over Engine and Output on the
-// right. Engine and Output share a node as tabs, since both are set once and then left.
+// The Browser down the left, tall, as file managers have their trees, with Search as a
+// tab behind it: both are where playing starts, and Cmd/Ctrl+F brings Search to the front.
+// Now Playing and Transport in the middle, where the eye settles; Tune Info over Engine
+// and Output on the right. Engine and Output share a node as tabs, since both are set once
+// and then left.
 void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
 {
     ImGui::DockBuilderRemoveNode(dockspace);
@@ -72,6 +75,8 @@ void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
     // The Engine panel's rows need about 370 points of height; at the default 800-point
     // window this leaves them that.
     ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, 0.48f, &tuneInfo, &settings);
+    // Docked in this order, the Browser is the tab in front.
+    ImGui::DockBuilderDockWindow(searchPanelName, browser);
     ImGui::DockBuilderDockWindow(browserPanelName, browser);
     ImGui::DockBuilderDockWindow(nowPlayingPanelName, nowPlaying);
     ImGui::DockBuilderDockWindow(transportPanelName, transport);
@@ -136,7 +141,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         buildDefaultLayout(dockspace, viewport);
         resetLayout_ = false;
         showNowPlaying_ = showTransport_ = showEngine_ = showOutput_ = true;
-        showBrowser_ = showTuneInfo_ = true;
+        showBrowser_ = showSearch_ = showTuneInfo_ = true;
     }
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace)) {
         // The first time, the size the layout was saved (or built) at.
@@ -166,6 +171,17 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     if (showBrowser_) {
         browser_.draw(&showBrowser_, library, player, selection_, commands);
     }
+    if (showSearch_) {
+        SearchCommands search = search_.draw(&showSearch_, library, player, selection_);
+        commands.search = std::move(search.search);
+        if (search.play) {
+            commands.playFile = std::move(search.play);
+        }
+        commands.openSettings = commands.openSettings || search.openSettings;
+        commands.redrawIn = search.redrawIn;
+        commands.searchShown = std::move(search.shown);
+    }
+    // Last, so it shows what the Browser or Search selected in this frame.
     if (showTuneInfo_) {
         if (const auto tune = tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands)) {
             showBrowser_ = true;
@@ -208,6 +224,7 @@ std::map<std::string, bool> MainWindow::panelVisibility() const
             {enginePanelName, showEngine_},
             {outputPanelName, showOutput_},
             {browserPanelName, showBrowser_},
+            {searchPanelName, showSearch_},
             {tuneInfoPanelName, showTuneInfo_}};
 }
 
@@ -218,6 +235,7 @@ void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
                                                    {enginePanelName, &showEngine_},
                                                    {outputPanelName, &showOutput_},
                                                    {browserPanelName, &showBrowser_},
+                                                   {searchPanelName, &showSearch_},
                                                    {tuneInfoPanelName, &showTuneInfo_}};
     for (const auto& [name, show] : known) {
         if (const auto found = panels.find(name); found != panels.end()) {
@@ -238,6 +256,10 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& command
     }
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, ImGuiInputFlags_RouteGlobal)) {
         commands.quit = true;
+    }
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_F, ImGuiInputFlags_RouteGlobal)) {
+        showSearch_ = true;
+        search_.focus();
     }
 
     // The player's single keys. While text is being typed they edit the text instead.
@@ -305,6 +327,14 @@ void MainWindow::drawMenuBar(Commands& commands)
         if (ImGui::MenuItem("Open\xE2\x80\xA6", widgets::shortcutLabel('O'))) {
             commands.openFile = true;
         }
+        if (ImGui::MenuItem("Search Library\xE2\x80\xA6", widgets::shortcutLabel('F'))) {
+            showSearch_ = true;
+            search_.focus();
+        }
+        if (ImGui::MenuItem("Refresh Library")) {
+            commands.refreshLibrary = true;
+        }
+        ImGui::SetItemTooltip("Look through the collection again for new and changed tunes");
         if (ImGui::MenuItem("Settings\xE2\x80\xA6", widgets::shortcutLabel(','))) {
             commands.openSettings = true;
         }
@@ -320,6 +350,7 @@ void MainWindow::drawMenuBar(Commands& commands)
         ImGui::MenuItem(enginePanelName, nullptr, &showEngine_);
         ImGui::MenuItem(outputPanelName, nullptr, &showOutput_);
         ImGui::MenuItem(browserPanelName, nullptr, &showBrowser_);
+        ImGui::MenuItem(searchPanelName, nullptr, &showSearch_);
         ImGui::MenuItem(tuneInfoPanelName, nullptr, &showTuneInfo_);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout")) {

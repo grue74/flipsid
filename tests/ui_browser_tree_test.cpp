@@ -240,13 +240,19 @@ TEST_CASE("selection: found again by path, then by MD5")
 
     SelectionModel selection;
     const auto start = selection.generation();
-    selection.select({md5, "/MUSICIANS/H/Hubbard_Rob/Delta.sid"});
+    const LibrarySelection picked{md5, "/MUSICIANS/H/Hubbard_Rob/Delta.sid"};
+    selection.select(picked, SelectionModel::Source::Browser);
     CHECK(selection.generation() == start + 1);
-    selection.select({md5, "/MUSICIANS/H/Hubbard_Rob/Delta.sid"}); // the same: no change
+    selection.select(picked, SelectionModel::Source::Browser); // the same: no change
     CHECK(selection.generation() == start + 1);
+    // The same tune picked in another panel: that panel's now, so it's a change.
+    selection.select(picked, SelectionModel::Source::Search);
+    CHECK(selection.generation() == start + 2);
+    CHECK(selection.source() == SelectionModel::Source::Search);
     selection.clear();
     CHECK_FALSE(selection.selected());
-    CHECK(selection.generation() == start + 2);
+    CHECK(selection.source() == SelectionModel::Source::None);
+    CHECK(selection.generation() == start + 3);
 }
 
 } // namespace

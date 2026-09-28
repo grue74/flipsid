@@ -15,6 +15,8 @@ add_library(flipsid_ui STATIC
     main_window.cpp
     player_frames.cpp
     player_panels.cpp
+    search_format.cpp
+    search_panel.cpp
     selection.cpp
     settings_window.cpp
     theme.cpp
@@ -30,7 +32,7 @@ target_include_directories(flipsid_ui PUBLIC include)
 target_link_libraries(flipsid_ui PUBLIC ext::imgui flipsid::player flipsid::engines flipsid::output)
 # The Settings window edits the settings struct; the app loads and saves it.
 target_link_libraries(flipsid_ui PUBLIC flipsid::settings)
-# The Browser and Tune Info panels draw the library's index; the app runs the library.
+# The library's panels draw its index, searches and filters; the app runs the library.
 target_link_libraries(flipsid_ui PUBLIC flipsid::library)
 
 # About 106 KB of font data in the binary (DESIGN §5.5).

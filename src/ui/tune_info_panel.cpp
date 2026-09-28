@@ -246,7 +246,7 @@ std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& 
             ImGui::SameLine();
             if (ImGui::SmallButton("Play")) {
                 const std::u8string text = file.u8string();
-                commands.playFile = Commands::PlayFile{std::string(text.begin(), text.end()), 0};
+                commands.playFile = PlayRequest{std::string(text.begin(), text.end()), 0};
             }
         }
     }

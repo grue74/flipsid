@@ -42,6 +42,7 @@ add_executable(flipsid_tests
     render_options_test.cpp
     settings_test.cpp
     c64_roms_test.cpp
+    ui_search_test.cpp
     ui_settings_test.cpp
     ui_browser_tree_test.cpp
     ui_library_hvsc_test.cpp
