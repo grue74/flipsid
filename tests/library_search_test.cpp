@@ -87,6 +87,10 @@ TEST_CASE("search: folding")
     CHECK(foldForSearch("S\xC3\xB8ren \xC5\x81\xC3\xB3" "d\xC5\xBA") == "soren lodz");
     CHECK(foldForSearch("a\r\n  b\tc\xC2\xA0" "d") == "a b c d");
     CHECK(foldForSearch("2 \xC3\x97 3") == "2 \xC3\x97 3"); // × stays
+    // Decomposed (NFD), as file names made on HFS+ are: the combining accents go.
+    CHECK(foldForSearch("Mo\xCC\x88rk_Tune") == "mork_tune");       // Mörk
+    CHECK(foldForSearch("Ka\xCC\x88rlek") == foldForSearch("K\xC3\xA4rlek"));
+    CHECK(foldForSearch("E\xCC\x81lan \xCD\xAF") == "elan ");
     // Cyrillic as it is.
     CHECK(foldForSearch("\xD0\x96\xD1\x83\xD0\xBA") == "\xD0\x96\xD1\x83\xD0\xBA");
     CHECK(foldForSearch("bad \xFF byte") == "bad \xFF byte");

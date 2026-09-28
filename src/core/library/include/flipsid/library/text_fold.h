@@ -16,6 +16,8 @@ namespace flipsid::library {
 //  - ASCII letters to lower case;
 //  - Latin letters with diacritics (U+00C0-U+017F) to their base letters, and ligatures
 //    and the like to two letters (Æ ae, Œ oe, ß ss, Þ th, Ĳ ij);
+//  - combining diacritical marks (U+0300-U+036F) dropped, so decomposed text (NFD) folds
+//    as the precomposed letters do;
 //  - each run of whitespace and control characters, U+00A0 included, to one space;
 //  - everything else unchanged, bytes that aren't valid UTF-8 too.
 // The result has no bytes below 0x20 but the spaces, so a byte like '\x01' can separate

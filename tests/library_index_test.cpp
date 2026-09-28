@@ -11,6 +11,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <memory>
@@ -321,6 +322,20 @@ TEST_CASE("index: browser order")
     CHECK(compareBrowserOrder("/a/x.sid", "/a b/x.sid") < 0);
     CHECK(compareBrowserOrder("/a/x.sid", "/a_b/x.sid") < 0);
     CHECK(compareBrowserOrder("x.sid", "/x.sid") == 0);
+    // Accents and case outside ASCII are ignored too, for the user's own folders.
+    {
+        // Äänitteet, äijo, Élan, Öhman, and Mörk decomposed.
+        std::vector<std::string> names = {
+            "abba",  "Zak",           "\xC3\x84\xC3\xA4nitteet", "\xC3\xA4ijo",   "Beta",
+            "ohman", "\xC3\x89lan", "\xC3\x96hman",             "Mo\xCC\x88rk"};
+        std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
+            return compareBrowserOrder("/" + a + "/x.sid", "/" + b + "/x.sid") < 0;
+        });
+        const std::vector<std::string> expected = {
+            "\xC3\x84\xC3\xA4nitteet", "abba", "\xC3\xA4ijo", "Beta",   "\xC3\x89lan",
+            "Mo\xCC\x88rk",          "ohman", "\xC3\x96hman", "Zak"};
+        CHECK(names == expected);
+    }
 
     // Folders differing only in case stay apart, each whole.
     std::vector<test::TuneSpec> tunes;

@@ -56,19 +56,62 @@ std::string lookupPath(std::string_view path)
     return out;
 }
 
-// One name against another: ASCII case ignored, then the bytes.
-int compareName(std::string_view a, std::string_view b)
-{
-    const std::size_t n = std::min(a.size(), b.size());
-    for (std::size_t i = 0; i < n; ++i) {
-        const auto x = static_cast<unsigned char>(lowerAscii(a[i]));
-        const auto y = static_cast<unsigned char>(lowerAscii(b[i]));
-        if (x != y) {
-            return x < y ? -1 : 1;
+// A name as appendFolded() folds it, a byte at a time, for ordering: "Öhman" next to
+// "ohman" rather than after "Zak". Each character is folded on its own (runs of spaces
+// aren't merged), and without allocating: the sort compares names about a million times.
+class FoldedName {
+public:
+    explicit FoldedName(std::string_view name) : name_(name) {}
+
+    // The next byte; -1 at the end.
+    int next()
+    {
+        for (;;) {
+            if (at_ < folded_.size()) {
+                return static_cast<unsigned char>(folded_[at_++]);
+            }
+            if (i_ >= name_.size()) {
+                return -1;
+            }
+            const auto c = static_cast<unsigned char>(name_[i_]);
+            if (c < 0x80) {
+                // As appendFolded() does ASCII, without the call.
+                ++i_;
+                if (c <= 0x20 || c == 0x7F) {
+                    return ' ';
+                }
+                return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
+            }
+            const std::size_t length = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+            const std::string_view character = name_.substr(i_, length);
+            i_ += character.size();
+            folded_.clear(); // short enough to stay in the string's own buffer
+            appendFolded(folded_, character);
+            at_ = 0;
         }
     }
-    if (a.size() != b.size()) {
-        return a.size() < b.size() ? -1 : 1;
+
+private:
+    std::string_view name_;
+    std::size_t i_ = 0;
+    std::string folded_;
+    std::size_t at_ = 0;
+};
+
+// One name against another: folded (case and accents ignored), then the bytes.
+int compareName(std::string_view a, std::string_view b)
+{
+    FoldedName x(a);
+    FoldedName y(b);
+    for (;;) {
+        const int p = x.next();
+        const int q = y.next();
+        if (p != q) {
+            return p < q ? -1 : 1;
+        }
+        if (p < 0) {
+            break;
+        }
     }
     const int bytes = a.compare(b);
     return bytes < 0 ? -1 : (bytes > 0 ? 1 : 0);

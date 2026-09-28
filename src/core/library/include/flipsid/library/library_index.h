@@ -214,8 +214,9 @@ private:
 };
 
 // Browser order of two HVSC paths (LibraryIndex): negative when a comes first. Folder
-// names, then file names, in ASCII order ignoring case, ties broken by the bytes; a
-// folder's own files come before its subfolders.
+// names, then file names, compared as search folds them (text_fold.h: case and Latin
+// accents ignored, so "Öhman" sorts with "ohman"), ties broken by the bytes; a folder's
+// own files come before its subfolders.
 int compareBrowserOrder(std::string_view a, std::string_view b);
 
 } // namespace flipsid::library

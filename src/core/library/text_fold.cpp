@@ -56,6 +56,13 @@ void appendFolded(std::string& out, std::string_view utf8)
             const auto code = static_cast<std::uint32_t>(
                 ((c & 0x1F) << 6) | (static_cast<unsigned char>(utf8[i + 1]) & 0x3F));
             const char* fold = nullptr;
+            if (code >= 0x300 && code < 0x370) {
+                // A combining accent, as in names written decomposed (NFD: "o" + U+0308
+                // for "ö"), which HFS+ and many macOS tools do: it goes, as the precomposed
+                // letter's accent does.
+                i += 2;
+                continue;
+            }
             if (code <= 0xA0) {
                 // C1 controls, and the no-break space.
                 space();
