@@ -434,6 +434,38 @@ std::string lengthSourceText(LengthSource source)
     return {};
 }
 
+SubtuneNote fileNameSubtuneNote(const TuneInfo& tune, std::uint32_t subtune)
+{
+    const SubtuneRequest& request = tune.request;
+    if (request.source != SubtuneSource::FileName) {
+        return {};
+    }
+    std::string_view name = tune.path;
+    if (const auto slash = name.find_last_of("/\\"); slash != std::string_view::npos) {
+        name.remove_prefix(slash + 1);
+    }
+    const std::string asks =
+        "The file name, " + std::string(name) + ", asks for subtune " + std::to_string(request.subtune);
+    if (tune.requestInRange()) {
+        if (subtune != request.subtune) {
+            return {};
+        }
+        std::string tooltip = asks + ".";
+        if (tune.startSubtune != request.subtune) {
+            tooltip += "\nThe tune's own start subtune is " + std::to_string(tune.startSubtune) + ".";
+        }
+        return {"(from the file name)", std::move(tooltip)};
+    }
+    if (subtune != tune.startSubtune) {
+        return {};
+    }
+    const std::string why = request.subtune == 0
+                                ? std::string("subtunes count from 1")
+                                : "the tune has " + std::to_string(tune.subtunes);
+    return {"(not the file name's " + std::to_string(request.subtune) + ")",
+            asks + ", but " + why + ",\nso it plays its start subtune."};
+}
+
 std::uint64_t msUntilNextSecond(std::uint64_t positionMs)
 {
     return 1000 - positionMs % 1000;

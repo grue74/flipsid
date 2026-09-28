@@ -84,6 +84,54 @@ TEST_CASE("ui format: short format names")
     CHECK(shortFormatName(tune) == "unknown");
 }
 
+TEST_CASE("ui format: Now Playing says when the file name picked the subtune")
+{
+    TuneInfo tune;
+    tune.path = "/Users/me/Music/Commando.3.sid";
+    tune.subtunes = 19;
+    tune.startSubtune = 1;
+
+    SUBCASE("nothing without a file name's request")
+    {
+        CHECK(fileNameSubtuneNote(tune, 1).note.empty());
+        tune.request = {3, SubtuneSource::Caller}; // --subtune 3, Play Subtune
+        CHECK(fileNameSubtuneNote(tune, 3).note.empty());
+        CHECK(fileNameSubtuneNote(tune, 3).tooltip.empty());
+    }
+    SUBCASE("the file name's subtune, while it's heard")
+    {
+        tune.request = {3, SubtuneSource::FileName};
+        const SubtuneNote note = fileNameSubtuneNote(tune, 3);
+        CHECK(note.note == "(from the file name)");
+        CHECK(note.tooltip == "The file name, Commando.3.sid, asks for subtune 3.\n"
+                              "The tune's own start subtune is 1.");
+        CHECK(fileNameSubtuneNote(tune, 1).note.empty()); // moved on to another one
+        CHECK(fileNameSubtuneNote(tune, 4).tooltip.empty());
+
+        tune.startSubtune = 3;
+        CHECK(fileNameSubtuneNote(tune, 3).tooltip ==
+              "The file name, Commando.3.sid, asks for subtune 3.");
+    }
+    SUBCASE("one the tune hasn't got: the start subtune plays instead")
+    {
+        tune.path = "C:\\Music\\Commando.30.sid";
+        tune.request = {30, SubtuneSource::FileName};
+        const SubtuneNote note = fileNameSubtuneNote(tune, 1);
+        CHECK(note.note == "(not the file name's 30)");
+        CHECK(note.tooltip == "The file name, Commando.30.sid, asks for subtune 30, but the tune "
+                              "has 19,\nso it plays its start subtune.");
+        CHECK(fileNameSubtuneNote(tune, 2).note.empty());
+        CHECK(fileNameSubtuneNote(tune, 19).note.empty());
+
+        tune.path = "Commando.0.sid";
+        tune.request = {0, SubtuneSource::FileName};
+        CHECK(fileNameSubtuneNote(tune, 1).note == "(not the file name's 0)");
+        CHECK(fileNameSubtuneNote(tune, 1).tooltip ==
+              "The file name, Commando.0.sid, asks for subtune 0, but subtunes count from 1,\n"
+              "so it plays its start subtune.");
+    }
+}
+
 TEST_CASE("ui format: chips of the header and of what plays")
 {
     TuneInfo tune;

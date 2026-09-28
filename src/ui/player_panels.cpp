@@ -241,7 +241,14 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
         // Inter's digits are tabular (DESIGN §5.5), so times and counts don't jitter.
         rowLabel("Subtune");
         ImGui::TextUnformatted(subtuneText(player).c_str());
-        if (tune->subtunes > 1 && tune->startSubtune != player.subtune) {
+        // Until the tune is heard, player.subtune may still be the last tune's.
+        const SubtuneNote fileNameNote =
+            player.tuneHeard ? fileNameSubtuneNote(*tune, player.subtune) : SubtuneNote{};
+        if (!fileNameNote.note.empty()) {
+            ImGui::SameLine();
+            textDim(fileNameNote.note);
+            ImGui::SetItemTooltip("%s", fileNameNote.tooltip.c_str());
+        } else if (tune->subtunes > 1 && tune->startSubtune != player.subtune) {
             ImGui::SameLine();
             ImGui::TextDisabled("(start %u)", tune->startSubtune);
         }
@@ -429,12 +436,22 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
         if (ImGui::BeginCombo("##subtune", subtuneText(player).c_str(),
                               ImGuiComboFlags_HeightLarge)) {
+            // The file name's subtune, when the tune has it (#208).
+            const std::uint32_t named =
+                loaded && player.tune->request.source == SubtuneSource::FileName &&
+                        player.tune->requestInRange()
+                    ? player.tune->request.subtune
+                    : 0;
             for (std::uint32_t i = 1; i <= count; ++i) {
-                char label[48];
+                char label[64];
                 const bool known = player.lengths && i <= player.lengths->size();
+                const bool start = loaded && i == player.tune->startSubtune;
+                const char* note = start && i == named ? "  (start, file name)"
+                                   : start             ? "  (start)"
+                                   : i == named        ? "  (file name)"
+                                                       : "";
                 std::snprintf(label, sizeof(label), "%u   %s%s", i,
-                              known ? formatTime((*player.lengths)[i - 1].ms).c_str() : "",
-                              loaded && i == player.tune->startSubtune ? "  (start)" : "");
+                              known ? formatTime((*player.lengths)[i - 1].ms).c_str() : "", note);
                 const bool selected = i == player.subtune;
                 if (ImGui::Selectable(label, selected) && !selected) {
                     commands.subtune = i;

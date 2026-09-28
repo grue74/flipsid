@@ -10,6 +10,8 @@
 #include <cmath>
 #include <cinttypes>
 #include <exception>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -77,7 +79,7 @@ std::uint16_t formatVersion(const std::vector<std::uint8_t>& data)
 
 std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const TuneFiles& files,
                                              const std::string& path, const char* md5,
-                                             std::uint16_t powerOnDelay)
+                                             std::uint16_t powerOnDelay, SubtuneRequest request)
 {
     const SidTuneInfo& header = *tune.getInfo();
     auto info = std::make_shared<TuneInfo>();
@@ -105,7 +107,41 @@ std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const TuneFile
     info->playAddress = header.playAddr();
     info->dataSize = header.c64dataLen();
     info->powerOnDelay = powerOnDelay;
+    info->request = request;
     return info;
+}
+
+SubtuneRequest subtuneRequest(const Command& command)
+{
+    if (command.subtuneSource == SubtuneSource::None ||
+        (command.subtuneSource == SubtuneSource::Caller && command.subtune == 0)) {
+        return {};
+    }
+    return {command.subtune, command.subtuneSource};
+}
+
+// A request the tune can't play, and what plays instead.
+void logPassedOver(const TuneInfo& info)
+{
+    const SubtuneRequest& request = info.request;
+    if (request.source == SubtuneSource::None || info.requestInRange()) {
+        return;
+    }
+    const std::string why = request.subtune == 0
+                                ? std::string("subtunes count from 1")
+                                : "the tune has " + std::to_string(info.subtunes);
+    if (request.source == SubtuneSource::FileName) {
+        std::string_view name = info.path;
+        if (const auto slash = name.find_last_of("/\\"); slash != std::string_view::npos) {
+            name.remove_prefix(slash + 1);
+        }
+        logWarn("the file name \"%.*s\" asks for subtune %u, but %s; playing the start subtune (%u)",
+                static_cast<int>(name.size()), name.data(), request.subtune, why.c_str(),
+                info.startSubtune);
+    } else {
+        logWarn("subtune %u was asked for \"%s\", but %s; playing the start subtune (%u)",
+                request.subtune, info.title.c_str(), why.c_str(), info.startSubtune);
+    }
 }
 
 std::optional<std::uint32_t> newestHold(std::optional<std::uint32_t> a,
@@ -399,10 +435,9 @@ void Worker::load(Command& command)
         char md5[SidTune::MD5_LENGTH + 1] = {};
         tune->createMD5New(md5);
         delay = powerOnDelayFor(md5);
-        info = makeTuneInfo(*tune, *files, command.name, md5, delay);
-        const std::uint32_t subtune = command.subtune >= 1 && command.subtune <= info->subtunes
-                                          ? command.subtune
-                                          : info->startSubtune;
+        info = makeTuneInfo(*tune, *files, command.name, md5, delay, subtuneRequest(command));
+        const std::uint32_t subtune =
+            info->requestInRange() ? info->request.subtune : info->startSubtune;
         const OutputFormat out = format();
         SessionParams params;
         params.files = files.get();
@@ -439,8 +474,12 @@ void Worker::load(Command& command)
     status_.tune = info;
     status_.tuneId = tuneId;
     status_.subtune = subtune_;
-    logInfo("Playing \"%s\" by %s, subtune %u of %u (%s); C64 ROMs: %s", info->title.c_str(),
-            info->author.c_str(), subtune_, info->subtunes, command.name.c_str(),
+    logPassedOver(*info);
+    const bool fromFileName =
+        info->request.source == SubtuneSource::FileName && info->requestInRange();
+    logInfo("Playing \"%s\" by %s, subtune %u of %u%s (%s); C64 ROMs: %s", info->title.c_str(),
+            info->author.c_str(), subtune_, info->subtunes,
+            fromFileName ? " from the file name" : "", command.name.c_str(),
             romsText(session->info().roms).c_str());
     if (info->basic && !session->info().roms.basic) {
         logWarn("\"%s\" is a BASIC program: it needs the C64's BASIC and KERNAL ROMs, which "

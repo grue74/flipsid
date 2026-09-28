@@ -240,25 +240,28 @@ void Player::closeOutput()
     d.unpark();
 }
 
-void Player::load(std::string path, std::uint32_t subtune)
+void Player::load(std::string path, std::uint32_t subtune, SubtuneSource source)
 {
     Command command;
     command.kind = Command::Kind::LoadFile;
     command.name = std::move(path);
     command.subtune = subtune;
+    command.subtuneSource = source;
     impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->startTransition(command, true);
     impl_->send(std::move(command));
     impl_->loadCommand = impl_->commandsSent;
 }
 
-void Player::load(std::span<const std::uint8_t> data, std::string name, std::uint32_t subtune)
+void Player::load(std::span<const std::uint8_t> data, std::string name, std::uint32_t subtune,
+                  SubtuneSource source)
 {
     Command command;
     command.kind = Command::Kind::LoadData;
     command.name = std::move(name);
     command.data.assign(data.begin(), data.end());
     command.subtune = subtune;
+    command.subtuneSource = source;
     impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->startTransition(command, true);
     impl_->send(std::move(command));

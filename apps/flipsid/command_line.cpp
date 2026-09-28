@@ -82,7 +82,8 @@ std::string_view usageText()
     return "Usage: flipsid [--subtune N] [file.sid]\n"
            "       flipsid --version | --help | --self-test\n"
            "\n"
-           "  --subtune N   play subtune N (1-256) instead of the tune's start song\n"
+           "  --subtune N   play subtune N (1-256) instead of the tune's start song, or\n"
+           "                the one its file name gives (Tune.3.sid plays subtune 3)\n"
            "  --version     print the version and exit\n"
            "  --self-test   draw the UI in a hidden window, list audio devices, and exit\n"
            "  -h, --help    show this help\n";

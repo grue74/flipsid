@@ -323,6 +323,49 @@ TEST_CASE("Player switches subtunes")
     CHECK(player.snapshot().errorCount == 0);
 }
 
+// #208: "Commando.3.sid" asks for subtune 3, and the worker checks it against the tune.
+TEST_CASE("Player starts a requested subtune only when the tune has it")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid(3, 2); // subtunes 1-3, starting with 2
+
+    struct Case {
+        std::uint32_t subtune;
+        SubtuneSource source;
+        std::uint32_t plays;
+        SubtuneRequest request; // TuneInfo's
+        bool inRange;
+    };
+    const Case cases[] = {
+        {3, SubtuneSource::FileName, 3, {3, SubtuneSource::FileName}, true},
+        {4, SubtuneSource::FileName, 2, {4, SubtuneSource::FileName}, false},
+        {0, SubtuneSource::FileName, 2, {0, SubtuneSource::FileName}, false}, // "a.0.sid"
+        {1, SubtuneSource::Caller, 1, {1, SubtuneSource::Caller}, true},
+        {9, SubtuneSource::Caller, 2, {9, SubtuneSource::Caller}, false},
+        {0, SubtuneSource::Caller, 2, {0, SubtuneSource::None}, false}, // none asked for
+        {3, SubtuneSource::None, 2, {0, SubtuneSource::None}, false},
+    };
+    std::uint32_t loads = 0;
+    for (const Case& c : cases) {
+        CAPTURE(c.subtune);
+        CAPTURE(static_cast<int>(c.source));
+        const std::string name = "sweep" + std::to_string(++loads) + ".sid";
+        player.load(data, name, c.subtune, c.source);
+        REQUIRE(waitUntilIdle(player));
+        REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) {
+            return s.tune && s.tune->path == name && s.tuneHeard;
+        }));
+        const PlayerSnapshot& s = player.snapshot();
+        CHECK(s.subtune == c.plays);
+        CHECK(s.tune->request.subtune == c.request.subtune);
+        CHECK(s.tune->request.source == c.request.source);
+        CHECK(s.tune->requestInRange() == c.inRange);
+        CHECK(s.errorCount == 0);
+    }
+}
+
 // Where the stream first leaves `reference` (the tune from its start): the flush of a seek.
 std::size_t divergence(const std::vector<float>& frames, const std::vector<float>& reference)
 {

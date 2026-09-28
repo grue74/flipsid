@@ -14,7 +14,7 @@ struct CommandLine {
 
     Action action = Action::Run;
     std::string file;  // UTF-8; empty = none
-    int subtune = 0;   // 0 = the tune's start song
+    int subtune = 0;   // 0 = the tune's start song (or its file name's, "Tune.3.sid")
     std::string error; // set when the command line is invalid (exit code 2)
 };
 

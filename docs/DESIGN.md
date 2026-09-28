@@ -1620,6 +1620,16 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   opened in that folder's parent; folders now get the separator (`dialogFolder()`), also
   for the Songlengths.md5 and STIL.txt pickers. The folder pickers still start in the
   current folder's parent, where it can be picked again.
+- **Subtune from the file name** (#208, user decision 2026-09-28): a file named
+  `<name>.<N>.sid` (`Commando.3.sid`, `Commando.03.SID`) starts subtune N, as the UI counts
+  them, instead of the header's start subtune, so copies of a tune make a playlist of its
+  subtunes (the MD5, and so the tune, stays the same). It applies to every open, including
+  the Browser and Search's Play; an explicit subtune (`--subtune N`, Play Subtune) wins.
+  N is 1–3 ASCII digits, so a year in `Tune.2024.sid` isn't one; `3.sid` and `.psid` names
+  don't count (`subtuneFromFileName()`). An N the tune hasn't got (0, 30 of 19) plays the
+  start subtune and logs why. Now Playing says "(from the file name)" or "(not the file
+  name's 30)" beside the subtune, with the details in a tooltip; the Transport list marks
+  it "(file name)".
 - **One file dialog at a time** (#207): File > Open and the Settings pickers share a gate
   (`FileDialogGate`), since on macOS both are sheets on the one window and a second sheet
   waits unseen. A request while one shows is logged and dropped. The gate never stays shut:
@@ -2035,6 +2045,11 @@ Which API the installed firmware supports must be verified before building on it
   would change saved settings silently on a recalibration. The settings store (M2)
   saves the values with the preset's name; a file with only the name gets the preset's
   values (§4.5).
+- **Subtune from the file name** (#208, user decision 2026-09-28): `<name>.<N>.sid` (§5,
+  Player window). The details are **[PROPOSED]**. Rejected: any number of digits (a year
+  or an ID in a name would be logged as a missing subtune); `.psid`, `.rsid` and other
+  extensions (the user asked for `.sid`); clamping an N that's too big to the last
+  subtune (it's more likely a mistake than a request for the last one).
 
 Made during M1 (2026-09) and **[PROPOSED]**, with the reasons in §2–§5. The rejected
 alternatives:

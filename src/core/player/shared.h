@@ -47,6 +47,7 @@ struct Command {
     Kind kind = Kind::Stop;
     std::optional<std::uint32_t> hold; // the output hold the UI took for this command
     std::uint32_t subtune = 0;          // Load*, SelectSubtune
+    SubtuneSource subtuneSource = SubtuneSource::Caller; // Load*
     int step = 0;                       // StepSubtune
     std::uint64_t ms = 0;               // Seek
     std::string name;                   // LoadFile: the path; LoadData: the name; SetRoms: the folder

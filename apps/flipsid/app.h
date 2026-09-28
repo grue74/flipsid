@@ -238,11 +238,12 @@ private:
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
     // seek:<ms>, device:default, device:<part of a device name>, open (File > Open),
-    // settings (open the window), forever (toggle play forever), browserfilter:<text> (the
-    // Browser's filter), reveal:<HVSC path> (select a tune in the Browser),
-    // play:<HVSC path>, search:<text> (as if typed), filter:<spec> (Search's filters,
-    // ui::applyFilterSpec()), sort:<column> or sort:<column>:desc (title, author, ...,
-    // relevance), select:<row> (from 0), playselected, filters (open the Filters popup).
+    // drop:<file path> (as if dropped on the window), settings (open the window), forever
+    // (toggle play forever), browserfilter:<text> (the Browser's filter), reveal:<HVSC
+    // path> (select a tune in the Browser), play:<HVSC path>, search:<text> (as if typed),
+    // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or
+    // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
+    // playselected, filters (open the Filters popup).
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp

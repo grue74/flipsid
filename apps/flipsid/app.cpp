@@ -6,6 +6,7 @@
 
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/log/log.h>
+#include <flipsid/player/file_name_subtune.h>
 #include <flipsid/ui/context.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/format.h>
@@ -29,6 +30,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -905,6 +907,8 @@ void App::runDebugAction()
         commands.previousSubtune = true;
     } else if (action == "open") {
         commands.openFile = true;
+    } else if (action.starts_with("drop:")) {
+        openFile(action.substr(5), "drop");
     } else if (action == "settings") {
         commands.openSettings = true;
     } else if (action == "forever") {
@@ -1356,8 +1360,24 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
         notice_ = "Folders can't be opened yet: they come with playlists.";
         return;
     }
+    // "Commando.3.sid" asks for subtune 3 (#208), unless one was asked for as such. The
+    // worker checks it against the tune.
+    std::uint32_t request = static_cast<std::uint32_t>(std::max(subtune, 0));
+    SubtuneSource requestSource = SubtuneSource::Caller;
+    if (request == 0) {
+        if (const std::optional<std::uint32_t> named = subtuneFromFileName(fullPath)) {
+            request = *named;
+            requestSource = SubtuneSource::FileName;
+        }
+    }
+    std::string requestText;
+    if (requestSource == SubtuneSource::FileName) {
+        requestText = ", subtune " + std::to_string(request) + " from the file name";
+    } else if (request > 0) {
+        requestText = ", subtune " + std::to_string(request);
+    }
     logInfo("open (%.*s): %s%s", static_cast<int>(source.size()), source.data(), fullPath.c_str(),
-            subtune > 0 ? (", subtune " + std::to_string(subtune)).c_str() : "");
+            requestText.c_str());
     notice_.clear();
     logged_.seekRequested.reset();
     if (rememberFolder) {
@@ -1371,7 +1391,7 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     if (player_) {
         wakeDevice();
         reopenForTransition();
-        player_->load(fullPath, static_cast<std::uint32_t>(std::max(subtune, 0)));
+        player_->load(fullPath, request, requestSource);
     }
 }
 

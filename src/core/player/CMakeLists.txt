@@ -4,6 +4,7 @@
 
 add_library(flipsid_player STATIC
     c64_roms.cpp
+    file_name_subtune.cpp
     player.cpp
     renderer.cpp
     session.cpp

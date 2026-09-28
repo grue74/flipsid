@@ -85,6 +85,16 @@ std::uint64_t relativeSeekTarget(std::uint64_t positionMs,
 // "the default length: Songlengths.md5 doesn't have this tune"; "" for None.
 std::string lengthSourceText(LengthSource source);
 
+// What Now Playing says after "3 / 19" when the file name picked the subtune (#208): a
+// dim note and its tooltip, both empty unless `subtune` is the one the load started with.
+// "(from the file name)" for the file name's subtune; "(not the file name's 30)" for the
+// start subtune played instead of one the tune hasn't got.
+struct SubtuneNote {
+    std::string note;
+    std::string tooltip;
+};
+SubtuneNote fileNameSubtuneNote(const TuneInfo& tune, std::uint32_t subtune);
+
 // Time until the audible position reaches its next whole second, which is when the "m:ss"
 // display changes (DESIGN §5.1: it updates once a second). 1..1000 ms.
 std::uint64_t msUntilNextSecond(std::uint64_t positionMs);

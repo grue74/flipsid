@@ -44,7 +44,19 @@
 
 namespace flipsid {
 
-// A tune's header as its file describes it.
+// Where a load's subtune comes from, so the log and the UI can say why it plays.
+enum class SubtuneSource : std::uint8_t {
+    None,     // nothing asked for: the header's start subtune
+    Caller,   // asked for as such (--subtune N, Play Subtune)
+    FileName, // the file's name, "Commando.3.sid" (subtuneFromFileName())
+};
+
+struct SubtuneRequest {
+    std::uint32_t subtune = 0; // 1-based; 0 with None, and any number from a file name
+    SubtuneSource source = SubtuneSource::None;
+};
+
+// A tune's header as its file describes it, and what its load asked for.
 struct TuneInfo {
     enum class Chip : std::uint8_t { Unknown, Mos6581, Mos8580, Any };
     enum class Clock : std::uint8_t { Unknown, Pal, Ntsc, Any };
@@ -69,6 +81,15 @@ struct TuneInfo {
     std::uint16_t playAddress = 0;
     std::uint32_t dataSize = 0; // C64 data bytes
     std::uint16_t powerOnDelay = 0; // cycles; fixed per tune (session.h)
+    // The load's subtune request. One the tune doesn't have is passed over for
+    // startSubtune, and the worker logs why.
+    SubtuneRequest request;
+
+    bool requestInRange() const noexcept
+    {
+        return request.source != SubtuneSource::None && request.subtune >= 1 &&
+               request.subtune <= subtunes;
+    }
 };
 
 enum class PlayState : std::uint8_t {
@@ -169,13 +190,16 @@ public:
     bool openOutput(const AudioOutput::OpenParams& params);
     void closeOutput();
 
-    // Loads and plays a tune; subtune is 1-based, 0 for the tune's start subtune. The file
-    // is read on the worker; later sessions of the tune come from memory. On failure the
-    // current tune (if any) keeps playing and snapshot().lastError says why.
-    void load(std::string path, std::uint32_t subtune = 0);
+    // Loads and plays a tune; subtune is 1-based, 0 for the tune's start subtune (the
+    // start subtune also plays when the tune hasn't got the one asked for). source: who
+    // asked, for TuneInfo::request; with FileName, 0 is a request too (one out of range).
+    // The file is read on the worker; later sessions of the tune come from memory. On
+    // failure the current tune (if any) keeps playing and snapshot().lastError says why.
+    void load(std::string path, std::uint32_t subtune = 0,
+              SubtuneSource source = SubtuneSource::Caller);
     // The same for a tune in memory; name's extension tells the format ("tune.sid").
     void load(std::span<const std::uint8_t> data, std::string name = "tune.sid",
-              std::uint32_t subtune = 0);
+              std::uint32_t subtune = 0, SubtuneSource source = SubtuneSource::Caller);
 
     void play();  // resumes, or restarts after a stop or an emulation failure
     void pause(); // instant (fades out over 5 ms)
