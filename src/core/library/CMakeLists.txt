@@ -17,6 +17,7 @@ add_library(flipsid_library STATIC
     song_lengths.cpp
     stil.cpp
     text_fold.cpp
+    tree_filter.cpp
     tune_info.cpp
 )
 add_library(flipsid::library ALIAS flipsid_library)

@@ -27,6 +27,7 @@ add_executable(flipsid_tests
     library_song_lengths_test.cpp
     library_stil_hvsc_test.cpp
     library_stil_test.cpp
+    library_tree_filter_test.cpp
     library_tune_info_test.cpp
     command_line_test.cpp
     device_policy_test.cpp
