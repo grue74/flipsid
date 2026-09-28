@@ -1,0 +1,697 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The Browser panel (library_panels.h): the filter box, the folder tree as a virtual list
+// (only the rows in view are drawn, so 61k tunes cost what 40 do), and the library's
+// status underneath.
+
+#include "widgets.h"
+
+#include <flipsid/ui/fonts.h>
+#include <flipsid/ui/library_panels.h>
+#include <flipsid/ui/main_window.h>
+
+#include <imgui.h>
+#include <imgui_internal.h> // ScrollToItem(), ClearActiveID()
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+namespace flipsid::ui {
+namespace {
+
+using library::LibraryIndex;
+using library::LibraryTune;
+
+// Formatted rows kept at most; the view shows a few dozen at a time.
+constexpr std::size_t maxCachedRows = 4096;
+
+#if defined(__APPLE__)
+constexpr const char* revealLabel = "Reveal in Finder";
+#elif defined(_WIN32)
+constexpr const char* revealLabel = "Show in Explorer";
+#else
+constexpr const char* revealLabel = "Show in File Manager";
+#endif
+
+std::string grouped(std::uint64_t value)
+{
+    std::string digits = std::to_string(value);
+    for (std::size_t i = digits.size(); i > 3; i -= 3) {
+        digits.insert(i - 3, ",");
+    }
+    return digits;
+}
+
+std::string utf8(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+void textRight(std::string_view text)
+{
+    const float width = ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
+    const float available = ImGui::GetContentRegionAvail().x;
+    if (width < available) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + available - width);
+    }
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
+}
+
+// A tune's file, UTF-8; empty when there's none to play (Songlengths.md5 only).
+std::string tuneFile(const LibraryIndex& index, std::uint32_t tune)
+{
+    return utf8(index.filePath(index.tune(tune)));
+}
+
+void drawFirstRun(Commands& commands)
+{
+    ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
+    {
+        ScopedFont heading(fonts().semiBold, headingFontSize);
+        ImGui::TextWrapped("No tune collection yet");
+    }
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("Choose HVSC's C64Music folder in Settings to browse its tunes here. "
+                       "A Songlengths.md5 on its own works too: it gives song lengths and a "
+                       "list of HVSC's tunes, without the files.");
+    ImGui::Spacing();
+    ImGui::TextWrapped("HVSC, the High Voltage SID Collection, is free at hvsc.c64.org.");
+    ImGui::PopStyleColor();
+    ImGui::Spacing();
+    char label[64];
+    std::snprintf(label, sizeof(label), "Open Settings\xE2\x80\xA6");
+    if (ImGui::Button(label)) {
+        commands.openSettings = true;
+    }
+    ImGui::SetItemTooltip("File > Settings (%s)", widgets::shortcutLabel(','));
+}
+
+} // namespace
+
+void BrowserPanel::setFilterText(std::string_view text)
+{
+    const std::size_t size = std::min(text.size(), filterText_.size() - 1);
+    std::copy_n(text.begin(), size, filterText_.begin());
+    filterText_[size] = '\0';
+}
+
+const TuneRowText& BrowserPanel::rowText(std::uint32_t tune)
+{
+    if (rowTexts_.size() >= maxCachedRows) {
+        rowTexts_.clear();
+    }
+    auto [it, added] = rowTexts_.try_emplace(tune);
+    if (added) {
+        const LibraryIndex& index = *tree_.index();
+        it->second = tuneRowText(index, index.tune(tune));
+    }
+    return it->second;
+}
+
+void BrowserPanel::syncSelection(const SelectionModel& selection)
+{
+    if (selection.generation() == selectionGeneration_) {
+        return;
+    }
+    selectionGeneration_ = selection.generation();
+    cursor_.reset();
+    const auto& index = tree_.index();
+    const auto& selected = selection.selected();
+    if (index == nullptr || !selected) {
+        return;
+    }
+    if (selected->isFolder()) {
+        if (const auto folder = index->findFolder(selected->path); folder && *folder != 0) {
+            cursor_ = BrowserRow{BrowserRow::Kind::Folder, 0, *folder};
+        }
+    } else if (const auto tune = findSelectedTune(*index, *selected)) {
+        cursor_ = BrowserRow{BrowserRow::Kind::Tune, 0, *tune};
+    }
+}
+
+void BrowserPanel::select(std::size_t row, SelectionModel& selection)
+{
+    const auto rows = tree_.rows();
+    if (row >= rows.size()) {
+        return;
+    }
+    cursor_ = rows[row];
+    const LibraryIndex& index = *tree_.index();
+    if (cursor_->kind == BrowserRow::Kind::Tune) {
+        const LibraryTune& tune = index.tune(cursor_->item);
+        selection.select({tune.md5, std::string(tune.path)});
+    } else {
+        selection.select({std::nullopt, std::string(index.folders()[cursor_->item].path)});
+    }
+    selectionGeneration_ = selection.generation();
+}
+
+void BrowserPanel::activate(std::size_t row, Commands& commands)
+{
+    const auto rows = tree_.rows();
+    if (row >= rows.size()) {
+        return;
+    }
+    const BrowserRow r = rows[row];
+    if (r.kind == BrowserRow::Kind::Folder) {
+        tree_.setOpen(r.item, !tree_.isOpen(r.item));
+        return;
+    }
+    if (std::string file = tuneFile(*tree_.index(), r.item); !file.empty()) {
+        commands.playFile = Commands::PlayFile{std::move(file), 0};
+    }
+}
+
+void BrowserPanel::handleKeys(SelectionModel& selection, Commands& commands)
+{
+    // The focused route: these keys are the list's while the panel has the focus, over
+    // ImGui's navigation and the player's Left/Right (main_window.cpp), and nobody's
+    // otherwise.
+    constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
+    const bool up = ImGui::Shortcut(ImGuiKey_UpArrow, repeat);
+    const bool down = ImGui::Shortcut(ImGuiKey_DownArrow, repeat);
+    const bool left = ImGui::Shortcut(ImGuiKey_LeftArrow, repeat);
+    const bool right = ImGui::Shortcut(ImGuiKey_RightArrow, repeat);
+    const bool pageUp = ImGui::Shortcut(ImGuiKey_PageUp, repeat);
+    const bool pageDown = ImGui::Shortcut(ImGuiKey_PageDown, repeat);
+    const bool home = ImGui::Shortcut(ImGuiKey_Home);
+    const bool end = ImGui::Shortcut(ImGuiKey_End);
+    const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
+    if (!(up || down || left || right || pageUp || pageDown || home || end || enter)) {
+        return;
+    }
+    const auto rows = tree_.rows();
+    if (rows.empty()) {
+        return;
+    }
+    const std::size_t last = rows.size() - 1;
+    // Plain values rather than an optional: g++ 10 can't tell the optional is always set
+    // where it's read (-Wmaybe-uninitialized).
+    const std::optional<std::size_t> found = cursor_ ? tree_.findRow(*cursor_) : std::nullopt;
+    const bool haveCurrent = found.has_value();
+    const std::size_t current = found.value_or(0);
+    std::optional<std::size_t> target;
+    const auto step = [&](std::ptrdiff_t delta) {
+        if (!haveCurrent) {
+            return std::size_t{0};
+        }
+        const auto moved = static_cast<std::ptrdiff_t>(current) + delta;
+        return static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(moved, 0, static_cast<std::ptrdiff_t>(last)));
+    };
+    if (up) {
+        target = step(-1);
+    } else if (down) {
+        target = step(1);
+    } else if (pageUp) {
+        target = step(-pageRows_);
+    } else if (pageDown) {
+        target = step(pageRows_);
+    } else if (home) {
+        target = 0;
+    } else if (end) {
+        target = last;
+    } else if (haveCurrent && enter) {
+        activate(current, commands);
+    } else if (haveCurrent && (left || right)) {
+        const BrowserRow row = rows[current];
+        const bool folder = row.kind == BrowserRow::Kind::Folder;
+        const bool open = folder && tree_.isOpen(row.item);
+        if (left && open) {
+            tree_.setOpen(row.item, false);
+        } else if (left) {
+            target = tree_.parentRow(current);
+        } else if (folder && !open) {
+            tree_.setOpen(row.item, true);
+        } else if (folder && current < last && rows[current + 1].depth > row.depth) {
+            target = current + 1;
+        }
+    }
+    if (target) {
+        select(*target, selection);
+        scrollToCursor_ = true;
+    }
+}
+
+void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
+{
+    const LibraryIndex& index = *tree_.index();
+    const LibraryTune& t = index.tune(tune);
+    const std::string file = tuneFile(index, tune);
+    const bool playable = !file.empty();
+    if (ImGui::MenuItem("Play", "Enter", false, playable)) {
+        commands.playFile = Commands::PlayFile{file, 0};
+    }
+    if (ImGui::BeginMenu("Play Subtune", playable && t.songs > 1)) {
+        for (std::uint32_t s = 1; s <= t.songs; ++s) {
+            char label[48];
+            std::snprintf(label, sizeof(label), "%u%s", s, s == t.startSong ? "  (start)" : "");
+            std::string length;
+            if (const auto ms = index.lengthMs(t, s)) {
+                length = formatSongLength(*ms);
+            }
+            if (ImGui::MenuItem(label, length.c_str())) {
+                commands.playFile = Commands::PlayFile{file, s};
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (!playable) {
+        ImGui::SetItemTooltip("Only Songlengths.md5 is loaded: choose HVSC's folder in "
+                              "Settings to play its tunes");
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem(revealLabel, nullptr, false, playable)) {
+        commands.reveal = file;
+    }
+    if (ImGui::MenuItem("Copy HVSC Path")) {
+        ImGui::SetClipboardText(std::string(t.path).c_str());
+    }
+    if (ImGui::MenuItem("Copy File Path", nullptr, false, playable)) {
+        ImGui::SetClipboardText(file.c_str());
+    }
+    if (ImGui::MenuItem("Copy MD5")) {
+        ImGui::SetClipboardText(t.md5.hex().c_str());
+    }
+}
+
+void BrowserPanel::drawFolderMenu(std::uint32_t folder, Commands& commands)
+{
+    const LibraryIndex& index = *tree_.index();
+    const library::LibraryFolder& f = index.folders()[folder];
+    const bool open = tree_.isOpen(folder);
+    if (ImGui::MenuItem(open ? "Close" : "Open", "Enter")) {
+        tree_.setOpen(folder, !open);
+    }
+    ImGui::Separator();
+    const bool onDisk = index.mode() == library::IndexMode::Collection;
+    if (ImGui::MenuItem(revealLabel, nullptr, false, onDisk)) {
+        // "/MUSICIANS/H/Hubbard_Rob/" is <root>/MUSICIANS/H/Hubbard_Rob.
+        std::string_view relative = f.path.substr(1);
+        if (!relative.empty() && relative.back() == '/') {
+            relative.remove_suffix(1);
+        }
+        const auto fromUtf8 = [](std::string_view text) {
+            return std::filesystem::path(
+                std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
+        };
+        commands.reveal = utf8(fromUtf8(index.root()) / fromUtf8(relative));
+    }
+    if (ImGui::MenuItem("Copy HVSC Path")) {
+        ImGui::SetClipboardText(std::string(f.path).c_str());
+    }
+}
+
+void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
+{
+    const LibraryIndex& index = *tree_.index();
+    const auto rows = tree_.rows();
+    // Less than ImGui's usual indent: HVSC's tunes are three folders deep, and every level
+    // comes out of the Name column.
+    const float indent = std::round(ImGui::GetFontSize() * 0.75f);
+    const ImVec4 playingColor = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+
+    // What the rows ask for is done after the loop: opening a folder rebuilds the rows.
+    std::optional<std::size_t> clicked;
+    std::optional<std::size_t> activated;
+    std::optional<std::uint32_t> toggled;
+
+    std::optional<std::size_t> scrollRow;
+    if (scrollToCursor_ && cursor_) {
+        scrollRow = tree_.findRow(*cursor_);
+    }
+    // A step with the keys scrolls as little as it can; a jump centres the row.
+    const ImGuiScrollFlags scrollFlags = centreCursor_ ? ImGuiScrollFlags_KeepVisibleCenterY
+                                                       : ImGuiScrollFlags_KeepVisibleEdgeY;
+    scrollToCursor_ = false;
+    centreCursor_ = false;
+
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(rows.size()));
+    if (scrollRow) {
+        clipper.IncludeItemByIndex(static_cast<int>(*scrollRow));
+    }
+    while (clipper.Step()) {
+        for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+            const auto r = static_cast<std::size_t>(i);
+            const BrowserRow& row = rows[r];
+            const bool folder = row.kind == BrowserRow::Kind::Folder;
+            const bool selected = cursor_ && cursor_->kind == row.kind && cursor_->item == row.item;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::PushID(static_cast<int>(row.item * 2 + (folder ? 1 : 0)));
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent * row.depth);
+
+            ImGuiTreeNodeFlags flags =
+                ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+            if (selected) {
+                flags |= ImGuiTreeNodeFlags_Selected;
+            }
+            if (folder) {
+                const library::LibraryFolder& f = index.folders()[row.item];
+                const bool open = tree_.isOpen(row.item);
+                // A folder has nothing for the other columns, so its name may run over them.
+                flags |= ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
+                         ImGuiTreeNodeFlags_LabelSpanAllColumns;
+                ImGui::SetNextItemOpen(open, ImGuiCond_Always);
+                const std::string name(f.name);
+                const ImVec2 start = ImGui::GetCursorScreenPos();
+                if (ImGui::TreeNodeEx("##folder", flags, "%s", name.c_str()) != open) {
+                    toggled = row.item;
+                }
+                // How many tunes, dim after the name, where the label is drawn: on the row's
+                // background channel, which isn't clipped to the first column.
+                {
+                    const std::string count = grouped(tree_.tuneCount(row.item));
+                    const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
+                                    ImGui::CalcTextSize(name.c_str()).x +
+                                    ImGui::GetStyle().ItemSpacing.x;
+                    ImGui::TablePushBackgroundChannel();
+                    ImGui::GetWindowDrawList()->AddText(ImVec2(x, start.y),
+                                                        ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                                        count.c_str());
+                    ImGui::TablePopBackgroundChannel();
+                }
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
+                    clicked = r;
+                }
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                    clicked = r;
+                }
+                if (scrollRow == r) {
+                    ImGui::ScrollToItem(scrollFlags);
+                }
+                if (ImGui::BeginPopupContextItem("menu")) {
+                    drawFolderMenu(row.item, commands);
+                    ImGui::EndPopup();
+                }
+            } else {
+                const LibraryTune& tune = index.tune(row.item);
+                const TuneRowText& text = rowText(row.item);
+                const bool playing = playingMd5_ && tune.md5 == *playingMd5_;
+                if (playing) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, playingColor);
+                }
+                flags |= ImGuiTreeNodeFlags_Leaf;
+                const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
+                ImGui::TreeNodeEx("##tune", flags, "%s", text.name.c_str());
+                if (playing) {
+                    ImGui::PopStyleColor();
+                }
+                bool cut = ImGui::CalcTextSize(text.name.c_str()).x > nameRoom;
+                const bool hovered =
+                    ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_Stationary);
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Left) ||
+                    ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                    clicked = r;
+                }
+                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    activated = r;
+                }
+                if (scrollRow == r) {
+                    ImGui::ScrollToItem(scrollFlags);
+                }
+                if (ImGui::BeginPopupContextItem("menu")) {
+                    drawTuneMenu(row.item, commands);
+                    ImGui::EndPopup();
+                }
+                if (ImGui::TableNextColumn()) {
+                    cut = cut || ImGui::CalcTextSize(text.author.c_str()).x > ImGui::GetContentRegionAvail().x;
+                    if (text.author == "<?>") {
+                        widgets::textDim(text.author);
+                    } else {
+                        ImGui::TextUnformatted(text.author.c_str());
+                    }
+                }
+                if (ImGui::TableNextColumn()) {
+                    textRight(text.songs);
+                }
+                if (ImGui::TableNextColumn()) {
+                    textRight(text.length);
+                }
+                if (ImGui::TableNextColumn()) {
+                    if (tune.sidModel == library::SidModel::Unknown) {
+                        widgets::textDim(text.chip);
+                    } else {
+                        ImGui::TextUnformatted(text.chip.c_str());
+                    }
+                }
+                // The whole title and author, when the columns cut them short.
+                if (hovered && cut && ImGui::BeginTooltip()) {
+                    ImGui::TextUnformatted(text.name.c_str());
+                    ImGui::TextUnformatted(text.author.c_str());
+                    widgets::textDim(tune.released);
+                    ImGui::EndTooltip();
+                }
+            }
+            ImGui::PopID();
+        }
+    }
+    if (clipper.ItemsHeight > 0.0f) {
+        pageRows_ = std::max(1, static_cast<int>(ImGui::GetWindowHeight() / clipper.ItemsHeight) - 2);
+    }
+    clipper.End();
+
+    if (toggled) {
+        tree_.setOpen(*toggled, !tree_.isOpen(*toggled));
+    }
+    if (clicked) {
+        select(*clicked, selection);
+    }
+    if (activated) {
+        activate(*activated, commands);
+    }
+}
+
+void BrowserPanel::drawStatus(const LibraryView& library)
+{
+    const library::LibraryStatus* status = library.status;
+    const auto& index = library.index;
+    std::string text;
+    float progress = -1.0f;
+    if (status != nullptr) {
+        switch (status->activity) {
+        case library::LibraryActivity::Idle:
+            break;
+        case library::LibraryActivity::Loading:
+            text = "Loading the library\xE2\x80\xA6";
+            break;
+        case library::LibraryActivity::Checking:
+            text = "Looking for changes in the collection: " + grouped(status->foldersChecked) +
+                   " folders\xE2\x80\xA6";
+            break;
+        case library::LibraryActivity::Reading:
+            text = "Reading tunes: " + grouped(status->filesRead) + " of " +
+                   grouped(status->filesToRead);
+            if (status->filesToRead > 0) {
+                progress = static_cast<float>(status->filesRead) /
+                           static_cast<float>(status->filesToRead);
+            }
+            break;
+        case library::LibraryActivity::Indexing:
+            text = "Indexing\xE2\x80\xA6";
+            break;
+        case library::LibraryActivity::Saving:
+            text = "Saving the index\xE2\x80\xA6";
+            break;
+        }
+    }
+    if (status == nullptr && index == nullptr) {
+        text = "Loading the library\xE2\x80\xA6"; // the app hasn't started it yet
+    }
+    if (progress >= 0.0f) {
+        ImGui::ProgressBar(progress, ImVec2(-FLT_MIN, 0.0f), text.c_str());
+        return;
+    }
+    if (!text.empty()) {
+        widgets::textDim(text);
+        return;
+    }
+    if (index == nullptr) {
+        return;
+    }
+    if (tree_.filtering()) {
+        text = grouped(tree_.filter()->tunes.size()) + " of " + grouped(index->size()) +
+               (index->size() == 1 ? " tune" : " tunes");
+        if (library.filterBusy) {
+            text += "\xE2\x80\xA6";
+        }
+    } else {
+        text = grouped(index->size()) + (index->size() == 1 ? " tune" : " tunes");
+        if (index->hvscVersion() != 0) {
+            text += " \xC2\xB7 HVSC #" + std::to_string(index->hvscVersion());
+        }
+    }
+    widgets::textDim(text);
+    if (index->mode() == library::IndexMode::SongLengthsOnly) {
+        ImGui::SameLine();
+        widgets::textDim("\xC2\xB7 from Songlengths.md5 only");
+        ImGui::SetItemTooltip("Without the collection, tunes can be browsed but not played: "
+                              "choose HVSC's C64Music folder in Settings to play them");
+    }
+    if (status != nullptr && !status->problems.empty()) {
+        ImGui::SameLine();
+        const std::string problems = status->problems.size() == 1
+                                         ? std::string("1 problem")
+                                         : std::to_string(status->problems.size()) + " problems";
+        ImGui::TextColored(widgets::errorColor(), "%s", problems.c_str());
+        if (ImGui::BeginItemTooltip()) {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+            for (const std::string& problem : status->problems) {
+                ImGui::BulletText("%s", problem.c_str());
+            }
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
+    }
+}
+
+void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
+                        SelectionModel& selection, Commands& commands)
+{
+    if (!ImGui::Begin(browserPanelName, open)) {
+        ImGui::End();
+        return;
+    }
+
+    if (library.index != tree_.index()) {
+        rowTexts_.clear();
+        tree_.setIndex(library.index);
+        selectionGeneration_ = ~std::uint64_t{0}; // the tune numbers changed
+    }
+    tree_.setFilter(filterText_[0] != '\0' ? library.filter : nullptr);
+    if (const std::string shown = tree_.filtering() ? tree_.filter()->text : std::string();
+        shown != shownFilter_) {
+        // Other rows: keep the selection in view if it's still there, else start at the top.
+        shownFilter_ = shown;
+        if (cursor_ && tree_.findRow(*cursor_)) {
+            scrollToCursor_ = true;
+            centreCursor_ = true;
+        } else {
+            scrollToTop_ = true;
+        }
+    }
+    if (player.tune != playingTune_) {
+        playingTune_ = player.tune;
+        playingMd5_ = playingTune_ ? library::Md5::fromHex(playingTune_->md5) : std::nullopt;
+    }
+    syncSelection(selection);
+    if (pendingReveal_ && tree_.index() != nullptr) {
+        if (tree_.filtering() && !tree_.filter()->contains(*pendingReveal_)) {
+            // Hidden by the filter: show the whole tree again to get to it.
+            filterText_[0] = '\0';
+            commands.browserFilter = std::string();
+            tree_.setFilter(nullptr);
+        }
+        if (const auto row = tree_.revealTune(*pendingReveal_)) {
+            select(*row, selection);
+            scrollToCursor_ = true;
+            centreCursor_ = true;
+        }
+        pendingReveal_.reset();
+    }
+
+    const bool empty = library.index == nullptr || library.index->empty();
+    const bool busy = library.status != nullptr &&
+                      library.status->activity != library::LibraryActivity::Idle;
+    if (!library.configured && empty && !busy) {
+        drawFirstRun(commands);
+        ImGui::End();
+        return;
+    }
+
+    // The filter box, and Refresh after it.
+    const char* refreshLabel = "Refresh";
+    const float refreshWidth = ImGui::CalcTextSize(refreshLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - refreshWidth - ImGui::GetStyle().ItemSpacing.x);
+    if (ImGui::InputTextWithHint("##filter", "Filter by title, author or path", filterText_.data(),
+                                 filterText_.size(), ImGuiInputTextFlags_EscapeClearsAll)) {
+        commands.browserFilter = std::string(filterText_.data());
+    }
+    const bool filterActive = ImGui::IsItemActive();
+    // Down or Enter in the filter box goes to the list, to the first match.
+    const bool toList = (filterActive && ImGui::IsKeyPressed(ImGuiKey_DownArrow)) ||
+                        (ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter) ||
+                                                        ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)));
+    ImGui::SameLine();
+    ImGui::BeginDisabled(busy || !library.configured);
+    if (ImGui::Button(refreshLabel)) {
+        commands.refreshLibrary = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Look for new and changed tunes in the collection, and read "
+                          "Songlengths.md5, STIL.txt and BUGlist.txt again.\n"
+                          "Right-click to read every tune again.");
+    if (ImGui::BeginPopupContextItem("refresh")) {
+        if (ImGui::MenuItem("Read Every Tune Again", nullptr, false, !busy && library.configured)) {
+            commands.rereadLibrary = true;
+        }
+        ImGui::EndPopup();
+    }
+
+    if (toList) {
+        focusList_ = true;
+        ImGui::ClearActiveID();
+        if (!tree_.rows().empty()) {
+            // The first tune, past the folders it's in.
+            const auto rows = tree_.rows();
+            std::size_t first = 0;
+            while (first + 1 < rows.size() && rows[first].kind == BrowserRow::Kind::Folder &&
+                   tree_.filtering()) {
+                ++first;
+            }
+            select(first, selection);
+            scrollToCursor_ = true;
+        }
+    } else if (!filterActive) {
+        handleKeys(selection, commands);
+    }
+
+    const float footer = ImGui::GetFrameHeightWithSpacing();
+    if (empty) {
+        // The first scan, or nothing found: the status says which.
+        ImGui::Spacing();
+        if (!busy && library.index != nullptr) {
+            widgets::textDim(library.index->mode() == library::IndexMode::Empty
+                                 ? "No tunes found."
+                                 : "No tunes.");
+        }
+    } else {
+        constexpr ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+                                          ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable |
+                                          ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoPadOuterX;
+        const ImVec2 size(0.0f, std::max(ImGui::GetContentRegionAvail().y - footer, footer));
+        if (ImGui::BeginTable("tree", 5, flags, size)) {
+            const float digit = ImGui::CalcTextSize("0").x;
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch |
+                                                ImGuiTableColumnFlags_NoHide, 3.0f);
+            ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+            ImGui::TableSetupColumn("Songs", ImGuiTableColumnFlags_WidthFixed,
+                                    std::max(ImGui::CalcTextSize("Songs").x, digit * 3.0f));
+            ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed,
+                                    std::max(ImGui::CalcTextSize("Length").x, digit * 5.5f));
+            ImGui::TableSetupColumn("Chip", ImGuiTableColumnFlags_WidthFixed,
+                                    ImGui::CalcTextSize("2\xC3\x97 6581").x);
+            ImGui::TableHeadersRow();
+            if (focusList_) {
+                ImGui::SetWindowFocus();
+                focusList_ = false;
+            }
+            if (scrollToTop_) {
+                ImGui::SetScrollY(0.0f);
+                scrollToTop_ = false;
+            }
+            drawRows(selection, commands);
+            ImGui::EndTable();
+        }
+    }
+    drawStatus(library);
+    ImGui::End();
+}
+
+} // namespace flipsid::ui

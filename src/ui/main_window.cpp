@@ -17,7 +17,7 @@ namespace flipsid::ui {
 namespace {
 
 constexpr const char* panelNames[] = {nowPlayingPanelName, transportPanelName, enginePanelName,
-                                      outputPanelName};
+                                      outputPanelName, browserPanelName, tuneInfoPanelName};
 
 constexpr std::int64_t seekStepMs = 10'000;
 
@@ -48,26 +48,37 @@ bool layoutKnowsAllPanels(ImGuiID dockspace)
     return true;
 }
 
-// Now Playing and Transport on the left, where the eye starts; the settings on the
-// right. At the default 1100x720 window every panel fits without scrolling.
+// The Browser down the left, tall, as file managers have their trees; Now Playing and
+// Transport in the middle, where the eye settles; Tune Info over Engine and Output on the
+// right. Engine and Output share a node as tabs, since both are set once and then left.
 void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
 {
     ImGui::DockBuilderRemoveNode(dockspace);
     ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dockspace, viewport->WorkSize);
-    ImGuiID left = 0;
+    ImGuiID browser = 0;
+    ImGuiID rest = 0;
+    // 36 %, 28 %, 36 %: even in a 1100-point window the Engine panel gets the 390 points
+    // its rows need, and Transport's buttons and time still fit in the middle.
+    ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, 0.36f, &browser, &rest);
+    ImGuiID middle = 0;
     ImGuiID right = 0;
-    ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, 0.56f, &left, &right);
+    ImGui::DockBuilderSplitNode(rest, ImGuiDir_Left, 0.28f / 0.64f, &middle, &right);
     ImGuiID nowPlaying = 0;
     ImGuiID transport = 0;
-    ImGui::DockBuilderSplitNode(left, ImGuiDir_Up, 0.64f, &nowPlaying, &transport);
-    ImGuiID engine = 0;
-    ImGuiID output = 0;
-    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, 0.68f, &engine, &output);
+    ImGui::DockBuilderSplitNode(middle, ImGuiDir_Up, 0.64f, &nowPlaying, &transport);
+    ImGuiID tuneInfo = 0;
+    ImGuiID settings = 0;
+    // The Engine panel's rows need about 370 points of height; at the default 800-point
+    // window this leaves them that.
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, 0.48f, &tuneInfo, &settings);
+    ImGui::DockBuilderDockWindow(browserPanelName, browser);
     ImGui::DockBuilderDockWindow(nowPlayingPanelName, nowPlaying);
     ImGui::DockBuilderDockWindow(transportPanelName, transport);
-    ImGui::DockBuilderDockWindow(enginePanelName, engine);
-    ImGui::DockBuilderDockWindow(outputPanelName, output);
+    ImGui::DockBuilderDockWindow(tuneInfoPanelName, tuneInfo);
+    // Docked in this order, Engine is the tab in front.
+    ImGui::DockBuilderDockWindow(outputPanelName, settings);
+    ImGui::DockBuilderDockWindow(enginePanelName, settings);
     ImGui::DockBuilderFinish(dockspace);
 }
 
@@ -98,7 +109,7 @@ void statusSeparator()
 } // namespace
 
 Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output,
-                          std::string_view notice)
+                          std::string_view notice, const LibraryView& library)
 {
     Commands commands;
 
@@ -125,6 +136,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         buildDefaultLayout(dockspace, viewport);
         resetLayout_ = false;
         showNowPlaying_ = showTransport_ = showEngine_ = showOutput_ = true;
+        showBrowser_ = showTuneInfo_ = true;
     }
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace)) {
         // The first time, the size the layout was saved (or built) at.
@@ -151,6 +163,15 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     if (showOutput_) {
         drawOutput(player, output, commands);
     }
+    if (showBrowser_) {
+        browser_.draw(&showBrowser_, library, player, selection_, commands);
+    }
+    if (showTuneInfo_) {
+        if (const auto tune = tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands)) {
+            showBrowser_ = true;
+            browser_.reveal(*tune);
+        }
+    }
 
 #ifndef NDEBUG
     if (debugWindows.demo) {
@@ -169,12 +190,25 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     return commands;
 }
 
+void MainWindow::showInBrowser(std::uint32_t tune)
+{
+    showBrowser_ = true;
+    browser_.reveal(tune);
+}
+
+void MainWindow::setBrowserFilter(std::string_view text)
+{
+    browser_.setFilterText(text);
+}
+
 std::map<std::string, bool> MainWindow::panelVisibility() const
 {
     return {{nowPlayingPanelName, showNowPlaying_},
             {transportPanelName, showTransport_},
             {enginePanelName, showEngine_},
-            {outputPanelName, showOutput_}};
+            {outputPanelName, showOutput_},
+            {browserPanelName, showBrowser_},
+            {tuneInfoPanelName, showTuneInfo_}};
 }
 
 void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
@@ -182,7 +216,9 @@ void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
     const std::pair<const char*, bool*> known[] = {{nowPlayingPanelName, &showNowPlaying_},
                                                    {transportPanelName, &showTransport_},
                                                    {enginePanelName, &showEngine_},
-                                                   {outputPanelName, &showOutput_}};
+                                                   {outputPanelName, &showOutput_},
+                                                   {browserPanelName, &showBrowser_},
+                                                   {tuneInfoPanelName, &showTuneInfo_}};
     for (const auto& [name, show] : known) {
         if (const auto found = panels.find(name); found != panels.end()) {
             *show = found->second;
@@ -224,10 +260,13 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& command
     if (ImGui::Shortcut(ImGuiKey_Space, keys) && loaded) {
         commands.playPause = true;
     }
-    if (ImGui::Shortcut(ImGuiKey_LeftArrow, keys) && loaded) {
+    // Left and Right give way to a panel that has the focus and wants them (the Browser
+    // opens and closes folders with them); everywhere else they're the player's.
+    constexpr ImGuiInputFlags arrows = ImGuiInputFlags_RouteGlobal;
+    if (ImGui::Shortcut(ImGuiKey_LeftArrow, arrows) && loaded) {
         commands.previousSubtune = true;
     }
-    if (ImGui::Shortcut(ImGuiKey_RightArrow, keys) && loaded) {
+    if (ImGui::Shortcut(ImGuiKey_RightArrow, arrows) && loaded) {
         commands.nextSubtune = true;
     }
     // Held down, these repeat: the player drops the seeks it hasn't started yet.
@@ -280,6 +319,8 @@ void MainWindow::drawMenuBar(Commands& commands)
         ImGui::MenuItem(transportPanelName, nullptr, &showTransport_);
         ImGui::MenuItem(enginePanelName, nullptr, &showEngine_);
         ImGui::MenuItem(outputPanelName, nullptr, &showOutput_);
+        ImGui::MenuItem(browserPanelName, nullptr, &showBrowser_);
+        ImGui::MenuItem(tuneInfoPanelName, nullptr, &showTuneInfo_);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout")) {
             resetLayout_ = true;

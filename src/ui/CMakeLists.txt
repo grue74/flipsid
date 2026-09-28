@@ -5,6 +5,8 @@
 include(flipsid_embed)
 
 add_library(flipsid_ui STATIC
+    browser_panel.cpp
+    browser_tree.cpp
     context.cpp
     engine_controls.cpp
     fonts.cpp
@@ -13,8 +15,11 @@ add_library(flipsid_ui STATIC
     main_window.cpp
     player_frames.cpp
     player_panels.cpp
+    selection.cpp
     settings_window.cpp
     theme.cpp
+    tune_details.cpp
+    tune_info_panel.cpp
     widgets.cpp
 )
 add_library(flipsid::ui ALIAS flipsid_ui)
@@ -25,6 +30,8 @@ target_include_directories(flipsid_ui PUBLIC include)
 target_link_libraries(flipsid_ui PUBLIC ext::imgui flipsid::player flipsid::engines flipsid::output)
 # The Settings window edits the settings struct; the app loads and saves it.
 target_link_libraries(flipsid_ui PUBLIC flipsid::settings)
+# The Browser and Tune Info panels draw the library's index; the app runs the library.
+target_link_libraries(flipsid_ui PUBLIC flipsid::library)
 
 # About 106 KB of font data in the binary (DESIGN §5.5).
 set(fontDir "${PROJECT_SOURCE_DIR}/assets/fonts")

@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <flipsid/ui/tune_details.h>
+
+#include <flipsid/library/buglist.h>
+#include <flipsid/library/song_lengths.h>
+#include <flipsid/library/stil.h>
+#include <flipsid/ui/format.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <optional>
+#include <string>
+#include <utility>
+
+namespace flipsid::ui {
+namespace {
+
+using library::BugList;
+using library::LibraryIndex;
+using library::LibraryTune;
+using library::SidModel;
+using library::SongLengths;
+using library::SongSpeed;
+using library::StilEntry;
+using library::StilFieldKind;
+using library::VideoStandard;
+
+constexpr const char* middleDot = " \xC2\xB7 ";
+constexpr const char* enDash = "\xE2\x80\x93";
+
+std::string_view modelName(SidModel model)
+{
+    switch (model) {
+    case SidModel::Mos6581:
+        return "6581";
+    case SidModel::Mos8580:
+        return "8580";
+    case SidModel::Both:
+        return "either";
+    case SidModel::Unknown:
+        break;
+    }
+    return "unknown";
+}
+
+std::string_view clockText(VideoStandard clock)
+{
+    switch (clock) {
+    case VideoStandard::Pal:
+        return "PAL";
+    case VideoStandard::Ntsc:
+        return "NTSC";
+    case VideoStandard::Both:
+        return "PAL/NTSC";
+    case VideoStandard::Unknown:
+        break;
+    }
+    return "unknown";
+}
+
+std::string_view fieldName(StilFieldKind kind)
+{
+    switch (kind) {
+    case StilFieldKind::Name:
+        return "Name";
+    case StilFieldKind::Author:
+        return "Author";
+    case StilFieldKind::Title:
+        return "Title";
+    case StilFieldKind::Artist:
+        return "Artist";
+    case StilFieldKind::Comment:
+        return "Comment";
+    case StilFieldKind::Bug:
+        return "Bug";
+    case StilFieldKind::Credit:
+        return "Credit";
+    }
+    return "?";
+}
+
+// "6,719": sizes read more easily with the thousands marked.
+std::string groupedNumber(std::uint64_t value)
+{
+    std::string digits = std::to_string(value);
+    for (std::size_t i = digits.size(); i > 3; i -= 3) {
+        digits.insert(i - 3, ",");
+    }
+    return digits;
+}
+
+std::string bytesText(std::uint64_t bytes)
+{
+    return groupedNumber(bytes) + (bytes == 1 ? " byte" : " bytes");
+}
+
+// Where the C64 data goes: "$1000–$2A3F".
+std::string loadRange(std::uint16_t load, std::uint32_t dataSize)
+{
+    if (dataSize == 0) {
+        return hexAddress(load);
+    }
+    const std::uint32_t end = std::min<std::uint32_t>(load + dataSize - 1, 0xFFFF);
+    return hexAddress(load) + enDash + hexAddress(static_cast<std::uint16_t>(end));
+}
+
+std::string subtunesText(std::uint32_t songs, std::uint32_t start)
+{
+    std::string text = std::to_string(songs);
+    if (songs > 1) {
+        text += ", starting with " + std::to_string(start);
+    }
+    return text;
+}
+
+void addRow(std::vector<DetailRow>& rows, std::string label, std::string value, bool mono = false,
+            bool copyable = false, bool dim = false)
+{
+    rows.push_back({std::move(label), std::move(value), mono, copyable, dim});
+}
+
+std::vector<StilSection> stilSections(const StilEntry& entry)
+{
+    std::vector<StilSection> sections;
+    for (const library::StilBlock block : entry) {
+        StilSection section;
+        if (block.subtune() != 0) {
+            section.heading = "Subtune " + std::to_string(block.subtune());
+        }
+        for (const library::StilField field : block) {
+            section.lines.push_back({std::string(fieldName(field.kind)),
+                                     library::reflowStilText(field.text)});
+        }
+        if (!section.lines.empty()) {
+            sections.push_back(std::move(section));
+        }
+    }
+    return sections;
+}
+
+std::vector<std::string> bugLines(const std::vector<BugList::Report>& reports)
+{
+    std::vector<std::string> lines;
+    for (const BugList::Report& report : reports) {
+        std::string line;
+        if (report.subtune != 0) {
+            line = "Subtune " + std::to_string(report.subtune) + ": ";
+        }
+        line += library::reflowStilText(report.text);
+        if (!report.credit.empty()) {
+            line += " (reported by " + std::string(report.credit) + ")";
+        }
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
+// The song lengths of subtunes 1..songs: Songlengths.md5's, else the default.
+void addLengths(TuneDetails& details, std::span<const std::uint32_t> lengths, std::uint32_t songs,
+                std::uint32_t start, bool haveDatabase, std::uint32_t defaultLengthMs,
+                const library::TuneInfo* header)
+{
+    songs = std::max<std::uint32_t>(songs, static_cast<std::uint32_t>(lengths.size()));
+    std::uint32_t known = 0;
+    for (std::uint32_t s = 1; s <= songs; ++s) {
+        SubtuneLength length;
+        length.subtune = s;
+        length.start = s == start;
+        length.known = s <= lengths.size() && lengths[s - 1] != SongLengths::unknownLength;
+        length.length = formatSongLength(length.known ? lengths[s - 1] : defaultLengthMs);
+        if (header != nullptr) {
+            length.speed = header->isRsid() ? std::string()
+                           : header->songSpeed(s) == SongSpeed::Vbi ? std::string("VBI")
+                                                                    : std::string("CIA");
+        }
+        known += length.known ? 1 : 0;
+        details.lengths.push_back(std::move(length));
+    }
+    const std::string fallback = formatSongLength(defaultLengthMs);
+    if (!haveDatabase) {
+        details.lengthsNote = "No Songlengths.md5 is loaded, so every subtune gets the default "
+                              "length, " + fallback + ".";
+    } else if (known == songs) {
+        details.lengthsNote = "From HVSC's Songlengths.md5.";
+    } else if (lengths.empty()) {
+        details.lengthsNote = "Songlengths.md5 doesn't have this tune, so every subtune gets the "
+                              "default length, " + fallback + ".";
+    } else {
+        details.lengthsNote = "From HVSC's Songlengths.md5; the ones it doesn't know get the "
+                              "default length, " + fallback + ".";
+    }
+}
+
+void addHeaderRows(TuneDetails& details, const library::TuneInfo& info)
+{
+    std::string format = info.isRsid() ? "RSID" : "PSID";
+    format += " v" + std::to_string(info.version);
+    if (info.basic()) {
+        format += ", BASIC";
+    } else if (info.psidSpecific()) {
+        format += ", PlaySID specific";
+    }
+    if (info.musData()) {
+        format += ", Compute!'s Sidplayer data";
+    }
+    auto& rows = details.header;
+    addRow(rows, "Format", format);
+    addRow(rows, "Load", loadRange(info.loadAddress, info.dataSize), true);
+    if (info.basic()) {
+        addRow(rows, "Init", "none: a BASIC program, which is RUN", false, false, true);
+    } else {
+        addRow(rows, "Init", hexAddress(info.initAddress), true);
+    }
+    if (info.playAddress == 0 || info.playAddress == 0xFFFF) {
+        addRow(rows, "Play", "none: the tune sets up its own interrupt", false, false, true);
+    } else {
+        addRow(rows, "Play", hexAddress(info.playAddress), true);
+    }
+    addRow(rows, "Data", bytesText(info.dataSize));
+    addRow(rows, "Subtunes", subtunesText(info.songs, info.startSong));
+    addRow(rows, "Speed", info.isRsid() ? std::string("set by the tune (RSID)") : speedRuns(info));
+    addRow(rows, "Clock", std::string(clockText(info.videoStandard())));
+
+    const std::uint32_t sids = info.sidCount();
+    std::string chips;
+    std::string addresses;
+    for (std::uint32_t i = 0; i < sids; ++i) {
+        SidModel model = info.sidModel(i);
+        if (i > 0 && model == SidModel::Unknown) {
+            model = info.sidModel(0); // the format's rule: unknown is SID 1's
+        }
+        chips += (i > 0 ? " + " : "") + std::string(modelName(model));
+        addresses += (i > 0 ? ", " : "") + hexAddress(info.sidAddress(i));
+    }
+    addRow(rows, sids > 1 ? "Chips" : "Chip", chips);
+    if (sids > 1) {
+        addRow(rows, "SIDs at", addresses, true);
+    }
+    if (info.basic()) {
+        addRow(rows, "BASIC", "yes: it needs the C64's BASIC and KERNAL ROMs");
+    }
+}
+
+} // namespace
+
+std::string formatSongLength(std::uint32_t ms)
+{
+    const std::uint32_t seconds = ms / 1000;
+    const std::uint32_t fraction = ms % 1000;
+    char text[32];
+    if (fraction == 0) {
+        std::snprintf(text, sizeof(text), "%u:%02u", seconds / 60, seconds % 60);
+        return text;
+    }
+    std::snprintf(text, sizeof(text), "%u:%02u.%03u", seconds / 60, seconds % 60, fraction);
+    std::string result(text);
+    while (result.back() == '0') {
+        result.pop_back();
+    }
+    return result;
+}
+
+std::string speedRuns(const library::TuneInfo& info)
+{
+    const std::uint32_t songs = std::max<std::uint32_t>(info.songs, 1);
+    const auto name = [](SongSpeed speed) { return speed == SongSpeed::Vbi ? "VBI" : "CIA"; };
+    std::string text;
+    std::uint32_t first = 1;
+    for (std::uint32_t s = 2; s <= songs + 1; ++s) {
+        if (s <= songs && info.songSpeed(s) == info.songSpeed(first)) {
+            continue;
+        }
+        if (first == 1 && s == songs + 1) {
+            return name(info.songSpeed(1)); // all the same
+        }
+        text += text.empty() ? "" : middleDot;
+        text += std::to_string(first);
+        if (s - 1 > first) {
+            text += enDash + std::to_string(s - 1);
+        }
+        text += std::string(" ") + name(info.songSpeed(first));
+        first = s;
+    }
+    return text;
+}
+
+std::string hexAddress(std::uint16_t address)
+{
+    char text[8];
+    std::snprintf(text, sizeof(text), "$%04X", address);
+    return text;
+}
+
+TuneDetails tuneDetails(const LibraryIndex& index, std::uint32_t tune, std::uint32_t defaultLengthMs)
+{
+    TuneDetails details;
+    if (tune >= index.size()) {
+        return details;
+    }
+    const LibraryTune& t = index.tune(tune);
+    details.empty = false;
+    details.tune = tune;
+    details.title = std::string(t.title.empty() ? t.fileName() : t.title);
+    details.author = std::string(t.author);
+    details.released = std::string(t.released);
+
+    const std::optional<library::TuneInfo> info = index.tuneInfo(t);
+    if (info) {
+        addHeaderRows(details, *info);
+    } else {
+        addRow(details.header, "Header", "not read: only Songlengths.md5 is loaded, without the "
+               "collection", false, false, true);
+        addRow(details.header, "Subtunes", subtunesText(t.songs, t.startSong));
+    }
+
+    addRow(details.library, "HVSC path", std::string(t.path), false, true);
+    addRow(details.library, "MD5", t.md5.hex(), true, true);
+    if (const std::filesystem::path file = index.filePath(t); !file.empty()) {
+        const std::u8string text = file.u8string();
+        addRow(details.library, "File", std::string(text.begin(), text.end()), false, true, true);
+    }
+
+    addLengths(details, index.lengthsMs(t), t.songs, t.startSong,
+               index.sources().songLengths != nullptr, defaultLengthMs, info ? &*info : nullptr);
+
+    if (const auto entry = index.stilEntry(t)) {
+        details.stil = stilSections(*entry);
+    }
+    if (const auto& stil = index.sources().stil) {
+        if (const auto entry = stil->findDirectory(t.path)) {
+            details.folderStilPath = std::string(entry->path());
+            details.folderStil = stilSections(*entry);
+        }
+    }
+    details.bugs = bugLines(index.bugReports(t));
+    return details;
+}
+
+TuneDetails folderDetails(const LibraryIndex& index, std::uint32_t folder)
+{
+    TuneDetails details;
+    if (folder >= index.folders().size()) {
+        return details;
+    }
+    const library::LibraryFolder& f = index.folders()[folder];
+    details.empty = false;
+    details.folder = true;
+    details.title = f.name.empty() ? std::string("The whole collection") : std::string(f.name);
+    const std::uint32_t tunes = f.tuneEnd - f.firstTune;
+    const std::uint32_t own = f.ownTuneEnd - f.firstTune;
+    addRow(details.header, "Tunes", groupedNumber(tunes));
+    if (own != tunes && own != 0) {
+        addRow(details.header, "Of them here", groupedNumber(own));
+    }
+    const auto subfolders = index.childFolders(folder).size();
+    if (subfolders > 0) {
+        addRow(details.header, "Folders", groupedNumber(subfolders));
+    }
+    addRow(details.library, "HVSC path", std::string(f.path), false, true);
+    if (const auto& stil = index.sources().stil; stil != nullptr && folder != 0) {
+        if (const auto entry = stil->findDirectory(f.path)) {
+            details.stil = stilSections(*entry);
+        }
+    }
+    return details;
+}
+
+TuneDetails playingDetails(const TuneInfo& tune, const LibraryIndex* index,
+                           std::uint32_t defaultLengthMs)
+{
+    TuneDetails details;
+    details.empty = false;
+    const std::string_view path = tune.path;
+    const auto slash = path.find_last_of("/\\");
+    details.title = tune.title.empty()
+                        ? std::string(slash == std::string_view::npos ? path : path.substr(slash + 1))
+                        : tune.title;
+    details.author = tune.author;
+    details.released = tune.released;
+
+    auto& rows = details.header;
+    std::string format = shortFormatName(tune);
+    if (tune.basic) {
+        format += ", BASIC";
+    }
+    addRow(rows, "Format", format);
+    if (tune.formatVersion > 0) {
+        addRow(rows, "Load", loadRange(tune.loadAddress, tune.dataSize), true);
+        if (tune.basic) {
+            addRow(rows, "Init", "none: a BASIC program, which is RUN", false, false, true);
+        } else {
+            addRow(rows, "Init", hexAddress(tune.initAddress), true);
+        }
+        if (tune.playAddress == 0 || tune.playAddress == 0xFFFF) {
+            addRow(rows, "Play", "none: the tune sets up its own interrupt", false, false, true);
+        } else {
+            addRow(rows, "Play", hexAddress(tune.playAddress), true);
+        }
+        addRow(rows, "Data", bytesText(tune.dataSize));
+    }
+    addRow(rows, "Subtunes", subtunesText(tune.subtunes, tune.startSubtune));
+    addRow(rows, "Clock", std::string(clockName(tune.clock)));
+    addRow(rows, tune.sidCount > 1 ? "Chips" : "Chip", headerChips(tune));
+    if (tune.sidCount > 1) {
+        std::string addresses;
+        for (std::uint32_t i = 0; i < std::min<std::uint32_t>(tune.sidCount, 3); ++i) {
+            addresses += (i > 0 ? ", " : "") + hexAddress(tune.sidAddresses[i]);
+        }
+        addRow(rows, "SIDs at", addresses, true);
+    }
+    if (tune.basic) {
+        addRow(rows, "BASIC", "yes: it needs the C64's BASIC and KERNAL ROMs");
+    }
+
+    const std::optional<library::Md5> md5 = library::Md5::fromHex(tune.md5);
+    const SongLengths* songLengths =
+        index != nullptr ? index->sources().songLengths.get() : nullptr;
+    // Songlengths.md5's comment says where HVSC has the tune; STIL and BUGlist go by that.
+    std::string_view hvscPath;
+    std::span<const std::uint32_t> lengths;
+    if (md5 && songLengths != nullptr) {
+        hvscPath = songLengths->pathHint(*md5);
+        lengths = songLengths->lengthsMs(*md5);
+    }
+    if (!hvscPath.empty()) {
+        addRow(details.library, "HVSC path", std::string(hvscPath), false, true);
+    }
+    addRow(details.library, "MD5", tune.md5, true, true);
+    addRow(details.library, "File", tune.path, false, true, true);
+
+    addLengths(details, lengths, tune.subtunes, tune.startSubtune, songLengths != nullptr,
+               defaultLengthMs, nullptr);
+
+    if (index != nullptr && !hvscPath.empty()) {
+        if (const auto& stil = index->sources().stil) {
+            if (const auto entry = stil->find(hvscPath)) {
+                details.stil = stilSections(*entry);
+            }
+            if (const auto entry = stil->findDirectory(hvscPath)) {
+                details.folderStilPath = std::string(entry->path());
+                details.folderStil = stilSections(*entry);
+            }
+        }
+        if (const auto& bugs = index->sources().bugList) {
+            details.bugs = bugLines(bugs->reports(hvscPath));
+        }
+    }
+    return details;
+}
+
+} // namespace flipsid::ui

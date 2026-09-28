@@ -43,6 +43,10 @@ add_executable(flipsid_tests
     settings_test.cpp
     c64_roms_test.cpp
     ui_settings_test.cpp
+    ui_browser_tree_test.cpp
+    ui_library_hvsc_test.cpp
+    ui_library_panels_test.cpp
+    ui_tune_details_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE

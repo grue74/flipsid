@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The Browser panel's model (DESIGN §5 Browser): the library's folder tree flattened into
+// the rows the panel draws, so a list clipper can show 61k tunes by drawing only the rows
+// in view. Plain logic without ImGui, so it's unit-tested.
+//
+// Order: HVSC's top folders first as its users know them (MUSICIANS, GAMES, DEMOS), then
+// the collection's other folders; inside a folder, its subfolders before its tunes, each
+// in the index's order (names ignoring case). With a filter (tree_filter.h) only the
+// folders with matching tunes are shown, open unless the user closes them, and in them
+// only the matching tunes.
+//
+// Rows are rebuilt only when something changes (a folder opened or closed, a new index or
+// filter); rebuilding walks the open folders only.
+
+#pragma once
+
+#include <flipsid/library/library_index.h>
+#include <flipsid/library/tree_filter.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace flipsid::ui {
+
+struct BrowserRow {
+    enum class Kind : std::uint8_t { Folder, Tune };
+    Kind kind = Kind::Tune;
+    std::uint16_t depth = 0; // 0 for the top folders
+    std::uint32_t item = 0;  // a folder or tune number in the index
+
+    bool operator==(const BrowserRow&) const = default;
+};
+
+class BrowserTree {
+public:
+    // A new index. Folders that were open stay open, found by path.
+    void setIndex(std::shared_ptr<const library::LibraryIndex> index);
+    const std::shared_ptr<const library::LibraryIndex>& index() const { return index_; }
+
+    // Narrows the tree to a filter's tunes; null (or a result for another index) shows
+    // everything. A new filter text opens every folder again.
+    void setFilter(std::shared_ptr<const library::TreeFilterResult> filter);
+    bool filtering() const { return filter_ != nullptr; }
+    const library::TreeFilterResult* filter() const { return filter_.get(); }
+
+    bool isOpen(std::uint32_t folder) const;
+    void setOpen(std::uint32_t folder, bool open);
+
+    // The rows, rebuilt first if they're stale.
+    std::span<const BrowserRow> rows();
+    std::optional<std::size_t> findRow(const BrowserRow& row);
+    std::optional<std::size_t> findTuneRow(std::uint32_t tune);
+    std::optional<std::size_t> findFolderRow(std::uint32_t folder);
+    // The row of the folder a row is in; nullopt for a top folder.
+    std::optional<std::size_t> parentRow(std::size_t row);
+
+    // Opens the folders a tune (or folder) is in, and returns its row: nullopt when the
+    // filter hides it. The folder itself stays as it was.
+    std::optional<std::size_t> revealTune(std::uint32_t tune);
+    std::optional<std::size_t> revealFolder(std::uint32_t folder);
+
+    // How many tunes a folder row stands for: all below it, or with a filter the matching
+    // ones.
+    std::uint32_t tuneCount(std::uint32_t folder) const;
+
+private:
+    void rebuild();
+    void addChildren(std::uint32_t folder, std::uint16_t depth);
+    std::vector<std::uint32_t> orderedChildren(std::uint32_t folder) const;
+    bool shown(std::uint32_t folder) const; // with the filter: it has matching tunes
+
+    std::shared_ptr<const library::LibraryIndex> index_;
+    std::shared_ptr<const library::TreeFilterResult> filter_;
+    // Per folder: open without a filter, and closed by the user with the filter.
+    std::vector<std::uint8_t> open_;
+    std::vector<std::uint8_t> closedWhileFiltering_;
+    std::vector<BrowserRow> rows_;
+    bool stale_ = true;
+};
+
+// What a tune's row shows, formatted once and cached by the panel.
+struct TuneRowText {
+    std::string name;   // the title, or the file name when there's no title
+    std::string author; // "" without a header
+    std::string songs;  // "3"
+    std::string length; // the start subtune's, "3:55"; "" when unknown
+    std::string chip;   // "6581", "8580", "2× 8580", "6581/8580"; "" without a header
+};
+TuneRowText tuneRowText(const library::LibraryIndex& index, const library::LibraryTune& tune);
+
+// A tune's chips in a few characters, from what the index keeps: "6581", "8580",
+// "either", "unknown", and "2× 8580" or "3× 6581/8580" for several SIDs. "" without a
+// header.
+std::string shortChipText(const library::LibraryTune& tune);
+
+} // namespace flipsid::ui

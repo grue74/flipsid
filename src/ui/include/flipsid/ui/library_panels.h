@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The library's panels (DESIGN §5): the Browser, HVSC's folder tree with a filter box, and
+// Tune info, everything known about the selected tune (§5.3). Like the player's panels
+// they're pure ImGui: they draw what the app hands them in a LibraryView and ask for
+// things through Commands (main_window.h). The models they draw are browser_tree.h and
+// tune_details.h, which are tested without ImGui.
+
+#pragma once
+
+#include <flipsid/library/library_index.h>
+#include <flipsid/library/library_service.h>
+#include <flipsid/library/tree_filter.h>
+#include <flipsid/player/player.h>
+#include <flipsid/ui/browser_tree.h>
+#include <flipsid/ui/selection.h>
+#include <flipsid/ui/tune_details.h>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+
+namespace flipsid::ui {
+
+struct Commands;
+
+// The library as the panels show it; the app fills it in each frame.
+struct LibraryView {
+    std::shared_ptr<const library::LibraryIndex> index; // null until the first is built
+    const library::LibraryStatus* status = nullptr;
+    // An HVSC folder, a Songlengths.md5 or a STIL.txt is set in the settings.
+    bool configured = false;
+    // The browser's filter as far as it's done: the result for Commands::browserFilter's
+    // text, or an older one while the newest is still being worked on.
+    std::shared_ptr<const library::TreeFilterResult> filter;
+    bool filterBusy = false;
+    // What plays when Songlengths.md5 doesn't know a subtune (Settings).
+    std::uint32_t defaultSongLengthMs = 3 * 60 * 1000;
+};
+
+class BrowserPanel {
+public:
+    void draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
+              SelectionModel& selection, Commands& commands);
+    // Opens a tune's folders, selects it and scrolls to it (e.g. from Tune info).
+    void reveal(std::uint32_t tune) { pendingReveal_ = tune; }
+    // What the filter box shows; the caller runs the filter.
+    void setFilterText(std::string_view text);
+
+private:
+    void syncSelection(const SelectionModel& selection);
+    void select(std::size_t row, SelectionModel& selection);
+    void handleKeys(SelectionModel& selection, Commands& commands);
+    void activate(std::size_t row, Commands& commands); // Enter or a double click
+    void drawRows(SelectionModel& selection, Commands& commands);
+    void drawTuneMenu(std::uint32_t tune, Commands& commands);
+    void drawFolderMenu(std::uint32_t folder, Commands& commands);
+    void drawStatus(const LibraryView& library);
+    const TuneRowText& rowText(std::uint32_t tune);
+
+    BrowserTree tree_;
+    std::array<char, 256> filterText_{};
+    // The selected row, as the tree's rows have it (not a row number: rows move).
+    std::optional<BrowserRow> cursor_;
+    std::uint64_t selectionGeneration_ = ~std::uint64_t{0};
+    std::optional<std::uint32_t> pendingReveal_;
+    bool scrollToCursor_ = false;
+    bool centreCursor_ = false;
+    bool scrollToTop_ = false;
+    std::string shownFilter_; // the text of the filter the rows are for
+    bool focusList_ = false;
+    int pageRows_ = 10; // rows in view, for Page Up/Down
+    // Formatted rows of the tree's index; cleared with a new one, or when it grows too big.
+    std::unordered_map<std::uint32_t, TuneRowText> rowTexts_;
+    // The playing tune's MD5, to mark its row.
+    std::shared_ptr<const TuneInfo> playingTune_;
+    std::optional<library::Md5> playingMd5_;
+};
+
+class TuneInfoPanel {
+public:
+    // Returns a tune the user asked to see in the browser.
+    std::optional<std::uint32_t> draw(bool* open, const LibraryView& library,
+                                      const PlayerSnapshot& player, SelectionModel& selection,
+                                      Commands& commands);
+
+private:
+    void update(const LibraryView& library, const PlayerSnapshot& player,
+                const SelectionModel& selection);
+
+    TuneDetails details_;
+    // What details_ was made from.
+    std::shared_ptr<const library::LibraryIndex> index_;
+    std::uint64_t selectionGeneration_ = ~std::uint64_t{0};
+    std::shared_ptr<const TuneInfo> playing_;
+    std::uint32_t defaultLengthMs_ = 0;
+    bool showsSelection_ = false;
+    bool showsPlaying_ = false;
+};
+
+// The panel names, which also key their docking state in the ini file.
+inline constexpr const char* browserPanelName = "Browser";
+inline constexpr const char* tuneInfoPanelName = "Tune Info";
+
+} // namespace flipsid::ui

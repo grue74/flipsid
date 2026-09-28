@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Everything inside the app window: the menu bar, the status bar, and a dockspace with the
-// player's panels (Now Playing, Transport, Engine, Output). Pure ImGui: it shows a
-// PlayerSnapshot and hands what the user asked for back as Commands, which the app
-// carries out on the Player and the AudioOutput after the frame. So the panels need no
-// threads or devices, and the tests draw them with made-up snapshots.
+// player's panels (Now Playing, Transport, Engine, Output) and the library's (Browser, Tune
+// Info; library_panels.h). Pure ImGui: it shows a PlayerSnapshot and a LibraryView and
+// hands what the user asked for back as Commands, which the app carries out on the Player,
+// the AudioOutput and the library after the frame. So the panels need no threads or
+// devices, and the tests draw them with made-up snapshots.
 
 #pragma once
 
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
+#include <flipsid/ui/library_panels.h>
+#include <flipsid/ui/selection.h>
 
 #include <array>
 #include <cstdint>
@@ -60,6 +63,17 @@ struct Commands {
     bool reopenOutput = false;         // try the selected device again
     std::optional<float> volume;       // linear gain
     std::optional<bool> muted;
+
+    // The library's panels (library_panels.h).
+    struct PlayFile {
+        std::string path;          // UTF-8
+        std::uint32_t subtune = 0; // 1-based; 0 for the tune's start subtune
+    };
+    std::optional<PlayFile> playFile;
+    std::optional<std::string> reveal;        // show this file or folder (UTF-8) in the file manager
+    bool refreshLibrary = false;              // check the collection for changes
+    bool rereadLibrary = false;               // read every tune in it again
+    std::optional<std::string> browserFilter; // the browser's filter text changed; "" is none
 };
 
 class MainWindow {
@@ -67,7 +81,15 @@ public:
     // notice: a message from the app for the status bar (e.g. "folders can't be opened
     // yet"); empty for none.
     Commands draw(const PlayerSnapshot& player, const OutputView& output,
-                  std::string_view notice = {});
+                  std::string_view notice = {}, const LibraryView& library = {});
+
+    // The library selection the panels share (selection.h).
+    SelectionModel& selection() { return selection_; }
+    // Opens the Browser at a tune of the current index: its folders open, selected and
+    // scrolled to.
+    void showInBrowser(std::uint32_t tune);
+    // Types a filter into the Browser's box; the app runs it (Commands::browserFilter).
+    void setBrowserFilter(std::string_view text);
 
     // Which panels are open, by panel name, for the settings file; and opening or closing
     // them from it (names it doesn't know are ignored, panels it doesn't list keep their
@@ -90,6 +112,8 @@ private:
     bool showTransport_ = true;
     bool showEngine_ = true;
     bool showOutput_ = true;
+    bool showBrowser_ = true;
+    bool showTuneInfo_ = true;
     bool resetLayout_ = false;
     // The dockspace's size last frame, to keep the panels' proportions when it changes.
     float dockWidth_ = 0.0f;
@@ -110,6 +134,10 @@ private:
     std::uint32_t dismissedError_ = 0;
     // Kept alive so a new tune can't be mistaken for the old one at the same address.
     std::shared_ptr<const TuneInfo> lastTune_;
+
+    SelectionModel selection_;
+    BrowserPanel browser_;
+    TuneInfoPanel tuneInfo_;
 };
 
 // The panel names, which also key their docking state in the ini file.

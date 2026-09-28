@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// What the Tune info panel shows (DESIGN §5.3), as formatted text: the header's fields,
+// where the tune is in HVSC, its song lengths and where they come from, its STIL entry
+// and its BUGlist reports. Built once when the selection or the index changes, so the
+// panel's frames only draw strings. Plain logic without ImGui, so it's unit-tested.
+//
+// A tune comes from the library index (the browser's selection), or from the player when
+// it's playing a file the index doesn't have; then the song lengths and STIL are still
+// looked up, by MD5 in Songlengths.md5 and by the path Songlengths.md5 gives for it.
+
+#pragma once
+
+#include <flipsid/library/library_index.h>
+#include <flipsid/library/tune_info.h>
+#include <flipsid/player/player.h>
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace flipsid::ui {
+
+struct DetailRow {
+    std::string label;
+    std::string value;
+    bool mono = false;     // addresses and MD5s: JetBrains Mono (DESIGN §5.5)
+    bool copyable = false; // a click copies the value
+    bool dim = false;      // secondary: a file path, a "none"
+};
+
+struct SubtuneLength {
+    std::uint32_t subtune = 0; // 1-based
+    std::string length;        // "3:55.594"; the default's when not known
+    bool known = false;        // from Songlengths.md5; false: the default applies
+    bool start = false;        // the start subtune
+    std::string speed;         // "VBI", "CIA"; "" without a header
+};
+
+struct StilLine {
+    std::string label; // "Title", "Artist", "Comment", "Name", "Author"
+    std::string text;  // reflowed into paragraphs (reflowStilText())
+};
+
+struct StilSection {
+    std::string heading; // "" for what's about the whole tune, "Subtune 3" for one
+    std::vector<StilLine> lines;
+};
+
+struct TuneDetails {
+    bool empty = true;  // nothing to show
+    bool folder = false; // a folder's details, not a tune's
+    std::string title;  // the header's, or the file (or folder) name
+    std::string author;
+    std::string released;
+    std::vector<DetailRow> header;  // format, addresses, subtunes, speed, clock, chips...
+    std::vector<DetailRow> library; // HVSC path, MD5, file
+    std::vector<SubtuneLength> lengths;
+    std::string lengthsNote; // where the lengths come from
+    std::vector<StilSection> stil;
+    std::string folderStilPath; // the folder's STIL entry: "/MUSICIANS/H/Hubbard_Rob/"
+    std::vector<StilSection> folderStil;
+    std::vector<std::string> bugs; // "Subtune 5: Falls out of sync (reported by Wilfred)"
+    // Where the tune is in the index, for "show in browser"; noTune when it isn't there.
+    static constexpr std::uint32_t noTune = library::LibraryTune::noFile;
+    std::uint32_t tune = noTune;
+};
+
+// A tune from the index. defaultLengthMs is what plays when Songlengths.md5 doesn't know
+// a subtune (Settings::defaultSongLengthMs).
+TuneDetails tuneDetails(const library::LibraryIndex& index, std::uint32_t tune,
+                        std::uint32_t defaultLengthMs);
+// A folder from the index: its path, how many tunes it has, and its STIL entry (usually
+// about the composer).
+TuneDetails folderDetails(const library::LibraryIndex& index, std::uint32_t folder);
+// The tune the player has loaded, when the index doesn't have it (index may be null).
+TuneDetails playingDetails(const TuneInfo& tune, const library::LibraryIndex* index,
+                           std::uint32_t defaultLengthMs);
+
+// A song length as Songlengths.md5 writes it: "3:55.594", "0:03.5", "1:05" (no fraction
+// when it's whole seconds). Minutes don't roll over into hours.
+std::string formatSongLength(std::uint32_t ms);
+
+// The subtunes' speeds in runs: "VBI" when all are, "1–3 VBI · 4 CIA · 5–12 VBI".
+std::string speedRuns(const library::TuneInfo& info);
+
+// "$1000"
+std::string hexAddress(std::uint16_t address);
+
+} // namespace flipsid::ui

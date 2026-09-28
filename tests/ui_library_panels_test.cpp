@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The Browser and Tune Info panels drawn by ImGui without a window (fixtures/
+// headless_imgui.h), over a small hand-made collection: every state draws, the keys move
+// through the tree and play, the player's Left/Right give way to a focused Browser, and
+// the filter and "show in browser" select what they should.
+
+#include "fixtures/fake_library.h"
+#include "fixtures/headless_imgui.h"
+
+#include <flipsid/library/library_service.h>
+#include <flipsid/library/tree_filter.h>
+#include <flipsid/ui/library_panels.h>
+#include <flipsid/ui/main_window.h>
+
+#include <doctest/doctest.h>
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace flipsid::ui {
+namespace {
+
+using test::FakeCollection;
+using test::HeadlessImGui;
+
+PlayerSnapshot playingTune(const std::string& md5)
+{
+    auto tune = std::make_shared<TuneInfo>();
+    tune->path = "/elsewhere/Commando.sid";
+    tune->title = "Commando";
+    tune->format = "PlaySID one-file format (PSID)";
+    tune->formatVersion = 2;
+    tune->md5 = md5;
+    tune->subtunes = 3;
+    tune->startSubtune = 1;
+    tune->sidCount = 1;
+    PlayerSnapshot s;
+    s.tune = tune;
+    s.state = PlayState::Playing;
+    s.subtune = 2;
+    return s;
+}
+
+struct Fixture {
+    FakeCollection collection;
+    std::shared_ptr<const library::LibraryIndex> index = test::buildFakeIndex(collection);
+    library::LibraryStatus status;
+    HeadlessImGui imgui;
+    MainWindow window;
+
+    LibraryView view() const
+    {
+        LibraryView view;
+        view.index = index;
+        view.status = &status;
+        view.configured = true;
+        return view;
+    }
+
+    // Presses a key over two frames with the Browser focused (from the frame before, since
+    // shortcut routes register a frame before they fire), and returns what was asked for.
+    Commands press(ImGuiKey key, const LibraryView& library, const PlayerSnapshot& player = {},
+                   const char* focus = browserPanelName)
+    {
+        const auto focusIt = [focus] { ImGui::SetWindowFocus(focus); };
+        imgui.frame(window, player, {}, library, focusIt);
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(key, true);
+        Commands commands = imgui.frame(window, player, {}, library, focusIt);
+        io.AddKeyEvent(key, false);
+        const Commands after = imgui.frame(window, player, {}, library, focusIt);
+        if (!commands.playFile) {
+            commands.playFile = after.playFile;
+        }
+        commands.previousSubtune |= after.previousSubtune;
+        commands.nextSubtune |= after.nextSubtune;
+        return commands;
+    }
+
+    std::string selectedPath()
+    {
+        const auto& selected = window.selection().selected();
+        return selected ? selected->path : std::string();
+    }
+};
+
+TEST_CASE("library panels: they draw in every state of the library and dock by default")
+{
+    Fixture f;
+    // Not set up: the first-run hint.
+    for (int i = 0; i < 3; ++i) {
+        const Commands commands = f.imgui.frame(f.window);
+        CHECK_FALSE(commands.playFile);
+        CHECK_FALSE(commands.browserFilter);
+    }
+    for (const char* name : {browserPanelName, tuneInfoPanelName}) {
+        CAPTURE(name);
+        ImGuiWindow* panel = ImGui::FindWindowByName(name);
+        REQUIRE(panel != nullptr);
+        CHECK(panel->DockIsActive);
+    }
+
+    // The first scan, before there's an index.
+    LibraryView loading;
+    loading.configured = true;
+    library::LibraryStatus reading;
+    reading.activity = library::LibraryActivity::Reading;
+    reading.filesToRead = 100;
+    reading.filesRead = 40;
+    loading.status = &reading;
+    f.imgui.frame(f.window, {}, {}, loading);
+
+    // The tree, with problems and a scan going on, and a playing tune from the index.
+    f.status.problems = {"STIL.txt: nothing at /nowhere"};
+    const PlayerSnapshot playing = playingTune(f.index->tune(0).md5.hex());
+    for (int i = 0; i < 3; ++i) {
+        CHECK_FALSE(f.imgui.frame(f.window, playing, {}, f.view()).playFile);
+    }
+    f.status.activity = library::LibraryActivity::Checking;
+    f.imgui.frame(f.window, playing, {}, f.view());
+
+    // Songlengths.md5 alone.
+    LibraryView lengthsOnly = f.view();
+    lengthsOnly.index = test::buildFakeIndex(f.collection, test::FakeLibraryOptions::songLengthsOnly());
+    f.imgui.frame(f.window, playing, {}, lengthsOnly);
+}
+
+TEST_CASE("library panels: the Browser's keys walk the tree, and Enter plays")
+{
+    Fixture f;
+    const LibraryView view = f.view();
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+
+    f.press(ImGuiKey_DownArrow, view);
+    CHECK(f.selectedPath() == "/MUSICIANS/");
+    CHECK(f.window.selection().selected()->isFolder());
+    f.press(ImGuiKey_RightArrow, view); // opens it
+    CHECK(f.selectedPath() == "/MUSICIANS/");
+    f.press(ImGuiKey_RightArrow, view); // into it
+    CHECK(f.selectedPath() == "/MUSICIANS/G/");
+    f.press(ImGuiKey_RightArrow, view);
+    f.press(ImGuiKey_RightArrow, view);
+    CHECK(f.selectedPath() == "/MUSICIANS/G/Galway_Martin/");
+    f.press(ImGuiKey_RightArrow, view);
+    f.press(ImGuiKey_DownArrow, view);
+    CHECK(f.selectedPath() == "/MUSICIANS/G/Galway_Martin/Wizball.sid");
+    CHECK_FALSE(f.window.selection().selected()->isFolder());
+
+    const Commands play = f.press(ImGuiKey_Enter, view);
+    REQUIRE(play.playFile);
+    CHECK(play.playFile->path.ends_with("Wizball.sid"));
+    CHECK(play.playFile->subtune == 0);
+
+    f.press(ImGuiKey_LeftArrow, view); // to its folder
+    CHECK(f.selectedPath() == "/MUSICIANS/G/Galway_Martin/");
+    f.press(ImGuiKey_Home, view);
+    CHECK(f.selectedPath() == "/MUSICIANS/");
+    f.press(ImGuiKey_End, view);
+    CHECK(f.selectedPath() == "/my tunes/");
+}
+
+TEST_CASE("library panels: Left and Right are the Browser's while it has the focus")
+{
+    Fixture f;
+    const LibraryView view = f.view();
+    const PlayerSnapshot playing = playingTune(f.index->tune(0).md5.hex());
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, playing, {}, view);
+    }
+    const Commands inBrowser = f.press(ImGuiKey_RightArrow, view, playing);
+    CHECK_FALSE(inBrowser.nextSubtune);
+    const Commands elsewhere = f.press(ImGuiKey_RightArrow, view, playing, nowPlayingPanelName);
+    CHECK(elsewhere.nextSubtune);
+    CHECK(f.press(ImGuiKey_LeftArrow, view, playing, nowPlayingPanelName).previousSubtune);
+}
+
+TEST_CASE("library panels: the filter narrows the tree, and a tune can be shown in it")
+{
+    Fixture f;
+    LibraryView view = f.view();
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+
+    // What the app does with Commands::browserFilter, done here at once.
+    f.window.setBrowserFilter("delta");
+    view.filter = std::make_shared<const library::TreeFilterResult>(library::filterTree(f.index, "delta"));
+    f.press(ImGuiKey_End, view);
+    CHECK(f.selectedPath() == "/MUSICIANS/H/Hubbard_Rob/Delta.sid");
+    const Commands play = f.press(ImGuiKey_Enter, view);
+    REQUIRE(play.playFile);
+    CHECK(play.playFile->path.ends_with("Delta.sid"));
+
+    // Show a tune the filter hides: the filter goes, and the tune is selected.
+    const std::uint32_t ace = test::tuneAt(*f.index, "/GAMES/A-F/Ace.sid");
+    f.window.showInBrowser(ace);
+    const Commands shown = f.imgui.frame(f.window, {}, {}, view);
+    REQUIRE(shown.browserFilter);
+    CHECK(shown.browserFilter->empty());
+    view.filter = nullptr;
+    f.imgui.frame(f.window, {}, {}, view);
+    CHECK(f.selectedPath() == "/GAMES/A-F/Ace.sid");
+
+    // Tune Info follows it; a playing tune doesn't take over from the selection.
+    const PlayerSnapshot playing = playingTune(f.index->tune(0).md5.hex());
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, playing, {}, view);
+    }
+    CHECK(f.selectedPath() == "/GAMES/A-F/Ace.sid");
+}
+
+TEST_CASE("library panels: typing in the filter box asks for a filter, and Down goes to it")
+{
+    Fixture f;
+    LibraryView view = f.view();
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    REQUIRE(browser != nullptr);
+    const ImGuiID filterBox = browser->GetID("##filter");
+    f.imgui.frame(f.window, {}, {}, view, [&] { ImGui::ActivateItemByID(filterBox); });
+    f.imgui.frame(f.window, {}, {}, view);
+    REQUIRE(ImGui::GetActiveID() == filterBox);
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddInputCharactersUTF8("delta");
+    std::optional<std::string> asked;
+    for (int i = 0; i < 2 && !asked; ++i) {
+        asked = f.imgui.frame(f.window, {}, {}, view).browserFilter;
+    }
+    REQUIRE(asked);
+    CHECK(*asked == "delta");
+
+    // The app's filter result arrives; Down leaves the box for the first tune.
+    view.filter = std::make_shared<const library::TreeFilterResult>(library::filterTree(f.index, "delta"));
+    f.imgui.frame(f.window, {}, {}, view);
+    io.AddKeyEvent(ImGuiKey_DownArrow, true);
+    f.imgui.frame(f.window, {}, {}, view);
+    io.AddKeyEvent(ImGuiKey_DownArrow, false);
+    f.imgui.frame(f.window, {}, {}, view);
+    CHECK(f.selectedPath() == "/MUSICIANS/H/Hubbard_Rob/Delta.sid");
+    CHECK(ImGui::GetActiveID() != filterBox);
+}
+
+} // namespace
+} // namespace flipsid::ui

@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// What the Tune info panel shows (ui/tune_details.h), made from a small hand-made
+// collection: the header's fields, where the tune is, its song lengths and where they come
+// from, STIL and BUGlist; for a folder; for a playing file the index doesn't have; and
+// with Songlengths.md5 alone.
+
+#include "fixtures/fake_library.h"
+
+#include <flipsid/ui/tune_details.h>
+
+#include <doctest/doctest.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace flipsid::ui {
+namespace {
+
+using test::FakeCollection;
+
+// "label" -> "value" for a group of rows.
+std::map<std::string, std::string> rowMap(const std::vector<DetailRow>& rows)
+{
+    std::map<std::string, std::string> map;
+    for (const DetailRow& row : rows) {
+        map[row.label] = row.value;
+    }
+    return map;
+}
+
+const DetailRow& rowNamed(const std::vector<DetailRow>& rows, std::string_view label)
+{
+    for (const DetailRow& row : rows) {
+        if (row.label == label) {
+            return row;
+        }
+    }
+    FAIL("no row " << label);
+    return rows.front();
+}
+
+constexpr std::uint32_t defaultLength = 180'000;
+
+// STIL.txt for the fake collection with a composer's folder entry and subtune blocks.
+constexpr const char* stilWithFolder =
+    "/MUSICIANS/H/Hubbard_Rob/\r\n"
+    "COMMENT: (RH) marks Rob's own words.\r\n"
+    "\r\n"
+    "/MUSICIANS/H/Hubbard_Rob/Commando.sid\r\n"
+    "COMMENT: The high score music is in subtune 3.\r\n"
+    "\r\n"
+    "/MUSICIANS/H/Hubbard_Rob/Delta.sid\r\n"
+    "(#2)\r\n"
+    "   NAME: In-game\r\n"
+    "COMMENT: (RH) Written in a night,\r\n"
+    "         and it shows.\r\n";
+
+TEST_CASE("tune details: formatting")
+{
+    CHECK(formatSongLength(235'594) == "3:55.594");
+    CHECK(formatSongLength(61'288) == "1:01.288");
+    CHECK(formatSongLength(3'500) == "0:03.5");
+    CHECK(formatSongLength(100) == "0:00.1");
+    CHECK(formatSongLength(65'000) == "1:05");
+    CHECK(formatSongLength(4'503'000) == "75:03");
+    CHECK(hexAddress(0xD400) == "$D400");
+    CHECK(hexAddress(0x0801) == "$0801");
+
+    library::TuneInfo info;
+    info.version = 2;
+    info.songs = 1;
+    CHECK(speedRuns(info) == "VBI");
+    info.songs = 3;
+    info.speed = 0b111;
+    CHECK(speedRuns(info) == "CIA");
+    info.songs = 5;
+    info.speed = 0b00100; // song 3
+    CHECK(speedRuns(info) == "1\xE2\x80\x93" "2 VBI \xC2\xB7 3 CIA \xC2\xB7 4\xE2\x80\x93" "5 VBI");
+}
+
+TEST_CASE("tune details: a tune in the collection")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection);
+    const auto details = [&](std::string_view path) {
+        return tuneDetails(*index, test::tuneAt(*index, path), defaultLength);
+    };
+
+    const TuneDetails commando = details("/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    CHECK_FALSE(commando.empty);
+    CHECK_FALSE(commando.folder);
+    CHECK(commando.tune == test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid"));
+    CHECK(commando.title == "Commando");
+    CHECK(commando.author == "Rob Hubbard");
+    CHECK(commando.released == "1985 Elite");
+    const auto header = rowMap(commando.header);
+    CHECK(header.at("Format") == "PSID v2");
+    CHECK(header.at("Load") == "$1000\xE2\x80\x93$1003");
+    CHECK(header.at("Init") == "$1000");
+    CHECK(header.at("Play") == "$1003");
+    CHECK(header.at("Data") == "4 bytes");
+    CHECK(header.at("Subtunes") == "3, starting with 1");
+    CHECK(header.at("Speed") == "VBI");
+    CHECK(header.at("Clock") == "PAL");
+    CHECK(header.at("Chip") == "6581");
+    CHECK_FALSE(header.contains("SIDs at"));
+    CHECK_FALSE(header.contains("BASIC"));
+    CHECK(rowNamed(commando.header, "Load").mono);
+
+    const auto library = rowMap(commando.library);
+    CHECK(library.at("HVSC path") == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    CHECK(library.at("MD5") == FakeCollection::md5Of(collection.tunes()[0]).hex());
+    CHECK(library.at("File").ends_with("Commando.sid"));
+    CHECK(rowNamed(commando.library, "MD5").copyable);
+
+    REQUIRE(commando.lengths.size() == 3);
+    CHECK(commando.lengths[0].length == "3:55.594");
+    CHECK(commando.lengths[0].known);
+    CHECK(commando.lengths[0].start);
+    CHECK(commando.lengths[0].speed == "VBI");
+    CHECK(commando.lengths[2].length == "0:06");
+    CHECK_FALSE(commando.lengths[2].start);
+    CHECK(commando.lengthsNote == "From HVSC's Songlengths.md5.");
+
+    REQUIRE(commando.stil.size() == 1);
+    CHECK(commando.stil[0].heading.empty());
+    REQUIRE(commando.stil[0].lines.size() == 1);
+    CHECK(commando.stil[0].lines[0].label == "Comment");
+    CHECK(commando.stil[0].lines[0].text == "The high score music is in subtune 3.");
+    CHECK(commando.bugs.empty());
+
+    // A cover in STIL, and a bug in BUGlist.
+    const TuneDetails wizball = details("/MUSICIANS/G/Galway_Martin/Wizball.sid");
+    REQUIRE(wizball.stil.size() == 1);
+    REQUIRE(wizball.stil[0].lines.size() == 2);
+    CHECK(wizball.stil[0].lines[0].label == "Title");
+    CHECK(wizball.stil[0].lines[1].label == "Artist");
+    CHECK(wizball.stil[0].lines[1].text == "Franz Liszt");
+    CHECK(wizball.bugs == std::vector<std::string>{"Falls out of sync after a while (reported by Tester)"});
+
+    // Speeds that differ, and an 8580.
+    const auto delta = rowMap(details("/MUSICIANS/H/Hubbard_Rob/Delta.sid").header);
+    CHECK(delta.at("Speed") == "1 VBI \xC2\xB7 2 CIA");
+    CHECK(delta.at("Chip") == "8580");
+
+    // An RSID: no play routine to call, and it times itself.
+    const auto ace = rowMap(details("/GAMES/A-F/Ace.sid").header);
+    CHECK(ace.at("Format") == "RSID v2");
+    CHECK(ace.at("Play").starts_with("none"));
+    CHECK(ace.at("Speed") == "set by the tune (RSID)");
+    CHECK(ace.at("Clock") == "NTSC");
+
+    // Two SIDs.
+    const auto stereo = rowMap(details("/DEMOS/0-9/2SID_Demo.sid").header);
+    CHECK(stereo.at("Format") == "PSID v3");
+    CHECK(stereo.at("Chips") == "8580 + 8580");
+    CHECK(stereo.at("SIDs at") == "$D400, $D420");
+
+    // Not in Songlengths.md5: the default length, and the note says so.
+    const TuneDetails own = details("/my tunes/Filter Copy.sid");
+    REQUIRE(own.lengths.size() == 1);
+    CHECK_FALSE(own.lengths[0].known);
+    CHECK(own.lengths[0].length == "3:00");
+    CHECK(own.lengthsNote.find("doesn't have this tune") != std::string::npos);
+
+    CHECK(tuneDetails(*index, static_cast<std::uint32_t>(index->size()), defaultLength).empty);
+}
+
+TEST_CASE("tune details: STIL's subtune blocks and the composer's folder")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection, test::FakeLibraryOptions::withStil(stilWithFolder));
+
+    const TuneDetails delta =
+        tuneDetails(*index, test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Delta.sid"), defaultLength);
+    REQUIRE(delta.stil.size() == 1);
+    CHECK(delta.stil[0].heading == "Subtune 2");
+    REQUIRE(delta.stil[0].lines.size() == 2);
+    CHECK(delta.stil[0].lines[0].label == "Name");
+    CHECK(delta.stil[0].lines[0].text == "In-game");
+    CHECK(delta.stil[0].lines[1].text == "(RH) Written in a night, and it shows.");
+    CHECK(delta.folderStilPath == "/MUSICIANS/H/Hubbard_Rob/");
+    REQUIRE(delta.folderStil.size() == 1);
+    CHECK(delta.folderStil[0].lines[0].text == "(RH) marks Rob's own words.");
+
+    const TuneDetails folder =
+        folderDetails(*index, test::folderAt(*index, "/MUSICIANS/H/Hubbard_Rob/"));
+    CHECK(folder.folder);
+    CHECK(folder.title == "Hubbard_Rob");
+    CHECK(rowMap(folder.header).at("Tunes") == "2");
+    CHECK(rowMap(folder.library).at("HVSC path") == "/MUSICIANS/H/Hubbard_Rob/");
+    REQUIRE(folder.stil.size() == 1);
+    CHECK(folder.stil[0].lines[0].text == "(RH) marks Rob's own words.");
+    CHECK(folder.lengths.empty());
+
+    const TuneDetails musicians = folderDetails(*index, test::folderAt(*index, "/MUSICIANS/"));
+    CHECK(rowMap(musicians.header).at("Tunes") == "3");
+    CHECK(rowMap(musicians.header).at("Folders") == "2");
+    CHECK(musicians.stil.empty());
+    CHECK(folderDetails(*index, 0).title == "The whole collection");
+}
+
+TEST_CASE("tune details: a playing file the index doesn't have")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection);
+
+    // A copy of Commando somewhere else: Songlengths.md5 knows it by its MD5.
+    TuneInfo playing;
+    playing.path = "/somewhere/else/Commando copy.sid";
+    playing.title = "Commando";
+    playing.author = "Rob Hubbard";
+    playing.format = "PlaySID one-file format (PSID)";
+    playing.formatVersion = 2;
+    playing.md5 = FakeCollection::md5Of(collection.tunes()[0]).hex();
+    playing.subtunes = 3;
+    playing.startSubtune = 1;
+    playing.sidCount = 1;
+    playing.chips[0] = TuneInfo::Chip::Mos6581;
+    playing.clock = TuneInfo::Clock::Pal;
+    playing.loadAddress = 0x1000;
+    playing.initAddress = 0x1000;
+    playing.playAddress = 0x1003;
+    playing.dataSize = 4;
+
+    const TuneDetails details = playingDetails(playing, index.get(), defaultLength);
+    CHECK(details.tune == TuneDetails::noTune);
+    const auto header = rowMap(details.header);
+    CHECK(header.at("Format") == "PSID v2");
+    CHECK(header.at("Load") == "$1000\xE2\x80\x93$1003");
+    CHECK(header.at("Chip") == "6581");
+    const auto library = rowMap(details.library);
+    CHECK(library.at("HVSC path") == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    CHECK(library.at("File") == "/somewhere/else/Commando copy.sid");
+    REQUIRE(details.lengths.size() == 3);
+    CHECK(details.lengths[1].length == "1:01.288");
+    CHECK(details.lengths[1].known);
+    REQUIRE(details.stil.size() == 1);
+
+    // Before the library is loaded: the header, and the default lengths.
+    const TuneDetails alone = playingDetails(playing, nullptr, defaultLength);
+    CHECK_FALSE(rowMap(alone.library).contains("HVSC path"));
+    REQUIRE(alone.lengths.size() == 3);
+    CHECK_FALSE(alone.lengths[0].known);
+    CHECK(alone.lengthsNote.starts_with("No Songlengths.md5"));
+    CHECK(alone.stil.empty());
+
+    // No title: the file name.
+    playing.title.clear();
+    CHECK(playingDetails(playing, nullptr, defaultLength).title == "Commando copy.sid");
+}
+
+TEST_CASE("tune details: from Songlengths.md5 alone")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection, test::FakeLibraryOptions::songLengthsOnly());
+    const TuneDetails details =
+        tuneDetails(*index, test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid"), defaultLength);
+    CHECK(details.title == "Commando.sid");
+    const auto header = rowMap(details.header);
+    CHECK(header.at("Header").starts_with("not read"));
+    CHECK(header.at("Subtunes") == "3, starting with 1");
+    CHECK_FALSE(rowMap(details.library).contains("File"));
+    REQUIRE(details.lengths.size() == 3);
+    CHECK(details.lengths[0].speed.empty());
+    CHECK(details.stil.size() == 1);
+}
+
+} // namespace
+} // namespace flipsid::ui

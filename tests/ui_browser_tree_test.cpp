@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The Browser panel's model (ui/browser_tree.h) on a small hand-made collection: the order
+// of the rows, opening and closing folders, finding a tune's row, the filter, a new
+// index, and the text of a tune's row.
+
+#include "fixtures/fake_library.h"
+
+#include <flipsid/library/tree_filter.h>
+#include <flipsid/ui/browser_tree.h>
+#include <flipsid/ui/selection.h>
+
+#include <doctest/doctest.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace flipsid::ui {
+namespace {
+
+using library::LibraryIndex;
+using test::FakeCollection;
+using Kind = BrowserRow::Kind;
+
+// The default tunes plus one directly in DEMOS/, next to its subfolder.
+std::vector<test::TuneSpec> tunesWithIntro()
+{
+    std::vector<test::TuneSpec> tunes = test::defaultTunes();
+    test::TuneSpec intro;
+    intro.path = "DEMOS/Intro.sid";
+    intro.title = "Intro";
+    intro.dataByte = 8;
+    tunes.push_back(intro);
+    return tunes;
+}
+
+// Each row as "<depth>:<name>", a folder's name ending in '/'.
+std::vector<std::string> rowNames(BrowserTree& tree)
+{
+    const LibraryIndex& index = *tree.index();
+    std::vector<std::string> names;
+    for (const BrowserRow& row : tree.rows()) {
+        std::string name = std::to_string(row.depth) + ":";
+        if (row.kind == Kind::Folder) {
+            name += std::string(index.folders()[row.item].name) + "/";
+        } else {
+            name += std::string(index.tune(row.item).fileName());
+        }
+        names.push_back(std::move(name));
+    }
+    return names;
+}
+
+TEST_CASE("browser tree: HVSC's folders first, subfolders before tunes")
+{
+    const FakeCollection collection(tunesWithIntro());
+    const auto index = test::buildFakeIndex(collection);
+    BrowserTree tree;
+    tree.setIndex(index);
+
+    CHECK(rowNames(tree) ==
+          std::vector<std::string>{"0:MUSICIANS/", "0:GAMES/", "0:DEMOS/", "0:my tunes/"});
+
+    tree.setOpen(test::folderAt(*index, "/DEMOS/"), true);
+    CHECK(rowNames(tree) == std::vector<std::string>{"0:MUSICIANS/", "0:GAMES/", "0:DEMOS/",
+                                                     "1:0-9/", "1:Intro.sid", "0:my tunes/"});
+
+    tree.setOpen(test::folderAt(*index, "/MUSICIANS/"), true);
+    tree.setOpen(test::folderAt(*index, "/MUSICIANS/H/"), true);
+    tree.setOpen(test::folderAt(*index, "/MUSICIANS/H/Hubbard_Rob/"), true);
+    tree.setOpen(test::folderAt(*index, "/DEMOS/"), false);
+    CHECK(rowNames(tree) == std::vector<std::string>{"0:MUSICIANS/", "1:G/", "1:H/",
+                                                     "2:Hubbard_Rob/", "3:Commando.sid",
+                                                     "3:Delta.sid", "0:GAMES/", "0:DEMOS/",
+                                                     "0:my tunes/"});
+    CHECK(tree.isOpen(test::folderAt(*index, "/MUSICIANS/H/")));
+    CHECK_FALSE(tree.isOpen(test::folderAt(*index, "/MUSICIANS/G/")));
+
+    // Counts: everything below a folder.
+    CHECK(tree.tuneCount(test::folderAt(*index, "/MUSICIANS/")) == 3);
+    CHECK(tree.tuneCount(test::folderAt(*index, "/DEMOS/")) == 2);
+}
+
+TEST_CASE("browser tree: rows, parents and revealing a tune")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection);
+    BrowserTree tree;
+    tree.setIndex(index);
+
+    const std::uint32_t wizball = test::tuneAt(*index, "/MUSICIANS/G/Galway_Martin/Wizball.sid");
+    CHECK_FALSE(tree.findTuneRow(wizball));
+    const auto row = tree.revealTune(wizball);
+    REQUIRE(row);
+    CHECK(tree.rows()[*row] == BrowserRow{Kind::Tune, 3, wizball});
+    CHECK(tree.findTuneRow(wizball) == row);
+
+    // Up the tree: its folder, then the letter, then MUSICIANS, then nothing.
+    const auto folder = tree.parentRow(*row);
+    REQUIRE(folder);
+    CHECK(tree.rows()[*folder].item == test::folderAt(*index, "/MUSICIANS/G/Galway_Martin/"));
+    const auto letter = tree.parentRow(*folder);
+    REQUIRE(letter);
+    const auto top = tree.parentRow(*letter);
+    REQUIRE(top);
+    CHECK(tree.rows()[*top].item == test::folderAt(*index, "/MUSICIANS/"));
+    CHECK_FALSE(tree.parentRow(*top));
+
+    // A folder: its parents open, it stays closed.
+    const std::uint32_t hubbard = test::folderAt(*index, "/MUSICIANS/H/Hubbard_Rob/");
+    const auto hubbardRow = tree.revealFolder(hubbard);
+    REQUIRE(hubbardRow);
+    CHECK(tree.rows()[*hubbardRow] == BrowserRow{Kind::Folder, 2, hubbard});
+    CHECK_FALSE(tree.isOpen(hubbard));
+    CHECK_FALSE(tree.revealTune(static_cast<std::uint32_t>(index->size())));
+}
+
+TEST_CASE("browser tree: a filter shows its tunes in open folders")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection);
+    BrowserTree tree;
+    tree.setIndex(index);
+    tree.setOpen(test::folderAt(*index, "/GAMES/"), true);
+    const auto unfiltered = rowNames(tree);
+
+    auto hubbard = std::make_shared<const library::TreeFilterResult>(library::filterTree(index, "hubbard"));
+    tree.setFilter(hubbard);
+    CHECK(tree.filtering());
+    CHECK(rowNames(tree) == std::vector<std::string>{"0:MUSICIANS/", "1:H/", "2:Hubbard_Rob/",
+                                                     "3:Commando.sid", "3:Delta.sid"});
+    CHECK(tree.tuneCount(test::folderAt(*index, "/MUSICIANS/")) == 2);
+
+    // Closing a folder while filtering is for this filter only.
+    const std::uint32_t h = test::folderAt(*index, "/MUSICIANS/H/");
+    tree.setOpen(h, false);
+    CHECK(rowNames(tree) == std::vector<std::string>{"0:MUSICIANS/", "1:H/"});
+    // Another text, typing more too, opens everything again.
+    auto more = std::make_shared<const library::TreeFilterResult>(
+        library::filterTree(index, "hubbard delta"));
+    tree.setFilter(more);
+    CHECK(rowNames(tree) == std::vector<std::string>{"0:MUSICIANS/", "1:H/", "2:Hubbard_Rob/",
+                                                     "3:Delta.sid"});
+    // A tune the filter hides can't be revealed.
+    CHECK_FALSE(tree.revealTune(test::tuneAt(*index, "/GAMES/A-F/Ace.sid")));
+
+    // Without the filter, the folders are as they were.
+    tree.setFilter(nullptr);
+    CHECK_FALSE(tree.filtering());
+    CHECK(rowNames(tree) == unfiltered);
+
+    // A result for another index doesn't apply.
+    const auto other = test::buildFakeIndex(collection);
+    tree.setFilter(std::make_shared<const library::TreeFilterResult>(library::filterTree(other, "rob")));
+    CHECK_FALSE(tree.filtering());
+}
+
+TEST_CASE("browser tree: a new index keeps the open folders")
+{
+    const FakeCollection collection;
+    BrowserTree tree;
+    tree.setIndex(test::buildFakeIndex(collection));
+    tree.revealTune(test::tuneAt(*tree.index(), "/MUSICIANS/H/Hubbard_Rob/Delta.sid"));
+    const auto before = rowNames(tree);
+
+    const auto rescanned = test::buildFakeIndex(collection);
+    tree.setIndex(rescanned);
+    CHECK(tree.index() == rescanned);
+    CHECK(rowNames(tree) == before);
+
+    tree.setIndex(nullptr);
+    CHECK(tree.rows().empty());
+}
+
+TEST_CASE("browser tree: the text of a tune's row")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection);
+    const auto row = [&](std::string_view path) {
+        return tuneRowText(*index, index->tune(test::tuneAt(*index, path)));
+    };
+
+    const TuneRowText commando = row("/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    CHECK(commando.name == "Commando");
+    CHECK(commando.author == "Rob Hubbard");
+    CHECK(commando.songs == "3");
+    CHECK(commando.length == "3:55");
+    CHECK(commando.chip == "6581");
+
+    CHECK(row("/DEMOS/0-9/2SID_Demo.sid").chip == "2\xC3\x97 8580");
+    CHECK(row("/MUSICIANS/H/Hubbard_Rob/Delta.sid").chip == "8580");
+    // Not in Songlengths.md5: no length.
+    CHECK(row("/my tunes/Filter Copy.sid").length.empty());
+
+    // From Songlengths.md5 alone: the file name, and no header to tell the author or chip.
+    const auto lengthsOnly = test::buildFakeIndex(collection, test::FakeLibraryOptions::songLengthsOnly());
+    REQUIRE(lengthsOnly->mode() == library::IndexMode::SongLengthsOnly);
+    const auto& tune = lengthsOnly->tune(test::tuneAt(*lengthsOnly, "/MUSICIANS/H/Hubbard_Rob/Commando.sid"));
+    const TuneRowText bare = tuneRowText(*lengthsOnly, tune);
+    CHECK(bare.name == "Commando.sid");
+    CHECK(bare.author.empty());
+    CHECK(bare.songs == "3");
+    CHECK(bare.length == "3:55");
+    CHECK(bare.chip.empty());
+}
+
+TEST_CASE("browser tree: chips in a few characters")
+{
+    using library::SidModel;
+    library::LibraryTune tune;
+    CHECK(shortChipText(tune).empty()); // no header
+    tune.hasHeader = true;
+    tune.sidCount = 1;
+    tune.sidModel = SidModel::Unknown;
+    CHECK(shortChipText(tune) == "unknown");
+    tune.sidModel = SidModel::Both;
+    CHECK(shortChipText(tune) == "either");
+    tune.sidCount = 3;
+    tune.sidModel = SidModel::Mos6581;
+    tune.sidModels = (1u << static_cast<unsigned>(SidModel::Mos6581)) |
+                     (1u << static_cast<unsigned>(SidModel::Mos8580));
+    CHECK(shortChipText(tune) == "3\xC3\x97 6581/8580");
+}
+
+TEST_CASE("selection: found again by path, then by MD5")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection);
+    const std::uint32_t delta = test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Delta.sid");
+    const library::Md5 md5 = index->tune(delta).md5;
+
+    CHECK(findSelectedTune(*index, {md5, "/MUSICIANS/H/Hubbard_Rob/Delta.sid"}) == delta);
+    // Moved: the MD5 still finds it.
+    CHECK(findSelectedTune(*index, {md5, "/MUSICIANS/H/Hubbard_Rob/Old_Name.sid"}) == delta);
+    // Another tune's path with this MD5: the MD5 wins.
+    CHECK(findSelectedTune(*index, {md5, "/MUSICIANS/H/Hubbard_Rob/Commando.sid"}) == delta);
+    CHECK_FALSE(findSelectedTune(*index, {library::Md5{}, "/nowhere.sid"}));
+    CHECK_FALSE(findSelectedTune(*index, {std::nullopt, "/MUSICIANS/"}));
+
+    SelectionModel selection;
+    const auto start = selection.generation();
+    selection.select({md5, "/MUSICIANS/H/Hubbard_Rob/Delta.sid"});
+    CHECK(selection.generation() == start + 1);
+    selection.select({md5, "/MUSICIANS/H/Hubbard_Rob/Delta.sid"}); // the same: no change
+    CHECK(selection.generation() == start + 1);
+    selection.clear();
+    CHECK_FALSE(selection.selected());
+    CHECK(selection.generation() == start + 2);
+}
+
+} // namespace
+} // namespace flipsid::ui
