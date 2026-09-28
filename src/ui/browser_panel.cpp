@@ -9,6 +9,7 @@
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/main_window.h>
+#include <flipsid/ui/search_format.h>
 
 #include <imgui.h>
 #include <imgui_internal.h> // ScrollToItem(), ClearActiveID()
@@ -394,13 +395,17 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 const LibraryTune& tune = index.tune(row.item);
                 const TuneRowText& text = rowText(row.item);
                 const bool playing = playingMd5_ && tune.md5 == *playingMd5_;
-                if (playing) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, playingColor);
+                // A name made from the file name, or HVSC's "<?>", is dimmed, as in Search.
+                const bool dimName = !tune.hasHeader || isUnknownText(text.name);
+                if (playing || dimName) {
+                    ImGui::PushStyleColor(ImGuiCol_Text,
+                                          playing ? playingColor
+                                                  : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 }
                 flags |= ImGuiTreeNodeFlags_Leaf;
                 const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
                 ImGui::TreeNodeEx("##tune", flags, "%s", text.name.c_str());
-                if (playing) {
+                if (playing || dimName) {
                     ImGui::PopStyleColor();
                 }
                 bool cut = ImGui::CalcTextSize(text.name.c_str()).x > nameRoom;
@@ -422,7 +427,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 }
                 if (ImGui::TableNextColumn()) {
                     cut = cut || ImGui::CalcTextSize(text.author.c_str()).x > ImGui::GetContentRegionAvail().x;
-                    if (text.author == "<?>") {
+                    if (isUnknownText(text.author)) {
                         widgets::textDim(text.author);
                     } else {
                         ImGui::TextUnformatted(text.author.c_str());
@@ -674,9 +679,11 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         if (ImGui::BeginTable("tree", 5, flags, size)) {
             const float digit = ImGui::CalcTextSize("0").x;
             ImGui::TableSetupScrollFreeze(0, 1);
+            // Names get most of the room: in an author's folder the Author column says the
+            // same on every row, and a cut author or title shows whole in the row's tooltip.
             ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch |
-                                                ImGuiTableColumnFlags_NoHide, 3.0f);
-            ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+                                                ImGuiTableColumnFlags_NoHide, 3.4f);
+            ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.2f);
             ImGui::TableSetupColumn("Songs", ImGuiTableColumnFlags_WidthFixed,
                                     std::max(ImGui::CalcTextSize("Songs").x, digit * 3.0f));
             ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed,

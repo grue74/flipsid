@@ -87,7 +87,7 @@ private:
 
 // What a tune's row shows, formatted once and cached by the panel.
 struct TuneRowText {
-    std::string name;   // the title, or the file name when there's no title
+    std::string name;   // tuneTitle(): the title, or one made from the file name
     std::string author; // "" without a header
     std::string songs;  // "3"
     std::string length; // the start subtune's, "3:55"; "" when unknown

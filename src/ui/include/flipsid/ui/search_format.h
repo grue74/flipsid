@@ -19,8 +19,10 @@ namespace flipsid::ui {
 // The results table's cells. A tune without a header (Songlengths.md5 only) has no chip,
 // format or SID count: "".
 // The title, or without a header the file name without its extension, with spaces for
-// HVSC's underscores: "Rob Hubbard Remix".
+// HVSC's underscores: "Rob Hubbard Remix". The Browser names tunes the same way.
 std::string tuneTitle(const library::LibraryTune& tune);
+// Whether a title, author or released is HVSC's "<?>" (not known), which the panels dim.
+bool isUnknownText(std::string_view text);
 // "6581", "8580", "either" (the header says both), "unknown", or a mix of models over the
 // SIDs: "6581 + 8580".
 std::string tuneChipText(const library::LibraryTune& tune);

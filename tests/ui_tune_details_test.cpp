@@ -258,7 +258,7 @@ TEST_CASE("tune details: from Songlengths.md5 alone")
     const auto index = test::buildFakeIndex(collection, test::FakeLibraryOptions::songLengthsOnly());
     const std::uint32_t commando = test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
     const TuneDetails details = tuneDetails(*index, commando, defaultLength);
-    CHECK(details.title == "Commando.sid");
+    CHECK(details.title == "Commando"); // as Search and the Browser name it
     const auto header = rowMap(details.header);
     CHECK(header.at("Header").starts_with("not read"));
     CHECK(header.at("Subtunes") == "3, starting with 1");

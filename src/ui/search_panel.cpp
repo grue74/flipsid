@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -158,14 +159,25 @@ int historyCallback(ImGuiInputTextCallbackData* data)
     return 0;
 }
 
-// The start of a line of text, shown dimmed or not.
+// The start of a line of text, shown dimmed or not; HVSC's "<?>" always dimmed.
 void text(std::string_view value, bool dim = false)
 {
-    if (dim) {
+    if (dim || isUnknownText(value)) {
         textDim(value);
     } else {
         ImGui::TextUnformatted(value.data(), value.data() + value.size());
     }
+}
+
+// Numbers line up on the right, as in the Browser.
+void textRight(std::string_view value)
+{
+    const float width = ImGui::CalcTextSize(value.data(), value.data() + value.size()).x;
+    const float available = ImGui::GetContentRegionAvail().x;
+    if (width < available) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + available - width);
+    }
+    ImGui::TextUnformatted(value.data(), value.data() + value.size());
 }
 
 // Dear ImGui (docking b48d1afbe) reads a table's saved settings back wrongly when only its
@@ -826,11 +838,12 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
         return;
     }
     ImGui::TableSetupScrollFreeze(0, 1);
+    // A header's sort arrow takes this much next to its name (ImGui's TableHeader()).
+    const float arrow = std::ceil(ImGui::GetFontSize() * 0.65f + ImGui::GetStyle().FramePadding.x);
     for (const Column& column : columns) {
         if (column.widest != nullptr) {
-            // The header's name and, mostly, its sort arrow (a full arrow's room took 60 pt
-            // from the text columns in the default layout).
-            const float width = std::max(ImGui::CalcTextSize(column.name).x + ImGui::GetFontSize() * 0.7f,
+            // The header's name and its sort arrow, so a sorted "Length" isn't "Len...".
+            const float width = std::max(ImGui::CalcTextSize(column.name).x + arrow,
                                          ImGui::CalcTextSize(column.widest).x);
             ImGui::TableSetupColumn(column.name, ImGuiTableColumnFlags_WidthFixed | column.flags,
                                     width, static_cast<ImGuiID>(column.key));
@@ -928,10 +941,10 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             text(tune.path, true);
             ImGui::TableNextColumn();
             if (tune.songs != 0) {
-                text(std::to_string(tune.songs));
+                textRight(std::to_string(tune.songs));
             }
             ImGui::TableNextColumn();
-            text(tuneLengthText(index, tune));
+            textRight(tuneLengthText(index, tune));
             if (tune.songs > 1 || index.lengthsMs(tune).size() > 1) {
                 if (ImGui::BeginItemTooltip()) {
                     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
@@ -944,7 +957,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             text(tuneChipText(tune));
             ImGui::TableNextColumn();
             if (tune.sidCount != 0) {
-                text(std::to_string(tune.sidCount));
+                textRight(std::to_string(tune.sidCount));
             }
             ImGui::TableNextColumn();
             text(tuneFormatText(tune));

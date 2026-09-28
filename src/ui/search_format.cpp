@@ -267,6 +267,11 @@ std::string tuneTitle(const library::LibraryTune& tune)
     return title;
 }
 
+bool isUnknownText(std::string_view text)
+{
+    return text == "<?>";
+}
+
 std::string tuneChipText(const library::LibraryTune& tune)
 {
     if (!tune.hasHeader) {

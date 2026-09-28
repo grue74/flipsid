@@ -44,8 +44,9 @@ constexpr const char* prefApp = "flipSID";
 constexpr const char* bundleId = "com.dahliazone.flipsid";
 
 // Window sizes at 100 %; initVideo() scales them where window sizes are in pixels. The
-// Browser and Tune Info panels need the width: at 1280 the Browser's names fit, and the
-// Engine panel still gets the 390 points its rows need.
+// Browser and Tune Info panels need the width: at 1280 most of the Browser's names fit
+// (HVSC's longest are cut, and shown whole in a tooltip), and the Engine panel still gets
+// the 390 points its rows need.
 constexpr int defaultWindowWidth = 1280;
 constexpr int defaultWindowHeight = 800;
 constexpr int minWindowWidth = 480;

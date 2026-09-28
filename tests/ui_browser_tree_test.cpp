@@ -198,7 +198,7 @@ TEST_CASE("browser tree: the text of a tune's row")
     REQUIRE(lengthsOnly->mode() == library::IndexMode::SongLengthsOnly);
     const auto& tune = lengthsOnly->tune(test::tuneAt(*lengthsOnly, "/MUSICIANS/H/Hubbard_Rob/Commando.sid"));
     const TuneRowText bare = tuneRowText(*lengthsOnly, tune);
-    CHECK(bare.name == "Commando.sid");
+    CHECK(bare.name == "Commando"); // as Search and Tune Info name it
     CHECK(bare.author.empty());
     CHECK(bare.songs == "3");
     CHECK(bare.length == "3:55");

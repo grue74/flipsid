@@ -9,6 +9,7 @@
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/main_window.h>
+#include <flipsid/ui/search_format.h>
 
 #include <imgui.h>
 
@@ -268,9 +269,15 @@ std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& 
 
     {
         ScopedFont title(fonts().semiBold, titleFontSize);
-        wrappedText(details_.title);
+        if (isUnknownText(details_.title)) {
+            dimWrapped(details_.title);
+        } else {
+            wrappedText(details_.title);
+        }
     }
-    if (!details_.author.empty()) {
+    if (isUnknownText(details_.author)) {
+        dimWrapped(details_.author);
+    } else if (!details_.author.empty()) {
         wrappedText(details_.author);
     }
     if (!details_.released.empty()) {

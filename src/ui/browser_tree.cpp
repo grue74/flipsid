@@ -2,6 +2,7 @@
 #include <flipsid/ui/browser_tree.h>
 
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/search_format.h>
 
 #include <algorithm>
 #include <string>
@@ -252,7 +253,7 @@ void BrowserTree::rebuild()
 TuneRowText tuneRowText(const LibraryIndex& index, const LibraryTune& tune)
 {
     TuneRowText text;
-    text.name = std::string(tune.title.empty() ? tune.fileName() : tune.title);
+    text.name = tuneTitle(tune);
     text.author = std::string(tune.author);
     if (tune.songs > 0) {
         text.songs = std::to_string(tune.songs);

@@ -5,6 +5,7 @@
 #include <flipsid/library/song_lengths.h>
 #include <flipsid/library/stil.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/search_format.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -339,7 +340,7 @@ TuneDetails tuneDetails(const LibraryIndex& index, std::uint32_t tune, std::uint
     const LibraryTune& t = index.tune(tune);
     details.empty = false;
     details.tune = tune;
-    details.title = std::string(t.title.empty() ? t.fileName() : t.title);
+    details.title = tuneTitle(t);
     details.author = std::string(t.author);
     details.released = std::string(t.released);
 

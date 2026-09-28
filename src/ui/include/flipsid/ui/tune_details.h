@@ -54,7 +54,7 @@ struct StilSection {
 struct TuneDetails {
     bool empty = true;  // nothing to show
     bool folder = false; // a folder's details, not a tune's
-    std::string title;  // the header's, or the file (or folder) name
+    std::string title;  // the header's, or tuneTitle()'s from the file name, or the folder's
     std::string author;
     std::string released;
     std::vector<DetailRow> header;  // format, addresses, subtunes, speed, clock, chips...
