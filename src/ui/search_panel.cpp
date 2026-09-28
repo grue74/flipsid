@@ -247,6 +247,15 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
         playingTune_ = player.tune;
         playingMd5_ = player.tune ? library::Md5::fromHex(player.tune->md5) : std::nullopt;
     }
+    // Selected in another panel (the Browser, a playlist) or cleared by Tune Info: the
+    // highlight here goes, so the table and Tune Info don't show two different tunes.
+    if (selection.generation() != selectionGeneration_) {
+        selectionGeneration_ = selection.generation();
+        if (selection.source() != SelectionModel::Source::Search) {
+            selectedRow_.reset();
+            selected_.reset();
+        }
+    }
 
     if (focusRequested_) {
         ImGui::SetNextWindowFocus();
@@ -734,6 +743,7 @@ void SearchPanel::select(std::size_t row, SelectionModel& selection)
     selected_ = Selected{shown_->index, tune};
     const LibraryTune& t = shown_->index->tune(tune);
     selection.select(LibrarySelection{t.md5, std::string(t.path), 0}, SelectionModel::Source::Search);
+    selectionGeneration_ = selection.generation();
 }
 
 void SearchPanel::play(std::size_t row, SearchCommands& commands) const

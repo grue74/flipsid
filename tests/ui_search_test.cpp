@@ -483,6 +483,20 @@ TEST_CASE("search panel: sorting, and the selection through it")
     query = h.frameUntilSearch();
     REQUIRE(query);
     CHECK(query->sort == library::SearchSort{});
+    h.answer(*query);
+    h.frames(1);
+    CHECK(h.panel.selectedRow());
+
+    // Another panel selects a tune: the highlight here goes, so the two don't disagree.
+    h.selection.select({FakeCollection::md5Of(collection.tunes()[1]), "/MUSICIANS/H/Hubbard_Rob/Delta.sid"},
+                       SelectionModel::Source::Browser);
+    h.frames(1);
+    CHECK_FALSE(h.panel.selectedRow());
+    CHECK(h.selection.source() == SelectionModel::Source::Browser);
+    h.panel.selectRow(1);
+    h.frames(1);
+    CHECK(h.panel.selectedRow() == std::optional<std::size_t>(1));
+    CHECK(h.selection.source() == SelectionModel::Source::Search);
 }
 
 TEST_CASE("search panel: filters, and a library without files or tunes")

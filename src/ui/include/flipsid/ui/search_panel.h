@@ -138,6 +138,7 @@ private:
 
     std::optional<std::size_t> selectedRow_;
     std::optional<Selected> selected_;
+    std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, as this panel left it
     bool scrollToSelection_ = false;
     bool scrollToTop_ = false;
     std::size_t pageRows_ = 10;
