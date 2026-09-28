@@ -65,7 +65,8 @@ struct Settings {
 
     // Song ends (DESIGN §4.3).
     std::uint32_t defaultSongLengthMs = 3 * 60 * 1000; // for tunes without a known length
-    std::uint32_t silenceSeconds = 3;                  // this much silence ends a tune; 0: off
+    std::uint32_t silenceSeconds = 3;                  // this much silence ends such a tune; 0: off
+    std::uint32_t fadeOutMs = 0;                       // a fade-out over a tune's last ms; 0: none
     bool playForever = false;                          // neither of them ends a tune
 
     // UI.
@@ -80,6 +81,7 @@ struct Settings {
 inline constexpr std::uint32_t minSongLengthMs = 1000;
 inline constexpr std::uint32_t maxSongLengthMs = 24 * 60 * 60 * 1000;
 inline constexpr std::uint32_t maxSilenceSeconds = 600;
+inline constexpr std::uint32_t maxFadeOutMs = 30 * 1000;
 
 // What parseSettings() and SettingsStore::load() found.
 struct SettingsRead {

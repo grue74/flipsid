@@ -90,6 +90,7 @@ Settings unusualSettings()
     s.muted = true;
     s.defaultSongLengthMs = 5 * 60 * 1000 + 30 * 1000;
     s.silenceSeconds = 0;
+    s.fadeOutMs = 1500;
     s.playForever = true;
     s.lastDirectory = "/Volumes/Ünïcödé/tunes";
     s.panels = {{"Now Playing", true}, {"Engine", false}, {"Output", false}};
@@ -137,6 +138,7 @@ TEST_CASE("settings: the file uses the documented names")
     CHECK(contains(text, "\"preset6581\": \"r4\""));
     CHECK(contains(text, "\"combinedWaveforms6581\": \"strong\""));
     CHECK(contains(text, "\"defaultSongLengthMs\": 180000"));
+    CHECK(contains(text, "\"fadeOutMs\": 0"));
     CHECK(text.back() == '\n');
 }
 
@@ -162,7 +164,7 @@ TEST_CASE("settings: a bad member keeps its default and is noted, the rest is re
         "engine": {"engine": "resid", "chip": "6582", "filter6581Curve": 2.0,
                    "residBias8580": -9000, "dither": "yes", "combinedWaveforms8580": "WEAK"},
         "output": {"volume": "loud", "muted": true},
-        "playback": {"silenceSeconds": -1, "defaultSongLengthMs": 1.5},
+        "playback": {"silenceSeconds": -1, "defaultSongLengthMs": 1.5, "fadeOutMs": 99999},
         "ui": {"panels": {"Engine": false, "Output": "no"}, "window": {"width": 800}},
         "engine2": []
     })");
@@ -182,13 +184,14 @@ TEST_CASE("settings: a bad member keeps its default and is noted, the rest is re
     CHECK(s.muted);
     CHECK(s.silenceSeconds == defaults.silenceSeconds);
     CHECK(s.defaultSongLengthMs == defaults.defaultSongLengthMs);
+    CHECK(s.fadeOutMs == defaults.fadeOutMs);
     CHECK(s.panels == std::map<std::string, bool>{{"Engine", false}});
     CHECK(s.window == WindowPlacement{}); // a width without a height is no size
 
     for (const char* key : {"paths.hvsc", "engine.chip", "engine.filter6581Curve",
                             "engine.residBias8580", "engine.dither", "output.volume",
                             "playback.silenceSeconds", "playback.defaultSongLengthMs",
-                            "ui.panels.Output"}) {
+                            "playback.fadeOutMs", "ui.panels.Output"}) {
         CAPTURE(key);
         CHECK(anyNoteMentions(read.notes, std::string(key) + ":"));
     }
@@ -298,10 +301,12 @@ TEST_CASE("settings: values the file can't hold are made safe when writing")
     Settings settings;
     settings.volume = std::numeric_limits<float>::quiet_NaN();
     settings.silenceSeconds = 100000;
+    settings.fadeOutMs = 100000;
     settings.defaultSongLengthMs = 0;
     const SettingsRead read = parse(serializeSettings(settings));
     CHECK(read.settings.volume == 1.0f);
     CHECK(read.settings.silenceSeconds == maxSilenceSeconds);
+    CHECK(read.settings.fadeOutMs == maxFadeOutMs);
     CHECK(read.settings.defaultSongLengthMs == minSongLengthMs);
     CHECK(read.notes.empty());
 }

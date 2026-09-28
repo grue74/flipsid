@@ -235,6 +235,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = playback.integer("silenceSeconds", 0, maxSilenceSeconds)) {
         s.silenceSeconds = static_cast<std::uint32_t>(*value);
     }
+    if (const auto value = playback.integer("fadeOutMs", 0, maxFadeOutMs)) {
+        s.fadeOutMs = static_cast<std::uint32_t>(*value);
+    }
     if (const auto value = playback.boolean("playForever")) {
         s.playForever = *value;
     }
@@ -318,6 +321,7 @@ std::string serializeSettings(const Settings& s, std::string_view preserve)
     playback.integer("defaultSongLengthMs",
                      std::clamp(s.defaultSongLengthMs, minSongLengthMs, maxSongLengthMs));
     playback.integer("silenceSeconds", clampSeconds(s.silenceSeconds));
+    playback.integer("fadeOutMs", std::min(s.fadeOutMs, maxFadeOutMs));
     playback.boolean("playForever", s.playForever);
 
     json::Writer ui = top.object("ui");
