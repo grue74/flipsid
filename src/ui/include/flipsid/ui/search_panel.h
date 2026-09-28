@@ -109,7 +109,7 @@ private:
     };
 
     void accept(std::shared_ptr<const library::SearchResults> results, double now,
-                SearchCommands& commands);
+                SelectionModel& selection, SearchCommands& commands);
     void drawSearchRow(SelectionModel& selection, SearchCommands& commands);
     void drawFiltersPopup();
     void drawFilterTags();
@@ -130,7 +130,12 @@ private:
     std::shared_ptr<const library::SearchResults> shown_;
 
     std::array<char, 256> text_{};
+    bool textSet_ = false; // by setText(), over what the field may be editing
     bool focusRequested_ = false;
+    // Enter came before the results for the words typed: play the first of them when
+    // they come, rather than a row of the words before's.
+    std::optional<library::SearchQuery> playFirstOf_;
+    bool tableSettingsChecked_ = false;
     std::optional<library::SearchSort> sortRequested_;
     std::optional<std::size_t> rowRequested_;
     bool playRequested_ = false;

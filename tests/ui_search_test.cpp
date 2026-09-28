@@ -499,6 +499,99 @@ TEST_CASE("search panel: sorting, and the selection through it")
     CHECK(h.selection.source() == SelectionModel::Source::Search);
 }
 
+// The results table's display order, "0 1 2 ...".
+std::string columnOrder()
+{
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    std::string out;
+    for (int i = 0; i < g.Tables.GetMapSize(); ++i) {
+        if (const ImGuiTable* table = g.Tables.TryGetMapData(i)) {
+            for (int c = 0; c < table->ColumnsCount; ++c) {
+                out += std::to_string(table->Columns[c].DisplayOrder) + " ";
+            }
+        }
+    }
+    return out;
+}
+
+TEST_CASE("search panel: a sorted column stays in its place after a restart")
+{
+    // ImGui saves only the sorted column's line then, and reads the rest back wrongly.
+    FakeCollection collection;
+    const auto index = buildIndex(collection);
+    std::string ini;
+    {
+        PanelHarness h;
+        h.view.index = index;
+        h.panel.setText("rob");
+        h.frames(3);
+        h.panel.setSort({SortKey::Length, true});
+        h.frames(3);
+        REQUIRE(columnOrder() == "0 1 2 3 4 5 6 7 8 ");
+        std::size_t size = 0;
+        ini = ImGui::SaveIniSettingsToMemory(&size);
+    }
+    CHECK(ini.find("Sort=0^") != std::string::npos);
+    PanelHarness h;
+    ImGui::LoadIniSettingsFromMemory(ini.c_str(), ini.size());
+    h.view.index = index;
+    h.panel.setText("rob");
+    h.frames(3);
+    CHECK(columnOrder() == "0 1 2 3 4 5 6 7 8 ");
+    CHECK(h.panel.query().sort == library::SearchSort{SortKey::Length, true});
+}
+
+TEST_CASE("search panel: Enter before the results for the words typed plays the first of them")
+{
+    FakeCollection collection;
+    PanelHarness h;
+    h.view.index = buildIndex(collection);
+    h.panel.focus();
+    h.frames(3);
+    HeadlessImGui::type("rob");
+    const auto rob = h.frameUntilSearch();
+    REQUIRE(rob);
+    h.answer(*rob);
+    h.frames(2);
+    REQUIRE(h.panel.shownResults()->hits.size() == 2); // Commando, then Delta
+
+    // " delta" typed and Enter pressed before its results are in: nothing plays yet, and
+    // not the Commando row the table still shows.
+    HeadlessImGui::type(" delta");
+    h.frame();
+    HeadlessImGui::pressKey(ImGuiKey_Enter);
+    const auto delta = h.frameUntilSearch();
+    REQUIRE(delta);
+    CHECK(delta->text == "rob delta");
+    h.frames(2);
+    CHECK_FALSE(h.played);
+    h.answer(*delta);
+    h.frames(2);
+    REQUIRE(h.played);
+    CHECK(h.played->path.ends_with("Delta.sid"));
+    CHECK(h.panel.selectedRow() == std::optional<std::size_t>(0));
+}
+
+TEST_CASE("search panel: text set while the field is being edited replaces it")
+{
+    // The debug hook's search:<text>, one after another, with the field keeping focus.
+    FakeCollection collection;
+    PanelHarness h;
+    h.view.index = buildIndex(collection);
+    h.panel.focus();
+    h.panel.setText("a");
+    h.frames(3);
+    REQUIRE(ImGui::GetIO().WantTextInput);
+    h.panel.focus();
+    h.panel.setText("rob");
+    const auto query = h.frameUntilSearch();
+    REQUIRE(query);
+    CHECK(query->text == "rob");
+    h.frames(3);
+    CHECK(h.panel.query().text == "rob");
+    CHECK(ImGui::GetIO().WantTextInput); // and the field has the keyboard again
+}
+
 TEST_CASE("search panel: filters, and a library without files or tunes")
 {
     FakeCollection collection;

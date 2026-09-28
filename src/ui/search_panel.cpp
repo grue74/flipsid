@@ -168,6 +168,26 @@ void text(std::string_view value, bool dim = false)
     }
 }
 
+// Dear ImGui (docking b48d1afbe) reads a table's saved settings back wrongly when only its
+// sort was saved: imgui.ini then has one line, for the sorted column, and the columns it
+// doesn't list get display order -1, which sorts the sorted column first (and that order is
+// saved again). Numbering the unlisted entries as ImGui would have written them makes the
+// load come out as saved. Call it before the table's first BeginTable() after a load.
+void repairSavedTableOrder(ImGuiID table)
+{
+    ImGuiTableSettings* settings = ImGui::TableSettingsFindByID(table);
+    if (settings == nullptr) {
+        return;
+    }
+    ImGuiTableColumnSettings* saved = settings->GetColumnSettings();
+    for (int n = 0; n < settings->ColumnsCount; ++n) {
+        if (saved[n].Index == -1) {
+            saved[n].Index = static_cast<ImGuiTableColumnIdx>(n);
+            saved[n].DisplayOrder = static_cast<ImGuiTableColumnIdx>(n);
+        }
+    }
+}
+
 } // namespace
 
 std::optional<SearchQuery> SearchThrottle::update(const SearchQuery& query, double now)
@@ -207,6 +227,7 @@ void SearchPanel::setText(std::string_view text)
     std::memcpy(text_.data(), text.data(), size);
     text_[size] = '\0';
     query_.text.assign(text_.data(), size);
+    textSet_ = true;
 }
 
 void SearchPanel::setFilters(SearchFilters filters)
@@ -243,7 +264,7 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
     // Only the results of the query sent last: an older query's are stale.
     if (library.searchResults && library.searchResults != shown_ &&
         library.searchResults->query == throttle_.sent()) {
-        accept(library.searchResults, now, commands);
+        accept(library.searchResults, now, selection, commands);
     }
     if (player.tune != playingTune_) {
         playingTune_ = player.tune;
@@ -275,6 +296,10 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
         changedAt_ = now;
         latencyShown_ = queryIsEmpty(query_);
     }
+    // Typed on after Enter: that Enter was for words no longer there.
+    if (playFirstOf_ && !sameSearch(*playFirstOf_, query_)) {
+        playFirstOf_.reset();
+    }
     // Also while the panel is hidden: a query set by a debug action still goes out.
     if (auto query = throttle_.update(query_, now)) {
         commands.search = std::move(query);
@@ -284,7 +309,7 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
 }
 
 void SearchPanel::accept(std::shared_ptr<const SearchResults> results, double now,
-                         SearchCommands& commands)
+                         SelectionModel& selection, SearchCommands& commands)
 {
     const bool newSearch = !shown_ || !sameSearch(shown_->query, results->query);
     shown_ = std::move(results);
@@ -316,6 +341,14 @@ void SearchPanel::accept(std::shared_ptr<const SearchResults> results, double no
             selected_.reset();
         }
     }
+    if (playFirstOf_ && sameSearch(*playFirstOf_, shown_->query) && shown_->index) {
+        playFirstOf_.reset();
+        if (!shown_->hits.empty()) {
+            select(0, selection);
+            scrollToSelection_ = true;
+            play(0, commands);
+        }
+    }
     // Without an index there was nothing to search; the service searches again when the
     // first index comes, and that's when the user sees results.
     if (!latencyShown_ && shown_->index && shown_->query == query_) {
@@ -337,6 +370,14 @@ void SearchPanel::drawSearchRow(SelectionModel& selection, SearchCommands& comma
     ImGui::SetNextItemWidth(
         std::max(ImGui::GetFontSize() * 4.0f,
                  ImGui::GetContentRegionAvail().x - buttonWidth - style.ItemSpacing.x));
+    if (textSet_) {
+        // A field being edited keeps its own copy of the text and would write it back over
+        // the new one: let go of it, so it reads the new text.
+        if (ImGui::GetActiveID() == ImGui::GetID("##search")) {
+            ImGui::ClearActiveID();
+        }
+        textSet_ = false;
+    }
     if (focusRequested_) {
         ImGui::SetKeyboardFocusHere();
         focusRequested_ = false;
@@ -364,11 +405,16 @@ void SearchPanel::drawSearchRow(SelectionModel& selection, SearchCommands& comma
         }
     }
     if (entered && !queryIsEmpty(query_)) {
-        if (!selectedRow_) {
-            select(0, selection);
-        }
-        if (selectedRow_) {
-            play(*selectedRow_, commands);
+        if (shown_ && sameSearch(shown_->query, query_)) {
+            if (!selectedRow_) {
+                select(0, selection);
+            }
+            if (selectedRow_) {
+                play(*selectedRow_, commands);
+            }
+        } else {
+            // The table still has the words before's results (dimmed): wait for these.
+            playFirstOf_ = query_;
         }
     }
 
@@ -772,6 +818,10 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
         ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_ScrollY |
         ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
     const float height = std::max(ImGui::GetFrameHeight() * 3.0f, ImGui::GetContentRegionAvail().y);
+    if (!tableSettingsChecked_) {
+        repairSavedTableOrder(ImGui::GetID("results"));
+        tableSettingsChecked_ = true;
+    }
     if (!ImGui::BeginTable("results", static_cast<int>(std::size(columns)), flags, ImVec2(0.0f, height))) {
         return;
     }
