@@ -17,13 +17,16 @@ flipsid_configure_target(flipsid_cli)
 
 add_executable(flipsid
     app.cpp
+    app_library.cpp
     app_settings.cpp
     app_song_end.cpp
     main.cpp
+    reveal.cpp
 )
 
 target_link_libraries(flipsid PRIVATE
     flipsid::cli
+    flipsid::common
     flipsid::library
     flipsid::log
     flipsid::output

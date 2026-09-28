@@ -341,6 +341,7 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     settingsChanged();
     checkSettingsPaths();
     applySongEnd();
+    applyLibrarySources();
     if (lengthsMoved) {
         loadSongLengths();
     }

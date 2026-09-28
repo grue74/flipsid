@@ -42,9 +42,11 @@ using std::chrono::milliseconds;
 constexpr const char* prefApp = "flipSID";
 constexpr const char* bundleId = "com.dahliazone.flipsid";
 
-// Window sizes at 100 %; initVideo() scales them where window sizes are in pixels.
-constexpr int defaultWindowWidth = 1100;
-constexpr int defaultWindowHeight = 720;
+// Window sizes at 100 %; initVideo() scales them where window sizes are in pixels. The
+// Browser and Tune Info panels need the width: at 1280 the Browser's names fit, and the
+// Engine panel still gets the 390 points its rows need.
+constexpr int defaultWindowWidth = 1280;
+constexpr int defaultWindowHeight = 800;
 constexpr int minWindowWidth = 480;
 constexpr int minWindowHeight = 320;
 
@@ -377,6 +379,7 @@ int App::run(const CommandLine& commandLine)
     debugSignalEvent = events + 2;
 #endif
     setSettingsEventType(events + 3);
+    prefDir_ = pref;
 
     if (!initVideo(true, iniPath_.empty() ? nullptr : iniPath_.c_str())) {
         shutdownVideo();
@@ -401,6 +404,9 @@ int App::run(const CommandLine& commandLine)
         delete static_cast<std::string*>(event.user.data1);
     }
     discardSettingsEvents();
+    // Before SDL goes: their threads wake the loop through SDL's event queue.
+    library_.reset();
+    browserFilter_.reset();
     noteWindowPlacement();
     notePanels();
     saveSettings();
@@ -763,11 +769,16 @@ void App::runLoop()
         if (player_) {
             updatePlayer();
         }
+        updateLibrary();
         if (running_ && scheduler_.frameDue(Clock::now())) {
             renderFrame();
         }
         saveSettingsIfDue(Clock::now());
         if (running_ && !player_) {
+            // After the first frame, like the audio device: its threads load the index
+            // cache and the documents while the device opens, and started before the
+            // window they held the first frame up by 50-80 ms (Debug).
+            startLibrary(prefDir_);
             startAudio();
             if (pendingOpen_) {
                 openFile(pendingOpen_->path, "command line", pendingOpen_->subtune);
@@ -885,6 +896,28 @@ void App::runDebugAction()
         commands.openSettings = true;
     } else if (action == "forever") {
         commands.playForever = !settings_.playForever;
+    } else if (action.starts_with("filter:")) {
+        // The Browser's filter box, as if typed.
+        mainWindow_.setBrowserFilter(action.substr(7));
+        commands.browserFilter = action.substr(7);
+        applyLibraryCommands(commands);
+    } else if (action.starts_with("reveal:") || action.starts_with("play:")) {
+        // A tune by HVSC path: shown in the Browser, or played.
+        const bool play = action.starts_with("play:");
+        const std::string path = action.substr(play ? 5 : 7);
+        const auto index = library_ ? library_->index() : nullptr;
+        const auto tune = index ? index->findPath(path) : std::nullopt;
+        if (!tune) {
+            logWarn("debug action: the library has no %s", path.c_str());
+        } else if (play) {
+            commands.playFile = ui::Commands::PlayFile{
+                utf8FromPath(index->filePath(index->tune(*tune))), 0};
+            applyLibraryCommands(commands);
+            commands.playFile.reset();
+        } else {
+            mainWindow_.showInBrowser(*tune);
+            scheduler_.requestFrame();
+        }
     } else if (action.starts_with("seek:")) {
         commands.seekMs = std::strtoull(action.c_str() + 5, nullptr, 10);
     } else if (action.starts_with("device:")) {
@@ -1072,7 +1105,7 @@ void App::renderFrame()
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-    const ui::Commands commands = mainWindow_.draw(snapshot, outputView(), notice_);
+    const ui::Commands commands = mainWindow_.draw(snapshot, outputView(), notice_, libraryView());
     const ui::SettingsEdits settingsEdits =
         settingsWindow_.draw(settings_, settingsStatus(snapshot));
     ImGui::Render();
@@ -1111,6 +1144,7 @@ void App::renderFrame()
     rendering_ = false;
 
     applyCommands(commands, snapshot);
+    applyLibraryCommands(commands);
     applySettingsEdits(settingsEdits, snapshot);
     notePanels();
 }
@@ -1230,8 +1264,14 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
 void App::updateVisibility()
 {
     const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
-    scheduler_.setVisible(
-        (flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) == 0);
+    SDL_WindowFlags unseen = SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED;
+#ifndef NDEBUG
+    // Scripted screenshots: another app's window over this one mustn't stop the frames.
+    if (!screenshotPath(0).empty()) {
+        unseen &= ~SDL_WINDOW_OCCLUDED;
+    }
+#endif
+    scheduler_.setVisible((flags & unseen) == 0);
 }
 
 void App::updateContentScale()
@@ -1245,7 +1285,8 @@ void App::updateContentScale()
     }
 }
 
-void App::openFile(const std::string& path, std::string_view source, int subtune)
+void App::openFile(const std::string& path, std::string_view source, int subtune,
+                   bool rememberFolder)
 {
     std::error_code error;
     std::filesystem::path fsPath = pathFromUtf8(path);
@@ -1268,10 +1309,12 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
             subtune > 0 ? (", subtune " + std::to_string(subtune)).c_str() : "");
     notice_.clear();
     logged_.seekRequested.reset();
-    lastDirectory_ = utf8FromPath(fsPath.parent_path());
-    if (lastDirectory_ != settings_.lastDirectory) {
-        settings_.lastDirectory = lastDirectory_;
-        settingsChanged();
+    if (rememberFolder) {
+        lastDirectory_ = utf8FromPath(fsPath.parent_path());
+        if (lastDirectory_ != settings_.lastDirectory) {
+            settings_.lastDirectory = lastDirectory_;
+            settingsChanged();
+        }
     }
     // A missing or bad file shows up as the player's error, and what plays keeps playing.
     if (player_) {

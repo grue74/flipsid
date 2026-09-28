@@ -19,7 +19,9 @@
 #include "device_policy.h"
 #include "display_link.h"
 
+#include <flipsid/library/library_service.h>
 #include <flipsid/library/song_lengths.h>
+#include <flipsid/library/tree_filter.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
 #include <flipsid/settings/settings.h>
@@ -107,7 +109,10 @@ private:
     ui::OutputView outputView() const;
     void updateVisibility();
     void updateContentScale();
-    void openFile(const std::string& path, std::string_view source, int subtune = 0);
+    // rememberFolder: the open dialog starts in the file's folder next time (not for tunes
+    // played from the library).
+    void openFile(const std::string& path, std::string_view source, int subtune = 0,
+                  bool rememberFolder = true);
     void showOpenDialog();
 
     // Logs the error and, in the interactive app, shows it in a message box.
@@ -151,6 +156,16 @@ private:
     void installSongLengths(); // gives the player the database (or none)
     SongEndOptions songEndOptions() const;
     void applySongEnd();       // the settings' song ends, to the player and the UI
+
+    // The library (app_library.cpp): the service that loads, checks and indexes the
+    // collection on its own threads, fed from the settings' paths; the browser's filter;
+    // and what the library's panels ask for.
+    void startLibrary(const std::string& prefDir);
+    void applyLibrarySources(); // after the settings' paths change
+    // Polls the library's status while it's busy (its progress doesn't wake the loop).
+    void updateLibrary();
+    ui::LibraryView libraryView();
+    void applyLibraryCommands(const ui::Commands& commands);
 
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
@@ -198,6 +213,15 @@ private:
     std::optional<ui::FrameScheduler::TimePoint> settingsSaveAt_;
     ui::SettingsWindow settingsWindow_;
     ui::SettingsStatus pathStatus_; // checkSettingsPaths()
+    std::string prefDir_; // UTF-8, ending in a separator; empty without one
+    std::unique_ptr<library::LibraryService> library_;
+    std::filesystem::path libraryCache_;
+    library::LibraryStatus libraryStatus_; // as of the last updateLibrary()
+    std::uint64_t libraryGeneration_ = 0;
+    std::optional<ui::FrameScheduler::TimePoint> libraryPollAt_;
+    std::unique_ptr<library::TreeFilterWorker> browserFilter_;
+    std::string browserFilterText_;
+    std::shared_ptr<const library::LibraryIndex> filteredIndex_; // what the filter ran on
     PlayerSnapshot beforePlayer_;
 
     std::unique_ptr<library::SongLengthsLoader> songLengthsLoader_;
@@ -212,7 +236,8 @@ private:
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
     // seek:<ms>, device:default, device:<part of a device name>, settings (open the window),
-    // forever (toggle play forever).
+    // forever (toggle play forever), filter:<text> (the Browser's filter),
+    // reveal:<HVSC path> (select a tune in the Browser), play:<HVSC path>.
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp
