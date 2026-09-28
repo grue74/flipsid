@@ -662,7 +662,11 @@ void Renderer::sleep(bool afterActivity)
         return;
     }
     const bool transition = holdToRelease_ || flushPending_;
-    if (s_.output.paused() && !transition && backlogCount_ == 0) {
+    const std::size_t readPosition = ring_->readPosition();
+    // Only once the device has stopped reading (the pause's fade-out is over) and this
+    // pass has published where it stopped: an engine switch while paused starts there.
+    if (s_.output.paused() && !transition && backlogCount_ == 0 &&
+        readPosition == lastReadPosition_) {
         // A user pause: nothing is consumed until play() (or a command's message), and
         // both wake this thread, so sleep until then rather than wake a few times a
         // second for nothing (power, DESIGN §5.1). A transition in flight still polls: it
@@ -671,7 +675,6 @@ void Renderer::sleep(bool afterActivity)
         backoff_ = minSleep;
         return;
     }
-    const std::size_t readPosition = ring_->readPosition();
     if (afterActivity || readPosition != lastReadPosition_) {
         // Being consumed: sleep until about a chunk's worth has been played.
         lastReadPosition_ = readPosition;
