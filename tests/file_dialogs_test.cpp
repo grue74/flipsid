@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The file dialogs' gate and callback userdata (apps/flipsid/file_dialogs.h).
+// The file dialogs' gate, callback userdata and start folders (apps/flipsid/file_dialogs.h).
 
 #include "file_dialogs.h"
 
@@ -99,6 +99,25 @@ TEST_CASE("A dialog's ticket and purpose survive the trip through SDL's userdata
             CHECK(dialogPurpose(userdata) == purpose);
         }
     }
+}
+
+// SDL takes a start location without a trailing separator as a file: File > Open started
+// in the parent of the folder it remembered.
+TEST_CASE("dialogFolder marks a folder as one for SDL")
+{
+    CHECK(dialogFolder("") == "");
+#ifdef _WIN32
+    CHECK(dialogFolder("C:\\Music\\C64Music") == "C:\\Music\\C64Music\\");
+    CHECK(dialogFolder("C:\\Music\\") == "C:\\Music\\");
+    CHECK(dialogFolder("C:/Music/C64Music") == "C:\\Music\\C64Music\\");
+    CHECK(dialogFolder("\\\\server\\share") == "\\\\server\\share\\");
+    CHECK(dialogFolder("C:\\") == "C:\\");
+#else
+    CHECK(dialogFolder("/Users/me/C64Music") == "/Users/me/C64Music/");
+    CHECK(dialogFolder("/Users/me/C64Music/") == "/Users/me/C64Music/");
+    CHECK(dialogFolder("/") == "/");
+    CHECK(dialogFolder("/Users/me/M\xC3\xBCsik") == "/Users/me/M\xC3\xBCsik/"); // UTF-8
+#endif
 }
 
 } // namespace

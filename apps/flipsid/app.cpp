@@ -1383,7 +1383,7 @@ void App::showOpenDialog()
         {"All files", "*"},
     };
     showFileDialog(std::nullopt, false, filters, static_cast<int>(std::size(filters)),
-                   lastDirectory_);
+                   dialogFolder(lastDirectory_));
 }
 
 void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,

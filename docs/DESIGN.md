@@ -1615,7 +1615,11 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
 - Tunes open from the command line (one file, `--subtune N`), by drag and drop, with
   File > Open (SID tunes: sid, psid, rsid, mus, str), or from the Browser and Search.
   The open dialog starts in the last folder it used, saved across restarts since M2;
-  playing from the library doesn't change it. Folders can't be opened yet.
+  playing from the library doesn't change it. Folders can't be opened yet. SDL takes a
+  start location without a trailing separator as a file, so until 2026-09-28 the dialog
+  opened in that folder's parent; folders now get the separator (`dialogFolder()`), also
+  for the Songlengths.md5 and STIL.txt pickers. The folder pickers still start in the
+  current folder's parent, where it can be picked again.
 - **One file dialog at a time** (#207): File > Open and the Settings pickers share a gate
   (`FileDialogGate`), since on macOS both are sheets on the one window and a second sheet
   waits unseen. A request while one shows is logged and dropped. The gate never stays shut:

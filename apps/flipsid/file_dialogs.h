@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <string>
 
 namespace flipsid {
 
@@ -49,5 +50,11 @@ private:
 void* packDialogUserdata(FileDialogGate::Ticket ticket, std::uint8_t purpose);
 FileDialogGate::Ticket dialogTicket(void* userdata);
 std::uint8_t dialogPurpose(void* userdata);
+
+// A folder (UTF-8) as a dialog's start location. SDL takes a location without a trailing
+// separator as a file, and the dialog starts in its parent with the folder's name filled
+// in (macOS, Windows, zenity). Windows gets backslashes throughout. Empty stays empty:
+// the system picks.
+std::string dialogFolder(std::string folder);
 
 } // namespace flipsid

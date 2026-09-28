@@ -2,7 +2,9 @@
 
 #include "file_dialogs.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <string>
 
 namespace flipsid {
 
@@ -44,6 +46,24 @@ FileDialogGate::Ticket dialogTicket(void* userdata)
 std::uint8_t dialogPurpose(void* userdata)
 {
     return static_cast<std::uint8_t>(reinterpret_cast<std::uintptr_t>(userdata) & 0xFF);
+}
+
+std::string dialogFolder(std::string folder)
+{
+    if (folder.empty()) {
+        return folder;
+    }
+#ifdef _WIN32
+    // Windows' own separators, whatever was typed: SDL hands the folder to the shell as is.
+    std::replace(folder.begin(), folder.end(), '/', '\\');
+    const char separator = '\\';
+#else
+    const char separator = '/';
+#endif
+    if (folder.back() != separator) {
+        folder += separator;
+    }
+    return folder;
 }
 
 } // namespace flipsid

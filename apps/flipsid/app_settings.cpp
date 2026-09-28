@@ -5,6 +5,7 @@
 // window's pickers.
 
 #include "app.h"
+#include "file_dialogs.h"
 
 #include <flipsid/common/file_io.h>
 #include <flipsid/log/log.h>
@@ -56,7 +57,9 @@ ui::PathStatus fileStatus(const std::string& path)
     return {};
 }
 
-// The folder a picker starts in: where the current choice is.
+// Where a picker starts: where the current choice is. A folder goes to SDL as it is, which
+// takes it for a file: the picker opens in its parent, where it can be picked again
+// (dialogFolder() would open it instead).
 std::string startFolder(const std::string& current, bool isFolder)
 {
     if (current.empty()) {
@@ -346,7 +349,7 @@ void App::showSettingsPicker(ui::SettingsPath which)
         if (start.empty() && !settings_.hvscPath.empty()) {
             start = settings_.hvscPath;
         }
-        showFileDialog(which, false, lengths ? md5 : txt, 2, start);
+        showFileDialog(which, false, lengths ? md5 : txt, 2, dialogFolder(start));
         break;
     }
     }
