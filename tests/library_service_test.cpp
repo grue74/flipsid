@@ -147,6 +147,48 @@ TEST_CASE("library service: a damaged cache is scanned over")
     CHECK(library::loadCatalog(sources.cacheFile, error));
 }
 
+TEST_CASE("library service: a collection folder found empty keeps the last scan")
+{
+    QuietLog quiet;
+    FakeCollection collection;
+    test::TempDir prefs("flipsid-prefs");
+    LibrarySources sources;
+    sources.hvscRoot = collection.root();
+    sources.cacheFile = prefs.path() / "library.index";
+    {
+        LibraryService service;
+        service.setSources(sources);
+        REQUIRE(service.waitUntilIdle(timeout));
+        REQUIRE(service.index());
+        REQUIRE(service.index()->size() == 6);
+    }
+
+    // As an unmounted drive's mount point looks: the folder is there, with nothing in it.
+    const fs::path away = collection.base() / "away";
+    fs::rename(collection.root(), away);
+    fs::create_directory(collection.root());
+    {
+        LibraryService service;
+        service.setSources(sources);
+        REQUIRE(service.waitUntilIdle(timeout));
+        REQUIRE(service.index());
+        CHECK(service.index()->size() == 6);
+        const auto problems = service.status().problems;
+        REQUIRE(problems.size() == 1);
+        CHECK(problems[0].find("looks empty") != std::string::npos);
+        std::string error;
+        const auto cached = library::loadCatalog(sources.cacheFile, error);
+        REQUIRE(cached);
+        CHECK(cached->tuneCount() == 6);
+
+        // The user's Refresh takes it as it is.
+        service.refresh();
+        REQUIRE(service.waitUntilIdle(timeout));
+        CHECK(service.index()->size() == 0);
+        CHECK(library::loadCatalog(sources.cacheFile, error)->tuneCount() == 0);
+    }
+}
+
 TEST_CASE("library service: Songlengths.md5 alone, a missing collection, and nothing")
 {
     QuietLog quiet;

@@ -13,6 +13,9 @@
 //    modification time keep their records; new and changed files are read.
 //  - Changing a file's contents in place doesn't change its folder's time, so a scan
 //    with checkEveryFile (a user's "refresh", or a new HVSC version) lists every folder.
+//  - A folder that can't be listed or reached (no permission, a link to a drive that isn't
+//    mounted) keeps what the previous scan had in it, and is listed again next time. A
+//    folder link that leads back to a folder above it is left out.
 //
 // Blocking: call it from a background thread. It never touches the files it scans other
 // than reading them.
@@ -26,6 +29,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace flipsid::library {
 
@@ -60,6 +64,8 @@ struct ScanStats {
     std::uint32_t unreadable = 0; // couldn't be read (tried again next time)
     std::uint32_t filesRead = 0;  // read in this scan: new, changed or unreadable before
     std::uint32_t foldersListed = 0; // listed again (new, or their time changed)
+    std::uint32_t unreadableFolders = 0; // couldn't be listed or reached
+    std::uint32_t skippedFolders = 0;    // links back to a folder above them, or too deep
     std::uint64_t bytesRead = 0;
     double listSeconds = 0.0; // checking folders and listing them
     double readSeconds = 0.0; // reading, hashing and parsing files
@@ -77,6 +83,12 @@ struct ScanResult {
     bool cancelled = false;
     ScanStats stats;
     std::string error; // why there's no catalog, e.g. the root doesn't exist
+    // The first few folders (from the root, "" being the root itself) that couldn't be
+    // listed or reached; what the previous catalog had in them was kept.
+    std::vector<std::string> unreadableFolders;
+    // The first few folders left out: links back to a folder above them, or deeper than
+    // the scan goes.
+    std::vector<std::string> skippedFolders;
 };
 
 // Scans root, reusing what it can from previous (which may be null, or from another

@@ -20,6 +20,13 @@
 
 #ifdef _WIN32
 #include <stdio.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -39,8 +46,14 @@ using Clock = std::chrono::steady_clock;
 // The player refuses tune files over 4 MB (a PSID holds at most 64 KB of C64 data), so
 // nothing bigger is worth hashing.
 constexpr std::uint64_t maxTuneBytes = 4 * 1024 * 1024;
-// HVSC is 4 folders deep; this only stops a symlink loop.
+// HVSC is 4 folders deep. Loops through folder links are caught by FolderId; this is a
+// backstop for a chain of links that isn't a loop but goes on and on.
 constexpr int maxDepth = 32;
+// A folder's time as recorded for one the scan couldn't list: no real time equals it, so
+// the next scan lists it again rather than keeping what it had.
+constexpr std::int64_t unlistedTime = std::numeric_limits<std::int64_t>::min();
+// How many of the unreadable and skipped folders a result names; the stats count them all.
+constexpr std::size_t maxNamedFolders = 20;
 
 double secondsSince(Clock::time_point start)
 {
@@ -82,12 +95,54 @@ void lowerThisThreadsPriority()
 #endif
 }
 
-#ifndef _WIN32
-bool statStamp(const char* path, std::uint64_t& size, std::int64_t& modified)
+// Which folder a path is, whatever links lead to it: a folder link that leads back to a
+// folder above it would otherwise be scanned again and again, down to maxDepth.
+struct FolderId {
+    std::uint64_t device = 0;
+    std::uint64_t file = 0;
+    bool known = false;
+
+    bool same(const FolderId& other) const
+    {
+        return known && other.known && device == other.device && file == other.file;
+    }
+};
+
+// What a listed entry turned out to be.
+enum class EntryKind {
+    Folder,
+    File,       // a regular file
+    Other,      // anything else, left alone
+    Unresolved, // it can't be looked at: a link to nothing, or no permission
+};
+
+#ifdef _WIN32
+// One more open per folder: the listing doesn't carry the file ID.
+FolderId folderId(const fs::path& path)
+{
+    FolderId id;
+    const HANDLE handle =
+        CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return id;
+    }
+    BY_HANDLE_FILE_INFORMATION info {};
+    if (GetFileInformationByHandle(handle, &info) != 0) {
+        id.device = info.dwVolumeSerialNumber;
+        id.file = (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+        id.known = true;
+    }
+    CloseHandle(handle);
+    return id;
+}
+#else
+EntryKind statEntry(const char* path, std::uint64_t& size, std::int64_t& modified, FolderId* id)
 {
     struct stat info {};
     if (::stat(path, &info) != 0) {
-        return false;
+        return EntryKind::Unresolved;
     }
     size = static_cast<std::uint64_t>(info.st_size);
 #ifdef __APPLE__
@@ -96,25 +151,64 @@ bool statStamp(const char* path, std::uint64_t& size, std::int64_t& modified)
 #else
     modified = static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1000000000 + info.st_mtim.tv_nsec;
 #endif
-    return true;
+    if (S_ISDIR(info.st_mode)) {
+        if (id != nullptr) {
+            id->device = static_cast<std::uint64_t>(info.st_dev);
+            id->file = static_cast<std::uint64_t>(info.st_ino);
+            id->known = true;
+        }
+        return EntryKind::Folder;
+    }
+    return S_ISREG(info.st_mode) ? EntryKind::File : EntryKind::Other;
 }
 #endif
 
-// fileStamp() for a directory entry: on Windows the listing already has both (with MSVC's
-// standard library), on POSIX systems it's one stat().
-bool entryStamp(const fs::directory_entry& entry, std::uint64_t& size, std::int64_t& modified)
+// fileStamp() plus the FolderId, for a folder; false when it can't be read.
+bool folderStamp(const fs::path& path, std::int64_t& modified, FolderId& id)
+{
+#ifdef _WIN32
+    std::uint64_t size = 0;
+    if (!fileStamp(path, size, modified)) {
+        return false;
+    }
+    id = folderId(path);
+    return true;
+#else
+    std::uint64_t size = 0;
+    return statEntry(path.c_str(), size, modified, &id) == EntryKind::Folder;
+#endif
+}
+
+// A directory entry's kind and stamp (fileStamp()), following links. On Windows the
+// listing has the stamp already (with MSVC's standard library); on POSIX systems it's one
+// stat().
+EntryKind examineEntry(const fs::directory_entry& entry, std::uint64_t& size,
+                       std::int64_t& modified, FolderId& id)
 {
 #ifdef _WIN32
     std::error_code ec;
+    const fs::file_status status = entry.status(ec);
+    if (ec || !fs::status_known(status) || status.type() == fs::file_type::not_found) {
+        return EntryKind::Unresolved;
+    }
+    const bool folder = fs::is_directory(status);
+    if (!folder && !fs::is_regular_file(status)) {
+        return EntryKind::Other;
+    }
     const auto time = entry.last_write_time(ec);
     if (ec) {
-        return false;
+        return EntryKind::Unresolved;
     }
     modified = static_cast<std::int64_t>(time.time_since_epoch().count());
-    size = entry.is_directory(ec) ? 0 : static_cast<std::uint64_t>(entry.file_size(ec));
-    return !ec;
+    if (folder) {
+        size = 0;
+        id = folderId(entry.path());
+        return EntryKind::Folder;
+    }
+    size = static_cast<std::uint64_t>(entry.file_size(ec));
+    return ec ? EntryKind::Unresolved : EntryKind::File;
 #else
-    return statStamp(entry.path().c_str(), size, modified);
+    return statEntry(entry.path().c_str(), size, modified, &id);
 #endif
 }
 
@@ -199,6 +293,7 @@ struct PendingFolder {
     std::string path; // as CatalogFolder::path
     fs::path fsPath;
     std::int64_t modified = 0;
+    FolderId id;
     std::uint32_t parent = 0;
     std::vector<PendingFile> files;
 };
@@ -277,30 +372,39 @@ public:
     // Walks the folders from the root; false when cancelled or the root can't be read.
     bool walk(std::string& error)
     {
-        std::uint64_t size = 0;
         std::int64_t modified = 0;
+        FolderId id;
         std::error_code ec;
         if (!fs::is_directory(root_, ec)) {
             error = "no folder at " + fileio::utf8FromPath(root_);
             return false;
         }
-        if (!fileStamp(root_, size, modified)) {
+        if (!folderStamp(root_, modified, id)) {
             error = "can't read " + fileio::utf8FromPath(root_);
             return false;
         }
-        visit(std::string(), root_, modified, 0, 0);
+        visit(std::string(), root_, modified, id, 0, 0);
         return !cancelled(cancel_);
     }
 
     std::vector<PendingFolder>& folders() { return folders_; }
     std::vector<ReadJob>& jobs() { return jobs_; }
     std::uint32_t foldersListed() const { return foldersListed_; }
+    std::uint32_t unreadableCount() const { return unreadableCount_; }
+    std::uint32_t skippedCount() const { return skippedCount_; }
+    std::vector<std::string>& unreadable() { return unreadable_; }
+    std::vector<std::string>& skipped() { return skipped_; }
 
 private:
-    void visit(std::string path, fs::path fsPath, std::int64_t modified, std::uint32_t parent,
-               int depth)
+    void visit(std::string path, fs::path fsPath, std::int64_t modified, FolderId id,
+               std::uint32_t parent, int depth)
     {
-        if (cancelled(cancel_) || depth > maxDepth) {
+        if (cancelled(cancel_)) {
+            return;
+        }
+        if (depth > maxDepth || leadsBack(id, parent, depth)) {
+            // Left out: its tunes are all reachable without the link.
+            note(skipped_, skippedCount_, path);
             return;
         }
         const auto index = static_cast<std::uint32_t>(folders_.size());
@@ -310,6 +414,7 @@ private:
             folder.path = path;
             folder.fsPath = fsPath;
             folder.modified = modified;
+            folder.id = id;
             folder.parent = parent;
         }
         if (progress_ != nullptr) {
@@ -324,7 +429,31 @@ private:
         if (unchanged) {
             keep(index, *previous, previousIndex, depth);
         } else {
-            list(index, previous, depth);
+            list(index, previous, previousIndex, depth);
+        }
+    }
+
+    // Whether the folder is one of those it's in (the root included): a link back up.
+    bool leadsBack(const FolderId& id, std::uint32_t parent, int depth) const
+    {
+        if (depth == 0 || !id.known) {
+            return false;
+        }
+        for (std::uint32_t at = parent;; at = folders_[at].parent) {
+            if (folders_[at].id.same(id)) {
+                return true;
+            }
+            if (at == 0) {
+                return false;
+            }
+        }
+    }
+
+    static void note(std::vector<std::string>& list, std::uint32_t& count, const std::string& path)
+    {
+        ++count;
+        if (list.size() < maxNamedFolders) {
+            list.push_back(path);
         }
     }
 
@@ -346,9 +475,7 @@ private:
         }
     }
 
-    // The folder is as the previous scan left it: keep its files, check its subfolders.
-    void keep(std::uint32_t index, const CatalogFolder& previous, std::uint32_t previousIndex,
-              int depth)
+    void keepFiles(std::uint32_t index, const CatalogFolder& previous)
     {
         const Catalog& catalog = *previous_.catalog();
         for (const CatalogFile& file : previous_.files(previous)) {
@@ -360,6 +487,14 @@ private:
             found(false);
             folders_[index].files.push_back(std::move(pending));
         }
+    }
+
+    // The folder is as the previous scan left it: keep its files, check its subfolders.
+    void keep(std::uint32_t index, const CatalogFolder& previous, std::uint32_t previousIndex,
+              int depth)
+    {
+        keepFiles(index, previous);
+        const Catalog& catalog = *previous_.catalog();
         const fs::path fsPath = folders_[index].fsPath;
         for (const std::uint32_t child : previous_.children(previousIndex)) {
             const std::string_view childPath = catalog.view(catalog.folders[child].path);
@@ -370,18 +505,57 @@ private:
             } catch (const std::exception&) {
                 continue;
             }
-            std::uint64_t size = 0;
             std::int64_t modified = 0;
-            // A subfolder that's gone would have changed this folder's time; one that can't
-            // be read now is left out, and comes back when it can.
-            if (fileStamp(childFsPath, size, modified)) {
-                visit(std::string(childPath), childFsPath, modified, index, depth + 1);
+            FolderId id;
+            // A subfolder that's gone would have changed this folder's time. One that
+            // can't be read now (a link to a drive that isn't there, a permission taken
+            // away) keeps what it had until it can be.
+            if (folderStamp(childFsPath, modified, id)) {
+                visit(std::string(childPath), childFsPath, modified, id, index, depth + 1);
+            } else {
+                keepUnreadable(child, index, depth + 1);
             }
         }
     }
 
+    // A folder the scan can't read, which the previous scan had: it and everything in it
+    // stay as they were, and it's listed again next time.
+    void keepUnreadable(std::uint32_t previousIndex, std::uint32_t parent, int depth)
+    {
+        const Catalog& catalog = *previous_.catalog();
+        const std::string path(catalog.view(catalog.folders[previousIndex].path));
+        note(unreadable_, unreadableCount_, path);
+        const auto index = static_cast<std::uint32_t>(folders_.size());
+        folders_.push_back({});
+        folders_.back().path = path;
+        folders_.back().modified = unlistedTime;
+        folders_.back().parent = parent;
+        keepTree(index, previousIndex, depth);
+    }
+
+    // Copies a previous folder's files and subfolders as they were, without looking at
+    // the disk.
+    void keepTree(std::uint32_t index, std::uint32_t previousIndex, int depth)
+    {
+        const Catalog& catalog = *previous_.catalog();
+        keepFiles(index, catalog.folders[previousIndex]);
+        if (depth >= maxDepth) {
+            return;
+        }
+        for (const std::uint32_t child : previous_.children(previousIndex)) {
+            const CatalogFolder& previous = catalog.folders[child];
+            const auto childIndex = static_cast<std::uint32_t>(folders_.size());
+            folders_.push_back({});
+            folders_.back().path = catalog.view(previous.path);
+            folders_.back().modified = previous.modified;
+            folders_.back().parent = index;
+            keepTree(childIndex, child, depth + 1);
+        }
+    }
+
     // The folder is new or changed: list it.
-    void list(std::uint32_t index, const CatalogFolder* previous, int depth)
+    void list(std::uint32_t index, const CatalogFolder* previous, std::uint32_t previousIndex,
+              int depth)
     {
         ++foldersListed_;
         const fs::path fsPath = folders_[index].fsPath;
@@ -392,12 +566,16 @@ private:
             fs::path fsPath;
             std::uint64_t size = 0;
             std::int64_t modified = 0;
+            FolderId id;
+            bool unresolved = false;
         };
         std::vector<Listed> files;
         std::vector<Listed> subfolders;
+        // Something in it couldn't be looked at: list it again next time, when it may.
+        bool incomplete = false;
         std::error_code ec;
-        for (auto it = fs::directory_iterator(fsPath, ec); !ec && it != fs::directory_iterator();
-             it.increment(ec)) {
+        auto it = fs::directory_iterator(fsPath, ec);
+        for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
             std::string name;
             try {
                 name = fileio::utf8FromPath(it->path().filename());
@@ -408,22 +586,35 @@ private:
             if (name.empty() || name.front() == '.') {
                 continue;
             }
-            std::error_code typeError;
-            const bool isFolder = it->is_directory(typeError);
-            if (!isFolder && !isTuneFileName(name)) {
-                continue;
-            }
             Listed listed;
-            if (!entryStamp(*it, listed.size, listed.modified)) {
+            const EntryKind kind = examineEntry(*it, listed.size, listed.modified, listed.id);
+            const bool tuneName = isTuneFileName(name);
+            if (kind == EntryKind::Unresolved) {
+                incomplete = true;
+                listed.unresolved = true;
+            } else if (kind == EntryKind::Other || (kind == EntryKind::File && !tuneName)) {
                 continue;
             }
             listed.name = std::move(name);
             listed.fsPath = it->path();
-            if (isFolder) {
+            if (kind == EntryKind::Folder || (listed.unresolved && !tuneName)) {
                 subfolders.push_back(std::move(listed));
-            } else if (it->is_regular_file(typeError)) {
+            } else {
                 files.push_back(std::move(listed));
             }
+        }
+        if (ec) {
+            // It can't be listed, or not to the end: keep what it had rather than record
+            // it empty or half, which a later scan would take as it is.
+            note(unreadable_, unreadableCount_, path);
+            folders_[index].modified = unlistedTime;
+            if (previous != nullptr) {
+                keepTree(index, previousIndex, depth);
+            }
+            return;
+        }
+        if (incomplete) {
+            folders_[index].modified = unlistedTime;
         }
         const auto byName = [](const Listed& a, const Listed& b) { return a.name < b.name; };
         std::sort(files.begin(), files.end(), byName);
@@ -441,13 +632,16 @@ private:
             PendingFile pending;
             pending.size = listed.size;
             pending.modified = listed.modified;
-            const auto it = before.find(listed.name);
-            if (it != before.end() && it->second->size == listed.size &&
-                it->second->modified == listed.modified &&
-                it->second->status != CatalogFileStatus::Unreadable &&
+            const auto record = before.find(listed.name);
+            if (!listed.unresolved && record != before.end() &&
+                record->second->size == listed.size &&
+                record->second->modified == listed.modified &&
+                record->second->status != CatalogFileStatus::Unreadable &&
                 !options_.rereadEverything) {
-                pending.previous = it->second;
+                pending.previous = record->second;
             } else {
+                // A tune file that can't be looked at is read anyway, which fails, so it's
+                // counted as unreadable and tried again next time.
                 pending.job = static_cast<std::uint32_t>(jobs_.size());
                 ReadJob job;
                 job.path = std::move(listed.fsPath);
@@ -460,8 +654,17 @@ private:
         }
         for (Listed& listed : subfolders) {
             std::string childPath = path.empty() ? listed.name : path + "/" + listed.name;
-            visit(std::move(childPath), std::move(listed.fsPath), listed.modified, index,
-                  depth + 1);
+            if (listed.unresolved) {
+                // A link to nothing may be a folder that was there: keep what it had. One
+                // the previous scan didn't have can't be told from a link to a file.
+                std::uint32_t childIndex = 0;
+                if (previous_.folder(childPath, &childIndex) != nullptr) {
+                    keepUnreadable(childIndex, index, depth + 1);
+                }
+                continue;
+            }
+            visit(std::move(childPath), std::move(listed.fsPath), listed.modified, listed.id,
+                  index, depth + 1);
         }
     }
 
@@ -473,6 +676,10 @@ private:
     std::vector<PendingFolder> folders_;
     std::vector<ReadJob> jobs_;
     std::uint32_t foldersListed_ = 0;
+    std::vector<std::string> unreadable_;
+    std::uint32_t unreadableCount_ = 0;
+    std::vector<std::string> skipped_;
+    std::uint32_t skippedCount_ = 0;
 };
 
 void readJobs(std::vector<ReadJob>& jobs, unsigned threadCount, ScanProgress* progress,
@@ -639,7 +846,7 @@ bool fileStamp(const fs::path& path, std::uint64_t& size, std::int64_t& modified
     size = folder ? 0 : static_cast<std::uint64_t>(fs::file_size(path, ec));
     return !ec;
 #else
-    return statStamp(path.c_str(), size, modified);
+    return statEntry(path.c_str(), size, modified, nullptr) != EntryKind::Unresolved;
 #endif
 }
 
@@ -787,6 +994,10 @@ ScanResult scanCollection(const fs::path& rootPath, std::shared_ptr<const Catalo
     stats.folders = static_cast<std::uint32_t>(catalog->folders.size());
     stats.files = static_cast<std::uint32_t>(catalog->files.size());
     stats.foldersListed = scan.foldersListed();
+    stats.unreadableFolders = scan.unreadableCount();
+    stats.skippedFolders = scan.skippedCount();
+    result.unreadableFolders = std::move(scan.unreadable());
+    result.skippedFolders = std::move(scan.skipped());
 
     // A file read again because its time changed may still be the same tune.
     if (previous != nullptr && sameTunes(*catalog, *previous)) {

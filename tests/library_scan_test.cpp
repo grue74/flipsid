@@ -429,5 +429,200 @@ TEST_CASE("index cache: damaged, foreign and missing files are refused")
     }
 }
 
+// Folder links: symbolic links on POSIX systems. Windows needs a privilege or developer
+// mode to make them, so there the tests skip when they can't.
+bool linkFolder(const fs::path& target, const fs::path& link)
+{
+    std::error_code ec;
+    fs::create_directory_symlink(target, link, ec);
+    if (ec) {
+        MESSAGE("can't make a folder link here, skipped: " << ec.message());
+        return false;
+    }
+    return true;
+}
+
+TEST_CASE("scan: a folder link back to a folder above it is left out")
+{
+    FakeCollection collection;
+    const ScanResult plain = scan(collection);
+    SUBCASE("to the root")
+    {
+        if (!linkFolder(".", collection.root() / "self")) {
+            return;
+        }
+    }
+    SUBCASE("to its parent, twice")
+    {
+        const fs::path folder = collection.root() / "MUSICIANS" / "H";
+        if (!linkFolder("..", folder / "up") || !linkFolder("..", folder / "up2")) {
+            return;
+        }
+    }
+    const ScanResult looped = scan(collection);
+    CHECK(looped.stats.files == plain.stats.files);
+    CHECK(looped.stats.folders == plain.stats.folders);
+    CHECK(looped.stats.skippedFolders >= 1);
+    CHECK_FALSE(looped.skippedFolders.empty());
+    CHECK(looped.stats.unreadableFolders == 0);
+
+    // And from a catalog that has them: a later scan keeps them out too.
+    const ScanResult again = scan(collection, looped.catalog);
+    CHECK(again.stats.files == plain.stats.files);
+    CHECK(again.stats.folders == plain.stats.folders);
+}
+
+TEST_CASE("scan: a folder link to something that isn't there")
+{
+    FakeCollection collection;
+    test::TempDir outside("flipsid-outside");
+    test::TuneSpec extra;
+    extra.path = "Extra.sid";
+    extra.dataByte = 50;
+    const fs::path target = outside.path() / "tunes";
+    test::writeBytes(target / extra.path, test::makeTuneFile(extra));
+    const fs::path moved = outside.path() / "moved";
+    const std::string extraPath = "/ext/Extra.sid";
+
+    SUBCASE("it was there, then it's gone, then it's back")
+    {
+        if (!linkFolder(target, collection.root() / "ext")) {
+            return;
+        }
+        const ScanResult first = scan(collection);
+        REQUIRE(byPath(*first.catalog).count(extraPath) == 1);
+
+        // The folder that holds the link doesn't change: only its target goes.
+        fs::rename(target, moved);
+        const ScanResult gone = scan(collection, first.catalog);
+        CHECK(byPath(*gone.catalog).count(extraPath) == 1); // kept, as the last scan had it
+        CHECK(gone.stats.unreadableFolders == 1);
+        REQUIRE(gone.unreadableFolders.size() == 1);
+        CHECK(gone.unreadableFolders[0] == "ext");
+
+        fs::rename(moved, target);
+        const ScanResult back = scan(collection, gone.catalog);
+        CHECK(byPath(*back.catalog).count(extraPath) == 1);
+        CHECK(back.stats.unreadableFolders == 0);
+        CHECK(back.stats.filesRead == 0); // its record was kept
+        const ScanResult settled = scan(collection, back.catalog);
+        CHECK_FALSE(settled.changed);
+    }
+    SUBCASE("it wasn't there at first: found when it comes")
+    {
+        fs::rename(target, moved);
+        if (!linkFolder(target, collection.root() / "ext")) {
+            return;
+        }
+        const ScanResult first = scan(collection);
+        CHECK(byPath(*first.catalog).count(extraPath) == 0);
+        CHECK(first.stats.unreadableFolders == 0); // it can't be told from a link to a file
+
+        fs::rename(moved, target);
+        const ScanResult back = scan(collection, first.catalog);
+        CHECK(byPath(*back.catalog).count(extraPath) == 1);
+        CHECK(back.stats.filesRead == 1);
+    }
+}
+
+#ifndef _WIN32
+// Takes a folder's permissions away while it lives, and gives them back whatever happens.
+class NoAccess {
+public:
+    explicit NoAccess(fs::path folder) : folder_(std::move(folder))
+    {
+        fs::permissions(folder_, fs::perms::none);
+    }
+    ~NoAccess() { restore(); }
+    NoAccess(const NoAccess&) = delete;
+    NoAccess& operator=(const NoAccess&) = delete;
+
+    void restore()
+    {
+        std::error_code ec;
+        fs::permissions(folder_, fs::perms::owner_all | fs::perms::group_read |
+                                     fs::perms::group_exec | fs::perms::others_read |
+                                     fs::perms::others_exec,
+                        ec);
+    }
+    // Root can read it anyway (the Linux check runs the tests as root).
+    bool works() const
+    {
+        std::error_code ec;
+        fs::directory_iterator it(folder_, ec);
+        if (!ec) {
+            MESSAGE("permissions don't stop this user, skipped");
+        }
+        return static_cast<bool>(ec);
+    }
+
+private:
+    fs::path folder_;
+};
+
+TEST_CASE("scan: a folder that can't be read keeps what it had and is read again later")
+{
+    FakeCollection collection;
+    const fs::path galway = collection.root() / "MUSICIANS" / "G" / "Galway_Martin";
+    const std::string wizball = "/MUSICIANS/G/Galway_Martin/Wizball.sid";
+    const ScanResult first = scan(collection);
+    REQUIRE(byPath(*first.catalog).count(wizball) == 1);
+    library::ScanOptions everyFile;
+    everyFile.checkEveryFile = true;
+
+    SUBCASE("it can't be listed")
+    {
+        NoAccess locked(galway);
+        if (!locked.works()) {
+            return;
+        }
+        const ScanResult refused = scan(collection, first.catalog, everyFile);
+        CHECK(byPath(*refused.catalog).count(wizball) == 1);
+        CHECK(refused.stats.tunes == first.stats.tunes);
+        CHECK(refused.stats.unreadableFolders == 1);
+        REQUIRE(refused.unreadableFolders.size() == 1);
+        CHECK(refused.unreadableFolders[0] == "MUSICIANS/G/Galway_Martin");
+
+        // A plain scan after it's readable again lists it again, without reading the file.
+        locked.restore();
+        const ScanResult back = scan(collection, refused.catalog);
+        CHECK(back.stats.unreadableFolders == 0);
+        CHECK(back.stats.tunes == first.stats.tunes);
+        CHECK(back.stats.filesRead == 0);
+        CHECK(back.stats.foldersListed >= 1);
+    }
+    SUBCASE("its parent can't be looked into, on a scan that keeps the parent")
+    {
+        NoAccess locked(galway.parent_path());
+        if (!locked.works()) {
+            return;
+        }
+        const ScanResult refused = scan(collection, first.catalog);
+        CHECK(byPath(*refused.catalog).count(wizball) == 1);
+        CHECK(refused.stats.unreadableFolders == 1);
+        locked.restore();
+        const ScanResult back = scan(collection, refused.catalog);
+        CHECK(back.stats.unreadableFolders == 0);
+        CHECK(back.stats.tunes == first.stats.tunes);
+    }
+    SUBCASE("it couldn't be listed on the first scan")
+    {
+        ScanResult refused;
+        {
+            NoAccess locked(galway);
+            if (!locked.works()) {
+                return;
+            }
+            refused = scan(collection);
+        }
+        CHECK(byPath(*refused.catalog).count(wizball) == 0);
+        CHECK(refused.stats.unreadableFolders == 1);
+        const ScanResult back = scan(collection, refused.catalog);
+        CHECK(byPath(*back.catalog).count(wizball) == 1);
+        CHECK(back.stats.filesRead == 1);
+    }
+}
+#endif
+
 } // namespace
 } // namespace flipsid

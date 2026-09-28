@@ -4,6 +4,7 @@
 #include <flipsid/common/file_io.h>
 #include <flipsid/log/log.h>
 
+#include <algorithm>
 #include <exception>
 #include <future>
 #include <system_error>
@@ -30,8 +31,27 @@ std::string utf8(const fs::path& path)
     try {
         return fileio::utf8FromPath(path);
     } catch (const std::exception&) {
-        return path.string();
+        // Not path.string(): with MSVC that's the ANSI code page, which can throw too.
+        return "(a path that isn't valid Unicode)";
     }
+}
+
+// "MUSICIANS/X", "MUSICIANS/X and 2 more", for a problem about scanned folders.
+std::string someFolders(const std::vector<std::string>& named, std::uint32_t count,
+                        const std::string& root)
+{
+    std::string out;
+    for (std::size_t i = 0; i < named.size() && i < 3; ++i) {
+        if (i > 0) {
+            out += ", ";
+        }
+        out += named[i].empty() ? root : named[i];
+    }
+    const std::uint32_t shown = static_cast<std::uint32_t>(std::min<std::size_t>(named.size(), 3));
+    if (count > shown) {
+        out += " and " + std::to_string(count - shown) + " more";
+    }
+    return out;
 }
 
 // Where a DOCUMENTS file comes from: its own setting, else the collection's copy.
@@ -347,8 +367,30 @@ void LibraryService::load(const LibrarySources& sources, bool refresh, bool chec
             stats.folders, stats.foldersListed, stats.files, stats.filesRead,
             megabytes(static_cast<std::size_t>(stats.bytesRead)), stats.tunes, stats.notTunes,
             stats.unreadable);
+    const std::string rootName = utf8(sources.hvscRoot);
     if (stats.unreadable > 0) {
         addProblem(std::to_string(stats.unreadable) + " tune files couldn't be read");
+    }
+    if (stats.unreadableFolders > 0) {
+        addProblem("couldn't read " +
+                   someFolders(scan.unreadableFolders, stats.unreadableFolders, rootName) +
+                   "; what was in them is from an earlier scan");
+    }
+    if (stats.skippedFolders > 0) {
+        addProblem("left out " + someFolders(scan.skippedFolders, stats.skippedFolders, rootName) +
+                   ": a folder link back to a folder above it, or too deep");
+    }
+    // A collection that had tunes and now has none is more likely a drive that isn't
+    // mounted, or an empty folder left where it was, than one the user emptied. Keep the
+    // last index and cache; a Refresh takes the empty one.
+    if (!checkEveryFile && catalog_ != nullptr && catalog_->tuneCount() > 0 &&
+        scan.catalog->files.empty()) {
+        addProblem(rootName + " looks empty (not mounted?); the library is from the last scan. "
+                              "Refresh to take it as it is.");
+        if (!published || documentsChanged) {
+            buildAndPublish();
+        }
+        return;
     }
 
     const bool changed = scan.changed;
