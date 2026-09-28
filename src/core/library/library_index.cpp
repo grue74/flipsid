@@ -5,6 +5,7 @@
 #include <flipsid/library/text_fold.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <exception>
 #include <numeric>
@@ -56,6 +57,23 @@ std::string lookupPath(std::string_view path)
     return out;
 }
 
+// ASCII characters as appendFolded() folds them, by table: the sort compares names about
+// a million times.
+constexpr std::array<unsigned char, 128> asciiFolds = [] {
+    std::array<unsigned char, 128> table{};
+    for (unsigned c = 0; c < 128; ++c) {
+        table[c] = static_cast<unsigned char>(c <= 0x20 || c == 0x7F ? ' '
+                                              : c >= 'A' && c <= 'Z' ? c - 'A' + 'a'
+                                                                     : c);
+    }
+    return table;
+}();
+
+int foldAscii(unsigned char c)
+{
+    return asciiFolds[c];
+}
+
 // A name as appendFolded() folds it, a byte at a time, for ordering: "Öhman" next to
 // "ohman" rather than after "Zak". Each character is folded on its own (runs of spaces
 // aren't merged), and without allocating: the sort compares names about a million times.
@@ -75,12 +93,8 @@ public:
             }
             const auto c = static_cast<unsigned char>(name_[i_]);
             if (c < 0x80) {
-                // As appendFolded() does ASCII, without the call.
                 ++i_;
-                if (c <= 0x20 || c == 0x7F) {
-                    return ' ';
-                }
-                return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
+                return foldAscii(c);
             }
             const std::size_t length = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
             const std::string_view character = name_.substr(i_, length);
@@ -101,8 +115,36 @@ private:
 // One name against another: folded (case and accents ignored), then the bytes.
 int compareName(std::string_view a, std::string_view b)
 {
-    FoldedName x(a);
-    FoldedName y(b);
+    // ASCII, as all of HVSC's names are, folds a character to a character: compare it
+    // here, and the rest (from the first byte that isn't ASCII) folded.
+    const std::size_t n = std::min(a.size(), b.size());
+    std::size_t i = 0;
+    for (; i < n; ++i) {
+        const auto p = static_cast<unsigned char>(a[i]);
+        const auto q = static_cast<unsigned char>(b[i]);
+        if ((p | q) >= 0x80) {
+            break;
+        }
+        const int x = foldAscii(p);
+        const int y = foldAscii(q);
+        if (x != y) {
+            return x < y ? -1 : 1;
+        }
+    }
+    if (i == n) {
+        // One is the other's start, folded: the shorter comes first, unless all the longer
+        // has left folds to nothing (combining accents).
+        const std::string_view rest = a.size() > n ? a.substr(n) : b.substr(n);
+        if (rest.empty()) {
+            const int bytes = a.compare(b);
+            return bytes < 0 ? -1 : (bytes > 0 ? 1 : 0);
+        }
+        if (static_cast<unsigned char>(rest.front()) < 0x80) {
+            return a.size() < b.size() ? -1 : 1;
+        }
+    }
+    FoldedName x(a.substr(i));
+    FoldedName y(b.substr(i));
     for (;;) {
         const int p = x.next();
         const int q = y.next();
