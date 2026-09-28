@@ -34,6 +34,10 @@ using namespace std::chrono_literals;
 
 constexpr std::uint32_t detectorRate = 48000;
 
+// The subtunes here play for seconds of stream; sanitizer builds emulate slower than real
+// time.
+constexpr auto patience = sanitizedBuild ? 180s : 20s;
+
 // Mono frames for the detector.
 std::vector<float> tone(double seconds, double frequency, double amplitude, double dc = 0.0)
 {
@@ -222,7 +226,7 @@ TEST_CASE("Player ends each subtune at its length, plays the next, and stops aft
     player.setEngineSettings(resid());
     player.setSongEnd(endAfter(1000));
     player.load(data);
-    REQUIRE(waitUntilIdle(player));
+    REQUIRE(waitUntilIdle(player, patience));
     {
         const PlayerSnapshot& s = player.snapshot();
         CHECK(s.lengthMs == 1000);
@@ -235,7 +239,7 @@ TEST_CASE("Player ends each subtune at its length, plays the next, and stops aft
 
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return s.state == PlayState::Stopped && !s.busy;
-    }));
+    }, patience));
     const PlayerSnapshot& s = player.snapshot();
     CHECK(s.subtune == 3);
     CHECK(s.songsEnded == 3);
@@ -258,7 +262,7 @@ TEST_CASE("Player ends each subtune at its length, plays the next, and stops aft
     // Play starts the last subtune again.
     player.play();
     CHECK(player.snapshot().state == PlayState::Playing);
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& snap) { return snap.positionMs > 200; }));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& snap) { return snap.positionMs > 200; }, patience));
     CHECK(player.snapshot().subtune == 3);
 }
 
@@ -278,7 +282,7 @@ TEST_CASE("Player takes lengths from the lookup, and the default where it has no
     player.setEngineSettings(resid());
     player.setSongEnd(endAfter(60'000));
     player.load(data);
-    REQUIRE(waitUntilIdle(player));
+    REQUIRE(waitUntilIdle(player, patience));
 
     const std::string md5 = player.snapshot().tune->md5;
     {
@@ -294,7 +298,7 @@ TEST_CASE("Player takes lengths from the lookup, and the default where it has no
     CHECK(player.snapshot().lengthSource == LengthSource::Songlengths);
 
     // Ends at 1.5 s: the next subtune, with the default length.
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 2; }));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 2; }, patience));
     CHECK(player.snapshot().lengthMs == 60'000);
     CHECK(player.snapshot().lengthSource == LengthSource::Default);
     const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
@@ -307,7 +311,7 @@ TEST_CASE("Player takes lengths from the lookup, and the default where it has no
     player.setSongLengthLookup([](std::string_view, std::uint32_t) { return std::optional<std::uint32_t>(4000); });
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return s.lengthMs == 4000 && s.lengthSource == LengthSource::Songlengths;
-    }));
+    }, patience));
 }
 
 TEST_CASE("Player fades out over the end")
@@ -321,7 +325,7 @@ TEST_CASE("Player fades out over the end")
     player.load(data);
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return s.songsEnded == 1 && s.state == PlayState::Stopped && !s.busy;
-    }));
+    }, patience));
     const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
     const auto expected = faded(referenceRender(data, resid(), 1, delay, rate), rate, rate * 400 / 1000);
     const auto frames = sink.frames();
@@ -342,13 +346,13 @@ TEST_CASE("Player plays forever when asked, and ends at once when that's turned 
     forever.playForever = true;
     player.setSongEnd(forever);
     player.load(data);
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 2000; }));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 2000; }, patience));
     CHECK(player.snapshot().subtune == 1);
     CHECK(player.snapshot().songsEnded == 0);
     CHECK(player.snapshot().lengthMs == 1000); // still what it would end at
 
     player.setSongEnd(endAfter(1000, 1));
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 2; }));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 2; }, patience));
     CHECK(player.snapshot().songsEnded == 1);
     CHECK(player.snapshot().errorCount == 0);
 }
@@ -364,7 +368,7 @@ TEST_CASE("Player lets an ending subtune go on when its end moves later")
     player.setEngineSettings(resid());
     player.setSongEnd(endAfter(1000));
     player.load(data);
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs >= 900; }));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs >= 900; }, patience));
     sink.setRunning(false);
     std::this_thread::sleep_for(100ms); // it renders up to the end meanwhile
     SongEndOptions forever = endAfter(1000);
@@ -372,7 +376,7 @@ TEST_CASE("Player lets an ending subtune go on when its end moves later")
     player.setSongEnd(forever);
     std::this_thread::sleep_for(50ms);
     sink.setRunning(true);
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs >= 1500; }));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs >= 1500; }, patience));
     CHECK(player.snapshot().subtune == 1);
     CHECK(player.snapshot().songsEnded == 0);
 
@@ -399,7 +403,7 @@ TEST_CASE("Player ends a subtune of unknown length on silence, not one of known 
     player.load(data);
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return s.songsEnded == 1 && s.state == PlayState::Stopped && !s.busy;
-    }));
+    }, patience));
     CHECK(player.snapshot().lastEnd == SongEndReason::Silence);
     // 0.5 s of sound, the release and the output settling (0.2 s here), and 1 s of silence;
     // then, stopped, the start again.
@@ -417,7 +421,7 @@ TEST_CASE("Player ends a subtune of unknown length on silence, not one of known 
     player.load(data);
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return s.songsEnded == 2 && s.state == PlayState::Stopped && !s.busy;
-    }));
+    }, patience));
     CHECK(player.snapshot().lastEnd == SongEndReason::Length);
     CHECK(sink.framesRead() - before >= rate * 5 / 2);
 }
@@ -431,7 +435,7 @@ TEST_CASE("Player doesn't end a tune that starts silent before it has made a sou
     player.setEngineSettings(resid());
     player.setSongEnd(endAfter(20'000, 1));
     player.load(data);
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 3500; }));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 3500; }, patience));
     CHECK(player.snapshot().songsEnded == 0);
     CHECK(player.snapshot().subtune == 1);
     CHECK(player.snapshot().state == PlayState::Playing);
@@ -446,9 +450,9 @@ TEST_CASE("Player seeking past the end ends the subtune")
     player.setEngineSettings(resid());
     player.setSongEnd(endAfter(2000));
     player.load(data);
-    REQUIRE(waitUntilIdle(player));
+    REQUIRE(waitUntilIdle(player, patience));
     player.seek(2500);
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 2 && !s.busy; }));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 2 && !s.busy; }, patience));
     CHECK(player.snapshot().songsEnded == 1);
     CHECK(player.snapshot().positionMs < 1000);
     CHECK_FALSE(rig.output.held());

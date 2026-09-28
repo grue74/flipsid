@@ -508,8 +508,11 @@ TEST_CASE("Player brings the tune back when a load cuts a forward seek short and
     player.load(data);
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 200; }));
 
-    // (A load queued behind the seek would make the seek moot before it starts.)
-    player.seek(30'000);
+    // (A load queued behind the seek would make the seek moot before it starts.) Far
+    // enough to be still on its way when the load comes; sanitizer builds emulate slower
+    // than real time.
+    const std::uint64_t target = sanitizedBuild ? 4000 : 30'000;
+    player.seek(target);
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return s.activity == PlayerActivity::Seeking;
     }));
@@ -520,8 +523,8 @@ TEST_CASE("Player brings the tune back when a load cuts a forward seek short and
     CHECK(s.state == PlayState::Playing);
     REQUIRE(s.tune);
     CHECK(s.tune->title == "Sweep");
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& snap) { return snap.positionMs >= 30'000; }));
-    CHECK(player.snapshot().positionMs < 32'000);
+    REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& snap) { return snap.positionMs >= target; }));
+    CHECK(player.snapshot().positionMs < target + 2000);
     CHECK_FALSE(rig.output.held());
 }
 
