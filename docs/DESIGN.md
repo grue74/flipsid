@@ -3,8 +3,9 @@
 Status: **draft**. Items marked **[OPEN]** are undecided; items marked
 **[PROPOSED]** are defaults awaiting confirmation. See [Open questions](#open-questions).
 
-M1 was built in 2026-09. Its decisions that await review are marked **[PROPOSED]**, and
-the ones most worth a look are listed in [Open questions](#open-questions).
+M1 was built in 2026-09, and M2 (the HVSC library, settings, ROMs and song ends) on
+2026-09-28. Their decisions that await review are marked **[PROPOSED]**, and the ones most
+worth a look are listed in [Open questions](#open-questions).
 
 ## 1. Goals
 
@@ -46,10 +47,11 @@ the ones most worth a look are listed in [Open questions](#open-questions).
 | Settings / profiles / playlists | **JSON** via **yyjson**, wrapped in thin C++ helpers | Human-readable, diffable, versioned schemas |
 | Player-routine detection | SIDId, with a **bundled** `sidid.cfg` | The user can point to a newer file |
 | Minimum OS | **Windows 10, macOS 11 (universal: Intel + Apple Silicon), Linux distros from ~2020** (X11 and Wayland) | |
-| Library index cache | **Own binary cache**, rebuilt when HVSC changes; search runs in memory | |
+| Library index cache | **Own binary cache** of the scan; the index is rebuilt from it at each start and searched in memory | §3 "Library as built", §4.5 |
 
-Target size: **under 5 MB** per platform, excluding HVSC. The universal macOS file is
-5.50 MB, over it if the budget counts per shipped file (§2.5, **[OPEN]**).
+Target size: **under 5 MB** per platform, excluding HVSC. The universal macOS file (5.50 MB
+at M1) is over it if the budget counts per shipped file, and since M2 so is the MinGW
+Windows exe (5.45 MB) (§2.5, **[OPEN]**).
 
 Licence files: `COPYING` holds the GPL-2.0 text, and every source added since M1 starts
 with `SPDX-License-Identifier: GPL-2.0-or-later` (three older test files don't yet;
@@ -219,22 +221,51 @@ recording feature (§8) will need.
   - Engine and player tests use tiny hand-made PSIDs built in memory. Device tests use
     miniaudio's null backend, which runs in real time. Player tests compare the stream
     sample by sample with reference renders (reSID repeats exactly; reSIDfp gets
-    thresholds, §2.4).
+    thresholds, §2.4). Bit-exact comparisons between two sessions use classic reSID,
+    because reSIDfp's process-wide dither table makes its sessions differ.
+  - Library tests write a small fake HVSC into a temp folder
+    (`tests/fixtures/fake_collection.h`); panel tests drive ImGui headless
+    (`tests/fixtures/headless_imgui.h`); player helpers are in `tests/fixtures/player_rig.h`.
+  - Tests that need the C64 ROMs sit in the hvsc suite and find them in
+    `$FLIPSID_ROM_DIR` or a `roms/` folder in or above the source tree.
   - `FLIPSID_TEST_REALTIME=0` turns the pure real-time checks (no underruns, render load
     below 100 %) into messages, for loaded or shared machines; sanitizer builds skip them
-    anyway. CI doesn't set it yet (Open questions).
-  - 165 test cases plus 2 HVSC ones (2026-09). Release ctest takes ~15–20 s and Debug
-    ~45–70 s (M2 and Linux Docker), mostly player tests that wait in real time.
+    anyway, and give the song-end and seek tests more time (TSan emulates at about half
+    real time). CI doesn't set it yet (Open questions).
+  - The HVSC library test's time targets (§3, "Library as built") only warn: under load
+    they failed once (a Docker warm start of 0.36 s against 0.3 s).
+  - 365 test cases plus 10 HVSC ones (2026-09-28; M1 had 165 + 2). At M1, Release ctest
+    took ~15–20 s and Debug ~45–70 s (Mac mini M2 and Linux Docker), mostly player tests
+    that wait in real time; not re-measured since.
+  - The Linux Docker check runs the hvsc suite too when the main checkout is mounted,
+    since `C64Music/` and `roms/` are inside it (22 s). From a git worktree it skips, and
+    because the worktree's `lib/` entries are symlinks to the main checkout, Docker also
+    needs `-v <main>/lib:<main>/lib:ro`. Remove such a worktree only after unlinking them
+    (done to be safe; not checked whether git would follow them).
 - **Sanitizers**: the `tsan` and `asan` (ASan + UBSan + LSan) presets are Debug at `-O1`,
   because at `-O0` TSan emulates slower than real time. Run them on Linux (checked in the
   Ubuntu 20.04 Docker image, g++-10, `--security-opt seccomp=unconfined`): on the
   development Mac (macOS 26, AppleClang 17) TSan segfaults and ASan hangs even on hello
-  world (cause not verified). `tests/sanitizers/tsan.supp` suppresses only libresidfp's
-  noise race (§2.4); a GCC 10 TSan workaround is explained in `src/core/player/shared.h`.
+  world (cause not verified; ASan hangs in its own start-up, in
+  `__asan::InitializeShadowMemory`, before `main()`, seen again in M2).
+  `tests/sanitizers/tsan.supp` suppresses only libresidfp's noise race (§2.4). GCC 10's TSan reports false races on
+  timed waits, so every timed wait goes through `flipsid::waitFor`
+  (`core/common/timed_wait.h`), which waits on the system clock in TSan builds; that took
+  the reports from 162 to 0 (2026-09-28). At M2's end TSan and ASan runs in Docker had no
+  reports. Two player tests ("switches engines while paused, where it paused" and
+  "switches engines seamlessly after a forward seek") failed 1 run in 8 under TSan while
+  other Docker builds ran, and passed 8 of 8 on an idle machine: load sensitivity, not a
+  regression, as far as checked.
 - **Windows without Windows**: a MinGW-w64 GCC 12 cross build in Docker (Debian bookworm)
-  builds everything, and all 165 test cases pass under wine 8 (2026-09). These Docker
+  builds everything; all 165 test cases passed under wine 8 at M1, and after M2's fixes
+  (2026-09-28) the build has no warnings and its Windows test groups pass. These Docker
   images are local; no Dockerfile is in the repo. MSVC, real Windows and PowerShell 5.1
   haven't run yet: the CI `windows` job will be the first MSVC build.
+  - GCC 12 has `-Wrestrict` turned off (GCC 12 only): its warnings in 5 files are false
+    positives in libstdc++'s string code (GCC bug 105329). **[PROPOSED]**
+  - Under wine the tests need `LANG=C.UTF-8`, or the ones with non-ASCII folder names fail.
+    Under wine a rewritten cache file kept its time, so the service test reads the cache
+    instead; folder times in the fake HVSC are set with `SetFileTime` on Windows.
   - MSVC links its runtime statically (`/MT`, every target including SDL), so the Windows
     zip needs no VC++ Redistributable. Not built yet. **[PROPOSED]**
   - MinGW keeps the dynamic runtime: `libstdc++-6.dll`, `libgcc_s_seh-1.dll` and
@@ -255,12 +286,21 @@ recording feature (§8) will need.
     `--bias…` then override them wherever they are on the line (§2.4). Its command line
     is a small library (`render_options.cpp`) so the tests parse it. `render_ab.sh`
     renders the A/B set (§2.4) into `out/ab/` (git-ignored).
-  - `tools/player_probe` (play, seek and A/B on a real device; `--bench` for speeds) and
-    `tools/audio_probe` (a sine through `AudioOutput`) are manual checks per platform,
-    built only with the tests.
+  - `tools/player_probe` (play, seek and A/B on a real device; `--bench` for speeds;
+    `--seek` takes several positions) and `tools/audio_probe` (a sine through
+    `AudioOutput`) are manual checks per platform, built only with the tests.
   - `flipsid --self-test` opens a hidden GL window, draws one ImGui frame and checks audio
     through `AudioOutput`. Debug builds add a Debug menu and, on POSIX, signal hooks for
     screenshots and scripted actions (`FLIPSID_SCREENSHOT`, `FLIPSID_DEBUG_ACTIONS`).
+    - `FLIPSID_PREF_DIR=<dir>` (debug builds) keeps the settings, layout, log and index
+      cache in that folder, so a test run leaves the user's own alone.
+    - Actions added in M2: `settings`, `forever`, `browserfilter:<text>`, `reveal:<HVSC
+      path>`, `play:<HVSC path>`, `search:<text>` (also brings Search to the front),
+      `filter:<spec>` (Search's filters), `sort:<col>[:desc]`, `select:<n>`,
+      `playselected`, `filters`.
+    - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
+      A signal sent before a freshly linked binary has finished its slow first launch
+      kills the app.
 - **CI [PROPOSED]** (GitLab, `.gitlab-ci.yml` + `ci/`): one job per platform builds a
   release preset, runs `ctest` and keeps the app plus `COPYING` as a 2-week artifact.
 
@@ -295,9 +335,9 @@ recording feature (§8) will need.
   ImGui context sharing across DLLs, shared libsidplayfp/SDL, and signing and packaging per
   platform. GPL applies to plugins anyway.
 - Every feature is a **static library with a narrow interface** (core/common, core/log,
-  core/engines, core/player, core/output, core/library, core/songlengths, core/profiles,
-  core/playlist, core/sidstate, ultimate, recording, visuals, ui, platform; §3). This
-  keeps boundaries clean without a plugin interface.
+  core/settings, core/engines, core/player, core/output, core/library, core/songlengths,
+  core/profiles, core/playlist, core/sidstate, ultimate, recording, visuals, ui,
+  platform; §3). This keeps boundaries clean without a plugin interface.
 - **No compile-time feature flags for now.** Every feature is always built. Advanced
   features stay out of the basic player's way in the UI: they appear only after they're
   enabled or configured (e.g. an Ultimate device added in settings). Flags can be added
@@ -529,6 +569,9 @@ Plan and status:
   | libsidplayfp 3.1.1 | a MUS file whose path has no `.` throws `std::out_of_range` (`createNewFileName()` erases at `npos`) |
   | SDL 3.4.16 | on macOS 26, closing a file dialog leaves the app with no key window (checked for Cancel only) |
   | libsidplayfp 3.1.1 | `mute(sid, voice, true)` mutes, while the header says `true` unmutes (`sidplayfp.h:163` vs `sidemu.cpp:62-66`) |
+  | libsidplayfp 3.1.1 | **a PSID whose data offset lies past the end of the file makes it read past its heap buffer** in `SidTuneBase::resolveAddrs` (`SidTuneBase.cpp:497`, from `acceptSidTune`); confirmed under ASan on Linux with offsets 0x200 and 0x8000 (2026-09-28). The player loads files through it, so an opened or dropped file can crash the app (§3, "Failures") |
+  | libsidplayfp 3.1.1 | a header with 0 songs is fixed to 1 only after the speed and clock tables are built, so song 1 plays VBI with an unknown clock whatever the header says (HVSC has no such tune) |
+  | Dear ImGui docking `b48d1afbe` | a table sorted by a column loads that column at the far left after a restart (its saved order); the app repairs the saved entries before the table first loads them |
 
 #### reSID's 8580 filter bias (sid-device, 2026-09)
 
@@ -720,17 +763,35 @@ to**, and "6581R3 (SOASC)" means SOASC's R3, not every R3.
 
 ### 2.5 Binary size
 
-Measured 2026-09 with the M1 player (Release, stripped):
+Release, stripped, in bytes:
 
-| Build | Size |
-|---|---|
-| macOS arm64 | 2,615,784 B (2.62 MB) |
-| macOS universal (x86_64 2,874,512 B + arm64 2,615,784 B) | **5,499,368 B (5.50 MB), over 5 MB** |
-| Linux aarch64, GCC 10 | 3,684,256 B (3.68 MB) |
-| Windows x86_64, MinGW-w64 GCC 12, runtime DLLs not included | 4,248,576 B (4.25 MB); +1.06 MB with `-static` (measured on an earlier build) |
-| Windows x86_64, MSVC `/MT` | not measured yet |
+| Build | M1 (2026-09) | Before M2 (`025589e`) | After M2 (`ac3ada5`, 2026-09-28) |
+|---|---|---|---|
+| macOS arm64 | 2,615,784 | 2,665,784 | **3,300,696** (+635 KB) |
+| macOS universal | **5,499,368 (x86_64 2,874,512 + arm64 2,615,784), over 5 MB** | – | not measured |
+| Linux aarch64, GCC 10 | 3,684,256 | 3,725,224 | 4,553,080 (+828 KB) |
+| Windows x86_64, MinGW-w64 GCC 12 `-O3`, runtime DLLs not included | 4,248,576; +1.06 MB with `-static` (earlier build) | 4,306,432 | **5,454,336 (+1.15 MB), over 5 MB** |
+| Windows x86_64, MSVC `/MT` | not measured yet | | |
 
-- Where the arm64 binary goes (approximate, from linker maps and before/after builds):
+- **What M2 added** (macOS arm64):
+  - The settings store and ROMs: +227 KB (2,665,784 → 2,898,360). yyjson is 137 KB of
+    it, linked into the app for the first time; the rest is c64_roms 22 KB, app_settings
+    18 KB, settings 15 KB, json 11 KB, file_io 8 KB and the Settings window 7 KB.
+  - The library, Browser, Tune Info, Search and song ends: +384 KB (→ 3,282,584). Most is
+    core/library, also linked for the first time (about 240 KB of object text before
+    dead-stripping); the Browser and Tune Info panels are about 75 KB and Search's UI
+    about 53 KB of object code.
+  - The review fixes: +18 KB (→ 3,300,696).
+  - Not taken: yyjson without its fast float conversion (writes 0.6 as
+    `0.59999999999999998`) or without non-standard JSON (loses comments in hand-edited
+    settings).
+- **Optimisation level** (MinGW, same sources): `-O3` 5,454,336 B, `-O2` 4,367,360 B,
+  `-Os` 3,436,032 B. Most of what `-O2` saves is in SDL (1.95 → 1.48 MB of code in its
+  archive), Dear ImGui (1.24 → 1.07 MB) and miniaudio; the emulators barely change
+  (reSIDfp 88 → 65 KB, reSID 43 → 34 KB). Suggested: Release at `-O2`, keeping `-O3` for
+  libsidplayfp, libresidfp and reSID, which would bring MinGW under 5 MB. Not changed;
+  the user's call. **[OPEN]**
+- Where the M1 arm64 binary went (approximate, from linker maps and before/after builds):
   SDL ~1.24 MB, ImGui ~545 KB, classic reSID ~180 KB (128 KB of it waveform tables),
   libsidplayfp + libresidfp ~150 KB, fonts 106 KB, miniaudio 79 KB, the player 53 KB, and
   the rest (our other modules and glue) about 0.26 MB. The developer tools aren't shipped
@@ -772,17 +833,26 @@ Measured 2026-09 with the M1 player (Release, stripped):
 ### Modules
 
 Built in M1 (2026-09): core/common, core/log, core/engines, core/output, core/player, ui
-and the app. Each module is a static library `flipsid_<name>` (alias `flipsid::<name>`)
-with its public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
-GL.
+and the app. M2 (2026-09-28) added core/settings and core/library, and the app now links
+both. Each module is a static library `flipsid_<name>` (alias `flipsid::<name>`) with its
+public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or GL.
 
 - **core/common**: lock-free building blocks: `SpscQueue`, `AudioRing` (float frames,
   free-running positions, writer-requested flush, end-of-stream mark) and `TripleBuffer`
   for snapshots. Atomics shared between threads sit 128 bytes apart (Apple Silicon's cache
-  line; Intel prefetches pairs of 64-byte lines).
+  line; Intel prefetches pairs of 64-byte lines). Since M2 also:
+  - `file_io.h`: `fileio::writeFileAtomically()` (§4.5), `readWholeFile()`, and
+    `pathFromUtf8()` / `utf8FromPath()`, which every path from settings or the UI goes
+    through (Windows). Moved here from core/settings, so core/library needn't link
+    core/settings and with it yyjson, the engines and libsidplayfp. **[PROPOSED]**
+  - `timed_wait.h`: `flipsid::waitFor()`, which every timed wait uses (§2.2, TSan).
 - **core/log**: the app's log file (§4.5) plus stderr, printf-style (`std::format` is
   missing in g++-10, and libc++'s float formatting needs macOS 13.3).
   `log::RealtimeThreadScope` marks real-time threads; logging from one aborts debug builds.
+- **core/settings** (M2): `settings.h` (`Settings`, `SettingsStore`, §4.5), `json.h`
+  (yyjson's `Reader` and `Writer`, `mergeMissing`), and the engine settings as JSON
+  (`readEngineSettings()` / `writeEngineSettings()`, in §4.2's spellings), for profiles
+  and playlists later. Loaded and saved on the UI thread only.
 - **core/engines**: `EngineSettings` (engine, sampling, fast sampling, dither, filter,
   chip, clock, digi boost, reSIDfp filter curves, reSID 6581 and 8580 biases), free of
   libsidplayfp's types so profiles and the UI don't need its headers; the factory that
@@ -823,10 +893,38 @@ GL.
     next/previous start playing; seek keeps play or pause; stop means paused at the
     subtune's start with the ring already filled, so play starts at once. A failed load
     keeps the current tune playing; next/previous at the first or last subtune do
-    nothing. **[PROPOSED]**
-  - **Seeks re-emulate from the subtune's start**, skipping `mix()`: about 1/20 of the
-    target position with reSIDfp (60 s takes ~3 s) and 1/30 with reSID. A newer seek
-    retargets the running one. **[PROPOSED]**
+    nothing. **[PROPOSED]** A stopped tune keeps its state until the next one has loaded
+    (it showed "Playing" for about 100 ms before, 2026-09-28). After an interrupted job,
+    the tune comes back only once the command queue is empty.
+  - **Seeks** skip `mix()` and emulate at about 20× real time with reSIDfp and 30× with
+    reSID (§2.4). A newer seek retargets the running one. **[PROPOSED]**
+    - **Forward seeks fast-forward the playing session** (M2, #196): the render thread
+      lends it to the worker (render message `Lend`, retired reason `Lent`), which runs
+      it to the target and hands it back with a new lineage (`Session::setIdentity()`).
+      Only when the engine settings haven't changed and the target is past what's
+      already rendered; the seek waits up to 100 ms to hear whether a pending engine
+      switch was taken. Commando 1:00 → 2:00 (reSIDfp resample, Release, null device):
+      6.0 s before, 2.9–3.0 s now. **[PROPOSED]**
+    - **Backward seeks** (and everything else) re-emulate from the subtune's start: about
+      1/20 of the target position with reSIDfp (60 s ≈ 3 s), 1/30 with reSID. A test's
+      reSID seek 0:06 → 0:07 took 72 ms, back to 0:05 433 ms (Release, under load); a
+      Debug 1:01 → 1:00 took 15.7 s.
+    - A seek past the subtune's length ends it at once, as reaching the end does (§4.3).
+    - A load that fails and cuts a lent seek short brings the tune back at the seek's
+      target; a tune that jams while fast-forwarding stops, as a jam while playing does
+      (before, the old session played on).
+  - **Song ends** (M2, #154; rules in §4.3): the render thread ends the stream exactly at
+    the length (render message `SetEnd`, retired reason `Ended`) and renders any fade-out
+    into the ring itself, so the fade stays exact through buffering and seeks. The worker
+    starts the next subtune once the device has played the end. `song_end.h` has
+    `SongEndOptions`, `LengthSource`, `SubtuneLength`, `SongLengthLookup`,
+    `SilenceDetector` and `fadeOutGain()`; `Player::setSongEnd()` and
+    `setSongLengthLookup()` set them; the snapshot gains `lengthMs`, `lengthSource`,
+    `lengths`, `songEnd`, `songsEnded` and `lastEnd`. Until `setSongEnd()` is called
+    nothing ends, so the tools and older tests behave as before. The worker's 250 ms wait
+    shortens as an end nears, down to 5 ms while the device plays it out.
+  - **ROMs** (M2, #192; §4.6): `c64_roms.h` (`loadC64Roms()`), `Player::setRomDirectory()`,
+    `SessionParams::roms`, `PlayerSnapshot::roms` and `romsInUse`, and `TuneInfo::basic`.
   - **Engine switches without a gap**: the worker fast-forwards a new session to the render
     position + 100 ms, lined up in emulated time (§2.4), until it's at least 30 ms ahead.
     The render thread plays the old session up to exactly that point and crossfades over
@@ -851,32 +949,217 @@ GL.
     "Playing".
   - **Failures**: a CPU jam stops playback with the error in the snapshot, and play
     restarts the subtune. The worker catches libsidplayfp's exceptions per job. Tune files
-    are capped at 4 MB, and header strings are read as Latin-1 and converted to UTF-8.
-    **[PROPOSED]**
-  - Not yet: end-of-song by song length (with an optional fade-out) comes with song
-    lengths (M2).
-- **core/library**: scans HVSC (`C64Music/`), parses PSID/RSID headers, and loads
-  `DOCUMENTS/Songlengths.md5`, `DOCUMENTS/STIL.txt` and `DOCUMENTS/BUGlist.txt`. It builds
-  the in-memory search index (§5.4). HVSC #85 has about 61k tunes, which easily fits in
-  memory. The index is saved as a binary cache and rebuilt when HVSC changes (detected
-  from the HVSC version in `DOCUMENTS/` plus directory mtimes). Each data source is
-  optional: HVSC can be a full collection, only `Songlengths.md5` (and optionally
-  `STIL.txt`), or missing entirely.
-- **core/songlengths**: merges the HVSC database with the user overlay (§4.3).
+    are capped at 4 MB, and header strings are read as Latin-1 and converted to UTF-8
+    (core/library reads them as Windows-1252, §4.1). **[PROPOSED]** The player doesn't
+    check a file's header before libsidplayfp reads it, so a PSID whose data offset lies
+    past its end still makes libsidplayfp read past its buffer (§2.4). Suggested fix: run
+    `library::parseTuneHeader()` first and refuse `BadDataOffset`, which makes
+    core/player depend on core/library. **[OPEN]**
+- **core/library** (M2): the HVSC library: tune identity, headers, Songlengths.md5,
+  STIL.txt and BUGlist.txt, the scan and its cache, the index, search, and a service that
+  runs them in the background. It uses no SDL, ImGui, yyjson or libsidplayfp, only
+  core/common, core/log and Threads. Details in "Library as built" below.
+- **core/songlengths**: the user overlay (M5, §4.3). The Songlengths.md5 parser is in
+  core/library since M2, and `src/CMakeLists.txt` still lists this module; whether the
+  overlay gets its own module or joins core/library is **[OPEN]**.
 - **core/profiles**: the profile store and the resolution logic (§4.2).
 - **core/playlist**: playlist model, persistence, import and export.
 - **ui/**: ImGui panels and theme, without SDL. The panels draw the player's snapshot and
   return `ui::Commands`, which the app carries out. `FrameScheduler` and `PlayerFrames`
-  decide when frames are drawn (§5.1).
+  decide when frames are drawn (§5.1). M2 added the following, and ui now links
+  core/settings and core/library:
+  - `library_view.h`: `LibraryView` (index, status, configured, searchResults, filter,
+    filterBusy, defaultSongLengthMs), what the app hands `MainWindow::draw()` each frame,
+    and `PlayRequest`, used by `Commands::playFile`.
+  - `selection.h`: one `SelectionModel` shared by the panels, holding a
+    `LibrarySelection{md5?, path, subtune}` and which panel made it (`Source`: Browser,
+    Search, Playlist). It finds the tune again after a rescan, by path, then by MD5.
+  - `browser_tree.h`, `tune_details.h` (`SubtuneLengthRow`), `library_panels.h`
+    (`BrowserPanel`, `TuneInfoPanel`), `search_panel.h` (`SearchPanel`, `SearchThrottle`),
+    `search_format.h` and `settings_window.h`.
+  - `Commands` gained `playFile`, `reveal`, `refreshLibrary`, `rereadLibrary`,
+    `browserFilter`, `search`, `redrawIn` and `searchShown`, and lost `play`. `MainWindow`
+    gained `selection()`, `searchPanel()`, `showInBrowser()` and `setBrowserFilter()`.
+  - A new panel has to be added to both tables in `MainWindow::panelVisibility()` and
+    `setPanelVisibility()` for its open state to be saved.
 - **core/output**: `AudioOutput` (the miniaudio device, the ring, device events) and
   `OutputStage` (the callback's work, testable without a device); the contract is in
   §2.1. Later also the hardware target (Ultimate over the network, §7.1).
 - **apps/flipsid**: the SDL window, GL context and event loop; the command line
   (`flipsid::cli`); and the device policies (`DeviceIdlePolicy`, `ReopenPolicy`,
   `RatePolicy`), unit-tested without a device, with the time passed in. The mapping from UI
-  commands to the player (`applyCommands`) isn't tested yet.
+  commands to the player (`applyCommands`) isn't tested yet. M2 added
+  `app_settings.cpp` (load, apply and save the settings), `app_library.cpp` (the
+  `LibraryService`, its cache path, the library commands; `applyLibraryCommands` runs
+  inside `applyCommands`), `app_song_end.cpp` (song-end options, and `takeSongLengths()`,
+  which hands the library's Songlengths.md5 to the player) and `reveal.cpp` (show a file
+  in the file manager, §5).
 - **platform/**: media keys and "now playing" (SMTC / MPNowPlayingInfoCenter / MPRIS),
   file associations, and macOS menu bar.
+
+### Library as built (M2, 2026-09-28)
+
+core/library's public headers, all in `namespace flipsid::library`:
+
+| Header | What |
+|---|---|
+| `md5.h` | `Md5` (16 bytes, ordered, `hex()` / `fromHex()`), `Md5Hash`, `Md5Hasher`, `md5Of()`, `hvscMd5(file)` (§4.1) |
+| `tune_info.h` | `TuneInfo`, `parseTuneHeader(span, TuneHeaderError*)`, `describe()`, `windows1252ToUtf8()`, `tuneParserVersion` |
+| `song_lengths.h` | `SongLengths::parse(text, Stats*)`, `lengthMs(md5, subtune)`, `lengthsMs(md5)`, `pathHint()`, `contains()`, `entry(i)`, `memoryBytes()`; `loadSongLengths(path)`; `SongLengthsLoader(path, onDone)`, its own thread; `songLengthsPath(hvscRoot)` (§4.3) |
+| `stil.h`, `buglist.h` | `StilDatabase` (`parse`, `load`, `find(hvscPath)`, `findDirectory()`, `stats()`), views `StilEntry` / `StilBlock` / `StilField`, `reflowStilText()`; `BugList` (`find`, `reports(path, subtune)`, `listed()`) |
+| `catalog.h`, `scanner.h` | `Catalog` (folders with times; files with size, time, MD5, status and header fields), `saveCatalog()` / `loadCatalog()` (§4.5); `scanCollection(root, previous, ScanOptions, ScanProgress*, cancel)` → `ScanResult`, `readHvscVersion()`, `normalCollectionRoot()`, `isTuneFileName()` |
+| `library_index.h` | `LibraryIndex::build(IndexSources{catalog, songLengths, stil, bugList}, cancel)`: `mode()`, `tunes()` (`LibraryTune`), `folders()`, `childFolders()`, `findFolder()`, `findPath()` (any case), `findMd5()`, and per tune `lengthsMs()`, `tuneInfo()`, `filePath()`, `stilEntry()`, `bugReports()`, `sources()` |
+| `text_fold.h`, `search.h` | `foldForSearch()`, `searchTerms()`, `passesFilters()`, `search(index, SearchQuery)` → `SearchResults`, `IncrementalSearch`, `SortKey`, `SearchSort`, `sortHits()`, `startSongLengthMs()` (§5.4) |
+| `tree_filter.h` | `filterTree()`, `TreeFilterResult`, `TreeFilterWorker` (the Browser's filter box, §5) |
+| `library_service.h` | `LibraryService(onChange)`: `setSources(LibrarySources{hvscRoot, songLengths, stil, bugList, cacheFile})`, `refresh(rereadEverything)`, `index()`, `status()`, `search()`, `searchResults()`, `waitUntilIdle()`. Every call comes from the UI thread and returns at once |
+
+- **Sources** come from the Settings paths (§4.5). A standalone Songlengths.md5 or
+  STIL.txt, when set, overrides the HVSC folder's own `DOCUMENTS/` file; there is no
+  separate mode switch. **[PROPOSED]**
+- **Modes** (`LibraryIndex::mode()`): Collection; SongLengthsOnly, used only when there's
+  no collection with tunes: it lists the Songlengths.md5 entries that have a path comment
+  (the rest are found by MD5 only), and their tunes can be found and selected but not
+  played; or Empty. A partial collection lists only the files it has. **[PROPOSED]**
+- **The service** runs loading, scanning, indexing and searching on its own threads and
+  calls `onChange` (which wakes the app's event loop) when something new is ready. With a
+  cache it publishes the cached index first and checks the collection after; the first
+  run without one publishes nothing until the full scan is done. It saves the cache only
+  when the catalog changed; a new index re-runs the last search; the problems list starts
+  over with each load. A collection folder that disappears keeps the cached index,
+  browsable but not playable, with a problem reported. **[PROPOSED]**
+- **Threads and lifetimes**: STIL and BUGlist have only a blocking `load()` (the service
+  calls it on its thread; tests use `std::async`), while Songlengths.md5 also has
+  `SongLengthsLoader`. `StilEntry` and the other views point into their database, so it
+  is shared as `std::shared_ptr<const StilDatabase>` and never moved once views exist.
+  `TreeFilterWorker::clear()` makes its thread let go of the index.
+
+**Header parser** (`parseTuneHeader`, #136) **[PROPOSED]**:
+
+- Lenient: it rejects only what it can't read structurally (NotSid, UnsupportedVersion,
+  Truncated, BadDataOffset, NoData). A data offset inside the header is rejected too,
+  though libsidplayfp would take it. Semantic checks (RSID reserved fields, relocation
+  range, more than 64 KB of data, RSID init under ROM, MUS) are left to libsidplayfp at
+  play time, so such tunes are still indexed.
+- It stores the effective load and init addresses, and play $FFFF becomes 0. Songs are
+  clamped to 1–256 and an out-of-range start song becomes 1, as libsidplayfp does. Flags,
+  speed bits, relocation bytes and extra-SID bytes are kept raw and decoded by accessors
+  (`sidCount()`, `sidAddress(i)`, `sidModel(i)`, `songSpeed(n)`, `videoStandard()`,
+  `basic()`, `psidSpecific()`, `musData()`).
+- Extra SIDs follow libsidplayfp: an invalid 2nd SID with a valid 3rd makes the 3rd SID
+  number 2 (model bits 8–9). An extra SID of unknown model is returned as Unknown;
+  "same as SID 1" is the caller's to apply.
+- Speed past 32 songs follows libsidplayfp: version 1 and PlaySID-specific tunes wrap
+  around, all others use bit 31. The spec says plain PSID v2 wraps too, but v2 and v2NG
+  can't be told apart.
+- Strings are Windows-1252 (§4.1), stop at the first zero byte and aren't trimmed. The 5
+  bytes Windows-1252 leaves undefined become C1 controls.
+- Checked on all 61,158 `.sid` files of the local HVSC #85: every field equals what
+  libsidplayfp reads. Also 25k fuzzed headers and every truncation of each version under
+  ASan and UBSan (Linux).
+
+**STIL and BUGlist** (#138) **[PROPOSED]**:
+
+- Bytes that aren't UTF-8 are read as Windows-1252, decided per line (a valid UTF-8 line
+  is kept). The 5 undefined bytes become U+FFFD here, not C1 controls as in headers.
+- Paths match with any ASCII case, `\` as `/`, and the leading `/` optional. A path listed
+  twice keeps its first entry (the rest are counted).
+- Field text keeps the file's line breaks as `\n`; continuation lines lose their 9-space
+  indent, deeper indents stay, and a blank line in a comment is a paragraph break.
+  `reflowStilText()` joins hand-wrapped lines: a break becomes a space unless the next
+  word would have fitted on the line (measured against the field's longest line, at least
+  60 characters); a next line starting in lower case always joins; indented and blank
+  lines keep their breaks. 40 kept breaks sampled from HVSC all looked deliberate.
+- `findDirectory()` looks only at the tune's own folder, not its parents.
+- Parsing never fails on content: unknown labels become COMMENT, stray or misindented
+  lines continue the current field, a bad `(#n)` (outside 1..256) drops the lines up to
+  the next marker or entry, text outside an entry and empty entries are dropped, and old
+  STIL's `BUG:` field is accepted.
+- BUGlist: a text starting "Subtune #N " is about subtune N (one number only: "Subtune #3
+  and #4" is about the whole file); a `(Name)` credit belongs to the bug above it.
+- Files over 64 MB are refused (Songlengths.md5 too).
+
+**Scan** (`scanCollection`, #141) **[PROPOSED]**:
+
+- It reads `.sid`, `.psid` and `.rsid` in any case, skips names starting with ".", and
+  follows symlinked folders up to 32 levels. Files over 4 MB aren't read and count as "not
+  a tune"; non-tunes stay in the catalog so they aren't read again, while unreadable files
+  are retried on every scan.
+- Each folder is identified by device and inode (the file ID on Windows): a link back to
+  a folder above it is left out and reported as a problem.
+- A folder that can't be listed or stat'ed keeps its previous contents, gets a time that
+  never matches (so the next scan lists it again) and is reported; a dangling link makes
+  its parent be listed again next time.
+- A collection that had tunes and is found empty keeps the last index and cache, with the
+  problem "looks empty (not mounted?)"; only a user Refresh accepts an empty result.
+- Change detection: folder times by default. A user Refresh, or a new HVSC version,
+  compares every file's size and time; "Read Every Tune Again" (`rereadEverything`)
+  reads every file. A file changed in place in a folder whose time didn't change is
+  missed until a Refresh. A cache from another `tuneParserVersion` is still shown while
+  every file is read again.
+- The HVSC version comes from `DOCUMENTS/hv_sids.txt` ("Release 85"), else the newest
+  `UpdateNN.hvs`'s "Resulting Version:"; the index falls back to STIL's.
+- Threads: twice the cores, at most 16, at the "utility" QoS on macOS (about 10 %
+  slower).
+
+**Index** (`LibraryIndex`) **[PROPOSED]**:
+
+- It lists everything under the root; the user's own folders are category Other. It isn't
+  cached: it's rebuilt from the catalog at each start (127 ms), so a new Songlengths.md5
+  or STIL.txt never needs a rescan.
+- Its order compares folded names (case and accents ignored, ties by bytes), with a
+  folder's own tunes before its subfolders. The Browser reorders the top and puts
+  subfolders first (§5).
+- `findMd5()` returns HVSC's own copy first. The release year is a leading year from 1900
+  to 2099; "198?" and "19??" are unknown and left out whenever a year filter is set.
+
+**Measured** (Release, Mac mini M2, 2026-09-28, other builds often running at the same
+time; the targets were set for this work):
+
+| What | Result | Target |
+|---|---|---|
+| Full scan, 61,168 files, 336 MB, files in the OS cache | 2.1–3.4 s (by threads: 1 → 10.4 s, 4 → 3.5 s, 8 → 2.7–3.0 s, 16 → 2.0–2.4 s); 3.96 s in the app under load. Cold not measured (needs root to drop the cache) | |
+| Checking against the cache | 11.5–14 ms by folder times; 190–215 ms comparing every file | |
+| Cache file | 9.7 MB; saved in 32–34 ms, loaded in 22–40 ms | |
+| Index build | 127–142 ms | |
+| Warm start (cache, documents, index) | first index 155–197 ms after starting the service | < 300 ms |
+| Songlengths.md5 (5.2 MB) | 13–25 ms, 4.3 MB of memory (Debug app: 114–121 ms) | |
+| STIL.txt (3.66 MB) | 11 ms cached, 37 ms cold, 3.7 MB of memory (Debug 80 ms) | |
+| BUGlist.txt | 0.07–0.5 ms, 6 KB | |
+| MD5 of all files / parsing all headers | 0.62–1.1 s / 0.02–0.05 s | |
+| Memory | index 20.3 MB (7.4 MB of it search text) + sources 18.4 MB ≈ 39 MB; the process about 70 MB RSS, 76 MB physical footprint on a warm start (measured by the reviewer, not re-measured) | < 100 MB |
+| Linux Docker, over the bind mount | scan 19 s, warm start 0.36 s (Docker's file I/O) | |
+
+A single-threaded read of all 61,158 files took 9–14 s (plain Python 7.8 s), so the scan
+is bound by opening files, and the cache is what makes starts fast.
+
+**HVSC #85 as found** (the local copy, 2026-09-28):
+
+- 61,157 HVSC tunes, plus the user's own `nice/` (44 tunes) and `tests/` (1, a copy of
+  `/MUSICIANS/0-9/4-Mat/Filter.sid`) folders, which show after DEMOS. No HVSC tune
+  appears twice, and every tune in HVSC's own folders is in Songlengths.md5.
+- All are PSID v2–4 or RSID v2–3 with data offset $7C and the load address in the data:
+  no v1, no MUS, no header bytes 0x80–0x9F. 589 BASIC RSIDs, 364 two-SID and 27
+  three-SID tunes, 6,475 with relocation info, 9 with more than 32 songs and speed bits
+  set; 1,233 header strings fill all 32 bytes with no terminator.
+- STIL.txt: 3,750,199 bytes, 109,002 CRLF lines, header "STIL v85 - SID Tune Information
+  List (June 28, 2026)", ending `### END OF STIL ###`. 18,898 entries (248 of them
+  folders, composer notes such as "(RH)"), 24,358 blocks, 7,129 `(#n)` markers (highest
+  56), 50,991 fields (TITLE and ARTIST 19,481 each, COMMENT 9,504, NAME 1,768, AUTHOR 757).
+  Only COMMENTs wrap; the longest line is 90 bytes. Every path exists in the collection.
+- STIL.txt has 3 bytes in 0x80–0x9F: two 0x9A (Windows-1252 "š") and one 0x82 in
+  "Orph\x82e" (`/MUSICIANS/A/Ares/Worms_preview.sid`), a DOS code page "é" that shows as
+  "‚": probably an HVSC data bug (not confirmed with the STIL maintainer).
+- BUGlist.txt: 7,532 bytes, 30 entries, 57 fields; 27 bugs have a `(Name)` credit, 3
+  don't; no `(#n)` lines; 2 texts start with "Subtune #N".
+
+**Loose ends** (found at the merge, not fixed) **[OPEN]**:
+
+- Two Windows-1252 decoders with different rules for the 5 undefined bytes (headers: C1
+  controls; STIL: U+FFFD). HVSC #85 has none of them, but there should be one.
+- Three whole-file readers (Songlengths, STIL, `fileio::readWholeFile`).
+- Two `TuneInfo` types: `flipsid::TuneInfo` (the player's, MD5 as hex from libsidplayfp,
+  Latin-1) and `library::TuneInfo` (a `library::Md5`, Windows-1252). Inside
+  `flipsid::library` the name means the library's, which is easy to mix up.
 
 ## 4. Data model
 
@@ -885,6 +1168,20 @@ GL.
 A tune is identified by its **HVSC MD5**, the same hash `Songlengths.md5` uses
 (libsidplayfp `SidTune::createMD5New`). A subtune is `(md5, subtune#)`. Paths are kept
 as hints only, so assignments and playlists survive HVSC updates that move files.
+
+As built (M2):
+
+- `library::hvscMd5()` is the MD5 of the whole file, which is exactly what
+  `createMD5New()` computes for PSID and RSID. It equals libsidplayfp's on all 61,158
+  `.sid` files of the local HVSC #85. It's our own RFC 1321 code (about 540 MB/s on the
+  Mac mini M2), not libsidplayfp's hashlib, a private header that would tie core/library to
+  libsidplayfp. **[PROPOSED]**
+- `createMD5New()` returns nothing for non-PSID formats; `hvscMd5()` still hashes the
+  file. HVSC #67 and older used another MD5 (`createMD5`, in `Songlengths.txt`), which
+  isn't supported.
+- Header strings are **Windows-1252**, as `SID_file_format.txt` specifies; the M1 player
+  (`worker.cpp`) reads them as Latin-1. The two differ only in bytes 0x80–0x9F, which
+  no HVSC #85 header has. **[PROPOSED]**
 
 ### 4.2 SID profiles
 
@@ -1014,6 +1311,53 @@ Editing: set the length from the current play position, type it in, or clear it.
 Individual subtunes can be edited. *Future:* export entries in the format used for HVSC
 submissions.
 
+#### As built in M2 (#137, #154; the overlay is M5)
+
+- **Reading Songlengths.md5** (`library::SongLengths`) **[PROPOSED]**:
+  - Fractions are decimal with 1–3 digits (".5" is 500 ms, as in libsidplayfp); more
+    digits are cut off. Seconds have 1–2 digits and must be under 60; minutes up to 4
+    digits. A length of 0:00 stays 0 ms (HVSC has none).
+  - Old "(G)"-style markers are ignored, attached or on their own. An unreadable length
+    keeps its subtune's slot as unknown; at most 256 lengths per entry are kept.
+  - When an MD5 appears twice, the last entry wins. Entries count outside any section or
+    in `[Database]` (any case). A comment is a path hint if it starts with "/" or ends
+    with ".sid". A BOM, CRLF or LF, and spaces are accepted.
+  - Memory: a sorted vector of 28-byte entries, one lengths array and one string pool,
+    searched by binary search: 4.3 MB for HVSC #85, of which path hints are 2.3 MB (they
+    could be dropped when a full collection is present).
+  - HVSC #85's file: 5.2 MB, CRLF, 61,157 entries each after its "; /path" comment, 87,868
+    lengths, no duplicates or markers, up to 256 subtunes per entry. Fraction digits:
+    none 70,032, one 1,321, two 1,560, three 14,955. Longest 33:46.332, shortest 0:00.001.
+- **Read once**: the player asks a `SongLengthLookup` by HVSC MD5, on its worker thread,
+  and the app gives it the library index's database
+  (`LibraryIndex::sources().songLengths`); the user overlay will go in front of it. A tune loaded before the
+  database is ready gets its lengths when it arrives: on a first run without a cache,
+  when the scan ends (about 4 s). **[PROPOSED]**
+- **Settings** (§4.5): default length 3:00 (1 s–24 h), silence 3 s (0–600 s, 0 = off),
+  fade-out 0 = off (0–30 s), play forever off.
+- **Where a subtune ends**: the render thread ends the stream exactly at the length (§3).
+  **[PROPOSED]**
+  - A fade-out lies inside the length (the tune still ends at its length) and falls off as
+    a square. Every end gets at least a 5 ms ramp, so a cut doesn't click.
+  - A seek past the length ends the subtune at once.
+  - An end that moves later (play forever turned on, or a longer length arriving) after
+    the render thread reached the end but before the device played it lets the tune go
+    on; the 5 ms ramp is already in the ring there.
+- **Silence ends only subtunes without a known length**, as above: a known length plays to
+  the end, pauses included. Silence is every channel staying within 1/1024 (about
+  −60 dBFS) peak to peak, so a DC offset and dither count as silence. It counts only after
+  the tune has made 250 ms of sound, so a silent intro or a click at init doesn't end it,
+  and a tune that never makes a sound plays to the default length. **[PROPOSED]**
+- **After an end**: the next subtune starts once the device has played the old one to its
+  end. After the last subtune the player stops at that subtune's start, like Stop;
+  playlists (M3) replace this. The gap is the ring playing out plus a render pass (up to
+  10 ms), a worker wake-up (5 ms), making the next session and the 25 ms hold release;
+  one app log showed 82 ms from the worker noticing the end to the next subtune playing
+  (not measured precisely). **[PROPOSED]**
+- **Play forever**: the Transport's ∞ toggle and the F key, both working without a tune;
+  saved as `playback.playForever`. The length still shows, and the seek bar fills up once
+  the tune plays past it.
+
 ### 4.4 Playlists
 
 A native JSON format (see the example in §4.2). Each entry stores md5 + subtune + path
@@ -1034,10 +1378,78 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | Windows | `%APPDATA%\flipSID\` |
 | Linux | `$XDG_DATA_HOME/flipSID/` (default `~/.local/share/flipSID/`) |
 
-- M1 keeps `logs/flipsid.log` and `imgui.ini` (the dock layout) there.
-- Planned: `settings`, `profiles`, `assignments`, `songlengths.user.md5`, `playlists/`,
-  and the index cache. The HVSC location is set by the user. Window size and position
-  aren't saved until the settings store (M2).
+- It holds `settings.json` (M2, below), `settings.json.bad` (a corrupt file's copy),
+  `imgui.ini` (the dock layout), `logs/flipsid.log` (and `.1`), and transient
+  `*.<pid>.tmp` files from atomic writes, which the next write removes once they're a
+  minute old.
+- Planned: `profiles`, `assignments`, `songlengths.user.md5` and `playlists/`.
+- **The index cache** isn't kept there but in the per-user cache folder, which Windows'
+  roaming profiles don't copy and backups may leave out (it's rebuilt when missing): a
+  file `library.index` in `~/Library/Caches/flipSID/` (macOS), `%LOCALAPPDATA%\flipSID\`
+  (Windows) or `$XDG_CACHE_HOME/flipSID/` (default `~/.cache/flipSID/`). Without such a
+  folder, and in debug builds with `FLIPSID_PREF_DIR`, it's `cache/library.index` in the
+  settings folder, where earlier M2 builds kept it; a cache found there is moved over
+  once (checked on macOS). **[PROPOSED]**
+
+#### The settings file (M2, #133)
+
+`settings.json`, `"schema": 1`, read and written with yyjson (core/settings):
+
+| Group | Members |
+|---|---|
+| `paths` | `hvsc`, `songlengths`, `stil`, `roms` (UTF-8; unset ones written as `null`) |
+| `engine` | the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys) |
+| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted` |
+| `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3) |
+| `ui` | `lastDirectory` (the open dialog's), `panels` (open or closed by name), `window` (size, position, maximized) |
+
+- **Reading** is forgiving **[PROPOSED]**:
+  - A missing member, or one of the wrong type or out of range, keeps its default and is
+    logged. One invalid UTF-8 byte doesn't reset the rest; strings keep their bytes.
+  - A file that isn't JSON is copied to `settings.json.bad` and the defaults are used.
+    Anything nested deeper than 64 levels counts as not settings.
+  - Hand-edited files may have comments, trailing commas and a byte order mark; comments
+    are lost at the next save.
+  - A file that exists but can't be read turns saving off for the session, so it isn't
+    overwritten with the defaults.
+  - A named chip preset alone brings its values; values that differ from the preset make
+    it Custom.
+- **Writing** **[PROPOSED]**:
+  - Members this version doesn't know are kept, nested ones too, and so are values it
+    can't use (a newer version's engine name, a range it doesn't allow) until that
+    setting is changed here. A newer file keeps its schema number.
+  - A save re-reads the file and writes only the settings this process changed since its
+    last load or save, so two flipSIDs at once, or a hand edit while one runs, don't undo
+    each other; for a setting both changed, the last save wins. There's no
+    single-instance forwarding **[OPEN]**.
+  - The schema number goes up only when a member changes meaning; a new member name is
+    preferred.
+  - Saves run on the UI thread 1 s after the last change, timed by the event loop's
+    timeout so an idle app still sleeps, and again on quit. A save took 0.8–8.4 ms (5 ms
+    with the macOS barrier below), a load about 1 ms.
+- **What's saved**: engine settings, output device, volume, mute, window size, position and
+  maximized state, open panels, the open dialog's last folder, the paths and the playback
+  settings. A saved output device that isn't connected stays in the file while the system
+  default plays. The window's position is restored only if it's still on a connected
+  display, and its size is clamped to the display's usable area. **[PROPOSED]**
+- **Atomic writes** (`fileio::writeFileAtomically`): write `<name>.<pid>.tmp`, flush, then
+  rename over the file; on Windows `ReplaceFileW` / `MoveFileExW` with retries. A symlink
+  is followed (the file it points to is written and the link kept), and a folder in the
+  file's place is refused. macOS flushes with `F_BARRIERFSYNC` (falling back to
+  `fsync()`), which orders the data before the rename in about 5 ms; `F_FULLFSYNC` made a
+  save take 12 ms on the UI thread. **[PROPOSED]**
+
+#### The index cache (M2, #141)
+
+One binary file for the configured collection root **[PROPOSED]**:
+
+- Little-endian, `schema` 2, an MD5 of the payload, and `tuneParserVersion` (the header
+  parser's version, §3). It holds the scan's catalog (folders with their times; files with
+  size, time, MD5, status and header fields), not the index. 9.7 MB for HVSC #85.
+- On load every reference is checked, and the folders must form a proper tree (unique
+  paths, each its parent's plus one name, files in folder order). A cache for another
+  root, a damaged one or one from another schema means a full scan; one from another
+  parser version is shown while every file is read again.
 - **Log** (core/log) **[PROPOSED]**:
   - Lines are `hh:mm:ss.mmm LEVEL message`. Each launch starts with a marker such as
     `==== flipsid launched 2026-09-27T14:03:27+03:00 0.1.0 pid 4242`, which the watch
@@ -1053,39 +1465,83 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 libsidplayfp plays most tunes without the C64 KERNAL, BASIC and CHARGEN ROMs, but BASIC
 RSIDs and a few other tunes need them. The ROMs are copyrighted, so they're **never
 bundled**. The user can point the app at a ROM directory in the VICE layout (e.g.
-`C64/kernal-901227-03.bin`, `C64/basic-901226-01.bin`, `C64/chargen-901225-01.bin`). M1
-plays without ROMs; ROM loading comes with the settings store (M2). A local `roms/`
-directory in the repo is git-ignored for development.
+`C64/kernal-901227-03.bin`, `C64/basic-901226-01.bin`, `C64/chargen-901225-01.bin`). A
+local `roms/` directory in the repo is git-ignored for development.
+
+As built (M2, #192) **[PROPOSED]**:
+
+- The ROM folder is a setting (`paths.roms`, the Settings window). File names looked for,
+  in any case, in `<dir>/C64/` and then `<dir>`: `kernal-901227-03.bin`, `-02`, `-01`,
+  then `kernal`, `kernal.bin`, `kernal.rom`, `901227-0x.bin`; the same pattern for BASIC
+  (`901226-01`) and CHARGEN (`901225-01`). Sizes must be exactly 8192, 8192 and 4096
+  bytes. Checksums only name them: libsidplayfp knows images by MD5 (the local ones are
+  "C64 KERNAL third revision", "C64 BASIC V2" and "C64 character generator"), and
+  unknown ones are still used.
+- The player's worker reads them once and gives them to **every** session through
+  `setRoms()` before `load()`, as sidplayfp does. `setRoms()` copies the images into the
+  C64's ROM banks, so the buffers need only live through `Session::create()`.
+- New ROMs apply from the next session; setting a ROM folder restarts a BASIC tune that is
+  playing. The log and the "Emulated as" tooltip say which ROMs are in use, and Now
+  Playing shows a red "Needs" row when a BASIC tune has no BASIC ROM.
+- **A real KERNAL changes ordinary PSIDs' samples** (BASIC and CHARGEN alone leave a PSID
+  bit-identical, tested). Classic reSID over 10 s: Commando differs from frame 175, at
+  −7.5 dB difference-to-signal, Wizball from frame 840 at −12 dB; probably a small timing
+  shift, not checked by ear. The alternative is ROMs for BASIC and RSID tunes only, which
+  keeps PSIDs the same whatever the setting. **[OPEN]**
+- Test tune: `/DEMOS/Commodore/Commodore_Users_Guide_PAL_BASIC.sid` (6 s): RMS 23 without
+  ROMs (silent), 1002 with them. HVSC #85 has 589 RSIDs with the BASIC flag.
 
 ## 5. UI
 
 Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 
-- **Browser**: HVSC tree (MUSICIANS / GAMES / DEMOS), with a filter box.
-- **Search**: incremental search over title, author, released, path and STIL; a results
-  table with sortable columns.
+- **Browser** (built in M2): HVSC tree (MUSICIANS / GAMES / DEMOS), with a filter box.
+- **Search** (built in M2): incremental search over title, author, released, path, STIL
+  and BUGlist, with filters; a results table with sortable columns (§5.4).
+- **Tune Info** (built in M2): everything known about the selected tune (§5.3).
 - **Playlist(s)**: tabs; drag and drop from the browser, search and file manager.
   Columns: title, author, subtune, length, chip, profile.
-- **Now playing**: header info, STIL entry, subtune selector, seek bar. (Per-voice
-  visuals come after v1, see §8.)
+- **Now playing**: header info, subtune selector, seek bar (built in M1 and M2, as Now
+  Playing and Transport; the STIL entry is in Tune Info). (Per-voice visuals come after
+  v1, see §8.)
 - **Profiles**: profile editor with A/B preview on the current tune.
 - **Song lengths**: edit the lengths for the current tune and its subtunes.
 
-### M1 player window (built 2026-09)
+### Player window (M1 2026-09, extended in M2 2026-09-28)
 
-One window: 1100×720 at 100 % (never more than 90 % of the screen), at least 480×320.
-ImGui's dark style with neutral greys. Panels dock inside the window only (no ImGui
-multi-viewports), and every dock node keeps its proportions when the window is resized
-(tested, not checked visually). View > Reset Layout restores the default below. The
-theme, the default layout and the volume range are **[PROPOSED]**.
+One window: **1280×800** at 100 % since M2 (M1: 1100×720; a saved size still wins), never
+more than 90 % of the screen, at least 480×320. ImGui's dark style with neutral greys.
+Panels dock inside the window only (no ImGui multi-viewports), and every dock node keeps
+its proportions when the window is resized (tested, not checked visually). View > Reset
+Layout restores the default below. The theme, the default layout, the window size and
+the volume range are **[PROPOSED]**.
+
+Default layout (M2):
+
+- **Left, 36 %**: Browser, with Search as a tab behind it (Cmd/Ctrl+F brings Search
+  forward; the middle column is too narrow for its table). This node is the dockspace's
+  central node, so closing Engine and Output gives Tune Info the whole column instead of
+  leaving an empty hole; layouts saved before that change keep the hole until View >
+  Reset Layout.
+- **Middle, 28 %**: Now Playing (64 %) over Transport.
+- **Right, 36 %**: Tune Info (48 %) over Engine and Output, which share one node as tabs,
+  Engine in front.
+- A saved layout without the new panels is replaced by this one once.
+- At 1100×720 (the size an M1 user has saved) the Browser's names are cut to about 10
+  characters and the Engine panel scrolls; at 1280×800 Engine still scrolls with reSID's
+  extra row ("Reset to defaults" is below the fold).
 
 | Panel (default place) | Contents |
 |---|---|
-| Now Playing (top left) | Title, author, released, format ("PSID v2"), chips and clock as the header says, "Emulated as", subtune, elapsed time, MD5 (click to copy), path |
-| Transport (bottom left) | Previous, play/pause, stop, next, subtune list, −10 s / +10 s, "go to" a time, seek progress, a large elapsed time. No seek bar until song lengths exist (M2) |
-| Engine (top right) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, "6581 chip" and "8580 chip" presets (§2.4; Default, the SOASC chips, and Custom once edited), chip, clock, digi boost. A collapsed "Advanced" holds what the presets are made of: reSIDfp's two filter curves and combined waveforms per model, or reSID's 6581 and 8580 biases; changing one makes its chip Custom. "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)", dimmed in the combos |
-| Output (bottom right) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
-| Status bar | State, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads) |
+| Browser (left) | See "Browser" below |
+| Search (left, behind Browser) | §5.4 |
+| Now Playing (middle, top) | Title, author, released, format ("PSID v2"), chips and clock as the header says, "Emulated as", subtune, "Time" ("1:23 / 3:00", with a note for a default length or play forever; M1's "Elapsed"), MD5 (click to copy), path; a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6) |
+| Transport (middle, bottom) | Previous, play/pause, stop, next, subtune list (with each subtune's length), −10 s / +10 s, "go to" a time, a seek bar, "m:ss / m:ss", and the ∞ toggle (play forever, §4.3). The time moves to its own right-aligned line when it doesn't fit beside the buttons, judged by the tune's widest time so it doesn't jump between lines |
+| Tune Info (right, top) | §5.3 |
+| Engine (right, bottom) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, "6581 chip" and "8580 chip" presets (§2.4; Default, the SOASC chips, and Custom once edited), chip, clock, digi boost. A collapsed "Advanced" holds what the presets are made of: reSIDfp's two filter curves and combined waveforms per model, or reSID's 6581 and 8580 biases; changing one makes its chip Custom. "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)", dimmed in the combos |
+| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
+| Status bar | State, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
+| Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
 
 Keys **[PROPOSED]**:
 
@@ -1093,15 +1549,56 @@ Keys **[PROPOSED]**:
 |---|---|
 | Space | Play / pause |
 | Tab | Switch engine (the A/B toggle) |
-| Left / Right | Previous / next subtune |
+| Left / Right | Previous / next subtune (in the Browser: close / open a folder) |
 | Shift+Left / Shift+Right | Seek −10 s / +10 s; they repeat when held and add up |
+| F | Play forever on / off (M2) |
 | Esc | Stop |
 | Cmd+O / Ctrl+O | Open |
+| Cmd+F / Ctrl+F | Search: brings it forward and focuses its field (M2) |
+| Cmd+, / Ctrl+, | Settings (M2) |
 | Cmd+Q / Ctrl+Q | Quit |
 
 - The single keys take over from ImGui's keyboard navigation (Up/Down still navigate; Tab
   no longer moves the focus) and are ignored while text is typed. Without a tune only Tab
-  works; Esc does nothing while a popup or drag is active, or when already stopped.
+  and F work; Esc does nothing while a popup or drag is active, or when already stopped.
+- **Browser keys**: arrows, Page Up/Down and Home/End move; Left and Right close and open
+  folders instead of changing subtunes (elsewhere they still change subtunes;
+  Shift+arrows and Space are unchanged); Enter plays; Down or Enter in the filter box
+  goes to the first match. **Search keys**: Up/Down move the selection, from the field
+  too; Page Up/Down and Home/End work in the table; Enter plays; Esc clears the field.
+  **[PROPOSED]**
+
+**Browser** (M2, #146) **[PROPOSED]**:
+
+- A virtual list: only the rows in view are drawn (63,188 rows with every folder open are
+  laid out in 0.19 ms). Columns: name (the title, or the file name), author, subtunes, the
+  start subtune's length, chip; Name to Author width 3.4 : 1.2, so Author is cut a little
+  ("Rob Hubbar") and the row's tooltip shows it whole. Folders show their tune counts,
+  the playing tune is in the accent colour, and a tooltip shows what a column cuts.
+- Order: MUSICIANS, GAMES, DEMOS, then the collection's other folders; inside a folder,
+  subfolders before tunes, compared by folded names. Tunes are ordered by file name while
+  titles are shown, so "The Chicken Song" sits among the C's; ordering by the shown title,
+  or showing file names, is **[OPEN]**. The indent is 0.75× the font size per level
+  (HVSC's tunes are three folders deep).
+- **Filter box**: matches title, author, released and path, not STIL or BUGlist (that's
+  Search's job). Every word must match, with Search's folding and quoting. It runs on a
+  worker thread: 1.0–2.5 ms a keystroke over all of HVSC #85's names, 0.004–2 ms when
+  narrowing the last result. It opens every folder with matches; a folder closed while
+  filtering stays closed until the text changes; the unfiltered tree keeps its own open
+  folders; a new filter scrolls to the selected row if it's still shown, else to the top.
+- Double-click or Enter plays. The right-click menu has Play, Play Subtune (with lengths),
+  Reveal, Copy HVSC Path, Copy File Path and Copy MD5. A Refresh button checks every file;
+  right-clicking it offers "Read Every Tune Again".
+- It shows scan progress, problems, "from Songlengths.md5 only", and a first-run hint with
+  an Open Settings button.
+- **Reveal** (show in the file manager): `open -R` on macOS, `explorer.exe /select,` on
+  Windows (not compiled yet), and on Linux the folder through `SDL_OpenURL`, without
+  selecting the file.
+
+**Selection** (M2) **[PROPOSED]**: one `SelectionModel` for all panels. Selecting a folder
+replaces a tune selection (Tune Info then shows the folder). Picking the same tune in
+another panel counts as a new selection, and Search drops its highlight when another
+panel selects. Show in Browser and reveal bring the Browser to the front.
 - **"Emulated as"** says what plays now and why, in one line: the engine and sampling,
   each chip, the clock and the sample rate, e.g. "reSIDfp, resample · 6581 (from the tune)
   · PAL (from the tune) · 44.1 kHz". A chip with a preset other than Default shows the
@@ -1114,15 +1611,25 @@ Keys **[PROPOSED]**:
   is also logged whenever it changes. From a load until the new tune is heard it shows
   nothing, rather than the last tune's chips under the new header
   (`PlayerSnapshot::tuneHeard`). **[PROPOSED]**
-- Tunes open from the command line (one file, `--subtune N`), by drag and drop, or with
-  File > Open (SID tunes: sid, psid, rsid, mus, str; it starts in the last folder used this
-  session). Folders can't be opened yet.
+- Tunes open from the command line (one file, `--subtune N`), by drag and drop, with
+  File > Open (SID tunes: sid, psid, rsid, mus, str), or from the Browser and Search.
+  The open dialog starts in the last folder it used, saved across restarts since M2;
+  playing from the library doesn't change it. Folders can't be opened yet. File > Open
+  was reported showing no dialog in a 2026-09-28 debug build (#207, open).
 - Times show as m:ss, with minutes not rolling into hours ("75:03", as in
   `Songlengths.md5`); "go to" also takes plain seconds and h:mm:ss, with up to three
   decimals.
-- The audio device and a command-line tune start after the first frame, so the window
-  doesn't wait for them. Engine settings last for the session only until the settings
-  store (M2).
+- The audio device, a command-line tune and the library start after the first frame, so
+  the window doesn't wait for them. Started before the window, the library delayed the
+  first frame by 50–80 ms (Debug); now a cached index arrives about 0.2 s after the first
+  frame. **[PROPOSED]**
+- Since M2 the settings persist (§4.5): engine, output, window and panels.
+- **Seek bar** (M2): it seeks when released (a click too); while dragging, a tooltip shows
+  the time under the mouse. It shows a seek's target until the new position is heard, and
+  moves only with the once-a-second frames, so playing costs no extra frames.
+  **[PROPOSED]**
+- Lengths under a second show as "0:00" (Commando's subtune 5); tenths below 10 s would
+  fix it (not built).
 
 ### 5.1 Rendering and power use
 
@@ -1153,7 +1660,14 @@ In M1 (measured 2026-09, Mac mini M2, macOS 26, Release unless noted):
   tooltips); about 30 a second while a mouse button is held; once a second while playing,
   just after the second turns; every 100 ms while the player is busy. Without vsync,
   frames are capped at the display's rate. No animations exist yet, so the animation-rate
-  setting isn't built.
+  setting isn't built (the seek bar moves once a second, §5).
+- **M2 added**: a frame every 250 ms while the library is busy (scan progress, polled only
+  then); a frame when the library, a filter or a search has new results (their threads
+  wake the loop); and the settings save 1 s after the last change, timed by the event
+  loop's wait, so an idle app still sleeps. A search's throttle asks for at most 10
+  searches a second while typing (§5.4). Measured idle: 13 frames in 26 s including
+  startup and a rescan (Debug); 6 frames in 13 s, and 27 in 66 s including the first
+  scan (Release).
 - **macOS display link**: SDL's OpenGL context keeps a CVDisplayLink thread running at the
   display rate, about 70 wake-ups a second while idle. The app pauses it whenever the next
   frame is more than 100 ms away. That reads an internal field of SDL 3.4.16's context
@@ -1164,7 +1678,14 @@ In M1 (measured 2026-09, Mac mini M2, macOS 26, Release unless noted):
 - A signal thread turns SIGINT/SIGTERM into an immediate quit (macOS otherwise ignored
   SIGTERM until the next input); a second signal exits at once.
 - Startup: the first frame comes 170–190 ms after launch; the audio device follows in
-  80–90 ms (up to 285 ms cold), and a command-line tune is audible ~400 ms after launch.
+  80–90 ms (up to 285 ms cold), and a command-line tune is audible ~400 ms after launch
+  (M1). With M2, under a load average of 15–17 from other builds (2026-09-28, Release):
+  the first frame at 218–289 ms with the library started before the window and 233–288 ms
+  without it (a Release build with debug hooks), 527 ms on a second launch in another run
+  and 1,292 ms on a freshly linked binary's first. The
+  cached index is ready about 195 ms after the first frame, and song lengths reach the
+  player at about 0.7 s, after the audio device opens. Opening the device holds the loop
+  for about 690 ms after the first frame there (not new in M2, not investigated).
 - Windows: SDL raises the timer resolution to 1 ms for the whole process by default,
   which keeps the render thread's short sleeps short but may cost idle power (not
   measured).
@@ -1176,6 +1697,10 @@ In M1 (measured 2026-09, Mac mini M2, macOS 26, Release unless noted):
   playlist), **repeat** (one / all), **shuffle**, and the **play forever** toggle (§4.3).
 - Volume and mute.
 - Position and length display, and a seek bar (seeking = fast-forward emulation).
+
+Built by M2: everything except the modes, which come with playlists (M3). Play forever,
+the length display and the seek bar are M2's (§4.3, §5); subtunes advance by themselves
+and the player stops after the last one.
 
 ### 5.3 Tune info viewer (v1)
 
@@ -1189,6 +1714,22 @@ not (it follows the selection in the browser, search or playlist):
   overlay), STIL entry (comments, covers, subtune names), BUGlist entry.
 - Player routine (§5.4).
 - The resolved SID profile and why it was chosen (override / assignment / auto).
+
+**Built in M2** (#148), except the player routine (hidden until SIDId, #142) and the
+resolved profile (M4) **[PROPOSED]**:
+
+- It follows the selection, or shows the playing tune when nothing is selected. Buttons:
+  Play, Show Playing, Show in Browser. A selected folder shows its counts and STIL entry.
+- Sections: Header, Library (HVSC path, MD5, file), Song lengths (a grid with the start
+  subtune and default lengths marked), the STIL entry, the composer folder's STIL entry,
+  and BUGlist.
+- Formatting: load as a range (`$1000–$1FFF`); RSID speed reads "set by the tune (RSID)";
+  the per-subtune speed column appears only when speeds differ; lengths show milliseconds
+  only when they aren't whole seconds; default lengths are dimmed. Details for one tune
+  take 2.5 µs.
+- A playing file that isn't in the index, or an index with only Songlengths.md5, gets its
+  header from the player (so no per-subtune speeds) and its lengths, STIL and BUGlist
+  from the index, by MD5 and path.
 
 ### 5.4 Search (v1)
 
@@ -1204,6 +1745,58 @@ Incremental search plus filters, over:
   a SIDId signature database (`sidid.cfg`, the same approach DeepSID uses). It's bundled,
   and the user can point to a newer file.
 - *Future:* play count, rating and "last played", stored in user data.
+
+**Built in M2** (#141, #147): the text search, every filter above except the player
+routine, "has a user song length" and "has a profile assignment" (#209, blocked by #142,
+#143 and #158), and the sortable results table.
+
+- **Matching** (`library::search`) **[PROPOSED]**:
+  - A tune matches when every word is somewhere in its text; quotes keep a phrase
+    together. Case and Latin accents don't matter, composed or decomposed (ß → ss,
+    Æ → ae; combining marks are dropped).
+  - Ranking: field weights title 10, author 8, file name 6, released 4, folders 3, STIL 2,
+    BUGlist 1, times ×4 for a whole field, ×2 at the start of a word, ×1 inside one. STIL
+    and BUGlist count only when no other field has the word. STIL's search text is all
+    fields of the tune's own entry (not its folder's); BUGlist's includes the reporters.
+  - Observed, not changed: "galway" ranks tunes titled "Galway" above Martin Galway's own
+    (a whole title scores 40, an author's word start 16); "martin galway" finds his first.
+  - An empty query without filters finds nothing; filters alone list every tune that
+    passes, in browser order.
+  - Narrowing while typing (`IncrementalSearch`) is used only when the last results are
+    under an eighth of the index; otherwise a fresh search is faster.
+- **Filters** **[PROPOSED]**: bit sets. A chip filter matches any of a tune's SIDs (an extra
+  SID of unknown model counts as SID 1's); a speed filter matches any song; a length range
+  matches any known subtune length. Header filters leave out tunes without a header; the
+  subtune count then comes from Songlengths.md5. A folder filter takes a path. Range
+  fields take `2-10`, `5+`, `-3` and `7`; a length's upper end in whole seconds includes
+  that second (`3:00` is 3:00.000–3:00.999).
+- **Sorting** is part of `SearchQuery` and runs on the search thread: text sorts folded,
+  ties keep the ranking's order, tunes without a value sort last in either direction, and
+  Length is the start song's length. Sorting all 61k hits takes 4–8 ms. **[PROPOSED]**
+- **The panel** **[PROPOSED]**:
+  - Search as you type, throttled rather than debounced: a change after a quiet spell is
+    sent at once; changes within 100 ms of the last query are held and sent together when
+    the 100 ms are up.
+  - It shows only results for the query it sent last, keeping the previous ones until
+    they arrive; Enter plays the first row of the results for what was typed.
+  - Filters sit in a popup (chip, clock, SIDs, format, speed, subtunes, length, year,
+    category, STIL, BUGlist), and active ones show as removable tags under the field.
+  - Results: virtualised, with the count and the query time. Released, Path, SIDs and
+    Format start hidden (the header's right-click menu shows them); the subtunes column
+    is "Songs". The playing tune gets a ▶; right-click has Play, Copy Path and Copy MD5.
+  - New words or filters clear the selection and scroll to the top; a new sort or a new
+    index keeps the selected tune and scrolls to it.
+  - Without a library it shows how to set one up; with only Songlengths.md5, tunes are
+    found and selected but not played, titled by file name with spaces for underscores.
+  - Release builds log a search only when change-to-screen took over 100 ms; debug builds
+    log every one.
+- **Latency** (Mac mini M2, load average 15–17, so pessimistic):
+
+  | What | Time | Target |
+  |---|---|---|
+  | Search, per keystroke | 0.2–20 ms; 8 ms at worst for a single letter matching 60k tunes (best of 3), 2–5 ms for normal words, filters alone 0.3 ms | < 16 ms |
+  | Change to the frame showing results ("rob hubbard", one key per 150 ms, optimised build with debug hooks) | 13–49 ms; 13–23 ms after 2 letters | |
+  | Signal to results on screen | 27–59 ms | |
 
 ### 5.5 Fonts
 
@@ -1243,13 +1836,34 @@ Incremental search plus filters, over:
 - From disk: file dialog → add to playlist, or drag and drop from the OS file manager.
   Folders are added recursively.
 
+M2 built "play now" from the Browser and Search; adding to a playlist is M3.
+
 ## 6. Milestones (proposed)
 
 1. **Skeleton** (**built**, 2026-09): CMake, SDL3 + ImGui window, libsidplayfp plays a
    file from the command line/drag and drop, audio via miniaudio. Both engines (reSIDfp
    and classic reSID) with an A/B switch to pick the default. Remaining: pick the default
    engine by listening to the A/B set in `out/ab/` (§2.4). **[OPEN]**
-2. **HVSC library**: scan, index, browser, song lengths, STIL, search.
+2. **HVSC library** (**built**, 2026-09-28): scan, index, browser, song lengths, STIL,
+   search. Also the settings store (#133), C64 ROMs (#192), song ends with silence
+   detection and play forever (#154, planned for M3), and forward seeks by fast-forward
+   (#196, planned for M3). 53 commits on `main` (`c4055f7`…`ac3ada5`), the last 20 from a
+   review pass of 42 findings; of those, only the binary size is left to the user (§2.5).
+   - Awaiting a hand test (TimeOnTrack `verifying`): #133 settings, #192 ROMs, #146
+     Browser, #147 Search, #148 Tune Info, and #154 song ends and #196 seeks (by ear).
+     Done: #141. #136, #137 and #138 are merged but still marked `doing`.
+   - Not built: SIDId player routines (#142) and the filters that need M4/M5 data (#209).
+   - Next: the File > Open regression (#207) and a subtune from the file name
+     (`Tune.N.sid`, #208), both p0.
+   - Found during M2, no tasks yet: add to playlist from the Browser (M3); type-ahead in
+     the Browser; selecting the file in Linux's file manager (FileManager1 over D-Bus);
+     Show in Browser for folders and from search results; refreshing the library by
+     watching the file system (FSEvents, inotify, ReadDirectoryChangesW); a one-time bump
+     of a saved 1100×720 window to 1280×800; more height for the Engine panel, or fewer
+     rows; Now Playing's empty hint mentioning the Browser and Search; tenths for lengths
+     under 10 s; faster fast-forward (reSIDfp resample runs at about 20×, so a 3-minute
+     seek takes about 9 s; switching sampling during a fast-forward would lose exact
+     frames, an idea only).
 3. **Playlists**: model, UI, persistence, auto-advance.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
 5. **User song lengths**: overlay, editor.
@@ -1397,8 +2011,9 @@ Which API the installed firmware supports must be verified before building on it
   per-chip presets, made for the older reSIDfp model; putting reSIDfp's 6581 range or
   old caps into presets, which are process-wide and would race with a rendering session;
   and presets as names only, with the values looked up when a session starts, which
-  would change saved settings silently on a recalibration (to revisit with the settings
-  store, M2).
+  would change saved settings silently on a recalibration. The settings store (M2)
+  saves the values with the preset's name; a file with only the name gets the preset's
+  values (§4.5).
 
 Made during M1 (2026-09) and **[PROPOSED]**, with the reasons in §2–§5. The rejected
 alternatives:
@@ -1414,8 +2029,8 @@ alternatives:
   resampling ourselves.
 - **Multi-SID mixing**: libsidplayfp's int16 mixer, which wraps instead of saturating.
 - **Seeking**: fast-forwarding the playing session for forward seeks (costs only the
-  distance; a possible later optimisation), and reSID's fast sampling (reSID only, and it
-  leaves slightly different filter state).
+  distance; built in M2, below), and reSID's fast sampling (reSID only, and it leaves
+  slightly different filter state).
 - **Engine switches**: a flush with fade-out/fade-in (an audible gap), and lining up by
   frame count (drifts by 0.022 % of the position between engines).
 - **Power-on delay**: libsidplayfp's random one, with which seeks and switches wouldn't
@@ -1430,10 +2045,45 @@ alternatives:
 - **Skipping HVSC tests**: matching "HVSC not found" in the output, which reported a
   failing HVSC test as skipped whenever another one lacked a tune.
 
+Made during M2 (2026-09-28) and **[PROPOSED]**, with the reasons in §3–§5. The rejected
+alternatives:
+
+- **MD5**: libsidplayfp's hashlib (a private header; it would tie core/library to
+  libsidplayfp). A plain loop hashed 180 MB/s against 540 MB/s now.
+- **Header strings**: Latin-1, as the M1 player reads them; the file format says
+  Windows-1252.
+- **Header parser**: a strict one that refuses what libsidplayfp would refuse at play time;
+  lenient keeps such tunes in the index.
+- **Where `file_io` lives**: core/settings, which would make core/library link yyjson, the
+  engines and libsidplayfp.
+- **Songlengths.md5 in the app**: the app's own loader next to the library's (a second
+  parse: about 120 ms and 4.2 MB); the player now gets the index's.
+- **Background loading**: `std::async` for Songlengths.md5, which can't signal the UI when
+  the result is ready (`SongLengthsLoader` has its own thread and `onDone`).
+- **Index cache**: caching the built index too (it's rebuilt in 0.13 s, so new documents
+  never need a rescan); keeping the cache with the settings (Windows' roaming profile and
+  backups copy it).
+- **Change detection**: comparing every file's size and time on each start (190–215 ms
+  against 12–14 ms by folder times); a user Refresh does that.
+- **An empty collection**: replacing the index with it (an unmounted disk would wipe the
+  library until the next scan).
+- **Settings saves**: writing the whole file from memory (two instances, or an older and
+  a newer version, undid each other's settings); `F_FULLFSYNC` on macOS (12 ms on the UI
+  thread against about 5 ms for `F_BARRIERFSYNC`).
+- **ROMs**: only for BASIC and RSID tunes, which keeps PSID playback the same whatever the
+  ROM setting (still an option, Open questions).
+- **Song ends**: ending with the output stage's 5 ms ramps (a fade couldn't stay exact
+  through buffering and seeks); silence ending tunes with a known length too (§4.3 and
+  the Settings window say it doesn't).
+- **Search typing**: a plain debounce (a single keystroke would wait for it).
+- **Layout**: Search in the middle column (too narrow for its table); the library started
+  before the window (50–80 ms later first frame, Debug).
+- **Binary size**: yyjson without fast float conversion or non-standard JSON (§2.5).
+
 ## Open questions
 
-The review list after M1: every **[OPEN]** item, and the **[PROPOSED]** decisions most
-worth a look. Each names the section with the details.
+The review list after M1 and M2: every **[OPEN]** item, and the **[PROPOSED]** decisions
+most worth a look. Each names the section with the details.
 
 **Engines and sound**
 
@@ -1464,10 +2114,13 @@ worth a look. Each names the section with the details.
 - Power-on delay fixed per tune from its MD5 (§3, §10). **[PROPOSED]**
 - Engine switch costs: 10 ms crossfade, 100 ms lead, and a fast-forward from the subtune's
   start, so a switch late in a tune is heard seconds later (§3). **[PROPOSED]**
-- Seeks re-emulate from the subtune's start (60 s ≈ 3 s with reSIDfp); fast-forward the
-  playing session for forward seeks later? (§3, §10). **[PROPOSED]**
+- Forward seeks fast-forward the playing session (M2); backward seeks re-emulate from the
+  subtune's start (60 s ≈ 3 s with reSIDfp) (§3). **[PROPOSED]**
 - Render thread priority raised on macOS and Windows, default on Linux (§3). **[PROPOSED]**
-- Tune files capped at 4 MB; header strings read as Latin-1 (§3). **[PROPOSED]**
+- Tune files capped at 4 MB; header strings read as Latin-1 by the player but
+  Windows-1252 by the library (§3, §4.1). **[PROPOSED]**
+- ROMs go to every session, so a real KERNAL shifts ordinary PSIDs' samples; or give them
+  only to BASIC and RSID tunes? (§4.6). **[OPEN]**
 - The stream at the device's own rate (8–192 kHz, else 48 kHz converted), and a rate
   change put off to the next transition while a tune plays (§2.1). **[PROPOSED]**
 
@@ -1475,6 +2128,10 @@ worth a look. Each names the section with the details.
 
 - Size budget per architecture or per shipped file: the universal macOS binary is 5.50 MB
   (§2.5). **[OPEN]**
+- Since M2 the MinGW exe is 5.45 MB: build Release at `-O2`, keeping `-O3` for
+  libsidplayfp, libresidfp and reSID (all-`-O2`: 4.37 MB)? (§2.5). **[OPEN]**
+- `-Wrestrict` off for MinGW GCC 12 only, for libstdc++'s false positives (§2.2).
+  **[PROPOSED]**
 - SDL's dynamic API table: keep it (users can swap in a newer SDL) or turn it off
   (~0.6 MB per architecture) (§2.5). **[OPEN]**
 - Linux floor: glibc 2.29+ and GLIBCXX_3.4.26 rule out Debian 10 and RHEL 8. Accept that as
@@ -1517,19 +2174,68 @@ worth a look. Each names the section with the details.
 - Font sizes, and FreeType postponed while M1 uses ImGui's built-in rasterizer (§2,
   §5.5). **[PROPOSED]**
 - Fallback font for non-Latin text, e.g. Cyrillic or Japanese in STIL (§5.5). **[OPEN]**
+- M2 layout: Browser|Search left 36 %, Now Playing over Transport middle 28 %, Tune Info
+  over Engine|Output right 36 %, window 1280×800 (a saved 1100×720 isn't bumped) (§5).
+  **[PROPOSED]**
+- Browser: tunes ordered by file name while titles show; order by title, or show file
+  names? (§5). **[OPEN]**
+- Browser keys: Left/Right open and close folders there instead of changing subtunes; the
+  filter box matches names only, not STIL or BUGlist (§5). **[PROPOSED]**
+- Tune Info follows the selection, else the playing tune; Search clears its highlight when
+  another panel selects (§5, §5.3). **[PROPOSED]**
+- Search: ranking weights and every-word matching ("galway" ranks titles named Galway above
+  Martin Galway's tunes), the 100 ms throttle, hidden columns (§5.4). **[PROPOSED]**
+- Status bar shows "Muted", or the volume below 0 dB (§5). **[PROPOSED]**
+
+**Library, settings and song ends (M2)**
+
+- libsidplayfp reads past its buffer on a PSID whose data offset is past the file's end:
+  check headers with `library::parseTuneHeader` before the player loads a file (§2.4, §3)?
+  **[OPEN]**
+- Standalone Songlengths.md5 / STIL.txt override the HVSC folder's own, with no mode
+  switch (§3). **[PROPOSED]**
+- Index cache in the per-user cache folder, moved once from the settings folder; only the
+  catalog is cached and the index rebuilt each start (§4.5). **[PROPOSED]**
+- Library change detection by folder times; a file changed in place needs a Refresh until
+  file-system watching exists (§3, §6). **[PROPOSED]**
+- A collection found empty keeps the last index until a user Refresh; unreadable folders
+  keep their contents; links that loop back are left out (§3). **[PROPOSED]**
+- Header parser leniency, and STIL's encoding, reflow and odd-input rules (§3).
+  **[PROPOSED]**
+- Settings file: unknown members and values kept, comments lost on save, saving off when
+  the file can't be read, per-setting merge on save with the last save winning (§4.5).
+  **[PROPOSED]**
+- A second flipSID launch: hand its file to the running one (single-instance forwarding)?
+  (§4.5). **[OPEN]**
+- Song ends: fade-out inside the length (default off); silence ends only tunes without a
+  known length (−60 dBFS, after 250 ms of sound); the player stops after the last subtune
+  until playlists (§4.3). **[PROPOSED]**
+- core/songlengths: keep the module for the user overlay, or put it in core/library,
+  where the Songlengths.md5 parser went (§3)? **[OPEN]**
+- core/library loose ends: one Windows-1252 decoder, one whole-file reader, one
+  `TuneInfo` type (§3, "Library as built"). **[OPEN]**
+- HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
+  **[OPEN]**
 
 **Process**
 
 - Ultimate API: check which one the installed firmware supports (REST vs. port 64) before
   §7.1. **[OPEN]**
-- Upstream bug reports: the seven in §2.4 (reSID, libresidfp, libsidplayfp, SDL) are worth
-  reporting; who files them, and when? **[OPEN]**
+- Upstream bug reports: the 12 in §2.4's table (reSID, libresidfp, libsidplayfp, SDL, Dear
+  ImGui), libsidplayfp's heap over-read first; who files them, and when? **[OPEN]**
 - Tests still missing: the app's mapping of UI commands to the player (`applyCommands`)
   and the player's full-command-queue path (§3). Track them as tasks? **[OPEN]**
 - Not yet checked by hand: the fix for the position display freezing, in a long app
   session (§5.1); the dock proportions on screen (§5); the open dialog's OK path (§2.4); a
   real mouse drag and drop; Wayland; DPI on X11 and Windows; and how soon an engine switch
   is heard in a Release build (§3). **[OPEN]**
+- M2 hand tests: settings (#133), ROMs (#192), Browser (#146), Search with a real keyboard
+  and mouse (#147), Tune Info (#148), song ends and seeks by ear (#154, #196) (§6).
+  **[OPEN]**
+- Seen once in M2 and not reproduced: an engine switch 0.6 s after a debug launch with no
+  action (a stray Tab to the new window? not verified), a 1.4 s quit, an hvsc-suite
+  failure under heavy load, and two player tests failing 1 in 8 under TSan while other
+  builds ran (§2.2). **[OPEN]**
 - GitLab mirrors: SDL3's `main` branch still points at a 2025-06 commit (checked with
   `git ls-remote`), and the old ocornut-imgui snapshot repo's `master` was left as it was
   too, because the user's verso-based projects pull those branches unpinned. Update them?
