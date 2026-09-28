@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "app.h"
+#include "file_dialogs.h"
+#include "window_sheet.h"
 
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/log/log.h>
@@ -92,11 +94,19 @@ struct GlFunctions {
 
 GlFunctions gl;
 
-// Open-dialog results arrive on whatever thread the platform's dialog uses (Windows and
+// File dialog results arrive on whatever thread the platform's dialog uses (Windows and
 // Linux: not the main one), and possibly after the App is gone, so the callback only
-// touches these and the SDL event queue.
-std::atomic<std::uint32_t> openFileEvent = 0;
-std::atomic<bool> dialogOpen = false;
+// touches these and the SDL event queue. The event's code says what the dialog was for:
+// openDialogPurpose, or pickerPurposes + a ui::SettingsPath.
+std::atomic<std::uint32_t> fileDialogEvent = 0;
+FileDialogGate fileDialogs;
+constexpr std::uint8_t openDialogPurpose = 0;
+constexpr std::uint8_t pickerPurposes = 1;
+// For the status bar when macOS doesn't show a dialog.
+constexpr const char* openDialogFailed =
+    "The open dialog didn't appear. Try again, or drop a tune on the window.";
+constexpr const char* pickerFailed =
+    "The file dialog didn't appear. Try again, or type or paste the path.";
 
 #ifndef NDEBUG
 // Debug builds: SIGUSR1 saves a screenshot, SIGUSR2 runs the next action from
@@ -159,21 +169,25 @@ void SDLCALL routeSdlLog(void*, int, SDL_LogPriority priority, const char* messa
     }
 }
 
-void SDLCALL onOpenDialogResult(void*, const char* const* files, int)
+void SDLCALL onFileDialogResult(void* userdata, const char* const* files, int)
 {
     if (!files) {
-        logError("open dialog failed: %s", SDL_GetError());
+        logError("%s failed: %s",
+                 dialogPurpose(userdata) == openDialogPurpose ? "open dialog"
+                                                              : "settings: file dialog",
+                 SDL_GetError());
     }
     // An event for every result, a cancel too: the UI thread raises the window again. On
     // macOS 26 closing the sheet left flipSID active without a key window, so keys did
     // nothing until a click (SDL's ReactivateAfterDialog() doesn't restore it).
     SDL_Event event{};
-    event.type = openFileEvent.load();
+    event.type = fileDialogEvent.load();
+    event.user.code = dialogPurpose(userdata);
     event.user.data1 = files && files[0] ? new std::string(files[0]) : nullptr;
-    if (!SDL_PushEvent(&event)) {
+    if (event.type == 0 || !SDL_PushEvent(&event)) {
         delete static_cast<std::string*>(event.user.data1);
     }
-    dialogOpen = false;
+    fileDialogs.release(dialogTicket(userdata));
 }
 
 // SIGINT/SIGTERM (Ctrl+C, kill, the run scripts) become SDL_EVENT_QUIT right away, so the
@@ -367,18 +381,17 @@ int App::run(const CommandLine& commandLine)
         return 1;
     }
 
-    const std::uint32_t events = SDL_RegisterEvents(4);
+    const std::uint32_t events = SDL_RegisterEvents(3);
     if (events == 0) {
         fatal("Couldn't register SDL events.");
         SDL_Quit();
         return 1;
     }
     wakeEvent_ = events;
-    openFileEvent = events + 1;
+    fileDialogEvent = events + 1;
 #ifndef NDEBUG
     debugSignalEvent = events + 2;
 #endif
-    setSettingsEventType(events + 3);
     prefDir_ = pref;
 
     if (!initVideo(true, iniPath_.empty() ? nullptr : iniPath_.c_str())) {
@@ -399,11 +412,10 @@ int App::run(const CommandLine& commandLine)
     SDL_RemoveEventWatch(watchEvent, this);
     // Dialog results nobody will read.
     SDL_Event event;
-    const std::uint32_t openType = openFileEvent.load();
-    while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, openType, openType) > 0) {
+    const std::uint32_t dialogType = fileDialogEvent.load();
+    while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, dialogType, dialogType) > 0) {
         delete static_cast<std::string*>(event.user.data1);
     }
-    discardSettingsEvents();
     // Before SDL goes: their threads wake the loop through SDL's event queue.
     library_.reset();
     browserFilter_.reset();
@@ -834,12 +846,13 @@ void App::handleEvent(const SDL_Event& event)
             scheduler_.requestFrame();
             return;
         }
-        if (event.type == openFileEvent.load()) {
+        if (event.type == fileDialogEvent.load()) {
             const std::unique_ptr<std::string> path(static_cast<std::string*>(event.user.data1));
-            onOpenDialogClosed(path.get());
-            return;
-        }
-        if (handleSettingsEvent(event)) {
+            std::optional<ui::SettingsPath> picker;
+            if (event.user.code >= pickerPurposes) {
+                picker = static_cast<ui::SettingsPath>(event.user.code - pickerPurposes);
+            }
+            onFileDialogClosed(picker, path.get());
             return;
         }
 #ifndef NDEBUG
@@ -890,6 +903,8 @@ void App::runDebugAction()
         commands.nextSubtune = true;
     } else if (action == "previous") {
         commands.previousSubtune = true;
+    } else if (action == "open") {
+        commands.openFile = true;
     } else if (action == "settings") {
         commands.openSettings = true;
     } else if (action == "forever") {
@@ -1360,30 +1375,79 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     }
 }
 
-void App::onOpenDialogClosed(const std::string* path)
-{
-    if (window_) {
-        SDL_RaiseWindow(window_);
-    }
-    scheduler_.noteInput();
-    if (path) {
-        openFile(*path, "open dialog");
-    }
-}
-
 void App::showOpenDialog()
 {
-    if (dialogOpen.exchange(true)) {
-        return;
-    }
     // .mus/.str: Compute!'s Sidplayer tunes, which libsidplayfp plays too.
     static const SDL_DialogFileFilter filters[] = {
         {"SID tunes", "sid;psid;rsid;mus;str"},
         {"All files", "*"},
     };
-    SDL_ShowOpenFileDialog(onOpenDialogResult, nullptr, window_, filters,
-                           static_cast<int>(std::size(filters)),
-                           lastDirectory_.empty() ? nullptr : lastDirectory_.c_str(), false);
+    showFileDialog(std::nullopt, false, filters, static_cast<int>(std::size(filters)),
+                   lastDirectory_);
+}
+
+void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
+                         const SDL_DialogFileFilter* filters, int filterCount,
+                         const std::string& start)
+{
+    const char* what = picker ? "settings: file dialog" : "open dialog";
+    if (notice_ == openDialogFailed || notice_ == pickerFailed) {
+        notice_.clear(); // this try replaces the last one's
+    }
+    FileDialogGate::Ticket ticket = fileDialogs.open();
+    if (ticket == FileDialogGate::none) {
+        // macOS can tell whether the dialog holding the gate is really showing.
+        if (windowHasSheet(window_) != false) {
+            logInfo("%s: another file dialog is still open", what);
+            return;
+        }
+        logWarn("%s: the last file dialog never reported back and isn't showing; "
+                "opening this one", what);
+        fileDialogs.release(fileDialogs.holder());
+        ticket = fileDialogs.open();
+        if (ticket == FileDialogGate::none) {
+            return;
+        }
+    }
+    const std::uint8_t purpose =
+        picker ? static_cast<std::uint8_t>(pickerPurposes + static_cast<std::uint8_t>(*picker))
+               : openDialogPurpose;
+    void* userdata = packDialogUserdata(ticket, purpose);
+    const char* location = start.empty() ? nullptr : start.c_str();
+    if (folder) {
+        SDL_ShowOpenFolderDialog(onFileDialogResult, userdata, window_, location, false);
+    } else {
+        SDL_ShowOpenFileDialog(onFileDialogResult, userdata, window_, filters, filterCount,
+                               location, false);
+    }
+    // SDL reports its own failures by calling back at once, which has released the gate.
+    // macOS attaches the sheet before the call returns; with none attached, AppKit couldn't
+    // show the panel ("Unable to display open panel" in the system log) and no result will
+    // ever come.
+    if (fileDialogs.holds(ticket) && windowHasSheet(window_) == false) {
+        fileDialogs.release(ticket);
+        logError("%s: macOS didn't show the file dialog (see \"Unable to display\" in the "
+                 "system log)", what);
+        notice_ = picker ? pickerFailed : openDialogFailed;
+        scheduler_.requestFrame();
+    }
+}
+
+void App::onFileDialogClosed(std::optional<ui::SettingsPath> picker, const std::string* path)
+{
+    if (window_) {
+        SDL_RaiseWindow(window_);
+    }
+    scheduler_.noteInput();
+    if (picker) {
+        if (path) {
+            onSettingsPicked(*picker, *path);
+        }
+    } else if (path) {
+        openFile(*path, "open dialog");
+    } else {
+        logInfo("open dialog: closed without a file");
+    }
 }
 
 bool SDLCALL App::watchEvent(void* userdata, SDL_Event* event)

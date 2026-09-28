@@ -31,6 +31,7 @@ add_executable(flipsid_tests
     library_tune_info_test.cpp
     command_line_test.cpp
     device_policy_test.cpp
+    file_dialogs_test.cpp
     frame_scheduler_test.cpp
     log_test.cpp
     ui_format_test.cpp

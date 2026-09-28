@@ -568,6 +568,7 @@ Plan and status:
   | libresidfp 1.2.2 | `--with-simd` runtime dispatch reads an uninitialised accumulator |
   | libsidplayfp 3.1.1 | a MUS file whose path has no `.` throws `std::out_of_range` (`createNewFileName()` erases at `npos`) |
   | SDL 3.4.16 | on macOS 26, closing a file dialog leaves the app with no key window (checked for Cancel only) |
+  | SDL 3.4.16 | macOS: when AppKit can't show the panel, `beginSheetModalForWindow:` attaches nothing and never completes, so the dialog's callback never comes; SDL could check `attachedSheet` and call back with an error. It also drops sheet results other than OK and Cancel, and leaves `has_modal_dialog` set (#207) |
   | libsidplayfp 3.1.1 | `mute(sid, voice, true)` mutes, while the header says `true` unmutes (`sidplayfp.h:163` vs `sidemu.cpp:62-66`) |
   | libsidplayfp 3.1.1 | **a PSID whose data offset lies past the end of the file makes it read past its heap buffer** in `SidTuneBase::resolveAddrs` (`SidTuneBase.cpp:497`, from `acceptSidTune`); confirmed under ASan on Linux with offsets 0x200 and 0x8000 (2026-09-28). The player loads files through it, so an opened or dropped file can crash the app (§3, "Failures") |
   | libsidplayfp 3.1.1 | a header with 0 songs is fixed to 1 only after the speed and clock tables are built, so song 1 plays VBI with an unknown clock whatever the header says (HVSC has no such tune) |
@@ -1614,8 +1615,24 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
 - Tunes open from the command line (one file, `--subtune N`), by drag and drop, with
   File > Open (SID tunes: sid, psid, rsid, mus, str), or from the Browser and Search.
   The open dialog starts in the last folder it used, saved across restarts since M2;
-  playing from the library doesn't change it. Folders can't be opened yet. File > Open
-  was reported showing no dialog in a 2026-09-28 debug build (#207, open).
+  playing from the library doesn't change it. Folders can't be opened yet.
+- **One file dialog at a time** (#207): File > Open and the Settings pickers share a gate
+  (`FileDialogGate`), since on macOS both are sheets on the one window and a second sheet
+  waits unseen. A request while one shows is logged and dropped. The gate never stays shut:
+  on macOS the app checks that the sheet attached (`NSWindow.attachedSheet`) right after
+  asking SDL for it, and again when a request finds the gate shut; a dialog that didn't
+  appear is logged as an error, the status bar says so, and the next request tries again.
+  Cancels are logged too ("open dialog: closed without a file"). **[PROPOSED]**
+  - The bug: in a 2026-09-28 debug session File > Open did nothing, with nothing in the
+    log. macOS's out-of-process open panel service couldn't check the app's code
+    (`SecCodeCopyGuestWithAttributes` failed with 100002, POSIX ENOENT: the running
+    executable wasn't on disk) and exited, AppKit logged "Unable to display open panel",
+    attached no sheet and never called back, so SDL never did either. The old
+    `dialogOpen` flag stayed set, and every later File > Open and Cmd+O returned
+    silently. Reproduced by deleting a copy's executable after launch (the first panel of
+    a process fails; one already started keeps working). Why the executable was missing
+    then isn't verified: most likely a rebuild of `build/debug` while the app ran (a
+    relink replaces the file; it was missing for one 5 ms poll in a test relink).
 - Times show as m:ss, with minutes not rolling into hours ("75:03", as in
   `Songlengths.md5`); "go to" also takes plain seconds and h:mm:ss, with up to three
   decimals.
@@ -1853,8 +1870,8 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      Browser, #147 Search, #148 Tune Info, and #154 song ends and #196 seeks (by ear).
      Done: #141. #136, #137 and #138 are merged but still marked `doing`.
    - Not built: SIDId player routines (#142) and the filters that need M4/M5 data (#209).
-   - Next: the File > Open regression (#207) and a subtune from the file name
-     (`Tune.N.sid`, #208), both p0.
+   - Next: a subtune from the file name (`Tune.N.sid`, #208), p0. The File > Open
+     regression (#207) is fixed (§5), awaiting a hand test.
    - Found during M2, no tasks yet: add to playlist from the Browser (M3); type-ahead in
      the Browser; selecting the file in Linux's file manager (FileManager1 over D-Bus);
      Show in Browser for folders and from search results; refreshing the library by
@@ -2221,13 +2238,14 @@ most worth a look. Each names the section with the details.
 
 - Ultimate API: check which one the installed firmware supports (REST vs. port 64) before
   §7.1. **[OPEN]**
-- Upstream bug reports: the 12 in §2.4's table (reSID, libresidfp, libsidplayfp, SDL, Dear
+- Upstream bug reports: the 13 in §2.4's table (reSID, libresidfp, libsidplayfp, SDL, Dear
   ImGui), libsidplayfp's heap over-read first; who files them, and when? **[OPEN]**
 - Tests still missing: the app's mapping of UI commands to the player (`applyCommands`)
   and the player's full-command-queue path (§3). Track them as tasks? **[OPEN]**
 - Not yet checked by hand: the fix for the position display freezing, in a long app
-  session (§5.1); the dock proportions on screen (§5); the open dialog's OK path (§2.4); a
-  real mouse drag and drop; Wayland; DPI on X11 and Windows; and how soon an engine switch
+  session (§5.1); the dock proportions on screen (§5); the open dialog's OK path (§2.4;
+  scripted through Accessibility on 2026-09-28 for #207, keys worked after it); a real
+  mouse drag and drop; Wayland; DPI on X11 and Windows; and how soon an engine switch
   is heard in a Release build (§3). **[OPEN]**
 - M2 hand tests: settings (#133), ROMs (#192), Browser (#146), Search with a real keyboard
   and mouse (#147), Tune Info (#148), song ends and seeks by ear (#154, #196) (§6).

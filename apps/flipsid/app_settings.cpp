@@ -12,9 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
-#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -30,26 +28,6 @@ using Clock = ui::FrameScheduler::Clock;
 // Saved this long after the last change, so a volume drag or a string of engine tweaks is
 // one write, not dozens.
 constexpr auto settingsSaveDelay = std::chrono::seconds(1);
-
-// Picker results come on the dialog's thread (Windows, Linux) and maybe after the App is
-// gone, like the open dialog's (app.cpp): only these and the SDL event queue are touched.
-std::atomic<std::uint32_t> settingsEventType = 0;
-std::atomic<bool> pickerOpen = false;
-
-void SDLCALL onPickerResult(void* userdata, const char* const* files, int)
-{
-    if (!files) {
-        logError("settings: the file dialog failed: %s", SDL_GetError());
-    }
-    SDL_Event event{};
-    event.type = settingsEventType.load();
-    event.user.code = static_cast<Sint32>(reinterpret_cast<std::intptr_t>(userdata));
-    event.user.data1 = files && files[0] ? new std::string(files[0]) : nullptr;
-    if (event.type == 0 || !SDL_PushEvent(&event)) {
-        delete static_cast<std::string*>(event.user.data1);
-    }
-    pickerOpen = false;
-}
 
 bool exists(const std::filesystem::path& path, bool directory)
 {
@@ -89,11 +67,6 @@ std::string startFolder(const std::string& current, bool isFolder)
 }
 
 } // namespace
-
-void App::setSettingsEventType(std::uint32_t type)
-{
-    settingsEventType = type;
-}
 
 void App::loadSettings(const std::string& prefDir)
 {
@@ -355,23 +328,13 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
 
 void App::showSettingsPicker(ui::SettingsPath which)
 {
-    if (pickerOpen.exchange(true)) {
-        return;
-    }
-    void* userdata = reinterpret_cast<void*>(static_cast<std::intptr_t>(which));
     switch (which) {
-    case ui::SettingsPath::Hvsc: {
-        const std::string start = startFolder(settings_.hvscPath, true);
-        SDL_ShowOpenFolderDialog(onPickerResult, userdata, window_, start.empty() ? nullptr : start.c_str(),
-                                 false);
+    case ui::SettingsPath::Hvsc:
+        showFileDialog(which, true, nullptr, 0, startFolder(settings_.hvscPath, true));
         break;
-    }
-    case ui::SettingsPath::Roms: {
-        const std::string start = startFolder(settings_.romDirectory, true);
-        SDL_ShowOpenFolderDialog(onPickerResult, userdata, window_, start.empty() ? nullptr : start.c_str(),
-                                 false);
+    case ui::SettingsPath::Roms:
+        showFileDialog(which, true, nullptr, 0, startFolder(settings_.romDirectory, true));
         break;
-    }
     case ui::SettingsPath::Songlengths:
     case ui::SettingsPath::Stil: {
         const bool lengths = which == ui::SettingsPath::Songlengths;
@@ -383,57 +346,31 @@ void App::showSettingsPicker(ui::SettingsPath which)
         if (start.empty() && !settings_.hvscPath.empty()) {
             start = settings_.hvscPath;
         }
-        SDL_ShowOpenFileDialog(onPickerResult, userdata, window_, lengths ? md5 : txt, 2,
-                               start.empty() ? nullptr : start.c_str(), false);
+        showFileDialog(which, false, lengths ? md5 : txt, 2, start);
         break;
     }
     }
 }
 
-bool App::handleSettingsEvent(const SDL_Event& event)
+void App::onSettingsPicked(ui::SettingsPath which, const std::string& path)
 {
-    if (event.type == 0 || event.type != settingsEventType.load()) {
-        return false;
-    }
-    const std::unique_ptr<std::string> path(static_cast<std::string*>(event.user.data1));
-    // As after the open dialog (app.cpp): macOS leaves no key window behind.
-    if (window_) {
-        SDL_RaiseWindow(window_);
-    }
-    scheduler_.noteInput();
-    if (!path) {
-        return true;
-    }
     ui::SettingsEdits edits;
     edits.settings = settings_;
-    switch (static_cast<ui::SettingsPath>(event.user.code)) {
+    switch (which) {
     case ui::SettingsPath::Hvsc:
-        edits.settings->hvscPath = *path;
+        edits.settings->hvscPath = path;
         break;
     case ui::SettingsPath::Songlengths:
-        edits.settings->songlengthsPath = *path;
+        edits.settings->songlengthsPath = path;
         break;
     case ui::SettingsPath::Stil:
-        edits.settings->stilPath = *path;
+        edits.settings->stilPath = path;
         break;
     case ui::SettingsPath::Roms:
-        edits.settings->romDirectory = *path;
+        edits.settings->romDirectory = path;
         break;
     }
     applySettingsEdits(edits, player_ ? player_->snapshot() : snapshotBeforePlayer());
-    return true;
-}
-
-void App::discardSettingsEvents()
-{
-    const std::uint32_t type = settingsEventType.load();
-    if (type == 0) {
-        return;
-    }
-    SDL_Event event;
-    while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, type, type) > 0) {
-        delete static_cast<std::string*>(event.user.data1);
-    }
 }
 
 const PlayerSnapshot& App::snapshotBeforePlayer()

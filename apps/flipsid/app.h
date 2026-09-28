@@ -105,8 +105,6 @@ private:
     void startDevice();
     void logPlayerChanges(const PlayerSnapshot& snapshot);
     void renderFrame();
-    // The open dialog closed, with a file (UTF-8) or without one.
-    void onOpenDialogClosed(const std::string* path);
     void applyCommands(const ui::Commands& commands, const PlayerSnapshot& snapshot);
     ui::OutputView outputView() const;
     void updateVisibility();
@@ -115,7 +113,16 @@ private:
     // played from the library).
     void openFile(const std::string& path, std::string_view source, int subtune = 0,
                   bool rememberFolder = true);
+
+    // The file dialogs: File > Open's, and the Settings window's pickers (picker: which
+    // one; none for File > Open). One at a time (FileDialogGate); a request while one shows
+    // is logged and dropped. start: where it opens (UTF-8), empty for the system's choice.
     void showOpenDialog();
+    void showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
+                        const SDL_DialogFileFilter* filters, int filterCount,
+                        const std::string& start);
+    // A dialog closed, with a file or folder (UTF-8), or without one.
+    void onFileDialogClosed(std::optional<ui::SettingsPath> picker, const std::string* path);
 
     // Logs the error and, in the interactive app, shows it in a message box.
     void fatal(const std::string& message);
@@ -142,10 +149,7 @@ private:
     void checkSettingsPaths(); // what's at the paths, for the Settings window
     void applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapshot& snapshot);
     void showSettingsPicker(ui::SettingsPath which);
-    // An event from a Settings picker: handles it and returns true, or returns false.
-    static void setSettingsEventType(std::uint32_t type);
-    bool handleSettingsEvent(const SDL_Event& event);
-    void discardSettingsEvents();
+    void onSettingsPicked(ui::SettingsPath which, const std::string& path);
     // What the UI shows before there's a player: the saved settings.
     const PlayerSnapshot& snapshotBeforePlayer();
 
@@ -233,12 +237,12 @@ private:
 #ifndef NDEBUG
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
-    // seek:<ms>, device:default, device:<part of a device name>, settings (open the window),
-    // forever (toggle play forever), browserfilter:<text> (the Browser's filter),
-    // reveal:<HVSC path> (select a tune in the Browser), play:<HVSC path>, search:<text>
-    // (as if typed), filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column>
-    // or sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
-    // playselected, filters (open the Filters popup).
+    // seek:<ms>, device:default, device:<part of a device name>, open (File > Open),
+    // settings (open the window), forever (toggle play forever), browserfilter:<text> (the
+    // Browser's filter), reveal:<HVSC path> (select a tune in the Browser),
+    // play:<HVSC path>, search:<text> (as if typed), filter:<spec> (Search's filters,
+    // ui::applyFilterSpec()), sort:<column> or sort:<column>:desc (title, author, ...,
+    // relevance), select:<row> (from 0), playselected, filters (open the Filters popup).
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp

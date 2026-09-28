@@ -9,8 +9,8 @@
 # Linux: a plain executable.
 
 # What the app decides without a window or device (the command line, when to run the audio
-# device), on its own so the tests can link it.
-add_library(flipsid_cli STATIC command_line.cpp device_policy.cpp)
+# device, one file dialog at a time), on its own so the tests can link it.
+add_library(flipsid_cli STATIC command_line.cpp device_policy.cpp file_dialogs.cpp)
 add_library(flipsid::cli ALIAS flipsid_cli)
 target_include_directories(flipsid_cli PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 flipsid_configure_target(flipsid_cli)
@@ -39,7 +39,7 @@ target_link_libraries(flipsid PRIVATE
 )
 
 if(APPLE)
-    target_sources(flipsid PRIVATE macos/display_link.cpp)
+    target_sources(flipsid PRIVATE macos/display_link.cpp macos/window_sheet.cpp)
     target_link_libraries(flipsid PRIVATE "-framework CoreVideo")
     set_target_properties(flipsid PROPERTIES
         MACOSX_BUNDLE TRUE
