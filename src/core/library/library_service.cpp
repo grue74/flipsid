@@ -271,11 +271,14 @@ void LibraryService::load(const LibrarySources& sources, bool refresh, bool chec
 
     // The cache and the documents load at the same time.
     std::string cacheError; // before cacheLoad, whose destructor waits for the load
+    double cacheSeconds = 0.0;
     std::future<std::optional<Catalog>> cacheLoad;
-    const auto cacheStart = Clock::now();
     if (!refresh && haveCollection && !sources.cacheFile.empty()) {
         cacheLoad = std::async(std::launch::async, [&] {
-            return loadCatalog(sources.cacheFile, cacheError);
+            const auto start = Clock::now();
+            auto catalog = loadCatalog(sources.cacheFile, cacheError);
+            cacheSeconds = secondsSince(start);
+            return catalog;
         });
     }
     bool documentsChanged = false;
@@ -289,7 +292,7 @@ void LibraryService::load(const LibrarySources& sources, bool refresh, bool chec
         if (cached && cached->root == root) {
             catalog_ = std::make_shared<const Catalog>(std::move(*cached));
             logInfo("library: loaded the index cache in %.0f ms: %zu tunes, %.1f MB",
-                    secondsSince(cacheStart) * 1000.0, catalog_->tuneCount(),
+                    cacheSeconds * 1000.0, catalog_->tuneCount(),
                     megabytes(catalog_->memoryBytes()));
         } else if (cached) {
             logInfo("library: the index cache is for %s, not %s", cached->root.c_str(),
