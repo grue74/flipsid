@@ -31,7 +31,9 @@ struct DetailRow {
     bool dim = false;      // secondary: a file path, a "none"
 };
 
-struct SubtuneLength {
+// One row of the Tune Info's lengths grid (the player's flipsid::SubtuneLength is the
+// length itself).
+struct SubtuneLengthRow {
     std::uint32_t subtune = 0; // 1-based
     std::string length;        // "3:55.594"; the default's when not known
     bool known = false;        // from Songlengths.md5; false: the default applies
@@ -57,7 +59,7 @@ struct TuneDetails {
     std::string released;
     std::vector<DetailRow> header;  // format, addresses, subtunes, speed, clock, chips...
     std::vector<DetailRow> library; // HVSC path, MD5, file
-    std::vector<SubtuneLength> lengths;
+    std::vector<SubtuneLengthRow> lengths;
     std::string lengthsNote; // where the lengths come from
     std::vector<StilSection> stil;
     std::string folderStilPath; // the folder's STIL entry: "/MUSICIANS/H/Hubbard_Rob/"

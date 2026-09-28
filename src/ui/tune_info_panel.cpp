@@ -108,13 +108,13 @@ void drawStil(const char* id, const std::vector<StilSection>& sections, float la
 void drawLengths(const TuneDetails& details)
 {
     const auto& lengths = details.lengths;
-    const bool mixedSpeeds = std::any_of(lengths.begin(), lengths.end(), [&](const SubtuneLength& l) {
+    const bool mixedSpeeds = std::any_of(lengths.begin(), lengths.end(), [&](const SubtuneLengthRow& l) {
         return l.speed != lengths.front().speed;
     });
     const ImGuiStyle& style = ImGui::GetStyle();
     const float numberWidth = ImGui::CalcTextSize(lengths.size() >= 100 ? "000" : "00").x;
     float lengthWidth = 0.0f;
-    for (const SubtuneLength& length : lengths) {
+    for (const SubtuneLengthRow& length : lengths) {
         lengthWidth = std::max(lengthWidth, ImGui::CalcTextSize(length.length.c_str()).x);
     }
     const float cellWidth = numberWidth + lengthWidth +
@@ -136,7 +136,7 @@ void drawLengths(const TuneDetails& details)
                 if (i >= lengths.size()) {
                     continue;
                 }
-                const SubtuneLength& length = lengths[i];
+                const SubtuneLengthRow& length = lengths[i];
                 const std::string number = std::to_string(length.subtune);
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + numberWidth -
                                      ImGui::CalcTextSize(number.c_str()).x);

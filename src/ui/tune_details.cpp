@@ -163,7 +163,7 @@ void addLengths(TuneDetails& details, std::span<const std::uint32_t> lengths, st
     songs = std::max<std::uint32_t>(songs, static_cast<std::uint32_t>(lengths.size()));
     std::uint32_t known = 0;
     for (std::uint32_t s = 1; s <= songs; ++s) {
-        SubtuneLength length;
+        SubtuneLengthRow length;
         length.subtune = s;
         length.start = s == start;
         length.known = s <= lengths.size() && lengths[s - 1] != SongLengths::unknownLength;
