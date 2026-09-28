@@ -129,10 +129,18 @@ Worker::Interrupt Worker::poll(Absorb&& absorb)
         return Interrupt::Abort;
     }
     fetchCommands();
-    // New ROMs are for the sessions made from now on, so any job can take them in passing
-    // rather than end for them.
-    while (!pending_.empty() && pending_.front().kind == Command::Kind::SetRoms) {
-        setRoms(pending_.front().name);
+    // New ROMs and song ends are for the sessions made from now on (and a note to the
+    // render thread), so any job can take them in passing rather than end for them.
+    while (!pending_.empty()) {
+        Command& front = pending_.front();
+        if (front.kind == Command::Kind::SetRoms) {
+            setRoms(front.name);
+        } else if (front.kind == Command::Kind::SetSongEnd ||
+                   front.kind == Command::Kind::SetLengthLookup) {
+            setSongEnd(front);
+        } else {
+            break;
+        }
         pending_.pop_front();
         ++status_.commandsDone;
     }
@@ -170,6 +178,11 @@ void Worker::run()
             if (pending_.empty()) {
                 resumeInterrupted();
             }
+            publish(true);
+            continue;
+        }
+        if (ended_) {
+            guarded(std::nullopt, [this] { songEnded(); });
             publish(true);
             continue;
         }
@@ -248,14 +261,24 @@ bool Worker::skipSuperseded(Command& command)
     bool laterReplace = false;
     bool laterEngine = false;
     bool laterRoms = false;
+    bool laterSongEnd = false;
+    bool laterLookup = false;
     for (const Command& later : pending_) {
         laterLoad = laterLoad || isLoad(later);
         laterReplace = laterReplace || replaces(later);
         laterEngine = laterEngine || later.kind == Kind::SetEngine;
         laterRoms = laterRoms || later.kind == Kind::SetRoms;
+        laterSongEnd = laterSongEnd || later.kind == Kind::SetSongEnd;
+        laterLookup = laterLookup || later.kind == Kind::SetLengthLookup;
     }
     if (command.kind == Kind::SetRoms) {
         return laterRoms;
+    }
+    if (command.kind == Kind::SetSongEnd) {
+        return laterSongEnd;
+    }
+    if (command.kind == Kind::SetLengthLookup) {
+        return laterLookup;
     }
     // Every transition takes a newer hold than the ones before it, so the holds of
     // skipped commands need no release of their own: the later command's covers them.
@@ -302,6 +325,10 @@ void Worker::handle(Command& command)
     }
     if (command.kind == Kind::SetRoms) {
         setRoms(command.name);
+        return;
+    }
+    if (command.kind == Kind::SetSongEnd || command.kind == Kind::SetLengthLookup) {
+        setSongEnd(command);
         return;
     }
     if (!files_) {
@@ -400,6 +427,8 @@ void Worker::load(Command& command)
     lineage_ = session->info().lineage;
     playingSettings_ = session->info().settings;
     playingTimeline_ = {session->info().timelineOffset, session->info().cyclesPerFrame};
+    ended_.reset();
+    refreshLengths();
     status_.tune = info;
     status_.tuneId = tuneId;
     status_.subtune = subtune_;
@@ -416,6 +445,7 @@ void Worker::load(Command& command)
     message.kind = RenderMessage::Kind::Replace;
     message.hold = command.hold;
     message.session = std::move(session);
+    message.end = endOf(subtune_);
     send(std::move(message));
 }
 
@@ -576,11 +606,13 @@ Worker::Replaced Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms,
     lineage_ = session->info().lineage;
     playingSettings_ = session->info().settings;
     playingTimeline_ = {session->info().timelineOffset, session->info().cyclesPerFrame};
+    ended_.reset();
 
     RenderMessage message;
     message.kind = RenderMessage::Kind::Replace;
     message.hold = hold;
     message.session = std::move(session);
+    message.end = endOf(subtune_);
     send(std::move(message));
     return Replaced::Done;
 }
@@ -867,6 +899,101 @@ void Worker::resumeInterrupted()
     restore_ = Restore{lineage_, interrupted->ms, s_.output.hold()};
 }
 
+void Worker::setSongEnd(Command& command)
+{
+    if (command.kind == Command::Kind::SetLengthLookup) {
+        lookup_ = std::move(command.lookup);
+    } else {
+        endOptions_ = command.songEnd;
+    }
+    refreshLengths();
+    if (files_ && lineage_ != 0) {
+        // What plays ends by the new rules too (a Replace on its way brings its own).
+        RenderMessage message;
+        message.kind = RenderMessage::Kind::SetEnd;
+        message.end = endOf(subtune_);
+        send(std::move(message));
+    }
+}
+
+void Worker::refreshLengths()
+{
+    if (!tune_) {
+        lengths_.reset();
+        status_.lengths.reset();
+        return;
+    }
+    auto lengths = std::make_shared<std::vector<SubtuneLength>>(std::max<std::uint32_t>(tune_->subtunes, 1));
+    for (std::uint32_t i = 0; i < lengths->size(); ++i) {
+        std::optional<std::uint32_t> ms;
+        if (lookup_) {
+            ms = lookup_(tune_->md5, i + 1);
+        }
+        (*lengths)[i] = ms && *ms > 0 ? SubtuneLength{*ms, LengthSource::Songlengths}
+                                     : SubtuneLength{endOptions_.defaultLengthMs, LengthSource::Default};
+    }
+    lengths_ = std::move(lengths);
+    status_.lengths = lengths_;
+}
+
+SongEnd Worker::endOf(std::uint32_t subtune) const
+{
+    SongEnd end;
+    end.tuneId = tuneId_;
+    end.subtune = subtune;
+    if (endOptions_.playForever || !lengths_ || subtune < 1 || subtune > lengths_->size()) {
+        return end;
+    }
+    const SubtuneLength& length = (*lengths_)[subtune - 1];
+    end.lengthMs = length.ms;
+    end.fadeMs = endOptions_.fadeOutMs;
+    // A known length is the length: a tune may well pause longer than a few seconds.
+    if (length.source == LengthSource::Default) {
+        end.silenceMs = endOptions_.silenceSeconds * 1000;
+    }
+    return end;
+}
+
+std::optional<std::chrono::milliseconds> Worker::renderedUntilEnd() const
+{
+    if (!files_ || lineage_ == 0 || !lengths_) {
+        return std::nullopt;
+    }
+    const SongEnd end = endOf(subtune_);
+    const auto position = RenderPosition::unpack(s_.renderPosition.load(std::memory_order_acquire));
+    const std::uint32_t rate = format().sampleRate;
+    if (end.lengthMs == 0 || rate == 0 || position.lineage != (lineage_ & RenderPosition::lineageMask)) {
+        return std::nullopt;
+    }
+    const std::uint64_t endFrame = end.lengthMs * rate / 1000;
+    const std::uint64_t left = endFrame > position.frame ? endFrame - position.frame : 0;
+    return std::chrono::milliseconds(left * 1000 / rate);
+}
+
+void Worker::songEnded()
+{
+    const Ended ended = *std::exchange(ended_, std::nullopt);
+    if (!files_ || ended.lineage != lineage_) {
+        return;
+    }
+    ++status_.songsEnded;
+    status_.lastEnd = ended.reason;
+    const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
+    logInfo("Subtune %u of %u of \"%s\" ended (%s)", subtune_, subtunes, tune_->title.c_str(),
+            ended.reason == SongEndReason::Silence ? "silence" : "its length");
+    // The device has played the end already, so there's nothing to fade out: the hold
+    // only keeps it quiet until the next audio is in, which then fades in.
+    if (subtune_ < subtunes) {
+        replaceAt(subtune_ + 1, 0, s_.output.hold(), false);
+        return;
+    }
+    // The last one: stopped at its start, as after stop(). Player::snapshot() sees
+    // endStops and takes the pause over.
+    s_.output.setPaused(true);
+    ++status_.endStops;
+    replaceAt(subtune_, 0, s_.output.hold(), false);
+}
+
 std::uint32_t Worker::stepSubtune(int step) const
 {
     const std::int64_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
@@ -1018,6 +1145,12 @@ void Worker::collectRetired()
                 releaseHold(retired.hold);
             }
             break;
+        case Retired::Reason::Ended:
+            // Only what the newest Replace started: a command since has replaced it.
+            if (info.lineage == lineage_ && files_) {
+                ended_ = Ended{info.lineage, retired.endReason};
+            }
+            break;
         case Retired::Reason::Finished:
         case Retired::Reason::Superseded:
         case Retired::Reason::Lent: // above
@@ -1035,13 +1168,18 @@ void Worker::waitForWork()
         // Nothing plays, so nothing can fail, and retired sessions can wait: until a
         // command or play(), which both wake us (power, DESIGN §5.1).
         s_.workerWake.wait();
-    } else if (outstanding_ > 1) {
-        // A replaced session or an engine switch will come back soon.
-        s_.workerWake.waitFor(std::chrono::milliseconds(100));
-    } else if (outstanding_ == 1) {
-        // Nothing expected, but the playing session could fail (a CPU jam) and the render
-        // thread can't wake us.
-        s_.workerWake.waitFor(std::chrono::milliseconds(250));
+    } else if (outstanding_ >= 1) {
+        // A replaced session or an engine switch will come back soon (> 1). Or nothing is
+        // expected, but the playing session could fail (a CPU jam) or end, and the render
+        // thread can't wake us: it mustn't take the lock.
+        auto timeout = std::chrono::milliseconds(outstanding_ > 1 ? 100 : 250);
+        if (s_.songEnding.load(std::memory_order_acquire)) {
+            // The device is playing out the end: the next subtune should follow promptly.
+            timeout = std::chrono::milliseconds(5);
+        } else if (const auto untilEnd = renderedUntilEnd()) {
+            timeout = std::clamp(*untilEnd, std::chrono::milliseconds(5), timeout);
+        }
+        s_.workerWake.waitFor(timeout);
     } else {
         s_.workerWake.wait();
     }

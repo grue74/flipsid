@@ -1,12 +1,13 @@
 # flipsid::player: plays tunes into an AudioOutput (DESIGN §3). The UI thread sends
 # commands; a worker thread prepares libsidplayfp sessions and a render thread plays them
-# into the output's ring.
+# into the output's ring, and ends each subtune at its length or after silence (§4.3).
 
 add_library(flipsid_player STATIC
     c64_roms.cpp
     player.cpp
     renderer.cpp
     session.cpp
+    song_end.cpp
     tune_files.cpp
     worker.cpp
 )

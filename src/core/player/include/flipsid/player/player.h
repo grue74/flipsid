@@ -20,6 +20,10 @@
 // thread hands over at that frame with a short crossfade. Paused, a switch is a
 // transition like a seek instead.
 //
+// A subtune ends at its length, or after silence (setSongEnd()): the render thread ends
+// the stream at that frame, with the fade-out rendered in, and once the device has played
+// it all, the worker plays the next subtune, or stops after the last one.
+//
 // The UI reads everything through snapshot(), which is cheap enough to call every frame.
 
 #pragma once
@@ -27,6 +31,7 @@
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/c64_roms.h>
+#include <flipsid/player/song_end.h>
 
 #include <array>
 #include <cstdint>
@@ -35,6 +40,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace flipsid {
 
@@ -99,6 +105,18 @@ struct PlayerSnapshot {
     // Whether what's heard (the fields above) is `tune`: false from a load until the new
     // tune is heard, while they still describe the one before it.
     bool tuneHeard = false;
+
+    // The heard subtune's length and where it comes from (DESIGN §4.3); 0 and None when
+    // nothing is loaded. Play forever or not, it's the length the subtune would end at.
+    std::uint32_t lengthMs = 0;
+    LengthSource lengthSource = LengthSource::None;
+    // Every subtune's length, subtune 1 first; null while nothing is loaded.
+    std::shared_ptr<const std::vector<SubtuneLength>> lengths;
+    // What setSongEnd() last set.
+    SongEndOptions songEnd;
+    // How many subtunes have ended by themselves so far, and why the last one did.
+    std::uint32_t songsEnded = 0;
+    SongEndReason lastEnd = SongEndReason::Length;
 
     // The settings new sessions use. Differs from engine while a switch is on its way.
     EngineSettings requestedEngine;
@@ -186,6 +204,16 @@ public:
 
     void setVolume(float linear);
     void setMuted(bool muted);
+
+    // How subtunes end (DESIGN §4.3). At the end of a subtune the next one plays; after
+    // the last one the player stops (at that subtune's start, as stop() does). Until
+    // this is called, subtunes play forever. Applies to what plays at once: a longer
+    // length or play forever lets a subtune that's ending go on.
+    void setSongEnd(const SongEndOptions& options);
+    // Where subtunes' lengths come from; without a lookup (or where it has none) they get
+    // SongEndOptions::defaultLengthMs. Call again when the database changes: the lengths of
+    // what's loaded are looked up again.
+    void setSongLengthLookup(SongLengthLookup lookup);
 
     // Reads the C64 ROMs from a folder (UTF-8; loadC64Roms()) on the worker, and gives
     // them to every session made after that: the next load, subtune change, seek or engine

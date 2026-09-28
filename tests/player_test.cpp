@@ -1041,7 +1041,7 @@ TEST_CASE("Player survives a storm of commands while it renders")
     const auto end = std::chrono::steady_clock::now() + 1500ms;
     int commands = 0;
     while (std::chrono::steady_clock::now() < end) {
-        switch (pick(12)) {
+        switch (pick(13)) {
         case 0: player.load(pick(2) == 0 ? data : other, "tune.sid", static_cast<std::uint32_t>(pick(4))); break;
         case 1: player.play(); break;
         case 2: player.pause(); break;
@@ -1058,6 +1058,16 @@ TEST_CASE("Player survives a storm of commands while it renders")
                 REQUIRE(player.openOutput(outputParams(pick(2) == 0 ? 48000 : 44100)));
             }
             break;
+        case 12: {
+            // Short subtunes, so some end (and the next plays, or it stops) in the storm.
+            SongEndOptions options;
+            options.defaultLengthMs = static_cast<std::uint32_t>(100 + pick(1500));
+            options.silenceSeconds = static_cast<std::uint32_t>(pick(2));
+            options.fadeOutMs = static_cast<std::uint32_t>(pick(300));
+            options.playForever = pick(3) == 0;
+            player.setSongEnd(options);
+            break;
+        }
         }
         ++commands;
         (void)player.snapshot();
@@ -1067,6 +1077,9 @@ TEST_CASE("Player survives a storm of commands while it renders")
 
     // It settles, and then plays normally.
     const auto settleStart = std::chrono::steady_clock::now();
+    SongEndOptions forever;
+    forever.playForever = true;
+    player.setSongEnd(forever);
     player.setEngineSettings(fp);
     player.load(data);
     REQUIRE(waitUntilIdle(player, 30s));

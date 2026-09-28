@@ -37,6 +37,9 @@ constexpr auto statusInterval = std::chrono::milliseconds(250);
 // new audio is buffered (or the device's own buffering, if that's more): lifting it with
 // less made the next device period run dry right where the new audio fades in.
 constexpr double releaseMs = 25.0;
+// Every song end fades out over at least this long, the output stage's own ramp: stopping
+// mid-waveform would click.
+constexpr double endRampMs = 5.0;
 
 // The ring holds 150 ms, which is plenty while the machine is idle, but a busy one (a UI
 // frame, a library scan, a compile) can keep a normal-priority thread off the CPU longer
@@ -85,6 +88,13 @@ void Renderer::run()
         // Without a session (lent to a seek) there's no new audio to wait for.
         if (holdToRelease_ && (!current_ || readyToRelease())) {
             releaseHoldNow();
+        }
+        if (endReached_ && current_ && ring_ != nullptr && ring_->atEndOfStream()) {
+            // The device has played the subtune to its end: the worker moves on.
+            retire(Retired::Reason::Ended, current_, std::nullopt, 0, endReason_);
+            endReached_ = false;
+            status_.hasSession = false;
+            statusDirty_ = true;
         }
         publishPosition();
         if (statusDirty_ || Clock::now() - lastPublish_ >= statusInterval) {
@@ -163,6 +173,7 @@ void Renderer::park()
         }
         crossfading_ = false;
         flushPending_ = false;
+        clearEnd();
         status_.hasSession = false;
         statusDirty_ = true;
     } else if (attachHold) {
@@ -199,6 +210,17 @@ bool Renderer::processMessages()
         case RenderMessage::Kind::Lend:
             lend();
             break;
+        case RenderMessage::Kind::SetEnd:
+            if (current_ && (current_->info().tuneId != message.end.tuneId ||
+                             current_->info().subtune != message.end.subtune)) {
+                break; // for the subtune whose Replace is on its way, which brings it
+            }
+            applyEnd(message.end);
+            if (endReached_ && current_ && current_->nextFrame() < endFrame_ && !silenceReached()) {
+                // Later than it was (a longer length, play forever): the stream goes on.
+                clearEnd();
+            }
+            break;
         }
         assert(!message.session); // never destroyed here
     }
@@ -221,6 +243,9 @@ void Renderer::applyReplace(RenderMessage& message)
     crossfading_ = false;
     current_ = std::move(message.session);
     flushPending_ = true;
+    clearEnd();
+    silence_.reset(current_->info().sampleRate);
+    applyEnd(message.end);
     if (message.hold) {
         holdToRelease_ = newestHold(holdToRelease_, *message.hold);
     }
@@ -235,7 +260,8 @@ void Renderer::applyContinue(RenderMessage& message)
     // Not while paused: nothing would play up to the frame it waits for until play(), so
     // the worker switches at the paused position instead (Worker::switchEngine()). A
     // switch taken before a pause just completes after it.
-    const bool fits = current_ && !crossfading_ && !flushPending_ && !s_.output.paused() &&
+    const bool fits = current_ && !crossfading_ && !flushPending_ && !endReached_ &&
+                      !s_.output.paused() &&
                       session.info().generation == format_.generation &&
                       session.info().lineage == current_->info().lineage &&
                       session.nextFrame() >= current_->nextFrame();
@@ -264,6 +290,7 @@ void Renderer::lend()
     crossfading_ = false;
     // A Replace not flushed yet: the seek's own Replace flushes instead.
     flushPending_ = false;
+    clearEnd();
     // Always answered, with or without a session: the worker waits for it.
     Retired retired;
     retired.reason = Retired::Reason::Lent;
@@ -343,10 +370,16 @@ std::size_t Renderer::renderAvailable()
 
 std::size_t Renderer::step(std::size_t budget)
 {
-    while (current_) {
+    while (current_ && !endReached_) {
         if (next_ && !crossfading_ && current_->nextFrame() == next_->nextFrame()) {
             beginCrossfade();
         }
+        const std::uint64_t position = current_->nextFrame();
+        if (position >= endFrame_) {
+            reachEnd(SongEndReason::Length);
+            return 0;
+        }
+        budget = static_cast<std::size_t>(std::min<std::uint64_t>(budget, endFrame_ - position));
 
         if (crossfading_) {
             Session& from = *current_;
@@ -389,12 +422,16 @@ std::size_t Renderer::step(std::size_t budget)
                     out[k] = a[k] * gainFrom + b[k] * gainTo;
                 }
             }
+            fadeOut(out, n, position);
             write(out, n);
             from.consume(n);
             to.consume(n);
             crossfadeDone_ += n;
             if (crossfadeDone_ == crossfadeFrames_) {
                 endCrossfade();
+            }
+            if (silenceReached()) {
+                reachEnd(SongEndReason::Silence);
             }
             return n;
         }
@@ -410,11 +447,82 @@ std::size_t Renderer::step(std::size_t budget)
             n = static_cast<std::size_t>(
                 std::min<std::uint64_t>(n, next_->nextFrame() - session.nextFrame()));
         }
-        write(session.stagedData(), n);
+        if (inFadeOut(position, n)) {
+            n = std::min(n, scratchFrames);
+            const std::size_t samples = n * format_.channels;
+            std::copy_n(session.stagedData(), samples, scratch_.data());
+            fadeOut(scratch_.data(), n, position);
+            write(scratch_.data(), n);
+        } else {
+            write(session.stagedData(), n);
+        }
         session.consume(n);
+        if (silenceReached()) {
+            reachEnd(SongEndReason::Silence);
+        }
         return n;
     }
     return 0;
+}
+
+void Renderer::applyEnd(const SongEnd& end)
+{
+    const std::uint64_t rate = current_ ? current_->info().sampleRate : format_.sampleRate;
+    if (end.lengthMs == 0) {
+        endFrame_ = std::numeric_limits<std::uint64_t>::max();
+        fadeFrames_ = 0;
+    } else {
+        endFrame_ = end.lengthMs * rate / 1000;
+        const double fadeMs = std::max<double>(end.fadeMs, endRampMs);
+        fadeFrames_ = std::min(endFrame_, static_cast<std::uint64_t>(std::llround(rate * fadeMs / 1000.0)));
+    }
+    silenceFrames_ = std::uint64_t{end.silenceMs} * rate / 1000;
+}
+
+bool Renderer::inFadeOut(std::uint64_t position, std::size_t count) const
+{
+    return fadeFrames_ > 0 && position + count > endFrame_ - fadeFrames_;
+}
+
+void Renderer::fadeOut(float* frames, std::size_t count, std::uint64_t position) const
+{
+    if (!inFadeOut(position, count)) {
+        return;
+    }
+    const std::uint32_t channels = format_.channels;
+    for (std::size_t i = 0; i < count; ++i) {
+        const float gain = fadeOutGain(endFrame_ - (position + i), fadeFrames_);
+        for (std::uint32_t c = 0; c < channels; ++c) {
+            frames[i * channels + c] *= gain;
+        }
+    }
+}
+
+bool Renderer::silenceReached() const
+{
+    return silenceFrames_ > 0 && silence_.silentFrames() >= silenceFrames_;
+}
+
+void Renderer::reachEnd(SongEndReason reason)
+{
+    endReached_ = true;
+    endReason_ = reason;
+    if (next_) {
+        retire(Retired::Reason::Superseded, next_);
+    }
+    crossfading_ = false;
+    // What's in the ring still plays; the silence after it is intended, not an underrun.
+    ring_->markEndOfStream();
+    // A transition that ends at once (a seek to the end) has no more audio to wait for.
+    releaseHoldNow();
+    s_.songEnding.store(true, std::memory_order_release);
+    statusDirty_ = true;
+}
+
+void Renderer::clearEnd()
+{
+    endReached_ = false;
+    s_.songEnding.store(false, std::memory_order_release);
 }
 
 void Renderer::beginCrossfade()
@@ -449,6 +557,7 @@ void Renderer::endCrossfade()
 
 void Renderer::failCurrent()
 {
+    clearEnd();
     retire(Retired::Reason::Failed, current_);
     if (next_) {
         retire(Retired::Reason::Superseded, next_);
@@ -468,10 +577,14 @@ void Renderer::write(const float* frames, std::size_t count)
     // Only this thread writes, so the space counted by framesWritable() is still there.
     assert(written == count);
     framesSinceFlush_ += count;
+    if (silenceFrames_ > 0) {
+        silence_.feed(frames, count, format_.channels);
+    }
 }
 
 void Renderer::retire(Retired::Reason reason, std::unique_ptr<Session>& session,
-                      std::optional<std::uint32_t> hold, std::uint64_t resumeFrame)
+                      std::optional<std::uint32_t> hold, std::uint64_t resumeFrame,
+                      SongEndReason endReason)
 {
     if (!session) {
         return;
@@ -481,6 +594,7 @@ void Renderer::retire(Retired::Reason reason, std::unique_ptr<Session>& session,
     retired.session = std::move(session);
     retired.hold = hold;
     retired.resumeFrame = resumeFrame;
+    retired.endReason = endReason;
     if (backlogCount_ == 0 && s_.retired.tryPush(std::move(retired))) {
         return;
     }
@@ -508,13 +622,17 @@ void Renderer::publishPosition()
     RenderPosition position;
     RenderPosition heard;
     if (current_ && !flushPending_) {
-        position.lineage = current_->info().lineage;
-        position.frame = current_->nextFrame();
+        const std::uint32_t lineage = current_->info().lineage;
+        // An ending subtune takes no engine switch: nothing plays up to its frame.
+        if (!endReached_) {
+            position.lineage = lineage;
+            position.frame = current_->nextFrame();
+        }
         // Where the device has read up to, once it's into the current lineage.
         if (ring_ != nullptr && !ring_->flushPending()) {
             const auto read = status_.map.locate(ring_->readPosition());
-            if (read && read->segment->session.lineage == position.lineage) {
-                heard.lineage = position.lineage;
+            if (read && read->segment->session.lineage == lineage) {
+                heard.lineage = lineage;
                 heard.frame = read->sessionFrame;
             }
         }

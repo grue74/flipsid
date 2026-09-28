@@ -60,6 +60,8 @@ struct Player::Impl {
     std::optional<EngineSettings> requestedEngine;
     std::uint32_t requestedEngineCommand = 0;
     std::uint32_t heardTuneId = 0; // of the last session heard
+    SongEndOptions songEnd{.playForever = true}; // until setSongEnd()
+    std::uint32_t endStopsSeen = 0; // WorkerStatus::endStops
     PlayerSnapshot snapshot;
 };
 
@@ -374,6 +376,24 @@ void Player::setMuted(bool muted)
     impl_->shared.output.setMuted(muted);
 }
 
+void Player::setSongEnd(const SongEndOptions& options)
+{
+    Impl& d = *impl_;
+    d.songEnd = options;
+    Command command;
+    command.kind = Command::Kind::SetSongEnd;
+    command.songEnd = options;
+    d.send(std::move(command));
+}
+
+void Player::setSongLengthLookup(SongLengthLookup lookup)
+{
+    Command command;
+    command.kind = Command::Kind::SetLengthLookup;
+    command.lookup = std::move(lookup);
+    impl_->send(std::move(command));
+}
+
 void Player::setRomDirectory(std::string directory)
 {
     Command command;
@@ -410,9 +430,23 @@ const PlayerSnapshot& Player::snapshot()
         s.lastError = w.lastError;
         s.errorCount = w.errorCount;
         s.roms = w.roms;
+        s.lengths = w.lengths;
     }
     const WorkerStatus& w = d.shared.workerStatus.read();
     const RenderStatus& r = d.shared.renderStatus.read();
+
+    if (w.endStops != d.endStopsSeen) {
+        // The worker stopped after a tune's last subtune ended, pausing the output. Unless
+        // play() has been pressed since, which unpaused it again.
+        d.endStopsSeen = w.endStops;
+        if (output.paused()) {
+            d.paused = true;
+            d.stopped = true;
+        }
+    }
+    s.songEnd = d.songEnd;
+    s.songsEnded = w.songsEnded;
+    s.lastEnd = w.lastEnd;
 
     // Until the worker has taken the latest request, show that; after, what the worker
     // settled on (it goes back to the playing settings if the new ones fail).
@@ -463,6 +497,15 @@ const PlayerSnapshot& Player::snapshot()
         s.positionMs = 0;
     } else if (!audible && s.subtune == 0) {
         s.subtune = w.subtune;
+    }
+    // The heard subtune's, unless what's heard is still the last tune.
+    s.lengthMs = 0;
+    s.lengthSource = LengthSource::None;
+    if (hasTune && s.lengths && (s.tuneHeard || !audible) && s.subtune >= 1 &&
+        s.subtune <= s.lengths->size()) {
+        const SubtuneLength& length = (*s.lengths)[s.subtune - 1];
+        s.lengthMs = length.ms;
+        s.lengthSource = length.source;
     }
 
     s.volume = output.volume();

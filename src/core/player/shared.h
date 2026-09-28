@@ -40,6 +40,8 @@ struct Command {
         SetEngine,
         Restart, // the current subtune from its start, playing (after a failure)
         SetRoms, // read the C64 ROMs from the folder in `name` for the sessions from now on
+        SetSongEnd,       // how subtunes end, for what plays and what comes
+        SetLengthLookup,  // where their lengths come from
     };
     Kind kind = Kind::Stop;
     std::optional<std::uint32_t> hold; // the output hold the UI took for this command
@@ -49,6 +51,20 @@ struct Command {
     std::string name;                   // LoadFile: the path; LoadData: the name; SetRoms: the folder
     std::vector<std::uint8_t> data;     // LoadData
     EngineSettings settings;            // SetEngine
+    SongEndOptions songEnd;             // SetSongEnd
+    SongLengthLookup lookup;            // SetLengthLookup
+};
+
+// Where the playing subtune ends, for the render thread: in milliseconds, since the
+// frames depend on the session's rate.
+struct SongEnd {
+    // Which subtune (SessionInfo's): a change that arrives while the one before still
+    // plays (the new one's Replace on its way) isn't for that one.
+    std::uint32_t tuneId = 0;
+    std::uint32_t subtune = 0;
+    std::uint64_t lengthMs = 0; // 0: no end
+    std::uint32_t fadeMs = 0;
+    std::uint32_t silenceMs = 0; // 0: silence doesn't end it
 };
 
 struct RenderMessage {
@@ -60,10 +76,12 @@ struct RenderMessage {
         // fast-forward it. The seek's hold has already silenced the output, so stopping
         // it there loses nothing that would have been heard.
         Lend,
+        SetEnd, // where what plays ends, changed (a Replace brings its own)
     };
     Kind kind = Kind::ReleaseHold;
     std::optional<std::uint32_t> hold; // Replace, ReleaseHold
     std::unique_ptr<Session> session;  // Replace, Continue
+    SongEnd end;                       // Replace, SetEnd
 };
 
 struct Retired {
@@ -74,11 +92,13 @@ struct Retired {
         Failed,     // the emulation stopped (CPU jam)
         Stale,      // made for an output format that has since changed
         Lent,       // the answer to a Lend: what played, or null when nothing did
+        Ended,      // played to its end (SongEnd), and the device has played all of it
     };
     Reason reason = Reason::Finished;
     std::unique_ptr<Session> session; // never null, except for Lent
     std::optional<std::uint32_t> hold; // Stale: the hold its Replace carried
     std::uint64_t resumeFrame = 0;     // Stale: where to recreate it, at its own rate
+    SongEndReason endReason = SongEndReason::Length; // Ended
 };
 
 // The format new sessions must render at, packed into one atomic so it's read
@@ -129,6 +149,11 @@ struct WorkerStatus {
     std::uint32_t errorCount = 0;
     std::uint32_t commandsDone = 0;
     std::shared_ptr<const C64Roms> roms; // what new sessions get; null before any SetRoms
+    std::shared_ptr<const std::vector<SubtuneLength>> lengths; // tune's
+    std::uint32_t songsEnded = 0;
+    SongEndReason lastEnd = SongEndReason::Length;
+    // Times the worker stopped (paused) the output after a tune's last subtune ended.
+    std::uint32_t endStops = 0;
 };
 
 struct RenderStatus {
@@ -214,6 +239,9 @@ struct Shared {
     // resumes after a pause (RenderPosition; lineage 0 while unknown).
     std::atomic<std::uint64_t> readPosition{0};
     std::atomic<std::uint32_t> acceptedSerial{0};  // render -> worker: last Continue taken
+    // render -> worker: the playing subtune has ended and the device is playing out what's
+    // left of it, so the worker should look for the Ended session soon.
+    std::atomic<bool> songEnding{false};
 
     // The UI parks the render thread while it replaces the output device.
     std::atomic<bool> parkRequest{false};

@@ -2,7 +2,7 @@
 //
 // The player's worker thread: runs the UI's commands. It reads and parses tunes, creates
 // sessions and fast-forwards them, hands them to the render thread and destroys the ones
-// it gives back. Long jobs (seeks, engine switches) check for new commands between chunks,
+// it gives back, and moves on to the next subtune when one has ended. Long jobs (seeks, engine switches) check for new commands between chunks,
 // so a newer command cuts them short, and commands that a later queued one makes moot
 // (a load before another load, a seek before another seek) are skipped. See player.h.
 
@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace flipsid::player_detail {
 
@@ -64,6 +65,17 @@ private:
     void handle(Command& command);
     void load(Command& command);
     void setRoms(const std::string& directory);
+    // SetSongEnd and SetLengthLookup, which any job takes in passing.
+    void setSongEnd(Command& command);
+    // Looks up the loaded tune's lengths again (lengths_).
+    void refreshLengths();
+    // Where a subtune of the loaded tune ends, as the render thread needs it.
+    SongEnd endOf(std::uint32_t subtune) const;
+    // How much of the playing subtune the render thread has still to render, when it
+    // has an end: for waking up in time for it.
+    std::optional<std::chrono::milliseconds> renderedUntilEnd() const;
+    // After a subtune played to its end: the next one, or a stop after the last.
+    void songEnded();
     // How replaceAt() ended: handed the session over, failed (reported), or cut short by a
     // command it leaves to the main loop (or by quitting).
     enum class Replaced { Done, Failed, CutShort };
@@ -127,6 +139,16 @@ private:
     std::uint32_t tuneId_ = 0;       // SessionInfo::tuneId of its sessions
     std::uint32_t loads_ = 0;        // tried, for the next tune's id
     std::shared_ptr<const C64Roms> roms_; // for every new session; null: none
+    // How subtunes end; until the UI says, they don't.
+    SongEndOptions endOptions_{.playForever = true};
+    SongLengthLookup lookup_;
+    std::shared_ptr<const std::vector<SubtuneLength>> lengths_; // the loaded tune's
+    // A subtune the render thread says has ended (Retired::Reason::Ended).
+    struct Ended {
+        std::uint32_t lineage;
+        SongEndReason reason;
+    };
+    std::optional<Ended> ended_;
     // How the newest session handed over maps its timeline to emulated time.
     struct Timeline {
         std::int64_t offset = 0;

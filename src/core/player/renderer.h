@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The player's render thread: plays the current Session into the AudioRing. See player.h.
+// The player's render thread: plays the current Session into the AudioRing, and ends it
+// where the subtune ends (song_end.h). See player.h.
 //
 // Real-time rules: no allocation, logging or I/O, and no locks while there's audio to
 // render (it sleeps on the Wakeup's mutex only when there's nothing to do). Sessions are
@@ -13,12 +14,14 @@
 
 #include <flipsid/common/audio_ring.h>
 #include <flipsid/player/session.h>
+#include <flipsid/player/song_end.h>
 #include <flipsid/player/stream_map.h>
 
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -72,8 +75,21 @@ private:
     void write(const float* frames, std::size_t count);
     void releaseHoldNow();
 
+    // The song end (SongEnd), in the current session's frames.
+    void applyEnd(const SongEnd& end);
+    // Whether frames [position, position + count) of the timeline reach into the fade-out,
+    // and applies it to them in place.
+    bool inFadeOut(std::uint64_t position, std::size_t count) const;
+    void fadeOut(float* frames, std::size_t count, std::uint64_t position) const;
+    // Ends the stream here: nothing more is rendered, and once the device has played what's
+    // in the ring, the session goes back to the worker as Ended.
+    void reachEnd(SongEndReason reason);
+    bool silenceReached() const;
+    void clearEnd();
+
     void retire(Retired::Reason reason, std::unique_ptr<Session>& session,
-                std::optional<std::uint32_t> hold = std::nullopt, std::uint64_t resumeFrame = 0);
+                std::optional<std::uint32_t> hold = std::nullopt, std::uint64_t resumeFrame = 0,
+                SongEndReason endReason = SongEndReason::Length);
     void drainBacklog();
     void publishPosition();
     void publishStatus();
@@ -98,6 +114,14 @@ private:
     bool flushPending_ = false;
     // Released once the new audio is in the ring; the newest token when several pile up.
     std::optional<std::uint32_t> holdToRelease_;
+
+    // Where the current subtune ends, on its timeline (applyEnd()).
+    std::uint64_t endFrame_ = std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t fadeFrames_ = 0;
+    std::uint64_t silenceFrames_ = 0; // 0: silence doesn't end it
+    SilenceDetector silence_;
+    bool endReached_ = false; // nothing more to render; waiting for the device
+    SongEndReason endReason_ = SongEndReason::Length;
 
     static constexpr std::size_t backlogCapacity = 16;
     std::array<Retired, backlogCapacity> backlog_;
