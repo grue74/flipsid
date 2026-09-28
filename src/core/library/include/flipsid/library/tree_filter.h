@@ -74,7 +74,7 @@ public:
     void submit(std::shared_ptr<const LibraryIndex> index, std::string text);
     // The latest finished result, or null (none yet, or cleared).
     std::shared_ptr<const TreeFilterResult> result() const;
-    // Forgets the result and cancels what's running.
+    // Forgets the result, and the index it was for, and cancels what's running.
     void clear();
     // Whether a submitted text hasn't finished yet.
     bool busy() const;
@@ -92,6 +92,9 @@ private:
     std::optional<Job> pending_;
     bool running_ = false; // a job is being worked on
     bool stopping_ = false;
+    // clear() asks the thread to let go of its last result, which holds an index (and its
+    // sources, about 40 MB for HVSC) that the app may have replaced.
+    bool forget_ = false;
     std::uint64_t submitted_ = 0; // jobs asked for, to drop results clear() overtook
     std::atomic<bool> cancel_{false};
     std::shared_ptr<const TreeFilterResult> result_;

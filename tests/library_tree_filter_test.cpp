@@ -16,8 +16,10 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace flipsid {
@@ -179,4 +181,37 @@ TEST_CASE("tree filter: the worker runs the latest text and wakes its owner")
 }
 
 } // namespace
+TEST_CASE("tree filter: the worker lets go of an index once cleared")
+{
+    const FakeCollection collection;
+    auto index = test::buildFakeIndex(collection);
+    const std::weak_ptr<const library::LibraryIndex> watch = index;
+    std::mutex mutex;
+    std::condition_variable done;
+    library::TreeFilterWorker worker([&] {
+        std::lock_guard lock(mutex);
+        done.notify_all();
+    });
+    worker.submit(index, "rob");
+    {
+        std::unique_lock lock(mutex);
+        REQUIRE(waitFor(done, lock, std::chrono::seconds(10), [&] {
+            lock.unlock();
+            const bool finished = worker.result() != nullptr && !worker.busy();
+            lock.lock();
+            return finished;
+        }));
+    }
+
+    // The app has replaced the index (a rescan) and the filter box is empty: nothing may
+    // keep the old one, with its sources, alive.
+    worker.clear();
+    index.reset();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!watch.expired() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(watch.expired());
+}
+
 } // namespace flipsid

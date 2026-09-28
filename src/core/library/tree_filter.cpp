@@ -191,11 +191,15 @@ std::shared_ptr<const TreeFilterResult> TreeFilterWorker::result() const
 
 void TreeFilterWorker::clear()
 {
-    std::lock_guard lock(mutex_);
-    ++submitted_;
-    pending_.reset();
-    cancel_ = true;
-    result_.reset();
+    {
+        std::lock_guard lock(mutex_);
+        ++submitted_;
+        pending_.reset();
+        cancel_ = true;
+        result_.reset();
+        forget_ = thread_.joinable();
+    }
+    wake_.notify_one();
 }
 
 bool TreeFilterWorker::busy() const
@@ -209,24 +213,35 @@ void TreeFilterWorker::run()
     // The last finished result, which the next text may narrow; this thread's alone.
     std::shared_ptr<const TreeFilterResult> last;
     for (;;) {
-        Job job;
+        std::optional<Job> job;
         std::uint64_t serial = 0;
+        bool forget = false;
         {
             std::unique_lock lock(mutex_);
-            wake_.wait(lock, [this] { return stopping_ || pending_.has_value(); });
+            wake_.wait(lock, [this] { return stopping_ || forget_ || pending_.has_value(); });
             if (stopping_) {
                 return;
             }
-            job = std::move(*pending_);
-            pending_.reset();
-            serial = submitted_;
-            cancel_ = false;
-            running_ = true;
+            forget = forget_;
+            forget_ = false;
+            if (pending_) {
+                job = std::move(pending_);
+                pending_.reset();
+                serial = submitted_;
+                cancel_ = false;
+                running_ = true;
+            }
         }
-        const TreeFilterResult* previous =
-            last != nullptr && last->index == job.index ? last.get() : nullptr;
+        // Outside the lock: freeing an index takes a while.
+        if (forget || (job && last != nullptr && last->index != job->index)) {
+            last.reset();
+        }
+        if (!job) {
+            continue;
+        }
+        const TreeFilterResult* previous = last.get();
         auto result = std::make_shared<const TreeFilterResult>(
-            filterTree(std::move(job.index), job.text, previous, &cancel_));
+            filterTree(std::move(job->index), job->text, previous, &cancel_));
         bool published = false;
         {
             std::lock_guard lock(mutex_);
