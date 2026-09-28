@@ -313,7 +313,6 @@ App::App() = default;
 App::~App()
 {
     // Their threads wake the loop through SDL's event queue, so they go before SDL does.
-    songLengthsLoader_.reset();
     library_.reset();
     browserFilter_.reset();
     stopAudio();
@@ -358,9 +357,6 @@ int App::run(const CommandLine& commandLine)
     }
     // Before the window and the audio device, which they describe.
     loadSettings(pref);
-    // On a thread of its own meanwhile; a tune loaded before it's done gets its length
-    // when it is.
-    loadSongLengths();
 
     SDL_SetAppMetadata("flipSID", versionString, bundleId);
     // SDL keeps the display awake by default (a game's choice); a music player shouldn't.
@@ -413,7 +409,6 @@ int App::run(const CommandLine& commandLine)
     noteWindowPlacement();
     notePanels();
     saveSettings();
-    songLengthsLoader_.reset();
     stopAudio();
     logInfo("quit after %llu frames", static_cast<unsigned long long>(framesRendered_));
     shutdownVideo();
@@ -767,7 +762,6 @@ void App::runLoop()
                 handleEvent(event);
             }
         }
-        pollSongLengths();
         // Also while the window is hidden, so the log still hears about loads and errors.
         if (player_) {
             updatePlayer();

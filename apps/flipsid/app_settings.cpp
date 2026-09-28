@@ -329,8 +329,6 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     if (romsChanged) {
         logPath("ROM folder", changed.romDirectory);
     }
-    const bool lengthsMoved = changed.hvscPath != settings_.hvscPath ||
-                              changed.songlengthsPath != settings_.songlengthsPath;
     settings_.hvscPath = changed.hvscPath;
     settings_.songlengthsPath = changed.songlengthsPath;
     settings_.stilPath = changed.stilPath;
@@ -341,10 +339,7 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     settingsChanged();
     checkSettingsPaths();
     applySongEnd();
-    applyLibrarySources();
-    if (lengthsMoved) {
-        loadSongLengths();
-    }
+    applyLibrarySources(); // Songlengths.md5 too: the player gets it with the new index
 
     if (romsChanged && player_) {
         player_->setRomDirectory(settings_.romDirectory);

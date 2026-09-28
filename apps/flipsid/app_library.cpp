@@ -89,6 +89,7 @@ void App::updateLibrary()
     if (libraryStatus_.generation != libraryGeneration_) {
         libraryGeneration_ = libraryStatus_.generation;
         scheduler_.requestFrame();
+        takeSongLengths(library_->index().get());
         // A new index (a rescan, other settings): the browser's filter again, on it.
         if (!browserFilterText_.empty()) {
             filteredIndex_ = library_->index();

@@ -149,12 +149,10 @@ private:
     // What the UI shows before there's a player: the saved settings.
     const PlayerSnapshot& snapshotBeforePlayer();
 
-    // Song lengths and ends (app_song_end.cpp). Songlengths.md5 from the settings' paths
-    // (a standalone one, or HVSC's own), loaded on a thread of its own and handed to the
-    // player as its length lookup; the song-end settings, for the player.
-    std::filesystem::path songLengthsFile() const;
-    void loadSongLengths();    // at startup, and again when the paths change
-    void pollSongLengths();    // takes a finished load
+    // Song lengths and ends (app_song_end.cpp). The library's Songlengths.md5 (a
+    // standalone one, or HVSC's own), handed to the player as its length lookup; the
+    // song-end settings, for the player.
+    void takeSongLengths(const library::LibraryIndex* index); // a new index's, if new
     void installSongLengths(); // gives the player the database (or none)
     SongEndOptions songEndOptions() const;
     void applySongEnd();       // the settings' song ends, to the player and the UI
@@ -226,9 +224,7 @@ private:
     std::shared_ptr<const library::LibraryIndex> filteredIndex_; // what the filter ran on
     PlayerSnapshot beforePlayer_;
 
-    std::unique_ptr<library::SongLengthsLoader> songLengthsLoader_;
-    std::shared_ptr<const library::SongLengths> songLengths_;
-    std::filesystem::path songLengthsFile_; // loaded or being loaded; empty: none
+    std::shared_ptr<const library::SongLengths> songLengths_; // the player's lookup's
 
     std::uint32_t wakeEvent_ = 0;
     std::atomic<bool> wakePending_ = false;
