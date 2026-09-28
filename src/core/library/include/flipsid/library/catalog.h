@@ -90,10 +90,14 @@ struct CatalogFile {
 };
 
 struct Catalog {
-    static constexpr std::uint32_t cacheSchema = 1;
+    // 2: parserVersion.
+    static constexpr std::uint32_t cacheSchema = 2;
 
     std::string root;          // the collection's folder, UTF-8 (fileio::utf8FromPath())
     unsigned hvscVersion = 0;  // readHvscVersion(), 0 when it isn't HVSC or doesn't say
+    // The tuneParserVersion its headers were read with. A cache from another one is still
+    // shown while the scan reads every file again.
+    std::uint32_t parserVersion = tuneParserVersion;
     // folders[0] is the root; a folder comes after its parent, and each folder's files are
     // contiguous in files, in the folders' order.
     std::vector<CatalogFolder> folders;
@@ -127,7 +131,9 @@ TuneInfo tuneInfoFromFields(const TuneHeaderFields& fields);
 bool saveCatalog(const std::filesystem::path& file, const Catalog& catalog, std::string& error);
 // Reads a cache that saveCatalog() wrote; nullopt with the reason in error when there's
 // none or it can't be used (another schema, corrupt, truncated). Checks every index and
-// text reference, so a damaged file can't make the index read out of bounds.
+// text reference, so a damaged file can't make the index read out of bounds, and that the
+// folders make a tree as a scan writes one (each path its parent's plus one name, none
+// twice), so a later scan can't be led around in it.
 std::optional<Catalog> loadCatalog(const std::filesystem::path& file, std::string& error);
 
 // The catalog as the cache holds it, and back; saveCatalog() and loadCatalog() without the

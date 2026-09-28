@@ -103,6 +103,11 @@ enum class TuneHeaderError : std::uint8_t {
 // A short English description, e.g. "not a PSID or RSID file".
 const char* describe(TuneHeaderError error);
 
+// What parseTuneHeader() and windows1252ToUtf8() make, as a number: the index cache keeps
+// their results (catalog.h), and a cache from another version is read again in full.
+// Bump it whenever either one's output changes.
+constexpr std::uint32_t tuneParserVersion = 1;
+
 // Reads the header of a PSID/RSID file (the whole file, or at least its header and the
 // data's first two bytes; dataSize counts only what's passed). Never reads past the span.
 std::optional<TuneInfo> parseTuneHeader(std::span<const std::uint8_t> file,

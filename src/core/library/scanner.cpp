@@ -906,6 +906,10 @@ ScanResult scanCollection(const fs::path& rootPath, std::shared_ptr<const Catalo
     if (previous != nullptr && previous->hvscVersion != version) {
         scanOptions.checkEveryFile = true;
     }
+    // Headers read by another version of the parser may read differently now.
+    if (previous != nullptr && previous->parserVersion != tuneParserVersion) {
+        scanOptions.rereadEverything = true;
+    }
 
     Scan scan(root, scanOptions.rereadEverything ? nullptr : previous.get(), scanOptions,
               progress, cancel);
@@ -999,8 +1003,10 @@ ScanResult scanCollection(const fs::path& rootPath, std::shared_ptr<const Catalo
     result.unreadableFolders = std::move(scan.unreadable());
     result.skippedFolders = std::move(scan.skipped());
 
-    // A file read again because its time changed may still be the same tune.
-    if (previous != nullptr && sameTunes(*catalog, *previous)) {
+    // A file read again because its time changed may still be the same tune. Headers from
+    // another parser version may read differently, whatever the files.
+    if (previous != nullptr && previous->parserVersion == catalog->parserVersion &&
+        sameTunes(*catalog, *previous)) {
         result.contentChanged = false;
         result.changed = !sameStamps(*catalog, *previous);
     } else {

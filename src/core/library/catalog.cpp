@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 namespace flipsid::library {
@@ -20,11 +21,11 @@ namespace {
 //   +24  MD5 of the payload (16 bytes)
 //   +40  payload
 //
-// The payload: the root (u32 size, UTF-8), u32 HVSC version, u32 folder, file and text
-// byte counts, the folder records, the file records, then the text. All numbers are
-// little-endian and records have fixed sizes, so the file is the same on every platform
-// (the modification times aren't comparable across platforms, but they're only ever
-// compared with the same machine's).
+// The payload: the root (u32 size, UTF-8), u32 HVSC version, u32 parser version, u32
+// folder, file and text byte counts, the folder records, the file records, then the text.
+// All numbers are little-endian and records have fixed sizes, so the file is the same on
+// every platform (the modification times aren't comparable across platforms, but they're
+// only ever compared with the same machine's).
 constexpr char magic[8] = {'f', 'l', 'i', 'p', 'S', 'I', 'D', 'i'};
 constexpr std::size_t headerSize = 40;
 // Far above HVSC #85's cache (about 12 MB), low enough to refuse a wrong file at once.
@@ -301,6 +302,7 @@ std::string serializeCatalog(const Catalog& catalog)
     w.u32(static_cast<std::uint32_t>(catalog.root.size()));
     w.bytes(catalog.root.data(), catalog.root.size());
     w.u32(catalog.hvscVersion);
+    w.u32(catalog.parserVersion);
     w.u32(static_cast<std::uint32_t>(catalog.folders.size()));
     w.u32(static_cast<std::uint32_t>(catalog.files.size()));
     w.u32(static_cast<std::uint32_t>(catalog.text.size()));
@@ -357,6 +359,7 @@ std::optional<Catalog> deserializeCatalog(std::string_view data, std::string& er
     const std::uint32_t rootSize = r.u32();
     catalog.root = std::string(r.bytes(rootSize));
     catalog.hvscVersion = r.u32();
+    catalog.parserVersion = r.u32();
     const std::uint32_t folderCount = r.u32();
     const std::uint32_t fileCount = r.u32();
     const std::uint32_t textSize = r.u32();
@@ -424,13 +427,48 @@ std::optional<Catalog> deserializeCatalog(std::string_view data, std::string& er
     if (r.failed()) {
         return fail(error, "the cache is truncated");
     }
-    // Files must be where their folders say, as scans write them.
+    // Files must be where their folders say, as scans write them: each folder's after the
+    // one before's.
+    std::uint32_t nextFile = 0;
     for (std::uint32_t i = 0; i < folderCount; ++i) {
         const CatalogFolder& folder = catalog.folders[i];
+        if (folder.firstFile != nextFile) {
+            return fail(error, "the cache's folders and files don't match");
+        }
+        nextFile += folder.fileCount;
         for (std::uint32_t f = 0; f < folder.fileCount; ++f) {
-            if (catalog.files[folder.firstFile + f].folder != i) {
+            const CatalogFile& file = catalog.files[folder.firstFile + f];
+            const std::string_view name = catalog.view(file.name);
+            if (file.folder != i || name.empty() || name.find('/') != std::string_view::npos) {
                 return fail(error, "the cache's folders and files don't match");
             }
+        }
+    }
+    if (nextFile != fileCount) {
+        return fail(error, "the cache's folders and files don't match");
+    }
+    // A tree, as a scan makes it: the root's path is empty, and every other folder's is its
+    // parent's plus '/' and a name, each path once. A later scan looks folders up by path.
+    std::unordered_set<std::string_view> paths;
+    paths.reserve(folderCount);
+    for (std::uint32_t i = 0; i < folderCount; ++i) {
+        const CatalogFolder& folder = catalog.folders[i];
+        const std::string_view path = catalog.view(folder.path);
+        if (i == 0) {
+            if (!path.empty()) {
+                return fail(error, "the cache's root folder has a path");
+            }
+        } else {
+            const std::string_view parent = catalog.view(catalog.folders[folder.parent].path);
+            const std::size_t nameStart = parent.empty() ? 0 : parent.size() + 1;
+            if (path.size() <= nameStart || path.substr(0, parent.size()) != parent ||
+                (!parent.empty() && path[parent.size()] != '/') ||
+                path.find('/', nameStart) != std::string_view::npos) {
+                return fail(error, "the cache has a folder that isn't in its parent");
+            }
+        }
+        if (!paths.insert(path).second) {
+            return fail(error, "the cache has a folder twice");
         }
     }
     return catalog;

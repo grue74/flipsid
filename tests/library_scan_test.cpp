@@ -28,6 +28,7 @@ namespace fs = std::filesystem;
 using library::Catalog;
 using library::CatalogFile;
 using library::CatalogFileStatus;
+using library::CatalogFolder;
 using library::ScanResult;
 using test::FakeCollection;
 
@@ -217,6 +218,16 @@ TEST_CASE("scan: a later scan reads only what changed")
         const ScanResult again = scan(collection, first.catalog, reread);
         CHECK(again.stats.filesRead == 7);
         CHECK_FALSE(again.contentChanged);
+    }
+    SUBCASE("a catalog read by another version of the header parser: every file again")
+    {
+        auto older = std::make_shared<Catalog>(*first.catalog);
+        older->parserVersion = library::tuneParserVersion - 1;
+        const ScanResult again = scan(collection, older);
+        CHECK(again.stats.filesRead == 7);
+        CHECK(again.changed);
+        CHECK(again.contentChanged);
+        CHECK(again.catalog->parserVersion == library::tuneParserVersion);
     }
     SUBCASE("a catalog of another root is ignored")
     {
@@ -423,6 +434,45 @@ TEST_CASE("index cache: damaged, foreign and missing files are refused")
         SUBCASE("file range")
         {
             catalog.folders[0].fileCount = static_cast<std::uint32_t>(catalog.files.size() + 1);
+        }
+        // Records in bounds that don't make a tree, which would lead a later scan around.
+        const auto folderNamed = [&catalog](std::string_view path) {
+            for (CatalogFolder& folder : catalog.folders) {
+                if (catalog.view(folder.path) == path) {
+                    return &folder;
+                }
+            }
+            FAIL("no folder " << path);
+            return &catalog.folders[0];
+        };
+        SUBCASE("a folder without a path")
+        {
+            folderNamed("DOCUMENTS")->path = {};
+        }
+        SUBCASE("a folder with its parent's path")
+        {
+            folderNamed("MUSICIANS/H")->path = folderNamed("MUSICIANS")->path;
+        }
+        SUBCASE("a folder under the wrong parent")
+        {
+            folderNamed("MUSICIANS/H/Hubbard_Rob")->parent = 0;
+        }
+        SUBCASE("the root with a path")
+        {
+            catalog.folders[0].path = folderNamed("MUSICIANS")->path;
+        }
+        SUBCASE("a file without a name")
+        {
+            catalog.files[0].name = {};
+        }
+        SUBCASE("a file in no folder's range")
+        {
+            const auto folder =
+                std::find_if(catalog.folders.begin(), catalog.folders.end(),
+                             [](const CatalogFolder& f) { return f.fileCount > 1; });
+            REQUIRE(folder != catalog.folders.end());
+            ++folder->firstFile;
+            --folder->fileCount;
         }
         CHECK_FALSE(library::deserializeCatalog(library::serializeCatalog(catalog), error));
         CHECK_FALSE(error.empty());
