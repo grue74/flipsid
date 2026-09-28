@@ -78,6 +78,15 @@ public:
     // Commando.sid": relative to the HVSC root, with '/'. Empty when there was none.
     std::string_view pathHint(const Md5& md5) const;
 
+    // One entry, for going through the whole database (the library lists a tune for each
+    // entry when there's no collection): i is 0..size()-1, in MD5 order.
+    struct EntryView {
+        Md5 md5;
+        std::span<const std::uint32_t> lengthsMs; // as lengthsMs(md5)
+        std::string_view pathHint;                // as pathHint(md5)
+    };
+    EntryView entry(std::size_t i) const;
+
     // Heap bytes held, for the log.
     std::size_t memoryBytes() const;
 

@@ -18,6 +18,7 @@ add_executable(flipsid_tests
     engines_resid_rand_test.cpp
     library_buglist_test.cpp
     library_hvsc_test.cpp
+    library_index_test.cpp
     library_md5_test.cpp
     library_scan_test.cpp
     library_song_lengths_test.cpp

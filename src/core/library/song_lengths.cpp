@@ -264,6 +264,14 @@ std::string_view SongLengths::pathHint(const Md5& md5) const
     return std::string_view(paths_).substr(entry->pathBegin, entry->pathSize);
 }
 
+SongLengths::EntryView SongLengths::entry(std::size_t i) const
+{
+    const Entry& record = entries_[i];
+    return {record.md5,
+            {lengths_.data() + record.lengthsBegin, record.lengthCount},
+            std::string_view(paths_).substr(record.pathBegin, record.pathSize)};
+}
+
 std::size_t SongLengths::memoryBytes() const
 {
     return entries_.capacity() * sizeof(Entry) + lengths_.capacity() * sizeof(std::uint32_t) +
