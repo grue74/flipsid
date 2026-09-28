@@ -34,9 +34,10 @@ using widgets::textDim;
 constexpr const char* filtersPopupName = "Filters";
 
 // The results table's columns; ColumnUserID is the SortKey. Stretch columns share what the
-// fixed ones leave by weight. SIDs and Format start hidden: in the default layout's 600 pt
-// they'd leave the text columns too narrow to read, and the table's context menu (a
-// right-click on the header) shows them.
+// fixed ones leave by weight. Released, Path, SIDs and Format start hidden: in the default
+// layout's 460 pt (a tab with the Browser) they'd leave Title and Author too narrow to
+// read, and the table's context menu (a right-click on the header) shows them. Tune Info
+// has the selected tune's path and release anyway.
 struct Column {
     const char* name;
     SortKey key;
@@ -48,10 +49,11 @@ struct Column {
 constexpr Column columns[] = {
     {"Title", SortKey::Title, 3.0f, nullptr, ImGuiTableColumnFlags_NoHide},
     {"Author", SortKey::Author, 2.2f, nullptr},
-    {"Released", SortKey::Released, 2.2f, nullptr},
-    {"Path", SortKey::Path, 2.6f, nullptr},
-    // Big counts and long tunes are what one sorts these for.
-    {"Subtunes", SortKey::Subtunes, 0.0f, "256", ImGuiTableColumnFlags_PreferSortDescending},
+    {"Released", SortKey::Released, 2.2f, nullptr, ImGuiTableColumnFlags_DefaultHide},
+    {"Path", SortKey::Path, 2.6f, nullptr, ImGuiTableColumnFlags_DefaultHide},
+    // Big counts and long tunes are what one sorts these for. "Songs", as in the Browser:
+    // "Subtunes" made the column twice as wide as its numbers.
+    {"Songs", SortKey::Subtunes, 0.0f, "256", ImGuiTableColumnFlags_PreferSortDescending},
     {"Length", SortKey::Length, 0.0f, "00:00", ImGuiTableColumnFlags_PreferSortDescending},
     {"Chip", SortKey::Chip, 0.0f, "unknown"},
     {"SIDs", SortKey::Sids, 0.0f, "3",

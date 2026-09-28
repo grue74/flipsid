@@ -228,8 +228,8 @@ std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& 
 
     if (details_.empty) {
         ImGui::Spacing();
-        dimWrapped("Select a tune in the Browser to see what's known about it: its header, "
-                   "song lengths, STIL entry and known bugs.");
+        dimWrapped("Select a tune in the Browser or Search to see what's known about it: its "
+                   "header, song lengths, STIL entry and known bugs.");
         ImGui::End();
         return reveal;
     }

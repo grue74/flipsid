@@ -913,6 +913,8 @@ void App::runDebugAction()
             scheduler_.requestFrame();
         }
     } else if (action.starts_with("search:")) {
+        // As Cmd/Ctrl+F and typing would: Search shares the Browser's tabs.
+        mainWindow_.searchPanel().focus();
         mainWindow_.searchPanel().setText(action.substr(7));
     } else if (action.starts_with("filter:")) {
         library::SearchFilters filters = mainWindow_.searchPanel().query().filters;
