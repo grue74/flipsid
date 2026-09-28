@@ -1632,11 +1632,19 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   it "(file name)".
 - **One file dialog at a time** (#207): File > Open and the Settings pickers share a gate
   (`FileDialogGate`), since on macOS both are sheets on the one window and a second sheet
-  waits unseen. A request while one shows is logged and dropped. The gate never stays shut:
-  on macOS the app checks that the sheet attached (`NSWindow.attachedSheet`) right after
+  waits unseen. A request while one shows is logged and dropped. On macOS the gate never
+  stays shut: the app checks that the sheet attached (`NSWindow.attachedSheet`) right after
   asking SDL for it, and again when a request finds the gate shut; a dialog that didn't
   appear is logged as an error, the status bar says so, and the next request tries again.
   Cancels are logged too ("open dialog: closed without a file"). **[PROPOSED]**
+  - A retry while the cause lasts freezes the UI for 4–10 s before it fails the same way
+    (measured 4.1 s and 10.1 s on 2026-09-28; only the first failure is quick, about
+    50 ms). The wait is inside AppKit's `beginSheetModalForWindow:`, which returns only
+    after it logs "Unable to display". If the executable comes back during the wait, the
+    panel opens after all.
+  - Elsewhere there's no such check. SDL's xdg-desktop-portal dialog has no timeout, so a
+    portal that never sends its `Response` would keep the gate shut, as before the fix
+    (not seen, not tested).
   - The bug: in a 2026-09-28 debug session File > Open did nothing, with nothing in the
     log. macOS's out-of-process open panel service couldn't check the app's code
     (`SecCodeCopyGuestWithAttributes` failed with 100002, POSIX ENOENT: the running
@@ -1884,8 +1892,9 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      Browser, #147 Search, #148 Tune Info, and #154 song ends and #196 seeks (by ear).
      Done: #141. #136, #137 and #138 are merged but still marked `doing`.
    - Not built: SIDId player routines (#142) and the filters that need M4/M5 data (#209).
-   - Next: a subtune from the file name (`Tune.N.sid`, #208), p0. The File > Open
-     regression (#207) is fixed (§5), awaiting a hand test.
+   - After M2 (`7757726`…`96f5a3e`): the File > Open regression (#207) is fixed, and a
+     subtune from the file name (`Tune.N.sid`, #208) is built (§5). Both passed a scripted
+     review on 2026-09-28 and await a hand test (`verifying`).
    - Found during M2, no tasks yet: add to playlist from the Browser (M3); type-ahead in
      the Browser; selecting the file in Linux's file manager (FileManager1 over D-Bus);
      Show in Browser for folders and from search results; refreshing the library by
@@ -2049,7 +2058,10 @@ Which API the installed firmware supports must be verified before building on it
   Player window). The details are **[PROPOSED]**. Rejected: any number of digits (a year
   or an ID in a name would be logged as a missing subtune); `.psid`, `.rsid` and other
   extensions (the user asked for `.sid`); clamping an N that's too big to the last
-  subtune (it's more likely a mistake than a request for the last one).
+  subtune (it's more likely a mistake than a request for the last one). The cost: a
+  version number reads as a subtune, so `Tune v1.2.sid` plays subtune 2 "from the file
+  name" (verified 2026-09-28). Refusing a number after a digit ("1.2") would fix that, but
+  would also refuse `Commando 2.3.sid`. No file in HVSC #85 itself matches the rule.
 
 Made during M1 (2026-09) and **[PROPOSED]**, with the reasons in §2–§5. The rejected
 alternatives:
@@ -2222,6 +2234,12 @@ most worth a look. Each names the section with the details.
 - Search: ranking weights and every-word matching ("galway" ranks titles named Galway above
   Martin Galway's tunes), the 100 ms throttle, hidden columns (§5.4). **[PROPOSED]**
 - Status bar shows "Muted", or the volume below 0 dB (§5). **[PROPOSED]**
+- Subtune from the file name (#208): 1–3 digits after the last dot, `.sid` only, and an N
+  the tune hasn't got plays the start subtune. A version reads as a subtune
+  (`Tune v1.2.sid` plays 2): keep that, or refuse a number after a digit, which also
+  refuses `Commando 2.3.sid`? (§5, §10) **[PROPOSED]**
+- One file dialog at a time (#207): a retry while macOS still can't show the panel freezes
+  the UI for 4–10 s inside AppKit (§5). **[PROPOSED]**
 
 **Library, settings and song ends (M2)**
 
