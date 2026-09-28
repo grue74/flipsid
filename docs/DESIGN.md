@@ -1204,7 +1204,7 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | Group | Setting | v1 | Notes |
 |---|---|---|---|
 | Engine | Emulation: reSIDfp / classic reSID 1.0 | ✅ | §2.4 |
-| Chip | Model 6581 / 8580 + force (vs. default only when the header is unknown) | ✅ | |
+| Chip | Model 6581 / 8580: the profile always plays it | ✅ | Decided 2026-09-29: the header picks the profile, the profile decides the chip |
 | Chip | Chip preset, one per model: 6581R2, 6581R3, 6581R4 (SOASC); 8580R5 (SOASC); Default; Custom | ✅ | Built 2026-09 (#202): named after the real chip it was fitted to, sets that model's settings in both engines (§2.4) |
 | Filter | Filter on/off | ✅ | |
 | Filter | reSIDfp 6581 filter curve | ✅ | "Filter character" slider |
@@ -1240,11 +1240,14 @@ the editor (#156) and loading the file in the app come next. **[PROPOSED]**
 
 - A `Profile` is an `id`, a `name`, a `model` (6581 or 8580), the `EngineSettings` (§2.4)
   and a `gainDb` (±24 dB).
-  - `model` is the chip the profile is for. It decides which chip's default the profile
-    suits, and it's the chip a tune gets when its header doesn't say.
-  - "Force" is the engine settings' `chip` (and `clock`): Auto follows the header, and a
-    model forces it on every tune. A forced chip is always the profile's `model`, and
-    reading a file that disagrees takes the forced one.
+  - **The profile defines the chip** (decided with the user, 2026-09-29): `model` is the
+    chip every tune plays on with this profile, whatever the header says. Chip
+    detection only decides *which profile* a tune gets (the resolution below). The
+    engine settings' `chip` is always the model; a file whose engine says otherwise is
+    corrected (noted), and one with no `model` takes its engine's chip.
+  - Multi-SID tunes play every chip as the profile's model, including the one HVSC #85
+    tune that mixes models, until per-chip multi-SID settings exist.
+  - The clock stays Auto (follow the header) or forced PAL/NTSC, per profile.
   - The sample rate isn't part of a profile, because the output decides it.
   - **Profiles grow.** Only the settings that are built are in the schema; unbuilt ones
     (the CIA model, the output stage, multi-SID) come later as new members. A member
@@ -1294,9 +1297,10 @@ the editor (#156) and loading the file in the app come next. **[PROPOSED]**
 1. Playlist entry override
 2. Subtune assignment `(md5, subtune)`
 3. Tune assignment `(md5)`
-4. Auto: the chip model from the PSID header flags → the user's default profile for that chip
-5. Unknown/either chip → the user's **global default profile** (a setting that picks the
-   6581 or 8580 default). *Future:* a heuristic guess (release year, STIL hints) before
+4. Chip detection: the PSID header says 6581 or 8580 → the user's default profile for that
+   chip
+5. The header says both (either) or unknown → the user's **global default profile** (a
+   setting that picks the 6581 or 8580 default). *Future:* a heuristic guess (release year, STIL hints) before
    falling back to the default.
 
 **Overrides are stored in both places.** A playlist entry can hold its own override, and
@@ -2309,9 +2313,8 @@ most worth a look. Each names the section with the details.
 
 **Profiles (M4)**
 
-- The profile model as built (#144): `model` plus the engine settings' Auto or forced
-  chip, instead of a separate force flag; the gain is stored but not applied yet (§4.2).
-  **[PROPOSED]**
+- The profile defines the chip, and chip detection only picks the profile (decided with
+  the user, 2026-09-29, §4.2). The gain is stored but not applied yet. **[PROPOSED]**
 - Profiles grow by new members, and unknown ones travel with the profile (decided with
   the user, 2026-09-29, §4.2).
 - Hash: FNV-1a 64 over canonical JSON (sorted keys) of the sound's members and the
@@ -2320,11 +2323,6 @@ most worth a look. Each names the section with the details.
 - The per-chip defaults and the unknown-chip default live in `profiles.json`; a save
   writes the whole list, and the last save wins (§4.2, §4.5). **[PROPOSED]**
 - Built-ins can't be edited, only duplicated (§4.2). **[PROPOSED]**
-- Does a profile always force its chip (an 8580 profile plays every tune as an 8580),
-  dropping "follow the tune's header" from profiles? The resolution already picks the
-  profile by the header's chip, so the two differ only for tunes that the user assigns
-  a profile of the other chip, and for multi-SID tunes that mix models (one in HVSC
-  #85). Needed for #150 (§4.2). **[OPEN]**
 
 **Library, settings and song ends (M2)**
 

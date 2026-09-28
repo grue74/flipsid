@@ -113,9 +113,12 @@ TEST_CASE("profiles: the built-ins")
     CHECK(p8580.name == "Default 8580");
     CHECK(p6581.model == ChipModel::Mos6581);
     CHECK(p8580.model == ChipModel::Mos8580);
-    // The app's defaults, header following.
-    CHECK(p6581.engine == EngineSettings{});
-    CHECK(p8580.engine == EngineSettings{});
+    // The app's defaults, with the profile's chip.
+    EngineSettings expected;
+    expected.chip = ChipModel::Mos6581;
+    CHECK(p6581.engine == expected);
+    expected.chip = ChipModel::Mos8580;
+    CHECK(p8580.engine == expected);
     CHECK(builtInProfile(ChipModel::Auto) == p6581);
     CHECK(isBuiltIn(builtIn6581Id));
     CHECK(isBuiltIn(builtIn8580Id));
@@ -128,18 +131,20 @@ TEST_CASE("profiles: normalize")
 {
     Profile profile;
     profile.engine.sampleRate = 96000;
-    profile.engine.chip = ChipModel::Mos8580;
+    profile.model = ChipModel::Mos8580;
+    profile.engine.chip = ChipModel::Auto;
     profile.gainDb = 100.0;
     normalize(profile);
     CHECK(profile.engine.sampleRate == EngineSettings{}.sampleRate);
-    CHECK(profile.model == ChipModel::Mos8580); // a forced chip is the profile's
+    CHECK(profile.engine.chip == ChipModel::Mos8580); // the profile decides the chip
     CHECK(profile.gainDb == maxGainDb);
 
     profile.model = ChipModel::Auto;
-    profile.engine.chip = ChipModel::Auto;
+    profile.engine.chip = ChipModel::Mos8580;
     profile.gainDb = std::numeric_limits<double>::quiet_NaN();
     normalize(profile);
     CHECK(profile.model == ChipModel::Mos6581);
+    CHECK(profile.engine.chip == ChipModel::Mos6581);
     CHECK(profile.gainDb == 0.0);
 }
 
@@ -194,7 +199,7 @@ TEST_CASE("profiles: members this version doesn't know travel with the profile")
     // Sorted at every level; arrays as they were.
     CHECK(profile.extra ==
           R"({"ciaModel":"8521","engine":{"aNested":{"x":2,"y":1},"newKnob":0.25},"zeta":[2,1]})");
-    CHECK(profile.engine.chip == ChipModel::Mos8580);
+    CHECK(profile.model == ChipModel::Mos8580); // no model: the engine's chip
 
     // They count in the hash...
     Profile without = profile;
@@ -328,7 +333,7 @@ TEST_CASE("profiles file: read forgivingly")
             { "id": "a", "name": "A", "model": "8580", "gainDb": 99,
               "engine": { "engine": "resid", "chip": "sixtyfive" } },
             { "id": "b", "model": "6581", "engine": { "chip": "8580" } },
-            { "name": "No id" },
+            { "name": "No id", "engine": { "chip": "8580" } },
             { "id": "a", "name": "A again" },
             { "id": "6bf9a649-0ee7-4561-a08f-94079cf2a893", "name": "Fake built-in" },
             42,
@@ -343,15 +348,18 @@ TEST_CASE("profiles file: read forgivingly")
     CHECK(a.model == ChipModel::Mos8580);
     CHECK(a.gainDb == 0.0);
     CHECK(a.engine.engine == Engine::ReSid);
-    CHECK(a.engine.chip == ChipModel::Auto);
+    CHECK(a.engine.chip == ChipModel::Mos8580);
     CHECK(anyNoteMentions(read.notes, "profiles[0].gainDb"));
     CHECK(anyNoteMentions(read.notes, "profiles[0].engine.chip"));
 
     const Profile& b = set.userProfiles()[1];
     CHECK(b.name == "Untitled");
-    CHECK(b.model == ChipModel::Mos8580); // the forced chip wins
-    CHECK(anyNoteMentions(read.notes, "profiles[1].model"));
+    CHECK(b.model == ChipModel::Mos6581); // the model decides
+    CHECK(b.engine.chip == ChipModel::Mos6581);
+    CHECK(anyNoteMentions(read.notes, "profiles[1].engine.chip: not the profile's model"));
 
+    // Without a model, the engine's chip is the one.
+    CHECK(set.userProfiles()[2].model == ChipModel::Mos8580);
     CHECK(isUuid(set.userProfiles()[2].id));
     CHECK(anyNoteMentions(read.notes, "profiles[2].id"));
     CHECK(set.userProfiles()[3].name == "A again");

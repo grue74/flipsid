@@ -34,9 +34,9 @@ struct Profile {
 
     std::string id;   // a UUID (lowercase), or anything unique a file brings
     std::string name; // as the UI shows it
-    // The chip the profile is for (Mos6581 or Mos8580): which chip's default it can be,
-    // and the model a tune whose header doesn't say gets. engine.chip Auto follows the
-    // tune's header; a model there forces it on every tune, and then it's this one too.
+    // The chip the profile plays every tune on (Mos6581 or Mos8580), whatever the tune's
+    // header says: the header only decides which profile a tune gets (the defaults in
+    // profile_store.h). engine.chip is always this model (normalize()).
     ChipModel model = ChipModel::Mos6581;
     // sampleRate isn't part of a profile: the output decides it.
     EngineSettings engine;
@@ -78,8 +78,8 @@ Profile builtInProfile(ChipModel model);
 // A new random (version 4) UUID, lowercase.
 std::string newProfileId();
 
-// Makes a profile consistent: the sample rate the default, and a forced chip the
-// profile's model.
+// Makes a profile consistent: the sample rate the default, and the engine's chip the
+// profile's model (Auto becomes Mos6581).
 void normalize(Profile& profile);
 
 // The content hash of the profile's sound: "fnv1a64:" and 16 hex digits over its

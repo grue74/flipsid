@@ -28,7 +28,8 @@
 namespace flipsid {
 
 // Which profile a tune gets when nothing more specific picks one (DESIGN §4.2's
-// resolution, steps 4 and 5).
+// resolution, steps 4 and 5): chip detection picks the profile by the tune's header, and
+// the profile then decides the chip.
 struct ProfileDefaults {
     std::string for6581{builtIn6581Id}; // tunes whose header says 6581
     std::string for8580{builtIn8580Id}; // tunes whose header says 8580

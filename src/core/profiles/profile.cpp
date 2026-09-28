@@ -70,6 +70,7 @@ Profile builtInProfile(ChipModel model)
         profile.name = "Default 6581";
         profile.model = ChipModel::Mos6581;
     }
+    normalize(profile);
     return profile;
 }
 
@@ -104,11 +105,10 @@ std::string newProfileId()
 void normalize(Profile& profile)
 {
     profile.engine.sampleRate = EngineSettings{}.sampleRate;
-    if (profile.engine.chip != ChipModel::Auto) {
-        profile.model = profile.engine.chip;
-    } else if (profile.model == ChipModel::Auto) {
+    if (profile.model == ChipModel::Auto) {
         profile.model = ChipModel::Mos6581;
     }
+    profile.engine.chip = profile.model;
     profile.gainDb =
         std::isfinite(profile.gainDb) ? std::clamp(profile.gainDb, -maxGainDb, maxGainDb) : 0.0;
 }
@@ -177,8 +177,9 @@ bool readProfile(const json::Reader& reader, Profile& profile)
         profile.name = "Untitled";
         reader.note("name", "missing; calling it \"Untitled\"");
     }
-    if (const auto index = reader.oneOf("model", modelKeys)) {
-        profile.model = modelFromKeyIndex(*index);
+    const auto modelIndex = reader.oneOf("model", modelKeys);
+    if (modelIndex) {
+        profile.model = modelFromKeyIndex(*modelIndex);
     }
     if (const auto gain = reader.number("gainDb", -maxGainDb, maxGainDb)) {
         profile.gainDb = *gain;
@@ -190,9 +191,13 @@ bool readProfile(const json::Reader& reader, Profile& profile)
         reader.note("engine", why + "; using the defaults");
         profile.engine = EngineSettings{};
     }
-    if (profile.engine.chip != ChipModel::Auto && profile.engine.chip != profile.model &&
-        reader.get("model") != nullptr) {
-        reader.note("model", "the engine forces the other chip; the profile is for that one");
+    if (profile.engine.chip != ChipModel::Auto && profile.engine.chip != profile.model) {
+        if (modelIndex) {
+            engine.note("chip", "not the profile's model; the model decides");
+        } else {
+            // A file without a model (written by hand): its engine's chip is the one.
+            profile.model = profile.engine.chip;
+        }
     }
     normalize(profile);
 
