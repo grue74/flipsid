@@ -254,6 +254,28 @@ TEST_CASE("Player stop goes back to the start, paused")
     checkNoUnderruns(rig.output, 0);
 }
 
+TEST_CASE("Player doesn't call a stopped tune playing while the next one loads")
+{
+    Rig rig(/*startDevice=*/true);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    player.load(data, "a.sid");
+    REQUIRE(waitUntilIdle(player));
+    player.stop();
+    REQUIRE(waitUntilIdle(player));
+    REQUIRE(player.snapshot().state == PlayState::Stopped);
+
+    // Every snapshot until b.sid plays: "Playing" only ever with b.sid.
+    player.load(data, "b.sid");
+    bool oldTunePlaying = false;
+    REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) {
+        const bool b = s.tune && s.tune->path == "b.sid";
+        oldTunePlaying = oldTunePlaying || (s.state == PlayState::Playing && !b);
+        return b && s.state == PlayState::Playing;
+    }));
+    CHECK_FALSE(oldTunePlaying);
+}
+
 TEST_CASE("Player switches subtunes")
 {
     Rig rig;

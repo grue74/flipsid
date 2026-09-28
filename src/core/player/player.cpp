@@ -62,6 +62,11 @@ struct Player::Impl {
     std::uint32_t heardTuneId = 0; // of the last session heard
     SongEndOptions songEnd{.playForever = true}; // until setSongEnd()
     std::uint32_t endStopsSeen = 0; // WorkerStatus::endStops
+    // A load unpauses at once (startTransition()), but until the worker has taken it the
+    // snapshot's tune is the old one: it keeps the old one's state until then, so a
+    // stopped tune isn't reported playing while the next loads.
+    std::optional<PlayState> stateWhileLoading;
+    std::uint32_t loadCommand = 0;
     PlayerSnapshot snapshot;
 };
 
@@ -241,8 +246,10 @@ void Player::load(std::string path, std::uint32_t subtune)
     command.kind = Command::Kind::LoadFile;
     command.name = std::move(path);
     command.subtune = subtune;
+    impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->startTransition(command, true);
     impl_->send(std::move(command));
+    impl_->loadCommand = impl_->commandsSent;
 }
 
 void Player::load(std::span<const std::uint8_t> data, std::string name, std::uint32_t subtune)
@@ -252,8 +259,10 @@ void Player::load(std::span<const std::uint8_t> data, std::string name, std::uin
     command.name = std::move(name);
     command.data.assign(data.begin(), data.end());
     command.subtune = subtune;
+    impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->startTransition(command, true);
     impl_->send(std::move(command));
+    impl_->loadCommand = impl_->commandsSent;
 }
 
 void Player::play()
@@ -525,8 +534,14 @@ const PlayerSnapshot& Player::snapshot()
     // for until then (a switch asked for while paused holds the output instead).
     s.busy = !idle || (s.switchingEngine && !d.paused) || output.held();
 
+    if (d.stateWhileLoading &&
+        static_cast<std::int32_t>(w.commandsDone - d.loadCommand) >= 0) {
+        d.stateWhileLoading.reset();
+    }
     if (!hasTune) {
         s.state = PlayState::Empty;
+    } else if (d.stateWhileLoading) {
+        s.state = *d.stateWhileLoading;
     } else if (d.stopped || (r.failed && idle)) {
         s.state = PlayState::Stopped;
     } else if (d.paused) {
