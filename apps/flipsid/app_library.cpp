@@ -12,9 +12,13 @@
 #include <flipsid/common/file_io.h>
 #include <flipsid/log/log.h>
 
+#include <SDL3/SDL_stdinc.h>
+
 #include <chrono>
 #include <exception>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace flipsid {
@@ -44,12 +48,66 @@ std::filesystem::path pathOf(const std::string& utf8)
     }
 }
 
+std::filesystem::path pathFromEnvironment(const char* name)
+{
+    const char* value = SDL_getenv(name); // UTF-8, on Windows too
+    return value != nullptr && *value != '\0' ? pathOf(value) : std::filesystem::path();
+}
+
+// Where the index cache goes: the per-user cache folder, which Windows' roaming profiles
+// don't copy to a server at every logon and logoff, and backups may leave out, since the
+// cache is rebuilt whenever it's missing. SDL has no call for it. Empty: none found.
+std::filesystem::path userCacheDir()
+{
+    namespace fs = std::filesystem;
+#if defined(_WIN32)
+    const fs::path local = pathFromEnvironment("LOCALAPPDATA");
+    return local.empty() ? fs::path() : local / "flipSID";
+#elif defined(__APPLE__)
+    const fs::path home = pathFromEnvironment("HOME");
+    return home.empty() ? fs::path() : home / "Library" / "Caches" / "flipSID";
+#else
+    if (const fs::path xdg = pathFromEnvironment("XDG_CACHE_HOME"); xdg.is_absolute()) {
+        return xdg / "flipSID";
+    }
+    const fs::path home = pathFromEnvironment("HOME");
+    return home.empty() ? fs::path() : home / ".cache" / "flipSID";
+#endif
+}
+
 } // namespace
 
 void App::startLibrary(const std::string& prefDir)
 {
-    if (!prefDir.empty()) {
-        libraryCache_ = pathOf(prefDir) / "cache" / "library.index";
+    namespace fs = std::filesystem;
+    const fs::path oldCache =
+        prefDir.empty() ? fs::path() : pathOf(prefDir) / "cache" / "library.index";
+    fs::path cacheDir = userCacheDir();
+#ifndef NDEBUG
+    // FLIPSID_PREF_DIR (prefDir()) keeps a test run's cache apart too.
+    if (const char* dir = SDL_getenv("FLIPSID_PREF_DIR"); dir != nullptr && *dir != '\0') {
+        cacheDir.clear();
+    }
+#endif
+    if (cacheDir.empty()) {
+        libraryCache_ = oldCache;
+    } else {
+        libraryCache_ = cacheDir / "library.index";
+        // Earlier builds kept it with the settings: move it over once, so the next start
+        // doesn't read the whole collection again.
+        std::error_code ec;
+        if (!oldCache.empty() && fs::is_regular_file(oldCache, ec)) {
+            if (!fs::exists(libraryCache_, ec)) {
+                fs::create_directories(cacheDir, ec);
+                fs::rename(oldCache, libraryCache_, ec);
+                if (!ec) {
+                    logInfo("library: moved the index cache to %s",
+                            fileio::utf8FromPath(libraryCache_).c_str());
+                }
+            }
+            fs::remove(oldCache, ec);
+            fs::remove(oldCache.parent_path(), ec); // only when empty
+        }
     }
     // onChange runs on the service's threads; wake() is safe from any thread but the
     // audio ones.
