@@ -853,7 +853,9 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
 - **core/settings** (M2): `settings.h` (`Settings`, `SettingsStore`, §4.5), `json.h`
   (yyjson's `Reader` and `Writer`, `mergeMissing`), and the engine settings as JSON
   (`readEngineSettings()` / `writeEngineSettings()`, in §4.2's spellings), for profiles
-  and playlists later. Loaded and saved on the UI thread only.
+  and playlists. `json_file.h` (M4) loads any of flipSID's own JSON files the same way
+  (missing, corrupt kept as `.bad`, unreadable turns saving off), for settings and
+  profiles. Loaded and saved on the UI thread only.
 - **core/engines**: `EngineSettings` (engine, sampling, fast sampling, dither, filter,
   chip, clock, digi boost, reSIDfp filter curves, reSID 6581 and 8580 biases), free of
   libsidplayfp's types so profiles and the UI don't need its headers; the factory that
@@ -963,7 +965,11 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
 - **core/songlengths**: the user overlay (M5, §4.3). The Songlengths.md5 parser is in
   core/library since M2, and `src/CMakeLists.txt` still lists this module; whether the
   overlay gets its own module or joins core/library is **[OPEN]**.
-- **core/profiles**: the profile store and the resolution logic (§4.2).
+- **core/profiles** (M4, #144): `profile.h` (`Profile`, the built-ins' fixed ids,
+  `newProfileId()`, `profileHash()`, a profile as JSON) and `profile_store.h`
+  (`ProfileSet`: the built-ins, the user's profiles and the defaults; `ProfileStore`:
+  `profiles.json`), §4.2. Links core/settings for the engine settings' JSON and the file
+  handling. The resolution per tune is still to come (#150).
 - **core/playlist**: playlist model, persistence, import and export.
 - **ui/**: ImGui panels and theme, without SDL. The panels draw the player's snapshot and
   return `ui::Commands`, which the app carries out. `FrameScheduler` and `PlayerFrames`
@@ -1227,6 +1233,62 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 Built-in defaults: **"Default 6581"** and **"Default 8580"**. The user can create more
 profiles and pick which one is their default for each chip model.
 
+#### Profile model and store as built (M4, #144, 2026-09-29)
+
+core/profiles has the model and the file; nothing uses them yet. The resolution (#150),
+the editor (#156) and loading the file in the app come next. **[PROPOSED]**
+
+- A `Profile` is an `id`, a `name`, a `model` (6581 or 8580), the `EngineSettings` (§2.4)
+  and a `gainDb` (±24 dB).
+  - `model` is the chip the profile is for. It decides which chip's default the profile
+    suits, and it's the chip a tune gets when its header doesn't say.
+  - "Force" is the engine settings' `chip` (and `clock`): Auto follows the header, and a
+    model forces it on every tune. A forced chip is always the profile's `model`, and
+    reading a file that disagrees takes the forced one.
+  - The sample rate isn't part of a profile, because the output decides it.
+  - **Profiles grow.** Only the settings that are built are in the schema; unbuilt ones
+    (the CIA model, the output stage, multi-SID) come later as new members. A member
+    this version doesn't know is kept in the profile itself (`Profile::extra`: a compact
+    JSON object, keys sorted, nested ones under their known parent such as
+    `{"engine":{"newKnob":0.25}}`). So it survives a round trip through an older version,
+    goes into playlists with the profile, and counts in the hash. "Every setting in the
+    schema from the start" is dropped.
+  - The gain is stored, but the player doesn't apply it yet.
+- **Ids**: random version 4 UUIDs. The built-ins have fixed ones
+  (`6bf9a649-…` for 6581, `d8817ef9-…` for 8580), come from code, and can't be edited or
+  removed. The user duplicates one to change it.
+- **Hash**: `fnv1a64:` plus 16 hex digits, over the profile's model, gain, engine and
+  extra members as **canonical JSON**: compact, with every object's keys in byte order at
+  every level (arrays keep their order). The order a file or another program writes the
+  members in doesn't change the hash. The id, the name, the preset names and the sample
+  rate don't count, so a renamed profile keeps its hash.
+  - Unknown members count, since they're probably settings. A newer version that adds a
+    setting fills in its default when it reads an older profile, so it hashes both sides
+    of a comparison the same way.
+- **Member order** in the file is always the same: `id`, `name`, `schema`, `hash`,
+  `model`, `gainDb`, `engine` (in the settings file's engine order), then the extra
+  members in key order. Reading a file and writing it again gives the same text.
+  - It's recomputed on read, and the file's `hash` is only informative. Playlists (#159)
+    compare hashes computed by the running version.
+  - Why FNV-1a: it tells whether two profiles differ and needs no security. It's a dozen
+    lines, where SHA-1 would be new code and core/library's MD5 would pull the library
+    into core/profiles.
+- **Defaults**: a default profile id for 6581 tunes, one for 8580 tunes, and `unknown`
+  (6581 or 8580), which says whose default a tune with an unknown or either chip gets.
+  They're kept in `profiles.json`, not `settings.json`, so the ids they name live in the
+  same file. A default whose profile is missing or removed falls back to that chip's
+  built-in.
+- **`profiles.json`** (§4.5):
+  - Format: `{ "schema": 1, "defaults": { "6581": id, "8580": id, "unknown": "6581" },
+    "profiles": [ ... ] }`. It's a list, so the UI's order is kept, and the built-ins
+    aren't written.
+  - Read forgivingly, like `settings.json`. A bad member is noted and keeps its default.
+    A profile without an id gets a new one. A duplicate id gets a new one too, with a
+    note, so no profile is lost. A built-in's id in the file is skipped.
+  - A save writes the whole list, so the last of two flipSIDs to save wins. It keeps the
+    members this version doesn't know, top-level ones and each profile's own (matched by
+    id), as long as the profile is kept.
+
 **Resolution order** (first match wins):
 
 1. Playlist entry override
@@ -1266,11 +1328,11 @@ just a name or ID:
   "schema": 1,
   "name": "Galway favourites",
   "profiles": {
-    "9f1c…": { "name": "My 6581 R4AR", "schema": 1, "hash": "sha1:…",
-               "engine": "residfp", "chip": { "model": "6581", "force": false },
-               "filter": { "enabled": true, "curve6581": 0.5, "range6581": 0.5 },
-               "clock": { "type": "PAL", "force": false },
-               "sampling": "resample", "digiboost": false }
+    "9f1c…": { "id": "9f1c…", "name": "My 6581 R4AR", "schema": 1,
+               "hash": "fnv1a64:…", "model": "6581", "gainDb": 0,
+               "engine": { "engine": "residfp", "chip": "auto", "clock": "auto",
+                           "filter": true, "preset6581": "r4", "filter6581Curve": 0.5,
+                           "sampling": "resample", "digiBoost": false, … } }
   },
   "entries": [
     { "md5": "5f08a730b280e54fd1e75a7046b93fdc", "subtune": 1,
@@ -1383,7 +1445,9 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   `imgui.ini` (the dock layout), `logs/flipsid.log` (and `.1`), and transient
   `*.<pid>.tmp` files from atomic writes, which the next write removes once they're a
   minute old.
-- Planned: `profiles`, `assignments`, `songlengths.user.md5` and `playlists/`.
+- M4 (#144) adds `profiles.json` (the user's SID profiles and the defaults per chip,
+  §4.2) and `profiles.json.bad`. The app doesn't load it yet.
+- Planned: `assignments`, `songlengths.user.md5` and `playlists/`.
 - **The index cache** isn't kept there but in the per-user cache folder, which Windows'
   roaming profiles don't copy and backups may leave out (it's rebuilt when missing): a
   file `library.index` in `~/Library/Caches/flipSID/` (macOS), `%LOCALAPPDATA%\flipSID\`
@@ -1541,7 +1605,7 @@ Default layout (M2):
 | Tune Info (right, top) | §5.3 |
 | Engine (right, bottom) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, "6581 chip" and "8580 chip" presets (§2.4; Default, the SOASC chips, and Custom once edited), chip, clock, digi boost. A collapsed "Advanced" holds what the presets are made of: reSIDfp's two filter curves and combined waveforms per model, or reSID's 6581 and 8580 biases; changing one makes its chip Custom. "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)", dimmed in the combos |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
-| Status bar | State, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
+| Status bar | Planned (#210, decided 2026-09-29): what plays, i.e. the profile, the emulated chips and PAL/NTSC, with the reasons in a tooltip, moving there from Now Playing's "Emulated as", so the tune panels show only the tune's own information. Now: state, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
 
 Keys **[PROPOSED]**:
@@ -1906,6 +1970,8 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      frames, an idea only).
 3. **Playlists**: model, UI, persistence, auto-advance.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
+   - Built: the profile model and `profiles.json` (#144, 2026-09-29, §4.2), in core
+     only.
 5. **User song lengths**: overlay, editor.
 6. **Polish**: theme, platform integration, packaging (DMG, zip/installer, AppImage).
 7. **Ultimate output**: play the current tune on a 1541 Ultimate-II+ / Ultimate 64 (§7.1).
@@ -2240,6 +2306,25 @@ most worth a look. Each names the section with the details.
   refuses `Commando 2.3.sid`? (§5, §10) **[PROPOSED]**
 - One file dialog at a time (#207): a retry while macOS still can't show the panel freezes
   the UI for 4–10 s inside AppKit (§5). **[PROPOSED]**
+
+**Profiles (M4)**
+
+- The profile model as built (#144): `model` plus the engine settings' Auto or forced
+  chip, instead of a separate force flag; the gain is stored but not applied yet (§4.2).
+  **[PROPOSED]**
+- Profiles grow by new members, and unknown ones travel with the profile (decided with
+  the user, 2026-09-29, §4.2).
+- Hash: FNV-1a 64 over canonical JSON (sorted keys) of the sound's members and the
+  unknown ones, without the name or the preset names, instead of SHA-1 (§4.2).
+  **[PROPOSED]**
+- The per-chip defaults and the unknown-chip default live in `profiles.json`; a save
+  writes the whole list, and the last save wins (§4.2, §4.5). **[PROPOSED]**
+- Built-ins can't be edited, only duplicated (§4.2). **[PROPOSED]**
+- Does a profile always force its chip (an 8580 profile plays every tune as an 8580),
+  dropping "follow the tune's header" from profiles? The resolution already picks the
+  profile by the header's chip, so the two differ only for tunes that the user assigns
+  a profile of the other chip, and for multi-SID tunes that mix models (one in HVSC
+  #85). Needed for #150 (§4.2). **[OPEN]**
 
 **Library, settings and song ends (M2)**
 

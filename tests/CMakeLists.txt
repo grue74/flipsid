@@ -41,6 +41,7 @@ add_executable(flipsid_tests
     player_session_test.cpp
     player_song_end_test.cpp
     player_test.cpp
+    profiles_test.cpp
     render_options_test.cpp
     settings_test.cpp
     c64_roms_test.cpp
@@ -70,6 +71,7 @@ target_link_libraries(flipsid_tests PRIVATE
     flipsid::player
     flipsid::render_options
     flipsid::settings
+    flipsid::profiles
 )
 
 # Where the HVSC tests start looking for C64Music/ (see hvsc_songlengths_test.cpp).

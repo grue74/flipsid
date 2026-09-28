@@ -26,6 +26,7 @@
 #pragma once
 
 #include <flipsid/engines/engine_settings.h>
+#include <flipsid/settings/json_file.h>
 
 #include <cstdint>
 #include <filesystem>
@@ -112,12 +113,7 @@ std::string serializeSettings(const Settings& settings, std::string_view preserv
 // The settings file: loads it once, then saves the settings when they change.
 class SettingsStore {
 public:
-    enum class Status : std::uint8_t {
-        Loaded,     // read (see the notes for anything that was skipped)
-        Missing,    // no file yet: the defaults
-        Corrupt,    // not JSON: the defaults, and the file copied to <name>.bad
-        Unreadable, // there, but couldn't be read: the defaults, and saving is off
-    };
+    using Status = json::FileStatus;
 
     explicit SettingsStore(std::filesystem::path file);
 

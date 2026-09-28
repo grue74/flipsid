@@ -86,6 +86,7 @@ class Writer {
 public:
     Writer(yyjson_mut_doc* doc, yyjson_mut_val* object) : doc_(doc), object_(object) {}
 
+    yyjson_mut_doc* doc() const { return doc_; }
     yyjson_mut_val* value() const { return object_; }
 
     void boolean(std::string_view key, bool value);
@@ -111,5 +112,17 @@ private:
 // `to` has them. It keeps what a newer version of flipSID (or the user) put in a file when
 // this version writes the file again.
 void mergeMissing(yyjson_mut_doc* doc, yyjson_mut_val* to, yyjson_val* from);
+
+// The other half of mergeMissing(): a new object with the members of `from` that `known`
+// lacks, recursively for objects both have. Null when there are none.
+yyjson_mut_val* missingMembers(yyjson_mut_doc* doc, yyjson_val* from, yyjson_mut_val* known);
+
+// A copy of `value` with every object's members in byte order of their keys, arrays as
+// they are: one spelling for one content, whatever order a file had.
+yyjson_mut_val* sortedCopy(yyjson_mut_doc* doc, yyjson_mut_val* value);
+
+// `value` as compact JSON (no spaces, no newline), strings that aren't valid UTF-8 as
+// their bytes; empty on failure.
+std::string writeCompact(yyjson_mut_val* value);
 
 } // namespace flipsid::json

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <flipsid/settings/json.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
@@ -311,6 +312,78 @@ void mergeMissing(yyjson_mut_doc* doc, yyjson_mut_val* to, yyjson_val* from)
             mergeMissing(doc, existing, value);
         }
     }
+}
+
+yyjson_mut_val* missingMembers(yyjson_mut_doc* doc, yyjson_val* from, yyjson_mut_val* known)
+{
+    if (!yyjson_is_obj(from)) {
+        return nullptr;
+    }
+    yyjson_mut_val* missing = nullptr;
+    yyjson_obj_iter iter = yyjson_obj_iter_with(from);
+    while (yyjson_val* key = yyjson_obj_iter_next(&iter)) {
+        yyjson_val* value = yyjson_obj_iter_get_val(key);
+        yyjson_mut_val* existing =
+            yyjson_mut_is_obj(known)
+                ? yyjson_mut_obj_getn(known, yyjson_get_str(key), yyjson_get_len(key))
+                : nullptr;
+        yyjson_mut_val* extra = nullptr;
+        if (existing == nullptr) {
+            extra = yyjson_val_mut_copy(doc, value);
+        } else if (yyjson_mut_is_obj(existing)) {
+            extra = missingMembers(doc, value, existing);
+        }
+        if (extra != nullptr) {
+            if (missing == nullptr) {
+                missing = yyjson_mut_obj(doc);
+            }
+            yyjson_mut_obj_add(missing, yyjson_val_mut_copy(doc, key), extra);
+        }
+    }
+    return missing;
+}
+
+yyjson_mut_val* sortedCopy(yyjson_mut_doc* doc, yyjson_mut_val* value)
+{
+    if (yyjson_mut_is_arr(value)) {
+        yyjson_mut_val* copy = yyjson_mut_arr(doc);
+        yyjson_mut_arr_iter iter = yyjson_mut_arr_iter_with(value);
+        while (yyjson_mut_val* item = yyjson_mut_arr_iter_next(&iter)) {
+            yyjson_mut_arr_append(copy, sortedCopy(doc, item));
+        }
+        return copy;
+    }
+    if (!yyjson_mut_is_obj(value)) {
+        return yyjson_mut_val_mut_copy(doc, value);
+    }
+    std::vector<yyjson_mut_val*> keys;
+    yyjson_mut_obj_iter iter = yyjson_mut_obj_iter_with(value);
+    while (yyjson_mut_val* key = yyjson_mut_obj_iter_next(&iter)) {
+        keys.push_back(key);
+    }
+    const auto text = [](yyjson_mut_val* key) {
+        return std::string_view(yyjson_mut_get_str(key), yyjson_mut_get_len(key));
+    };
+    std::ranges::stable_sort(keys, {}, text);
+    yyjson_mut_val* copy = yyjson_mut_obj(doc);
+    for (yyjson_mut_val* key : keys) {
+        yyjson_mut_obj_add(copy, yyjson_mut_val_mut_copy(doc, key),
+                           sortedCopy(doc, yyjson_mut_obj_getn(value, yyjson_mut_get_str(key),
+                                                               yyjson_mut_get_len(key))));
+    }
+    return copy;
+}
+
+std::string writeCompact(yyjson_mut_val* value)
+{
+    std::size_t length = 0;
+    char* text = yyjson_mut_val_write(value, YYJSON_WRITE_ALLOW_INVALID_UNICODE, &length);
+    if (text == nullptr) {
+        return {};
+    }
+    std::string out(text, length);
+    std::free(text);
+    return out;
 }
 
 } // namespace flipsid::json

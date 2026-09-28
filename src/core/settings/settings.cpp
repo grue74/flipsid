@@ -4,12 +4,12 @@
 #include <flipsid/common/file_io.h>
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/settings/json.h>
+#include <flipsid/settings/json_file.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
-#include <system_error>
 #include <utility>
 
 namespace flipsid {
@@ -398,70 +398,30 @@ SettingsStore::SettingsStore(std::filesystem::path file) : path_(std::move(file)
 
 std::filesystem::path SettingsStore::badCopyPath() const
 {
-    std::filesystem::path bad = path_;
-    bad += ".bad";
-    return bad;
+    return json::badCopyPath(path_);
 }
 
 SettingsRead SettingsStore::load(Status* status)
 {
-    const auto report = [status](Status value) {
-        if (status != nullptr) {
-            *status = value;
-        }
-    };
     preserved_.clear();
     base_ = Settings{};
-    saveRefused_ = false;
 
     SettingsRead read;
-    std::error_code ec;
-    if (!std::filesystem::exists(path_, ec)) {
-        if (ec) {
-            // Can't even tell: don't risk replacing a file that is there.
-            saveRefused_ = true;
-            read.notes.push_back("can't check for " + fileio::utf8FromPath(path_) + ": " +
-                                 ec.message() + "; not saving settings this session");
-            report(Status::Unreadable);
-        } else {
-            report(Status::Missing);
-        }
-        return read;
+    std::vector<std::string> notes;
+    const Status result = json::loadFile(
+        path_, maxFileBytes, "settings",
+        [&read](const std::string& text) { return parseSettings(text, read); }, preserved_,
+        notes);
+    if (result != Status::Loaded) {
+        // parseSettings() may have noted why before it gave up; the settings are the defaults.
+        read.settings = Settings{};
     }
-
-    std::string text;
-    std::string error;
-    const std::uintmax_t size = std::filesystem::file_size(path_, ec);
-    const bool tooLarge = !ec && size > maxFileBytes;
-    if (!tooLarge && !fileio::readWholeFile(path_, text, error, maxFileBytes)) {
-        saveRefused_ = true;
-        read.notes.push_back("can't read " + fileio::utf8FromPath(path_) + ": " + error +
-                             "; not saving settings this session");
-        report(Status::Unreadable);
-        return read;
+    read.notes.insert(read.notes.end(), notes.begin(), notes.end());
+    base_ = read.settings;
+    saveRefused_ = result == Status::Unreadable;
+    if (status != nullptr) {
+        *status = result;
     }
-
-    if (!tooLarge && parseSettings(text, read)) {
-        preserved_ = std::move(text);
-        base_ = read.settings;
-        report(Status::Loaded);
-        return read;
-    }
-
-    // Not settings at all. Keep a copy for the user (and for a bug report), then start
-    // from the defaults; the next save replaces the file.
-    if (tooLarge) {
-        read.notes.push_back("the file is too large (" + std::to_string(size) + " bytes)");
-    }
-    const std::filesystem::path bad = badCopyPath();
-    std::filesystem::copy_file(path_, bad, std::filesystem::copy_options::overwrite_existing, ec);
-    if (ec) {
-        read.notes.push_back("couldn't keep a copy as " + fileio::utf8FromPath(bad) + ": " +
-                             ec.message());
-    } else {
-        read.notes.push_back("kept a copy as " + fileio::utf8FromPath(bad));
-    }
-    report(Status::Corrupt);
     return read;
 }
 
@@ -473,15 +433,7 @@ bool SettingsStore::save(const Settings& settings, std::string& error)
     }
     // The file as it is now, which another flipSID or a hand edit may have changed since
     // it was read; what it has that this process didn't change stays as it is there.
-    std::string onDisk;
-    std::string readError;
-    if (fileio::readWholeFile(path_, onDisk, readError, maxFileBytes)) {
-        std::string parseError;
-        const json::Doc doc = json::parse(onDisk, parseError);
-        if (!doc || !yyjson_is_obj(yyjson_doc_get_root(doc.get()))) {
-            onDisk.clear();
-        }
-    }
+    const std::string onDisk = json::readObjectFile(path_, maxFileBytes);
     std::string text =
         serializeSettings(settings, onDisk.empty() ? std::string_view(preserved_) : onDisk, &base_);
     if (text.empty()) {
