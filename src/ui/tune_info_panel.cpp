@@ -201,16 +201,18 @@ void TuneInfoPanel::update(const LibraryView& library, const PlayerSnapshot& pla
                 showsSelection_ = true;
             }
         } else if (const auto tune = findSelectedTune(*index_, *selected)) {
-            details_ = tuneDetails(*index_, *tune, defaultLengthMs_);
             showsSelection_ = true;
             showsPlaying_ = playingMd5 && *playingMd5 == index_->tune(*tune).md5;
+            details_ = tuneDetails(*index_, *tune, defaultLengthMs_,
+                                   showsPlaying_ ? playing_.get() : nullptr);
         }
     }
     if (!showsSelection_ && playing_) {
         const auto inIndex = index_ != nullptr && playingMd5 ? index_->findMd5(*playingMd5)
                                                               : std::span<const std::uint32_t>();
-        details_ = !inIndex.empty() ? tuneDetails(*index_, inIndex.front(), defaultLengthMs_)
-                                    : playingDetails(*playing_, index_.get(), defaultLengthMs_);
+        details_ = !inIndex.empty()
+                       ? tuneDetails(*index_, inIndex.front(), defaultLengthMs_, playing_.get())
+                       : playingDetails(*playing_, index_.get(), defaultLengthMs_);
         showsPlaying_ = true;
     }
 }

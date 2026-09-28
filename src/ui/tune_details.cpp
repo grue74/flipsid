@@ -241,6 +241,44 @@ void addHeaderRows(TuneDetails& details, const library::TuneInfo& info)
     }
 }
 
+// The header rows from what the player read of the file.
+void addPlayerHeaderRows(TuneDetails& details, const TuneInfo& tune)
+{
+    auto& rows = details.header;
+    std::string format = shortFormatName(tune);
+    if (tune.basic) {
+        format += ", BASIC";
+    }
+    addRow(rows, "Format", format);
+    if (tune.formatVersion > 0) {
+        addRow(rows, "Load", loadRange(tune.loadAddress, tune.dataSize), true);
+        if (tune.basic) {
+            addRow(rows, "Init", "none: a BASIC program, which is RUN", false, false, true);
+        } else {
+            addRow(rows, "Init", hexAddress(tune.initAddress), true);
+        }
+        if (tune.playAddress == 0 || tune.playAddress == 0xFFFF) {
+            addRow(rows, "Play", "none: the tune sets up its own interrupt", false, false, true);
+        } else {
+            addRow(rows, "Play", hexAddress(tune.playAddress), true);
+        }
+        addRow(rows, "Data", bytesText(tune.dataSize));
+    }
+    addRow(rows, "Subtunes", subtunesText(tune.subtunes, tune.startSubtune));
+    addRow(rows, "Clock", std::string(clockName(tune.clock)));
+    addRow(rows, tune.sidCount > 1 ? "Chips" : "Chip", headerChips(tune));
+    if (tune.sidCount > 1) {
+        std::string addresses;
+        for (std::uint32_t i = 0; i < std::min<std::uint32_t>(tune.sidCount, 3); ++i) {
+            addresses += (i > 0 ? ", " : "") + hexAddress(tune.sidAddresses[i]);
+        }
+        addRow(rows, "SIDs at", addresses, true);
+    }
+    if (tune.basic) {
+        addRow(rows, "BASIC", "yes: it needs the C64's BASIC and KERNAL ROMs");
+    }
+}
+
 } // namespace
 
 std::string formatSongLength(std::uint32_t ms)
@@ -291,7 +329,8 @@ std::string hexAddress(std::uint16_t address)
     return text;
 }
 
-TuneDetails tuneDetails(const LibraryIndex& index, std::uint32_t tune, std::uint32_t defaultLengthMs)
+TuneDetails tuneDetails(const LibraryIndex& index, std::uint32_t tune, std::uint32_t defaultLengthMs,
+                        const TuneInfo* playing)
 {
     TuneDetails details;
     if (tune >= index.size()) {
@@ -307,6 +346,14 @@ TuneDetails tuneDetails(const LibraryIndex& index, std::uint32_t tune, std::uint
     const std::optional<library::TuneInfo> info = index.tuneInfo(t);
     if (info) {
         addHeaderRows(details, *info);
+    } else if (playing != nullptr) {
+        // Songlengths.md5 alone has no header, but the player read the file.
+        if (!playing->title.empty()) {
+            details.title = playing->title;
+        }
+        details.author = playing->author;
+        details.released = playing->released;
+        addPlayerHeaderRows(details, *playing);
     } else {
         addRow(details.header, "Header", "not read: only Songlengths.md5 is loaded, without the "
                "collection", false, false, true);
@@ -318,6 +365,8 @@ TuneDetails tuneDetails(const LibraryIndex& index, std::uint32_t tune, std::uint
     if (const std::filesystem::path file = index.filePath(t); !file.empty()) {
         const std::u8string text = file.u8string();
         addRow(details.library, "File", std::string(text.begin(), text.end()), false, true, true);
+    } else if (playing != nullptr) {
+        addRow(details.library, "File", playing->path, false, true, true);
     }
 
     addLengths(details, index.lengthsMs(t), t.songs, t.startSong,
@@ -378,39 +427,7 @@ TuneDetails playingDetails(const TuneInfo& tune, const LibraryIndex* index,
     details.author = tune.author;
     details.released = tune.released;
 
-    auto& rows = details.header;
-    std::string format = shortFormatName(tune);
-    if (tune.basic) {
-        format += ", BASIC";
-    }
-    addRow(rows, "Format", format);
-    if (tune.formatVersion > 0) {
-        addRow(rows, "Load", loadRange(tune.loadAddress, tune.dataSize), true);
-        if (tune.basic) {
-            addRow(rows, "Init", "none: a BASIC program, which is RUN", false, false, true);
-        } else {
-            addRow(rows, "Init", hexAddress(tune.initAddress), true);
-        }
-        if (tune.playAddress == 0 || tune.playAddress == 0xFFFF) {
-            addRow(rows, "Play", "none: the tune sets up its own interrupt", false, false, true);
-        } else {
-            addRow(rows, "Play", hexAddress(tune.playAddress), true);
-        }
-        addRow(rows, "Data", bytesText(tune.dataSize));
-    }
-    addRow(rows, "Subtunes", subtunesText(tune.subtunes, tune.startSubtune));
-    addRow(rows, "Clock", std::string(clockName(tune.clock)));
-    addRow(rows, tune.sidCount > 1 ? "Chips" : "Chip", headerChips(tune));
-    if (tune.sidCount > 1) {
-        std::string addresses;
-        for (std::uint32_t i = 0; i < std::min<std::uint32_t>(tune.sidCount, 3); ++i) {
-            addresses += (i > 0 ? ", " : "") + hexAddress(tune.sidAddresses[i]);
-        }
-        addRow(rows, "SIDs at", addresses, true);
-    }
-    if (tune.basic) {
-        addRow(rows, "BASIC", "yes: it needs the C64's BASIC and KERNAL ROMs");
-    }
+    addPlayerHeaderRows(details, tune);
 
     const std::optional<library::Md5> md5 = library::Md5::fromHex(tune.md5);
     const SongLengths* songLengths =

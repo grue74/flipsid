@@ -256,8 +256,8 @@ TEST_CASE("tune details: from Songlengths.md5 alone")
 {
     const FakeCollection collection;
     const auto index = test::buildFakeIndex(collection, test::FakeLibraryOptions::songLengthsOnly());
-    const TuneDetails details =
-        tuneDetails(*index, test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid"), defaultLength);
+    const std::uint32_t commando = test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    const TuneDetails details = tuneDetails(*index, commando, defaultLength);
     CHECK(details.title == "Commando.sid");
     const auto header = rowMap(details.header);
     CHECK(header.at("Header").starts_with("not read"));
@@ -266,6 +266,39 @@ TEST_CASE("tune details: from Songlengths.md5 alone")
     REQUIRE(details.lengths.size() == 3);
     CHECK(details.lengths[0].speed.empty());
     CHECK(details.stil.size() == 1);
+
+    // Playing a copy of it from elsewhere: the player's header fills in what the index
+    // lacks, and the index still gives the HVSC path, lengths and STIL.
+    TuneInfo playing;
+    playing.path = "/elsewhere/Commando.sid";
+    playing.title = "Commando";
+    playing.author = "Rob Hubbard";
+    playing.released = "1985 Elite";
+    playing.format = "PlaySID one-file format (PSID)";
+    playing.formatVersion = 2;
+    playing.md5 = FakeCollection::md5Of(collection.tunes()[0]).hex();
+    playing.subtunes = 3;
+    playing.startSubtune = 1;
+    playing.sidCount = 1;
+    playing.chips[0] = TuneInfo::Chip::Mos6581;
+    playing.clock = TuneInfo::Clock::Pal;
+    playing.loadAddress = 0x1000;
+    playing.dataSize = 4;
+    const TuneDetails merged = tuneDetails(*index, commando, defaultLength, &playing);
+    CHECK(merged.tune == commando);
+    CHECK(merged.title == "Commando");
+    CHECK(merged.author == "Rob Hubbard");
+    CHECK(merged.released == "1985 Elite");
+    const auto mergedHeader = rowMap(merged.header);
+    CHECK_FALSE(mergedHeader.contains("Header"));
+    CHECK(mergedHeader.at("Format") == "PSID v2");
+    CHECK(mergedHeader.at("Chip") == "6581");
+    const auto library = rowMap(merged.library);
+    CHECK(library.at("HVSC path") == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    CHECK(library.at("File") == "/elsewhere/Commando.sid");
+    REQUIRE(merged.lengths.size() == 3);
+    CHECK(merged.lengths[0].known);
+    CHECK(merged.stil.size() == 1);
 }
 
 } // namespace

@@ -71,9 +71,10 @@ struct TuneDetails {
 };
 
 // A tune from the index. defaultLengthMs is what plays when Songlengths.md5 doesn't know
-// a subtune (Settings::defaultSongLengthMs).
+// a subtune (Settings::defaultSongLengthMs). playing, when it's this tune as the player
+// loaded it, stands in for the header an index from Songlengths.md5 alone doesn't have.
 TuneDetails tuneDetails(const library::LibraryIndex& index, std::uint32_t tune,
-                        std::uint32_t defaultLengthMs);
+                        std::uint32_t defaultLengthMs, const TuneInfo* playing = nullptr);
 // A folder from the index: its path, how many tunes it has, and its STIL entry (usually
 // about the composer).
 TuneDetails folderDetails(const library::LibraryIndex& index, std::uint32_t folder);
