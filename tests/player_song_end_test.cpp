@@ -456,6 +456,23 @@ TEST_CASE("Player seeking past the end ends the subtune")
     CHECK(player.snapshot().songsEnded == 1);
     CHECK(player.snapshot().positionMs < 1000);
     CHECK_FALSE(rig.output.held());
+
+    // Far past it: at once, without emulating the ten minutes (tens of seconds even in
+    // Release) up to there first.
+    const auto start = std::chrono::steady_clock::now();
+    player.seek(10 * 60 * 1000);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 3 && !s.busy; }, patience));
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(8));
+    CHECK(player.snapshot().songsEnded == 2);
+    CHECK(player.snapshot().lastEnd == SongEndReason::Length);
+
+    // Past the last subtune's end: stopped, as after playing to it.
+    player.seek(10 * 60 * 1000);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.state == PlayState::Stopped && !s.busy;
+    }, patience));
+    CHECK(player.snapshot().songsEnded == 3);
+    CHECK(player.snapshot().subtune == 3);
 }
 
 } // namespace

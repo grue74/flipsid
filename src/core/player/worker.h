@@ -76,6 +76,9 @@ private:
     std::optional<std::chrono::milliseconds> renderedUntilEnd() const;
     // After a subtune played to its end: the next one, or a stop after the last.
     void songEnded();
+    // Moves on from the playing subtune as its end does, for `why` (the log's words); hold
+    // keeps the output quiet until the next audio is in.
+    void finishSubtune(SongEndReason reason, const char* why, std::optional<std::uint32_t> hold);
     // How replaceAt() ended: handed the session over, failed (reported), or cut short by a
     // command it leaves to the main loop (or by quitting).
     enum class Replaced { Done, Failed, CutShort };

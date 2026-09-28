@@ -351,6 +351,13 @@ void Worker::handle(Command& command)
         replaceAt(stepSubtune(command.step), 0, command.hold, false);
         break;
     case Kind::Seek: {
+        // At or past where the subtune ends: end it now, as playing to there would, rather
+        // than emulate every minute up to the target first (a 5:00 seek in a 3:55 subtune
+        // took 87 s, all of it shown as "Seeking").
+        if (const SongEnd end = endOf(subtune_); end.lengthMs != 0 && command.ms >= end.lengthMs) {
+            finishSubtune(SongEndReason::Length, "a seek past its length", command.hold);
+            break;
+        }
         Borrowed playing = borrowForSeek(command.ms);
         replaceAt(subtune_, command.ms, command.hold, true, std::nullopt, std::move(playing));
         break;
@@ -976,22 +983,27 @@ void Worker::songEnded()
     if (!files_ || ended.lineage != lineage_) {
         return;
     }
-    ++status_.songsEnded;
-    status_.lastEnd = ended.reason;
-    const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
-    logInfo("Subtune %u of %u of \"%s\" ended (%s)", subtune_, subtunes, tune_->title.c_str(),
-            ended.reason == SongEndReason::Silence ? "silence" : "its length");
     // The device has played the end already, so there's nothing to fade out: the hold
     // only keeps it quiet until the next audio is in, which then fades in.
+    finishSubtune(ended.reason, ended.reason == SongEndReason::Silence ? "silence" : "its length",
+                  s_.output.hold());
+}
+
+void Worker::finishSubtune(SongEndReason reason, const char* why, std::optional<std::uint32_t> hold)
+{
+    ++status_.songsEnded;
+    status_.lastEnd = reason;
+    const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
+    logInfo("Subtune %u of %u of \"%s\" ended (%s)", subtune_, subtunes, tune_->title.c_str(), why);
     if (subtune_ < subtunes) {
-        replaceAt(subtune_ + 1, 0, s_.output.hold(), false);
+        replaceAt(subtune_ + 1, 0, hold, false);
         return;
     }
     // The last one: stopped at its start, as after stop(). Player::snapshot() sees
     // endStops and takes the pause over.
     s_.output.setPaused(true);
     ++status_.endStops;
-    replaceAt(subtune_, 0, s_.output.hold(), false);
+    replaceAt(subtune_, 0, hold, false);
 }
 
 std::uint32_t Worker::stepSubtune(int step) const
