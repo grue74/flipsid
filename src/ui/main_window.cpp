@@ -61,14 +61,18 @@ void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
     ImGui::DockBuilderRemoveNode(dockspace);
     ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dockspace, viewport->WorkSize);
-    ImGuiID browser = 0;
-    ImGuiID rest = 0;
     // 36 %, 28 %, 36 %: even in a 1100-point window the Engine panel gets the 390 points
     // its rows need, and Transport's buttons and time still fit in the middle.
-    ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, 0.36f, &browser, &rest);
-    ImGuiID middle = 0;
+    // A split's far side keeps the dockspace's central node, which stays in place as an
+    // empty hole when its panels are closed; other nodes give their room to their
+    // neighbours. So the splits leave it to the Browser and Search's node, which is
+    // closed least: closing Engine and Output lets Tune Info have the whole column.
+    ImGuiID others = 0;
+    ImGuiID browser = 0;
+    ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Right, 0.64f, &others, &browser);
     ImGuiID right = 0;
-    ImGui::DockBuilderSplitNode(rest, ImGuiDir_Left, 0.28f / 0.64f, &middle, &right);
+    ImGuiID middle = 0;
+    ImGui::DockBuilderSplitNode(others, ImGuiDir_Right, 0.36f / 0.64f, &right, &middle);
     ImGuiID nowPlaying = 0;
     ImGuiID transport = 0;
     ImGui::DockBuilderSplitNode(middle, ImGuiDir_Up, 0.64f, &nowPlaying, &transport);

@@ -281,6 +281,28 @@ TEST_CASE("ui: the Engine panel's presets and Advanced settings draw without cha
     }
 }
 
+TEST_CASE("ui: closing Engine and Output gives Tune Info their room, not a hole")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playingSnapshot(), openOutput());
+    }
+    const ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    REQUIRE(tuneInfo != nullptr);
+    const float before = tuneInfo->Size.y;
+    window.setPanelVisibility({{enginePanelName, false}, {outputPanelName, false}});
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playingSnapshot(), openOutput());
+    }
+    // The column is the window's height less the menu and status bars.
+    CHECK(tuneInfo->Size.y > before * 1.7f);
+    const ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    REQUIRE(browser != nullptr);
+    REQUIRE(browser->DockNode != nullptr);
+    CHECK(browser->DockNode->IsCentralNode());
+}
+
 TEST_CASE("ui: the panels keep their proportions when the window is resized")
 {
     HeadlessImGui imgui;
