@@ -107,7 +107,7 @@ private:
     void drawMenuBar(Commands& commands);
     void handleShortcuts(const PlayerSnapshot& player, Commands& commands);
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
-                       std::string_view notice);
+                       std::string_view notice, Commands& commands);
     void drawNowPlaying(const PlayerSnapshot& player);
     void drawTransport(const PlayerSnapshot& player, Commands& commands);
     void drawEngine(const PlayerSnapshot& player, Commands& commands);

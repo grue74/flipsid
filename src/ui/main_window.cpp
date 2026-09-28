@@ -133,7 +133,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
 
     handleShortcuts(player, commands);
     drawMenuBar(commands);
-    drawStatusBar(player, output, notice);
+    drawStatusBar(player, output, notice, commands);
 
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImGuiID dockspace = ImGui::GetID("MainDockSpace");
@@ -370,7 +370,7 @@ void MainWindow::drawMenuBar(Commands& commands)
 }
 
 void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
-                               std::string_view notice)
+                               std::string_view notice, Commands& commands)
 {
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     constexpr ImGuiWindowFlags flags =
@@ -391,6 +391,25 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
             state += ", switching engine\xE2\x80\xA6";
         }
         ImGui::TextUnformatted(state.c_str());
+
+        // Mute and volume last from one launch to the next, and their controls may be on a
+        // tab behind Engine: say so here, or "Playing" would come with silence.
+        if (player.muted) {
+            statusSeparator();
+            ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+            if (ImGui::Selectable("Muted", false, ImGuiSelectableFlags_None,
+                                  ImGui::CalcTextSize("Muted"))) {
+                commands.muted = false;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("Click to unmute");
+        } else if (const float db = dbFromGain(player.volume); db < -0.05f) {
+            statusSeparator();
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.1f dB", static_cast<double>(db));
+            widgets::textDim(text);
+            ImGui::SetItemTooltip("The volume, set in the Output panel");
+        }
 
         // What plays; before anything does, what will.
         const EngineSettings& engine = player.tune ? player.engine : player.requestedEngine;

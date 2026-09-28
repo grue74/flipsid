@@ -223,6 +223,12 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
     snapshot.lastError = "Can't load x.sid: the file is empty";
     snapshot.errorCount = 1;
     imgui.frame(window, snapshot, OutputView{});
+    // Muted, and turned down: the status bar says so.
+    snapshot.muted = true;
+    imgui.frame(window, snapshot, openOutput());
+    snapshot.muted = false;
+    snapshot.volume = 0.5f;
+    imgui.frame(window, snapshot, openOutput());
 
     for (const char* name : {nowPlayingPanelName, transportPanelName, enginePanelName,
                              outputPanelName}) {
