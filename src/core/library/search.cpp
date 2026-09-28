@@ -1,0 +1,468 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <flipsid/library/search.h>
+
+#include <flipsid/library/text_fold.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <utility>
+
+namespace flipsid::library {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using TextField = LibraryIndex::TextField;
+
+// The ranking (search.h).
+constexpr std::uint32_t weightTitle = 10;
+constexpr std::uint32_t weightAuthor = 8;
+constexpr std::uint32_t weightFileName = 6;
+constexpr std::uint32_t weightReleased = 4;
+constexpr std::uint32_t weightFolder = 3;
+constexpr std::uint32_t weightStil = 2;
+constexpr std::uint32_t weightBug = 1;
+constexpr std::uint32_t factorWhole = 4;
+constexpr std::uint32_t factorWordStart = 2;
+constexpr std::uint32_t factorInside = 1;
+
+// Checking the cancel flag this often keeps a stale query's cost under a millisecond.
+constexpr std::uint32_t cancelCheckInterval = 256;
+
+bool cancelled(const std::atomic<bool>* cancel)
+{
+    return cancel != nullptr && cancel->load(std::memory_order_relaxed);
+}
+
+// Folded text: letters, digits and anything non-ASCII (UTF-8 letters) make up words.
+bool isWordByte(char c)
+{
+    const auto u = static_cast<unsigned char>(c);
+    return (u >= 'a' && u <= 'z') || (u >= '0' && u <= '9') || u >= 0x80;
+}
+
+bool hasBit(std::uint8_t set, unsigned bit)
+{
+    return ((set >> bit) & 1u) != 0;
+}
+
+struct Term {
+    std::string text;
+    std::size_t pivot = 0; // its rarest byte in the index's text, looked for first
+};
+
+std::vector<Term> makeTerms(const LibraryIndex& index, const std::vector<std::string>& words)
+{
+    std::vector<Term> terms;
+    terms.reserve(words.size());
+    const auto& counts = index.byteCounts();
+    for (const std::string& word : words) {
+        Term term;
+        term.text = word;
+        for (std::size_t i = 1; i < word.size(); ++i) {
+            if (counts[static_cast<unsigned char>(word[i])] <
+                counts[static_cast<unsigned char>(word[term.pivot])]) {
+                term.pivot = i;
+            }
+        }
+        terms.push_back(std::move(term));
+    }
+    return terms;
+}
+
+// The first place term starts in [begin, end), or nullptr.
+const char* findTerm(const char* begin, const char* end, const Term& term)
+{
+    const std::size_t size = term.text.size();
+    if (static_cast<std::size_t>(end - begin) < size) {
+        return nullptr;
+    }
+    const char pivot = term.text[term.pivot];
+    const char* p = begin + term.pivot;
+    const char* last = end - (size - term.pivot); // the last place the pivot byte can be
+    while (p <= last) {
+        p = static_cast<const char*>(std::memchr(p, pivot, static_cast<std::size_t>(last - p) + 1));
+        if (p == nullptr) {
+            return nullptr;
+        }
+        const char* start = p - term.pivot;
+        if (std::memcmp(start, term.text.data(), size) == 0) {
+            return start;
+        }
+        ++p;
+    }
+    return nullptr;
+}
+
+// How a hit in [begin, end) matches: the whole of it, the start of a word, or inside one.
+std::uint32_t factorOf(const char* begin, const char* end, const char* hit, std::size_t size)
+{
+    if (hit == begin && hit + size == end) {
+        return factorWhole;
+    }
+    return (hit == begin || !isWordByte(hit[-1])) ? factorWordStart : factorInside;
+}
+
+// A term's score in one tune: the best place it's found, or 0. One pass over the header
+// fields and the path, which are next to each other in the text; STIL and BUGlist only
+// when those don't have it. (Scoring is most of a search's time when a single letter
+// matches all 61k tunes, and this is half the cost of searching each field apart.)
+std::uint32_t termScore(const LibraryIndex& index, std::uint32_t tune, const Term& term)
+{
+    constexpr auto at = [](TextField f) { return static_cast<std::size_t>(f); };
+    const auto& bounds = index.textBounds(tune);
+    const char* text = index.searchText().data();
+    const std::size_t size = term.text.size();
+    // Each field ends one byte before the next begins, at its '\x01'.
+    const auto fieldEnd = [&](TextField f) { return text + bounds[at(f) + 1] - 1; };
+
+    std::uint32_t best = 0;
+    const char* nameBegin = nullptr; // the path's file name and its stem, when needed
+    const char* stemEnd = nullptr;
+    const char* end = fieldEnd(TextField::Path);
+    for (const char* hit = findTerm(text + bounds[at(TextField::Title)], end, term);
+         hit != nullptr; hit = findTerm(hit + 1, end, term)) {
+        const auto offset = static_cast<std::uint32_t>(hit - text);
+        std::uint32_t score = 0;
+        if (offset < bounds[at(TextField::Author)]) {
+            score = weightTitle * factorOf(text + bounds[at(TextField::Title)],
+                                           fieldEnd(TextField::Title), hit, size);
+        } else if (offset < bounds[at(TextField::Released)]) {
+            score = weightAuthor * factorOf(text + bounds[at(TextField::Author)],
+                                            fieldEnd(TextField::Author), hit, size);
+        } else if (offset < bounds[at(TextField::Path)]) {
+            score = weightReleased * factorOf(text + bounds[at(TextField::Released)],
+                                              fieldEnd(TextField::Released), hit, size);
+        } else {
+            const char* path = text + bounds[at(TextField::Path)];
+            if (nameBegin == nullptr) {
+                const std::string_view view(path, static_cast<std::size_t>(end - path));
+                const std::size_t slash = view.rfind('/');
+                nameBegin = path + (slash == std::string_view::npos ? 0 : slash + 1);
+                const std::size_t dot = view.rfind('.');
+                const bool hasDot = dot != std::string_view::npos && path + dot > nameBegin;
+                stemEnd = hasDot ? path + dot : end;
+            }
+            if (hit >= nameBegin) {
+                // The file name, whole with or without its extension.
+                const bool whole = hit == nameBegin && (hit + size == stemEnd || hit + size == end);
+                score = weightFileName *
+                        (whole ? factorWhole : factorOf(nameBegin, end, hit, size));
+            } else {
+                // A folder, whole between two '/'.
+                const bool whole =
+                    hit > path && hit[-1] == '/' && hit + size < end && hit[size] == '/';
+                score = weightFolder * (whole ? factorWhole : factorOf(path, end, hit, size));
+            }
+        }
+        best = std::max(best, score);
+        if (best == weightTitle * factorWhole) {
+            break;
+        }
+    }
+    if (best != 0) {
+        return best;
+    }
+    for (const auto [field, weight] : {std::pair{TextField::Stil, weightStil},
+                                       std::pair{TextField::Bug, weightBug}}) {
+        const char* begin = text + bounds[at(field)];
+        const char* stop = fieldEnd(field);
+        for (const char* hit = findTerm(begin, stop, term); hit != nullptr;
+             hit = findTerm(hit + 1, stop, term)) {
+            best = std::max(best, weight * factorOf(begin, stop, hit, size));
+            if (best >= weight * factorWordStart) {
+                break; // a whole STIL entry is one word only in theory
+            }
+        }
+        if (best != 0) {
+            return best;
+        }
+    }
+    return 0;
+}
+
+// The tune's score for all the terms, or 0 when one of them isn't in its text.
+std::uint32_t scoreTune(const LibraryIndex& index, std::uint32_t tune,
+                        const std::vector<Term>& terms)
+{
+    std::uint32_t total = 0;
+    for (const Term& term : terms) {
+        const std::uint32_t score = termScore(index, tune, term);
+        if (score == 0) {
+            return 0;
+        }
+        total += score;
+    }
+    return total;
+}
+
+void addUnique(std::vector<std::string>& terms, std::string term)
+{
+    while (!term.empty() && term.back() == ' ') {
+        term.pop_back();
+    }
+    const std::size_t start = term.find_first_not_of(' ');
+    if (start == std::string::npos) {
+        return;
+    }
+    term.erase(0, start);
+    if (std::find(terms.begin(), terms.end(), term) == terms.end()) {
+        terms.push_back(std::move(term));
+    }
+}
+
+// Whether every tune that matches `terms` also matches `previous`: each previous term is
+// part of one of the new ones.
+bool refines(const std::vector<std::string>& terms, const std::vector<std::string>& previous)
+{
+    return std::all_of(previous.begin(), previous.end(), [&](const std::string& old) {
+        return std::any_of(terms.begin(), terms.end(), [&](const std::string& term) {
+            return term.find(old) != std::string::npos;
+        });
+    });
+}
+
+// Best first, keeping index order among equal scores. Scores are small (at most 40 a
+// word), so a counting sort does it in linear time: a single letter matches nearly every
+// tune, and sorting those 60k hits by comparison took a third of the query's time.
+void sortByScore(std::vector<SearchHit>& hits)
+{
+    std::uint32_t top = 0;
+    for (const SearchHit& hit : hits) {
+        top = std::max(top, hit.score);
+    }
+    if (top == 0 || hits.size() < 2) {
+        return;
+    }
+    if (top > 4096) {
+        std::stable_sort(hits.begin(), hits.end(),
+                         [](const SearchHit& a, const SearchHit& b) { return a.score > b.score; });
+        return;
+    }
+    // starts[s] is where score s begins in the output, highest scores first.
+    std::vector<std::uint32_t> starts(top + 2, 0);
+    for (const SearchHit& hit : hits) {
+        ++starts[top - hit.score + 1];
+    }
+    for (std::size_t i = 1; i < starts.size(); ++i) {
+        starts[i] += starts[i - 1];
+    }
+    std::vector<SearchHit> sorted(hits.size());
+    for (const SearchHit& hit : hits) {
+        sorted[starts[top - hit.score]++] = hit;
+    }
+    hits = std::move(sorted);
+}
+
+SearchResults runSearch(std::shared_ptr<const LibraryIndex> indexPointer, const SearchQuery& query,
+                        const std::atomic<bool>* cancel,
+                        const std::vector<std::uint32_t>* within)
+{
+    const auto start = Clock::now();
+    SearchResults results;
+    results.index = std::move(indexPointer);
+    results.query = query;
+    results.narrowed = within != nullptr;
+    const std::vector<std::string> words = searchTerms(query.text);
+    if (results.index == nullptr || results.index->empty() ||
+        (words.empty() && !query.filters.any())) {
+        return results;
+    }
+    const LibraryIndex& index = *results.index;
+    const SearchFilters& filters = query.filters;
+
+    std::uint32_t first = 0;
+    auto last = static_cast<std::uint32_t>(index.size());
+    if (!filters.folder.empty()) {
+        const auto folder = index.findFolder(filters.folder);
+        if (!folder) {
+            return results;
+        }
+        first = index.folders()[*folder].firstTune;
+        last = index.folders()[*folder].tuneEnd;
+    }
+    const std::vector<Term> terms = makeTerms(index, words);
+
+    std::uint32_t checked = 0;
+    const auto stop = [&] {
+        if ((++checked % cancelCheckInterval) == 0 && cancelled(cancel)) {
+            results.cancelled = true;
+        }
+        return results.cancelled;
+    };
+    const auto consider = [&](std::uint32_t tune) {
+        if (!passesFilters(index, index.tune(tune), filters)) {
+            return;
+        }
+        const std::uint32_t score = terms.empty() ? 0 : scoreTune(index, tune, terms);
+        if (terms.empty() || score > 0) {
+            results.hits.push_back({tune, score});
+        }
+    };
+
+    if (within != nullptr) {
+        for (const std::uint32_t tune : *within) {
+            if (tune >= first && tune < last) {
+                consider(tune);
+            }
+            if (stop()) {
+                break;
+            }
+        }
+    } else if (terms.empty() || first == last) {
+        for (std::uint32_t tune = first; tune < last && !stop(); ++tune) {
+            consider(tune);
+        }
+    } else {
+        // The longest word finds the fewest tunes; the rest are checked tune by tune.
+        const Term& anchor = *std::max_element(terms.begin(), terms.end(),
+                                               [](const Term& a, const Term& b) {
+                                                   return a.text.size() < b.text.size();
+                                               });
+        const char* base = index.searchText().data();
+        const char* p = base + index.textBounds(first)[0];
+        const char* end = base + index.textBounds(last - 1)[LibraryIndex::textFieldCount];
+        std::uint32_t tune = first;
+        while (p < end) {
+            const char* hit = findTerm(p, end, anchor);
+            if (hit == nullptr) {
+                break;
+            }
+            const auto offset = static_cast<std::uint32_t>(hit - base);
+            while (index.textBounds(tune)[LibraryIndex::textFieldCount] <= offset) {
+                ++tune;
+            }
+            consider(tune);
+            p = base + index.textBounds(tune)[LibraryIndex::textFieldCount];
+            if (stop()) {
+                break;
+            }
+        }
+    }
+
+    sortByScore(results.hits);
+    results.seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    return results;
+}
+
+} // namespace
+
+std::vector<std::string> searchTerms(std::string_view text)
+{
+    const std::string folded = foldForSearch(text);
+    std::vector<std::string> terms;
+    std::string current;
+    bool quoted = false;
+    for (const char c : folded) {
+        if (c == '"') {
+            addUnique(terms, std::move(current));
+            current.clear();
+            quoted = !quoted;
+        } else if (c == ' ' && !quoted) {
+            addUnique(terms, std::move(current));
+            current.clear();
+        } else {
+            current.push_back(c);
+        }
+    }
+    addUnique(terms, std::move(current));
+    return terms;
+}
+
+bool passesFilters(const LibraryIndex& index, const LibraryTune& tune, const SearchFilters& filters)
+{
+    if (filters.chips != 0 && (tune.sidModels & filters.chips) == 0) {
+        return false;
+    }
+    if (filters.clocks != 0 &&
+        (!tune.hasHeader || !hasBit(filters.clocks, static_cast<unsigned>(tune.clock)))) {
+        return false;
+    }
+    if (filters.formats != 0 &&
+        (!tune.hasHeader || !hasBit(filters.formats, static_cast<unsigned>(tune.format)))) {
+        return false;
+    }
+    if (filters.speeds != 0 && (tune.speeds & filters.speeds) == 0) {
+        return false;
+    }
+    if (filters.categories != 0 &&
+        !hasBit(filters.categories, static_cast<unsigned>(tune.category))) {
+        return false;
+    }
+    if ((filters.minSids != 0 || filters.maxSids != 0) &&
+        (!tune.hasHeader || tune.sidCount < filters.minSids ||
+         (filters.maxSids != 0 && tune.sidCount > filters.maxSids))) {
+        return false;
+    }
+    if (tune.songs < filters.minSubtunes ||
+        (filters.maxSubtunes != 0 && tune.songs > filters.maxSubtunes)) {
+        return false;
+    }
+    if (filters.minLengthMs != 0 || filters.maxLengthMs != 0) {
+        const std::uint32_t high =
+            filters.maxLengthMs != 0 ? filters.maxLengthMs : SongLengths::unknownLength - 1;
+        const auto lengths = index.lengthsMs(tune);
+        if (std::none_of(lengths.begin(), lengths.end(), [&](std::uint32_t length) {
+                return length != SongLengths::unknownLength && length >= filters.minLengthMs &&
+                       length <= high;
+            })) {
+            return false;
+        }
+    }
+    if (filters.minYear != 0 || filters.maxYear != 0) {
+        if (tune.year == 0 || tune.year < filters.minYear ||
+            (filters.maxYear != 0 && tune.year > filters.maxYear)) {
+            return false;
+        }
+    }
+    if (filters.hasStil && *filters.hasStil != tune.hasStil) {
+        return false;
+    }
+    if (filters.hasBug && *filters.hasBug != tune.hasBug) {
+        return false;
+    }
+    return true;
+}
+
+SearchResults search(std::shared_ptr<const LibraryIndex> index, const SearchQuery& query,
+                     const std::atomic<bool>* cancel)
+{
+    return runSearch(std::move(index), query, cancel, nullptr);
+}
+
+SearchResults IncrementalSearch::run(std::shared_ptr<const LibraryIndex> index,
+                                     const SearchQuery& query, const std::atomic<bool>* cancel)
+{
+    std::vector<std::string> terms = searchTerms(query.text);
+    const bool searchedBefore = index_ != nullptr && (!terms_.empty() || filters_.any());
+    // Narrowing checks each earlier match tune by tune, STIL text and all, which is slower
+    // than one pass over the whole text when most tunes matched (after a single letter).
+    const bool few = index != nullptr && matches_.size() * 8 < index->size();
+    const bool narrow = searchedBefore && few && index == index_ &&
+                        query.filters == filters_ && refines(terms, terms_);
+    SearchResults results = runSearch(index, query, cancel, narrow ? &matches_ : nullptr);
+    if (results.cancelled || (terms.empty() && !query.filters.any())) {
+        reset();
+        return results;
+    }
+    index_ = std::move(index);
+    terms_ = std::move(terms);
+    filters_ = query.filters;
+    matches_.clear();
+    matches_.reserve(results.hits.size());
+    for (const SearchHit& hit : results.hits) {
+        matches_.push_back(hit.tune);
+    }
+    std::sort(matches_.begin(), matches_.end());
+    return results;
+}
+
+void IncrementalSearch::reset()
+{
+    index_ = nullptr;
+    terms_.clear();
+    filters_ = {};
+    matches_.clear();
+}
+
+} // namespace flipsid::library
