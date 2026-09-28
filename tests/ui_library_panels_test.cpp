@@ -97,7 +97,7 @@ TEST_CASE("library panels: they draw in every state of the library and dock by d
         CHECK_FALSE(commands.playFile);
         CHECK_FALSE(commands.browserFilter);
     }
-    for (const char* name : {browserPanelName, tuneInfoPanelName}) {
+    for (const char* name : {browserPanelName, searchPanelName, tuneInfoPanelName}) {
         CAPTURE(name);
         ImGuiWindow* panel = ImGui::FindWindowByName(name);
         REQUIRE(panel != nullptr);
@@ -212,6 +212,39 @@ TEST_CASE("library panels: the filter narrows the tree, and a tune can be shown 
     for (int i = 0; i < 2; ++i) {
         f.imgui.frame(f.window, playing, {}, view);
     }
+    CHECK(f.selectedPath() == "/GAMES/A-F/Ace.sid");
+}
+
+TEST_CASE("library panels: Search is a tab behind the Browser, which a reveal brings back")
+{
+    Fixture f;
+    const LibraryView view = f.view();
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    ImGuiWindow* search = ImGui::FindWindowByName(searchPanelName);
+    REQUIRE(browser != nullptr);
+    REQUIRE(search != nullptr);
+    CHECK(browser->DockNode != nullptr);
+    CHECK(browser->DockNode == search->DockNode);
+    CHECK(browser->DockTabIsVisible);
+    CHECK_FALSE(search->DockTabIsVisible);
+
+    // Cmd/Ctrl+F: Search in front.
+    f.window.searchPanel().focus();
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    CHECK(search->DockTabIsVisible);
+    CHECK_FALSE(browser->DockTabIsVisible);
+
+    // Show in Browser (Tune Info's button): the Browser comes back, with the tune selected.
+    f.window.showInBrowser(test::tuneAt(*f.index, "/GAMES/A-F/Ace.sid"));
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    CHECK(browser->DockTabIsVisible);
     CHECK(f.selectedPath() == "/GAMES/A-F/Ace.sid");
 }
 

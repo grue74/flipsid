@@ -554,6 +554,11 @@ void BrowserPanel::drawStatus(const LibraryView& library)
 void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
                         SelectionModel& selection, Commands& commands)
 {
+    // A tab behind another (Search, by default) draws nothing, so a reveal would wait for
+    // the user to click the tab: bring it to the front instead.
+    if (pendingReveal_ && library.index != nullptr) {
+        ImGui::SetNextWindowFocus();
+    }
     if (!ImGui::Begin(browserPanelName, open)) {
         ImGui::End();
         return;
