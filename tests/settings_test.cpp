@@ -17,6 +17,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -467,6 +468,28 @@ TEST_CASE("file io: non-ASCII names, and a leftover temporary file is overwritte
     CHECK(fileio::utf8FromPath(file.filename()) == "sëttings.json");
 }
 
+TEST_CASE("file io: temporary files a crashed process left are removed when they're old")
+{
+    test::TempDir dir;
+    const fs::path file = dir / "data.json";
+    const auto old = fs::file_time_type::clock::now() - std::chrono::minutes(5);
+    const auto leave = [&](const std::string& name, bool isOld) {
+        writeText(dir / name, "left over");
+        if (isOld) {
+            fs::last_write_time(dir / name, old);
+        }
+    };
+    leave("data.json.12345.tmp", true);  // a dead process's: removed
+    leave("data.json.23456.tmp", false); // may be another instance writing now: kept
+    leave("data.json.backup.tmp", true); // not ours
+    leave("other.json.12345.tmp", true); // another file's
+    std::string error;
+    REQUIRE_MESSAGE(fileio::writeFileAtomically(file, "new", error), error);
+    CHECK(filesIn(dir.path()) == std::vector<std::string>{"data.json", "data.json.23456.tmp",
+                                                          "data.json.backup.tmp",
+                                                          "other.json.12345.tmp"});
+}
+
 TEST_CASE("file io: readWholeFile refuses files over the limit and reports missing ones")
 {
     test::TempDir dir;
@@ -492,6 +515,23 @@ TEST_CASE("file io: a replaced file keeps its permissions")
     std::string error;
     REQUIRE(fileio::writeFileAtomically(file, "new", error));
     CHECK(fs::status(file).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
+}
+
+TEST_CASE("file io: a file behind a symbolic link is replaced where it is, and the link kept")
+{
+    // As dotfile managers (stow, chezmoi) link settings.json into a folder of their own.
+    test::TempDir dir;
+    const fs::path real = dir / "dotfiles" / "settings.json";
+    const fs::path link = dir / "prefs" / "settings.json";
+    writeText(real, "old");
+    fs::create_directories(link.parent_path());
+    fs::create_symlink(fs::path("..") / "dotfiles" / "settings.json", link);
+    std::string error;
+    REQUIRE_MESSAGE(fileio::writeFileAtomically(link, "new", error), error);
+    CHECK(fs::is_symlink(link));
+    CHECK(readText(real) == "new");
+    CHECK(filesIn(dir / "dotfiles") == std::vector<std::string>{"settings.json"});
+    CHECK(filesIn(dir / "prefs") == std::vector<std::string>{"settings.json"});
 }
 #endif
 

@@ -25,7 +25,9 @@ bool readWholeFile(const std::filesystem::path& path, std::string& data, std::st
                    std::uintmax_t maxSize = 16 * 1024 * 1024);
 
 // Replaces `path` with `data` so that the file is always either the old or the new
-// content, never a mix or a truncated file, even after a crash or power loss:
+// content, never a mix or a truncated file, even after a crash or power loss (as far as
+// the drive keeps its promises; on macOS F_FULLFSYNC asks it to):
+//  - when path is a symbolic link, the file it leads to is replaced, and the link kept;
 //  - the data goes to a temporary file next to it (temporaryPathFor()), which is flushed
 //    to the disk,
 //  - then renamed over the target: rename(2) on POSIX systems, which is atomic;
@@ -33,8 +35,10 @@ bool readWholeFile(const std::filesystem::path& path, std::string& data, std::st
 //    MoveFileExW() when there's no target yet. Both are retried for a moment when another
 //    process (a virus scanner, the search indexer) holds the file open. std::filesystem's
 //    rename isn't used for this: MinGW's older versions fail when the target exists.
-// Creates the parent directories. On failure returns false, describes why in error,
-// removes the temporary file and leaves the target as it was.
+// Creates the parent directories, and removes temporary files that a process that died
+// mid-write left there (older than a minute). Fails when path is a folder. On failure
+// returns false, describes why in error, removes the temporary file and leaves the target
+// as it was.
 bool writeFileAtomically(const std::filesystem::path& path, std::string_view data,
                          std::string& error);
 

@@ -18,6 +18,8 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
+#include <exception>
 #include <fstream>
 #include <system_error>
 
@@ -131,7 +133,15 @@ bool writeAndFlush(const std::filesystem::path& path, std::string_view data,
         }
         done += static_cast<std::size_t>(written);
     }
-    if (ok && ::fsync(fd) != 0) {
+    // On macOS fsync() only hands the data to the drive, which may write it later and out
+    // of order, so after a power loss the rename could be there without the data.
+    // F_FULLFSYNC waits for the drive; some file systems (network, FAT) don't support it.
+#ifdef __APPLE__
+    const bool flushed = ok && (::fcntl(fd, F_FULLFSYNC) == 0 || ::fsync(fd) == 0);
+#else
+    const bool flushed = ok && ::fsync(fd) == 0;
+#endif
+    if (ok && !flushed) {
         ok = false;
         error = "can't flush " + utf8FromPath(path) + ": " + posixError(errno);
     }
@@ -200,15 +210,95 @@ bool readWholeFile(const std::filesystem::path& path, std::string& data, std::st
 
 std::filesystem::path temporaryPathFor(const std::filesystem::path& path)
 {
+    // Appended piece by piece: GCC 12 warns (-Wrestrict, wrongly) about "." + std::string.
+    std::string suffix = ".";
+    suffix += std::to_string(processId());
+    suffix += ".tmp";
     std::filesystem::path temp = path;
-    temp += "." + std::to_string(processId()) + ".tmp";
+    temp += suffix;
     return temp;
 }
 
-bool writeFileAtomically(const std::filesystem::path& path, std::string_view data,
+namespace {
+
+// The file a link at path leads to, so that a settings.json linked into a dotfiles folder
+// is updated there rather than replaced by a file of its own. path itself when it isn't a
+// link.
+std::filesystem::path linkTarget(const std::filesystem::path& path)
+{
+    namespace fs = std::filesystem;
+    fs::path target = path;
+    // A few links deep at most, which also ends a loop of them.
+    for (int depth = 0; depth < 8; ++depth) {
+        std::error_code ec;
+        if (!fs::is_symlink(target, ec)) {
+            break;
+        }
+        const fs::path next = fs::read_symlink(target, ec);
+        if (ec) {
+            break;
+        }
+        target = next.is_absolute() ? next : target.parent_path() / next;
+    }
+    return target;
+}
+
+// Removes "<name>.<pid>.tmp" files that a process left next to path when it died between
+// writing one and the rename: each launch has a new pid, so nothing else would. Files
+// written to in the last minute may be another instance's write going on now.
+void removeStaleTemporaries(const std::filesystem::path& path)
+{
+    namespace fs = std::filesystem;
+    std::string prefix;
+    try {
+        prefix = utf8FromPath(path.filename()) + ".";
+    } catch (const std::exception&) {
+        return;
+    }
+    const fs::path folder = path.has_parent_path() ? path.parent_path() : fs::path(".");
+    const auto cutoff = fs::file_time_type::clock::now() - std::chrono::minutes(1);
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator();
+         it.increment(ec)) {
+        std::string name;
+        try {
+            name = utf8FromPath(it->path().filename());
+        } catch (const std::exception&) {
+            continue;
+        }
+        constexpr std::string_view suffix = ".tmp";
+        if (name.size() <= prefix.size() + suffix.size() ||
+            name.compare(0, prefix.size(), prefix) != 0 ||
+            name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) {
+            continue;
+        }
+        const std::string_view pid = std::string_view(name).substr(
+            prefix.size(), name.size() - prefix.size() - suffix.size());
+        if (!std::all_of(pid.begin(), pid.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            continue;
+        }
+        std::error_code fileError;
+        if (!it->is_regular_file(fileError) || it->last_write_time(fileError) > cutoff ||
+            fileError) {
+            continue;
+        }
+        fs::remove(it->path(), fileError);
+    }
+}
+
+} // namespace
+
+bool writeFileAtomically(const std::filesystem::path& linkOrPath, std::string_view data,
                          std::string& error)
 {
+    const std::filesystem::path path = linkTarget(linkOrPath);
     std::error_code ec;
+    if (std::filesystem::is_directory(path, ec)) {
+        // ReplaceFileW() would even move a folder aside (under wine), and would otherwise
+        // be retried as if the error were passing.
+        error = "can't replace " + utf8FromPath(path) + ": it's a folder";
+        return false;
+    }
     if (path.has_parent_path()) {
         std::filesystem::create_directories(path.parent_path(), ec);
         if (ec) {
@@ -216,6 +306,7 @@ bool writeFileAtomically(const std::filesystem::path& path, std::string_view dat
             return false;
         }
     }
+    removeStaleTemporaries(path);
     const std::filesystem::path temp = temporaryPathFor(path);
 #ifdef _WIN32
     bool ok = writeAndFlush(temp, data, error);
