@@ -300,6 +300,13 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         ImGui::EndTable();
     }
 
+    ImGui::SeparatorText("Dropped files");
+    if (ImGui::Checkbox("Play dropped files at once", &changed.playDropped)) {
+        any |= changed.playDropped != settings.playDropped;
+    }
+    ImGui::SetItemTooltip("Files and folders dropped on the window go to the end of the "
+                          "playlist; this plays the first of them too.");
+
     ImGui::End();
     if (any) {
         edits.settings = std::move(changed);

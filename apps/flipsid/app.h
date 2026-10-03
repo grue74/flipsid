@@ -188,8 +188,9 @@ private:
     void playEntry(std::size_t row);
     // Moves on when what the playlist plays has ended.
     void updatePlaylist(const PlayerSnapshot& snapshot);
-    // Files and folders dropped on the Playlist panel.
-    void addFilesToPlaylist(const std::vector<std::string>& paths);
+    // Files and folders dropped on the window, to the end of the playlist; `play`: the
+    // first of them plays too.
+    void addFilesToPlaylist(const std::vector<std::string>& paths, bool play);
 
     // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
     // settings and saved with them; the player's settings lookup, which resolves each
@@ -285,6 +286,7 @@ private:
     std::uint32_t endStopsSeen_ = 0; // PlayerSnapshot::endStops
     // SongEndOptions::advanceSubtunes: off while a playlist plays one subtune of a tune.
     bool advanceSubtunes_ = true;
+    std::vector<std::string> droppedFiles_; // a drop's files, until it's complete
     LikedSongs savedLiked_; // what the file has
 
     std::unique_ptr<ProfileStore> profileStore_; // null without a settings directory

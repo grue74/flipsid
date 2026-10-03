@@ -1523,6 +1523,10 @@ subtune**. **[PROPOSED]**
   from the file manager onto the panel (folders with everything in them, in name order;
   files in the collection by its index, others read for their MD5 and names, on the UI
   thread). Dropped anywhere else, a file plays, as before. **[PROPOSED]**
+- **Dropped files** (decided with the user, 2026-10-03): files and folders dropped
+  anywhere on the window go to the end of the playlist, all of one drop as one addition;
+  with the setting "Play dropped files at once" (`playback.playDropped`, on by default,
+  Settings > Dropped files) the first of them plays too, from the playlist.
 - **Playing it**: an entry plays through `openFile()` with the list remembered; when it
   ends (the player stops by itself: `PlayerSnapshot::endStops`), the next entry by the
   play order plays. A subtune entry, or a whole tune with all subtunes off, plays with
@@ -1711,8 +1715,8 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 - **Playlist(s)**: tabs; drag and drop from the browser, search and file manager.
   Columns: title, author, subtune, length, chip, profile.
 - **Now playing**: header info, subtune selector, seek bar (built in M1 and M2, as Now
-  Playing and Transport; the STIL entry is in Tune Info). (Per-voice visuals come after
-  v1, see §8.)
+  Playing and Transport; since 2026-10-03 Now Playing is part of Tune Info, which shows
+  the playing tune when nothing is selected). (Per-voice visuals come after v1, see §8.)
 - **Profiles**: profile editor with A/B preview on the current tune.
 - **Song lengths**: edit the lengths for the current tune and its subtunes.
 
@@ -1744,9 +1748,9 @@ Default layout (M2):
 |---|---|
 | Browser (left) | See "Browser" below |
 | Search (left, behind Browser) | §5.4 |
-| Now Playing (middle, top) | Title, author, released, format ("PSID v2"), chips and clock as the header says, subtune, "Time" ("1:23 / 3:00", with a note for a default length or play forever; M1's "Elapsed"), MD5 (click to copy), path; a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6) |
+| Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
 | Transport (middle, bottom) | Previous, play/pause, stop, next, subtune list (with each subtune's length), −10 s / +10 s, "go to" a time, a seek bar, "m:ss / m:ss", and the ∞ toggle (play forever, §4.3). The time moves to its own right-aligned line when it doesn't fit beside the buttons, judged by the tune's widest time so it doesn't jump between lines |
-| Tune Info (right, top) | §5.3 |
+| Tune Info (middle, top) | §5.3; for the tune that plays, also the heart before its title and a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Tab compares with the other engine, said under the toggle |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |

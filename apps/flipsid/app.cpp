@@ -845,17 +845,22 @@ void App::handleEvent(const SDL_Event& event)
         return;
 
     case SDL_EVENT_DROP_FILE:
-        // On the Playlist panel: added to it. Anywhere else: played.
-        if (event.drop.data && mainWindow_.playlistPanel().contains(event.drop.x, event.drop.y)) {
-            addFilesToPlaylist({event.drop.data});
-        } else if (event.drop.data) {
-            openFile(event.drop.data, "drop");
+        // Gathered until the drop is complete, so several files go in as one addition.
+        if (event.drop.data) {
+            droppedFiles_.emplace_back(event.drop.data);
+        }
+        return;
+    case SDL_EVENT_DROP_COMPLETE:
+        // To the end of the playlist, wherever they were dropped; played too when the
+        // settings say so (DESIGN §4.4).
+        if (!droppedFiles_.empty()) {
+            const std::vector<std::string> files = std::exchange(droppedFiles_, {});
+            addFilesToPlaylist(files, settings_.playDropped);
         }
         return;
     case SDL_EVENT_DROP_BEGIN:
     case SDL_EVENT_DROP_POSITION: // many per second while dragging over the window
     case SDL_EVENT_DROP_TEXT:
-    case SDL_EVENT_DROP_COMPLETE:
         return;
 
     case SDL_EVENT_WINDOW_SHOWN:
@@ -949,7 +954,7 @@ void App::runDebugAction()
     } else if (action == "open") {
         commands.openFile = true;
     } else if (action.starts_with("drop:")) {
-        openFile(action.substr(5), "drop");
+        addFilesToPlaylist({action.substr(5)}, settings_.playDropped);
     } else if (action == "settings") {
         commands.openSettings = true;
     } else if (action == "forever") {

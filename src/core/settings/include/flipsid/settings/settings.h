@@ -73,6 +73,8 @@ struct Settings {
     std::uint32_t fadeOutMs = 0;                       // a fade-out over a tune's last ms; 0: none
     bool playForever = false;                          // neither of them ends a tune
     PlayModes playModes;                               // the playlist's (DESIGN §5.2)
+    // Files dropped on the window go to the end of the playlist; this plays the first.
+    bool playDropped = true;
 
     // UI.
     std::string lastDirectory; // where the open dialog starts, UTF-8

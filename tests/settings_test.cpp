@@ -80,6 +80,7 @@ Settings unusualSettings()
     s.playForever = true;
     s.playModes = {.shuffle = true, .repeat = RepeatMode::One, .stopAfterCurrent = true,
                    .allSubtunes = false};
+    s.playDropped = false;
     s.lastDirectory = "/Volumes/Ünïcödé/tunes";
     s.panels = {{"Now Playing", true}, {"Engine", false}, {"Output", false}};
     s.window = {.width = 1234, .height = 777, .hasPosition = true, .x = -1500, .y = 40, .maximized = true};

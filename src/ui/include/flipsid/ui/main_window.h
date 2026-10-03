@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Everything inside the app window: the menu bar, the status bar, and a dockspace with the
-// player's panels (Now Playing, Transport, Engine, Output; the Engine panel edits SID
+// player's panels (Transport, Engine, Output; the Engine panel edits SID
 // profiles, DESIGN §4.2) and the library's (Browser,
 // Search, Tune Info; library_panels.h, search_panel.h). Pure ImGui: it shows a
 // PlayerSnapshot and a LibraryView and hands what the user asked for back as Commands,
@@ -146,9 +146,6 @@ public:
     std::map<std::string, bool> panelVisibility() const;
     void setPanelVisibility(const std::map<std::string, bool>& panels);
 
-    // The Playlist panel: where files dropped from the file manager go when dropped on it.
-    const PlaylistPanel& playlistPanel() const { return playlist_; }
-
     // The Search panel, for what the user would otherwise type or click (debug actions).
     SearchPanel& searchPanel() { return search_; }
 
@@ -159,8 +156,6 @@ private:
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                        std::string_view notice, const ProfilesView& profiles,
                        Commands& commands);
-    void drawNowPlaying(const PlayerSnapshot& player, const LikedSongs* liked,
-                        Commands& commands);
     void drawTransport(const PlayerSnapshot& player, const LibraryView& library,
                        Commands& commands);
     void drawEngine(const PlayerSnapshot& player, const ProfilesView& profiles,
@@ -169,7 +164,6 @@ private:
     void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
     void seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands);
 
-    bool showNowPlaying_ = true;
     bool showTransport_ = true;
     bool showEngine_ = true;
     bool showOutput_ = true;
@@ -212,12 +206,15 @@ private:
     PlaylistPanel playlist_;
 };
 
+// Tune Info's rows for the tune that plays: the subtune, the time, and a warning when it
+// needs ROMs it hasn't got. labelWidth lines them up with the panel's other tables.
+void drawPlayingRows(const PlayerSnapshot& player, float labelWidth);
+
 // Liking or unliking the subtune that's heard; nullopt when nothing is (or there are no
 // Liked Songs).
 std::optional<LikeRequest> toggledLike(const PlayerSnapshot& player, const LikedSongs* liked);
 
 // The panel names, which also key their docking state in the ini file.
-inline constexpr const char* nowPlayingPanelName = "Now Playing";
 inline constexpr const char* transportPanelName = "Transport";
 inline constexpr const char* enginePanelName = "Engine";
 inline constexpr const char* outputPanelName = "Output";

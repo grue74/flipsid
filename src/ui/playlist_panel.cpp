@@ -50,11 +50,6 @@ std::string utf8(const std::filesystem::path& path)
 
 } // namespace
 
-bool PlaylistPanel::contains(float x, float y) const
-{
-    return maxX_ > minX_ && x >= minX_ && x < maxX_ && y >= minY_ && y < maxY_;
-}
-
 std::vector<std::size_t> PlaylistPanel::selectedRows() const
 {
     return std::vector<std::size_t>(selected_.begin(), selected_.end());
@@ -223,17 +218,8 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     playingMd5_ = player.tune ? library::Md5::fromHex(player.tune->md5) : std::nullopt;
 
     if (!ImGui::Begin(playlistPanelName, open)) {
-        minX_ = maxX_ = 0.0f;
         ImGui::End();
         return;
-    }
-    {
-        const ImVec2 min = ImGui::GetWindowPos();
-        const ImVec2 size = ImGui::GetWindowSize();
-        minX_ = min.x;
-        minY_ = min.y;
-        maxX_ = min.x + size.x;
-        maxY_ = min.y + size.y;
     }
     if (!playlist_) {
         ImGui::End();
@@ -264,7 +250,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         ImGui::PushTextWrapPos(0.0f);
         widgets::textDim("Add tunes from the Browser, Search or Liked Songs with their menus "
                          "(Add to Playlist), drag them here, or drop files and folders from "
-                         "your file manager.");
+                         "your file manager on the window.");
         ImGui::PopTextWrapPos();
     } else {
         constexpr ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |

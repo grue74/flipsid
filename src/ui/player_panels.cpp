@@ -31,22 +31,6 @@ namespace {
 using widgets::rowLabel;
 using widgets::textDim;
 
-std::string_view fileName(std::string_view path)
-{
-    const auto slash = path.find_last_of("/\\");
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
-
-void textCentered(std::string_view text)
-{
-    const float width = ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
-    const float available = ImGui::GetContentRegionAvail().x;
-    if (width < available) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available - width) * 0.5f);
-    }
-    ImGui::TextUnformatted(text.data(), text.data() + text.size());
-}
-
 void textWrapped(std::string_view text)
 {
     ImGui::PushTextWrapPos(0.0f);
@@ -206,144 +190,56 @@ std::optional<LikeRequest> toggledLike(const PlayerSnapshot& player, const Liked
                        player.tune->path};
 }
 
-void MainWindow::drawNowPlaying(const PlayerSnapshot& player, const LikedSongs* liked,
-                                Commands& commands)
+void drawPlayingRows(const PlayerSnapshot& player, float labelWidth)
 {
-    if (!ImGui::Begin(nowPlayingPanelName, &showNowPlaying_)) {
-        ImGui::End();
-        return;
-    }
-
-    const Fonts& f = fonts();
     const TuneInfo* tune = player.tune.get();
-    if (tune == nullptr) {
-        ImGui::Dummy(ImVec2(0.0f, ImGui::GetContentRegionAvail().y * 0.3f));
-        {
-            ScopedFont title(f.semiBold, titleFontSize);
-            textCentered(player.activity == PlayerActivity::Loading ? "Loading\xE2\x80\xA6"
-                                                                     : "Nothing playing");
-        }
-        if (player.activity != PlayerActivity::Loading) {
-            ImGui::Spacing();
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            textCentered("Drop a SID file on this window,");
-            char hint[64];
-            std::snprintf(hint, sizeof(hint), "or open one with File > Open (%s).",
-                          widgets::shortcutLabel('O'));
-            textCentered(hint);
-            ImGui::PopStyleColor();
-        }
-        ImGui::End();
+    if (tune == nullptr || !ImGui::BeginTable("playing", 2, ImGuiTableFlags_SizingFixedFit)) {
         return;
     }
-
-    {
-        ScopedFont title(f.semiBold, titleFontSize);
-        // The heart likes the subtune that's heard, as L does.
-        if (const auto like = toggledLike(player, liked)) {
-            if (widgets::heartToggle("like", !like->liked,
-                                     like->liked ? "Like this subtune (L)"
-                                                 : "Liked: click to remove it from Liked Songs (L)")) {
-                commands.like = like;
-            }
-            ImGui::SameLine();
-        }
-        textWrapped(tune->title.empty() ? fileName(tune->path) : std::string_view(tune->title));
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+    // Inter's digits are tabular (DESIGN §5.5), so times and counts don't jitter.
+    rowLabel("Subtune");
+    ImGui::TextUnformatted(subtuneText(player).c_str());
+    // Until the tune is heard, player.subtune may still be the last tune's.
+    const SubtuneNote fileNameNote =
+        player.tuneHeard ? fileNameSubtuneNote(*tune, player.subtune) : SubtuneNote{};
+    if (!fileNameNote.note.empty()) {
+        ImGui::SameLine();
+        textDim(fileNameNote.note);
+        ImGui::SetItemTooltip("%s", fileNameNote.tooltip.c_str());
+    } else if (tune->subtunes > 1 && tune->startSubtune != player.subtune) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(start %u)", tune->startSubtune);
     }
-    textWrapped(tune->author.empty() ? std::string_view("Unknown author") : tune->author);
-    if (!tune->released.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        textWrapped(tune->released);
+
+    rowLabel("Time");
+    ImGui::TextUnformatted(formatTime(player.positionMs).c_str());
+    if (player.lengthMs > 0) {
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::TextUnformatted((" / " + formatTime(player.lengthMs)).c_str());
+        std::string tooltip = "The length: " + lengthSourceText(player.lengthSource) + ".";
+        if (player.songEnd.playForever) {
+            tooltip += "\nPlay forever is on, so it plays on past it.";
+        }
+        ImGui::SetItemTooltip("%s", tooltip.c_str());
+        if (player.lengthSource == LengthSource::Default || player.songEnd.playForever) {
+            ImGui::SameLine();
+            textDim(player.songEnd.playForever ? "playing forever" : "default length");
+        }
+    }
+
+    // Heard without the ROMs it needs: say so where it's noticed, the silence.
+    if (player.tuneHeard && tune->basic && !player.romsInUse.basic) {
+        rowLabel("Needs");
+        ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+        textWrapped("the C64's BASIC and KERNAL ROMs: choose their folder in File > Settings");
         ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("A BASIC program, which libsidplayfp can't run without the real "
+                              "ROMs. They're copyrighted, so flipSID can't include them; VICE "
+                              "comes with them.");
     }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
-    if (beginDetailsTable("details")) {
-        // Inter's digits are tabular (DESIGN §5.5), so times and counts don't jitter.
-        rowLabel("Subtune");
-        ImGui::TextUnformatted(subtuneText(player).c_str());
-        // Until the tune is heard, player.subtune may still be the last tune's.
-        const SubtuneNote fileNameNote =
-            player.tuneHeard ? fileNameSubtuneNote(*tune, player.subtune) : SubtuneNote{};
-        if (!fileNameNote.note.empty()) {
-            ImGui::SameLine();
-            textDim(fileNameNote.note);
-            ImGui::SetItemTooltip("%s", fileNameNote.tooltip.c_str());
-        } else if (tune->subtunes > 1 && tune->startSubtune != player.subtune) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(start %u)", tune->startSubtune);
-        }
-
-        rowLabel("Time");
-        ImGui::TextUnformatted(formatTime(player.positionMs).c_str());
-        if (player.lengthMs > 0) {
-            ImGui::SameLine(0.0f, 0.0f);
-            ImGui::TextUnformatted((" / " + formatTime(player.lengthMs)).c_str());
-            std::string tooltip = "The length: " + lengthSourceText(player.lengthSource) + ".";
-            if (player.songEnd.playForever) {
-                tooltip += "\nPlay forever is on, so it plays on past it.";
-            }
-            ImGui::SetItemTooltip("%s", tooltip.c_str());
-            if (player.lengthSource == LengthSource::Default || player.songEnd.playForever) {
-                ImGui::SameLine();
-                textDim(player.songEnd.playForever ? "playing forever" : "default length");
-            }
-        }
-
-        rowLabel("Format");
-        ImGui::TextUnformatted(shortFormatName(*tune).c_str());
-        ImGui::SetItemTooltip("%s", tune->format.c_str());
-
-        // Chip and clock are the header's; what's emulated, and why, is in the status bar.
-        rowLabel(tune->sidCount > 1 ? "Chips" : "Chip");
-        ImGui::TextUnformatted(headerChips(*tune).c_str());
-        ImGui::SetItemTooltip("What the tune's header asks for");
-
-        rowLabel("Clock");
-        ImGui::TextUnformatted(clockName(tune->clock).data());
-        ImGui::SetItemTooltip("What the tune's header asks for");
-
-        if (tune->sidCount > 1) {
-            rowLabel("Addresses");
-            std::string addresses;
-            for (std::uint32_t i = 0; i < std::min<std::uint32_t>(tune->sidCount, 3); ++i) {
-                char text[16];
-                std::snprintf(text, sizeof(text), "%s$%04X", i > 0 ? ", " : "", tune->sidAddresses[i]);
-                addresses += text;
-            }
-            ScopedFont mono(f.mono, monoFontSize);
-            ImGui::TextUnformatted(addresses.c_str());
-        }
-
-        // Heard without the ROMs it needs: say so where it's noticed, the silence. (What
-        // plays and why is the status bar's, DESIGN §5.)
-        if (player.tuneHeard && tune->basic && !player.romsInUse.basic) {
-            rowLabel("Needs");
-            ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
-            textWrapped("the C64's BASIC and KERNAL ROMs: choose their folder in "
-                        "File > Settings");
-            ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("A BASIC program, which libsidplayfp can't run without "
-                                  "the real ROMs. They're copyrighted, so flipSID can't "
-                                  "include them; VICE comes with them.");
-        }
-
-        rowLabel("MD5");
-        {
-            ScopedFont mono(f.mono, monoFontSize);
-            widgets::copyableText("md5", tune->md5);
-        }
-
-        rowLabel("File");
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        textWrapped(tune->path);
-        ImGui::PopStyleColor();
-        ImGui::EndTable();
-    }
-    ImGui::End();
+    ImGui::EndTable();
 }
 
 void MainWindow::drawTransport(const PlayerSnapshot& player, const LibraryView& library,

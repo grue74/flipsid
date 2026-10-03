@@ -3,8 +3,8 @@
 // The Playlist panel (DESIGN §4.4, §5): the playlist as a table, the entry that plays
 // marked as the lists mark it (▶ and the playing colour, only when it was played from
 // here). Tunes come in from the Browser's, Search's and Liked Songs' menus, by dragging
-// rows from them, or by dropping files and folders from the file manager (the app adds
-// those, droppedOnPlaylist()). Rows are selected as in a file manager (click, Cmd/Ctrl,
+// rows from them, or by dropping files and folders from the file manager anywhere on the
+// window (the app adds those). Rows are selected as in a file manager (click, Cmd/Ctrl,
 // Shift), dragged to reorder, played with Enter or a double click, and removed with Delete.
 
 #pragma once
@@ -29,10 +29,6 @@ public:
     void draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
               SelectionModel& selection, Commands& commands);
 
-    // Whether a point (in ImGui's screen coordinates, as SDL's drop events give them) is on
-    // the panel as last drawn: files dropped there are added, not played.
-    bool contains(float x, float y) const;
-
     // The selected entries, in playlist order.
     std::vector<std::size_t> selectedRows() const;
 
@@ -54,7 +50,6 @@ private:
     bool scrollToCursor_ = false;
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
     std::optional<library::Md5> playingMd5_;
-    float minX_ = 0.0f, minY_ = 0.0f, maxX_ = 0.0f, maxY_ = 0.0f; // the panel, last frame
 };
 
 inline constexpr const char* playlistPanelName = "Playlist";

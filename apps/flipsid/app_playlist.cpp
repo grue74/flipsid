@@ -260,7 +260,7 @@ void App::applyPlaylistCommands(const ui::Commands& c)
     }
 }
 
-void App::addFilesToPlaylist(const std::vector<std::string>& paths)
+void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play)
 {
     const auto started = std::chrono::steady_clock::now();
     std::vector<std::filesystem::path> files;
@@ -332,9 +332,16 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths)
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
             skipped != 0 ? (", " + std::to_string(skipped) + " skipped (not SID tunes)").c_str() : "");
     if (!add.entries.empty()) {
+        const std::size_t first = playlist_->entries.size();
         ui::Commands commands;
-        commands.addToPlaylist = std::move(add);
+        commands.addToPlaylist = std::move(add); // at the end
         applyPlaylistCommands(commands);
+        if (play) {
+            playEntry(first);
+        }
+    } else if (!paths.empty()) {
+        notice_ = "Nothing to add: no SID tunes among what was dropped.";
+        scheduler_.requestFrame();
     }
 }
 

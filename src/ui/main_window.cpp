@@ -18,7 +18,7 @@
 namespace flipsid::ui {
 namespace {
 
-constexpr const char* panelNames[] = {nowPlayingPanelName, transportPanelName, enginePanelName,
+constexpr const char* panelNames[] = {transportPanelName, enginePanelName,
                                       outputPanelName, browserPanelName, searchPanelName,
                                       tuneInfoPanelName, playlistPanelName};
 
@@ -53,10 +53,9 @@ bool layoutKnowsAllPanels(ImGuiID dockspace)
 
 // The Browser down the left, tall, as file managers have their trees, with Search as a
 // tab behind it: both are where playing starts, and Cmd/Ctrl+F brings Search to the front.
-// The Playlist under the Browser, which fills it, as foobar2000 has them. Now Playing and
-// Transport in the middle, where the eye settles; Tune Info over Engine
-// and Output on the right. Engine and Output share a node as tabs, since both are set once
-// and then left.
+// The Playlist under the Browser, which fills it, as foobar2000 has them. Tune Info (what
+// plays, or what's selected) over Transport in the middle, where the eye settles; Engine
+// and Output on the right, sharing a node as tabs, since both are set once and then left.
 void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
 {
     ImGui::DockBuilderRemoveNode(dockspace);
@@ -67,28 +66,23 @@ void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
     // A split's far side keeps the dockspace's central node, which stays in place as an
     // empty hole when its panels are closed; other nodes give their room to their
     // neighbours. So the splits leave it to the Browser and Search's node, which is
-    // closed least: closing Engine and Output lets Tune Info have the whole column.
+    // closed least.
     ImGuiID others = 0;
     ImGuiID browser = 0;
     ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Right, 0.64f, &others, &browser);
     ImGuiID right = 0;
     ImGuiID middle = 0;
     ImGui::DockBuilderSplitNode(others, ImGuiDir_Right, 0.36f / 0.64f, &right, &middle);
-    ImGuiID nowPlaying = 0;
+    ImGuiID tuneInfo = 0;
     ImGuiID transport = 0;
-    ImGui::DockBuilderSplitNode(middle, ImGuiDir_Up, 0.64f, &nowPlaying, &transport);
+    ImGui::DockBuilderSplitNode(middle, ImGuiDir_Up, 0.64f, &tuneInfo, &transport);
     // The split's far side, the Browser's, keeps the central node.
     ImGuiID playlist = 0;
     ImGui::DockBuilderSplitNode(browser, ImGuiDir_Down, 0.42f, &playlist, &browser);
-    ImGuiID tuneInfo = 0;
-    ImGuiID settings = 0;
-    // The Engine panel's rows need about 370 points of height; at the default 800-point
-    // window this leaves them that.
-    ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, 0.48f, &tuneInfo, &settings);
+    const ImGuiID settings = right;
     // Docked in this order, the Browser is the tab in front.
     ImGui::DockBuilderDockWindow(searchPanelName, browser);
     ImGui::DockBuilderDockWindow(browserPanelName, browser);
-    ImGui::DockBuilderDockWindow(nowPlayingPanelName, nowPlaying);
     ImGui::DockBuilderDockWindow(playlistPanelName, playlist);
     ImGui::DockBuilderDockWindow(transportPanelName, transport);
     ImGui::DockBuilderDockWindow(tuneInfoPanelName, tuneInfo);
@@ -158,7 +152,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     if (resetLayout_ || !layoutKnowsAllPanels(dockspace)) {
         buildDefaultLayout(dockspace, viewport);
         resetLayout_ = false;
-        showNowPlaying_ = showTransport_ = showEngine_ = showOutput_ = true;
+        showTransport_ = showEngine_ = showOutput_ = true;
         showBrowser_ = showSearch_ = showTuneInfo_ = showPlaylist_ = true;
     }
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace)) {
@@ -174,9 +168,6 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     }
     ImGui::DockSpaceOverViewport(dockspace, viewport);
 
-    if (showNowPlaying_) {
-        drawNowPlaying(player, library.liked.get(), commands);
-    }
     if (showTransport_) {
         drawTransport(player, library, commands);
     }
@@ -246,8 +237,7 @@ void MainWindow::setBrowserFilter(std::string_view text)
 
 std::map<std::string, bool> MainWindow::panelVisibility() const
 {
-    return {{nowPlayingPanelName, showNowPlaying_},
-            {transportPanelName, showTransport_},
+    return {{transportPanelName, showTransport_},
             {enginePanelName, showEngine_},
             {outputPanelName, showOutput_},
             {browserPanelName, showBrowser_},
@@ -258,8 +248,7 @@ std::map<std::string, bool> MainWindow::panelVisibility() const
 
 void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
 {
-    const std::pair<const char*, bool*> known[] = {{nowPlayingPanelName, &showNowPlaying_},
-                                                   {transportPanelName, &showTransport_},
+    const std::pair<const char*, bool*> known[] = {{transportPanelName, &showTransport_},
                                                    {enginePanelName, &showEngine_},
                                                    {outputPanelName, &showOutput_},
                                                    {browserPanelName, &showBrowser_},
@@ -385,7 +374,6 @@ void MainWindow::drawMenuBar(Commands& commands)
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
-        ImGui::MenuItem(nowPlayingPanelName, nullptr, &showNowPlaying_);
         ImGui::MenuItem(transportPanelName, nullptr, &showTransport_);
         ImGui::MenuItem(enginePanelName, nullptr, &showEngine_);
         ImGui::MenuItem(outputPanelName, nullptr, &showOutput_);

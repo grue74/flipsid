@@ -249,6 +249,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = playback.boolean("allSubtunes")) {
         s.playModes.allSubtunes = *value;
     }
+    if (const auto value = playback.boolean("playDropped")) {
+        s.playDropped = *value;
+    }
 
     const json::Reader ui = top.object("ui");
     if (const auto value = ui.string("lastDirectory")) {
@@ -343,6 +346,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     playback.string("repeat", nameOf(repeatNames, s.playModes.repeat));
     playback.boolean("stopAfterCurrent", s.playModes.stopAfterCurrent);
     playback.boolean("allSubtunes", s.playModes.allSubtunes);
+    playback.boolean("playDropped", s.playDropped);
 
     json::Writer ui = top.object("ui");
     ui.stringOrNull("lastDirectory", s.lastDirectory);

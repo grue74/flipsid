@@ -185,9 +185,9 @@ TEST_CASE("library panels: Left and Right are the Browser's while it has the foc
     }
     const Commands inBrowser = f.press(ImGuiKey_RightArrow, view, playing);
     CHECK_FALSE(inBrowser.nextSubtune);
-    const Commands elsewhere = f.press(ImGuiKey_RightArrow, view, playing, nowPlayingPanelName);
+    const Commands elsewhere = f.press(ImGuiKey_RightArrow, view, playing, tuneInfoPanelName);
     CHECK(elsewhere.nextSubtune);
-    CHECK(f.press(ImGuiKey_LeftArrow, view, playing, nowPlayingPanelName).previousSubtune);
+    CHECK(f.press(ImGuiKey_LeftArrow, view, playing, tuneInfoPanelName).previousSubtune);
 }
 
 TEST_CASE("library panels: the filter narrows the tree, and a tune can be shown in it")

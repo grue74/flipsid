@@ -230,7 +230,7 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
     snapshot.volume = 0.5f;
     imgui.frame(window, snapshot, openOutput());
 
-    for (const char* name : {nowPlayingPanelName, transportPanelName, enginePanelName,
+    for (const char* name : {tuneInfoPanelName, transportPanelName, enginePanelName,
                              outputPanelName}) {
         CAPTURE(name);
         ImGuiWindow* panel = ImGui::FindWindowByName(name);
@@ -312,7 +312,7 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     CHECK_FALSE(anyProfileCommand(frame()));
 }
 
-TEST_CASE("ui: closing Engine and Output gives Tune Info their room, not a hole")
+TEST_CASE("ui: closing Engine and Output gives their column to the others, not a hole")
 {
     HeadlessImGui imgui;
     MainWindow window;
@@ -321,13 +321,13 @@ TEST_CASE("ui: closing Engine and Output gives Tune Info their room, not a hole"
     }
     const ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
     REQUIRE(tuneInfo != nullptr);
-    const float before = tuneInfo->Size.y;
+    const float before = tuneInfo->Size.x;
     window.setPanelVisibility({{enginePanelName, false}, {outputPanelName, false}});
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playingSnapshot(), openOutput());
     }
-    // The column is the window's height less the menu and status bars.
-    CHECK(tuneInfo->Size.y > before * 1.7f);
+    // The right column's room goes to the middle one (Tune Info and Transport).
+    CHECK(tuneInfo->Size.x > before * 1.5f);
     const ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
     REQUIRE(browser != nullptr);
     REQUIRE(browser->DockNode != nullptr);
@@ -348,7 +348,7 @@ TEST_CASE("ui: the panels keep their proportions when the window is resized")
         return panel->Size.x;
     };
     const auto heightOf = [](const char* name) { return ImGui::FindWindowByName(name)->Size.y; };
-    const float nowPlaying = widthOf(nowPlayingPanelName) / 1100.0f;
+    const float nowPlaying = widthOf(tuneInfoPanelName) / 1100.0f;
     const float engine = widthOf(enginePanelName) / 1100.0f;
 
     for (const ImVec2 size : {ImVec2(480.0f, 320.0f), ImVec2(1900.0f, 1000.0f), ImVec2(1100.0f, 720.0f)}) {
@@ -358,11 +358,11 @@ TEST_CASE("ui: the panels keep their proportions when the window is resized")
             imgui.frame(window, playingSnapshot(), openOutput());
         }
         // Each column keeps its share of the width (the separator takes a few points).
-        CHECK(widthOf(nowPlayingPanelName) / size.x == doctest::Approx(nowPlaying).epsilon(0.03));
+        CHECK(widthOf(tuneInfoPanelName) / size.x == doctest::Approx(nowPlaying).epsilon(0.03));
         CHECK(widthOf(enginePanelName) / size.x == doctest::Approx(engine).epsilon(0.03));
         CHECK(widthOf(outputPanelName) == doctest::Approx(widthOf(enginePanelName)));
         // No panel collapses to a sliver, even at the smallest window.
-        for (const char* name : {nowPlayingPanelName, transportPanelName, enginePanelName, outputPanelName}) {
+        for (const char* name : {tuneInfoPanelName, transportPanelName, enginePanelName, outputPanelName}) {
             CAPTURE(name);
             CHECK(widthOf(name) > size.x / 4.0f);
             CHECK(heightOf(name) > size.y / 5.0f);
@@ -490,7 +490,7 @@ TEST_CASE("ui: a layout saved before the player panels existed is replaced")
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playingSnapshot());
     }
-    for (const char* name : {nowPlayingPanelName, transportPanelName, enginePanelName,
+    for (const char* name : {tuneInfoPanelName, transportPanelName, enginePanelName,
                              outputPanelName}) {
         CAPTURE(name);
         ImGuiWindow* panel = ImGui::FindWindowByName(name);

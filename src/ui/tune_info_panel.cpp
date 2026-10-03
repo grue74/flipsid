@@ -231,8 +231,9 @@ std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& 
 
     if (details_.empty) {
         ImGui::Spacing();
-        dimWrapped("Select a tune in the Browser or Search to see what's known about it: its "
-                   "header, song lengths, STIL entry and known bugs.");
+        dimWrapped("Play a tune, or select one in the Browser, Search or the playlist, to see "
+                   "what's known about it: its header, song lengths, STIL entry and known "
+                   "bugs. A SID file dropped on the window plays.");
         ImGui::End();
         return reveal;
     }
@@ -269,6 +270,17 @@ std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& 
 
     {
         ScopedFont title(fonts().semiBold, titleFontSize);
+        // The heart likes the subtune that's heard, as L does (Liked Songs).
+        if (showsPlaying_) {
+            if (const auto like = toggledLike(player, library.liked.get())) {
+                if (widgets::heartToggle("like", !like->liked,
+                                         like->liked ? "Like this subtune (L)"
+                                                     : "Liked: click to remove it from Liked Songs (L)")) {
+                    commands.like = like;
+                }
+                ImGui::SameLine();
+            }
+        }
         if (isUnknownText(details_.title)) {
             dimWrapped(details_.title);
         } else {
@@ -285,6 +297,11 @@ std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& 
     }
 
     const float labels = labelWidth(details_);
+    // What plays now: the subtune, the time (until M2 Now Playing's).
+    if (showsPlaying_ && player.tune) {
+        ImGui::SeparatorText("Playing");
+        drawPlayingRows(player, labels);
+    }
     if (!details_.header.empty()) {
         ImGui::SeparatorText(details_.folder ? "Folder" : "Header");
         drawDetailRows("header", details_.header, labels);
