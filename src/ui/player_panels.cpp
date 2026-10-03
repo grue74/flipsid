@@ -274,7 +274,7 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
         ImGui::TextUnformatted(shortFormatName(*tune).c_str());
         ImGui::SetItemTooltip("%s", tune->format.c_str());
 
-        // Chip and clock are the header's; what's emulated, and why, is "Emulated as".
+        // Chip and clock are the header's; what's emulated, and why, is in the status bar.
         rowLabel(tune->sidCount > 1 ? "Chips" : "Chip");
         ImGui::TextUnformatted(headerChips(*tune).c_str());
         ImGui::SetItemTooltip("What the tune's header asks for");
@@ -295,31 +295,17 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
             ImGui::TextUnformatted(addresses.c_str());
         }
 
-        // Nothing until this tune has been heard: the settings alone don't say what
-        // libsidplayfp makes of the header, and until then the snapshot has the last
-        // tune's.
-        if (const std::string emulated = emulatedAs(player); !emulated.empty()) {
-            rowLabel("Emulated as");
-            textWrapped(emulated);
-            const std::string roms =
-                player.romsInUse.any()
-                    ? romsText(player.romsInUse) + " ROMs"
-                    : std::string("none; libsidplayfp's minimal KERNAL stands in");
-            ImGui::SetItemTooltip("What plays now: the engine, each SID chip (with its preset) "
-                                  "and the C64's clock as libsidplayfp set them up, why, and "
-                                  "the sample rate.\n\nC64 ROMs: %s",
-                                  roms.c_str());
-            // Heard without the ROMs it needs: say so where it's noticed, the silence.
-            if (tune->basic && !player.romsInUse.basic) {
-                rowLabel("Needs");
-                ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
-                textWrapped("the C64's BASIC and KERNAL ROMs: choose their folder in "
-                            "File > Settings");
-                ImGui::PopStyleColor();
-                ImGui::SetItemTooltip("A BASIC program, which libsidplayfp can't run without "
-                                      "the real ROMs. They're copyrighted, so flipSID can't "
-                                      "include them; VICE comes with them.");
-            }
+        // Heard without the ROMs it needs: say so where it's noticed, the silence. (What
+        // plays and why is the status bar's, DESIGN §5.)
+        if (player.tuneHeard && tune->basic && !player.romsInUse.basic) {
+            rowLabel("Needs");
+            ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+            textWrapped("the C64's BASIC and KERNAL ROMs: choose their folder in "
+                        "File > Settings");
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("A BASIC program, which libsidplayfp can't run without "
+                                  "the real ROMs. They're copyrighted, so flipSID can't "
+                                  "include them; VICE comes with them.");
         }
 
         rowLabel("MD5");
@@ -529,8 +515,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
 
     // The panel follows what plays: a new tune (or a changed default) shows its profile,
     // until another is picked here.
-    if (view.playingId != followedProfile_) {
-        followedProfile_ = view.playingId;
+    if (view.playing.id != followedProfile_) {
+        followedProfile_ = view.playing.id;
         if (!followedProfile_.empty()) {
             editedProfile_ = followedProfile_;
             profileDraft_.reset();
@@ -557,7 +543,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                               ImGui::GetStyle().ItemSpacing.x * 2.0f;
         ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - buttons, 80.0f));
         const auto label = [&](const Profile& p) {
-            return p.id == view.playingId ? p.name + "  \xE2\x96\xB6" : p.name; // ▶ playing
+            return p.id == view.playing.id ? p.name + "  \xE2\x96\xB6" : p.name; // ▶ playing
         };
         if (ImGui::BeginCombo("##profile", label(profile).c_str())) {
             const auto item = [&](const Profile& p) {
@@ -567,7 +553,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                     profileDraft_.reset();
                 }
                 ImGui::SetItemTooltip("%s profile%s", modelKey(p.model).data(),
-                                      p.id == view.playingId ? ", playing" : "");
+                                      p.id == view.playing.id ? ", playing" : "");
                 ImGui::PopID();
             };
             for (const Profile& p : set.builtIns()) {
@@ -628,10 +614,10 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     ImGui::EndDisabled();
     if (player.switchingEngine) {
         textDim("Switching\xE2\x80\xA6 the new engine is catching up with the tune.");
-    } else if (view.abEngine) {
+    } else if (view.playing.abEngine) {
         ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram),
                            "Comparing: playing with %s (Tab switches back).",
-                           engineName(*view.abEngine).data());
+                           engineName(*view.playing.abEngine).data());
     } else {
         textDim("Tab plays the tune with the other engine, to compare.");
     }

@@ -264,6 +264,64 @@ TEST_CASE("ui format: what the playing session emulates, and why")
     }
 }
 
+TEST_CASE("ui format: what plays, with the profile's reasons")
+{
+    auto tune = std::make_shared<TuneInfo>();
+    tune->chips[0] = TuneInfo::Chip::Mos6581;
+    tune->clock = TuneInfo::Clock::Unknown;
+    PlayerSnapshot s;
+    s.tune = tune;
+    s.sidCount = 1;
+    s.chips[0] = ChipModel::Mos6581;
+    s.chipOrigins[0] = ModelOrigin::Forced; // a profile always sets the chip
+    s.clock = ClockMode::Pal;
+    s.clockOrigin = ModelOrigin::Unknown;
+    s.sampleRate = 48000;
+    s.engine.engine = Engine::ReSid;
+    applyPreset(s.engine, Preset6581::R4Soasc);
+
+    PlayingProfile profile;
+    profile.id = "6bf9a649-0ee7-4561-a08f-94079cf2a893";
+    profile.name = "My 6581";
+    profile.source = ProfileSource::TuneChip;
+    profile.clockSource = ClockSource::Preferred;
+
+    // Nothing heard yet: the engine that will play.
+    s.requestedEngine.engine = Engine::ReSidFp;
+    CHECK(playingStatus(s, profile).line == "reSIDfp resample");
+    CHECK(emulatedAs(s, profile).empty());
+
+    s.tuneHeard = true;
+    CHECK(emulatedAs(s, profile) ==
+          "reSID, resample \xC2\xB7 6581R4 (SOASC) (the profile's) \xC2\xB7 PAL (default; the "
+          "tune says unknown) \xC2\xB7 48 kHz");
+    // Without a profile, the player's own reasons.
+    CHECK(emulatedAs(s).find("(forced)") != std::string::npos);
+
+    const PlayingStatus status = playingStatus(s, profile);
+    CHECK(status.line == "My 6581 \xC2\xB7 6581R4 (SOASC) \xC2\xB7 PAL \xC2\xB7 reSID resample");
+    CHECK(status.details.starts_with("Profile: My 6581, the default for 6581 tunes\n"));
+    CHECK(status.details.find("Chip: 6581R4 (SOASC) (the profile's)\n") != std::string::npos);
+    CHECK(status.details.find("Clock: PAL (default; the tune says unknown)\n") != std::string::npos);
+    CHECK(status.details.find("Engine: reSID, resample\n") != std::string::npos);
+    CHECK(status.details.find("C64 ROMs: none") != std::string::npos);
+    CHECK(status.details.find("Comparing") == std::string::npos);
+
+    profile.abEngine = Engine::ReSidFp;
+    CHECK(playingStatus(s, profile).details.find("Comparing: playing with reSIDfp") !=
+          std::string::npos);
+
+    CHECK(clockSourceText(ClockSource::Profile, tune.get()) == "the profile's");
+    CHECK(clockSourceText(ClockSource::Tune, tune.get()) == "from the tune");
+    tune->clock = TuneInfo::Clock::Any;
+    CHECK(clockSourceText(ClockSource::Preferred, tune.get()) == "default; the tune says PAL/NTSC");
+    CHECK(profileSourceText(ProfileSource::UnknownChip, nullptr) == "the default for an unknown chip");
+    tune->chips[0] = TuneInfo::Chip::Any;
+    CHECK(profileSourceText(ProfileSource::UnknownChip, tune.get()) ==
+          "the default for tunes that play on either chip");
+    CHECK(profileSourceText(ProfileSource::PlaylistEntry, tune.get()) == "the playlist entry's");
+}
+
 TEST_CASE("ui format: a chip model with its preset, and a preset's values")
 {
     EngineSettings settings;

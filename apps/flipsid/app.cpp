@@ -1098,7 +1098,7 @@ void App::logPlayerChanges(const PlayerSnapshot& s)
 
     // What's emulated and why, when that changes: a new tune, a forced chip, another rate.
     if (s.tune) {
-        std::string emulated = ui::emulatedAs(s);
+        std::string emulated = ui::emulatedAs(s, profilesView(s).playing);
         if (!emulated.empty() && emulated != logged.emulatedAs) {
             logInfo("emulated as: %s", emulated.c_str());
             logged.emulatedAs = std::move(emulated);

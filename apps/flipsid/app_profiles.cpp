@@ -15,41 +15,6 @@
 #include <utility>
 
 namespace flipsid {
-namespace {
-
-const char* sourceText(ProfileSource source)
-{
-    switch (source) {
-    case ProfileSource::PlaylistEntry:
-        return "the playlist entry's";
-    case ProfileSource::Subtune:
-        return "the subtune's";
-    case ProfileSource::Tune:
-        return "the tune's";
-    case ProfileSource::TuneChip:
-        return "the default for the tune's chip";
-    case ProfileSource::UnknownChip:
-        return "the default for an unknown chip";
-    }
-    return "?";
-}
-
-const char* clockText(ClockMode clock, ClockSource source)
-{
-    const bool ntsc = clock == ClockMode::Ntsc;
-    switch (source) {
-    case ClockSource::Profile:
-        return ntsc ? "NTSC (the profile's)" : "PAL (the profile's)";
-    case ClockSource::Tune:
-        return ntsc ? "NTSC (the tune's)" : "PAL (the tune's)";
-    case ClockSource::Preferred:
-        return ntsc ? "NTSC (the default for an unknown clock)"
-                    : "PAL (the default for an unknown clock)";
-    }
-    return "?";
-}
-
-} // namespace
 
 void App::loadProfiles(const std::string& prefDir)
 {
@@ -140,7 +105,7 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
 {
     ui::ProfilesView view;
     view.profiles = profiles_.get();
-    view.abEngine = abEngine_;
+    view.playing.abEngine = abEngine_;
     if (!snapshot.tune || !snapshot.tuneHeard) {
         return view;
     }
@@ -149,17 +114,17 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
     ResolveRequest request;
     request.header = {query.chip, query.clock};
     playingProfile_ = resolveProfile(*profiles_, request);
-    view.playingId = playingProfile_.profile.id;
-    view.source = playingProfile_.source;
-    view.clock = playingProfile_.clock;
-    view.clockSource = playingProfile_.clockSource;
+    view.playing.id = playingProfile_.profile.id;
+    view.playing.name = playingProfile_.profile.name;
+    view.playing.source = playingProfile_.source;
+    view.playing.clockSource = playingProfile_.clockSource;
 
-    const std::string logged = playingProfile_.profile.id + playingProfile_.profile.name +
-                               std::to_string(static_cast<int>(playingProfile_.clock));
+    // The clock and its reason are in the "emulated as" line (logPlayerChanges()).
+    std::string logged = "\"" + playingProfile_.profile.name + "\" (" +
+                         ui::profileSourceText(playingProfile_.source, snapshot.tune.get()) + ")";
     if (logged != loggedProfile_) {
-        loggedProfile_ = logged;
-        logInfo("profile: \"%s\" (%s), clock %s", playingProfile_.profile.name.c_str(),
-                sourceText(playingProfile_.source), clockText(playingProfile_.clock, playingProfile_.clockSource));
+        logInfo("profile: %s", logged.c_str());
+        loggedProfile_ = std::move(logged);
     }
     return view;
 }

@@ -8,6 +8,7 @@
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/player/player.h>
+#include <flipsid/profiles/resolve.h>
 
 #include <cstdint>
 #include <optional>
@@ -66,13 +67,40 @@ std::string sampleRateText(std::uint32_t rate);
 std::string chipOriginText(ModelOrigin origin, std::uint32_t chip);
 std::string clockOriginText(ModelOrigin origin);
 
-// What the audible session emulates and why, in a line (Now Playing's "Emulated as", and
-// the log): "reSIDfp, resample · 6581 (from the tune) · PAL (from the tune) · 44.1 kHz".
+// The SID profile what plays was resolved to (resolve.h), and the A/B comparison.
+struct PlayingProfile {
+    std::string_view id; // empty: none known (nothing heard yet, or no profiles)
+    std::string_view name;
+    ProfileSource source = ProfileSource::UnknownChip;
+    ClockSource clockSource = ClockSource::Preferred;
+    std::optional<Engine> abEngine; // Tab: this engine instead of the profile's
+};
+
+// Where a tune's profile came from: "the default for 6581 tunes", "the default for an
+// unknown chip", "the tune's"... The tune's header says which chip it was picked for.
+std::string profileSourceText(ProfileSource source, const TuneInfo* tune);
+// Where the clock came from: "the profile's", "from the tune", "default; the tune says
+// unknown" (or "PAL/NTSC").
+std::string clockSourceText(ClockSource source, const TuneInfo* tune);
+
+// What the audible session emulates and why, in a line (the log, and the status bar's
+// tooltip): "reSIDfp, resample · 6581 (from the tune) · PAL (from the tune) · 44.1 kHz".
 // Each chip shows with its preset ("6581R3 (SOASC) (from the tune)", chipWithPreset()).
 // Chips with the same reason share it ("8580 + 8580 (forced)"); a filter switched off
-// and a digi boost that applies are mentioned. Empty until the snapshot's tune has been
-// heard (a new one's header would otherwise show with the last tune's chips).
-std::string emulatedAs(const PlayerSnapshot& snapshot);
+// and a digi boost that applies are mentioned. With a profile, the reasons are the
+// profile's: its chip ("the profile's") and the clock's source. Empty until the
+// snapshot's tune has been heard (a new one's header would otherwise show with the last
+// tune's chips).
+std::string emulatedAs(const PlayerSnapshot& snapshot, const PlayingProfile& profile = {});
+
+// What plays, for the status bar: a short line ("My 6581 · 6581R4 (SOASC) · PAL · reSID
+// resample") and the details for its tooltip, one per line. Before a tune is heard, the
+// engine that will play.
+struct PlayingStatus {
+    std::string line;
+    std::string details;
+};
+PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile& profile);
 
 // Where a relative seek (-10 s / +10 s) goes: from the target of a seek that hasn't been
 // heard yet, so that repeated presses add up, otherwise from the audible position. Never

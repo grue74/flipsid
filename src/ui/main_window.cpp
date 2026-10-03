@@ -146,7 +146,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
 
     handleShortcuts(player, commands);
     drawMenuBar(commands);
-    drawStatusBar(player, output, notice, commands);
+    drawStatusBar(player, output, notice, profiles, commands);
 
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImGuiID dockspace = ImGui::GetID("MainDockSpace");
@@ -389,7 +389,8 @@ void MainWindow::drawMenuBar(Commands& commands)
 }
 
 void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
-                               std::string_view notice, Commands& commands)
+                               std::string_view notice, const ProfilesView& profiles,
+                               Commands& commands)
 {
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     constexpr ImGuiWindowFlags flags =
@@ -430,10 +431,26 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
             ImGui::SetItemTooltip("The volume, set in the Output panel");
         }
 
-        // What plays; before anything does, what will.
-        const EngineSettings& engine = player.tune ? player.engine : player.requestedEngine;
+        // What plays and why (DESIGN §5): the profile, chips, clock and engine; the reasons
+        // in the tooltip. A click shows the profile in the Engine panel.
         statusSeparator();
-        ImGui::Text("%s %s", engineName(engine.engine).data(), samplingName(engine.sampling).data());
+        const PlayingStatus playing = playingStatus(player, profiles.playing);
+        const bool comparing = profiles.playing.abEngine.has_value() && player.tuneHeard;
+        if (comparing) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram));
+        }
+        if (ImGui::Selectable(playing.line.c_str(), false, ImGuiSelectableFlags_None,
+                              ImGui::CalcTextSize(playing.line.c_str()))) {
+            showEngine_ = true;
+            ImGui::SetWindowFocus(enginePanelName);
+            if (!profiles.playing.id.empty()) {
+                editProfile(std::string(profiles.playing.id));
+            }
+        }
+        if (comparing) {
+            ImGui::PopStyleColor();
+        }
+        ImGui::SetItemTooltip("%s", playing.details.c_str());
 
         statusSeparator();
         if (output.open) {

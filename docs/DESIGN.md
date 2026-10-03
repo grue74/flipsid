@@ -1659,12 +1659,12 @@ Default layout (M2):
 |---|---|
 | Browser (left) | See "Browser" below |
 | Search (left, behind Browser) | §5.4 |
-| Now Playing (middle, top) | Title, author, released, format ("PSID v2"), chips and clock as the header says, "Emulated as", subtune, "Time" ("1:23 / 3:00", with a note for a default length or play forever; M1's "Elapsed"), MD5 (click to copy), path; a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6) |
+| Now Playing (middle, top) | Title, author, released, format ("PSID v2"), chips and clock as the header says, subtune, "Time" ("1:23 / 3:00", with a note for a default length or play forever; M1's "Elapsed"), MD5 (click to copy), path; a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6) |
 | Transport (middle, bottom) | Previous, play/pause, stop, next, subtune list (with each subtune's length), −10 s / +10 s, "go to" a time, a seek bar, "m:ss / m:ss", and the ∞ toggle (play forever, §4.3). The time moves to its own right-aligned line when it doesn't fit beside the buttons, judged by the tune's widest time so it doesn't jump between lines |
 | Tune Info (right, top) | §5.3 |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Tab compares with the other engine, said under the toggle |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
-| Status bar | Planned (#210, decided 2026-09-29): what plays, i.e. the profile, the emulated chips and PAL/NTSC, with the reasons in a tooltip, moving there from Now Playing's "Emulated as", so the tune panels show only the tune's own information. Now: state, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
+| Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
 
 Keys **[PROPOSED]**:
@@ -1723,7 +1723,21 @@ Keys **[PROPOSED]**:
 replaces a tune selection (Tune Info then shows the folder). Picking the same tune in
 another panel counts as a new selection, and Search drops its highlight when another
 panel selects. Show in Browser and reveal bring the Browser to the front.
-- **"Emulated as"** says what plays now and why, in one line: the engine and sampling,
+- **What plays is the status bar's** (decided with the user 2026-09-29, built in #210
+  2026-10-03): the tune panels (Now Playing, Tune Info) show only the tune's own
+  information, and the status bar shows what plays: `My 6581 · 6581R4 (SOASC) · PAL ·
+  reSID resample`. Its tooltip gives the reasons, one per line:
+  - the profile and where it came from ("the default for 6581 tunes", "the default for
+    an unknown chip", later "the playlist entry's");
+  - each chip with its preset ("the profile's");
+  - the clock ("from the tune", "the profile's", "default; the tune says unknown");
+  - the engine with its options, the C64 ROMs, and an A/B comparison when Tab has one
+    on (the item is then in the accent colour).
+
+  A click shows the profile in the Engine panel. Before a tune is heard, it shows the
+  engine that will play. The "Emulated as" line below is what the log says, with the
+  profile's reasons. **[PROPOSED]**
+- **"Emulated as"** (until #210 a Now Playing row) says what plays now and why, in one line: the engine and sampling,
   each chip, the clock and the sample rate, e.g. "reSIDfp, resample · 6581 (from the tune)
   · PAL (from the tune) · 44.1 kHz". A chip with a preset other than Default shows the
   preset instead of the bare model: "6581R3 (SOASC) (from the tune)", "8580 custom
@@ -2033,6 +2047,10 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      with the Engine panel as the profile editor (#150, 2026-10-03), §4.2.
 5. **User song lengths**: overlay, editor.
 6. **Polish**: theme, platform integration, packaging (DMG, zip/installer, AppImage).
+   - Bug (#212, reported 2026-10-03): on macOS flipSID starts behind other apps and last
+     in Cmd+Tab, so it wasn't activated. Look for an SDL3 way first (SDL_RaiseWindow,
+     SDL_HINT_MAC_BACKGROUND_APP), else `setActivationPolicy(.regular)` and
+     `activate()` as the user's screenshot app does. **[OPEN]**
 7. **Ultimate output**: play the current tune on a 1541 Ultimate-II+ / Ultimate 64 (§7.1).
 
 ## 7. Hardware integration (post-v1, designed for now)

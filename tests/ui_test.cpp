@@ -270,7 +270,8 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
 
     ProfilesView view;
     view.profiles = &set;
-    view.playingId = r2Id;
+    view.playing.id = r2Id;
+    view.playing.name = "R2";
     const auto frame = [&] { return imgui.frame(window, snapshot, openOutput(), view); };
     for (int i = 0; i < 3; ++i) {
         CHECK_FALSE(anyProfileCommand(frame()));
@@ -298,8 +299,8 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     // Another tune's profile: the panel follows it. A built-in, an A/B comparison and an
     // engine switch draw too.
     for (const std::string_view id : {std::string_view(customId), builtIn8580Id}) {
-        view.playingId = id;
-        view.abEngine = Engine::ReSid;
+        view.playing.id = id;
+        view.playing.abEngine = Engine::ReSid;
         snapshot.switchingEngine = id == builtIn8580Id;
         for (int i = 0; i < 2; ++i) {
             CHECK_FALSE(anyProfileCommand(frame()));

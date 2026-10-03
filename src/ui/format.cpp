@@ -358,16 +358,51 @@ std::string clockOriginText(ModelOrigin origin)
     return "?";
 }
 
-std::string emulatedAs(const PlayerSnapshot& snapshot)
+std::string profileSourceText(ProfileSource source, const TuneInfo* tune)
 {
-    const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
-    if (count == 0 || !snapshot.tuneHeard) {
-        return {};
+    switch (source) {
+    case ProfileSource::PlaylistEntry:
+        return "the playlist entry's";
+    case ProfileSource::Subtune:
+        return "the subtune's";
+    case ProfileSource::Tune:
+        return "the tune's";
+    case ProfileSource::TuneChip:
+        if (tune != nullptr) {
+            return "the default for " + std::string(chipName(tune->chips[0])) + " tunes";
+        }
+        return "the default for the tune's chip";
+    case ProfileSource::UnknownChip:
+        if (tune != nullptr && tune->chips[0] == TuneInfo::Chip::Any) {
+            return "the default for tunes that play on either chip";
+        }
+        return "the default for an unknown chip";
     }
+    return "?";
+}
+
+std::string clockSourceText(ClockSource source, const TuneInfo* tune)
+{
+    switch (source) {
+    case ClockSource::Profile:
+        return "the profile's";
+    case ClockSource::Tune:
+        return "from the tune";
+    case ClockSource::Preferred:
+        return "default; the tune says " +
+               std::string(clockName(tune != nullptr ? tune->clock : TuneInfo::Clock::Unknown));
+    }
+    return "?";
+}
+
+namespace {
+
+// The engine and its options as heard: "reSIDfp, resample", "reSID, interpolate fast,
+// filter off, digi boost".
+std::string engineText(const PlayerSnapshot& snapshot, std::uint32_t count)
+{
     const EngineSettings& engine = snapshot.engine;
     const EngineCaps caps = engineCaps(engine.engine);
-    const std::string_view separator = " \xC2\xB7 "; // middle dot
-
     std::string text(engineName(engine.engine));
     text += ", ";
     text += samplingName(engine.sampling);
@@ -381,32 +416,120 @@ std::string emulatedAs(const PlayerSnapshot& snapshot)
     if (engine.digiBoost && std::find(first, first + count, ChipModel::Mos8580) != first + count) {
         text += ", digi boost";
     }
+    return text;
+}
 
-    text += separator;
+// The chips with their presets, and the reasons: "6581R3 (SOASC) (from the tune)".
+std::string chipsText(const PlayerSnapshot& snapshot, std::uint32_t count, bool profile)
+{
     std::array<std::string, 3> reasons;
     for (std::uint32_t i = 0; i < count; ++i) {
-        reasons[i] = chipOriginText(snapshot.chipOrigins[i], i);
+        reasons[i] = profile ? std::string("the profile's")
+                             : chipOriginText(snapshot.chipOrigins[i], i);
     }
     const bool shared = std::all_of(reasons.begin(), reasons.begin() + count,
                                     [&reasons](const std::string& r) { return r == reasons[0]; });
+    std::string text;
     for (std::uint32_t i = 0; i < count; ++i) {
         if (i > 0) {
             text += " + ";
         }
-        text += chipWithPreset(engine, snapshot.chips[i]);
+        text += chipWithPreset(snapshot.engine, snapshot.chips[i]);
         if (!shared || i == count - 1) {
             text += " (" + (shared ? reasons[0] : reasons[i]) + ")";
         }
     }
+    return text;
+}
 
+// The chips with their presets, without reasons: "6581R4 (SOASC)", "8580 + 8580".
+std::string chipsShort(const PlayerSnapshot& snapshot, std::uint32_t count)
+{
+    std::string text;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if (i > 0) {
+            text += " + ";
+        }
+        text += chipWithPreset(snapshot.engine, snapshot.chips[i]);
+    }
+    return text;
+}
+
+std::string clockReason(const PlayerSnapshot& snapshot, const PlayingProfile& profile)
+{
+    if (profile.id.empty()) {
+        return clockOriginText(snapshot.clockOrigin);
+    }
+    return clockSourceText(profile.clockSource, snapshot.tune.get());
+}
+
+} // namespace
+
+std::string emulatedAs(const PlayerSnapshot& snapshot, const PlayingProfile& profile)
+{
+    const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
+    if (count == 0 || !snapshot.tuneHeard) {
+        return {};
+    }
+    const std::string_view separator = " \xC2\xB7 "; // middle dot
+    std::string text = engineText(snapshot, count);
+    text += separator;
+    text += chipsText(snapshot, count, !profile.id.empty());
     text += separator;
     text += clockName(snapshot.clock);
-    text += " (" + clockOriginText(snapshot.clockOrigin) + ")";
+    text += " (" + clockReason(snapshot, profile) + ")";
     if (snapshot.sampleRate != 0) {
         text += separator;
         text += sampleRateText(snapshot.sampleRate);
     }
     return text;
+}
+
+PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile& profile)
+{
+    const std::string_view separator = " \xC2\xB7 ";
+    PlayingStatus status;
+    const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
+    if (count == 0 || !snapshot.tuneHeard) {
+        // What will play: the engine of the settings new sessions get.
+        const EngineSettings& engine = snapshot.requestedEngine;
+        status.line = std::string(engineName(engine.engine)) + " " +
+                      std::string(samplingName(engine.sampling));
+        status.details = "The engine the next tune plays with";
+        return status;
+    }
+
+    if (!profile.id.empty()) {
+        status.line += profile.name;
+        status.line += separator;
+    }
+    status.line += chipsShort(snapshot, count);
+    status.line += separator;
+    status.line += clockName(snapshot.clock);
+    status.line += separator;
+    status.line += engineName(snapshot.engine.engine);
+    status.line += " ";
+    status.line += samplingName(snapshot.engine.sampling);
+
+    const TuneInfo* tune = snapshot.tune.get();
+    if (!profile.id.empty()) {
+        status.details += "Profile: " + std::string(profile.name) + ", " +
+                          profileSourceText(profile.source, tune) + "\n";
+    }
+    status.details += "Chip: " + chipsText(snapshot, count, !profile.id.empty()) + "\n";
+    status.details += "Clock: " + std::string(clockName(snapshot.clock)) + " (" +
+                      clockReason(snapshot, profile) + ")\n";
+    status.details += "Engine: " + engineText(snapshot, count) + "\n";
+    status.details += "C64 ROMs: " + (snapshot.romsInUse.any()
+                                          ? romsText(snapshot.romsInUse)
+                                          : std::string("none; libsidplayfp's minimal KERNAL "
+                                                        "stands in"));
+    if (profile.abEngine) {
+        status.details += "\n\nComparing: playing with " +
+                          std::string(engineName(*profile.abEngine)) +
+                          " instead of the profile's engine (Tab switches back)";
+    }
+    return status;
 }
 
 std::uint64_t relativeSeekTarget(std::uint64_t positionMs, std::optional<std::uint64_t> pendingTargetMs,

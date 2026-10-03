@@ -16,6 +16,7 @@
 #include <flipsid/player/player.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
+#include <flipsid/ui/format.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/library_view.h>
 #include <flipsid/ui/search_panel.h>
@@ -51,13 +52,9 @@ struct OutputView {
 // The SID profiles as the Engine panel shows them.
 struct ProfilesView {
     const ProfileSet* profiles = nullptr; // null: none to edit (the panel says so)
-    // The profile what plays was resolved to (empty when nothing plays), and why.
-    std::string_view playingId;
-    ProfileSource source = ProfileSource::UnknownChip;
-    ClockMode clock = ClockMode::Pal;
-    ClockSource clockSource = ClockSource::Preferred;
-    // The A/B comparison: what plays uses this engine instead of the profile's (Tab).
-    std::optional<Engine> abEngine;
+    // The profile what plays was resolved to (no id when nothing plays), why, and the A/B
+    // comparison (Tab), for the panel and the status bar.
+    PlayingProfile playing;
 };
 
 // A default profile picked for one chip's tunes.
@@ -139,7 +136,8 @@ private:
     void drawMenuBar(Commands& commands);
     void handleShortcuts(const PlayerSnapshot& player, Commands& commands);
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
-                       std::string_view notice, Commands& commands);
+                       std::string_view notice, const ProfilesView& profiles,
+                       Commands& commands);
     void drawNowPlaying(const PlayerSnapshot& player);
     void drawTransport(const PlayerSnapshot& player, Commands& commands);
     void drawEngine(const PlayerSnapshot& player, const ProfilesView& profiles,
