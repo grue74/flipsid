@@ -144,7 +144,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         pendingSeekMs_.reset();
     }
 
-    handleShortcuts(player, commands);
+    handleShortcuts(player, library.liked.get(), commands);
     drawMenuBar(commands);
     drawStatusBar(player, output, notice, profiles, commands);
 
@@ -170,7 +170,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     ImGui::DockSpaceOverViewport(dockspace, viewport);
 
     if (showNowPlaying_) {
-        drawNowPlaying(player);
+        drawNowPlaying(player, library.liked.get(), commands);
     }
     if (showTransport_) {
         drawTransport(player, commands);
@@ -191,6 +191,9 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
             commands.playFile = std::move(search.play);
         }
         commands.openSettings = commands.openSettings || search.openSettings;
+        if (search.like) {
+            commands.like = std::move(search.like);
+        }
         commands.redrawIn = search.redrawIn;
         commands.searchShown = std::move(search.shown);
     }
@@ -257,7 +260,8 @@ void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
     }
 }
 
-void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& commands)
+void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs* liked,
+                                 Commands& commands)
 {
     // Global routes: they work whichever panel has focus, but a focused text field that
     // claims the chord still gets it first.
@@ -296,6 +300,10 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& command
     // A mode, like the engine: it works without a tune too.
     if (ImGui::Shortcut(ImGuiKey_F, keys)) {
         commands.playForever = !player.songEnd.playForever;
+    }
+    // Like or unlike the subtune that's heard (Liked Songs).
+    if (ImGui::Shortcut(ImGuiKey_L, keys)) {
+        commands.like = toggledLike(player, liked);
     }
     const bool loaded = player.tune != nullptr;
     if (ImGui::Shortcut(ImGuiKey_Space, keys) && loaded) {

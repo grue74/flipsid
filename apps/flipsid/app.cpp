@@ -936,6 +936,8 @@ void App::runDebugAction()
         }
     } else if (action == "stop") {
         commands.stop = true;
+    } else if (action == "like") {
+        commands.like = ui::toggledLike(player_->snapshot(), liked_.get());
     } else if (action == "next") {
         commands.nextSubtune = true;
     } else if (action == "previous") {

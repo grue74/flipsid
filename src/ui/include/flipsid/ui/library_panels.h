@@ -29,6 +29,12 @@ namespace flipsid::ui {
 
 struct Commands;
 
+// The "Like" item of a tune's context menu (Liked Songs, DESIGN §4.4): a toggle for a tune
+// with one subtune, else a submenu with one per subtune. `file` is where it plays from
+// (empty: unknown). Returns what was picked. For the Browser and Search.
+std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const library::LibraryIndex& index,
+                                    const library::LibraryTune& tune, std::string_view file);
+
 class BrowserPanel {
 public:
     void draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
@@ -46,6 +52,11 @@ private:
     void drawRows(SelectionModel& selection, Commands& commands);
     void drawTuneMenu(std::uint32_t tune, Commands& commands);
     void drawFolderMenu(std::uint32_t folder, Commands& commands);
+    void drawLikedRow(std::size_t row, std::uint32_t song, bool selected, Commands& commands,
+                      std::optional<std::size_t>& clicked, std::optional<std::size_t>& activated);
+    void drawLikedMenu(std::uint32_t song, Commands& commands);
+    // Where a liked song plays from: the collection's file, else the one it was liked from.
+    std::string likedFile(std::uint32_t song) const;
     void drawStatus(const LibraryView& library);
     const TuneRowText& rowText(std::uint32_t tune);
 
@@ -66,6 +77,7 @@ private:
     // The playing tune's MD5, to mark its row.
     std::shared_ptr<const TuneInfo> playingTune_;
     std::optional<library::Md5> playingMd5_;
+    std::uint32_t playingSubtune_ = 0;
 };
 
 class TuneInfoPanel {

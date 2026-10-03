@@ -26,6 +26,7 @@
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
+#include <flipsid/playlist/liked_songs.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
 #include <flipsid/settings/settings.h>
@@ -166,6 +167,12 @@ private:
     SongEndOptions songEndOptions() const;
     void applySongEnd();       // the settings' song ends, to the player and the UI
 
+    // Liked Songs (app_liked.cpp, DESIGN §4.4): liked.json, loaded with the settings and
+    // saved with them, and the panels' likes.
+    void loadLiked(const std::string& prefDir);
+    void saveLiked();
+    void applyLike(const ui::LikeRequest& request);
+
     // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
     // settings and saved with them; the player's settings lookup, which resolves each
     // tune's profile and clock; what the Engine panel shows and asks for.
@@ -246,6 +253,11 @@ private:
 
     std::shared_ptr<const library::SongLengths> songLengths_; // the player's lookup's
 
+    std::unique_ptr<LikedSongsStore> likedStore_; // null without a settings directory
+    // Immutable once made: the panels hold it through the frame.
+    std::shared_ptr<const LikedSongs> liked_ = std::make_shared<const LikedSongs>();
+    LikedSongs savedLiked_; // what the file has
+
     std::unique_ptr<ProfileStore> profileStore_; // null without a settings directory
     // Immutable once made, so the player's lookup can hold it on its worker thread.
     std::shared_ptr<const ProfileSet> profiles_ = std::make_shared<const ProfileSet>();
@@ -267,7 +279,7 @@ private:
     // path> (select a tune in the Browser), play:<HVSC path>, search:<text> (as if typed),
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
-    // playselected, filters (open the Filters popup).
+    // playselected, filters (open the Filters popup), like (like or unlike what plays, as L).
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp

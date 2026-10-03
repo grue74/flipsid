@@ -162,6 +162,7 @@ ui::LibraryView App::libraryView()
     view.configured = !settings_.hvscPath.empty() || !settings_.songlengthsPath.empty() ||
                       !settings_.stilPath.empty();
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
+    view.liked = liked_;
     if (library_) {
         view.index = library_->index();
         view.searchResults = library_->searchResults();
@@ -212,6 +213,9 @@ void App::applyLibraryCommands(const ui::Commands& c)
     }
     if (c.playFile) {
         openFile(c.playFile->path, "library", static_cast<int>(c.playFile->subtune), false);
+    }
+    if (c.like) {
+        applyLike(*c.like);
     }
     if (c.reveal) {
         std::string error;

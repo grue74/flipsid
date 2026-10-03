@@ -68,6 +68,14 @@ std::string tuneFile(const LibraryIndex& index, std::uint32_t tune)
     return utf8(index.filePath(index.tune(tune)));
 }
 
+// A liked song's file name, for one the collection doesn't have.
+std::string fileNameOf(const LikedSong& song)
+{
+    const std::string_view path = !song.file.empty() ? song.file : song.hvscPath;
+    const std::size_t slash = path.find_last_of("/\\");
+    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
+}
+
 void drawFirstRun(Commands& commands)
 {
     ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
@@ -93,6 +101,41 @@ void drawFirstRun(Commands& commands)
 }
 
 } // namespace
+
+std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryIndex& index,
+                                    const LibraryTune& tune, std::string_view file)
+{
+    std::optional<LikeRequest> picked;
+    if (liked == nullptr) {
+        return picked;
+    }
+    const auto request = [&](std::uint32_t subtune, bool like) {
+        picked = LikeRequest{tune.md5, subtune, like, std::string(file)};
+    };
+    if (tune.songs <= 1) {
+        const bool on = liked->contains(tune.md5, 1);
+        if (ImGui::MenuItem(on ? "Remove from Liked Songs" : "Like")) {
+            request(1, !on);
+        }
+        return picked;
+    }
+    if (ImGui::BeginMenu("Like")) {
+        for (std::uint32_t s = 1; s <= tune.songs; ++s) {
+            char label[48];
+            std::snprintf(label, sizeof(label), "Subtune %u%s", s, s == tune.startSong ? "  (start)" : "");
+            std::string length;
+            if (const auto ms = index.lengthMs(tune, s)) {
+                length = formatSongLength(*ms);
+            }
+            const bool on = liked->contains(tune.md5, s);
+            if (ImGui::MenuItem(label, length.c_str(), on)) {
+                request(s, !on);
+            }
+        }
+        ImGui::EndMenu();
+    }
+    return picked;
+}
 
 void BrowserPanel::setFilterText(std::string_view text)
 {
@@ -143,7 +186,16 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
     }
     cursor_ = rows[row];
     const LibraryIndex& index = *tree_.index();
-    if (cursor_->kind == BrowserRow::Kind::Tune) {
+    if (cursor_->kind == BrowserRow::Kind::LikedFolder) {
+        selection.clear();
+    } else if (cursor_->kind == BrowserRow::Kind::Liked) {
+        // The song's tune, at its subtune; one the collection doesn't have by its MD5 alone.
+        const LikedSong& song = tree_.liked()->songs()[cursor_->item];
+        const auto tune = tree_.likedTune(cursor_->item);
+        selection.select({song.md5, tune ? std::string(index.tune(*tune).path) : song.hvscPath,
+                          song.subtune},
+                         SelectionModel::Source::Browser);
+    } else if (cursor_->kind == BrowserRow::Kind::Tune) {
         const LibraryTune& tune = index.tune(cursor_->item);
         selection.select({tune.md5, std::string(tune.path)}, SelectionModel::Source::Browser);
     } else {
@@ -160,8 +212,14 @@ void BrowserPanel::activate(std::size_t row, Commands& commands)
         return;
     }
     const BrowserRow r = rows[row];
-    if (r.kind == BrowserRow::Kind::Folder) {
-        tree_.setOpen(r.item, !tree_.isOpen(r.item));
+    if (r.isFolder()) {
+        tree_.setOpen(r, !tree_.isOpen(r));
+        return;
+    }
+    if (r.kind == BrowserRow::Kind::Liked) {
+        if (std::string file = likedFile(r.item); !file.empty()) {
+            commands.playFile = PlayRequest{std::move(file), tree_.liked()->songs()[r.item].subtune};
+        }
         return;
     }
     if (std::string file = tuneFile(*tree_.index(), r.item); !file.empty()) {
@@ -221,14 +279,14 @@ void BrowserPanel::handleKeys(SelectionModel& selection, Commands& commands)
         activate(current, commands);
     } else if (haveCurrent && (left || right)) {
         const BrowserRow row = rows[current];
-        const bool folder = row.kind == BrowserRow::Kind::Folder;
-        const bool open = folder && tree_.isOpen(row.item);
+        const bool folder = row.isFolder();
+        const bool open = folder && tree_.isOpen(row);
         if (left && open) {
-            tree_.setOpen(row.item, false);
+            tree_.setOpen(row, false);
         } else if (left) {
             target = tree_.parentRow(current);
         } else if (folder && !open) {
-            tree_.setOpen(row.item, true);
+            tree_.setOpen(row, true);
         } else if (folder && current < last && rows[current + 1].depth > row.depth) {
             target = current + 1;
         }
@@ -279,6 +337,108 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
     if (ImGui::MenuItem("Copy MD5")) {
         ImGui::SetClipboardText(t.md5.hex().c_str());
     }
+    ImGui::Separator();
+    if (auto like = likeMenu(tree_.liked().get(), index, t, file)) {
+        commands.like = std::move(like);
+    }
+}
+
+std::string BrowserPanel::likedFile(std::uint32_t song) const
+{
+    if (const auto tune = tree_.likedTune(song)) {
+        if (std::string file = tuneFile(*tree_.index(), *tune); !file.empty()) {
+            return file;
+        }
+    }
+    return tree_.liked()->songs()[song].file;
+}
+
+void BrowserPanel::drawLikedMenu(std::uint32_t song, Commands& commands)
+{
+    const LikedSong& s = tree_.liked()->songs()[song];
+    const std::string file = likedFile(song);
+    const auto tune = tree_.likedTune(song);
+    if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
+        commands.playFile = PlayRequest{file, s.subtune};
+    }
+    if (ImGui::MenuItem("Remove from Liked Songs", "L")) {
+        commands.like = LikeRequest{s.md5, s.subtune, false, {}};
+    }
+    if (ImGui::MenuItem("Show in Browser", nullptr, false, tune.has_value())) {
+        pendingReveal_ = *tune;
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem(revealLabel, nullptr, false, !file.empty())) {
+        commands.reveal = file;
+    }
+    if (ImGui::MenuItem("Copy HVSC Path", nullptr, false, !s.hvscPath.empty())) {
+        ImGui::SetClipboardText(s.hvscPath.c_str());
+    }
+    if (ImGui::MenuItem("Copy File Path", nullptr, false, !file.empty())) {
+        ImGui::SetClipboardText(file.c_str());
+    }
+    if (ImGui::MenuItem("Copy MD5")) {
+        ImGui::SetClipboardText(s.md5.hex().c_str());
+    }
+}
+
+void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected,
+                                Commands& commands, std::optional<std::size_t>& clicked,
+                                std::optional<std::size_t>& activated)
+{
+    const LikedSong& s = tree_.liked()->songs()[song];
+    const LibraryIndex& index = *tree_.index();
+    const auto tune = tree_.likedTune(song);
+    const LibraryTune* t = tune ? &index.tune(*tune) : nullptr;
+    const std::string name = t != nullptr ? tuneTitle(*t) : fileNameOf(s);
+    const bool playing = playingMd5_ && s.md5 == *playingMd5_ && playingSubtune_ == s.subtune;
+
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                               ImGuiTreeNodeFlags_Leaf;
+    if (selected) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    // Not in the collection: dim, and it plays from the file it was liked from.
+    const bool dim = t == nullptr;
+    if (playing || dim) {
+        ImGui::PushStyleColor(ImGuiCol_Text, playing ? ImGui::GetStyleColorVec4(ImGuiCol_CheckMark)
+                                                     : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    }
+    ImGui::TreeNodeEx("##liked", flags, "%s", name.c_str());
+    if (playing || dim) {
+        ImGui::PopStyleColor();
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        clicked = r;
+    }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        activated = r;
+    }
+    if (dim) {
+        ImGui::SetItemTooltip("Not in the collection%s%s", s.file.empty() ? "" : ": plays from ",
+                              s.file.c_str());
+    }
+    if (ImGui::BeginPopupContextItem("menu")) {
+        drawLikedMenu(song, commands);
+        ImGui::EndPopup();
+    }
+    if (ImGui::TableNextColumn() && t != nullptr) {
+        ImGui::TextUnformatted(std::string(t->author).c_str());
+    }
+    if (ImGui::TableNextColumn()) {
+        char text[16];
+        std::snprintf(text, sizeof(text), "#%u", s.subtune);
+        textRight(text);
+        ImGui::SetItemTooltip("Subtune %u", s.subtune);
+    }
+    if (ImGui::TableNextColumn() && t != nullptr) {
+        if (const auto ms = index.lengthMs(*t, s.subtune)) {
+            textRight(formatTime(*ms));
+        }
+    }
+    if (ImGui::TableNextColumn() && t != nullptr) {
+        ImGui::TextUnformatted(shortChipText(*t).c_str());
+    }
 }
 
 void BrowserPanel::drawFolderMenu(std::uint32_t folder, Commands& commands)
@@ -321,6 +481,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     std::optional<std::size_t> clicked;
     std::optional<std::size_t> activated;
     std::optional<std::uint32_t> toggled;
+    bool likedToggled = false;
 
     std::optional<std::size_t> scrollRow;
     if (scrollToCursor_ && cursor_) {
@@ -345,8 +506,59 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
             const bool selected = cursor_ && cursor_->kind == row.kind && cursor_->item == row.item;
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::PushID(static_cast<int>(row.item * 2 + (folder ? 1 : 0)));
+            ImGui::PushID(static_cast<int>(row.item * 4 + static_cast<std::uint32_t>(row.kind)));
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent * row.depth);
+            if (row.kind == BrowserRow::Kind::Liked) {
+                drawLikedRow(r, row.item, selected, commands, clicked, activated);
+                if (scrollRow == r) {
+                    ImGui::ScrollToItem(scrollFlags);
+                }
+                ImGui::PopID();
+                continue;
+            }
+            if (row.kind == BrowserRow::Kind::LikedFolder) {
+                ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns |
+                                           ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                                           ImGuiTreeNodeFlags_OpenOnArrow |
+                                           ImGuiTreeNodeFlags_OpenOnDoubleClick |
+                                           ImGuiTreeNodeFlags_LabelSpanAllColumns;
+                if (selected) {
+                    flags |= ImGuiTreeNodeFlags_Selected;
+                }
+                const bool open = tree_.isOpen(row);
+                ImGui::SetNextItemOpen(open, ImGuiCond_Always);
+                const ImVec2 start = ImGui::GetCursorScreenPos();
+                // Room for the heart before the name.
+                const float heart = ImGui::GetTextLineHeight();
+                constexpr const char* likedLabel = "     Liked Songs";
+                if (ImGui::TreeNodeEx("##likedFolder", flags, "%s", likedLabel) != open) {
+                    likedToggled = true;
+                }
+                {
+                    const float x = start.x + ImGui::GetTreeNodeToLabelSpacing();
+                    ImDrawList* draw = ImGui::GetWindowDrawList();
+                    ImGui::TablePushBackgroundChannel();
+                    widgets::drawHeart(draw, ImVec2(x + heart * 0.45f, start.y + heart * 0.5f),
+                                       heart * 0.75f, widgets::likedColor(), true);
+                    const std::string count = grouped(tree_.likedCount());
+                    const float after = x + ImGui::CalcTextSize(likedLabel).x +
+                                        ImGui::GetStyle().ItemSpacing.x;
+                    draw->AddText(ImVec2(after, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                  count.c_str());
+                    ImGui::TablePopBackgroundChannel();
+                }
+                if ((ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) ||
+                    ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                    clicked = r;
+                }
+                ImGui::SetItemTooltip("The songs you've liked, newest first. Like the playing "
+                                      "one with L, or others from their menus.");
+                if (scrollRow == r) {
+                    ImGui::ScrollToItem(scrollFlags);
+                }
+                ImGui::PopID();
+                continue;
+            }
 
             ImGuiTreeNodeFlags flags =
                 ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen;
@@ -404,7 +616,18 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 }
                 flags |= ImGuiTreeNodeFlags_Leaf;
                 const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
+                const ImVec2 nameStart = ImGui::GetCursorScreenPos();
                 ImGui::TreeNodeEx("##tune", flags, "%s", text.name.c_str());
+                // A small heart after the name when any of its subtunes is liked.
+                if (tree_.liked() != nullptr && tree_.liked()->likedCount(tune.md5) > 0) {
+                    const float size = ImGui::GetTextLineHeight() * 0.6f;
+                    const float x = nameStart.x + ImGui::GetTreeNodeToLabelSpacing() +
+                                    std::min(ImGui::CalcTextSize(text.name.c_str()).x, nameRoom) +
+                                    ImGui::GetStyle().ItemInnerSpacing.x + size * 0.5f;
+                    widgets::drawHeart(ImGui::GetWindowDrawList(),
+                                       ImVec2(x, nameStart.y + ImGui::GetTextLineHeight() * 0.5f),
+                                       size, widgets::likedColor(), true);
+                }
                 if (playing || dimName) {
                     ImGui::PopStyleColor();
                 }
@@ -464,6 +687,10 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
 
     if (toggled) {
         tree_.setOpen(*toggled, !tree_.isOpen(*toggled));
+    }
+    if (likedToggled) {
+        const BrowserRow folder{BrowserRow::Kind::LikedFolder, 0, 0};
+        tree_.setOpen(folder, !tree_.isOpen(folder));
     }
     if (clicked) {
         select(*clicked, selection);
@@ -575,6 +802,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         selectionGeneration_ = ~std::uint64_t{0}; // the tune numbers changed
     }
     tree_.setFilter(filterText_[0] != '\0' ? library.filter : nullptr);
+    tree_.setLiked(library.liked);
     if (const std::string shown = tree_.filtering() ? tree_.filter()->text : std::string();
         shown != shownFilter_) {
         // Other rows: keep the selection in view if it's still there, else start at the top.
@@ -590,6 +818,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         playingTune_ = player.tune;
         playingMd5_ = playingTune_ ? library::Md5::fromHex(playingTune_->md5) : std::nullopt;
     }
+    playingSubtune_ = player.subtune;
     syncSelection(selection);
     if (pendingReveal_ && tree_.index() != nullptr) {
         if (tree_.filtering() && !tree_.filter()->contains(*pendingReveal_)) {
@@ -651,7 +880,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
             // The first tune, past the folders it's in.
             const auto rows = tree_.rows();
             std::size_t first = 0;
-            while (first + 1 < rows.size() && rows[first].kind == BrowserRow::Kind::Folder &&
+            while (first + 1 < rows.size() && rows[first].isFolder() &&
                    tree_.filtering()) {
                 ++first;
             }

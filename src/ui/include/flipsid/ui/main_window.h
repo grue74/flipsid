@@ -94,6 +94,7 @@ struct Commands {
 
     // The library's panels (library_panels.h, search_panel.h).
     std::optional<PlayRequest> playFile;        // open this tune from the library
+    std::optional<LikeRequest> like;            // Liked Songs: like or unlike a song
     std::optional<std::string> reveal;          // show this file or folder (UTF-8) in the file manager
     bool refreshLibrary = false;                // check the collection for changes
     bool rereadLibrary = false;                 // read every tune in it again
@@ -134,11 +135,13 @@ public:
 
 private:
     void drawMenuBar(Commands& commands);
-    void handleShortcuts(const PlayerSnapshot& player, Commands& commands);
+    void handleShortcuts(const PlayerSnapshot& player, const LikedSongs* liked,
+                         Commands& commands);
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                        std::string_view notice, const ProfilesView& profiles,
                        Commands& commands);
-    void drawNowPlaying(const PlayerSnapshot& player);
+    void drawNowPlaying(const PlayerSnapshot& player, const LikedSongs* liked,
+                        Commands& commands);
     void drawTransport(const PlayerSnapshot& player, Commands& commands);
     void drawEngine(const PlayerSnapshot& player, const ProfilesView& profiles,
                     Commands& commands);
@@ -186,6 +189,10 @@ private:
     TuneInfoPanel tuneInfo_;
     SearchPanel search_;
 };
+
+// Liking or unliking the subtune that's heard; nullopt when nothing is (or there are no
+// Liked Songs).
+std::optional<LikeRequest> toggledLike(const PlayerSnapshot& player, const LikedSongs* liked);
 
 // The panel names, which also key their docking state in the ini file.
 inline constexpr const char* nowPlayingPanelName = "Now Playing";

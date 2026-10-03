@@ -2,6 +2,7 @@
 
 #include "widgets.h"
 
+#include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/search_format.h>
 #include <flipsid/ui/search_panel.h>
 
@@ -272,6 +273,7 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
 {
     SearchCommands commands;
     const double now = ImGui::GetTime();
+    liked_ = library.liked;
 
     // Only the results of the query sent last: an older query's are stale.
     if (library.searchResults && library.searchResults != shown_ &&
@@ -918,6 +920,13 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 }
                 if (ImGui::MenuItem("Copy MD5")) {
                     ImGui::SetClipboardText(tune.md5.hex().c_str());
+                }
+                ImGui::Separator();
+                const std::filesystem::path file = index.filePath(tune);
+                const std::u8string fileText = file.u8string();
+                if (auto like = likeMenu(liked_.get(), index, tune,
+                                         std::string(fileText.begin(), fileText.end()))) {
+                    commands.like = std::move(like);
                 }
                 ImGui::EndPopup();
             }

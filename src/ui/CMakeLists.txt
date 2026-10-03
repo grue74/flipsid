@@ -36,6 +36,8 @@ target_link_libraries(flipsid_ui PUBLIC flipsid::settings)
 target_link_libraries(flipsid_ui PUBLIC flipsid::library)
 # The Engine panel edits SID profiles; the app loads, saves and resolves them.
 target_link_libraries(flipsid_ui PUBLIC flipsid::profiles)
+# Liked Songs: the Browser's folder and the hearts.
+target_link_libraries(flipsid_ui PUBLIC flipsid::playlist)
 
 # About 106 KB of font data in the binary (DESIGN §5.5).
 set(fontDir "${PROJECT_SOURCE_DIR}/assets/fonts")

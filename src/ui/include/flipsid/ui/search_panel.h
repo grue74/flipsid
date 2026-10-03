@@ -63,6 +63,7 @@ private:
 struct SearchCommands {
     std::optional<library::SearchQuery> search; // LibraryService::search()
     std::optional<PlayRequest> play;
+    std::optional<LikeRequest> like; // Liked Songs, from a row's menu
     bool openSettings = false;
     // Draw again after this many seconds even without input (a query held back).
     std::optional<double> redrawIn;
@@ -158,6 +159,7 @@ private:
     // The playing tune's MD5, looked up once per tune.
     std::shared_ptr<const TuneInfo> playingTune_;
     std::optional<library::Md5> playingMd5_;
+    std::shared_ptr<const LikedSongs> liked_; // the library view's, for the rows' menus
 };
 
 inline constexpr const char* searchPanelName = "Search";

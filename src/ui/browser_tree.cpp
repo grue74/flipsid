@@ -91,9 +91,104 @@ void BrowserTree::setFilter(std::shared_ptr<const library::TreeFilterResult> fil
     }
     if (filter == nullptr || filter_ == nullptr || filter->text != filter_->text) {
         std::fill(closedWhileFiltering_.begin(), closedWhileFiltering_.end(), 0);
+        likedClosedWhileFiltering_ = false;
     }
     filter_ = std::move(filter);
     stale_ = true;
+}
+
+bool BrowserTree::isOpen(const BrowserRow& row) const
+{
+    if (row.kind == BrowserRow::Kind::LikedFolder) {
+        return filter_ != nullptr ? !likedClosedWhileFiltering_ : likedOpen_;
+    }
+    return row.kind == BrowserRow::Kind::Folder && isOpen(row.item);
+}
+
+void BrowserTree::setOpen(const BrowserRow& row, bool open)
+{
+    if (row.kind == BrowserRow::Kind::LikedFolder) {
+        if (isOpen(row) != open) {
+            if (filter_ != nullptr) {
+                likedClosedWhileFiltering_ = !open;
+            } else {
+                likedOpen_ = open;
+            }
+            stale_ = true;
+        }
+    } else if (row.kind == BrowserRow::Kind::Folder) {
+        setOpen(row.item, open);
+    }
+}
+
+void BrowserTree::setLiked(std::shared_ptr<const LikedSongs> liked)
+{
+    if (liked != liked_) {
+        liked_ = std::move(liked);
+        stale_ = true;
+    }
+}
+
+std::optional<std::uint32_t> BrowserTree::likedTune(std::uint32_t song) const
+{
+    if (index_ == nullptr || liked_ == nullptr || song >= liked_->songs().size()) {
+        return std::nullopt;
+    }
+    const LikedSong& s = liked_->songs()[song];
+    const auto tunes = index_->findMd5(s.md5);
+    if (tunes.empty()) {
+        return std::nullopt;
+    }
+    // A tune can be in HVSC twice (and in the user's own folders): the liked path first.
+    for (const std::uint32_t tune : tunes) {
+        if (index_->tune(tune).path == s.hvscPath) {
+            return tune;
+        }
+    }
+    return tunes.front();
+}
+
+bool BrowserTree::likedShown(std::uint32_t song) const
+{
+    if (filter_ == nullptr) {
+        return true;
+    }
+    const auto tune = likedTune(song);
+    return tune && filter_->contains(*tune);
+}
+
+std::uint32_t BrowserTree::likedCount() const
+{
+    if (liked_ == nullptr) {
+        return 0;
+    }
+    std::uint32_t count = 0;
+    for (std::uint32_t i = 0; i < liked_->songs().size(); ++i) {
+        count += likedShown(i) ? 1 : 0;
+    }
+    return count;
+}
+
+void BrowserTree::addLiked()
+{
+    if (liked_ == nullptr) {
+        return;
+    }
+    const std::uint32_t count = likedCount();
+    // Always there without a filter, so it can be found before anything's liked.
+    if (filter_ != nullptr && count == 0) {
+        return;
+    }
+    const BrowserRow folder{BrowserRow::Kind::LikedFolder, 0, 0};
+    rows_.push_back(folder);
+    if (!isOpen(folder)) {
+        return;
+    }
+    for (std::uint32_t i = 0; i < liked_->songs().size(); ++i) {
+        if (likedShown(i)) {
+            rows_.push_back({BrowserRow::Kind::Liked, 1, i});
+        }
+    }
 }
 
 bool BrowserTree::isOpen(std::uint32_t folder) const
@@ -155,7 +250,7 @@ std::optional<std::size_t> BrowserTree::parentRow(std::size_t row)
     // Depth first: the parent is the nearest folder row above that's one level up.
     const auto depth = static_cast<std::uint16_t>(all[row].depth - 1);
     for (std::size_t i = row; i-- > 0;) {
-        if (all[i].kind == BrowserRow::Kind::Folder && all[i].depth == depth) {
+        if (all[i].isFolder() && all[i].depth == depth) {
             return i;
         }
     }
@@ -247,6 +342,7 @@ void BrowserTree::rebuild()
     if (index_ == nullptr || index_->folders().empty()) {
         return;
     }
+    addLiked();
     addChildren(0, 0);
 }
 

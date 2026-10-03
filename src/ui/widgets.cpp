@@ -239,4 +239,47 @@ ImVec4 errorColor()
     return ImVec4(0.95f, 0.45f, 0.40f, 1.0f);
 }
 
+void drawHeart(ImDrawList* draw, ImVec2 center, float size, ImU32 color, bool filled)
+{
+    // The classic heart curve, x = 16 sin^3 t, y = 13 cos t - 5 cos 2t - 2 cos 3t - cos 4t,
+    // 32 wide and about 30 high, scaled to size.
+    constexpr int count = 40;
+    const float scale = size / 34.0f;
+    ImVec2 points[count];
+    for (int i = 0; i < count; ++i) {
+        const float t = static_cast<float>(i) * 2.0f * IM_PI / count;
+        const float sine = std::sin(t);
+        const float x = 16.0f * sine * sine * sine;
+        const float y = 13.0f * std::cos(t) - 5.0f * std::cos(2.0f * t) -
+                        2.0f * std::cos(3.0f * t) - std::cos(4.0f * t);
+        points[i] = ImVec2(center.x + x * scale, center.y - (y + 2.5f) * scale);
+    }
+    if (filled) {
+        draw->AddConcavePolyFilled(points, count, color);
+    } else {
+        draw->AddPolyline(points, count, color, std::max(1.0f, size / 10.0f), ImDrawFlags_Closed);
+    }
+}
+
+ImU32 likedColor()
+{
+    return IM_COL32(0xf0, 0x4f, 0x6a, 0xff);
+}
+
+bool heartToggle(const char* id, bool liked, const char* tooltip)
+{
+    const float size = ImGui::GetTextLineHeight();
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
+    const bool hovered = ImGui::IsItemHovered();
+    if (tooltip != nullptr) {
+        ImGui::SetItemTooltip("%s", tooltip);
+    }
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 c(min.x + size * 0.5f, min.y + size * 0.5f);
+    const ImU32 color = liked ? likedColor()
+                              : ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    drawHeart(ImGui::GetWindowDrawList(), c, size * 0.8f, color, liked);
+    return clicked;
+}
+
 } // namespace flipsid::ui::widgets

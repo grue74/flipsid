@@ -257,3 +257,76 @@ TEST_CASE("selection: found again by path, then by MD5")
 
 } // namespace
 } // namespace flipsid::ui
+
+namespace flipsid::ui {
+namespace {
+
+std::shared_ptr<const LikedSongs> likedOf(const LibraryIndex& index,
+                                          std::initializer_list<std::pair<std::string_view, std::uint32_t>> songs)
+{
+    LikedSongs liked;
+    for (const auto& [path, subtune] : songs) {
+        LikedSong song;
+        song.subtune = subtune;
+        song.hvscPath = std::string(path);
+        if (!path.starts_with("/elsewhere/")) {
+            song.md5 = index.tune(test::tuneAt(index, path)).md5;
+        } else {
+            song.md5 = *library::Md5::fromHex(std::string(32, 'f')); // not in the collection
+            song.file = std::string(path);
+            song.hvscPath.clear();
+        }
+        liked.like(song);
+    }
+    return std::make_shared<const LikedSongs>(std::move(liked));
+}
+
+} // namespace
+
+TEST_CASE("browser tree: Liked Songs at the top, newest first, and filtered")
+{
+    const FakeCollection collection(tunesWithIntro());
+    const auto index = test::buildFakeIndex(collection);
+    BrowserTree tree;
+    tree.setIndex(index);
+
+    // Without liked songs given (the unit tests' views), no folder.
+    CHECK(tree.rows().front().kind == Kind::Folder);
+
+    // Liked last is listed first.
+    tree.setLiked(likedOf(*index, {{"/MUSICIANS/H/Hubbard_Rob/Commando.sid", 3},
+                                   {"/DEMOS/Intro.sid", 1},
+                                   {"/elsewhere/Gone.sid", 2}}));
+    const BrowserRow folder{Kind::LikedFolder, 0, 0};
+    REQUIRE(tree.rows().size() == 5);
+    CHECK(tree.rows()[0] == folder);
+    CHECK(tree.likedCount() == 3);
+    CHECK_FALSE(tree.isOpen(folder));
+    tree.setOpen(folder, true);
+    REQUIRE(tree.rows().size() == 8);
+    CHECK(tree.rows()[1] == BrowserRow{Kind::Liked, 1, 0});
+    CHECK(tree.rows()[3] == BrowserRow{Kind::Liked, 1, 2});
+    CHECK(tree.rows()[4].kind == Kind::Folder);
+    CHECK(tree.parentRow(2) == std::size_t{0});
+
+    // By MD5: the song liked last is Gone.sid, which the collection doesn't have.
+    CHECK_FALSE(tree.likedTune(0));
+    CHECK(tree.likedTune(1) == test::tuneAt(*index, "/DEMOS/Intro.sid"));
+    CHECK(tree.likedTune(2) == test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid"));
+
+    // A filter shows the songs whose tunes match, open; none: no folder.
+    tree.setFilter(std::make_shared<const library::TreeFilterResult>(library::filterTree(index, "intro")));
+    CHECK(tree.likedCount() == 1);
+    REQUIRE(tree.rows().size() >= 2);
+    CHECK(tree.rows()[0] == folder);
+    CHECK(tree.rows()[1] == BrowserRow{Kind::Liked, 1, 1});
+    tree.setFilter(std::make_shared<const library::TreeFilterResult>(library::filterTree(index, "delta")));
+    CHECK(tree.rows().front().kind == Kind::Folder);
+
+    // Back without a filter: open as it was.
+    tree.setFilter(nullptr);
+    CHECK(tree.isOpen(folder));
+    CHECK(tree.rows().size() == 8);
+}
+
+} // namespace flipsid::ui

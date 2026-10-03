@@ -100,6 +100,7 @@ void App::loadSettings(const std::string& prefDir)
         settings_ = std::move(read.settings);
     }
     loadProfiles(prefDir);
+    loadLiked(prefDir);
 
     lastDirectory_ = settings_.lastDirectory;
     mainWindow_.setPanelVisibility(settings_.panels);
@@ -179,7 +180,7 @@ void App::applyPlayerSettings()
 
 void App::settingsChanged()
 {
-    if (settingsStore_ || profileStore_) {
+    if (settingsStore_ || profileStore_ || likedStore_) {
         settingsSaveAt_ = Clock::now() + settingsSaveDelay;
     }
 }
@@ -203,6 +204,7 @@ void App::saveSettings()
 {
     settingsSaveAt_.reset();
     saveProfiles();
+    saveLiked();
     if (!settingsStore_ || settings_ == savedSettings_) {
         return;
     }

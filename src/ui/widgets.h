@@ -54,4 +54,12 @@ const char* commandKeyName();
 // The theme's colour for errors.
 ImVec4 errorColor();
 
+// Liked Songs' heart (the UI fonts have none): filled for a liked song, an outline
+// otherwise, `size` wide, centred on `center`.
+void drawHeart(ImDrawList* draw, ImVec2 center, float size, ImU32 color, bool filled);
+// The heart's colour when filled.
+ImU32 likedColor();
+// A heart as a frameless toggle, a line of text high. Returns true when clicked.
+bool heartToggle(const char* id, bool liked, const char* tooltip);
+
 } // namespace flipsid::ui::widgets

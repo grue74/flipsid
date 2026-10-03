@@ -18,6 +18,7 @@ flipsid_configure_target(flipsid_cli)
 add_executable(flipsid
     app.cpp
     app_library.cpp
+    app_liked.cpp
     app_profiles.cpp
     app_settings.cpp
     app_song_end.cpp
@@ -32,6 +33,7 @@ target_link_libraries(flipsid PRIVATE
     flipsid::log
     flipsid::output
     flipsid::player
+    flipsid::playlist
     flipsid::profiles
     flipsid::settings
     flipsid::ui

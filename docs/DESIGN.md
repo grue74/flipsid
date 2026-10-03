@@ -970,7 +970,8 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
   (`ProfileSet`: the built-ins, the user's profiles and the defaults; `ProfileStore`:
   `profiles.json`), §4.2. Links core/settings for the engine settings' JSON and the file
   handling. The resolution per tune is still to come (#150).
-- **core/playlist**: playlist model, persistence, import and export.
+- **core/playlist**: since #214 Liked Songs (`liked_songs.h`: the model, `liked.json`,
+  §4.4); the playlist model, persistence, import and export come with #149.
 - **ui/**: ImGui panels and theme, without SDL. The panels draw the player's snapshot and
   return `ui::Commands`, which the app carries out. `FrameScheduler` and `PlayerFrames`
   decide when frames are drawn (§5.1). M2 added the following, and ui now links
@@ -1489,6 +1490,35 @@ sparse setting overrides on top of it, §4.2) + an optional song-length override
 When a tune is loaded, the path hint is tried first. If the file is missing or its MD5
 doesn't match, the tune is looked up by MD5 in the HVSC index.
 
+#### Liked Songs (#214, 2026-10-03)
+
+Like Spotify's Liked Songs: the songs the user has liked, newest first, in a virtual
+folder at the top of the Browser. Decided with the user:
+
+- **A like is one subtune**, since each subtune is its own song (Commando has 19). From
+  the Browser and Search, the tune's menu has "Like" with one item per subtune (a plain
+  toggle for a tune with one); the playing subtune is liked with the heart next to Now
+  Playing's title, or the L key.
+- **Its own file, `liked.json`** in the settings folder, so it's easy to copy to another
+  installation. An entry is the tune's HVSC MD5 and the subtune (the identity), HVSC's
+  path (`path`) and the local file (`file`) as hints, and when it was liked (`liked`,
+  ISO 8601 UTC). That's a playlist entry (`md5`, `subtune`, `path`) plus two members,
+  so Liked Songs can become a built-in playlist (#149) without a migration. Read
+  forgivingly; members this version doesn't know are kept with their song; a duplicate
+  is dropped. **[PROPOSED]**
+- **The Browser's "Liked Songs"** folder is always first (closed until opened; with a
+  count). A song is found by MD5 in the index (the tune at its HVSC path when there are
+  two), so it plays from wherever the collection is now; one the collection doesn't
+  have shows its file name, dimmed, and plays from the file it was liked from. With a
+  filter, only songs whose tune matches show, and the folder only when there are any.
+  Its rows show the title, author, "#3" for the subtune, that subtune's length and the
+  chip; their menu has Play, Remove from Liked Songs, Show in Browser and the copies.
+  Tunes with a liked subtune get a small heart after their name. **[PROPOSED]**
+- Without a configured collection the Browser shows its first-run hint, so Liked Songs
+  aren't listed then, though liking (and the file) work. **[OPEN]**
+- `core/playlist` holds `LikedSongs` and `LikedSongsStore` (`liked_songs.h`); the
+  playlist model joins it with #149.
+
 ### 4.5 Storage locations
 
 A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
@@ -1506,6 +1536,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   minute old.
 - M4 (#144, #150) adds `profiles.json` (the user's SID profiles, the defaults per chip
   and the clock for unknown clocks, §4.2) and `profiles.json.bad`.
+- #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`.
 - Planned: `assignments`, `songlengths.user.md5` and `playlists/`.
 - **The index cache** isn't kept there but in the per-user cache folder, which Windows'
   roaming profiles don't copy and backups may leave out (it's rebuilt when missing): a

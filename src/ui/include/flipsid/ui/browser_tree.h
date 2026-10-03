@@ -4,8 +4,8 @@
 // the rows the panel draws, so a list clipper can show 61k tunes by drawing only the rows
 // in view. Plain logic without ImGui, so it's unit-tested.
 //
-// Order: HVSC's top folders first as its users know them (MUSICIANS, GAMES, DEMOS), then
-// the collection's other folders; inside a folder, its subfolders before its tunes, each
+// Order: Liked Songs first (a virtual folder, DESIGN §4.4), then HVSC's top folders as
+// its users know them (MUSICIANS, GAMES, DEMOS), then the collection's other folders; inside a folder, its subfolders before its tunes, each
 // in the index's order (names ignoring case). With a filter (tree_filter.h) only the
 // folders with matching tunes are shown, open unless the user closes them, and in them
 // only the matching tunes.
@@ -17,6 +17,7 @@
 
 #include <flipsid/library/library_index.h>
 #include <flipsid/library/tree_filter.h>
+#include <flipsid/playlist/liked_songs.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -30,10 +31,14 @@
 namespace flipsid::ui {
 
 struct BrowserRow {
-    enum class Kind : std::uint8_t { Folder, Tune };
+    // LikedFolder is Liked Songs' row, and Liked one of its songs.
+    enum class Kind : std::uint8_t { Folder, Tune, LikedFolder, Liked };
     Kind kind = Kind::Tune;
     std::uint16_t depth = 0; // 0 for the top folders
-    std::uint32_t item = 0;  // a folder or tune number in the index
+    // A folder or tune number in the index; for Liked, the song's place in Liked Songs.
+    std::uint32_t item = 0;
+
+    bool isFolder() const { return kind == Kind::Folder || kind == Kind::LikedFolder; }
 
     bool operator==(const BrowserRow&) const = default;
 };
@@ -52,6 +57,19 @@ public:
 
     bool isOpen(std::uint32_t folder) const;
     void setOpen(std::uint32_t folder, bool open);
+    // A folder row's, Liked Songs' too.
+    bool isOpen(const BrowserRow& row) const;
+    void setOpen(const BrowserRow& row, bool open);
+
+    // Liked Songs: shown at the top, closed until opened. With a filter, only the songs
+    // whose tune matches it (and the folder only when there are any).
+    void setLiked(std::shared_ptr<const LikedSongs> liked);
+    const std::shared_ptr<const LikedSongs>& liked() const { return liked_; }
+    // The index's tune a liked song is, preferring the one at its HVSC path; nullopt when
+    // the collection doesn't have it.
+    std::optional<std::uint32_t> likedTune(std::uint32_t song) const;
+    // How many liked songs the folder row stands for (with a filter, the matching ones).
+    std::uint32_t likedCount() const;
 
     // The rows, rebuilt first if they're stale.
     std::span<const BrowserRow> rows();
@@ -75,12 +93,17 @@ private:
     void addChildren(std::uint32_t folder, std::uint16_t depth);
     std::vector<std::uint32_t> orderedChildren(std::uint32_t folder) const;
     bool shown(std::uint32_t folder) const; // with the filter: it has matching tunes
+    bool likedShown(std::uint32_t song) const;
+    void addLiked();
 
     std::shared_ptr<const library::LibraryIndex> index_;
     std::shared_ptr<const library::TreeFilterResult> filter_;
     // Per folder: open without a filter, and closed by the user with the filter.
     std::vector<std::uint8_t> open_;
     std::vector<std::uint8_t> closedWhileFiltering_;
+    std::shared_ptr<const LikedSongs> liked_;
+    bool likedOpen_ = false;
+    bool likedClosedWhileFiltering_ = false;
     std::vector<BrowserRow> rows_;
     bool stale_ = true;
 };

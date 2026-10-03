@@ -193,7 +193,21 @@ bool waveformsCombo(const char* id, EngineSettings& settings, ChipModel model, b
 
 } // namespace
 
-void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
+std::optional<LikeRequest> toggledLike(const PlayerSnapshot& player, const LikedSongs* liked)
+{
+    if (liked == nullptr || !player.tune || !player.tuneHeard || player.subtune == 0) {
+        return std::nullopt;
+    }
+    const auto md5 = library::Md5::fromHex(player.tune->md5);
+    if (!md5) {
+        return std::nullopt;
+    }
+    return LikeRequest{*md5, player.subtune, !liked->contains(*md5, player.subtune),
+                       player.tune->path};
+}
+
+void MainWindow::drawNowPlaying(const PlayerSnapshot& player, const LikedSongs* liked,
+                                Commands& commands)
 {
     if (!ImGui::Begin(nowPlayingPanelName, &showNowPlaying_)) {
         ImGui::End();
@@ -225,6 +239,15 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player)
 
     {
         ScopedFont title(f.semiBold, titleFontSize);
+        // The heart likes the subtune that's heard, as L does.
+        if (const auto like = toggledLike(player, liked)) {
+            if (widgets::heartToggle("like", !like->liked,
+                                     like->liked ? "Like this subtune (L)"
+                                                 : "Liked: click to remove it from Liked Songs (L)")) {
+                commands.like = like;
+            }
+            ImGui::SameLine();
+        }
         textWrapped(tune->title.empty() ? fileName(tune->path) : std::string_view(tune->title));
     }
     textWrapped(tune->author.empty() ? std::string_view("Unknown author") : tune->author);

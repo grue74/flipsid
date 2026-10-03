@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The app's side of Liked Songs (app.h, DESIGN §4.4): liked.json in the settings
+// directory, loaded with the settings and saved with them, and the panels' likes.
+
+#include "app.h"
+
+#include <flipsid/common/file_io.h>
+#include <flipsid/log/log.h>
+
+#include <chrono>
+#include <ctime>
+#include <exception>
+#include <filesystem>
+#include <utility>
+
+namespace flipsid {
+
+void App::loadLiked(const std::string& prefDir)
+{
+    if (prefDir.empty()) {
+        return; // loadSettings() said nothing is saved
+    }
+    std::filesystem::path file;
+    try {
+        file = fileio::pathFromUtf8(prefDir) / "liked.json";
+    } catch (const std::exception&) {
+        logWarn("liked songs: the settings directory's name isn't UTF-8; not saving them");
+        return;
+    }
+    likedStore_ = std::make_unique<LikedSongsStore>(std::move(file));
+    LikedSongsStore::Status status{};
+    LikedSongsRead read = likedStore_->load(&status);
+    const std::string name = fileio::utf8FromPath(likedStore_->path());
+    switch (status) {
+    case LikedSongsStore::Status::Loaded:
+        logInfo("liked songs: %zu, from %s", read.liked.songs().size(), name.c_str());
+        break;
+    case LikedSongsStore::Status::Missing:
+        break;
+    case LikedSongsStore::Status::Corrupt:
+        logWarn("liked songs: %s isn't a liked songs file; starting empty", name.c_str());
+        break;
+    case LikedSongsStore::Status::Unreadable:
+        logWarn("liked songs: %s can't be read; not saving them this session", name.c_str());
+        break;
+    }
+    for (const std::string& note : read.notes) {
+        logWarn("liked songs: %s", note.c_str());
+    }
+    savedLiked_ = read.liked;
+    liked_ = std::make_shared<const LikedSongs>(std::move(read.liked));
+}
+
+void App::saveLiked()
+{
+    if (!likedStore_ || *liked_ == savedLiked_) {
+        return;
+    }
+    std::string error;
+    if (likedStore_->save(*liked_, error)) {
+        savedLiked_ = *liked_;
+        logInfo("liked songs: saved, %zu", liked_->songs().size());
+    } else {
+        // Tried again with the next change; the songs stay liked meanwhile.
+        logError("liked songs: couldn't save: %s", error.c_str());
+    }
+}
+
+void App::applyLike(const ui::LikeRequest& request)
+{
+    LikedSongs liked = *liked_;
+    std::string what = request.md5.hex() + " #" + std::to_string(request.subtune);
+    if (request.liked) {
+        LikedSong song;
+        song.md5 = request.md5;
+        song.subtune = request.subtune;
+        song.file = request.file;
+        song.likedAt = static_cast<std::int64_t>(std::time(nullptr));
+        // The hints: HVSC's path from the index (the tune at the file liked, if it's there
+        // twice), and the index's file when the panel didn't know one.
+        if (library_) {
+            if (const auto index = library_->index()) {
+                const auto tunes = index->findMd5(request.md5);
+                for (const std::uint32_t tune : tunes) {
+                    const library::LibraryTune& t = index->tune(tune);
+                    const std::string file = fileio::utf8FromPath(index->filePath(t));
+                    if (song.hvscPath.empty() || (!song.file.empty() && file == song.file)) {
+                        song.hvscPath = std::string(t.path);
+                        what = song.hvscPath + " #" + std::to_string(request.subtune);
+                    }
+                    if (song.file.empty()) {
+                        song.file = file;
+                    }
+                }
+            }
+        }
+        if (!liked.like(std::move(song))) {
+            return;
+        }
+        logInfo("liked songs: liked %s", what.c_str());
+    } else {
+        if (!liked.unlike(request.md5, request.subtune)) {
+            return;
+        }
+        logInfo("liked songs: removed %s", what.c_str());
+    }
+    liked_ = std::make_shared<const LikedSongs>(std::move(liked));
+    settingsChanged();
+    scheduler_.requestFrame();
+}
+
+} // namespace flipsid

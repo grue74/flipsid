@@ -78,6 +78,9 @@ struct Fixture {
         }
         commands.previousSubtune |= after.previousSubtune;
         commands.nextSubtune |= after.nextSubtune;
+        if (!commands.like) {
+            commands.like = after.like;
+        }
         return commands;
     }
 
@@ -283,4 +286,52 @@ TEST_CASE("library panels: typing in the filter box asks for a filter, and Down 
 }
 
 } // namespace
+TEST_CASE("library panels: Liked Songs in the Browser, and liking what plays")
+{
+    Fixture f;
+    const std::uint32_t commando = test::tuneAt(*f.index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    const library::Md5 md5 = f.index->tune(commando).md5;
+    LikedSongs liked;
+    LikedSong song;
+    song.md5 = md5;
+    song.subtune = 2;
+    song.hvscPath = "/MUSICIANS/H/Hubbard_Rob/Commando.sid";
+    liked.like(song);
+    LibraryView view = f.view();
+    view.liked = std::make_shared<const LikedSongs>(liked);
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+
+    // The first row is Liked Songs; in it, the song: its tune at subtune 2.
+    f.press(ImGuiKey_DownArrow, view);
+    CHECK_FALSE(f.window.selection().selected().has_value());
+    f.press(ImGuiKey_RightArrow, view); // opens it
+    f.press(ImGuiKey_RightArrow, view); // into it
+    REQUIRE(f.window.selection().selected().has_value());
+    CHECK(f.selectedPath() == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    CHECK(f.window.selection().selected()->subtune == 2);
+    const Commands play = f.press(ImGuiKey_Enter, view);
+    REQUIRE(play.playFile);
+    CHECK(play.playFile->path.ends_with("Commando.sid"));
+    CHECK(play.playFile->subtune == 2);
+
+    // L likes the subtune that's heard, or unlikes it when it's liked.
+    PlayerSnapshot playing = playingTune(md5.hex());
+    playing.tuneHeard = true;
+    playing.subtune = 3;
+    Commands like = f.press(ImGuiKey_L, view, playing);
+    REQUIRE(like.like);
+    CHECK(like.like->md5 == md5);
+    CHECK(like.like->subtune == 3);
+    CHECK(like.like->liked);
+    playing.subtune = 2;
+    like = f.press(ImGuiKey_L, view, playing);
+    REQUIRE(like.like);
+    CHECK_FALSE(like.like->liked);
+    // Nothing heard: nothing to like.
+    playing.tuneHeard = false;
+    CHECK_FALSE(f.press(ImGuiKey_L, view, playing).like);
+}
+
 } // namespace flipsid::ui
