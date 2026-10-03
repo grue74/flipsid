@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The playlist (DESIGN §4.4): one for now, kept in playlist.json in the settings
+// directory, in the format more playlists will use later (playlists/<name>.json).
+//
+// An entry is a tune or one subtune of it. A whole tune plays its subtunes in turn (or only
+// its start subtune, PlayModes::allSubtunes), then the playlist moves on; a subtune entry
+// (from Liked Songs, a tune's "Add Subtune" menu) plays just that one. Like Liked Songs,
+// an entry is known by its tune's HVSC MD5, and its paths are hints: the HVSC path finds
+// it in the index, the file is where it was added from.
+//
+// The file:
+//   { "schema": 1, "name": "Playlist",
+//     "entries": [ { "md5": "<32 hex digits>", "subtune": 3,      (absent: the whole tune)
+//                    "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",
+//                    "file": "/Users/me/C64Music/MUSICIANS/H/...",
+//                    "title": "Commando", "author": "Rob Hubbard" } ] }
+// Title and author are kept so a tune the collection doesn't have still shows by name.
+// Profile overrides (DESIGN §4.2, #158) and the embedded "profiles" table (#159) come
+// later; members this version doesn't know are kept, with their entry or at the top.
+//
+// Thread-safety: none. Loaded and saved on the UI thread.
+
+#pragma once
+
+#include <flipsid/library/md5.h>
+#include <flipsid/settings/json_file.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <random>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace flipsid {
+
+struct PlaylistEntry {
+    library::Md5 md5;
+    std::uint32_t subtune = 0; // 1-based; 0: the whole tune
+    std::string hvscPath;      // "/MUSICIANS/..."; empty when the tune wasn't in the library
+    std::string file;          // the local file, UTF-8; empty when unknown
+    std::string title;         // as shown when the tune was added
+    std::string author;
+    // Members this version doesn't know, as compact JSON with sorted keys; empty for none.
+    std::string extra;
+
+    bool operator==(const PlaylistEntry&) const = default;
+};
+
+struct Playlist {
+    std::string name = "Playlist";
+    std::vector<PlaylistEntry> entries;
+
+    bool operator==(const Playlist&) const = default;
+};
+
+// Moves the entries at `rows` (any order, no duplicates) so that they come, in their
+// order, before what was entry `before` (entries.size(): to the end). Returns where the
+// first of them is now.
+std::size_t moveEntries(Playlist& playlist, std::span<const std::size_t> rows, std::size_t before);
+
+// Removes the entries at `rows` (any order).
+void removeEntries(Playlist& playlist, std::span<const std::size_t> rows);
+
+inline constexpr int playlistSchemaVersion = 1;
+
+struct PlaylistRead {
+    Playlist playlist;
+    int schema = 0;
+    std::vector<std::string> notes; // what couldn't be used ("entries[3].md5: ...")
+};
+
+// Reads a playlist document. Returns false, with an empty playlist, when the text isn't a
+// JSON object at all.
+bool parsePlaylist(std::string_view json, PlaylistRead& read);
+
+// The playlist as a document; with `preserve`, top-level members this version doesn't know
+// are carried over, as is a newer schema number. Empty only if yyjson runs out of memory.
+std::string serializePlaylist(const Playlist& playlist, std::string_view preserve = {});
+
+// playlist.json: loaded once, saved whole when it changes (the last of two flipSIDs to save
+// wins).
+class PlaylistStore {
+public:
+    using Status = json::FileStatus;
+
+    explicit PlaylistStore(std::filesystem::path file);
+
+    const std::filesystem::path& path() const { return path_; }
+
+    // Never fails: without a usable file, an empty playlist.
+    PlaylistRead load(Status* status = nullptr);
+    // Refused after an Unreadable load. On failure returns false with the reason in error.
+    bool save(const Playlist& playlist, std::string& error);
+
+    std::filesystem::path badCopyPath() const { return json::badCopyPath(path_); }
+
+private:
+    std::filesystem::path path_;
+    std::string preserved_;
+    bool saveRefused_ = false;
+};
+
+// How a playlist plays (DESIGN §5.2).
+enum class RepeatMode : std::uint8_t {
+    Off, // stop after the last entry
+    All, // start over after the last entry
+    One, // play the same entry again
+};
+
+struct PlayModes {
+    bool shuffle = false;
+    RepeatMode repeat = RepeatMode::Off;
+    bool stopAfterCurrent = false; // "play single": stop when this entry ends
+    bool allSubtunes = true;       // a whole tune plays all its subtunes, else its start one
+
+    bool operator==(const PlayModes&) const = default;
+};
+
+// The order entries play in: the playlist's, or shuffled. Shuffled, every entry plays once
+// before any plays again (with Repeat All, a new order then, which doesn't start with the
+// one that just played). Entries are numbers into the playlist; after the playlist changes,
+// reset() again.
+class PlayOrder {
+public:
+    // A new order for `count` entries, starting from `current` when given (shuffled, it's
+    // the first of the order). `seed`: shuffles repeat for tests.
+    void reset(std::size_t count, std::optional<std::size_t> current, bool shuffle,
+               std::uint32_t seed = std::random_device{}());
+
+    // The entry after `current` (or before it), by the order and the repeat mode; nullopt
+    // at either end without Repeat All. With Repeat One, next() is `current` itself:
+    // that's what an entry that ends gets. The transport's buttons step with skip(),
+    // which moves on even then.
+    std::optional<std::size_t> next(std::size_t current, RepeatMode repeat);
+    std::optional<std::size_t> skip(std::size_t current, int step, RepeatMode repeat);
+
+    std::span<const std::size_t> order() const { return order_; }
+
+private:
+    void shuffleFrom(std::optional<std::size_t> first, std::optional<std::size_t> notFirst);
+
+    std::vector<std::size_t> order_;
+    bool shuffle_ = false;
+    std::mt19937 random_;
+};
+
+} // namespace flipsid

@@ -1490,6 +1490,31 @@ sparse setting overrides on top of it, §4.2) + an optional song-length override
 When a tune is loaded, the path hint is tried first. If the file is missing or its MD5
 doesn't match, the tune is looked up by MD5 in the HVSC index.
 
+#### The playlist as built (#149, 2026-10-03)
+
+Decided with the user: **one playlist for now**, and **an entry is a tune or one
+subtune**. **[PROPOSED]**
+
+- A whole-tune entry plays its subtunes in turn, from its start subtune, as a tune opened
+  from the Browser does (or only its start subtune: `PlayModes::allSubtunes`), then the
+  playlist moves on. A subtune entry (from Liked Songs, a tune's Add Subtune menu) plays
+  just that subtune.
+- `playlist.json` in the settings folder, in the format more playlists will use
+  (`playlists/<name>.json`): `schema`, `name`, `entries`, each with `md5`, `subtune`
+  (absent for a whole tune), `path` (HVSC's), `file` (where it was added from), and
+  `title` and `author`, so a tune the collection doesn't have still shows by name. The
+  profile overrides (#158) and the embedded `profiles` table (#159) come later; members
+  this version doesn't know are kept with their entry. A save writes the whole list.
+- An entry is found as Liked Songs' are: by MD5 in the index (the tune at its HVSC path
+  when there are two), else its file. That reverses the order planned above (the path
+  hint first), since an MD5 lookup in the index is as cheap as a path lookup and survives
+  moved files. **[PROPOSED]**
+- **Play order** (`PlayOrder`): the playlist's, or shuffled, every entry once a round,
+  starting from the one playing; with Repeat All a new round that doesn't start with the
+  one that just played. An entry that ends gets the next one (itself with Repeat One);
+  the transport's next and previous move on even with Repeat One, and stop at the ends
+  unless Repeat All.
+
 #### Liked Songs (#214, 2026-10-03)
 
 Like Spotify's Liked Songs: the songs the user has liked, newest first, in a virtual

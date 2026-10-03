@@ -1,9 +1,9 @@
-# core/playlist: Liked Songs now (liked_songs.h, DESIGN §4.4); the playlist model and its
-# JSON format come with #149, whose entries Liked Songs' entries already match. No SDL:
-# the app passes the directory in.
+# core/playlist: the playlist and the order it plays in (playlist.h), and Liked Songs
+# (liked_songs.h), DESIGN §4.4. No SDL: the app passes the directory in.
 
 add_library(flipsid_playlist STATIC
     liked_songs.cpp
+    playlist.cpp
 )
 add_library(flipsid::playlist ALIAS flipsid_playlist)
 

@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <flipsid/playlist/playlist.h>
+
+#include <flipsid/common/file_io.h>
+#include <flipsid/settings/json.h>
+
+#include <algorithm>
+#include <limits>
+#include <numeric>
+#include <utility>
+
+namespace flipsid {
+namespace {
+
+// A few hundred bytes an entry: 16 MB is tens of thousands of them.
+constexpr std::uintmax_t maxFileBytes = 16 * 1024 * 1024;
+
+// The members an entry has in this version, written in this order.
+void writeKnown(json::Writer& writer, const PlaylistEntry& entry)
+{
+    writer.string("md5", entry.md5.hex());
+    if (entry.subtune != 0) {
+        writer.integer("subtune", entry.subtune);
+    }
+    if (!entry.hvscPath.empty()) {
+        writer.string("path", entry.hvscPath);
+    }
+    if (!entry.file.empty()) {
+        writer.string("file", entry.file);
+    }
+    if (!entry.title.empty()) {
+        writer.string("title", entry.title);
+    }
+    if (!entry.author.empty()) {
+        writer.string("author", entry.author);
+    }
+}
+
+std::vector<std::size_t> sortedUnique(std::span<const std::size_t> rows, std::size_t size)
+{
+    std::vector<std::size_t> sorted;
+    for (const std::size_t row : rows) {
+        if (row < size) {
+            sorted.push_back(row);
+        }
+    }
+    std::ranges::sort(sorted);
+    sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+    return sorted;
+}
+
+} // namespace
+
+std::size_t moveEntries(Playlist& playlist, std::span<const std::size_t> rows, std::size_t before)
+{
+    auto& entries = playlist.entries;
+    const std::vector<std::size_t> moving = sortedUnique(rows, entries.size());
+    before = std::min(before, entries.size());
+    std::vector<PlaylistEntry> moved;
+    std::vector<PlaylistEntry> rest;
+    std::size_t insertAt = 0;
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        if (i == before) {
+            insertAt = rest.size();
+        }
+        if (next < moving.size() && moving[next] == i) {
+            moved.push_back(std::move(entries[i]));
+            ++next;
+        } else {
+            rest.push_back(std::move(entries[i]));
+        }
+    }
+    if (before >= entries.size()) {
+        insertAt = rest.size();
+    }
+    rest.insert(rest.begin() + static_cast<std::ptrdiff_t>(insertAt),
+                std::make_move_iterator(moved.begin()), std::make_move_iterator(moved.end()));
+    entries = std::move(rest);
+    return insertAt;
+}
+
+void removeEntries(Playlist& playlist, std::span<const std::size_t> rows)
+{
+    const std::vector<std::size_t> removing = sortedUnique(rows, playlist.entries.size());
+    for (auto it = removing.rbegin(); it != removing.rend(); ++it) {
+        playlist.entries.erase(playlist.entries.begin() + static_cast<std::ptrdiff_t>(*it));
+    }
+}
+
+bool parsePlaylist(std::string_view text, PlaylistRead& read)
+{
+    read = PlaylistRead{};
+    std::string error;
+    const json::Doc doc = json::parse(text, error);
+    if (!doc) {
+        read.notes.push_back("not valid JSON: " + error);
+        return false;
+    }
+    yyjson_val* root = yyjson_doc_get_root(doc.get());
+    if (!yyjson_is_obj(root)) {
+        read.notes.push_back("not a JSON object");
+        return false;
+    }
+    const json::Reader top(root, "", &read.notes);
+    if (const auto schema = top.integer("schema", 1, std::numeric_limits<int>::max())) {
+        read.schema = static_cast<int>(*schema);
+        if (read.schema > playlistSchemaVersion) {
+            read.notes.push_back("written by a newer flipSID (schema " +
+                                 std::to_string(read.schema) + "); reading what this version "
+                                 "knows, and keeping the rest");
+        }
+    }
+    if (const auto name = top.string("name"); name && !name->empty()) {
+        read.playlist.name = *name;
+    }
+
+    // What an entry has in this version, to tell the members it doesn't know.
+    const json::MutDoc known(yyjson_mut_doc_new(nullptr));
+    yyjson_mut_val* knownEntry = yyjson_mut_obj(known.get());
+    {
+        json::Writer writer(known.get(), knownEntry);
+        PlaylistEntry all;
+        all.subtune = 1;
+        all.hvscPath = all.file = all.title = all.author = "-";
+        writeKnown(writer, all);
+    }
+
+    yyjson_val* entries = top.get("entries");
+    if (entries != nullptr && !yyjson_is_arr(entries)) {
+        top.note("entries", "expected an array");
+        return true;
+    }
+    std::size_t index = 0;
+    yyjson_arr_iter iter = yyjson_arr_iter_with(entries);
+    while (yyjson_val* value = yyjson_arr_iter_next(&iter)) {
+        const std::string path = "entries[" + std::to_string(index++) + "]";
+        if (!yyjson_is_obj(value)) {
+            read.notes.push_back(path + ": expected an object");
+            continue;
+        }
+        const json::Reader reader(value, path, &read.notes);
+        PlaylistEntry entry;
+        const auto md5 = reader.string("md5");
+        const auto parsed = md5 ? library::Md5::fromHex(*md5) : std::nullopt;
+        if (!parsed) {
+            reader.note("md5", "missing or not 32 hex digits; skipped");
+            continue;
+        }
+        entry.md5 = *parsed;
+        if (reader.get("subtune") != nullptr && !yyjson_is_null(reader.get("subtune"))) {
+            if (const auto subtune = reader.integer("subtune", 1, 256)) {
+                entry.subtune = static_cast<std::uint32_t>(*subtune);
+            } else {
+                reader.note("subtune", "playing the whole tune instead");
+            }
+        }
+        if (const auto hvscPath = reader.string("path")) {
+            entry.hvscPath = *hvscPath;
+        }
+        if (const auto file = reader.string("file")) {
+            entry.file = *file;
+        }
+        if (const auto title = reader.string("title")) {
+            entry.title = *title;
+        }
+        if (const auto author = reader.string("author")) {
+            entry.author = *author;
+        }
+        if (yyjson_mut_val* extra = json::missingMembers(known.get(), value, knownEntry)) {
+            entry.extra = json::writeCompact(json::sortedCopy(known.get(), extra));
+        }
+        read.playlist.entries.push_back(std::move(entry));
+    }
+    return true;
+}
+
+std::string serializePlaylist(const Playlist& playlist, std::string_view preserve)
+{
+    const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
+    if (!doc) {
+        return {};
+    }
+    yyjson_mut_val* root = yyjson_mut_obj(doc.get());
+    yyjson_mut_doc_set_root(doc.get(), root);
+
+    json::Doc old;
+    if (!preserve.empty()) {
+        std::string ignored;
+        old = json::parse(preserve, ignored);
+    }
+    yyjson_val* oldRoot = old ? yyjson_doc_get_root(old.get()) : nullptr;
+    int schema = playlistSchemaVersion;
+    if (yyjson_val* oldSchema = yyjson_obj_get(oldRoot, "schema"); yyjson_is_int(oldSchema)) {
+        schema = static_cast<int>(std::clamp<std::int64_t>(yyjson_get_sint(oldSchema), schema,
+                                                           std::numeric_limits<int>::max()));
+    }
+    json::Writer top(doc.get(), root);
+    top.integer("schema", schema);
+    top.string("name", playlist.name);
+    yyjson_mut_val* list = yyjson_mut_arr(doc.get());
+    yyjson_mut_obj_add_val(doc.get(), root, "entries", list);
+    for (const PlaylistEntry& entry : playlist.entries) {
+        yyjson_mut_val* object = yyjson_mut_obj(doc.get());
+        yyjson_mut_arr_append(list, object);
+        json::Writer writer(doc.get(), object);
+        writeKnown(writer, entry);
+        if (!entry.extra.empty()) {
+            std::string error;
+            const json::Doc extra = json::parse(entry.extra, error);
+            json::mergeMissing(doc.get(), object, extra ? yyjson_doc_get_root(extra.get()) : nullptr);
+        }
+    }
+    json::mergeMissing(doc.get(), root, oldRoot);
+    return json::write(doc.get());
+}
+
+PlaylistStore::PlaylistStore(std::filesystem::path file) : path_(std::move(file)) {}
+
+PlaylistRead PlaylistStore::load(Status* status)
+{
+    PlaylistRead read;
+    std::vector<std::string> notes;
+    const Status result = json::loadFile(
+        path_, maxFileBytes, "the playlist",
+        [&read](const std::string& text) { return parsePlaylist(text, read); }, preserved_, notes);
+    if (result != Status::Loaded) {
+        read.playlist = Playlist{};
+    }
+    read.notes.insert(read.notes.end(), notes.begin(), notes.end());
+    saveRefused_ = result == Status::Unreadable;
+    if (status != nullptr) {
+        *status = result;
+    }
+    return read;
+}
+
+bool PlaylistStore::save(const Playlist& playlist, std::string& error)
+{
+    if (saveRefused_) {
+        error = "playlist.json couldn't be read at startup, so it isn't replaced";
+        return false;
+    }
+    const std::string onDisk = json::readObjectFile(path_, maxFileBytes);
+    std::string text =
+        serializePlaylist(playlist, onDisk.empty() ? std::string_view(preserved_) : onDisk);
+    if (text.empty()) {
+        error = "couldn't write the playlist as JSON";
+        return false;
+    }
+    if (!fileio::writeFileAtomically(path_, text, error)) {
+        return false;
+    }
+    preserved_ = std::move(text);
+    return true;
+}
+
+void PlayOrder::reset(std::size_t count, std::optional<std::size_t> current, bool shuffle,
+                      std::uint32_t seed)
+{
+    order_.resize(count);
+    std::iota(order_.begin(), order_.end(), std::size_t{0});
+    shuffle_ = shuffle;
+    random_.seed(seed);
+    if (current && *current >= count) {
+        current.reset();
+    }
+    if (shuffle) {
+        shuffleFrom(current, std::nullopt);
+    }
+}
+
+void PlayOrder::shuffleFrom(std::optional<std::size_t> first, std::optional<std::size_t> notFirst)
+{
+    std::ranges::shuffle(order_, random_);
+    if (first) {
+        // It's playing already: it leads, and the rest follow in their shuffled order.
+        const auto it = std::ranges::find(order_, *first);
+        std::rotate(order_.begin(), it, it + 1);
+    } else if (notFirst && order_.size() > 1 && order_.front() == *notFirst) {
+        // A new round shouldn't start with what just ended it.
+        std::swap(order_.front(), order_.back());
+    }
+}
+
+std::optional<std::size_t> PlayOrder::next(std::size_t current, RepeatMode repeat)
+{
+    if (repeat == RepeatMode::One && current < order_.size()) {
+        return current;
+    }
+    return skip(current, 1, repeat);
+}
+
+std::optional<std::size_t> PlayOrder::skip(std::size_t current, int step, RepeatMode repeat)
+{
+    if (order_.empty()) {
+        return std::nullopt;
+    }
+    const auto it = std::ranges::find(order_, current);
+    if (it == order_.end()) {
+        // Not in the order (the playlist changed): from the start, or the end backwards.
+        return step > 0 ? order_.front() : order_.back();
+    }
+    const auto at = static_cast<std::ptrdiff_t>(it - order_.begin());
+    const auto size = static_cast<std::ptrdiff_t>(order_.size());
+    const std::ptrdiff_t to = at + (step > 0 ? 1 : -1);
+    if (to >= 0 && to < size) {
+        return order_[static_cast<std::size_t>(to)];
+    }
+    if (repeat != RepeatMode::All) {
+        return std::nullopt;
+    }
+    if (to >= size) {
+        if (shuffle_) {
+            shuffleFrom(std::nullopt, current);
+        }
+        return order_.front();
+    }
+    return order_.back();
+}
+
+} // namespace flipsid

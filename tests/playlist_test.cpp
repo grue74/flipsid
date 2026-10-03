@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// core/playlist: the playlist, playlist.json, and the order entries play in.
+
+#include "fixtures/temp_dir.h"
+
+#include <flipsid/playlist/playlist.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace flipsid {
+namespace {
+
+PlaylistEntry entry(char digit, std::uint32_t subtune = 0)
+{
+    PlaylistEntry e;
+    e.md5 = *library::Md5::fromHex(std::string(32, digit));
+    e.subtune = subtune;
+    e.title = std::string(1, digit);
+    return e;
+}
+
+Playlist playlistOf(std::string_view digits)
+{
+    Playlist p;
+    for (const char d : digits) {
+        p.entries.push_back(entry(d));
+    }
+    return p;
+}
+
+std::string titles(const Playlist& p)
+{
+    std::string text;
+    for (const PlaylistEntry& e : p.entries) {
+        text += e.title;
+    }
+    return text;
+}
+
+bool contains(const std::string& text, const std::string& part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("playlist: moving and removing entries")
+{
+    Playlist p = playlistOf("abcdef");
+    const std::vector<std::size_t> be{4, 1};
+    CHECK(moveEntries(p, be, 0) == 0);
+    CHECK(titles(p) == "beacdf");
+
+    p = playlistOf("abcdef");
+    const std::vector<std::size_t> a{0};
+    CHECK(moveEntries(p, a, 6) == 5); // to the end
+    CHECK(titles(p) == "bcdefa");
+
+    p = playlistOf("abcdef");
+    const std::vector<std::size_t> bc{1, 2};
+    CHECK(moveEntries(p, bc, 5) == 3); // before f
+    CHECK(titles(p) == "adebcf");
+    CHECK(moveEntries(p, bc, 99) == 4); // d and e, to the end
+    CHECK(titles(p) == "abcfde");
+
+    p = playlistOf("abcdef");
+    const std::vector<std::size_t> gone{5, 0, 2, 2, 9};
+    removeEntries(p, gone);
+    CHECK(titles(p) == "bde");
+}
+
+TEST_CASE("playlist.json: round trip, whole tunes and subtunes")
+{
+    Playlist p;
+    p.name = "Galway favourites";
+    PlaylistEntry whole = entry('a');
+    whole.hvscPath = "/MUSICIANS/G/Galway_Martin/Wizball.sid";
+    whole.file = "/Users/m\xC3\xA4k/C64Music/MUSICIANS/G/Galway_Martin/Wizball.sid";
+    whole.title = "Wizball";
+    whole.author = "Martin Galway";
+    p.entries.push_back(whole);
+    p.entries.push_back(entry('b', 3));
+
+    const std::string text = serializePlaylist(p);
+    CHECK(contains(text, "\"schema\": 1"));
+    CHECK(contains(text, "\"name\": \"Galway favourites\""));
+    CHECK(contains(text, "\"path\": \"/MUSICIANS/G/Galway_Martin/Wizball.sid\""));
+    CHECK(contains(text, "\"subtune\": 3"));
+    // Only the subtune entry has one: a whole tune has none.
+    CHECK(text.find("\"subtune\"") == text.rfind("\"subtune\""));
+    PlaylistRead read;
+    REQUIRE(parsePlaylist(text, read));
+    CHECK(read.notes.empty());
+    CHECK(read.playlist == p);
+}
+
+TEST_CASE("playlist.json: read forgivingly, keeping what this version doesn't know")
+{
+    const std::string file = R"({"schema": 3, "name": "", "sort": "title",
+        "entries": [
+            {"md5": "cccccccccccccccccccccccccccccccc", "subtune": 0, "profile": "9f1c"},
+            {"md5": "x"},
+            {"md5": "dddddddddddddddddddddddddddddddd", "subtune": null},
+            7]})";
+    PlaylistRead read;
+    REQUIRE(parsePlaylist(file, read));
+    REQUIRE(read.playlist.entries.size() == 2);
+    CHECK(read.playlist.name == "Playlist");
+    CHECK(read.playlist.entries[0].subtune == 0); // out of range: the whole tune
+    CHECK(read.playlist.entries[0].extra == R"({"profile":"9f1c"})");
+    CHECK(read.playlist.entries[1].subtune == 0);
+    const std::string saved = serializePlaylist(read.playlist, file);
+    CHECK(contains(saved, "\"schema\": 3"));
+    CHECK(contains(saved, "\"sort\": \"title\""));
+    CHECK(contains(saved, "\"profile\": \"9f1c\""));
+
+    PlaylistRead bad;
+    CHECK_FALSE(parsePlaylist("[]", bad));
+}
+
+TEST_CASE("playlist.json: the store")
+{
+    test::TempDir dir;
+    PlaylistStore store(dir / "prefs" / "playlist.json");
+    PlaylistStore::Status status{};
+    CHECK(store.load(&status).playlist == Playlist{});
+    CHECK(status == PlaylistStore::Status::Missing);
+    const Playlist p = playlistOf("ab");
+    std::string error;
+    REQUIRE_MESSAGE(store.save(p, error), error);
+    CHECK(PlaylistStore(dir / "prefs" / "playlist.json").load(&status).playlist == p);
+    CHECK(status == PlaylistStore::Status::Loaded);
+}
+
+TEST_CASE("play order: in order, with and without repeat")
+{
+    PlayOrder order;
+    order.reset(3, 0, false);
+    CHECK(order.next(0, RepeatMode::Off) == std::size_t{1});
+    CHECK(order.next(2, RepeatMode::Off) == std::nullopt);
+    CHECK(order.next(2, RepeatMode::All) == std::size_t{0});
+    CHECK(order.next(1, RepeatMode::One) == std::size_t{1}); // an entry that ends plays again
+    CHECK(order.skip(1, 1, RepeatMode::One) == std::size_t{2}); // a button moves on
+    CHECK(order.skip(0, -1, RepeatMode::Off) == std::nullopt);
+    CHECK(order.skip(0, -1, RepeatMode::All) == std::size_t{2});
+    // Not in the order any more (the playlist changed): from the start.
+    CHECK(order.next(7, RepeatMode::Off) == std::size_t{0});
+    order.reset(0, std::nullopt, false);
+    CHECK(order.next(0, RepeatMode::All) == std::nullopt);
+}
+
+TEST_CASE("play order: shuffled, each entry once a round, from the one playing")
+{
+    PlayOrder order;
+    order.reset(10, 4, true, 12345);
+    REQUIRE(order.order().size() == 10);
+    CHECK(order.order().front() == 4);
+    std::set<std::size_t> played{4};
+    std::size_t current = 4;
+    for (int i = 0; i < 9; ++i) {
+        const auto next = order.next(current, RepeatMode::Off);
+        REQUIRE(next);
+        played.insert(*next);
+        current = *next;
+    }
+    CHECK(played.size() == 10);
+    CHECK(order.next(current, RepeatMode::Off) == std::nullopt);
+    // Repeat All: a new round, not starting with the one that just played.
+    const auto again = order.next(current, RepeatMode::All);
+    REQUIRE(again);
+    CHECK(*again != current);
+    CHECK(order.order().front() == *again);
+    // The same seed, the same order.
+    PlayOrder other;
+    other.reset(10, 4, true, 12345);
+    PlayOrder third;
+    third.reset(10, 4, true, 12345);
+    CHECK(std::ranges::equal(other.order(), third.order()));
+}
+
+} // namespace flipsid
