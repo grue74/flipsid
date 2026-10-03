@@ -9,7 +9,7 @@
 //  - a missing member keeps its default, and one of the wrong type or out of range too
 //    (the load's notes say which);
 //  - members this version doesn't know are kept and written back unchanged, and so are
-//    values it can't use (a newer version's engine name, a range it doesn't allow) until
+//    values it can't use (a newer version's name for something, a range it doesn't allow) until
 //    the setting is changed here, so running an older version doesn't lose what a newer
 //    one saved;
 //  - a save writes only what this process changed: the rest stays as the file has it
@@ -61,9 +61,6 @@ struct Settings {
     std::string stilPath;        // a STIL.txt
     std::string romDirectory;    // C64 KERNAL, BASIC and character ROMs (VICE's layout)
 
-    // Emulation (the Engine panel). sampleRate isn't stored: the output decides it.
-    EngineSettings engine;
-
     // Output (the Output panel).
     std::string outputDevice; // AudioDeviceInfo::id; empty = the system default
     float volume = 1.0f;      // linear gain, 0..1 (the UI has no boost)
@@ -93,7 +90,7 @@ inline constexpr std::uint32_t maxFadeOutMs = 30 * 1000;
 struct SettingsRead {
     Settings settings;
     int schema = 0; // the file's; 0 when there's none
-    // Every member that couldn't be used ("engine.chip: expected one of ..."), and other
+    // Every member that couldn't be used ("output.volume: expected a number ..."), and other
     // things worth logging (a newer schema). Empty for a clean file.
     std::vector<std::string> notes;
 };
@@ -140,8 +137,9 @@ private:
 };
 
 // The engine settings as JSON members (DESIGN §4.2's names and spellings: "residfp",
-// "6581", "pal", the presets by their keys), for the settings file now and profiles
-// later.
+// "6581", "pal", the presets by their keys), for profiles (core/profiles). Before
+// profiles, settings.json had them as its "engine" group; that group is now left as the
+// file has it, like any member this version doesn't know.
 namespace json {
 class Reader;
 class Writer;

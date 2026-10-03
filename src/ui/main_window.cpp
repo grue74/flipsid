@@ -119,8 +119,15 @@ void statusSeparator()
 
 } // namespace
 
+void MainWindow::editProfile(std::string id)
+{
+    editedProfile_ = std::move(id);
+    profileDraft_.reset();
+}
+
 Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output,
-                          std::string_view notice, const LibraryView& library)
+                          std::string_view notice, const LibraryView& library,
+                          const ProfilesView& profiles)
 {
     Commands commands;
 
@@ -169,7 +176,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         drawTransport(player, commands);
     }
     if (showEngine_) {
-        drawEngine(player, commands);
+        drawEngine(player, profiles, commands);
     }
     if (showOutput_) {
         drawOutput(player, output, commands);
@@ -284,8 +291,7 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, Commands& command
     // routes make the player the keys' owner, and navigation only reads unowned keys.
     constexpr ImGuiInputFlags keys = ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_RouteOverFocused;
     if (ImGui::Shortcut(ImGuiKey_Tab, keys)) {
-        commands.engine = toggledEngine(engineDraft_.value_or(player.requestedEngine));
-        engineDraft_.reset();
+        commands.toggleEngine = true;
     }
     // A mode, like the engine: it works without a tune too.
     if (ImGui::Shortcut(ImGuiKey_F, keys)) {

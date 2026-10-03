@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Everything inside the app window: the menu bar, the status bar, and a dockspace with the
-// player's panels (Now Playing, Transport, Engine, Output) and the library's (Browser,
+// player's panels (Now Playing, Transport, Engine, Output; the Engine panel edits SID
+// profiles, DESIGN §4.2) and the library's (Browser,
 // Search, Tune Info; library_panels.h, search_panel.h). Pure ImGui: it shows a
 // PlayerSnapshot and a LibraryView and hands what the user asked for back as Commands,
 // which the app carries out on the Player, the AudioOutput and the library after the
@@ -13,6 +14,8 @@
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
+#include <flipsid/profiles/profile_store.h>
+#include <flipsid/profiles/resolve.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/library_view.h>
 #include <flipsid/ui/search_panel.h>
@@ -45,6 +48,24 @@ struct OutputView {
     std::string_view error;                   // why the output isn't open
 };
 
+// The SID profiles as the Engine panel shows them.
+struct ProfilesView {
+    const ProfileSet* profiles = nullptr; // null: none to edit (the panel says so)
+    // The profile what plays was resolved to (empty when nothing plays), and why.
+    std::string_view playingId;
+    ProfileSource source = ProfileSource::UnknownChip;
+    ClockMode clock = ClockMode::Pal;
+    ClockSource clockSource = ClockSource::Preferred;
+    // The A/B comparison: what plays uses this engine instead of the profile's (Tab).
+    std::optional<Engine> abEngine;
+};
+
+// A default profile picked for one chip's tunes.
+struct DefaultProfile {
+    ChipModel model = ChipModel::Mos6581; // Mos6581 or Mos8580
+    std::string id;
+};
+
 // Requests from the UI that the app carries out after the frame.
 struct Commands {
     bool openFile = false; // show the open-file dialog
@@ -59,7 +80,14 @@ struct Commands {
     std::optional<std::uint64_t> seekMs;  // from the start of the subtune
     std::optional<bool> playForever;      // turn play forever on or off
 
-    std::optional<EngineSettings> engine;
+    // The Engine panel: SID profiles (DESIGN §4.2).
+    std::optional<Profile> profile;               // save this user profile (by its id)
+    std::optional<std::string> duplicateProfile;  // copy this one as a new user profile
+    std::optional<std::string> removeProfile;     // a user profile's id
+    std::optional<DefaultProfile> defaultProfile;
+    std::optional<ChipModel> unknownChipDefault;  // whose default unknown chips get
+    std::optional<ClockMode> preferredClock;      // for tunes whose header doesn't say
+    bool toggleEngine = false; // A/B: what plays with the other engine, or back (not saved)
 
     bool listDevices = false;          // the device list is about to be shown: refresh it
     std::optional<std::string> device; // open this device (empty id = system default)
@@ -83,7 +111,11 @@ public:
     // notice: a message from the app for the status bar (e.g. "folders can't be opened
     // yet"); empty for none.
     Commands draw(const PlayerSnapshot& player, const OutputView& output,
-                  std::string_view notice = {}, const LibraryView& library = {});
+                  std::string_view notice = {}, const LibraryView& library = {},
+                  const ProfilesView& profiles = {});
+
+    // Shows this profile in the Engine panel (one just made by Duplicate).
+    void editProfile(std::string id);
 
     // The library selection the panels share (selection.h).
     SelectionModel& selection() { return selection_; }
@@ -110,7 +142,9 @@ private:
                        std::string_view notice, Commands& commands);
     void drawNowPlaying(const PlayerSnapshot& player);
     void drawTransport(const PlayerSnapshot& player, Commands& commands);
-    void drawEngine(const PlayerSnapshot& player, Commands& commands);
+    void drawEngine(const PlayerSnapshot& player, const ProfilesView& profiles,
+                    Commands& commands);
+    void drawProfileDefaults(const ProfileSet& profiles, Commands& commands);
     void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
     void seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands);
 
@@ -132,9 +166,16 @@ private:
     std::array<char, 32> goToText_{};
     bool goToInvalid_ = false;
 
-    // The engine settings while a slider is being dragged: sliders apply when released,
+    // The profile the Engine panel edits: the playing one, until another is picked; and
+    // the playing one it last followed.
+    std::string editedProfile_;
+    std::string followedProfile_;
+    // The edited profile while a slider is being dragged: sliders apply when released,
     // since every change makes the player bring up a new engine to the current position.
-    std::optional<EngineSettings> engineDraft_;
+    std::optional<Profile> profileDraft_;
+    std::array<char, 128> profileName_{};
+    std::string profileNameOf_; // whose name profileName_ holds
+    bool profileNameActive_ = false; // being typed in
 
     bool deviceListOpen_ = false;
     // The error the user dismissed from the status bar (PlayerSnapshot::errorCount).

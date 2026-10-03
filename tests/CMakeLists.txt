@@ -42,6 +42,7 @@ add_executable(flipsid_tests
     player_song_end_test.cpp
     player_test.cpp
     profiles_test.cpp
+    profiles_resolve_test.cpp
     render_options_test.cpp
     settings_test.cpp
     c64_roms_test.cpp

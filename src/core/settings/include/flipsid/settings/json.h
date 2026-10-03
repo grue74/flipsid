@@ -113,6 +113,10 @@ private:
 // this version writes the file again.
 void mergeMissing(yyjson_mut_doc* doc, yyjson_mut_val* to, yyjson_val* from);
 
+// The members of `from` into `to`, replacing what `to` has, recursively for objects both
+// have: for applying a few changed settings on top of a whole set of them.
+void mergeOver(yyjson_mut_doc* doc, yyjson_mut_val* to, yyjson_val* from);
+
 // The other half of mergeMissing(): a new object with the members of `from` that `known`
 // lacks, recursively for objects both have. Null when there are none.
 yyjson_mut_val* missingMembers(yyjson_mut_doc* doc, yyjson_val* from, yyjson_mut_val* known);

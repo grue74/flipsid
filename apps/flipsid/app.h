@@ -26,6 +26,8 @@
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
+#include <flipsid/profiles/profile_store.h>
+#include <flipsid/profiles/resolve.h>
 #include <flipsid/settings/settings.h>
 #include <flipsid/ui/frame_scheduler.h>
 #include <flipsid/ui/main_window.h>
@@ -136,7 +138,7 @@ private:
     bool savedWindowMaximized() const;
     // The saved position, if it's still on a display.
     void restoreWindowPosition();
-    void applyPlayerSettings(); // to a new player: engine, volume, mute, ROMs
+    void applyPlayerSettings(); // to a new player: profiles, volume, mute, ROMs
     void settingsChanged();     // schedules a save
     // How long until a scheduled save is due, for the loop's wait.
     std::optional<ui::FrameScheduler::Clock::duration> untilSettingsSave(
@@ -160,6 +162,17 @@ private:
     void installSongLengths(); // gives the player the database (or none)
     SongEndOptions songEndOptions() const;
     void applySongEnd();       // the settings' song ends, to the player and the UI
+
+    // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
+    // settings and saved with them; the player's settings lookup, which resolves each
+    // tune's profile and clock; what the Engine panel shows and asks for.
+    void loadProfiles(const std::string& prefDir);
+    void saveProfiles();
+    void installProfiles(); // gives the player a lookup over the current profiles
+    void changeProfiles(ProfileSet profiles); // the panel's edits: used at once, saved later
+    // What plays now resolves to, for the panel and the log.
+    ui::ProfilesView profilesView(const PlayerSnapshot& snapshot);
+    void applyProfileCommands(const ui::Commands& commands);
 
     // The library (app_library.cpp): the service that loads, checks and indexes the
     // collection on its own threads, fed from the settings' paths; the browser's filter;
@@ -229,6 +242,14 @@ private:
     PlayerSnapshot beforePlayer_;
 
     std::shared_ptr<const library::SongLengths> songLengths_; // the player's lookup's
+
+    std::unique_ptr<ProfileStore> profileStore_; // null without a settings directory
+    // Immutable once made, so the player's lookup can hold it on its worker thread.
+    std::shared_ptr<const ProfileSet> profiles_ = std::make_shared<const ProfileSet>();
+    ProfileSet savedProfiles_; // what the file has
+    std::optional<Engine> abEngine_; // Tab's comparison: this engine instead of the profile's
+    ResolvedProfile playingProfile_; // what plays resolves to (profilesView())
+    std::string loggedProfile_;      // the last one the log named
 
     std::uint32_t wakeEvent_ = 0;
     std::atomic<bool> wakePending_ = false;

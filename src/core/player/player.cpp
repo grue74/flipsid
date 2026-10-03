@@ -59,6 +59,7 @@ struct Player::Impl {
     // The last engine settings asked for, shown until the worker has caught up with them.
     std::optional<EngineSettings> requestedEngine;
     std::uint32_t requestedEngineCommand = 0;
+    bool settingsLookup = false; // set: setEngineSettings() is ignored
     std::uint32_t heardTuneId = 0; // of the last session heard
     SongEndOptions songEnd{.playForever = true}; // until setSongEnd()
     std::uint32_t endStopsSeen = 0; // WorkerStatus::endStops
@@ -370,12 +371,50 @@ void Player::seek(std::uint64_t ms)
 void Player::setEngineSettings(const EngineSettings& settings)
 {
     Impl& d = *impl_;
+    if (d.settingsLookup) {
+        return;
+    }
     Command command;
     command.kind = Command::Kind::SetEngine;
     command.settings = settings;
     d.send(std::move(command));
     d.requestedEngine = settings;
     d.requestedEngineCommand = d.commandsSent;
+}
+
+SettingsQuery settingsQuery(const TuneInfo& tune, std::uint32_t subtune)
+{
+    SettingsQuery query;
+    query.md5 = tune.md5;
+    query.subtune = subtune;
+    switch (tune.chips[0]) {
+    case TuneInfo::Chip::Mos6581:
+        query.chip = ChipModel::Mos6581;
+        break;
+    case TuneInfo::Chip::Mos8580:
+        query.chip = ChipModel::Mos8580;
+        break;
+    default: // unknown, or either
+        break;
+    }
+    if (tune.clock == TuneInfo::Clock::Pal) {
+        query.clock = ClockMode::Pal;
+    } else if (tune.clock == TuneInfo::Clock::Ntsc) {
+        query.clock = ClockMode::Ntsc;
+    }
+    return query;
+}
+
+void Player::setSettingsLookup(SettingsLookup lookup)
+{
+    Impl& d = *impl_;
+    d.settingsLookup = static_cast<bool>(lookup);
+    // The worker's answer is what's requested now, not a setEngineSettings() before it.
+    d.requestedEngine.reset();
+    Command command;
+    command.kind = Command::Kind::SetSettingsLookup;
+    command.settingsLookup = std::move(lookup);
+    d.send(std::move(command));
 }
 
 void Player::setVolume(float linear)

@@ -69,6 +69,11 @@ private:
     void setSongEnd(Command& command);
     // Looks up the loaded tune's lengths again (lengths_).
     void refreshLengths();
+    // SetSettingsLookup, which any job takes in passing too: settings_ becomes the lookup's
+    // answer for what's loaded, and the idle loop switches what plays over (needsSwitch()).
+    void setSettingsLookup(Command& command);
+    // The settings for a subtune of a tune: the lookup's answer, or settings_ without one.
+    EngineSettings settingsFor(const TuneInfo& tune, std::uint32_t subtune) const;
     // Where a subtune of the loaded tune ends, as the render thread needs it.
     SongEnd endOf(std::uint32_t subtune) const;
     // How much of the playing subtune the render thread has still to render, when it
@@ -145,6 +150,7 @@ private:
     // How subtunes end; until the UI says, they don't.
     SongEndOptions endOptions_{.playForever = true};
     SongLengthLookup lookup_;
+    SettingsLookup settingsLookup_; // set: settings_ is its answer for tune_ and subtune_
     std::shared_ptr<const std::vector<SubtuneLength>> lengths_; // the loaded tune's
     // A subtune the render thread says has ended (Retired::Reason::Ended).
     struct Ended {

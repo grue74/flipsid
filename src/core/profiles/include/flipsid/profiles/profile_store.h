@@ -5,7 +5,7 @@
 //
 // The file (DESIGN §4.5):
 //   { "schema": 1,
-//     "defaults": { "6581": "<id>", "8580": "<id>", "unknown": "6581" },
+//     "defaults": { "6581": "<id>", "8580": "<id>", "unknown": "6581", "clock": "pal" },
 //     "profiles": [ { "id": ..., "name": ..., "model": ..., "gainDb": ..., "engine": {...} } ] }
 // It's read forgivingly, like settings.json: a bad member keeps its default and is noted,
 // a profile's members this version doesn't know are kept (as long as the profile is), and
@@ -35,6 +35,9 @@ struct ProfileDefaults {
     std::string for8580{builtIn8580Id}; // tunes whose header says 8580
     // Tunes whose header says neither, or either: that chip's default.
     ChipModel unknown = ChipModel::Mos6581;
+    // The clock for tunes whose header says neither PAL nor NTSC, or both (Pal or Ntsc),
+    // unless the profile forces one.
+    ClockMode clock = ClockMode::Pal;
 
     bool operator==(const ProfileDefaults&) const = default;
 };
@@ -71,6 +74,8 @@ public:
     bool setDefault(ChipModel model, std::string_view id);
     // Which chip's default tunes with an unknown or either chip get (Mos6581 or Mos8580).
     bool setUnknownDefault(ChipModel model);
+    // The clock for tunes whose header doesn't say (Pal or Ntsc).
+    bool setPreferredClock(ClockMode clock);
 
     bool operator==(const ProfileSet&) const = default;
 

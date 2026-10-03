@@ -176,6 +176,8 @@ Worker::Interrupt Worker::poll(Absorb&& absorb)
         } else if (front.kind == Command::Kind::SetSongEnd ||
                    front.kind == Command::Kind::SetLengthLookup) {
             setSongEnd(front);
+        } else if (front.kind == Command::Kind::SetSettingsLookup) {
+            setSettingsLookup(front);
         } else {
             break;
         }
@@ -301,6 +303,7 @@ bool Worker::skipSuperseded(Command& command)
     bool laterRoms = false;
     bool laterSongEnd = false;
     bool laterLookup = false;
+    bool laterSettingsLookup = false;
     for (const Command& later : pending_) {
         laterLoad = laterLoad || isLoad(later);
         laterReplace = laterReplace || replaces(later);
@@ -308,6 +311,7 @@ bool Worker::skipSuperseded(Command& command)
         laterRoms = laterRoms || later.kind == Kind::SetRoms;
         laterSongEnd = laterSongEnd || later.kind == Kind::SetSongEnd;
         laterLookup = laterLookup || later.kind == Kind::SetLengthLookup;
+        laterSettingsLookup = laterSettingsLookup || later.kind == Kind::SetSettingsLookup;
     }
     if (command.kind == Kind::SetRoms) {
         return laterRoms;
@@ -317,6 +321,9 @@ bool Worker::skipSuperseded(Command& command)
     }
     if (command.kind == Kind::SetLengthLookup) {
         return laterLookup;
+    }
+    if (command.kind == Kind::SetSettingsLookup) {
+        return laterSettingsLookup;
     }
     // Every transition takes a newer hold than the ones before it, so the holds of
     // skipped commands need no release of their own: the later command's covers them.
@@ -367,6 +374,13 @@ void Worker::handle(Command& command)
     }
     if (command.kind == Kind::SetSongEnd || command.kind == Kind::SetLengthLookup) {
         setSongEnd(command);
+        return;
+    }
+    if (command.kind == Kind::SetSettingsLookup) {
+        setSettingsLookup(command);
+        if (files_ && lineage_ != 0 && !sameSound(settings_, playingSettings_)) {
+            switchEngine(settings_);
+        }
         return;
     }
     if (!files_) {
@@ -444,7 +458,7 @@ void Worker::load(Command& command)
         SessionParams params;
         params.files = files.get();
         params.subtune = subtune;
-        params.settings = settings_;
+        params.settings = settingsFor(*info, subtune);
         params.sampleRate = out.sampleRate;
         params.channels = out.channels;
         params.powerOnDelay = delay;
@@ -470,6 +484,10 @@ void Worker::load(Command& command)
     subtune_ = session->info().subtune;
     lineage_ = session->info().lineage;
     playingSettings_ = session->info().settings;
+    if (settingsLookup_) {
+        settings_ = playingSettings_;
+        status_.settings = settings_;
+    }
     playingTimeline_ = {session->info().timelineOffset, session->info().cyclesPerFrame};
     ended_.reset();
     refreshLengths();
@@ -503,6 +521,11 @@ Worker::Replaced Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms,
 {
     subtune_ = subtune;
     status_.subtune = subtune;
+    if (settingsLookup_ && tune_) {
+        // Another subtune may have settings of its own (a subtune assignment).
+        settings_ = settingsFor(*tune_, subtune_);
+        status_.settings = settings_;
+    }
     const auto started = Clock::now();
     std::unique_ptr<Session> session = std::move(borrowed.session);
     // Where the fast-forward starts, for the log: a borrowed session is already on its way.
@@ -945,6 +968,25 @@ void Worker::resumeInterrupted()
     // The command's own hold is gone with its failure; this one keeps the device quiet
     // until the tune is back, and fades it in.
     restore_ = Restore{lineage_, interrupted->ms, s_.output.hold()};
+}
+
+void Worker::setSettingsLookup(Command& command)
+{
+    settingsLookup_ = std::move(command.settingsLookup);
+    if (settingsLookup_ && tune_) {
+        settings_ = settingsFor(*tune_, subtune_);
+        status_.settings = settings_;
+    }
+}
+
+EngineSettings Worker::settingsFor(const TuneInfo& tune, std::uint32_t subtune) const
+{
+    if (!settingsLookup_) {
+        return settings_;
+    }
+    EngineSettings settings = settingsLookup_(settingsQuery(tune, subtune));
+    settings.sampleRate = settings_.sampleRate;
+    return settings;
 }
 
 void Worker::setSongEnd(Command& command)

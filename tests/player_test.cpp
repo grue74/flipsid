@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <span>
@@ -799,6 +800,71 @@ TEST_CASE("Player switches between reSIDfp and reSID")
                                         << expectedFp << ")");
     CHECK(std::abs(fpShift - expectedFp) <= 1);
     CHECK(firstAwayShifted(withFp, second + fade, fpShift, tolerance) == total);
+}
+
+TEST_CASE("Player asks the settings lookup for each tune and subtune")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+
+    struct Asked {
+        std::mutex mutex;
+        std::vector<SettingsQuery> queries;
+        std::vector<std::string> md5s; // the queries' views don't outlive the call
+    };
+    const auto asked = std::make_shared<Asked>();
+    // reSIDfp for subtune 2, as a subtune assignment would; reSID otherwise. Switches go
+    // towards reSID, which catches up with what plays even in a sanitizer build.
+    EngineSettings fp;
+    fp.sampling = Sampling::Interpolate;
+    player.setSettingsLookup([asked, fp](const SettingsQuery& query) {
+        std::lock_guard lock(asked->mutex);
+        asked->queries.push_back(query);
+        asked->md5s.emplace_back(query.md5);
+        return query.subtune == 2 ? fp : resid();
+    });
+    player.load(data, "sweep.sid");
+    REQUIRE(waitUntilIdle(player));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.tuneHeard; }));
+    CHECK(player.snapshot().engine.engine == Engine::ReSid);
+    {
+        std::lock_guard lock(asked->mutex);
+        REQUIRE_FALSE(asked->queries.empty());
+        CHECK(asked->md5s.back() == player.snapshot().tune->md5);
+        CHECK(asked->queries.back().subtune == 1);
+        CHECK(asked->queries.back().chip == ChipModel::Mos6581); // the sweep's header says so
+        CHECK(asked->queries.back().clock == ClockMode::Pal);
+    }
+
+    player.selectSubtune(2);
+    REQUIRE(waitUntilIdle(player));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.subtune == 2 && s.engine.engine == Engine::ReSidFp;
+    }));
+    CHECK(player.snapshot().requestedEngine.engine == Engine::ReSidFp);
+
+    // setEngineSettings() has no say while a lookup is set.
+    player.setEngineSettings(resid());
+    REQUIRE(waitUntilIdle(player));
+    CHECK(player.snapshot().requestedEngine.engine == Engine::ReSidFp);
+
+    // A new answer for what plays: it switches over, playing on.
+    player.setSettingsLookup([](const SettingsQuery&) { return resid(); });
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.subtune == 2 && s.engine.engine == Engine::ReSid && !s.switchingEngine;
+    }));
+    CHECK(player.snapshot().state == PlayState::Playing);
+
+    // Without a lookup, setEngineSettings() decides again.
+    player.setSettingsLookup({});
+    EngineSettings unfiltered = resid();
+    unfiltered.filter = false;
+    player.setEngineSettings(unfiltered);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return !s.engine.filter && !s.switchingEngine;
+    }));
 }
 
 TEST_CASE("Player keeps playing through an output reopen")

@@ -1235,8 +1235,9 @@ profiles and pick which one is their default for each chip model.
 
 #### Profile model and store as built (M4, #144, 2026-09-29)
 
-core/profiles has the model and the file; nothing uses them yet. The resolution (#150),
-the editor (#156) and loading the file in the app come next. **[PROPOSED]**
+core/profiles has the model and the file. Since #150 (below) the app loads them, the
+player plays every tune with its resolved profile, and the Engine panel edits them.
+**[PROPOSED]**
 
 - A `Profile` is an `id`, a `name`, a `model` (6581 or 8580), the `EngineSettings` (§2.4)
   and a `gainDb` (±24 dB).
@@ -1311,6 +1312,38 @@ the editor (#156) and loading the file in the app come next. **[PROPOSED]**
 else the header's PAL or NTSC, else (both or unknown) the user's preferred clock
 (default PAL). Real machines have more models (old NTSC, Drean, PAL-M; libsidplayfp
 emulates them) but headers only say PAL or NTSC, so they'd be advanced choices later.
+
+#### Resolution as built (M4, #150, 2026-10-03)
+
+- `resolve.h`: `resolveProfile(profiles, request)` takes the header's chip and clock
+  (SID 1's; Auto for unknown, either or both) and the optional more specific choices
+  (playlist entry, subtune, tune; the last two come with #158). A choice whose profile
+  is gone is passed over. It returns the profile (overrides applied), where it came from,
+  the clock and where that came from, and the `EngineSettings` to play with: the
+  profile's chip, and the clock left Auto when it's the header's (so libsidplayfp follows
+  the header and says "from the tune") or forced otherwise. **[PROPOSED]**
+- The preferred clock for an unknown clock is in `profiles.json`'s defaults (`"clock":
+  "pal"`), next to the unknown-chip default.
+- **The player** takes a `SettingsLookup` (`Player::setSettingsLookup()`), like the song
+  length lookup: the worker asks it with the tune's MD5, subtune, header chip and clock
+  whenever a tune loads or another subtune starts, and makes the session with the
+  answer. A new lookup (a profile edited, a default changed, A/B) is asked again for what
+  plays, which switches over with the usual crossfade. While a lookup is set,
+  `setEngineSettings()` is ignored. **[PROPOSED]**
+- **The app** (`app_profiles.cpp`) loads `profiles.json` with the settings, saves it with
+  them (1 s after the last change, and on quit), hands the player a lookup over an
+  immutable `ProfileSet`, and resolves on the UI thread too, for the panel and the log
+  (`profile: "My reSID 6581" (the default for the tune's chip), clock PAL (the tune's)`).
+- **settings.json no longer has engine settings** (decided with the user, 2026-10-03):
+  `Settings::engine` is gone, an old file's `engine` group is kept unused like any
+  unknown member, and nothing is migrated: tunes play with the built-ins until the user
+  makes profiles.
+- **A/B (Tab)** is a comparison, not an edit: what plays uses the other engine than its
+  profile's, for every tune, until Tab again. Not saved. A first piece of #211's live
+  overrides. **[PROPOSED]**
+- **The Engine panel is the profile editor** (decided with the user, 2026-10-03; §5).
+  The full editor (#156) adds the A/B preview and the gain; live and playlist overrides
+  (#211, #158) get their own view, which shows what's changed against the profile.
 
 **Overrides are a profile plus a few changed settings** (decided with the user,
 2026-09-29). A playlist entry, a tune or subtune assignment, and the live player can each
@@ -1471,8 +1504,8 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   `imgui.ini` (the dock layout), `logs/flipsid.log` (and `.1`), and transient
   `*.<pid>.tmp` files from atomic writes, which the next write removes once they're a
   minute old.
-- M4 (#144) adds `profiles.json` (the user's SID profiles and the defaults per chip,
-  §4.2) and `profiles.json.bad`. The app doesn't load it yet.
+- M4 (#144, #150) adds `profiles.json` (the user's SID profiles, the defaults per chip
+  and the clock for unknown clocks, §4.2) and `profiles.json.bad`.
 - Planned: `assignments`, `songlengths.user.md5` and `playlists/`.
 - **The index cache** isn't kept there but in the per-user cache folder, which Windows'
   roaming profiles don't copy and backups may leave out (it's rebuilt when missing): a
@@ -1489,7 +1522,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | Group | Members |
 |---|---|
 | `paths` | `hvsc`, `songlengths`, `stil`, `roms` (UTF-8; unset ones written as `null`) |
-| `engine` | the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys) |
+| `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused |
 | `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted` |
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3) |
 | `ui` | `lastDirectory` (the open dialog's), `panels` (open or closed by name), `window` (size, position, maximized) |
@@ -1518,7 +1551,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   - Saves run on the UI thread 1 s after the last change, timed by the event loop's
     timeout so an idle app still sleeps, and again on quit. A save took 0.8–8.4 ms (5 ms
     with the macOS barrier below), a load about 1 ms.
-- **What's saved**: engine settings, output device, volume, mute, window size, position and
+- **What's saved**: output device, volume, mute, window size, position and
   maximized state, open panels, the open dialog's last folder, the paths and the playback
   settings. A saved output device that isn't connected stays in the file while the system
   default plays. The window's position is restored only if it's still on a connected
@@ -1629,7 +1662,7 @@ Default layout (M2):
 | Now Playing (middle, top) | Title, author, released, format ("PSID v2"), chips and clock as the header says, "Emulated as", subtune, "Time" ("1:23 / 3:00", with a note for a default length or play forever; M1's "Elapsed"), MD5 (click to copy), path; a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6) |
 | Transport (middle, bottom) | Previous, play/pause, stop, next, subtune list (with each subtune's length), −10 s / +10 s, "go to" a time, a seek bar, "m:ss / m:ss", and the ∞ toggle (play forever, §4.3). The time moves to its own right-aligned line when it doesn't fit beside the buttons, judged by the tune's widest time so it doesn't jump between lines |
 | Tune Info (right, top) | §5.3 |
-| Engine (right, bottom) | reSIDfp / reSID toggle, sampling, then only what the engine supports: fast sampling and dither (reSID), filter, "6581 chip" and "8580 chip" presets (§2.4; Default, the SOASC chips, and Custom once edited), chip, clock, digi boost. A collapsed "Advanced" holds what the presets are made of: reSIDfp's two filter curves and combined waveforms per model, or reSID's 6581 and 8580 biases; changing one makes its chip Custom. "Reset to defaults". Sliders apply on release, the rest at once; settings for a chip the tune doesn't use are marked "(not used by this tune)", dimmed in the combos |
+| Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Tab compares with the other engine, said under the toggle |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | Planned (#210, decided 2026-09-29): what plays, i.e. the profile, the emulated chips and PAL/NTSC, with the reasons in a tooltip, moving there from Now Playing's "Emulated as", so the tune panels show only the tune's own information. Now: state, engine, sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
@@ -1996,8 +2029,8 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      frames, an idea only).
 3. **Playlists**: model, UI, persistence, auto-advance.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
-   - Built: the profile model and `profiles.json` (#144, 2026-09-29, §4.2), in core
-     only.
+   - Built: the profile model and `profiles.json` (#144, 2026-09-29), and the resolution
+     with the Engine panel as the profile editor (#150, 2026-10-03), §4.2.
 5. **User song lengths**: overlay, editor.
 6. **Polish**: theme, platform integration, packaging (DMG, zip/installer, AppImage).
 7. **Ultimate output**: play the current tune on a 1541 Ultimate-II+ / Ultimate 64 (§7.1).
@@ -2345,6 +2378,9 @@ most worth a look. Each names the section with the details.
 - The per-chip defaults and the unknown-chip default live in `profiles.json`; a save
   writes the whole list, and the last save wins (§4.2, §4.5). **[PROPOSED]**
 - Built-ins can't be edited, only duplicated (§4.2). **[PROPOSED]**
+- Resolution in the player's worker through a settings lookup; the preferred clock in
+  `profiles.json`; Tab's A/B as a session-only comparison for every tune (§4.2, #150).
+  **[PROPOSED]**
 - Two profiles (per chip), with the clock resolved beside them (the profile's forced
   clock, the header, then a preferred clock), decided with the user 2026-09-29 (§4.2).
 - Overrides as a profile plus sparse settings in the profile's JSON spellings, for

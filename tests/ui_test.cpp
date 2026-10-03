@@ -4,6 +4,8 @@
 // window drawn by ImGui with a stand-in renderer.
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/profiles/profile.h>
+#include <flipsid/profiles/profile_store.h>
 #include <flipsid/ui/context.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/main_window.h>
@@ -41,11 +43,11 @@ public:
     HeadlessImGui& operator=(const HeadlessImGui&) = delete;
 
     Commands frame(MainWindow& window, const PlayerSnapshot& player = {},
-                   const OutputView& output = {})
+                   const OutputView& output = {}, const ProfilesView& profiles = {})
     {
         ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
         ImGui::NewFrame();
-        const Commands commands = window.draw(player, output);
+        const Commands commands = window.draw(player, output, {}, {}, profiles);
         ImGui::Render();
         if (ImDrawData* data = ImGui::GetDrawData(); data && data->Textures) {
             for (ImTextureData* texture : *data->Textures) {
@@ -188,9 +190,7 @@ Commands press(HeadlessImGui& imgui, MainWindow& window, const PlayerSnapshot& p
     if (!commands.seekMs) {
         commands.seekMs = after.seekMs;
     }
-    if (!commands.engine) {
-        commands.engine = after.engine;
-    }
+    commands.toggleEngine |= after.toggleEngine;
     return commands;
 }
 
@@ -202,14 +202,14 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
         const Commands commands = imgui.frame(window);
         CHECK_FALSE(commands.openFile);
         CHECK_FALSE(commands.quit);
-        CHECK_FALSE(commands.engine.has_value());
+        CHECK_FALSE(commands.toggleEngine);
         CHECK_FALSE(commands.seekMs.has_value());
     }
 
     PlayerSnapshot snapshot = playingSnapshot();
     for (int i = 0; i < 3; ++i) {
         const Commands commands = imgui.frame(window, snapshot, openOutput());
-        CHECK_FALSE(commands.engine.has_value());
+        CHECK_FALSE(commands.profile.has_value());
         CHECK_FALSE(commands.volume.has_value());
     }
     // The other states, an engine switch, a seek, an error and a closed output draw too.
@@ -240,45 +240,75 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
     }
 }
 
-TEST_CASE("ui: the Engine panel's presets and Advanced settings draw without changing anything")
+bool anyProfileCommand(const Commands& c)
+{
+    return c.profile || c.duplicateProfile || c.removeProfile || c.defaultProfile ||
+           c.unknownChipDefault || c.preferredClock;
+}
+
+TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
 {
     HeadlessImGui imgui;
     MainWindow window;
     PlayerSnapshot snapshot = playingSnapshot();
     snapshot.tuneHeard = true;
-    // 0.37 and 0.55 aren't floats: the sliders mustn't turn them into edits.
-    applyPreset(snapshot.requestedEngine, Preset6581::R2Soasc);
-    applyPreset(snapshot.requestedEngine, Preset8580::R5Soasc);
-    snapshot.engine = snapshot.requestedEngine;
+
+    // A 6581 profile with a preset whose 0.37 isn't a float (the sliders mustn't turn it
+    // into an edit), and a custom 8580 one with the filter off.
+    ProfileSet set;
+    Profile r2;
+    r2.name = "R2";
+    applyPreset(r2.engine, Preset6581::R2Soasc);
+    const std::string r2Id = set.add(r2);
+    Profile custom;
+    custom.name = "Custom 8580";
+    custom.model = ChipModel::Mos8580;
+    custom.engine.preset8580 = Preset8580::Custom;
+    custom.engine.filter = false;
+    const std::string customId = set.add(custom);
+    set.setDefault(ChipModel::Mos6581, r2Id);
+
+    ProfilesView view;
+    view.profiles = &set;
+    view.playingId = r2Id;
+    const auto frame = [&] { return imgui.frame(window, snapshot, openOutput(), view); };
     for (int i = 0; i < 3; ++i) {
-        CHECK_FALSE(imgui.frame(window, snapshot, openOutput()).engine.has_value());
+        CHECK_FALSE(anyProfileCommand(frame()));
     }
     ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(panel != nullptr);
     const float closed = panel->ContentSize.y;
 
-    // Open "Advanced", as a click would.
+    // Open "Advanced" and "Defaults", as clicks would.
     panel->StateStorage.SetInt(panel->GetID("Advanced"), 1);
+    panel->StateStorage.SetInt(panel->GetID("Defaults"), 1);
     for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
         const std::string name(engineName(engine));
         CAPTURE(name);
-        snapshot.requestedEngine.engine = engine;
-        snapshot.engine.engine = engine;
+        Profile changed = *set.find(r2Id);
+        changed.engine.engine = engine;
+        set.update(changed);
         for (int i = 0; i < 3; ++i) {
-            CHECK_FALSE(imgui.frame(window, snapshot, openOutput()).engine.has_value());
+            CHECK_FALSE(anyProfileCommand(frame()));
         }
-        // Two rows for each engine at least.
-        CHECK(panel->ContentSize.y > closed + 2.0f * ImGui::GetFrameHeight());
+        // The advanced rows and the four defaults at least.
+        CHECK(panel->ContentSize.y > closed + 5.0f * ImGui::GetFrameHeight());
     }
 
-    // Custom, an 8580 tune (the 6581 settings aren't used) and the filter off draw too.
-    snapshot.requestedEngine.preset6581 = Preset6581::Custom;
-    snapshot.requestedEngine.filter = false;
-    snapshot.chips[0] = ChipModel::Mos8580;
-    snapshot.engine = snapshot.requestedEngine;
-    for (int i = 0; i < 2; ++i) {
-        CHECK_FALSE(imgui.frame(window, snapshot, openOutput()).engine.has_value());
+    // Another tune's profile: the panel follows it. A built-in, an A/B comparison and an
+    // engine switch draw too.
+    for (const std::string_view id : {std::string_view(customId), builtIn8580Id}) {
+        view.playingId = id;
+        view.abEngine = Engine::ReSid;
+        snapshot.switchingEngine = id == builtIn8580Id;
+        for (int i = 0; i < 2; ++i) {
+            CHECK_FALSE(anyProfileCommand(frame()));
+        }
     }
+
+    // Without profiles, it says so.
+    view = ProfilesView{};
+    CHECK_FALSE(anyProfileCommand(frame()));
 }
 
 TEST_CASE("ui: closing Engine and Output gives Tune Info their room, not a hole")
@@ -358,12 +388,7 @@ TEST_CASE("ui: the player's keys")
     CHECK(press(imgui, window, playing, ImGuiKey_LeftArrow).previousSubtune);
     CHECK(press(imgui, window, playing, ImGuiKey_RightArrow).nextSubtune);
 
-    const Commands tab = press(imgui, window, playing, ImGuiKey_Tab);
-    REQUIRE(tab.engine.has_value());
-    CHECK(tab.engine->engine == Engine::ReSid);
-    EngineSettings back = *tab.engine;
-    back.engine = Engine::ReSidFp;
-    CHECK(back == playing.requestedEngine);
+    CHECK(press(imgui, window, playing, ImGuiKey_Tab).toggleEngine);
 
     // A seek makes the player busy at once (it holds the output) until the new position
     // is heard. Before that, a second press adds up.
@@ -393,7 +418,7 @@ TEST_CASE("ui: without a tune, only the engine toggle works")
     CHECK_FALSE(press(imgui, window, empty, ImGuiKey_Space).playPause);
     CHECK_FALSE(press(imgui, window, empty, ImGuiKey_Escape).stop);
     CHECK_FALSE(press(imgui, window, empty, ImGuiMod_Shift | ImGuiKey_RightArrow).seekMs);
-    CHECK(press(imgui, window, empty, ImGuiKey_Tab).engine.has_value());
+    CHECK(press(imgui, window, empty, ImGuiKey_Tab).toggleEngine);
     // A mode, like the engine.
     CHECK(press(imgui, window, empty, ImGuiKey_F).playForever.has_value());
 }

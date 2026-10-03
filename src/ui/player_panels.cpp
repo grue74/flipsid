@@ -5,6 +5,7 @@
 #include "widgets.h"
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/profiles/profile.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
@@ -78,7 +79,7 @@ bool beginDetailsTable(const char* id, std::initializer_list<const char*> labels
 }
 
 // The filter curve and bias sliders: they show the dragged value while held and apply
-// when released (MainWindow::engineDraft_).
+// when released (MainWindow::profileDraft_).
 bool releasedSlider(const char* id, float& value, float min, float max, const char* format,
                     bool& active)
 {
@@ -512,54 +513,149 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
     ImGui::End();
 }
 
-void MainWindow::drawEngine(const PlayerSnapshot& player, Commands& commands)
+void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& view,
+                            Commands& commands)
 {
     if (!ImGui::Begin(enginePanelName, &showEngine_)) {
         ImGui::End();
         return;
     }
+    if (view.profiles == nullptr) {
+        textDim("No SID profiles.");
+        ImGui::End();
+        return;
+    }
+    const ProfileSet& set = *view.profiles;
 
-    EngineSettings settings = engineDraft_.value_or(player.requestedEngine);
+    // The panel follows what plays: a new tune (or a changed default) shows its profile,
+    // until another is picked here.
+    if (view.playingId != followedProfile_) {
+        followedProfile_ = view.playingId;
+        if (!followedProfile_.empty()) {
+            editedProfile_ = followedProfile_;
+            profileDraft_.reset();
+        }
+    }
+    const Profile* edited = set.find(editedProfile_);
+    if (edited == nullptr) {
+        edited = &set.builtIns()[0];
+        editedProfile_ = edited->id;
+    }
+    if (profileDraft_ && profileDraft_->id != edited->id) {
+        profileDraft_.reset();
+    }
+    Profile profile = profileDraft_.value_or(*edited);
+    const bool builtIn = isBuiltIn(profile.id);
     bool changed = false;
     bool released = false;
     bool dragging = false;
 
-    // A/B: the one control everybody uses, so it's big.
+    // Which profile, and what can be done with it.
     {
-        ScopedFont heading(fonts().semiBold, headingFontSize);
-        static constexpr const char* engines[] = {"reSIDfp", "reSID"};
-        int engine = settings.engine == Engine::ReSidFp ? 0 : 1;
-        if (widgets::segmented("engine", engine, engines, std::round(ImGui::GetFrameHeight() * 2.0f))) {
-            settings.engine = engine == 0 ? Engine::ReSidFp : Engine::ReSid;
+        const float buttons = ImGui::CalcTextSize("Duplicate").x + ImGui::CalcTextSize("Delete").x +
+                              ImGui::GetStyle().FramePadding.x * 4.0f +
+                              ImGui::GetStyle().ItemSpacing.x * 2.0f;
+        ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - buttons, 80.0f));
+        const auto label = [&](const Profile& p) {
+            return p.id == view.playingId ? p.name + "  \xE2\x96\xB6" : p.name; // ▶ playing
+        };
+        if (ImGui::BeginCombo("##profile", label(profile).c_str())) {
+            const auto item = [&](const Profile& p) {
+                ImGui::PushID(p.id.c_str());
+                if (ImGui::Selectable(label(p).c_str(), p.id == profile.id) && p.id != profile.id) {
+                    editedProfile_ = p.id;
+                    profileDraft_.reset();
+                }
+                ImGui::SetItemTooltip("%s profile%s", modelKey(p.model).data(),
+                                      p.id == view.playingId ? ", playing" : "");
+                ImGui::PopID();
+            };
+            for (const Profile& p : set.builtIns()) {
+                item(p);
+            }
+            if (!set.userProfiles().empty()) {
+                ImGui::Separator();
+            }
+            for (const Profile& p : set.userProfiles()) {
+                item(p);
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("The SID profile to show here: the playing one (\xE2\x96\xB6) "
+                              "until another is picked");
+        ImGui::SameLine();
+        if (ImGui::Button("Duplicate")) {
+            commands.duplicateProfile = profile.id;
+        }
+        ImGui::SetItemTooltip("Make a copy of this profile that you can change");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(builtIn);
+        if (ImGui::Button("Delete")) {
+            commands.removeProfile = profile.id;
+        }
+        ImGui::EndDisabled();
+    }
+    if (builtIn) {
+        textDim("Built in: Duplicate it to make one you can change.");
+    } else {
+        // The profile's name, except while it's being typed.
+        if (profileNameOf_ != profile.id || !profileNameActive_) {
+            const std::size_t length = std::min(profile.name.size(), profileName_.size() - 1);
+            std::copy_n(profile.name.data(), length, profileName_.data());
+            profileName_[length] = '\0';
+            profileNameOf_ = profile.id;
+        }
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##name", "Name", profileName_.data(), profileName_.size());
+        profileNameActive_ = ImGui::IsItemActive();
+        if (ImGui::IsItemDeactivatedAfterEdit() && profileName_[0] != '\0') {
+            profile.name = profileName_.data();
             changed = true;
         }
-    }
-    if (player.switchingEngine) {
-        textDim("Switching\xE2\x80\xA6 the new engine is catching up with the tune.");
-    } else {
-        textDim("Tab switches engines; the tune plays on from the same place.");
     }
     ImGui::Spacing();
 
-    const std::uint32_t chipCount = player.tune ? std::min<std::uint32_t>(player.sidCount, 3) : 0;
-    const EngineControls controls =
-        engineControls(settings, std::span<const ChipModel>(player.chips.data(), chipCount));
-    // Both tables' labels, so their first columns line up.
-    const auto labels = {"Sampling",       "Filter",     "6581 chip",      "8580 chip",
-                         "Chip",           "Clock",      "Digis",          "6581 curve",
-                         "6581 waveforms", "8580 curve", "8580 waveforms", "6581 bias",
-                         "8580 bias"};
+    ImGui::BeginDisabled(builtIn);
+    {
+        ScopedFont heading(fonts().semiBold, headingFontSize);
+        static constexpr const char* engines[] = {"reSIDfp", "reSID"};
+        int engine = profile.engine.engine == Engine::ReSidFp ? 0 : 1;
+        if (widgets::segmented("engine", engine, engines, std::round(ImGui::GetFrameHeight() * 2.0f))) {
+            profile.engine.engine = engine == 0 ? Engine::ReSidFp : Engine::ReSid;
+            changed = true;
+        }
+    }
+    ImGui::EndDisabled();
+    if (player.switchingEngine) {
+        textDim("Switching\xE2\x80\xA6 the new engine is catching up with the tune.");
+    } else if (view.abEngine) {
+        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram),
+                           "Comparing: playing with %s (Tab switches back).",
+                           engineName(*view.abEngine).data());
+    } else {
+        textDim("Tab plays the tune with the other engine, to compare.");
+    }
+    ImGui::Spacing();
 
+    // The profile decides the chip, so only its model's settings are shown.
+    const ChipModel model = profile.model;
+    const bool is6581 = model == ChipModel::Mos6581;
+    const std::array<ChipModel, 1> chip{model};
+    const EngineControls controls = engineControls(profile.engine, chip);
+    const auto labels = {"Sampling", "Filter", "Chip", "Preset", "Clock",
+                         "Digis",    "Curve",  "Waveforms", "Bias"};
+
+    ImGui::BeginDisabled(builtIn);
     if (beginDetailsTable("engine", labels)) {
         rowLabel("Sampling", true);
         static constexpr const char* samplings[] = {"Interpolate", "Resample"};
-        int sampling = settings.sampling == Sampling::Interpolate ? 0 : 1;
+        int sampling = profile.engine.sampling == Sampling::Interpolate ? 0 : 1;
         if (widgets::segmented("sampling", sampling, samplings)) {
-            settings.sampling = sampling == 0 ? Sampling::Interpolate : Sampling::Resample;
+            profile.engine.sampling = sampling == 0 ? Sampling::Interpolate : Sampling::Resample;
             changed = true;
         }
         if (controls.fastSampling) {
-            changed |= ImGui::Checkbox("Fast sampling", &settings.fastSampling);
+            changed |= ImGui::Checkbox("Fast sampling", &profile.engine.fastSampling);
             ImGui::SetItemTooltip("Interpolate: no per-cycle clocking, audible aliasing but "
                                   "about 3x faster.\nResample: a big lookup table (6 MB per chip).");
         }
@@ -567,130 +663,177 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, Commands& commands)
             if (controls.fastSampling) {
                 ImGui::SameLine();
             }
-            changed |= ImGui::Checkbox("Dither", &settings.dither);
+            changed |= ImGui::Checkbox("Dither", &profile.engine.dither);
             ImGui::SetItemTooltip("Triangular dither of \xC2\xB1" "1 LSB where the output is "
                                   "rounded to 16 bits");
         }
 
         rowLabel("Filter", true);
-        changed |= ImGui::Checkbox("Emulate the filter", &settings.filter);
-
-        // The presets: every one has values for both engines, so both offer all of them.
-        rowLabel("6581 chip", true);
-        changed |= presetCombo("##preset6581", settings, settings.preset6581, presets6581,
-                               controls.uses6581);
-        rowLabel("8580 chip", true);
-        changed |= presetCombo("##preset8580", settings, settings.preset8580, presets8580,
-                               controls.uses8580);
+        changed |= ImGui::Checkbox("Emulate the filter", &profile.engine.filter);
 
         rowLabel("Chip", true);
-        static constexpr const char* chips[] = {"Auto", "6581", "8580"};
-        int chip = static_cast<int>(settings.chip);
-        if (widgets::segmented("chip", chip, chips)) {
-            settings.chip = static_cast<ChipModel>(chip);
+        static constexpr const char* chips[] = {"6581", "8580"};
+        int chipIndex = is6581 ? 0 : 1;
+        if (widgets::segmented("chip", chipIndex, chips)) {
+            profile.model = chipIndex == 0 ? ChipModel::Mos6581 : ChipModel::Mos8580;
             changed = true;
         }
-        ImGui::SetItemTooltip("Auto follows the tune's header (6581 when it doesn't say)");
+        ImGui::SetItemTooltip("Every tune plays on this chip with this profile. The tune's "
+                              "header picks the profile (Defaults below).");
+
+        // Every preset has values for both engines, so both offer all of them.
+        rowLabel("Preset", true);
+        if (is6581) {
+            changed |= presetCombo("##preset6581", profile.engine, profile.engine.preset6581,
+                                   presets6581, true);
+        } else {
+            changed |= presetCombo("##preset8580", profile.engine, profile.engine.preset8580,
+                                   presets8580, true);
+        }
 
         rowLabel("Clock", true);
         static constexpr const char* clocks[] = {"Auto", "PAL", "NTSC"};
-        int clock = static_cast<int>(settings.clock);
+        int clock = static_cast<int>(profile.engine.clock);
         if (widgets::segmented("clock", clock, clocks)) {
-            settings.clock = static_cast<ClockMode>(clock);
+            profile.engine.clock = static_cast<ClockMode>(clock);
             changed = true;
         }
+        ImGui::SetItemTooltip("Auto follows the tune's header, and the clock under Defaults "
+                              "when it doesn't say");
 
-        rowLabel("Digis", true);
-        changed |= ImGui::Checkbox("8580 digi boost", &settings.digiBoost);
-        ImGui::SetItemTooltip("Makes volume-register samples audible on an 8580, like the "
-                              "common hardware mod");
-        if (!controls.uses8580) {
-            ImGui::SameLine();
-            textDim(notUsedNote);
+        if (!is6581) {
+            rowLabel("Digis", true);
+            changed |= ImGui::Checkbox("8580 digi boost", &profile.engine.digiBoost);
+            ImGui::SetItemTooltip("Makes volume-register samples audible on an 8580, like the "
+                                  "common hardware mod");
         }
         ImGui::EndTable();
     }
 
-    // What the presets are made of. Changing one makes its chip's preset Custom.
+    // What the presets are made of. Changing one makes the preset Custom.
     ImGui::Spacing();
     if (ImGui::CollapsingHeader("Advanced") && beginDetailsTable("advanced", labels)) {
-        // Settings for a chip the tune doesn't use stay editable (they apply to the next
-        // tune) but say so, inside the slider where there's room for it.
-        const auto sliderFormat = [](const char* format, bool used) {
-            return used ? std::string(format) : std::string(format) + "  " + notUsedNote;
-        };
-        // A slider over one number of a model's values (applySliderValue()).
-        const auto chipSlider = [&](const char* label, const char* id, ChipModel model,
-                                    double ChipValues::*field, float min, float max,
-                                    const char* format, bool used) {
+        const auto chipSlider = [&](const char* label, const char* id, double ChipValues::*field,
+                                    float min, float max, const char* format) {
             rowLabel(label, true);
-            float value = static_cast<float>(chipValues(settings, model).*field);
-            released |= releasedSlider(id, value, min, max, sliderFormat(format, used).c_str(),
-                                       dragging);
-            applySliderValue(settings, model, field, value);
+            float value = static_cast<float>(chipValues(profile.engine, model).*field);
+            released |= releasedSlider(id, value, min, max, format, dragging);
+            applySliderValue(profile.engine, model, field, value);
         };
-
-        if (controls.filterCurves || controls.combinedWaveforms) {
-            for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
-                const bool is6581 = model == ChipModel::Mos6581;
-                const bool used = is6581 ? controls.uses6581 : controls.uses8580;
-                if (controls.filterCurves) {
-                    ImGui::BeginDisabled(!controls.filterTuning);
-                    chipSlider(is6581 ? "6581 curve" : "8580 curve",
-                               is6581 ? "##curve6581" : "##curve8580", model,
-                               &ChipValues::filterCurve, 0.0f, 1.0f, "%.2f", used);
-                    ImGui::SetItemTooltip(is6581 ? "Filter centre frequency: 0 dark, 1 bright"
-                                                 : "Filter centre frequency: 0 bright, 1 dark "
-                                                   "(the other way round from the 6581)");
-                    ImGui::EndDisabled();
-                }
-                if (controls.combinedWaveforms) {
-                    rowLabel(is6581 ? "6581 waveforms" : "8580 waveforms", true);
-                    changed |= waveformsCombo(is6581 ? "##waveforms6581" : "##waveforms8580",
-                                              settings, model, used);
-                }
-            }
+        if (controls.filterCurves) {
+            ImGui::BeginDisabled(!controls.filterTuning);
+            chipSlider("Curve", "##curve", &ChipValues::filterCurve, 0.0f, 1.0f, "%.2f");
+            ImGui::SetItemTooltip(is6581 ? "Filter centre frequency: 0 dark, 1 bright"
+                                         : "Filter centre frequency: 0 bright, 1 dark "
+                                           "(the other way round from the 6581)");
+            ImGui::EndDisabled();
+        }
+        if (controls.combinedWaveforms) {
+            rowLabel("Waveforms", true);
+            changed |= waveformsCombo("##waveforms", profile.engine, model, true);
         }
         if (controls.filterBias) {
             ImGui::BeginDisabled(!controls.filterTuning);
-            chipSlider("6581 bias", "##bias6581", ChipModel::Mos6581, &ChipValues::residBias,
-                       -static_cast<float>(maxResidBias6581), static_cast<float>(maxResidBias6581),
-                       "%.0f mV", controls.uses6581);
-            ImGui::SetItemTooltip("Filter DAC bias: positive raises the cutoff. VICE's "
-                                  "SidResidFilterBias, default 500 there.\n"
-                                  "%s+click to type a value.", widgets::commandKeyName());
-            chipSlider("8580 bias", "##bias8580", ChipModel::Mos8580, &ChipValues::residBias,
-                       -static_cast<float>(maxResidBias8580), static_cast<float>(maxResidBias8580),
-                       "%.0f mV", controls.uses8580);
-            ImGui::SetItemTooltip("Filter gate voltage bias: positive raises the cutoff. VICE's "
-                                  "SidResid8580FilterBias, default 0 there.\n"
-                                  "%s+click to type a value.", widgets::commandKeyName());
+            const float range = static_cast<float>(is6581 ? maxResidBias6581 : maxResidBias8580);
+            chipSlider("Bias", "##bias", &ChipValues::residBias, -range, range, "%.0f mV");
+            if (is6581) {
+                ImGui::SetItemTooltip("Filter DAC bias: positive raises the cutoff. VICE's "
+                                      "SidResidFilterBias, default 500 there.\n"
+                                      "%s+click to type a value.", widgets::commandKeyName());
+            } else {
+                ImGui::SetItemTooltip("Filter gate voltage bias: positive raises the cutoff. "
+                                      "VICE's SidResid8580FilterBias, default 0 there.\n"
+                                      "%s+click to type a value.", widgets::commandKeyName());
+            }
             ImGui::EndDisabled();
         }
         ImGui::EndTable();
     }
 
     ImGui::Spacing();
-    // The output decides the rate and channels, not the user.
-    EngineSettings defaults;
-    defaults.sampleRate = settings.sampleRate;
-    defaults.stereo = settings.stereo;
-    ImGui::BeginDisabled(settings == defaults);
+    Profile defaults = builtInProfile(model);
+    defaults.id = profile.id;
+    defaults.name = profile.name;
+    defaults.extra = profile.extra;
+    normalize(profile);
+    ImGui::BeginDisabled(profile == defaults);
     if (ImGui::Button("Reset to defaults")) {
-        settings = defaults;
+        profile = defaults;
         changed = true;
     }
+    ImGui::SetItemTooltip("This chip's default settings; the name stays");
     ImGui::EndDisabled();
+    ImGui::EndDisabled(); // builtIn
 
-    if (changed || released) {
-        commands.engine = settings;
-        engineDraft_.reset();
+    drawProfileDefaults(set, commands);
+
+    if ((changed || released) && !builtIn) {
+        normalize(profile);
+        commands.profile = profile;
+        profileDraft_.reset();
     } else if (dragging) {
-        engineDraft_ = settings;
+        profileDraft_ = profile;
     } else {
-        engineDraft_.reset();
+        profileDraft_.reset();
     }
     ImGui::End();
+}
+
+void MainWindow::drawProfileDefaults(const ProfileSet& set, Commands& commands)
+{
+    ImGui::Spacing();
+    if (!ImGui::CollapsingHeader("Defaults")) {
+        return;
+    }
+    const auto labels = {"6581 tunes", "8580 tunes", "Unknown chip", "Unknown clock"};
+    if (!beginDetailsTable("defaults", labels)) {
+        return;
+    }
+    // A tune's header picks the profile: its chip's default, or for a header that says
+    // neither (or either), the default of the chip picked under "Unknown chip".
+    for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+        const bool is6581 = model == ChipModel::Mos6581;
+        rowLabel(is6581 ? "6581 tunes" : "8580 tunes", true);
+        const Profile& current = set.defaultFor(model);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo(is6581 ? "##default6581" : "##default8580", current.name.c_str())) {
+            const auto item = [&](const Profile& p) {
+                ImGui::PushID(p.id.c_str());
+                if (ImGui::Selectable(p.name.c_str(), p.id == current.id) && p.id != current.id) {
+                    commands.defaultProfile = DefaultProfile{model, p.id};
+                }
+                ImGui::PopID();
+            };
+            for (const Profile& p : set.builtIns()) {
+                item(p);
+            }
+            for (const Profile& p : set.userProfiles()) {
+                item(p);
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("The profile for tunes whose header says %s",
+                              is6581 ? "6581" : "8580");
+    }
+
+    rowLabel("Unknown chip", true);
+    static constexpr const char* chips[] = {"6581", "8580"};
+    int chip = set.defaults().unknown == ChipModel::Mos8580 ? 1 : 0;
+    if (widgets::segmented("unknownChip", chip, chips)) {
+        commands.unknownChipDefault = chip == 0 ? ChipModel::Mos6581 : ChipModel::Mos8580;
+    }
+    ImGui::SetItemTooltip("Tunes whose header says neither chip, or either, get that chip's "
+                          "default profile");
+
+    rowLabel("Unknown clock", true);
+    static constexpr const char* clocks[] = {"PAL", "NTSC"};
+    int clock = set.defaults().clock == ClockMode::Ntsc ? 1 : 0;
+    if (widgets::segmented("unknownClock", clock, clocks)) {
+        commands.preferredClock = clock == 0 ? ClockMode::Pal : ClockMode::Ntsc;
+    }
+    ImGui::SetItemTooltip("For tunes whose header says neither PAL nor NTSC, or both, "
+                          "unless the profile picks one");
+    ImGui::EndTable();
 }
 
 void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& output,

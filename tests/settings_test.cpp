@@ -71,21 +71,6 @@ Settings unusualSettings()
     s.songlengthsPath = "C:\\Users\\Søren\\HVSC\\Songlengths.md5";
     s.stilPath = "/home/なまえ/STIL.txt";
     s.romDirectory = "/opt/vice/data";
-    s.engine.engine = Engine::ReSid;
-    s.engine.sampling = Sampling::Interpolate;
-    s.engine.fastSampling = true;
-    s.engine.dither = true;
-    s.engine.filter = false;
-    s.engine.chip = ChipModel::Mos8580;
-    s.engine.clock = ClockMode::Ntsc;
-    s.engine.digiBoost = true;
-    applyPreset(s.engine, Preset6581::R3Soasc);
-    ChipValues custom = chipValues(s.engine, ChipModel::Mos8580);
-    custom.filterCurve = 0.8125;
-    custom.residBias = -1234.5;
-    custom.combinedWaveforms = CombinedWaveforms::Weak;
-    editChipValues(s.engine, ChipModel::Mos8580, custom);
-    s.engine.stereo = false;
     s.outputDevice = "{0.0.0.00000000}.{a1b2c3d4-e5f6-7890-abcd-ef0123456789}";
     s.volume = 0.25f;
     s.muted = true;
@@ -97,6 +82,55 @@ Settings unusualSettings()
     s.panels = {{"Now Playing", true}, {"Engine", false}, {"Output", false}};
     s.window = {.width = 1234, .height = 777, .hasPosition = true, .x = -1500, .y = 40, .maximized = true};
     return s;
+}
+
+// Every engine setting away from its default.
+EngineSettings unusualEngine()
+{
+    EngineSettings e;
+    e.engine = Engine::ReSid;
+    e.sampling = Sampling::Interpolate;
+    e.fastSampling = true;
+    e.dither = true;
+    e.filter = false;
+    e.chip = ChipModel::Mos8580;
+    e.clock = ClockMode::Ntsc;
+    e.digiBoost = true;
+    applyPreset(e, Preset6581::R3Soasc);
+    ChipValues custom = chipValues(e, ChipModel::Mos8580);
+    custom.filterCurve = 0.8125;
+    custom.residBias = -1234.5;
+    custom.combinedWaveforms = CombinedWaveforms::Weak;
+    editChipValues(e, ChipModel::Mos8580, custom);
+    e.stereo = false;
+    return e;
+}
+
+// The engine settings' members (readEngineSettings()), as profiles hold them.
+struct EngineRead {
+    EngineSettings settings;
+    std::vector<std::string> notes;
+};
+
+EngineRead readEngine(const std::string& text)
+{
+    EngineRead read;
+    std::string error;
+    const json::Doc doc = json::parse(text, error);
+    REQUIRE_MESSAGE(doc, error);
+    readEngineSettings(json::Reader(yyjson_doc_get_root(doc.get()), "engine", &read.notes),
+                       read.settings);
+    return read;
+}
+
+std::string writeEngine(const EngineSettings& settings)
+{
+    const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
+    yyjson_mut_val* root = yyjson_mut_obj(doc.get());
+    yyjson_mut_doc_set_root(doc.get(), root);
+    json::Writer writer(doc.get(), root);
+    writeEngineSettings(writer, settings);
+    return json::write(doc.get());
 }
 
 SettingsRead parse(const std::string& text)
@@ -126,21 +160,56 @@ TEST_CASE("settings: the file uses the documented names")
 {
     Settings settings;
     settings.hvscPath = "/music/C64Music";
-    settings.engine.chip = ChipModel::Mos6581;
-    applyPreset(settings.engine, Preset6581::R4Soasc);
     settings.volume = 0.1f;
     const std::string text = serializeSettings(settings);
     CHECK(contains(text, "\"volume\": 0.1,")); // not 0.10000000149011612
     CHECK(contains(text, "\"hvsc\": \"/music/C64Music\""));
     CHECK(contains(text, "\"songlengths\": null")); // unset paths are null
+    CHECK(contains(text, "\"defaultSongLengthMs\": 180000"));
+    CHECK(contains(text, "\"fadeOutMs\": 0"));
+    CHECK(text.back() == '\n');
+    // The engine settings are profiles' now.
+    CHECK_FALSE(contains(text, "\"engine\""));
+}
+
+TEST_CASE("engine settings: every member survives a round trip, with the documented names")
+{
+    for (const EngineSettings& settings : {EngineSettings{}, unusualEngine()}) {
+        const EngineRead read = readEngine(writeEngine(settings));
+        CHECK(read.notes.empty());
+        CHECK(read.settings == settings);
+    }
+    EngineSettings settings;
+    settings.chip = ChipModel::Mos6581;
+    applyPreset(settings, Preset6581::R4Soasc);
+    const std::string text = writeEngine(settings);
     CHECK(contains(text, "\"engine\": \"residfp\""));
     CHECK(contains(text, "\"chip\": \"6581\""));
     CHECK(contains(text, "\"clock\": \"auto\""));
     CHECK(contains(text, "\"preset6581\": \"r4\""));
     CHECK(contains(text, "\"combinedWaveforms6581\": \"strong\""));
-    CHECK(contains(text, "\"defaultSongLengthMs\": 180000"));
-    CHECK(contains(text, "\"fadeOutMs\": 0"));
-    CHECK(text.back() == '\n');
+}
+
+TEST_CASE("engine settings: a bad member keeps its default and is noted")
+{
+    const EngineRead read = readEngine(R"({"engine": "resid", "chip": "6582",
+        "filter6581Curve": 2.0, "residBias8580": -9000, "dither": "yes",
+        "combinedWaveforms8580": "WEAK"})");
+    const EngineSettings& e = read.settings;
+    const EngineSettings defaults;
+    CHECK(e.engine == Engine::ReSid);
+    CHECK(e.chip == defaults.chip);
+    CHECK(e.filter6581Curve == defaults.filter6581Curve);
+    CHECK(e.residBias8580 == defaults.residBias8580);
+    CHECK(e.dither == defaults.dither);
+    // Names are matched ignoring case; a changed strength makes the 8580 Custom.
+    CHECK(e.combinedWaveforms8580 == CombinedWaveforms::Weak);
+    CHECK(e.preset8580 == Preset8580::Custom);
+    for (const char* key : {"engine.chip", "engine.filter6581Curve", "engine.residBias8580",
+                            "engine.dither"}) {
+        CAPTURE(key);
+        CHECK(anyNoteMentions(read.notes, std::string(key) + ":"));
+    }
 }
 
 TEST_CASE("settings: missing members keep their defaults")
@@ -173,14 +242,6 @@ TEST_CASE("settings: a bad member keeps its default and is noted, the rest is re
     const Settings defaults;
     CHECK(s.hvscPath.empty());
     CHECK(s.romDirectory == "/roms");
-    CHECK(s.engine.engine == Engine::ReSid);
-    CHECK(s.engine.chip == defaults.engine.chip);
-    CHECK(s.engine.filter6581Curve == defaults.engine.filter6581Curve);
-    CHECK(s.engine.residBias8580 == defaults.engine.residBias8580);
-    CHECK(s.engine.dither == defaults.engine.dither);
-    // Names are matched ignoring case; a changed strength makes the 8580 Custom.
-    CHECK(s.engine.combinedWaveforms8580 == CombinedWaveforms::Weak);
-    CHECK(s.engine.preset8580 == Preset8580::Custom);
     CHECK(s.volume == defaults.volume);
     CHECK(s.muted);
     CHECK(s.silenceSeconds == defaults.silenceSeconds);
@@ -189,8 +250,7 @@ TEST_CASE("settings: a bad member keeps its default and is noted, the rest is re
     CHECK(s.panels == std::map<std::string, bool>{{"Engine", false}});
     CHECK(s.window == WindowPlacement{}); // a width without a height is no size
 
-    for (const char* key : {"paths.hvsc", "engine.chip", "engine.filter6581Curve",
-                            "engine.residBias8580", "engine.dither", "output.volume",
+    for (const char* key : {"paths.hvsc", "output.volume",
                             "playback.silenceSeconds", "playback.defaultSongLengthMs",
                             "playback.fadeOutMs", "ui.panels.Output"}) {
         CAPTURE(key);
@@ -200,10 +260,10 @@ TEST_CASE("settings: a bad member keeps its default and is noted, the rest is re
 
 TEST_CASE("settings: a whole group of the wrong type is noted and skipped")
 {
-    const SettingsRead read = parse(R"({"schema": 1, "engine": "reSID", "output": {"muted": true}})");
-    CHECK(read.settings.engine == EngineSettings{});
+    const SettingsRead read = parse(R"({"schema": 1, "playback": "fast", "output": {"muted": true}})");
+    CHECK(read.settings.defaultSongLengthMs == Settings{}.defaultSongLengthMs);
     CHECK(read.settings.muted);
-    CHECK(anyNoteMentions(read.notes, "engine: expected an object"));
+    CHECK(anyNoteMentions(read.notes, "playback: expected an object"));
 }
 
 TEST_CASE("settings: text that isn't a JSON object isn't settings")
@@ -231,25 +291,33 @@ TEST_CASE("settings: hand edits with comments, trailing commas and a BOM are rea
     CHECK(read.notes.empty());
 }
 
-TEST_CASE("settings: a preset named alone brings its values; changed values make it Custom")
+TEST_CASE("engine settings: a preset named alone brings its values; changed values make it Custom")
 {
-    const SettingsRead named = parse(R"({"schema": 1, "engine": {"preset6581": "R3", "preset8580": "r5"}})");
+    const EngineRead named = readEngine(R"({"preset6581": "R3", "preset8580": "r5"})");
     EngineSettings expected;
     applyPreset(expected, Preset6581::R3Soasc);
     applyPreset(expected, Preset8580::R5Soasc);
-    CHECK(named.settings.engine == expected);
+    CHECK(named.settings == expected);
     CHECK(named.notes.empty());
 
-    const SettingsRead edited =
-        parse(R"({"schema": 1, "engine": {"preset6581": "r3", "filter6581Curve": 0.61}})");
-    CHECK(edited.settings.engine.preset6581 == Preset6581::Custom);
-    CHECK(edited.settings.engine.filter6581Curve == doctest::Approx(0.61));
-    CHECK(edited.settings.engine.residBias6581 == doctest::Approx(700.0)); // the rest of R3
+    const EngineRead edited = readEngine(R"({"preset6581": "r3", "filter6581Curve": 0.61})");
+    CHECK(edited.settings.preset6581 == Preset6581::Custom);
+    CHECK(edited.settings.filter6581Curve == doctest::Approx(0.61));
+    CHECK(edited.settings.residBias6581 == doctest::Approx(700.0)); // the rest of R3
     CHECK(anyNoteMentions(edited.notes, "engine.preset6581"));
 
-    const SettingsRead unknown = parse(R"({"schema": 1, "engine": {"preset6581": "r9"}})");
-    CHECK(unknown.settings.engine.preset6581 == Preset6581::Default);
+    const EngineRead unknown = readEngine(R"({"preset6581": "r9"})");
+    CHECK(unknown.settings.preset6581 == Preset6581::Default);
     CHECK(anyNoteMentions(unknown.notes, "unknown preset"));
+}
+
+TEST_CASE("settings: an old file's engine group is kept, unused")
+{
+    const std::string file = R"({"schema": 1, "engine": {"engine": "resid", "dither": true}})";
+    const SettingsRead read = parse(file);
+    CHECK(read.notes.empty());
+    CHECK(read.settings == Settings{});
+    CHECK(contains(serializeSettings(read.settings, file), "\"dither\": true"));
 }
 
 TEST_CASE("settings: members this version doesn't know are kept when saving")
@@ -261,8 +329,6 @@ TEST_CASE("settings: members this version doesn't know are kept when saving")
         "ui": {"panels": {"Browser": false, "Engine": true}, "theme": "light"}
     })";
     SettingsRead read = parse(file);
-    CHECK(read.settings.engine.engine == Engine::ReSid);
-    read.settings.engine.engine = Engine::ReSidFp;
     read.settings.panels["Engine"] = false;
 
     const std::string saved = serializeSettings(read.settings, file);
@@ -273,8 +339,8 @@ TEST_CASE("settings: members this version doesn't know are kept when saving")
     CHECK(contains(saved, "\"theme\": \"light\""));
     CHECK(again.settings.panels.at("Browser") == false);
     CHECK(again.settings.panels.at("Engine") == false);
-    CHECK(contains(saved, "\"engine\": \"residfp\""));
-    CHECK_FALSE(contains(saved, "\"engine\": \"resid\""));
+    // The old engine group is no longer ours: kept as it was.
+    CHECK(contains(saved, "\"engine\": \"resid\""));
 
     std::string error;
     const json::Doc doc = json::parse(saved, error);
@@ -409,7 +475,6 @@ TEST_CASE("settings store: values a newer version wrote, which this one can't us
         "ui": {"window": {"width": 1200, "height": 760}}})");
     SettingsStore store(file);
     SettingsRead read = store.load();
-    CHECK(read.settings.engine.engine == Engine::ReSidFp); // ours, for now
     CHECK(read.settings.silenceSeconds == Settings{}.silenceSeconds);
 
     // The window moved: that is saved, and the rest stays the newer version's.
@@ -423,12 +488,12 @@ TEST_CASE("settings store: values a newer version wrote, which this one can't us
     CHECK(contains(text, "\"silenceSeconds\": 1200"));
     CHECK(contains(text, "\"width\": 1000"));
 
-    // Once the user picks an engine here, it's theirs.
-    read.settings.engine.engine = Engine::ReSid;
+    // Once the user sets the silence here, it's theirs.
+    read.settings.silenceSeconds = 5;
     REQUIRE_MESSAGE(store.save(read.settings, error), error);
     text = readText(file);
-    CHECK(contains(text, "\"engine\": \"resid\""));
-    CHECK(contains(text, "\"silenceSeconds\": 1200"));
+    CHECK(contains(text, "\"silenceSeconds\": 5"));
+    CHECK(contains(text, "\"engine\": \"websid\""));
 }
 
 TEST_CASE("settings store: two instances, and a hand edit, keep each other's changes")

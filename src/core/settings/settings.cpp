@@ -214,13 +214,6 @@ bool parseSettings(std::string_view text, SettingsRead& read)
         s.romDirectory = *value;
     }
 
-    readEngineSettings(top.object("engine"), s.engine);
-    if (std::string why; !isValid(s.engine, &why)) {
-        // Every member was range-checked, so this would be a combination.
-        read.notes.push_back("engine: " + why + "; using the defaults");
-        s.engine = EngineSettings{};
-    }
-
     const json::Reader output = top.object("output");
     if (const auto value = output.string("device")) {
         s.outputDevice = *value;
@@ -323,9 +316,6 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     paths.stringOrNull("songlengths", s.songlengthsPath);
     paths.stringOrNull("stil", s.stilPath);
     paths.stringOrNull("roms", s.romDirectory);
-
-    json::Writer engine = top.object("engine");
-    writeEngineSettings(engine, s.engine);
 
     json::Writer output = top.object("output");
     output.stringOrNull("device", s.outputDevice);

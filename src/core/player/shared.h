@@ -43,6 +43,7 @@ struct Command {
         SetRoms, // read the C64 ROMs from the folder in `name` for the sessions from now on
         SetSongEnd,       // how subtunes end, for what plays and what comes
         SetLengthLookup,  // where their lengths come from
+        SetSettingsLookup, // where each tune's emulation settings come from
     };
     Kind kind = Kind::Stop;
     std::optional<std::uint32_t> hold; // the output hold the UI took for this command
@@ -55,6 +56,7 @@ struct Command {
     EngineSettings settings;            // SetEngine
     SongEndOptions songEnd;             // SetSongEnd
     SongLengthLookup lookup;            // SetLengthLookup
+    SettingsLookup settingsLookup;      // SetSettingsLookup
 };
 
 // Where the playing subtune ends, for the render thread: in milliseconds, since the

@@ -11,6 +11,9 @@
 namespace flipsid {
 namespace {
 
+// The preferred clock's spellings, Pal then Ntsc, as the engine settings write them.
+constexpr std::array<std::string_view, 2> clockKeys{"pal", "ntsc"};
+
 // A thousand profiles are well under 1 MB; anything this big isn't a profiles file.
 constexpr std::uintmax_t maxFileBytes = 4 * 1024 * 1024;
 
@@ -114,6 +117,15 @@ bool ProfileSet::setDefault(ChipModel model, std::string_view id)
     return true;
 }
 
+bool ProfileSet::setPreferredClock(ClockMode clock)
+{
+    if (clock == ClockMode::Auto) {
+        return false;
+    }
+    defaults_.clock = clock;
+    return true;
+}
+
 bool ProfileSet::setUnknownDefault(ChipModel model)
 {
     if (model == ChipModel::Auto) {
@@ -190,6 +202,9 @@ bool parseProfiles(std::string_view text, ProfilesRead& read)
     if (const auto index = defaults.oneOf("unknown", modelKeys)) {
         set.setUnknownDefault(modelFromKeyIndex(*index));
     }
+    if (const auto index = defaults.oneOf("clock", clockKeys)) {
+        set.setPreferredClock(*index == 1 ? ClockMode::Ntsc : ClockMode::Pal);
+    }
     return true;
 }
 
@@ -221,6 +236,7 @@ std::string serializeProfiles(const ProfileSet& profiles, std::string_view prese
     defaults.string("6581", profiles.defaults().for6581);
     defaults.string("8580", profiles.defaults().for8580);
     defaults.string("unknown", modelKey(profiles.defaults().unknown));
+    defaults.string("clock", clockKeys[profiles.defaults().clock == ClockMode::Ntsc ? 1 : 0]);
 
     yyjson_mut_val* list = yyjson_mut_arr(doc.get());
     yyjson_mut_obj_add_val(doc.get(), root, "profiles", list);

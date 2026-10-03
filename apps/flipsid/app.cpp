@@ -894,7 +894,7 @@ void App::runDebugAction()
     // The same commands the UI would give.
     ui::Commands commands;
     if (action == "ab") {
-        commands.engine = ui::toggledEngine(player_->snapshot().requestedEngine);
+        commands.toggleEngine = true;
     } else if (action == "play" || action == "pause") {
         if ((player_->snapshot().state == PlayState::Playing) == (action == "pause")) {
             commands.playPause = true;
@@ -1160,7 +1160,8 @@ void App::renderFrame()
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-    const ui::Commands commands = mainWindow_.draw(snapshot, outputView(), notice_, libraryView());
+    const ui::Commands commands =
+        mainWindow_.draw(snapshot, outputView(), notice_, libraryView(), profilesView(snapshot));
     const ui::SettingsEdits settingsEdits =
         settingsWindow_.draw(settings_, settingsStatus(snapshot));
     ImGui::Render();
@@ -1217,13 +1218,8 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         scheduler_.requestFrame();
     }
     applyLibraryCommands(c);
+    applyProfileCommands(c);
     // What the panels change is kept for the next launch.
-    if (c.engine) {
-        settings_.engine = *c.engine;
-        settings_.engine.sampleRate = EngineSettings{}.sampleRate; // the output decides it
-        beforePlayer_.requestedEngine = settings_.engine;
-        settingsChanged();
-    }
     if (c.volume || c.muted || c.device) {
         settings_.volume = c.volume.value_or(settings_.volume);
         settings_.muted = c.muted.value_or(settings_.muted);
@@ -1240,7 +1236,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         scheduler_.requestFrame();
     }
     const bool playerCommand = c.playPause || c.stop || c.previousSubtune || c.nextSubtune ||
-                               c.subtune || c.seekMs || c.engine || c.listDevices || c.device ||
+                               c.subtune || c.seekMs || c.listDevices || c.device ||
                                c.reopenOutput || c.volume || c.muted;
     if (!player_ || !playerCommand) {
         return;
@@ -1251,7 +1247,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     // Whatever plays needs the device, and so does every transition, paused or not: the
     // device callback applies its flush, and until then the player stays busy.
     const bool needsDevice = (c.playPause && s.state != PlayState::Playing) || c.stop ||
-                             c.previousSubtune || c.nextSubtune || c.subtune || c.seekMs || c.engine;
+                             c.previousSubtune || c.nextSubtune || c.subtune || c.seekMs;
     if (needsDevice) {
         wakeDevice();
     }
@@ -1288,11 +1284,6 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         logInfo("seek: to %s", ui::formatTime(*c.seekMs).c_str());
         logged_.seekRequested = Clock::now();
         player_->seek(*c.seekMs);
-    }
-    if (c.engine) {
-        logInfo("engine: switching to %s", ui::engineSummary(*c.engine).c_str());
-        logged_.engineRequested = Clock::now();
-        player_->setEngineSettings(*c.engine);
     }
     if (c.listDevices) {
         devices_ = output_->enumerateDevices();

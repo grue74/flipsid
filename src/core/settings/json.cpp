@@ -314,6 +314,28 @@ void mergeMissing(yyjson_mut_doc* doc, yyjson_mut_val* to, yyjson_val* from)
     }
 }
 
+void mergeOver(yyjson_mut_doc* doc, yyjson_mut_val* to, yyjson_val* from)
+{
+    if (!yyjson_mut_is_obj(to) || !yyjson_is_obj(from)) {
+        return;
+    }
+    yyjson_obj_iter iter = yyjson_obj_iter_with(from);
+    while (yyjson_val* key = yyjson_obj_iter_next(&iter)) {
+        yyjson_val* value = yyjson_obj_iter_get_val(key);
+        const char* name = yyjson_get_str(key);
+        const std::size_t length = yyjson_get_len(key);
+        yyjson_mut_val* existing = yyjson_mut_obj_getn(to, name, length);
+        if (existing != nullptr && yyjson_mut_is_obj(existing) && yyjson_is_obj(value)) {
+            mergeOver(doc, existing, value);
+        } else {
+            if (existing != nullptr) {
+                yyjson_mut_obj_remove_keyn(to, name, length);
+            }
+            yyjson_mut_obj_add(to, yyjson_val_mut_copy(doc, key), yyjson_val_mut_copy(doc, value));
+        }
+    }
+}
+
 yyjson_mut_val* missingMembers(yyjson_mut_doc* doc, yyjson_val* from, yyjson_mut_val* known)
 {
     if (!yyjson_is_obj(from)) {

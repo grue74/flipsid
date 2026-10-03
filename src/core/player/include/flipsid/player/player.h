@@ -170,6 +170,23 @@ struct PlayerSnapshot {
     bool busy = false;
 };
 
+// What the player asks a SettingsLookup about a tune: its HVSC MD5, the subtune, and what
+// its header says (SID 1's chip and the clock; Auto for unknown, either or both).
+struct SettingsQuery {
+    std::string_view md5;
+    std::uint32_t subtune = 0;
+    ChipModel chip = ChipModel::Auto;
+    ClockMode clock = ClockMode::Auto;
+};
+
+// Called on the player's worker thread, so it must be safe to call from there: e.g. a
+// lambda holding immutable data by shared_ptr. It may allocate (the worker isn't the
+// audio thread).
+using SettingsLookup = std::function<EngineSettings(const SettingsQuery&)>;
+
+// The query for a subtune of a tune. md5 points into `tune`.
+SettingsQuery settingsQuery(const TuneInfo& tune, std::uint32_t subtune);
+
 class Player {
 public:
     // The player plays into `output`, which must outlive it. The output may be open
@@ -223,8 +240,15 @@ public:
     // Switches the emulation settings. With a tune playing, it continues from the same
     // audible position with a short crossfade, once the new engine has caught up (which
     // takes as long as emulating the tune up to there). sampleRate is ignored: the player
-    // renders at the output's rate.
+    // renders at the output's rate. Ignored while a settings lookup is set.
     void setEngineSettings(const EngineSettings& settings);
+
+    // Where each tune's settings come from instead (SID profiles, DESIGN §4.2): asked
+    // whenever a tune loads or another of its subtunes starts. Call again when what it
+    // answers changes: the playing tune is asked again, and switches over as with
+    // setEngineSettings() if the answer differs. An empty lookup goes back to
+    // setEngineSettings()' settings, starting from the ones playing.
+    void setSettingsLookup(SettingsLookup lookup);
 
     void setVolume(float linear);
     void setMuted(bool muted);

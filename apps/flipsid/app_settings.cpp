@@ -99,6 +99,7 @@ void App::loadSettings(const std::string& prefDir)
         }
         settings_ = std::move(read.settings);
     }
+    loadProfiles(prefDir);
 
     lastDirectory_ = settings_.lastDirectory;
     mainWindow_.setPanelVisibility(settings_.panels);
@@ -111,7 +112,7 @@ void App::loadSettings(const std::string& prefDir)
     // The paths are checked when the Settings window opens, not here: a folder on a
     // network drive that's gone can take seconds to answer, and startup shouldn't wait.
 
-    beforePlayer_.requestedEngine = settings_.engine;
+    beforePlayer_.requestedEngine = profiles_->defaultFor(ChipModel::Auto).engine;
     beforePlayer_.volume = settings_.volume;
     beforePlayer_.muted = settings_.muted;
     beforePlayer_.songEnd = songEndOptions();
@@ -166,7 +167,7 @@ void App::restoreWindowPosition()
 
 void App::applyPlayerSettings()
 {
-    player_->setEngineSettings(settings_.engine);
+    installProfiles();
     player_->setVolume(settings_.volume);
     player_->setMuted(settings_.muted);
     if (!settings_.romDirectory.empty()) {
@@ -178,7 +179,7 @@ void App::applyPlayerSettings()
 
 void App::settingsChanged()
 {
-    if (settingsStore_) {
+    if (settingsStore_ || profileStore_) {
         settingsSaveAt_ = Clock::now() + settingsSaveDelay;
     }
 }
@@ -201,6 +202,7 @@ void App::saveSettingsIfDue(Clock::time_point now)
 void App::saveSettings()
 {
     settingsSaveAt_.reset();
+    saveProfiles();
     if (!settingsStore_ || settings_ == savedSettings_) {
         return;
     }
