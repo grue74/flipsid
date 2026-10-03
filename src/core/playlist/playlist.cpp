@@ -311,6 +311,49 @@ void PlayOrder::shuffleFrom(std::optional<std::size_t> first, std::optional<std:
     }
 }
 
+void PlayOrder::update(std::span<const std::optional<std::size_t>> oldOf,
+                       std::optional<std::size_t> current)
+{
+    if (!shuffle_) {
+        order_.resize(oldOf.size());
+        std::iota(order_.begin(), order_.end(), std::size_t{0});
+        return;
+    }
+    // Old numbers to new ones, for what's still there.
+    std::size_t oldSize = 0;
+    for (const auto& old : oldOf) {
+        oldSize = old ? std::max(oldSize, *old + 1) : oldSize;
+    }
+    oldSize = std::max(oldSize, order_.empty() ? 0 : *std::ranges::max_element(order_) + 1);
+    std::vector<std::optional<std::size_t>> newOf(oldSize);
+    std::vector<std::size_t> added;
+    for (std::size_t i = 0; i < oldOf.size(); ++i) {
+        if (oldOf[i]) {
+            newOf[*oldOf[i]] = i;
+        } else {
+            added.push_back(i);
+        }
+    }
+    std::vector<std::size_t> order;
+    for (const std::size_t old : order_) {
+        if (old < newOf.size() && newOf[old]) {
+            order.push_back(*newOf[old]);
+        }
+    }
+    // Added ones at random places after the one playing (all of them when none plays).
+    std::size_t from = 0;
+    if (current) {
+        if (const auto it = std::ranges::find(order, *current); it != order.end()) {
+            from = static_cast<std::size_t>(it - order.begin()) + 1;
+        }
+    }
+    for (const std::size_t entry : added) {
+        std::uniform_int_distribution<std::size_t> place(from, order.size());
+        order.insert(order.begin() + static_cast<std::ptrdiff_t>(place(random_)), entry);
+    }
+    order_ = std::move(order);
+}
+
 std::optional<std::size_t> PlayOrder::next(std::size_t current, RepeatMode repeat)
 {
     if (repeat == RepeatMode::One && current < order_.size()) {

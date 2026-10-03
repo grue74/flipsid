@@ -86,11 +86,12 @@ void App::savePlaylist()
     }
 }
 
-void App::changePlaylist(Playlist playlist, std::optional<std::size_t> playingEntry)
+void App::changePlaylist(Playlist playlist, std::optional<std::size_t> playingEntry,
+                         const std::vector<std::optional<std::size_t>>& oldOf)
 {
     playlist_ = std::make_shared<const Playlist>(std::move(playlist));
     playingEntry_ = playingEntry;
-    playOrder_.reset(playlist_->entries.size(), playingEntry_, settings_.playModes.shuffle);
+    playOrder_.update(oldOf, playingEntry_);
     settingsChanged();
     scheduler_.requestFrame();
 }
@@ -174,21 +175,36 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         const std::size_t before = std::min(c.addToPlaylist->before.value_or(size), size);
         playlist.entries.insert(playlist.entries.begin() + static_cast<std::ptrdiff_t>(before),
                                 c.addToPlaylist->entries.begin(), c.addToPlaylist->entries.end());
+        const std::size_t count = c.addToPlaylist->entries.size();
         std::optional<std::size_t> playing = playingEntry_;
         if (playing && *playing >= before) {
-            *playing += c.addToPlaylist->entries.size();
+            *playing += count;
         }
-        logInfo("playlist: added %zu entries at %zu", c.addToPlaylist->entries.size(), before + 1);
-        changePlaylist(std::move(playlist), playing);
+        std::vector<std::optional<std::size_t>> oldOf(playlist.entries.size());
+        for (std::size_t i = 0; i < oldOf.size(); ++i) {
+            if (i < before) {
+                oldOf[i] = i;
+            } else if (i >= before + count) {
+                oldOf[i] = i - count;
+            }
+        }
+        logInfo("playlist: added %zu entries at %zu", count, before + 1);
+        changePlaylist(std::move(playlist), playing, oldOf);
     }
     if (c.removeFromPlaylist && !c.removeFromPlaylist->empty()) {
         Playlist playlist = *playlist_;
+        std::vector<std::optional<std::size_t>> oldOf;
+        for (std::size_t i = 0; i < playlist.entries.size(); ++i) {
+            if (rowAfterRemoving(i, *c.removeFromPlaylist)) {
+                oldOf.push_back(i);
+            }
+        }
         removeEntries(playlist, *c.removeFromPlaylist);
         // The playing entry, gone: what plays goes on, but nothing follows it.
         const std::optional<std::size_t> playing =
             playingEntry_ ? rowAfterRemoving(*playingEntry_, *c.removeFromPlaylist) : std::nullopt;
         logInfo("playlist: removed %zu entries", playlist_->entries.size() - playlist.entries.size());
-        changePlaylist(std::move(playlist), playing);
+        changePlaylist(std::move(playlist), playing, oldOf);
     }
     if (c.moveInPlaylist && !c.moveInPlaylist->rows.empty()) {
         Playlist playlist = *playlist_;
@@ -200,11 +216,12 @@ void App::applyPlaylistCommands(const ui::Commands& c)
             const auto it = std::ranges::find(order, *playingEntry_);
             playing = static_cast<std::size_t>(it - order.begin());
         }
-        changePlaylist(std::move(playlist), playing);
+        changePlaylist(std::move(playlist), playing,
+                       std::vector<std::optional<std::size_t>>(order.begin(), order.end()));
     }
     if (c.clearPlaylist && !playlist_->entries.empty()) {
         logInfo("playlist: cleared (%zu entries)", playlist_->entries.size());
-        changePlaylist(Playlist{playlist_->name, {}}, std::nullopt);
+        changePlaylist(Playlist{playlist_->name, {}}, std::nullopt, {});
     }
     if (c.playEntry) {
         playEntry(*c.playEntry);

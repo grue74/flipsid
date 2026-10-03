@@ -2,6 +2,7 @@
 
 #include "widgets.h"
 
+#include <flipsid/ui/format.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/search_format.h>
 #include <flipsid/ui/search_panel.h>
@@ -275,6 +276,7 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
     const double now = ImGui::GetTime();
     liked_ = library.liked;
     playingList_ = library.playingList;
+    marking_ = marksPlaying(player);
 
     // Only the results of the query sent last: an older query's are stale.
     if (library.searchResults && library.searchResults != shown_ &&
@@ -945,7 +947,8 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             // the playing colour and a mark in a gutter every row has, so the title doesn't
             // move.
             const bool playing =
-                playingList_ == PlayList::Library && playingMd5_ && tune.md5 == *playingMd5_;
+                marking_ && playingList_ == PlayList::Library && playingMd5_ &&
+                tune.md5 == *playingMd5_;
             if (playing) {
                 ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
                 ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());

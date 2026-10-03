@@ -115,14 +115,22 @@ private:
 
 // The order entries play in: the playlist's, or shuffled. Shuffled, every entry plays once
 // before any plays again (with Repeat All, a new order then, which doesn't start with the
-// one that just played). Entries are numbers into the playlist; after the playlist changes,
-// reset() again.
+// one that just played). The order is made when playing starts (or shuffle is turned on,
+// or an entry is picked by hand), from that entry. Entries are numbers into the playlist;
+// when it changes, update() keeps the order's place.
 class PlayOrder {
 public:
     // A new order for `count` entries, starting from `current` when given (shuffled, it's
     // the first of the order). `seed`: shuffles repeat for tests.
     void reset(std::size_t count, std::optional<std::size_t> current, bool shuffle,
                std::uint32_t seed = std::random_device{}());
+
+    // The playlist changed: for each new entry its old number, nullopt for one just added.
+    // What's left of the order keeps its sequence, without the entries removed; added ones
+    // go into the part not played yet, after `current` (shuffled: at random places in it,
+    // so they play this round; in order: where the playlist has them).
+    void update(std::span<const std::optional<std::size_t>> oldOf,
+                std::optional<std::size_t> current);
 
     // The entry after `current` (or before it), by the order and the repeat mode; nullopt
     // at either end without Repeat All. With Repeat One, next() is `current` itself:

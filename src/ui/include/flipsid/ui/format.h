@@ -83,6 +83,13 @@ std::string profileSourceText(ProfileSource source, const TuneInfo* tune);
 // unknown" (or "PAL/NTSC").
 std::string clockSourceText(ClockSource source, const TuneInfo* tune);
 
+// Whether the lists mark what plays (▶ and the playing colour): while it plays or is
+// paused, not once it has stopped, by Stop or at the end of the playlist.
+inline bool marksPlaying(const PlayerSnapshot& player)
+{
+    return player.state == PlayState::Playing || player.state == PlayState::Paused;
+}
+
 // What the audible session emulates and why, in a line (the log, and the status bar's
 // tooltip): "reSIDfp, resample · 6581 (from the tune) · PAL (from the tune) · 44.1 kHz".
 // Each chip shows with its preset ("6581R3 (SOASC) (from the tune)", chipWithPreset()).

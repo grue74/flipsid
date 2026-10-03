@@ -178,7 +178,10 @@ private:
     // settings and saved with them; the panel's edits; playing it.
     void loadPlaylist(const std::string& prefDir);
     void savePlaylist();
-    void changePlaylist(Playlist playlist, std::optional<std::size_t> playingEntry);
+    // `oldOf`: each new entry's old number (nullopt: added), so the play order keeps its
+    // place (PlayOrder::update()).
+    void changePlaylist(Playlist playlist, std::optional<std::size_t> playingEntry,
+                        const std::vector<std::optional<std::size_t>>& oldOf);
     void applyPlaylistCommands(const ui::Commands& commands);
     // Where an entry plays from: the collection's file, else the one it was added from.
     std::string entryFile(const PlaylistEntry& entry) const;

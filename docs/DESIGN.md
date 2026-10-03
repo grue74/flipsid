@@ -2003,6 +2003,13 @@ The modes as built (#153, 2026-10-03) **[PROPOSED]**:
   order (stopping at its ends unless Repeat All); otherwise, and with Left and Right
   always, they step through the tune's subtunes.
 - Turning shuffle on or off starts a new order from the entry that plays.
+- **Shuffle without repeat** plays every entry once, in a random order made when playing
+  starts (from the entry picked, which leads), then stops; no entry twice. Editing the
+  playlist meanwhile keeps the round: entries keep their place in the order, removed ones
+  drop out, and added ones go to random places in the part not played yet, so they play
+  this round (`PlayOrder::update()`). With Repeat All, a new order after each round.
+- **The playing mark** shows while a tune plays or is paused, and goes once it stops, by
+  Stop or at the end of the playlist (decided with the user).
 
 ### 5.3 Tune info viewer (v1)
 

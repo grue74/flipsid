@@ -195,4 +195,52 @@ TEST_CASE("play order: shuffled, each entry once a round, from the one playing")
     CHECK(std::ranges::equal(other.order(), third.order()));
 }
 
+TEST_CASE("play order: an edit while shuffled keeps the round, and new entries play in it")
+{
+    PlayOrder order;
+    order.reset(6, 2, true, 777);
+    // Two played: 2 and the next.
+    const std::size_t second = *order.next(2, RepeatMode::Off);
+    const std::vector<std::size_t> before(order.order().begin(), order.order().end());
+
+    // Two added at the end (new numbers 6 and 7), nothing else moves.
+    std::vector<std::optional<std::size_t>> oldOf;
+    for (std::size_t i = 0; i < 6; ++i) {
+        oldOf.push_back(i);
+    }
+    oldOf.push_back(std::nullopt);
+    oldOf.push_back(std::nullopt);
+    order.update(oldOf, second);
+    REQUIRE(order.order().size() == 8);
+    // What has played stays where it was, at the start; the rest keep their sequence.
+    CHECK(order.order()[0] == before[0]);
+    CHECK(order.order()[1] == before[1]);
+    std::vector<std::size_t> rest;
+    for (const std::size_t e : order.order()) {
+        if (e < 6) {
+            rest.push_back(e);
+        }
+    }
+    CHECK(rest == before);
+    // Played out from here: every entry once, the new ones included, nothing twice.
+    std::set<std::size_t> played{before[0], second};
+    std::size_t current = second;
+    while (const auto next = order.next(current, RepeatMode::Off)) {
+        CHECK(played.insert(*next).second);
+        current = *next;
+    }
+    CHECK(played.size() == 8);
+
+    // One removed (old 3) and the rest renumbered.
+    oldOf = {0, 1, 2, 4, 5, 6, 7};
+    order.update(oldOf, std::nullopt);
+    CHECK(order.order().size() == 7);
+    // Not shuffled: the playlist's order.
+    PlayOrder plain;
+    plain.reset(3, 0, false);
+    const std::vector<std::optional<std::size_t>> grown{0, std::nullopt, 1, 2};
+    plain.update(grown, 0);
+    CHECK(std::ranges::equal(plain.order(), std::vector<std::size_t>{0, 1, 2, 3}));
+}
+
 } // namespace flipsid

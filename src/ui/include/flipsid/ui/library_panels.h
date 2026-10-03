@@ -105,6 +105,7 @@ private:
     std::optional<library::Md5> playingMd5_;
     std::uint32_t playingSubtune_ = 0;
     PlayList playingList_ = PlayList::Library;
+    bool marking_ = false; // marksPlaying()
 };
 
 class TuneInfoPanel {

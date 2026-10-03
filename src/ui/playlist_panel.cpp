@@ -245,7 +245,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
 
     const auto& entries = playlist_->entries;
     const LibraryIndex* index = library.index.get();
-    const bool playlistPlays = library.playingList == PlayList::Playlist;
+    const bool playlistPlays = library.playingList == PlayList::Playlist && marksPlaying(player);
     bool rowTarget = false; // a row took the drop target this frame
 
     const auto acceptDrop = [&](std::optional<std::size_t> before, ImGuiDragDropFlags flags) {

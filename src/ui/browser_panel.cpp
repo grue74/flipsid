@@ -507,7 +507,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     const auto tune = tree_.likedTune(song);
     const LibraryTune* t = tune ? &index.tune(*tune) : nullptr;
     const std::string name = t != nullptr ? tuneTitle(*t) : fileNameOf(s);
-    const bool playing = playingList_ == PlayList::LikedSongs && playingMd5_ &&
+    const bool playing = marking_ && playingList_ == PlayList::LikedSongs && playingMd5_ &&
                          s.md5 == *playingMd5_ && playingSubtune_ == s.subtune;
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
@@ -759,7 +759,8 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 // Only when it was played from the library: one from Liked Songs (or a
                 // playlist) is marked there.
                 const bool playing =
-                    playingList_ == PlayList::Library && playingMd5_ && tune.md5 == *playingMd5_;
+                    marking_ && playingList_ == PlayList::Library && playingMd5_ &&
+                    tune.md5 == *playingMd5_;
                 // A name made from the file name, or HVSC's "<?>", is dimmed, as in Search.
                 const bool dimName = !tune.hasHeader || isUnknownText(text.name);
                 if (playing) {
@@ -983,6 +984,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         playingMd5_ = playingTune_ ? library::Md5::fromHex(playingTune_->md5) : std::nullopt;
     }
     playingSubtune_ = player.subtune;
+    marking_ = marksPlaying(player);
     playingList_ = library.playingList;
     syncSelection(selection);
     if (pendingReveal_ && tree_.index() != nullptr) {
