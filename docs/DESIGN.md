@@ -2047,10 +2047,13 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      with the Engine panel as the profile editor (#150, 2026-10-03), §4.2.
 5. **User song lengths**: overlay, editor.
 6. **Polish**: theme, platform integration, packaging (DMG, zip/installer, AppImage).
-   - Bug (#212, reported 2026-10-03): on macOS flipSID starts behind other apps and last
-     in Cmd+Tab, so it wasn't activated. Look for an SDL3 way first (SDL_RaiseWindow,
-     SDL_HINT_MAC_BACKGROUND_APP), else `setActivationPolicy(.regular)` and
-     `activate()` as the user's screenshot app does. **[OPEN]**
+   - Fixed (#212, 2026-10-03): on macOS flipSID started behind other apps and last in
+     Cmd+Tab when launched as the bundle's executable (a terminal, `scripts/run.sh`).
+     Since macOS 14 SDL3 leaves activation to the launcher (SDL issue 10340), which
+     Finder and `open` do and a shell doesn't. `SDL_RaiseWindow()` right after
+     `SDL_ShowWindow()` activates the app (SDL's `activateIgnoringOtherApps`), so no
+     Objective-C is needed. Checked with System Events' frontmost process: iTerm2
+     before, flipSID after, both launched directly and with `open`.
 7. **Ultimate output**: play the current tune on a 1541 Ultimate-II+ / Ultimate 64 (§7.1).
 
 ## 7. Hardware integration (post-v1, designed for now)

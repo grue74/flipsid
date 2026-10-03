@@ -567,6 +567,12 @@ bool App::initVideo(bool visible, const char* iniPath)
 
     if (visible) {
         SDL_ShowWindow(window_);
+        // Since macOS 14 SDL leaves activation to whoever launched the app (SDL issue
+        // 10340). Finder and `open` do it; started as the bundle's executable (from a
+        // terminal, scripts/run.sh), flipSID came up behind the terminal and last in
+        // Cmd+Tab. Raising a visible window activates the app (SDL's
+        // SDL_HINT_WINDOW_ACTIVATE_WHEN_RAISED, on by default).
+        SDL_RaiseWindow(window_);
     }
     updateVisibility();
     scheduler_.noteInput();
