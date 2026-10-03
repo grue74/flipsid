@@ -498,6 +498,7 @@ const PlayerSnapshot& Player::snapshot()
     s.songEnd = d.songEnd;
     s.songsEnded = w.songsEnded;
     s.lastEnd = w.lastEnd;
+    s.endStops = w.endStops;
 
     // Until the worker has taken the latest request, show that; after, what the worker
     // settled on (it goes back to the playing settings if the new ones fail).

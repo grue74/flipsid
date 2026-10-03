@@ -27,6 +27,7 @@
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
 #include <flipsid/playlist/liked_songs.h>
+#include <flipsid/playlist/playlist.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
 #include <flipsid/settings/settings.h>
@@ -173,6 +174,20 @@ private:
     void saveLiked();
     void applyLike(const ui::LikeRequest& request);
 
+    // The playlist (app_playlist.cpp, DESIGN §4.4): playlist.json, loaded with the
+    // settings and saved with them; the panel's edits; playing it.
+    void loadPlaylist(const std::string& prefDir);
+    void savePlaylist();
+    void changePlaylist(Playlist playlist, std::optional<std::size_t> playingEntry);
+    void applyPlaylistCommands(const ui::Commands& commands);
+    // Where an entry plays from: the collection's file, else the one it was added from.
+    std::string entryFile(const PlaylistEntry& entry) const;
+    void playEntry(std::size_t row);
+    // Moves on when what the playlist plays has ended.
+    void updatePlaylist(const PlayerSnapshot& snapshot);
+    // Files and folders dropped on the Playlist panel.
+    void addFilesToPlaylist(const std::vector<std::string>& paths);
+
     // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
     // settings and saved with them; the player's settings lookup, which resolves each
     // tune's profile and clock; what the Engine panel shows and asks for.
@@ -258,6 +273,16 @@ private:
     std::shared_ptr<const LikedSongs> liked_ = std::make_shared<const LikedSongs>();
     // The list the last tune was opened from, for the lists' playing marks.
     ui::PlayList playingList_ = ui::PlayList::Library;
+
+    std::unique_ptr<PlaylistStore> playlistStore_; // null without a settings directory
+    std::shared_ptr<const Playlist> playlist_ = std::make_shared<const Playlist>();
+    Playlist savedPlaylist_; // what the file has
+    std::optional<std::size_t> playingEntry_; // when playingList_ is Playlist
+    PlayOrder playOrder_;
+    PlayModes playModes_;
+    std::uint32_t endStopsSeen_ = 0; // PlayerSnapshot::endStops
+    // SongEndOptions::advanceSubtunes: off while a playlist plays one subtune of a tune.
+    bool advanceSubtunes_ = true;
     LikedSongs savedLiked_; // what the file has
 
     std::unique_ptr<ProfileStore> profileStore_; // null without a settings directory
@@ -281,7 +306,8 @@ private:
     // path> (select a tune in the Browser), play:<HVSC path>, search:<text> (as if typed),
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
-    // playselected, filters (open the Filters popup), like (like or unlike what plays, as L).
+    // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
+    // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1).
     void runDebugAction();
     int debugActions_ = 0;
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp

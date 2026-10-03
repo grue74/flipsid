@@ -19,6 +19,7 @@ add_executable(flipsid
     app.cpp
     app_library.cpp
     app_liked.cpp
+    app_playlist.cpp
     app_profiles.cpp
     app_settings.cpp
     app_song_end.cpp

@@ -18,6 +18,8 @@
 #include <flipsid/ui/tune_details.h>
 
 #include <array>
+#include <functional>
+#include <vector>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -28,6 +30,26 @@
 namespace flipsid::ui {
 
 struct Commands;
+
+// A playlist entry for a tune of the index (subtune 0: the whole tune), with its paths and
+// names as hints; and one for a liked song.
+PlaylistEntry playlistEntry(const library::LibraryIndex& index, std::uint32_t tune,
+                            std::uint32_t subtune);
+PlaylistEntry playlistEntry(const LikedSong& song, const library::LibraryIndex* index);
+
+// Dragging tunes between the panels (ImGui's payloads are plain bytes): the source puts
+// what it drags here and sends dragPayload; the playlist takes them when dropped.
+inline constexpr const char* dragPayload = "FLIPSID_TUNES";
+std::vector<PlaylistEntry>& draggedTunes();
+// Starts a drag of `entries` from the item just drawn, with a label for the tooltip. Call
+// after the item; does nothing when it isn't being dragged. `entries` is called only then
+// (a folder's thousands of tunes are made once, at the start of a drag).
+void dragTunes(const std::function<std::vector<PlaylistEntry>()>& entries, const char* label);
+
+// The "Add to Playlist" items of a tune's menu: the whole tune, and for a tune with
+// several subtunes a submenu with one each. Returns what was picked.
+std::optional<PlaylistAdd> addToPlaylistMenu(const library::LibraryIndex& index,
+                                             std::uint32_t tune);
 
 // The "Like" item of a tune's context menu (Liked Songs, DESIGN §4.4): a toggle for a tune
 // with one subtune, else a submenu with one per subtune. `file` is where it plays from
@@ -55,6 +77,10 @@ private:
     void drawLikedRow(std::size_t row, std::uint32_t song, bool selected, Commands& commands,
                       std::optional<std::size_t>& clicked, std::optional<std::size_t>& activated);
     void drawLikedMenu(std::uint32_t song, Commands& commands);
+    // Entries for every tune below a folder (with a filter, the matching ones), and for
+    // every liked song shown.
+    std::vector<PlaylistEntry> folderEntries(std::uint32_t folder) const;
+    std::vector<PlaylistEntry> likedEntries() const;
     // Where a liked song plays from: the collection's file, else the one it was liked from.
     std::string likedFile(std::uint32_t song) const;
     void drawStatus(const LibraryView& library);

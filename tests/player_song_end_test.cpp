@@ -266,6 +266,35 @@ TEST_CASE("Player ends each subtune at its length, plays the next, and stops aft
     CHECK(player.snapshot().subtune == 3);
 }
 
+TEST_CASE("Player stops after any subtune when subtunes don't advance (a playlist entry)")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    SongEndOptions options = endAfter(500);
+    options.advanceSubtunes = false;
+    player.setEngineSettings(resid());
+    player.setSongEnd(options);
+    player.load(makeSweepPsid(), "sweep.sid", 2);
+    REQUIRE(waitUntilIdle(player, patience));
+    CHECK(player.snapshot().endStops == 0);
+
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.state == PlayState::Stopped && !s.busy;
+    }, patience));
+    const PlayerSnapshot& s = player.snapshot();
+    CHECK(s.subtune == 2); // not on to 3
+    CHECK(s.songsEnded == 1);
+    CHECK(s.endStops == 1);
+    CHECK(rig.output.paused());
+
+    // A load plays again, as a playlist's next entry does.
+    player.load(makeSweepPsid(), "sweep.sid", 3);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& snap) {
+        return snap.state == PlayState::Playing && snap.subtune == 3 && snap.positionMs > 100;
+    }, patience));
+}
+
 TEST_CASE("Player takes lengths from the lookup, and the default where it has none")
 {
     std::mutex mutex;

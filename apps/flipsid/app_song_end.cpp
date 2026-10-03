@@ -57,6 +57,7 @@ SongEndOptions App::songEndOptions() const
     options.silenceSeconds = settings_.silenceSeconds;
     options.fadeOutMs = settings_.fadeOutMs;
     options.playForever = settings_.playForever;
+    options.advanceSubtunes = advanceSubtunes_;
     return options;
 }
 

@@ -51,33 +51,61 @@ std::vector<std::size_t> sortedUnique(std::span<const std::size_t> rows, std::si
 
 } // namespace
 
-std::size_t moveEntries(Playlist& playlist, std::span<const std::size_t> rows, std::size_t before)
+std::vector<std::size_t> movedOrder(std::size_t size, std::span<const std::size_t> rows,
+                                    std::size_t before)
 {
-    auto& entries = playlist.entries;
-    const std::vector<std::size_t> moving = sortedUnique(rows, entries.size());
-    before = std::min(before, entries.size());
-    std::vector<PlaylistEntry> moved;
-    std::vector<PlaylistEntry> rest;
+    const std::vector<std::size_t> moving = sortedUnique(rows, size);
+    before = std::min(before, size);
+    std::vector<std::size_t> moved;
+    std::vector<std::size_t> rest;
     std::size_t insertAt = 0;
     std::size_t next = 0;
-    for (std::size_t i = 0; i < entries.size(); ++i) {
+    for (std::size_t i = 0; i < size; ++i) {
         if (i == before) {
             insertAt = rest.size();
         }
         if (next < moving.size() && moving[next] == i) {
-            moved.push_back(std::move(entries[i]));
+            moved.push_back(i);
             ++next;
         } else {
-            rest.push_back(std::move(entries[i]));
+            rest.push_back(i);
         }
     }
-    if (before >= entries.size()) {
+    if (before >= size) {
         insertAt = rest.size();
     }
-    rest.insert(rest.begin() + static_cast<std::ptrdiff_t>(insertAt),
-                std::make_move_iterator(moved.begin()), std::make_move_iterator(moved.end()));
-    entries = std::move(rest);
-    return insertAt;
+    rest.insert(rest.begin() + static_cast<std::ptrdiff_t>(insertAt), moved.begin(), moved.end());
+    return rest;
+}
+
+std::size_t moveEntries(Playlist& playlist, std::span<const std::size_t> rows, std::size_t before)
+{
+    auto& entries = playlist.entries;
+    const std::vector<std::size_t> order = movedOrder(entries.size(), rows, before);
+    std::vector<PlaylistEntry> moved;
+    moved.reserve(order.size());
+    for (const std::size_t old : order) {
+        moved.push_back(std::move(entries[old]));
+    }
+    entries = std::move(moved);
+    // The first moved one is where the first of `rows` (in their order) went.
+    const std::vector<std::size_t> moving = sortedUnique(rows, order.size());
+    if (moving.empty()) {
+        return std::min(before, entries.size());
+    }
+    return static_cast<std::size_t>(std::ranges::find(order, moving.front()) - order.begin());
+}
+
+std::optional<std::size_t> rowAfterRemoving(std::size_t row, std::span<const std::size_t> rows)
+{
+    std::size_t below = 0;
+    for (const std::size_t removed : sortedUnique(rows, std::numeric_limits<std::size_t>::max())) {
+        if (removed == row) {
+            return std::nullopt;
+        }
+        below += removed < row ? 1 : 0;
+    }
+    return row - below;
 }
 
 void removeEntries(Playlist& playlist, std::span<const std::size_t> rows)

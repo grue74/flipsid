@@ -19,6 +19,7 @@
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/library_view.h>
+#include <flipsid/ui/playlist_panel.h>
 #include <flipsid/ui/search_panel.h>
 #include <flipsid/ui/selection.h>
 
@@ -95,6 +96,16 @@ struct Commands {
     // The library's panels (library_panels.h, search_panel.h).
     std::optional<PlayRequest> playFile;        // open this tune from the library
     std::optional<LikeRequest> like;            // Liked Songs: like or unlike a song
+    // The playlist (DESIGN §4.4).
+    std::optional<PlaylistAdd> addToPlaylist;
+    std::optional<std::vector<std::size_t>> removeFromPlaylist; // entries
+    struct PlaylistMove {
+        std::vector<std::size_t> rows;
+        std::size_t before = 0; // moveEntries()
+    };
+    std::optional<PlaylistMove> moveInPlaylist;
+    std::optional<std::size_t> playEntry;
+    bool clearPlaylist = false;
     std::optional<std::string> reveal;          // show this file or folder (UTF-8) in the file manager
     bool refreshLibrary = false;                // check the collection for changes
     bool rereadLibrary = false;                 // read every tune in it again
@@ -130,6 +141,9 @@ public:
     std::map<std::string, bool> panelVisibility() const;
     void setPanelVisibility(const std::map<std::string, bool>& panels);
 
+    // The Playlist panel: where files dropped from the file manager go when dropped on it.
+    const PlaylistPanel& playlistPanel() const { return playlist_; }
+
     // The Search panel, for what the user would otherwise type or click (debug actions).
     SearchPanel& searchPanel() { return search_; }
 
@@ -156,6 +170,7 @@ private:
     bool showBrowser_ = true;
     bool showTuneInfo_ = true;
     bool showSearch_ = true;
+    bool showPlaylist_ = true;
     bool resetLayout_ = false;
     // The dockspace's size last frame, to keep the panels' proportions when it changes.
     float dockWidth_ = 0.0f;
@@ -188,6 +203,7 @@ private:
     BrowserPanel browser_;
     TuneInfoPanel tuneInfo_;
     SearchPanel search_;
+    PlaylistPanel playlist_;
 };
 
 // Liking or unliking the subtune that's heard; nullopt when nothing is (or there are no

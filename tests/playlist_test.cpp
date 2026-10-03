@@ -75,6 +75,17 @@ TEST_CASE("playlist: moving and removing entries")
     CHECK(titles(p) == "bde");
 }
 
+TEST_CASE("playlist: following an entry through a move and a removal")
+{
+    const std::vector<std::size_t> bc{1, 2};
+    const std::vector<std::size_t> order = movedOrder(6, bc, 5); // abcdef -> adebcf
+    CHECK(order == std::vector<std::size_t>{0, 3, 4, 1, 2, 5});
+    const std::vector<std::size_t> gone{0, 3};
+    CHECK(rowAfterRemoving(4, gone) == std::size_t{2});
+    CHECK(rowAfterRemoving(3, gone) == std::nullopt);
+    CHECK(rowAfterRemoving(1, gone) == std::size_t{0});
+}
+
 TEST_CASE("playlist.json: round trip, whole tunes and subtunes")
 {
     Playlist p;

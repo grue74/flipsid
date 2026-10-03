@@ -10,6 +10,7 @@
 #include <flipsid/ui/context.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/search_format.h>
 #include <flipsid/ui/theme.h>
 #include <flipsid/version.h>
@@ -844,7 +845,10 @@ void App::handleEvent(const SDL_Event& event)
         return;
 
     case SDL_EVENT_DROP_FILE:
-        if (event.drop.data) {
+        // On the Playlist panel: added to it. Anywhere else: played.
+        if (event.drop.data && mainWindow_.playlistPanel().contains(event.drop.x, event.drop.y)) {
+            addFilesToPlaylist({event.drop.data});
+        } else if (event.drop.data) {
             openFile(event.drop.data, "drop");
         }
         return;
@@ -954,6 +958,22 @@ void App::runDebugAction()
         // The Browser's filter box, as if typed.
         mainWindow_.setBrowserFilter(action.substr(14));
         commands.browserFilter = action.substr(14);
+    } else if (action.starts_with("addtoplaylist:")) {
+        // A tune by HVSC path, "#<n>" after it for one subtune.
+        std::string path = action.substr(14);
+        std::uint32_t subtune = 0;
+        if (const auto hash = path.rfind('#'); hash != std::string::npos) {
+            subtune = static_cast<std::uint32_t>(std::atoi(path.c_str() + hash + 1));
+            path.resize(hash);
+        }
+        const auto index = library_ ? library_->index() : nullptr;
+        if (const auto tune = index ? index->findPath(path) : std::nullopt) {
+            commands.addToPlaylist = ui::PlaylistAdd{{ui::playlistEntry(*index, *tune, subtune)}, std::nullopt};
+        } else {
+            logWarn("debug action: the library has no %s", path.c_str());
+        }
+    } else if (action.starts_with("playentry:")) {
+        commands.playEntry = static_cast<std::size_t>(std::max(std::atoi(action.c_str() + 10) - 1, 0));
     } else if (action.starts_with("reveal:") || action.starts_with("play:")) {
         // A tune by HVSC path: shown in the Browser, or played.
         const bool play = action.starts_with("play:");
@@ -1048,6 +1068,7 @@ void App::updatePlayer()
     }
     pollOutputEvents();
     logPlayerChanges(snapshot);
+    updatePlaylist(snapshot);
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);
     updateDeviceIdle(snapshot);
 }
@@ -1384,6 +1405,10 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     scheduler_.requestFrame();
     // Opened, dropped or from the command line: the library's, unless a list says otherwise.
     playingList_ = ui::PlayList::Library;
+    if (!advanceSubtunes_) {
+        advanceSubtunes_ = true;
+        applySongEnd();
+    }
     if (std::filesystem::is_directory(fsPath, error)) {
         logInfo("open (%.*s): %s is a folder; folders get added with playlists",
                 static_cast<int>(source.size()), source.data(), fullPath.c_str());

@@ -164,6 +164,8 @@ ui::LibraryView App::libraryView()
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
     view.liked = liked_;
     view.playingList = playingList_;
+    view.playlist = playlist_;
+    view.playingEntry = playingEntry_;
     if (library_) {
         view.index = library_->index();
         view.searchResults = library_->searchResults();
@@ -219,6 +221,7 @@ void App::applyLibraryCommands(const ui::Commands& c)
     if (c.like) {
         applyLike(*c.like);
     }
+    applyPlaylistCommands(c);
     if (c.reveal) {
         std::string error;
         if (!revealInFileManager(pathOf(*c.reveal), error)) {

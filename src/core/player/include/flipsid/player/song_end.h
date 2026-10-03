@@ -41,6 +41,9 @@ struct SongEndOptions {
     std::uint32_t fadeOutMs = 0;
     // Neither the length nor silence ends anything.
     bool playForever = false;
+    // At a subtune's end the tune's next subtune plays; false: the player stops there, as
+    // after the last one (a playlist entry of one subtune, DESIGN §4.4).
+    bool advanceSubtunes = true;
 
     bool operator==(const SongEndOptions&) const = default;
 };

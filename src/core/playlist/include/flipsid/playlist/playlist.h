@@ -63,6 +63,13 @@ struct Playlist {
 // first of them is now.
 std::size_t moveEntries(Playlist& playlist, std::span<const std::size_t> rows, std::size_t before);
 
+// The same move on numbers: for each new place, the entry's old one. So whoever keeps an
+// entry's number (the playing one) can find it again after a move.
+std::vector<std::size_t> movedOrder(std::size_t size, std::span<const std::size_t> rows,
+                                    std::size_t before);
+// Where entry `row` is after removing `rows`; nullopt when it was one of them.
+std::optional<std::size_t> rowAfterRemoving(std::size_t row, std::span<const std::size_t> rows);
+
 // Removes the entries at `rows` (any order).
 void removeEntries(Playlist& playlist, std::span<const std::size_t> rows);
 

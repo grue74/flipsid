@@ -1509,6 +1509,26 @@ subtune**. **[PROPOSED]**
   when there are two), else its file. That reverses the order planned above (the path
   hint first), since an MD5 lookup in the index is as cheap as a path lookup and survives
   moved files. **[PROPOSED]**
+- **The Playlist panel** (#152, 2026-10-03), under the Browser in the default layout (as
+  foobar2000 has them; the middle column was too short for three panels): title (a
+  subtune entry's number after it, dim, as in Liked Songs), author, length (the
+  entry's subtune, or a whole tune's start subtune) and chip, with the playing mark when
+  it plays from here. Rows select like a file manager's (click, Cmd/Ctrl, Shift), are
+  dragged to reorder, play with Enter or a double click, and go with Delete; the menu
+  has Play, Remove, Move to Top/Bottom, Like, the copies and Clear Playlist. Tunes come
+  in by "Add to Playlist" (a whole tune) and "Add Subtune to Playlist" in the Browser's
+  and Search's menus, "Add N Tunes to Playlist" on a folder, Liked Songs' "Add to
+  Playlist" and "Add All to Playlist", by dragging rows from those panels (in front of
+  the row dropped on, or after it on its lower half), and by dropping files and folders
+  from the file manager onto the panel (folders with everything in them, in name order;
+  files in the collection by its index, others read for their MD5 and names, on the UI
+  thread). Dropped anywhere else, a file plays, as before. **[PROPOSED]**
+- **Playing it**: an entry plays through `openFile()` with the list remembered; when it
+  ends (the player stops by itself: `PlayerSnapshot::endStops`), the next entry by the
+  play order plays. A subtune entry, or a whole tune with all subtunes off, plays with
+  `SongEndOptions::advanceSubtunes` off, so the player stops after that one subtune
+  instead of going on to the tune's next. Edits keep the playing entry's place; a removed
+  playing entry plays to its end and nothing follows. **[PROPOSED]**
 - **Play order** (`PlayOrder`): the playlist's, or shuffled, every entry once a round,
   starting from the one playing; with Repeat All a new round that doesn't start with the
   one that just played. An entry that ends gets the next one (itself with Repeat One);

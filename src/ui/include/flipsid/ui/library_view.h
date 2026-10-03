@@ -11,10 +11,14 @@
 #include <flipsid/library/search.h>
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/playlist/liked_songs.h>
+#include <flipsid/playlist/playlist.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace flipsid::ui {
 
@@ -40,6 +44,13 @@ struct LikeRequest {
     std::string file; // UTF-8
 };
 
+// Entries for the playlist, from the Browser, Search, Liked Songs or files, put in front
+// of entry `before` (nullopt: at the end).
+struct PlaylistAdd {
+    std::vector<PlaylistEntry> entries;
+    std::optional<std::size_t> before;
+};
+
 struct LibraryView {
     // Null until the first index is built (a few seconds on the very first scan).
     std::shared_ptr<const library::LibraryIndex> index;
@@ -55,6 +66,10 @@ struct LibraryView {
     bool filterBusy = false;
     // The list what plays was started from (PlayList).
     PlayList playingList = PlayList::Library;
+    // The playlist, and the entry that plays when playingList is Playlist. Null in the unit
+    // tests that don't show one.
+    std::shared_ptr<const Playlist> playlist;
+    std::optional<std::size_t> playingEntry;
     // Liked Songs; null when there are none to show (the unit tests).
     std::shared_ptr<const LikedSongs> liked;
     // What plays when Songlengths.md5 doesn't know a subtune (Settings).

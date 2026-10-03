@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The app's side of the playlist (app.h, DESIGN §4.4): playlist.json in the settings
+// directory, loaded with the settings and saved with them; the Playlist panel's edits;
+// playing an entry and moving on when it ends; and files and folders dropped on the panel.
+
+#include "app.h"
+
+#include <flipsid/common/file_io.h>
+#include <flipsid/library/md5.h>
+#include <flipsid/library/tune_info.h>
+#include <flipsid/log/log.h>
+#include <flipsid/ui/library_panels.h>
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <exception>
+#include <filesystem>
+#include <system_error>
+#include <utility>
+
+namespace flipsid {
+namespace {
+
+// Tune files are no bigger than this (the player's and the scanner's limit too).
+constexpr std::uintmax_t maxTuneBytes = 4 * 1024 * 1024;
+
+bool isTuneFile(const std::filesystem::path& path)
+{
+    std::string ext = fileio::utf8FromPath(path.extension());
+    std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return std::tolower(c); });
+    return ext == ".sid" || ext == ".psid" || ext == ".rsid" || ext == ".mus" || ext == ".str";
+}
+
+} // namespace
+
+void App::loadPlaylist(const std::string& prefDir)
+{
+    if (prefDir.empty()) {
+        return; // loadSettings() said nothing is saved
+    }
+    std::filesystem::path file;
+    try {
+        file = fileio::pathFromUtf8(prefDir) / "playlist.json";
+    } catch (const std::exception&) {
+        logWarn("playlist: the settings directory's name isn't UTF-8; not saving it");
+        return;
+    }
+    playlistStore_ = std::make_unique<PlaylistStore>(std::move(file));
+    PlaylistStore::Status status{};
+    PlaylistRead read = playlistStore_->load(&status);
+    const std::string name = fileio::utf8FromPath(playlistStore_->path());
+    switch (status) {
+    case PlaylistStore::Status::Loaded:
+        logInfo("playlist: %zu entries, from %s", read.playlist.entries.size(), name.c_str());
+        break;
+    case PlaylistStore::Status::Missing:
+        break;
+    case PlaylistStore::Status::Corrupt:
+        logWarn("playlist: %s isn't a playlist; starting empty", name.c_str());
+        break;
+    case PlaylistStore::Status::Unreadable:
+        logWarn("playlist: %s can't be read; not saving it this session", name.c_str());
+        break;
+    }
+    for (const std::string& note : read.notes) {
+        logWarn("playlist: %s", note.c_str());
+    }
+    savedPlaylist_ = read.playlist;
+    playlist_ = std::make_shared<const Playlist>(std::move(read.playlist));
+    playOrder_.reset(playlist_->entries.size(), std::nullopt, playModes_.shuffle);
+}
+
+void App::savePlaylist()
+{
+    if (!playlistStore_ || *playlist_ == savedPlaylist_) {
+        return;
+    }
+    std::string error;
+    if (playlistStore_->save(*playlist_, error)) {
+        savedPlaylist_ = *playlist_;
+        logInfo("playlist: saved, %zu entries", playlist_->entries.size());
+    } else {
+        logError("playlist: couldn't save: %s", error.c_str());
+    }
+}
+
+void App::changePlaylist(Playlist playlist, std::optional<std::size_t> playingEntry)
+{
+    playlist_ = std::make_shared<const Playlist>(std::move(playlist));
+    playingEntry_ = playingEntry;
+    playOrder_.reset(playlist_->entries.size(), playingEntry_, playModes_.shuffle);
+    settingsChanged();
+    scheduler_.requestFrame();
+}
+
+std::string App::entryFile(const PlaylistEntry& entry) const
+{
+    if (library_) {
+        if (const auto index = library_->index()) {
+            const auto tunes = index->findMd5(entry.md5);
+            std::optional<std::uint32_t> found;
+            for (const std::uint32_t tune : tunes) {
+                if (!found || index->tune(tune).path == entry.hvscPath) {
+                    found = tune;
+                }
+            }
+            if (found) {
+                if (std::string file = fileio::utf8FromPath(index->filePath(index->tune(*found)));
+                    !file.empty()) {
+                    return file;
+                }
+            }
+        }
+    }
+    return entry.file;
+}
+
+void App::playEntry(std::size_t row)
+{
+    if (row >= playlist_->entries.size()) {
+        return;
+    }
+    const PlaylistEntry& entry = playlist_->entries[row];
+    const std::string file = entryFile(entry);
+    if (file.empty()) {
+        notice_ = "That playlist entry isn't in the collection, and its file isn't known.";
+        logWarn("playlist: entry %zu (%s) has no file to play", row + 1, entry.md5.hex().c_str());
+        scheduler_.requestFrame();
+        return;
+    }
+    logInfo("playlist: playing entry %zu of %zu", row + 1, playlist_->entries.size());
+    openFile(file, "playlist", static_cast<int>(entry.subtune), false);
+    // After openFile(), which says the library.
+    playingList_ = ui::PlayList::Playlist;
+    playingEntry_ = row;
+    // A subtune entry plays just that subtune; a whole tune all of them, or only its start
+    // one.
+    advanceSubtunes_ = entry.subtune == 0 && playModes_.allSubtunes;
+    applySongEnd();
+    if (std::ranges::find(playOrder_.order(), row) == playOrder_.order().end() ||
+        playModes_.shuffle) {
+        // Picked by hand: a shuffled order starts again from it.
+        playOrder_.reset(playlist_->entries.size(), row, playModes_.shuffle);
+    }
+}
+
+void App::updatePlaylist(const PlayerSnapshot& s)
+{
+    if (s.endStops == endStopsSeen_) {
+        return;
+    }
+    endStopsSeen_ = s.endStops;
+    if (playingList_ != ui::PlayList::Playlist || !playingEntry_) {
+        return; // played from the library: the player has stopped after the tune, as before
+    }
+    if (playModes_.stopAfterCurrent) {
+        logInfo("playlist: stopped after the entry, as asked");
+        return;
+    }
+    if (const auto next = playOrder_.next(*playingEntry_, playModes_.repeat)) {
+        playEntry(*next);
+    } else {
+        logInfo("playlist: played to its end");
+    }
+}
+
+void App::applyPlaylistCommands(const ui::Commands& c)
+{
+    if (c.addToPlaylist && !c.addToPlaylist->entries.empty()) {
+        Playlist playlist = *playlist_;
+        const std::size_t size = playlist.entries.size();
+        const std::size_t before = std::min(c.addToPlaylist->before.value_or(size), size);
+        playlist.entries.insert(playlist.entries.begin() + static_cast<std::ptrdiff_t>(before),
+                                c.addToPlaylist->entries.begin(), c.addToPlaylist->entries.end());
+        std::optional<std::size_t> playing = playingEntry_;
+        if (playing && *playing >= before) {
+            *playing += c.addToPlaylist->entries.size();
+        }
+        logInfo("playlist: added %zu entries at %zu", c.addToPlaylist->entries.size(), before + 1);
+        changePlaylist(std::move(playlist), playing);
+    }
+    if (c.removeFromPlaylist && !c.removeFromPlaylist->empty()) {
+        Playlist playlist = *playlist_;
+        removeEntries(playlist, *c.removeFromPlaylist);
+        // The playing entry, gone: what plays goes on, but nothing follows it.
+        const std::optional<std::size_t> playing =
+            playingEntry_ ? rowAfterRemoving(*playingEntry_, *c.removeFromPlaylist) : std::nullopt;
+        logInfo("playlist: removed %zu entries", playlist_->entries.size() - playlist.entries.size());
+        changePlaylist(std::move(playlist), playing);
+    }
+    if (c.moveInPlaylist && !c.moveInPlaylist->rows.empty()) {
+        Playlist playlist = *playlist_;
+        const std::vector<std::size_t> order =
+            movedOrder(playlist.entries.size(), c.moveInPlaylist->rows, c.moveInPlaylist->before);
+        moveEntries(playlist, c.moveInPlaylist->rows, c.moveInPlaylist->before);
+        std::optional<std::size_t> playing;
+        if (playingEntry_) {
+            const auto it = std::ranges::find(order, *playingEntry_);
+            playing = static_cast<std::size_t>(it - order.begin());
+        }
+        changePlaylist(std::move(playlist), playing);
+    }
+    if (c.clearPlaylist && !playlist_->entries.empty()) {
+        logInfo("playlist: cleared (%zu entries)", playlist_->entries.size());
+        changePlaylist(Playlist{playlist_->name, {}}, std::nullopt);
+    }
+    if (c.playEntry) {
+        playEntry(*c.playEntry);
+    }
+}
+
+void App::addFilesToPlaylist(const std::vector<std::string>& paths)
+{
+    const auto started = std::chrono::steady_clock::now();
+    std::vector<std::filesystem::path> files;
+    for (const std::string& utf8 : paths) {
+        std::filesystem::path path;
+        try {
+            path = fileio::pathFromUtf8(utf8);
+        } catch (const std::exception&) {
+            continue;
+        }
+        std::error_code error;
+        if (std::filesystem::is_directory(path, error)) {
+            // Folders are added with everything in them, in name order.
+            std::vector<std::filesystem::path> found;
+            for (auto it = std::filesystem::recursive_directory_iterator(
+                     path, std::filesystem::directory_options::skip_permission_denied, error);
+                 !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+                if (it->is_regular_file(error) && isTuneFile(it->path())) {
+                    found.push_back(it->path());
+                }
+            }
+            std::ranges::sort(found);
+            files.insert(files.end(), found.begin(), found.end());
+        } else {
+            files.push_back(path);
+        }
+    }
+
+    // A file in the collection comes from the index; any other is read for its MD5 and name.
+    const auto index = library_ ? library_->index() : nullptr;
+    const std::filesystem::path root =
+        index != nullptr && !index->root().empty() ? fileio::pathFromUtf8(index->root())
+                                                   : std::filesystem::path();
+    ui::PlaylistAdd add;
+    std::size_t skipped = 0;
+    std::vector<std::uint8_t> data;
+    for (const std::filesystem::path& file : files) {
+        if (!root.empty()) {
+            const std::filesystem::path relative = file.lexically_relative(root);
+            const std::u8string generic = relative.generic_u8string();
+            const std::string hvscPath = "/" + std::string(generic.begin(), generic.end());
+            if (!relative.empty() && !hvscPath.starts_with("/..")) {
+                if (const auto tune = index->findPath(hvscPath)) {
+                    add.entries.push_back(ui::playlistEntry(*index, *tune, 0));
+                    continue;
+                }
+            }
+        }
+        std::string text;
+        std::string error;
+        if (!fileio::readWholeFile(file, text, error, maxTuneBytes)) {
+            ++skipped;
+            continue;
+        }
+        data.assign(text.begin(), text.end());
+        const auto header = library::parseTuneHeader(data);
+        if (!header) {
+            ++skipped; // not a SID tune
+            continue;
+        }
+        PlaylistEntry entry;
+        entry.md5 = library::hvscMd5(data);
+        entry.file = fileio::utf8FromPath(file);
+        entry.title = header->title;
+        entry.author = header->author;
+        add.entries.push_back(std::move(entry));
+    }
+    logInfo("playlist: %zu dropped files in %.0f ms%s", add.entries.size(),
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
+            skipped != 0 ? (", " + std::to_string(skipped) + " skipped (not SID tunes)").c_str() : "");
+    if (!add.entries.empty()) {
+        ui::Commands commands;
+        commands.addToPlaylist = std::move(add);
+        applyPlaylistCommands(commands);
+    }
+}
+
+} // namespace flipsid

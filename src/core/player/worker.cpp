@@ -1078,12 +1078,12 @@ void Worker::finishSubtune(SongEndReason reason, const char* why, std::optional<
     status_.lastEnd = reason;
     const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
     logInfo("Subtune %u of %u of \"%s\" ended (%s)", subtune_, subtunes, tune_->title.c_str(), why);
-    if (subtune_ < subtunes) {
+    if (endOptions_.advanceSubtunes && subtune_ < subtunes) {
         replaceAt(subtune_ + 1, 0, hold, false);
         return;
     }
-    // The last one: stopped at its start, as after stop(). Player::snapshot() sees
-    // endStops and takes the pause over.
+    // The last one (or any, when subtunes don't advance): stopped at its start, as after
+    // stop(). Player::snapshot() sees endStops and takes the pause over.
     s_.output.setPaused(true);
     ++status_.endStops;
     replaceAt(subtune_, 0, hold, false);

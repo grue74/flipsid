@@ -910,10 +910,15 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
                 select(r, selection);
             }
+            dragTunes([&] { return std::vector<PlaylistEntry>{playlistEntry(index, shown_->hits[r].tune, 0)}; },
+                      tuneTitle(tune).c_str());
             if (ImGui::BeginPopupContextItem("row")) {
                 const bool playable = !index.filePath(tune).empty();
                 if (ImGui::MenuItem("Play", "Enter", false, playable)) {
                     play(r, commands);
+                }
+                if (auto add = addToPlaylistMenu(index, shown_->hits[r].tune)) {
+                    commands.addToPlaylist = std::move(add);
                 }
                 ImGui::Separator();
                 if (ImGui::MenuItem("Copy Path")) {

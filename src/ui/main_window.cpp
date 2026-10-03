@@ -20,7 +20,7 @@ namespace {
 
 constexpr const char* panelNames[] = {nowPlayingPanelName, transportPanelName, enginePanelName,
                                       outputPanelName, browserPanelName, searchPanelName,
-                                      tuneInfoPanelName};
+                                      tuneInfoPanelName, playlistPanelName};
 
 constexpr std::int64_t seekStepMs = 10'000;
 
@@ -53,7 +53,8 @@ bool layoutKnowsAllPanels(ImGuiID dockspace)
 
 // The Browser down the left, tall, as file managers have their trees, with Search as a
 // tab behind it: both are where playing starts, and Cmd/Ctrl+F brings Search to the front.
-// Now Playing and Transport in the middle, where the eye settles; Tune Info over Engine
+// The Playlist under the Browser, which fills it, as foobar2000 has them. Now Playing and
+// Transport in the middle, where the eye settles; Tune Info over Engine
 // and Output on the right. Engine and Output share a node as tabs, since both are set once
 // and then left.
 void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
@@ -76,6 +77,9 @@ void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
     ImGuiID nowPlaying = 0;
     ImGuiID transport = 0;
     ImGui::DockBuilderSplitNode(middle, ImGuiDir_Up, 0.64f, &nowPlaying, &transport);
+    // The split's far side, the Browser's, keeps the central node.
+    ImGuiID playlist = 0;
+    ImGui::DockBuilderSplitNode(browser, ImGuiDir_Down, 0.42f, &playlist, &browser);
     ImGuiID tuneInfo = 0;
     ImGuiID settings = 0;
     // The Engine panel's rows need about 370 points of height; at the default 800-point
@@ -85,6 +89,7 @@ void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
     ImGui::DockBuilderDockWindow(searchPanelName, browser);
     ImGui::DockBuilderDockWindow(browserPanelName, browser);
     ImGui::DockBuilderDockWindow(nowPlayingPanelName, nowPlaying);
+    ImGui::DockBuilderDockWindow(playlistPanelName, playlist);
     ImGui::DockBuilderDockWindow(transportPanelName, transport);
     ImGui::DockBuilderDockWindow(tuneInfoPanelName, tuneInfo);
     // Docked in this order, Engine is the tab in front.
@@ -154,7 +159,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         buildDefaultLayout(dockspace, viewport);
         resetLayout_ = false;
         showNowPlaying_ = showTransport_ = showEngine_ = showOutput_ = true;
-        showBrowser_ = showSearch_ = showTuneInfo_ = true;
+        showBrowser_ = showSearch_ = showTuneInfo_ = showPlaylist_ = true;
     }
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace)) {
         // The first time, the size the layout was saved (or built) at.
@@ -194,10 +199,16 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         if (search.like) {
             commands.like = std::move(search.like);
         }
+        if (search.addToPlaylist) {
+            commands.addToPlaylist = std::move(search.addToPlaylist);
+        }
         commands.redrawIn = search.redrawIn;
         commands.searchShown = std::move(search.shown);
     }
     // Last, so it shows what the Browser or Search selected in this frame.
+    if (showPlaylist_) {
+        playlist_.draw(&showPlaylist_, library, player, selection_, commands);
+    }
     if (showTuneInfo_) {
         if (const auto tune = tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands)) {
             showBrowser_ = true;
@@ -241,7 +252,8 @@ std::map<std::string, bool> MainWindow::panelVisibility() const
             {outputPanelName, showOutput_},
             {browserPanelName, showBrowser_},
             {searchPanelName, showSearch_},
-            {tuneInfoPanelName, showTuneInfo_}};
+            {tuneInfoPanelName, showTuneInfo_},
+            {playlistPanelName, showPlaylist_}};
 }
 
 void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
@@ -252,7 +264,8 @@ void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
                                                    {outputPanelName, &showOutput_},
                                                    {browserPanelName, &showBrowser_},
                                                    {searchPanelName, &showSearch_},
-                                                   {tuneInfoPanelName, &showTuneInfo_}};
+                                                   {tuneInfoPanelName, &showTuneInfo_},
+                                                   {playlistPanelName, &showPlaylist_}};
     for (const auto& [name, show] : known) {
         if (const auto found = panels.find(name); found != panels.end()) {
             *show = found->second;
@@ -379,6 +392,7 @@ void MainWindow::drawMenuBar(Commands& commands)
         ImGui::MenuItem(browserPanelName, nullptr, &showBrowser_);
         ImGui::MenuItem(searchPanelName, nullptr, &showSearch_);
         ImGui::MenuItem(tuneInfoPanelName, nullptr, &showTuneInfo_);
+        ImGui::MenuItem(playlistPanelName, nullptr, &showPlaylist_);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout")) {
             resetLayout_ = true;

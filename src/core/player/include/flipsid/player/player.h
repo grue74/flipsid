@@ -138,6 +138,9 @@ struct PlayerSnapshot {
     // How many subtunes have ended by themselves so far, and why the last one did.
     std::uint32_t songsEnded = 0;
     SongEndReason lastEnd = SongEndReason::Length;
+    // How many times playback has stopped by itself because a tune ended (its last subtune,
+    // or any subtune with SongEndOptions::advanceSubtunes off): what a playlist moves on at.
+    std::uint32_t endStops = 0;
 
     // The settings new sessions use. Differs from engine while a switch is on its way.
     EngineSettings requestedEngine;

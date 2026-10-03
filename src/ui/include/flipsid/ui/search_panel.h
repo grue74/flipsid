@@ -64,6 +64,7 @@ struct SearchCommands {
     std::optional<library::SearchQuery> search; // LibraryService::search()
     std::optional<PlayRequest> play;
     std::optional<LikeRequest> like; // Liked Songs, from a row's menu
+    std::optional<PlaylistAdd> addToPlaylist;
     bool openSettings = false;
     // Draw again after this many seconds even without input (a query held back).
     std::optional<double> redrawIn;

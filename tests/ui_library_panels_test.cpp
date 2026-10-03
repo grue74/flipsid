@@ -81,6 +81,12 @@ struct Fixture {
         if (!commands.like) {
             commands.like = after.like;
         }
+        if (!commands.playEntry) {
+            commands.playEntry = after.playEntry;
+        }
+        if (!commands.removeFromPlaylist) {
+            commands.removeFromPlaylist = after.removeFromPlaylist;
+        }
         return commands;
     }
 
@@ -345,6 +351,51 @@ TEST_CASE("library panels: Liked Songs in the Browser, and liking what plays")
     // Nothing heard: nothing to like.
     playing.tuneHeard = false;
     CHECK_FALSE(f.press(ImGuiKey_L, view, playing).like);
+}
+
+TEST_CASE("library panels: the playlist's keys select, play and remove entries")
+{
+    Fixture f;
+    auto playlist = std::make_shared<Playlist>();
+    for (const char* path : {"/MUSICIANS/H/Hubbard_Rob/Commando.sid", "/DEMOS/Intro.sid"}) {
+        if (const auto tune = f.index->findPath(path)) {
+            playlist->entries.push_back(playlistEntry(*f.index, *tune, 0));
+        }
+    }
+    PlaylistEntry outside;
+    outside.md5 = *library::Md5::fromHex(std::string(32, 'e'));
+    outside.subtune = 2;
+    outside.file = "/elsewhere/Gone.sid";
+    outside.title = "Gone";
+    playlist->entries.push_back(outside);
+    REQUIRE(playlist->entries.size() >= 2);
+
+    LibraryView view = f.view();
+    view.playlist = playlist;
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    REQUIRE(ImGui::FindWindowByName(playlistPanelName) != nullptr);
+
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
+    REQUIRE(f.window.selection().selected().has_value());
+    CHECK(f.window.selection().source() == SelectionModel::Source::Playlist);
+    CHECK(f.selectedPath() == playlist->entries[0].hvscPath);
+    const Commands play = f.press(ImGuiKey_Enter, view, {}, playlistPanelName);
+    CHECK(play.playEntry == std::size_t{0});
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
+    const Commands remove = f.press(ImGuiKey_Delete, view, {}, playlistPanelName);
+    REQUIRE(remove.removeFromPlaylist);
+    CHECK(*remove.removeFromPlaylist == std::vector<std::size_t>{1});
+
+    // Playing from the playlist, and an entry outside the collection, draw.
+    PlayerSnapshot heard = playingTune(playlist->entries[0].md5.hex());
+    heard.tuneHeard = true;
+    view.playingList = PlayList::Playlist;
+    view.playingEntry = 0;
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, heard, {}, view);
+    }
 }
 
 } // namespace flipsid::ui

@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <flipsid/ui/playlist_panel.h>
+
+#include "widgets.h"
+
+#include <flipsid/ui/browser_tree.h>
+#include <flipsid/ui/format.h>
+#include <flipsid/ui/library_panels.h>
+#include <flipsid/ui/main_window.h>
+#include <flipsid/ui/search_format.h>
+
+#include <imgui.h>
+#include <imgui_internal.h> // ImGui::BeginDragDropTargetCustom()
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace flipsid::ui {
+namespace {
+
+using library::LibraryIndex;
+using library::LibraryTune;
+
+// Reordering the playlist's own rows (the rows are the selection, or the row dragged).
+constexpr const char* rowsPayload = "FLIPSID_PLAYLIST_ROWS";
+
+std::string fileNameOf(std::string_view path)
+{
+    const std::size_t slash = path.find_last_of("/\\");
+    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
+}
+
+void textRight(const std::string& text)
+{
+    const float width = ImGui::CalcTextSize(text.c_str()).x;
+    const float available = ImGui::GetContentRegionAvail().x;
+    if (width < available) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + available - width);
+    }
+    ImGui::TextUnformatted(text.c_str());
+}
+
+std::string utf8(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+} // namespace
+
+bool PlaylistPanel::contains(float x, float y) const
+{
+    return maxX_ > minX_ && x >= minX_ && x < maxX_ && y >= minY_ && y < maxY_;
+}
+
+std::vector<std::size_t> PlaylistPanel::selectedRows() const
+{
+    return std::vector<std::size_t>(selected_.begin(), selected_.end());
+}
+
+std::optional<std::uint32_t> PlaylistPanel::tuneOf(const PlaylistEntry& entry) const
+{
+    if (library_ == nullptr || library_->index == nullptr) {
+        return std::nullopt;
+    }
+    const LibraryIndex& index = *library_->index;
+    const auto tunes = index.findMd5(entry.md5);
+    for (const std::uint32_t tune : tunes) {
+        if (index.tune(tune).path == entry.hvscPath) {
+            return tune;
+        }
+    }
+    return tunes.empty() ? std::nullopt : std::optional<std::uint32_t>(tunes.front());
+}
+
+std::string PlaylistPanel::fileOf(const PlaylistEntry& entry) const
+{
+    if (const auto tune = tuneOf(entry)) {
+        if (std::string file = utf8(library_->index->filePath(library_->index->tune(*tune)));
+            !file.empty()) {
+            return file;
+        }
+    }
+    return entry.file;
+}
+
+void PlaylistPanel::selectRow(std::size_t row, SelectionModel& selection)
+{
+    cursor_ = row;
+    const PlaylistEntry& entry = playlist_->entries[row];
+    const auto tune = tuneOf(entry);
+    selection.select({entry.md5,
+                      tune ? std::string(library_->index->tune(*tune).path) : entry.hvscPath,
+                      entry.subtune},
+                     SelectionModel::Source::Playlist);
+    selectionGeneration_ = selection.generation();
+}
+
+void PlaylistPanel::clickRow(std::size_t row, SelectionModel& selection)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.KeyShift && anchor_) {
+        // A range from the anchor, in place of the selection (Cmd/Ctrl too: added to it).
+        if (!io.KeyCtrl) {
+            selected_.clear();
+        }
+        for (std::size_t r = std::min(*anchor_, row); r <= std::max(*anchor_, row); ++r) {
+            selected_.insert(r);
+        }
+    } else if (io.KeyCtrl) {
+        // Cmd on macOS (ImGui swaps it with Ctrl there).
+        if (!selected_.erase(row)) {
+            selected_.insert(row);
+        }
+        anchor_ = row;
+    } else {
+        selected_ = {row};
+        anchor_ = row;
+    }
+    selectRow(row, selection);
+}
+
+void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
+{
+    if (playlist_->entries.empty()) {
+        return;
+    }
+    constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
+    const bool up = ImGui::Shortcut(ImGuiKey_UpArrow, repeat);
+    const bool down = ImGui::Shortcut(ImGuiKey_DownArrow, repeat);
+    const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
+    const bool remove = ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace);
+    const std::size_t last = playlist_->entries.size() - 1;
+    if (up || down) {
+        std::size_t row = 0;
+        if (cursor_) {
+            row = up ? (*cursor_ > 0 ? *cursor_ - 1 : 0) : std::min(*cursor_ + 1, last);
+        }
+        selected_ = {row};
+        anchor_ = row;
+        selectRow(row, selection);
+        scrollToCursor_ = true;
+    } else if (enter && cursor_) {
+        commands.playEntry = *cursor_;
+    } else if (remove && !selected_.empty()) {
+        commands.removeFromPlaylist = selectedRows();
+    }
+}
+
+void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
+{
+    const PlaylistEntry& entry = playlist_->entries[row];
+    const std::string file = fileOf(entry);
+    if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
+        commands.playEntry = row;
+    }
+    const std::vector<std::size_t> rows =
+        selected_.contains(row) ? selectedRows() : std::vector<std::size_t>{row};
+    char remove[64];
+    std::snprintf(remove, sizeof(remove), rows.size() == 1 ? "Remove" : "Remove %zu Entries",
+                  rows.size());
+    if (ImGui::MenuItem(remove, "Delete")) {
+        commands.removeFromPlaylist = rows;
+    }
+    if (ImGui::MenuItem("Move to Top", nullptr, false, row > 0 || rows.size() > 1)) {
+        commands.moveInPlaylist = Commands::PlaylistMove{rows, 0};
+    }
+    if (ImGui::MenuItem("Move to Bottom")) {
+        commands.moveInPlaylist = Commands::PlaylistMove{rows, playlist_->entries.size()};
+    }
+    ImGui::Separator();
+    const auto tune = tuneOf(entry);
+    if (library_->liked != nullptr) {
+        // A subtune entry is one song; a whole tune's subtunes are liked one by one.
+        if (entry.subtune != 0) {
+            const bool on = library_->liked->contains(entry.md5, entry.subtune);
+            if (ImGui::MenuItem(on ? "Remove from Liked Songs" : "Like")) {
+                commands.like = LikeRequest{entry.md5, entry.subtune, !on, file};
+            }
+        } else if (tune) {
+            if (auto like = likeMenu(library_->liked.get(), *library_->index,
+                                     library_->index->tune(*tune), file)) {
+                commands.like = std::move(like);
+            }
+        }
+    }
+    if (ImGui::MenuItem("Copy File Path", nullptr, false, !file.empty())) {
+        ImGui::SetClipboardText(file.c_str());
+    }
+    if (ImGui::MenuItem("Copy MD5")) {
+        ImGui::SetClipboardText(entry.md5.hex().c_str());
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Clear Playlist")) {
+        commands.clearPlaylist = true;
+    }
+}
+
+void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
+                         SelectionModel& selection, Commands& commands)
+{
+    library_ = &library;
+    if (library.playlist != playlist_) {
+        playlist_ = library.playlist;
+        // Rows that are gone aren't selected any more.
+        const std::size_t size = playlist_ ? playlist_->entries.size() : 0;
+        std::erase_if(selected_, [size](std::size_t row) { return row >= size; });
+        if (cursor_ && *cursor_ >= size) {
+            cursor_.reset();
+        }
+        if (anchor_ && *anchor_ >= size) {
+            anchor_.reset();
+        }
+    }
+    if (selection.generation() != selectionGeneration_ &&
+        selection.source() != SelectionModel::Source::Playlist) {
+        // Another panel selected something: ours isn't the selection any more.
+        selected_.clear();
+        selectionGeneration_ = selection.generation();
+    }
+    playingMd5_ = player.tune ? library::Md5::fromHex(player.tune->md5) : std::nullopt;
+
+    if (!ImGui::Begin(playlistPanelName, open)) {
+        minX_ = maxX_ = 0.0f;
+        ImGui::End();
+        return;
+    }
+    {
+        const ImVec2 min = ImGui::GetWindowPos();
+        const ImVec2 size = ImGui::GetWindowSize();
+        minX_ = min.x;
+        minY_ = min.y;
+        maxX_ = min.x + size.x;
+        maxY_ = min.y + size.y;
+    }
+    if (!playlist_) {
+        ImGui::End();
+        return;
+    }
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) {
+        handleKeys(selection, commands);
+    }
+
+    const auto& entries = playlist_->entries;
+    const LibraryIndex* index = library.index.get();
+    const bool playlistPlays = library.playingList == PlayList::Playlist;
+    bool rowTarget = false; // a row took the drop target this frame
+
+    const auto acceptDrop = [&](std::optional<std::size_t> before, ImGuiDragDropFlags flags) {
+        if (ImGui::AcceptDragDropPayload(dragPayload, flags) != nullptr) {
+            commands.addToPlaylist = PlaylistAdd{draggedTunes(), before};
+        }
+        if (ImGui::AcceptDragDropPayload(rowsPayload, flags) != nullptr) {
+            commands.moveInPlaylist =
+                Commands::PlaylistMove{selectedRows(), before.value_or(entries.size())};
+        }
+    };
+
+    if (entries.empty()) {
+        ImGui::Spacing();
+        widgets::textDim("The playlist is empty.");
+        ImGui::PushTextWrapPos(0.0f);
+        widgets::textDim("Add tunes from the Browser, Search or Liked Songs with their menus "
+                         "(Add to Playlist), drag them here, or drop files and folders from "
+                         "your file manager.");
+        ImGui::PopTextWrapPos();
+    } else {
+        constexpr ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+                                          ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable |
+                                          ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoPadOuterX;
+        const float footer = ImGui::GetFrameHeightWithSpacing();
+        const ImVec2 size(0.0f, std::max(ImGui::GetContentRegionAvail().y - footer, footer));
+        if (ImGui::BeginTable("playlist", 4, flags, size)) {
+            const float digit = ImGui::CalcTextSize("0").x;
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableSetupColumn("Title", ImGuiTableColumnFlags_WidthStretch |
+                                                 ImGuiTableColumnFlags_NoHide, 3.0f);
+            ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.4f);
+            ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed,
+                                    std::max(ImGui::CalcTextSize("Length").x, digit * 5.5f));
+            ImGui::TableSetupColumn("Chip", ImGuiTableColumnFlags_WidthFixed,
+                                    ImGui::CalcTextSize("2\xC3\x97 6581").x);
+            ImGui::TableHeadersRow();
+            const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
+
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(entries.size()));
+            if (scrollToCursor_ && cursor_) {
+                clipper.IncludeItemByIndex(static_cast<int>(*cursor_));
+            }
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                    const auto row = static_cast<std::size_t>(i);
+                    const PlaylistEntry& entry = entries[row];
+                    const auto tune = tuneOf(entry);
+                    const LibraryTune* t = tune ? &index->tune(*tune) : nullptr;
+                    std::string title = t != nullptr ? tuneTitle(*t)
+                                        : !entry.title.empty() ? entry.title
+                                                               : fileNameOf(entry.file);
+                    const bool playing = playlistPlays && library.playingEntry == row;
+
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::PushID(i);
+                    if (playing) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
+                        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+                    }
+                    constexpr ImGuiSelectableFlags rowFlags =
+                        ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick;
+                    const ImVec2 start = ImGui::GetCursorScreenPos();
+                    if (ImGui::Selectable("##row", selected_.contains(row), rowFlags)) {
+                        clickRow(row, selection);
+                        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                            commands.playEntry = row;
+                        }
+                    }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !selected_.contains(row)) {
+                        clickRow(row, selection);
+                    }
+                    if (ImGui::BeginPopupContextItem("menu")) {
+                        drawMenu(row, commands);
+                        ImGui::EndPopup();
+                    }
+                    // Dragged: the selection when this row is in it, else this row.
+                    if (ImGui::BeginDragDropSource()) {
+                        if (!selected_.contains(row)) {
+                            selected_ = {row};
+                            anchor_ = row;
+                        }
+                        const char marker = 1;
+                        ImGui::SetDragDropPayload(rowsPayload, &marker, sizeof(marker));
+                        ImGui::TextUnformatted(selected_.size() == 1
+                                                   ? title.c_str()
+                                                   : (std::to_string(selected_.size()) + " entries").c_str());
+                        ImGui::EndDragDropSource();
+                    }
+                    // Dropped on a row: in front of it, or after it on its lower half,
+                    // shown by a line there.
+                    if (ImGui::BeginDragDropTarget()) {
+                        rowTarget = true;
+                        const ImVec2 min = ImGui::GetItemRectMin();
+                        const ImVec2 max = ImGui::GetItemRectMax();
+                        const bool after = ImGui::GetMousePos().y > (min.y + max.y) * 0.5f;
+                        const float y = after ? max.y : min.y;
+                        ImGui::GetForegroundDrawList()->AddLine(
+                            ImVec2(min.x, y), ImVec2(max.x, y),
+                            ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0f);
+                        acceptDrop(after ? row + 1 : row, ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
+                        ImGui::EndDragDropTarget();
+                    }
+                    if (scrollToCursor_ && cursor_ == row) {
+                        ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
+                        scrollToCursor_ = false;
+                    }
+                    ImGui::SameLine(0.0f, 0.0f);
+                    if (playing) {
+                        widgets::drawPlayMark(start.x, gutter, start.y);
+                    }
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter);
+                    if (t == nullptr) {
+                        widgets::textDim(title);
+                        ImGui::SetItemTooltip("Not in the collection%s%s",
+                                              entry.file.empty() ? "" : ": plays from ",
+                                              entry.file.c_str());
+                    } else {
+                        ImGui::TextUnformatted(title.c_str());
+                    }
+                    if (entry.subtune != 0) {
+                        // The subtune after the title, dim, as in Liked Songs.
+                        ImGui::SameLine();
+                        char number[16];
+                        std::snprintf(number, sizeof(number), "#%u", entry.subtune);
+                        widgets::textDim(number);
+                    }
+
+                    if (ImGui::TableNextColumn()) {
+                        const std::string author = t != nullptr ? std::string(t->author) : entry.author;
+                        ImGui::TextUnformatted(author.c_str());
+                    }
+                    if (ImGui::TableNextColumn() && t != nullptr) {
+                        const std::uint32_t subtune = entry.subtune != 0 ? entry.subtune : t->startSong;
+                        if (const auto ms = index->lengthMs(*t, subtune)) {
+                            textRight(formatTime(*ms));
+                        }
+                    }
+                    if (ImGui::TableNextColumn() && t != nullptr) {
+                        ImGui::TextUnformatted(shortChipText(*t).c_str());
+                    }
+                    if (playing) {
+                        ImGui::PopStyleColor(2);
+                    }
+                    ImGui::PopID();
+                }
+            }
+            clipper.End();
+            ImGui::EndTable();
+        }
+        char status[64];
+        std::snprintf(status, sizeof(status), entries.size() == 1 ? "%zu entry" : "%zu entries",
+                      entries.size());
+        widgets::textDim(status);
+    }
+
+    // Anywhere else on the panel: at the end.
+    if (!rowTarget) {
+        const ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (ImGui::BeginDragDropTargetCustom(window->InnerRect, ImGui::GetID("##dropEnd"))) {
+            acceptDrop(std::nullopt, ImGuiDragDropFlags_None);
+            ImGui::EndDragDropTarget();
+        }
+    }
+    ImGui::End();
+}
+
+} // namespace flipsid::ui

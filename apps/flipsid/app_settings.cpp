@@ -101,6 +101,7 @@ void App::loadSettings(const std::string& prefDir)
     }
     loadProfiles(prefDir);
     loadLiked(prefDir);
+    loadPlaylist(prefDir);
 
     lastDirectory_ = settings_.lastDirectory;
     mainWindow_.setPanelVisibility(settings_.panels);
@@ -180,7 +181,7 @@ void App::applyPlayerSettings()
 
 void App::settingsChanged()
 {
-    if (settingsStore_ || profileStore_ || likedStore_) {
+    if (settingsStore_ || profileStore_ || likedStore_ || playlistStore_) {
         settingsSaveAt_ = Clock::now() + settingsSaveDelay;
     }
 }
@@ -205,6 +206,7 @@ void App::saveSettings()
     settingsSaveAt_.reset();
     saveProfiles();
     saveLiked();
+    savePlaylist();
     if (!settingsStore_ || settings_ == savedSettings_) {
         return;
     }
