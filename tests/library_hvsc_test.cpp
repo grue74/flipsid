@@ -9,6 +9,7 @@
 #include "fixtures/skip.h"
 #include "fixtures/tune_info_check.h"
 
+#include <flipsid/library/library_index.h>
 #include <flipsid/library/md5.h>
 #include <flipsid/library/song_lengths.h>
 #include <flipsid/library/tune_info.h>
@@ -150,6 +151,9 @@ TEST_CASE("every HVSC tune's MD5 and header" * doctest::test_suite("hvsc"))
     std::size_t bytes = 0;
     std::size_t unreadable = 0;
     std::size_t unparsed = 0;
+    // Files the user keeps in folders of their own (C64Music/custom/, say) may be anything,
+    // a 4SID tune that neither parser takes: counted, not failed.
+    std::size_t notTunesElsewhere = 0;
     std::size_t outsideDatabase = 0;
     std::size_t wrongPath = 0;
     std::size_t compared = 0;
@@ -160,6 +164,8 @@ TEST_CASE("every HVSC tune's MD5 and header" * doctest::test_suite("hvsc"))
     double libsidplayfpSeconds = 0.0;
     for (const fs::path& file : files) {
         CAPTURE(file.string());
+        const std::string hvscPath = "/" + file.lexically_relative(hvsc).generic_string();
+        const bool inHvscFolders = library::categoryOf(hvscPath) != library::Category::Other;
         auto step = Clock::now();
         const bool read = readFile(file, data);
         readSeconds += secondsSince(step);
@@ -176,16 +182,14 @@ TEST_CASE("every HVSC tune's MD5 and header" * doctest::test_suite("hvsc"))
         library::TuneHeaderError headerError = library::TuneHeaderError::None;
         const bool parsed = library::parseTuneHeader(data, &headerError).has_value();
         parseSeconds += secondsSince(step);
-        if (!parsed) {
+        if (!parsed && inHvscFolders) {
             ++unparsed;
             MESSAGE(file.string() << ": " << library::describe(headerError));
+        } else if (!parsed) {
+            ++notTunesElsewhere;
         }
 
         // Every tune in HVSC's own folders is in Songlengths.md5, under its path.
-        const std::string hvscPath = "/" + file.lexically_relative(hvsc).generic_string();
-        const bool inHvscFolders = hvscPath.starts_with("/MUSICIANS/") ||
-                                   hvscPath.starts_with("/GAMES/") ||
-                                   hvscPath.starts_with("/DEMOS/");
         if (!db.contains(md5)) {
             if (inHvscFolders) {
                 ++outsideDatabase;
@@ -220,6 +224,7 @@ TEST_CASE("every HVSC tune's MD5 and header" * doctest::test_suite("hvsc"))
                                   << " s");
     CHECK(unreadable == 0);
     CHECK(unparsed == 0);
+    MESSAGE(notTunesElsewhere << " files outside HVSC's own folders aren't tunes to our parser");
     CHECK(outsideDatabase == 0);
     MESSAGE(wrongPath << " tunes are in Songlengths.md5 under another path");
     MESSAGE("libsidplayfp: " << compared << " compared, " << rejected << " rejected");

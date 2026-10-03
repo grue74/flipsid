@@ -110,7 +110,18 @@ TEST_CASE("library: scan, cache, index and search HVSC" * doctest::test_suite("h
                      << mb(catalog.memoryBytes()) << " MB; HVSC #" << catalog.hvscVersion);
     CHECK(stats.files == onDisk);
     CHECK(stats.unreadable == 0);
-    CHECK(stats.notTunes == 0);
+    // Only HVSC's own folders have to be all tunes: a folder of the user's own
+    // (C64Music/custom/) may hold anything.
+    std::size_t notTunes = 0;
+    for (const library::CatalogFile& file : catalog.files) {
+        if (file.status != library::CatalogFileStatus::Tune &&
+            library::categoryOf(catalog.hvscPath(file)) != library::Category::Other) {
+            ++notTunes;
+            MESSAGE(catalog.hvscPath(file) << " isn't a tune");
+        }
+    }
+    CHECK(notTunes == 0);
+    MESSAGE((stats.notTunes - notTunes) << " files outside HVSC's own folders aren't tunes");
     CHECK(catalog.hvscVersion > 0);
 
     // Every HVSC tune is in Songlengths.md5 under its MD5.
