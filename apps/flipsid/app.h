@@ -256,6 +256,8 @@ private:
     std::unique_ptr<LikedSongsStore> likedStore_; // null without a settings directory
     // Immutable once made: the panels hold it through the frame.
     std::shared_ptr<const LikedSongs> liked_ = std::make_shared<const LikedSongs>();
+    // The list the last tune was opened from, for the lists' playing marks.
+    ui::PlayList playingList_ = ui::PlayList::Library;
     LikedSongs savedLiked_; // what the file has
 
     std::unique_ptr<ProfileStore> profileStore_; // null without a settings directory

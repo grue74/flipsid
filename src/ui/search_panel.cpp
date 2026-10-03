@@ -274,6 +274,7 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
     SearchCommands commands;
     const double now = ImGui::GetTime();
     liked_ = library.liked;
+    playingList_ = library.playingList;
 
     // Only the results of the query sent last: an older query's are stale.
     if (library.searchResults && library.searchResults != shown_ &&
@@ -888,7 +889,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
     if (scrollToSelection_ && selectedRow_ && *selectedRow_ < rows) {
         clipper.IncludeItemByIndex(static_cast<int>(*selectedRow_));
     }
-    const ImVec4 playingColor = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+    const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
     while (clipper.Step()) {
         const LibraryIndex& index = *shown_->index;
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
@@ -935,11 +936,18 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 scrollToSelection_ = false;
             }
             ImGui::SameLine(0.0f, 0.0f);
-            if (playingMd5_ && tune.md5 == *playingMd5_) {
-                // The tune that's loaded: a play mark (the fonts have U+25B6) before it.
-                ImGui::TextColored(playingColor, "\xE2\x96\xB6");
-                ImGui::SameLine();
+            // The tune that's loaded, when it was played from the library: the whole row in
+            // the playing colour and a mark in a gutter every row has, so the title doesn't
+            // move.
+            const bool playing =
+                playingList_ == PlayList::Library && playingMd5_ && tune.md5 == *playingMd5_;
+            if (playing) {
+                ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
+                ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                widgets::drawPlayMark(at.x, gutter, at.y);
             }
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter);
             text(tuneTitle(tune), !tune.hasHeader);
 
             ImGui::TableNextColumn();
@@ -970,6 +978,9 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             }
             ImGui::TableNextColumn();
             text(tuneFormatText(tune));
+            if (playing) {
+                ImGui::PopStyleColor(2);
+            }
             ImGui::PopID();
         }
     }

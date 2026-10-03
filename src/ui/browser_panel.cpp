@@ -218,7 +218,8 @@ void BrowserPanel::activate(std::size_t row, Commands& commands)
     }
     if (r.kind == BrowserRow::Kind::Liked) {
         if (std::string file = likedFile(r.item); !file.empty()) {
-            commands.playFile = PlayRequest{std::move(file), tree_.liked()->songs()[r.item].subtune};
+            commands.playFile = PlayRequest{std::move(file), tree_.liked()->songs()[r.item].subtune,
+                                            PlayList::LikedSongs};
         }
         return;
     }
@@ -359,7 +360,7 @@ void BrowserPanel::drawLikedMenu(std::uint32_t song, Commands& commands)
     const std::string file = likedFile(song);
     const auto tune = tree_.likedTune(song);
     if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
-        commands.playFile = PlayRequest{file, s.subtune};
+        commands.playFile = PlayRequest{file, s.subtune, PlayList::LikedSongs};
     }
     if (ImGui::MenuItem("Remove from Liked Songs", "L")) {
         commands.like = LikeRequest{s.md5, s.subtune, false, {}};
@@ -391,24 +392,31 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     const auto tune = tree_.likedTune(song);
     const LibraryTune* t = tune ? &index.tune(*tune) : nullptr;
     const std::string name = t != nullptr ? tuneTitle(*t) : fileNameOf(s);
-    const bool playing = playingMd5_ && s.md5 == *playingMd5_ && playingSubtune_ == s.subtune;
+    const bool playing = playingList_ == PlayList::LikedSongs && playingMd5_ &&
+                         s.md5 == *playingMd5_ && playingSubtune_ == s.subtune;
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
                                ImGuiTreeNodeFlags_Leaf;
     if (selected) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
-    // Not in the collection: dim, and it plays from the file it was liked from.
+    // Playing: the whole row in the playing colour. Not in the collection: dim, and it
+    // plays from the file it was liked from.
     const bool dim = t == nullptr;
-    if (playing || dim) {
-        ImGui::PushStyleColor(ImGuiCol_Text, playing ? ImGui::GetStyleColorVec4(ImGuiCol_CheckMark)
-                                                     : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    if (playing) {
+        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+    } else if (dim) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     }
     const ImVec2 start = ImGui::GetCursorScreenPos();
     const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
     ImGui::TreeNodeEx("##liked", flags, "%s", name.c_str());
-    if (playing || dim) {
+    if (dim && !playing) {
         ImGui::PopStyleColor();
+    }
+    if (playing) {
+        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y);
     }
     // The subtune after the title, dim, as the folders' counts are.
     {
@@ -450,6 +458,9 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     if (ImGui::TableNextColumn() && t != nullptr) {
         ImGui::TextUnformatted(shortChipText(*t).c_str());
     }
+    if (playing) {
+        ImGui::PopStyleColor(2);
+    }
 }
 
 void BrowserPanel::drawFolderMenu(std::uint32_t folder, Commands& commands)
@@ -486,7 +497,6 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     // Less than ImGui's usual indent: HVSC's tunes are three folders deep, and every level
     // comes out of the Name column.
     const float indent = std::round(ImGui::GetFontSize() * 0.75f);
-    const ImVec4 playingColor = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
 
     // What the rows ask for is done after the loop: opening a folder rebuilds the rows.
     std::optional<std::size_t> clicked;
@@ -617,18 +627,27 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
             } else {
                 const LibraryTune& tune = index.tune(row.item);
                 const TuneRowText& text = rowText(row.item);
-                const bool playing = playingMd5_ && tune.md5 == *playingMd5_;
+                // Only when it was played from the library: one from Liked Songs (or a
+                // playlist) is marked there.
+                const bool playing =
+                    playingList_ == PlayList::Library && playingMd5_ && tune.md5 == *playingMd5_;
                 // A name made from the file name, or HVSC's "<?>", is dimmed, as in Search.
                 const bool dimName = !tune.hasHeader || isUnknownText(text.name);
-                if (playing || dimName) {
-                    ImGui::PushStyleColor(ImGuiCol_Text,
-                                          playing ? playingColor
-                                                  : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                if (playing) {
+                    // The whole row, dim parts too.
+                    ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
+                    ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+                } else if (dimName) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 }
                 flags |= ImGuiTreeNodeFlags_Leaf;
                 const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
                 const ImVec2 nameStart = ImGui::GetCursorScreenPos();
                 ImGui::TreeNodeEx("##tune", flags, "%s", text.name.c_str());
+                if (playing) {
+                    // In the arrow's space, which a tune doesn't use: the name stays put.
+                    widgets::drawPlayMark(nameStart.x, ImGui::GetTreeNodeToLabelSpacing(), nameStart.y);
+                }
                 // A small heart after the name when any of its subtunes is liked.
                 if (tree_.liked() != nullptr && tree_.liked()->likedCount(tune.md5) > 0) {
                     const float size = ImGui::GetTextLineHeight() * 0.6f;
@@ -639,7 +658,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                                        ImVec2(x, nameStart.y + ImGui::GetTextLineHeight() * 0.5f),
                                        size, widgets::likedColor(), true);
                 }
-                if (playing || dimName) {
+                if (dimName && !playing) {
                     ImGui::PopStyleColor();
                 }
                 bool cut = ImGui::CalcTextSize(text.name.c_str()).x > nameRoom;
@@ -679,6 +698,9 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     } else {
                         ImGui::TextUnformatted(text.chip.c_str());
                     }
+                }
+                if (playing) {
+                    ImGui::PopStyleColor(2);
                 }
                 // The whole title and author, when the columns cut them short.
                 if (hovered && cut && ImGui::BeginTooltip()) {
@@ -830,6 +852,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         playingMd5_ = playingTune_ ? library::Md5::fromHex(playingTune_->md5) : std::nullopt;
     }
     playingSubtune_ = player.subtune;
+    playingList_ = library.playingList;
     syncSelection(selection);
     if (pendingReveal_ && tree_.index() != nullptr) {
         if (tree_.filtering() && !tree_.filter()->contains(*pendingReveal_)) {

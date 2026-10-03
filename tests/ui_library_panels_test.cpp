@@ -159,6 +159,7 @@ TEST_CASE("library panels: the Browser's keys walk the tree, and Enter plays")
     REQUIRE(play.playFile);
     CHECK(play.playFile->path.ends_with("Wizball.sid"));
     CHECK(play.playFile->subtune == 0);
+    CHECK(play.playFile->list == PlayList::Library);
 
     f.press(ImGuiKey_LeftArrow, view); // to its folder
     CHECK(f.selectedPath() == "/MUSICIANS/G/Galway_Martin/");
@@ -315,6 +316,18 @@ TEST_CASE("library panels: Liked Songs in the Browser, and liking what plays")
     REQUIRE(play.playFile);
     CHECK(play.playFile->path.ends_with("Commando.sid"));
     CHECK(play.playFile->subtune == 2);
+    CHECK(play.playFile->list == PlayList::LikedSongs); // the list marks it, not the library
+
+    // Playing from Liked Songs and from the library both draw (each marks its own row).
+    PlayerSnapshot heard = playingTune(md5.hex());
+    heard.tuneHeard = true;
+    heard.subtune = 2;
+    for (const PlayList list : {PlayList::LikedSongs, PlayList::Library}) {
+        view.playingList = list;
+        for (int i = 0; i < 2; ++i) {
+            CHECK_FALSE(f.imgui.frame(f.window, heard, {}, view).playFile);
+        }
+    }
 
     // L likes the subtune that's heard, or unlikes it when it's liked.
     PlayerSnapshot playing = playingTune(md5.hex());

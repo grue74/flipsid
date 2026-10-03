@@ -1520,6 +1520,13 @@ folder at the top of the Browser. Decided with the user:
   aren't listed then, though liking (and the file) work. **[OPEN]**
 - `core/playlist` holds `LikedSongs` and `LikedSongsStore` (`liked_songs.h`); the
   playlist model joins it with #149.
+- **The playing mark** (decided with the user, 2026-10-03): the playing row has ▶ in the
+  space a tree row keeps for a folder's arrow (Search: a gutter every row has), so its
+  name doesn't move, and the whole row, every column, is in a lighter accent colour. Only
+  the list it was played from marks it: a tune played from Liked Songs (or a playlist) is
+  in the library too, but the user is playing the list, so the Browser's and Search's
+  library rows stay unmarked then. A file opened with File > Open, dropped or given on the
+  command line counts as the library (`ui::PlayList`, carried by `PlayRequest`).
 
 ### 4.5 Storage locations
 

@@ -57,6 +57,12 @@ ImVec4 errorColor();
 // Liked Songs' heart (the UI fonts have none): filled for a liked song, an outline
 // otherwise, `size` wide, centred on `center`.
 void drawHeart(ImDrawList* draw, ImVec2 center, float size, ImU32 color, bool filled);
+// The playing row's colour in the lists, every column: the theme's accent, lighter.
+ImVec4 playingColor();
+// The playing row's mark, ▶, centred in the gap a list leaves before its name (a tree
+// row's arrow space, Search's gutter), so the name doesn't move. `y` is the line's top.
+void drawPlayMark(float left, float width, float y);
+
 // The heart's colour when filled.
 ImU32 likedColor();
 // A heart as a frameless toggle, a line of text high. Returns true when clicked.

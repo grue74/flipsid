@@ -163,6 +163,7 @@ ui::LibraryView App::libraryView()
                       !settings_.stilPath.empty();
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
     view.liked = liked_;
+    view.playingList = playingList_;
     if (library_) {
         view.index = library_->index();
         view.searchResults = library_->searchResults();
@@ -213,6 +214,7 @@ void App::applyLibraryCommands(const ui::Commands& c)
     }
     if (c.playFile) {
         openFile(c.playFile->path, "library", static_cast<int>(c.playFile->subtune), false);
+        playingList_ = c.playFile->list; // after openFile(), which says the library
     }
     if (c.like) {
         applyLike(*c.like);

@@ -1382,6 +1382,8 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     }
     const std::string fullPath = utf8FromPath(fsPath);
     scheduler_.requestFrame();
+    // Opened, dropped or from the command line: the library's, unless a list says otherwise.
+    playingList_ = ui::PlayList::Library;
     if (std::filesystem::is_directory(fsPath, error)) {
         logInfo("open (%.*s): %s is a folder; folders get added with playlists",
                 static_cast<int>(source.size()), source.data(), fullPath.c_str());

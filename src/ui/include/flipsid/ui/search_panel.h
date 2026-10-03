@@ -160,6 +160,7 @@ private:
     std::shared_ptr<const TuneInfo> playingTune_;
     std::optional<library::Md5> playingMd5_;
     std::shared_ptr<const LikedSongs> liked_; // the library view's, for the rows' menus
+    PlayList playingList_ = PlayList::Library; // what plays was started from
 };
 
 inline constexpr const char* searchPanelName = "Search";

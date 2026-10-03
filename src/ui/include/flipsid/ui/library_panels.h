@@ -78,6 +78,7 @@ private:
     std::shared_ptr<const TuneInfo> playingTune_;
     std::optional<library::Md5> playingMd5_;
     std::uint32_t playingSubtune_ = 0;
+    PlayList playingList_ = PlayList::Library;
 };
 
 class TuneInfoPanel {

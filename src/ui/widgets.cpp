@@ -283,4 +283,20 @@ bool heartToggle(const char* id, bool liked, const char* tooltip)
     return clicked;
 }
 
+ImVec4 playingColor()
+{
+    const ImVec4 accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+    constexpr float lighter = 0.35f; // of the way to white
+    return ImVec4(accent.x + (1.0f - accent.x) * lighter, accent.y + (1.0f - accent.y) * lighter,
+                  accent.z + (1.0f - accent.z) * lighter, 1.0f);
+}
+
+void drawPlayMark(float left, float width, float y)
+{
+    constexpr const char* mark = "\xE2\x96\xB6"; // ▶, which the UI fonts have
+    const float markWidth = ImGui::CalcTextSize(mark).x;
+    ImGui::GetWindowDrawList()->AddText(ImVec2(std::round(left + (width - markWidth) * 0.5f), y),
+                                        ImGui::GetColorU32(playingColor()), mark);
+}
+
 } // namespace flipsid::ui::widgets
