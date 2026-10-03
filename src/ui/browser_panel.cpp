@@ -404,9 +404,23 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
         ImGui::PushStyleColor(ImGuiCol_Text, playing ? ImGui::GetStyleColorVec4(ImGuiCol_CheckMark)
                                                      : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     }
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
     ImGui::TreeNodeEx("##liked", flags, "%s", name.c_str());
     if (playing || dim) {
         ImGui::PopStyleColor();
+    }
+    // The subtune after the title, dim, as the folders' counts are.
+    {
+        char number[16];
+        std::snprintf(number, sizeof(number), "#%u", s.subtune);
+        const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
+                        std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) +
+                        ImGui::GetStyle().ItemSpacing.x;
+        ImGui::TablePushBackgroundChannel();
+        ImGui::GetWindowDrawList()->AddText(ImVec2(x, start.y),
+                                            ImGui::GetColorU32(ImGuiCol_TextDisabled), number);
+        ImGui::TablePopBackgroundChannel();
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         clicked = r;
@@ -425,11 +439,8 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     if (ImGui::TableNextColumn() && t != nullptr) {
         ImGui::TextUnformatted(std::string(t->author).c_str());
     }
-    if (ImGui::TableNextColumn()) {
-        char text[16];
-        std::snprintf(text, sizeof(text), "#%u", s.subtune);
-        textRight(text);
-        ImGui::SetItemTooltip("Subtune %u", s.subtune);
+    if (ImGui::TableNextColumn() && t != nullptr && t->songs > 0) {
+        textRight(std::to_string(t->songs));
     }
     if (ImGui::TableNextColumn() && t != nullptr) {
         if (const auto ms = index.lengthMs(*t, s.subtune)) {

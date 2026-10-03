@@ -1511,9 +1511,11 @@ folder at the top of the Browser. Decided with the user:
   two), so it plays from wherever the collection is now; one the collection doesn't
   have shows its file name, dimmed, and plays from the file it was liked from. With a
   filter, only songs whose tune matches show, and the folder only when there are any.
-  Its rows show the title, author, "#3" for the subtune, that subtune's length and the
-  chip; their menu has Play, Remove from Liked Songs, Show in Browser and the copies.
-  Tunes with a liked subtune get a small heart after their name. **[PROPOSED]**
+  Its rows show the title with the subtune after it, dim ("Commando #3", as folders show
+  their counts), then the author, the tune's songs, that subtune's length and the chip;
+  their menu has Play, Remove from Liked Songs, Show in Browser and the copies. Tunes
+  with a liked subtune get a small heart after their name. Hearts are in the text's
+  colour (decided with the user). **[PROPOSED]**
 - Without a configured collection the Browser shows its first-run hint, so Liked Songs
   aren't listed then, though liking (and the file) work. **[OPEN]**
 - `core/playlist` holds `LikedSongs` and `LikedSongsStore` (`liked_songs.h`); the

@@ -263,7 +263,8 @@ void drawHeart(ImDrawList* draw, ImVec2 center, float size, ImU32 color, bool fi
 
 ImU32 likedColor()
 {
-    return IM_COL32(0xf0, 0x4f, 0x6a, 0xff);
+    // The text's: the heart reads as part of the line, not as a warning.
+    return ImGui::GetColorU32(ImGuiCol_Text);
 }
 
 bool heartToggle(const char* id, bool liked, const char* tooltip)
