@@ -25,6 +25,7 @@
 
 #include <flipsid/library/md5.h>
 #include <flipsid/settings/json_file.h>
+#include <flipsid/settings/play_modes.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -110,22 +111,6 @@ private:
     std::filesystem::path path_;
     std::string preserved_;
     bool saveRefused_ = false;
-};
-
-// How a playlist plays (DESIGN §5.2).
-enum class RepeatMode : std::uint8_t {
-    Off, // stop after the last entry
-    All, // start over after the last entry
-    One, // play the same entry again
-};
-
-struct PlayModes {
-    bool shuffle = false;
-    RepeatMode repeat = RepeatMode::Off;
-    bool stopAfterCurrent = false; // "play single": stop when this entry ends
-    bool allSubtunes = true;       // a whole tune plays all its subtunes, else its start one
-
-    bool operator==(const PlayModes&) const = default;
 };
 
 // The order entries play in: the playlist's, or shuffled. Shuffled, every entry plays once

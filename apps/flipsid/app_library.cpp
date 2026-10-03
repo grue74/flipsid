@@ -166,6 +166,7 @@ ui::LibraryView App::libraryView()
     view.playingList = playingList_;
     view.playlist = playlist_;
     view.playingEntry = playingEntry_;
+    view.playModes = settings_.playModes;
     if (library_) {
         view.index = library_->index();
         view.searchResults = library_->searchResults();

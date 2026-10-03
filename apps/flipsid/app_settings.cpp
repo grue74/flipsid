@@ -115,6 +115,7 @@ void App::loadSettings(const std::string& prefDir)
     // network drive that's gone can take seconds to answer, and startup shouldn't wait.
 
     beforePlayer_.requestedEngine = profiles_->defaultFor(ChipModel::Auto).engine;
+    advanceSubtunes_ = settings_.playModes.allSubtunes;
     beforePlayer_.volume = settings_.volume;
     beforePlayer_.muted = settings_.muted;
     beforePlayer_.songEnd = songEndOptions();

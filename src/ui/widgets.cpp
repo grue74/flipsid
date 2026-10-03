@@ -126,6 +126,45 @@ bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, boo
         draw->AddPolyline(points, segments, color, std::max(1.0f, s * 0.3f), ImDrawFlags_Closed);
         break;
     }
+    case Icon::Shuffle: {
+        // Two crossing paths, arrowed at the right.
+        const float line = std::max(1.0f, s * 0.3f);
+        const float left = c.x - s * 1.4f;
+        const float right = c.x + s * 1.1f;
+        draw->AddLine(ImVec2(left, c.y - s * 0.8f), ImVec2(right, c.y + s * 0.8f), color, line);
+        draw->AddLine(ImVec2(left, c.y + s * 0.8f), ImVec2(right, c.y - s * 0.8f), color, line);
+        for (const float y : {c.y - s * 0.8f, c.y + s * 0.8f}) {
+            draw->AddTriangleFilled(ImVec2(right + s * 0.5f, y), ImVec2(right - s * 0.1f, y - s * 0.45f),
+                                    ImVec2(right - s * 0.1f, y + s * 0.45f), color);
+        }
+        break;
+    }
+    case Icon::Repeat:
+    case Icon::RepeatOne: {
+        // A loop: two arcs joined by straight runs, an arrow on the top one.
+        const float line = std::max(1.0f, s * 0.3f);
+        const float r = s * 0.75f;
+        const float half = s * 0.7f;
+        draw->PathArcTo(ImVec2(c.x - half, c.y), r, IM_PI * 0.5f, IM_PI * 1.5f, 12);
+        draw->PathArcTo(ImVec2(c.x + half, c.y), r, IM_PI * 1.5f, IM_PI * 2.5f, 12);
+        draw->PathStroke(color, line, ImDrawFlags_Closed);
+        draw->AddTriangleFilled(ImVec2(c.x + s * 0.35f, c.y - r), ImVec2(c.x - s * 0.2f, c.y - r - s * 0.45f),
+                                ImVec2(c.x - s * 0.2f, c.y - r + s * 0.45f), color);
+        if (icon == Icon::RepeatOne) {
+            const char* one = "1";
+            const ImVec2 textSize = ImGui::CalcTextSize(one);
+            draw->AddText(ImVec2(std::round(c.x - textSize.x * 0.5f), std::round(c.y - textSize.y * 0.5f)),
+                          color, one);
+        }
+        break;
+    }
+    case Icon::StopAfter:
+        // Play, then stop: this one, and no more.
+        draw->AddTriangleFilled(ImVec2(c.x - s * 1.4f, c.y - s * 0.8f), ImVec2(c.x - s * 0.2f, c.y),
+                                ImVec2(c.x - s * 1.4f, c.y + s * 0.8f), color);
+        draw->AddRectFilled(ImVec2(c.x + s * 0.2f, c.y - s * 0.7f), ImVec2(c.x + s * 1.4f, c.y + s * 0.5f),
+                            color);
+        break;
     }
     return pressed;
 }

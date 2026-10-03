@@ -27,6 +27,7 @@
 
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/settings/json_file.h>
+#include <flipsid/settings/play_modes.h>
 
 #include <cstdint>
 #include <filesystem>
@@ -71,6 +72,7 @@ struct Settings {
     std::uint32_t silenceSeconds = 3;                  // this much silence ends such a tune; 0: off
     std::uint32_t fadeOutMs = 0;                       // a fade-out over a tune's last ms; 0: none
     bool playForever = false;                          // neither of them ends a tune
+    PlayModes playModes;                               // the playlist's (DESIGN §5.2)
 
     // UI.
     std::string lastDirectory; // where the open dialog starts, UTF-8

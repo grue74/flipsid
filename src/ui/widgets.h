@@ -19,7 +19,7 @@ namespace flipsid::ui::widgets {
 bool segmented(const char* id, int& selected, std::span<const char* const> labels,
                float height = 0.0f);
 
-enum class Icon { Play, Pause, Stop, Previous, Next, Forever };
+enum class Icon { Play, Pause, Stop, Previous, Next, Forever, Shuffle, Repeat, RepeatOne, StopAfter };
 
 // A button with a drawn icon (the UI fonts have no media symbols) and a tooltip. `on`
 // shows it pressed, for a toggle.

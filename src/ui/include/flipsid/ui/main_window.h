@@ -106,6 +106,11 @@ struct Commands {
     std::optional<PlaylistMove> moveInPlaylist;
     std::optional<std::size_t> playEntry;
     bool clearPlaylist = false;
+    std::optional<PlayModes> playModes; // new modes
+    // The transport's previous and next while the playlist plays: its entries, not the
+    // tune's subtunes (Left and Right stay the subtunes').
+    bool previousEntry = false;
+    bool nextEntry = false;
     std::optional<std::string> reveal;          // show this file or folder (UTF-8) in the file manager
     bool refreshLibrary = false;                // check the collection for changes
     bool rereadLibrary = false;                 // read every tune in it again
@@ -156,7 +161,8 @@ private:
                        Commands& commands);
     void drawNowPlaying(const PlayerSnapshot& player, const LikedSongs* liked,
                         Commands& commands);
-    void drawTransport(const PlayerSnapshot& player, Commands& commands);
+    void drawTransport(const PlayerSnapshot& player, const LibraryView& library,
+                       Commands& commands);
     void drawEngine(const PlayerSnapshot& player, const ProfilesView& profiles,
                     Commands& commands);
     void drawProfileDefaults(const ProfileSet& profiles, Commands& commands);

@@ -25,6 +25,7 @@ constexpr std::array<std::string_view, 2> samplingNames{"interpolate", "resample
 constexpr std::array<std::string_view, 3> chipNames{"auto", "6581", "8580"};
 constexpr std::array<std::string_view, 3> clockNames{"auto", "pal", "ntsc"};
 constexpr std::array<std::string_view, 3> waveformNames{"average", "weak", "strong"};
+constexpr std::array<std::string_view, 3> repeatNames{"off", "all", "one"};
 constexpr std::string_view customPresetKey = "custom";
 
 template <typename Enum, std::size_t N>
@@ -238,6 +239,16 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = playback.boolean("playForever")) {
         s.playForever = *value;
     }
+    if (const auto value = playback.boolean("shuffle")) {
+        s.playModes.shuffle = *value;
+    }
+    readEnum(playback, "repeat", repeatNames, s.playModes.repeat);
+    if (const auto value = playback.boolean("stopAfterCurrent")) {
+        s.playModes.stopAfterCurrent = *value;
+    }
+    if (const auto value = playback.boolean("allSubtunes")) {
+        s.playModes.allSubtunes = *value;
+    }
 
     const json::Reader ui = top.object("ui");
     if (const auto value = ui.string("lastDirectory")) {
@@ -328,6 +339,10 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     playback.integer("silenceSeconds", clampSeconds(s.silenceSeconds));
     playback.integer("fadeOutMs", std::min(s.fadeOutMs, maxFadeOutMs));
     playback.boolean("playForever", s.playForever);
+    playback.boolean("shuffle", s.playModes.shuffle);
+    playback.string("repeat", nameOf(repeatNames, s.playModes.repeat));
+    playback.boolean("stopAfterCurrent", s.playModes.stopAfterCurrent);
+    playback.boolean("allSubtunes", s.playModes.allSubtunes);
 
     json::Writer ui = top.object("ui");
     ui.stringOrNull("lastDirectory", s.lastDirectory);

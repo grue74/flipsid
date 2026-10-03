@@ -69,7 +69,7 @@ void App::loadPlaylist(const std::string& prefDir)
     }
     savedPlaylist_ = read.playlist;
     playlist_ = std::make_shared<const Playlist>(std::move(read.playlist));
-    playOrder_.reset(playlist_->entries.size(), std::nullopt, playModes_.shuffle);
+    playOrder_.reset(playlist_->entries.size(), std::nullopt, settings_.playModes.shuffle);
 }
 
 void App::savePlaylist()
@@ -90,7 +90,7 @@ void App::changePlaylist(Playlist playlist, std::optional<std::size_t> playingEn
 {
     playlist_ = std::make_shared<const Playlist>(std::move(playlist));
     playingEntry_ = playingEntry;
-    playOrder_.reset(playlist_->entries.size(), playingEntry_, playModes_.shuffle);
+    playOrder_.reset(playlist_->entries.size(), playingEntry_, settings_.playModes.shuffle);
     settingsChanged();
     scheduler_.requestFrame();
 }
@@ -137,12 +137,12 @@ void App::playEntry(std::size_t row)
     playingEntry_ = row;
     // A subtune entry plays just that subtune; a whole tune all of them, or only its start
     // one.
-    advanceSubtunes_ = entry.subtune == 0 && playModes_.allSubtunes;
+    advanceSubtunes_ = entry.subtune == 0 && settings_.playModes.allSubtunes;
     applySongEnd();
     if (std::ranges::find(playOrder_.order(), row) == playOrder_.order().end() ||
-        playModes_.shuffle) {
+        settings_.playModes.shuffle) {
         // Picked by hand: a shuffled order starts again from it.
-        playOrder_.reset(playlist_->entries.size(), row, playModes_.shuffle);
+        playOrder_.reset(playlist_->entries.size(), row, settings_.playModes.shuffle);
     }
 }
 
@@ -155,11 +155,11 @@ void App::updatePlaylist(const PlayerSnapshot& s)
     if (playingList_ != ui::PlayList::Playlist || !playingEntry_) {
         return; // played from the library: the player has stopped after the tune, as before
     }
-    if (playModes_.stopAfterCurrent) {
+    if (settings_.playModes.stopAfterCurrent) {
         logInfo("playlist: stopped after the entry, as asked");
         return;
     }
-    if (const auto next = playOrder_.next(*playingEntry_, playModes_.repeat)) {
+    if (const auto next = playOrder_.next(*playingEntry_, settings_.playModes.repeat)) {
         playEntry(*next);
     } else {
         logInfo("playlist: played to its end");
@@ -208,6 +208,38 @@ void App::applyPlaylistCommands(const ui::Commands& c)
     }
     if (c.playEntry) {
         playEntry(*c.playEntry);
+    }
+    if (c.playModes && *c.playModes != settings_.playModes) {
+        const PlayModes was = settings_.playModes;
+        settings_.playModes = *c.playModes;
+        settingsChanged();
+        logInfo("playlist: shuffle %s, repeat %s, stop after the entry %s, all subtunes %s",
+                c.playModes->shuffle ? "on" : "off",
+                c.playModes->repeat == RepeatMode::All   ? "all"
+                : c.playModes->repeat == RepeatMode::One ? "one"
+                                                         : "off",
+                c.playModes->stopAfterCurrent ? "on" : "off", c.playModes->allSubtunes ? "on" : "off");
+        if (was.shuffle != settings_.playModes.shuffle) {
+            // A new order from what plays.
+            playOrder_.reset(playlist_->entries.size(),
+                             playingList_ == ui::PlayList::Playlist ? playingEntry_ : std::nullopt,
+                             settings_.playModes.shuffle);
+        }
+        if (was.allSubtunes != settings_.playModes.allSubtunes) {
+            // What plays now: a whole tune from the playlist or the library.
+            const bool subtuneEntry = playingList_ == ui::PlayList::Playlist && playingEntry_ &&
+                                      *playingEntry_ < playlist_->entries.size() &&
+                                      playlist_->entries[*playingEntry_].subtune != 0;
+            advanceSubtunes_ = !subtuneEntry && settings_.playModes.allSubtunes;
+            applySongEnd();
+        }
+        scheduler_.requestFrame();
+    }
+    if ((c.nextEntry || c.previousEntry) && playingEntry_) {
+        if (const auto to = playOrder_.skip(*playingEntry_, c.nextEntry ? 1 : -1,
+                                            settings_.playModes.repeat)) {
+            playEntry(*to);
+        }
     }
 }
 

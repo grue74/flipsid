@@ -1405,8 +1405,9 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     scheduler_.requestFrame();
     // Opened, dropped or from the command line: the library's, unless a list says otherwise.
     playingList_ = ui::PlayList::Library;
-    if (!advanceSubtunes_) {
-        advanceSubtunes_ = true;
+    // A whole tune, as the playlist plays them: all its subtunes, or only its start one.
+    if (advanceSubtunes_ != settings_.playModes.allSubtunes) {
+        advanceSubtunes_ = settings_.playModes.allSubtunes;
         applySongEnd();
     }
     if (std::filesystem::is_directory(fsPath, error)) {

@@ -178,7 +178,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         drawNowPlaying(player, library.liked.get(), commands);
     }
     if (showTransport_) {
-        drawTransport(player, commands);
+        drawTransport(player, library, commands);
     }
     if (showEngine_) {
         drawEngine(player, profiles, commands);

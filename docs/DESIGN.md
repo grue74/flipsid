@@ -1993,6 +1993,17 @@ Built by M2: everything except the modes, which come with playlists (M3). Play f
 the length display and the seek bar are M2's (§4.3, §5); subtunes advance by themselves
 and the player stops after the last one.
 
+The modes as built (#153, 2026-10-03) **[PROPOSED]**:
+
+- A **Playlist** row in Transport: Shuffle (a toggle), Repeat (off → all → one), Stop
+  after this entry, and "All subtunes" (a whole tune plays all its subtunes, or only its
+  start one; for a tune played from the library too). Saved in `settings.json`'s
+  `playback` group (`shuffle`, `repeat`, `stopAfterCurrent`, `allSubtunes`).
+- While the playlist plays, Transport's previous and next step through it by the play
+  order (stopping at its ends unless Repeat All); otherwise, and with Left and Right
+  always, they step through the tune's subtunes.
+- Turning shuffle on or off starts a new order from the entry that plays.
+
 ### 5.3 Tune info viewer (v1)
 
 A panel that shows everything known about the **selected** tune, whether it's playing or

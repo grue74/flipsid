@@ -346,7 +346,8 @@ void MainWindow::drawNowPlaying(const PlayerSnapshot& player, const LikedSongs* 
     ImGui::End();
 }
 
-void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
+void MainWindow::drawTransport(const PlayerSnapshot& player, const LibraryView& library,
+                               Commands& commands)
 {
     if (!ImGui::Begin(transportPanelName, &showTransport_)) {
         ImGui::End();
@@ -358,8 +359,11 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
     const float button = std::round(ImGui::GetFrameHeight() * 1.6f);
     const ImVec2 size(std::round(button * 1.25f), button);
     using widgets::Icon;
-    if (widgets::iconButton("##previous", Icon::Previous, size, "Previous subtune (Left)")) {
-        commands.previousSubtune = true;
+    // Playing the playlist, they step through it; the subtunes stay Left and Right's.
+    const bool inPlaylist = library.playingList == PlayList::Playlist;
+    if (widgets::iconButton("##previous", Icon::Previous, size,
+                            inPlaylist ? "Previous in the playlist" : "Previous subtune (Left)")) {
+        (inPlaylist ? commands.previousEntry : commands.previousSubtune) = true;
     }
     ImGui::SameLine();
     const bool playing = player.state == PlayState::Playing;
@@ -373,8 +377,9 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
         commands.stop = true;
     }
     ImGui::SameLine();
-    if (widgets::iconButton("##next", Icon::Next, size, "Next subtune (Right)")) {
-        commands.nextSubtune = true;
+    if (widgets::iconButton("##next", Icon::Next, size,
+                            inPlaylist ? "Next in the playlist" : "Next subtune (Right)")) {
+        (inPlaylist ? commands.nextEntry : commands.nextSubtune) = true;
     }
     // A mode rather than an action on the tune, so it works without one too.
     ImGui::EndDisabled();
@@ -508,6 +513,42 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, Commands& commands)
             ImGui::SameLine();
             ImGui::TextColored(widgets::errorColor(), "Try m:ss, e.g. 1:30");
         }
+
+        // How the playlist plays: modes, so they work without a tune too.
+        ImGui::EndDisabled();
+        rowLabel("Playlist", true);
+        PlayModes modes = library.playModes;
+        const float small = ImGui::GetFrameHeight();
+        const ImVec2 modeSize(std::round(small * 1.4f), small);
+        if (widgets::iconButton("##shuffle", Icon::Shuffle, modeSize,
+                                modes.shuffle ? "Shuffle is on" : "Shuffle", modes.shuffle)) {
+            modes.shuffle = !modes.shuffle;
+        }
+        ImGui::SameLine();
+        const char* repeatTip = modes.repeat == RepeatMode::Off ? "Repeat: off (click for all)"
+                                : modes.repeat == RepeatMode::All ? "Repeat: all (click for one)"
+                                                                  : "Repeat: this one (click for off)";
+        if (widgets::iconButton("##repeat", modes.repeat == RepeatMode::One ? Icon::RepeatOne : Icon::Repeat,
+                                modeSize, repeatTip, modes.repeat != RepeatMode::Off)) {
+            modes.repeat = modes.repeat == RepeatMode::Off ? RepeatMode::All
+                           : modes.repeat == RepeatMode::All ? RepeatMode::One
+                                                             : RepeatMode::Off;
+        }
+        ImGui::SameLine();
+        if (widgets::iconButton("##stopafter", Icon::StopAfter, modeSize,
+                                modes.stopAfterCurrent ? "Stops after this entry"
+                                                       : "Stop after this entry",
+                                modes.stopAfterCurrent)) {
+            modes.stopAfterCurrent = !modes.stopAfterCurrent;
+        }
+        ImGui::SameLine();
+        ImGui::Checkbox("All subtunes", &modes.allSubtunes);
+        ImGui::SetItemTooltip("A whole tune plays all its subtunes in turn; off, only its "
+                              "start subtune");
+        if (modes != library.playModes) {
+            commands.playModes = modes;
+        }
+        ImGui::BeginDisabled(!loaded);
         ImGui::EndTable();
     }
 

@@ -279,7 +279,6 @@ private:
     Playlist savedPlaylist_; // what the file has
     std::optional<std::size_t> playingEntry_; // when playingList_ is Playlist
     PlayOrder playOrder_;
-    PlayModes playModes_;
     std::uint32_t endStopsSeen_ = 0; // PlayerSnapshot::endStops
     // SongEndOptions::advanceSubtunes: off while a playlist plays one subtune of a tune.
     bool advanceSubtunes_ = true;
