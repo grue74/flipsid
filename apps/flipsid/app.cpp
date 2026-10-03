@@ -14,6 +14,10 @@
 #include <flipsid/ui/theme.h>
 #include <flipsid/version.h>
 
+#ifdef FLIPSID_WINDOW_ICON
+#include <flipsid/app_icon.h>
+#endif
+
 #include <SDL3/SDL_opengl.h>
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
@@ -31,6 +35,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -461,6 +466,29 @@ void App::wake()
     }
 }
 
+void App::setWindowIcon()
+{
+#ifdef FLIPSID_WINDOW_ICON
+    const auto load = [](std::span<const unsigned char> png) {
+        return SDL_LoadPNG_IO(SDL_IOFromConstMem(png.data(), png.size()), true);
+    };
+    SDL_Surface* icon = load(embedded::appIcon64);
+    if (icon == nullptr) {
+        logWarn("video: no window icon: %s", SDL_GetError());
+        return;
+    }
+    // The window manager picks the size that suits it.
+    if (SDL_Surface* small = load(embedded::appIcon32)) {
+        SDL_AddSurfaceAlternateImage(icon, small);
+        SDL_DestroySurface(small);
+    }
+    if (!SDL_SetWindowIcon(window_, icon)) {
+        logWarn("video: couldn't set the window icon: %s", SDL_GetError());
+    }
+    SDL_DestroySurface(icon);
+#endif
+}
+
 bool App::initVideo(bool visible, const char* iniPath)
 {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
@@ -506,6 +534,7 @@ bool App::initVideo(bool visible, const char* iniPath)
     if (interactive_) {
         restoreWindowPosition();
     }
+    setWindowIcon();
     SDL_SetWindowMinimumSize(window_, static_cast<int>(minWindowWidth * scale),
                              static_cast<int>(minWindowHeight * scale));
 

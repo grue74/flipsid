@@ -1,0 +1,4 @@
+// flipSID's Windows resources. CMake fills in the icon's absolute path, since resource
+// compilers resolve relative ones differently (rc.exe from the working directory).
+// SDL3 gives its windows the exe's first icon, and Explorer shows it too.
+1 ICON "@FLIPSID_ICON_ICO@"

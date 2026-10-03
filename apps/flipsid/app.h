@@ -84,6 +84,9 @@ private:
 
     bool initVideo(bool visible, const char* iniPath);
     void shutdownVideo();
+    // Linux: the window's icon from the PNGs compiled in. macOS and Windows take it from
+    // the bundle and the exe.
+    void setWindowIcon();
     void startAudio();
     void stopAudio();
     // Opens the device at its own rate, or at the stream's while a rate change would

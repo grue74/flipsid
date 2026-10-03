@@ -40,8 +40,14 @@ target_link_libraries(flipsid PRIVATE
     ext::imgui
 )
 
+# The app icon (DESIGN §5, "App icon"): rendered by tools/icon/ into assets/icon/.
+set(iconDir "${PROJECT_SOURCE_DIR}/assets/icon")
+
 if(APPLE)
-    target_sources(flipsid PRIVATE macos/display_link.cpp macos/window_sheet.cpp)
+    target_sources(flipsid PRIVATE macos/display_link.cpp macos/window_sheet.cpp
+        "${iconDir}/flipsid.icns")
+    set_source_files_properties("${iconDir}/flipsid.icns" PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources)
     target_link_libraries(flipsid PRIVATE "-framework CoreVideo")
     set_target_properties(flipsid PROPERTIES
         MACOSX_BUNDLE TRUE
@@ -51,9 +57,25 @@ if(APPLE)
         MACOSX_BUNDLE_GUI_IDENTIFIER com.dahliazone.flipsid
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_ICON_FILE flipsid.icns
     )
 elseif(WIN32)
     set_target_properties(flipsid PROPERTIES WIN32_EXECUTABLE TRUE)
+    enable_language(RC)
+    set(FLIPSID_ICON_ICO "${iconDir}/flipsid.ico")
+    configure_file(windows/flipsid.rc.in "${CMAKE_CURRENT_BINARY_DIR}/flipsid.rc" @ONLY)
+    target_sources(flipsid PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/flipsid.rc")
+else()
+    # X11 has no bundle or resource to take it from: the window gets it at runtime
+    # (SDL_SetWindowIcon()). About 4 KB.
+    flipsid_embed_files(flipsid
+        NAMESPACE flipsid::embedded
+        HEADER flipsid/app_icon.h
+        FILES
+            appIcon32=${iconDir}/flipsid-linux-32.png
+            appIcon64=${iconDir}/flipsid-linux-64.png
+    )
+    target_compile_definitions(flipsid PRIVATE FLIPSID_WINDOW_ICON=1)
 endif()
 
 flipsid_configure_app(flipsid)

@@ -1807,6 +1807,36 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
 - Lengths under a second show as "0:00" (Commando's subtune 5); tenths below 10 s would
   fix it (not built).
 
+### App icon (#213, 2026-10-03)
+
+A SID chip lying on its back with its legs in the air: a "flipped" SID. Designed with the
+user from three variants (on its back in 3/4 view, side view, label upside down); the
+pick was the 3/4 view, with a readable "MOS 6581" label on its face. A real chip's
+underside has no label, so that's licence. **[PROPOSED]**
+
+- **macOS**: on Apple's grid (an 824 px rounded square in a 1024 canvas, with a soft
+  shadow, which macOS 26 expects or it puts the icon in a grey tile), filled with the
+  C64's cyan (Pepto's `#70a4b2`) as a top-to-bottom gradient.
+- **Windows and Linux**: the chip alone on transparency, as icons there usually are.
+- **Three levels of detail**, since 28 legs and a label are noise at 16 px: full (14 legs
+  a side, the mould marks, the label) from 128 px, medium (10 legs) at 48–64 px, small
+  (6 thick legs) at 16–32 px.
+- **Files** (`assets/icon/`): the SVG masters, drawn by `tools/icon/make_icon.py` (the
+  label as Inter SemiBold outlines, via fontTools, so no installed fonts are needed), and
+  what `tools/icon/render_icons.sh` makes of them (rsvg-convert, ImageMagick): committed,
+  so builds need none of the tools.
+  - `flipsid.icns`, 368 KB: 16 to 1024 px, PNGs packed by the script (iconutil's own
+    recompression made 503 KB). In the bundle's Resources, named by `CFBundleIconFile`.
+  - `flipsid.ico`, 26 KB: 16, 20, 24, 32, 40, 48, 64 and 256 px, all PNG (Windows Vista
+    and later; ImageMagick's bitmaps made 313 KB). Linked into the exe through
+    `windows/flipsid.rc`; SDL3 gives its windows the exe's first icon.
+  - `flipsid-linux-32.png` and `-64.png`, 4 KB together: compiled into the Linux binary
+    and set with `SDL_SetWindowIcon()` (decoded by SDL 3.4's own `SDL_LoadPNG_IO()`), for
+    X11; Wayland takes the icon from the `.desktop` file, which packaging (#164) adds
+    with the SVG.
+- Checked on macOS (NSWorkspace returns the bundle's icon); the Windows resource and the
+  Linux window icon are checked by CI's builds and a hand test. **[OPEN]**
+
 ### 5.1 Rendering and power use
 
 - **The player UI renders only when something changes** (input, a playback state change,
