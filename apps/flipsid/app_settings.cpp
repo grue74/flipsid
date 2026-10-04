@@ -319,6 +319,10 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     settings_.defaultSongLengthMs = changed.defaultSongLengthMs;
     settings_.silenceSeconds = changed.silenceSeconds;
     settings_.fadeOutMs = changed.fadeOutMs;
+    if (changed.playDropped != settings_.playDropped) {
+        logInfo("settings: dropped files %s", changed.playDropped ? "play at once" : "are only added");
+    }
+    settings_.playDropped = changed.playDropped;
     settingsChanged();
     checkSettingsPaths();
     applySongEnd();

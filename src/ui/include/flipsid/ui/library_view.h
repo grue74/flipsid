@@ -49,6 +49,15 @@ struct LikeRequest {
 struct PlaylistAdd {
     std::vector<PlaylistEntry> entries;
     std::optional<std::size_t> before;
+    bool play = false; // and play the first of them (dropped files, "Play dropped files at once")
+};
+
+// A tune added whole that has several subtunes: the playlist asks which of them to add
+// (its start one, one picked, or all), as a little menu where it was dropped.
+struct WholeTune {
+    PlaylistEntry entry; // subtune 0
+    std::uint32_t songs = 1;
+    std::uint32_t startSong = 1;
 };
 
 struct LibraryView {

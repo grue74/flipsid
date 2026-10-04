@@ -81,6 +81,127 @@ std::string PlaylistPanel::fileOf(const PlaylistEntry& entry) const
     return entry.file;
 }
 
+std::pair<std::uint32_t, std::uint32_t> PlaylistPanel::songsOf(const PlaylistEntry& entry) const
+{
+    if (const auto tune = tuneOf(entry)) {
+        const LibraryTune& t = library_->index->tune(*tune);
+        return {std::max<std::uint32_t>(t.songs, 1), std::max<std::uint32_t>(t.startSong, 1)};
+    }
+    return {1, 1};
+}
+
+void PlaylistPanel::setExternalDrag(std::optional<std::pair<float, float>> at)
+{
+    externalDrag_ = at;
+}
+
+bool PlaylistPanel::onPanel(float x, float y) const
+{
+    return right_ > left_ && x >= left_ && x < right_ && y >= top_ && y < bottom_;
+}
+
+std::optional<std::size_t> PlaylistPanel::dropPlace(float x, float y) const
+{
+    if (!onPanel(x, y) || !playlist_) {
+        return std::nullopt;
+    }
+    for (const RowSpan& span : rowSpans_) {
+        if (y < span.top) {
+            return span.row; // above the first row in view
+        }
+        if (y < span.bottom) {
+            return y > (span.top + span.bottom) * 0.5f ? span.row + 1 : span.row;
+        }
+    }
+    return playlist_->entries.size(); // below the rows
+}
+
+void PlaylistPanel::askHowToAdd(WholeTune tune, std::optional<std::size_t> before, bool play,
+                                std::optional<std::pair<float, float>> at)
+{
+    howToAdd_ = HowToAdd{std::move(tune), before, play, at};
+    openHowToAdd_ = true;
+}
+
+std::optional<PlaylistAdd> PlaylistPanel::resolveDrop(std::vector<PlaylistEntry> entries,
+                                                      std::optional<std::size_t> before)
+{
+    if (entries.size() == 1 && entries.front().subtune == 0) {
+        const auto [songs, start] = songsOf(entries.front());
+        if (songs > 1) {
+            askHowToAdd(WholeTune{entries.front(), songs, start}, before, false, std::nullopt);
+            return std::nullopt;
+        }
+    }
+    PlaylistAdd add{{}, before};
+    for (PlaylistEntry& entry : entries) {
+        if (entry.subtune != 0) {
+            add.entries.push_back(std::move(entry));
+            continue;
+        }
+        for (PlaylistEntry& one : allSubtunes(entry, songsOf(entry).first)) {
+            add.entries.push_back(std::move(one));
+        }
+    }
+    return add;
+}
+
+void PlaylistPanel::drawHowToAdd(Commands& commands)
+{
+    if (openHowToAdd_ && howToAdd_) {
+        ImGui::OpenPopup("##howToAdd");
+        openHowToAdd_ = false;
+        if (howToAdd_->at) {
+            ImGui::SetNextWindowPos(ImVec2(howToAdd_->at->first, howToAdd_->at->second));
+        }
+    }
+    if (!ImGui::BeginPopup("##howToAdd")) {
+        if (!openHowToAdd_) {
+            howToAdd_.reset(); // closed without a choice
+        }
+        return;
+    }
+    const HowToAdd& how = *howToAdd_;
+    const PlaylistEntry& tune = how.tune.entry;
+    widgets::textDim(tune.title.empty() ? std::string("Add to the playlist") : tune.title);
+    ImGui::Separator();
+    const auto pick = [&](std::vector<PlaylistEntry> entries) {
+        commands.addToPlaylist = PlaylistAdd{std::move(entries), how.before, how.play};
+        ImGui::CloseCurrentPopup();
+    };
+    const auto one = [&](std::uint32_t subtune) {
+        PlaylistEntry entry = tune;
+        entry.subtune = subtune;
+        return std::vector<PlaylistEntry>{entry};
+    };
+    char label[64];
+    std::snprintf(label, sizeof(label), "Start Subtune (#%u)", how.tune.startSong);
+    if (ImGui::MenuItem(label)) {
+        pick(one(how.tune.startSong));
+    }
+    if (ImGui::BeginMenu("Subtune")) {
+        const auto t = tuneOf(tune);
+        for (std::uint32_t s = 1; s <= how.tune.songs; ++s) {
+            std::snprintf(label, sizeof(label), "%u%s", s, s == how.tune.startSong ? "  (start)" : "");
+            std::string length;
+            if (t) {
+                if (const auto ms = library_->index->lengthMs(library_->index->tune(*t), s)) {
+                    length = formatTime(*ms);
+                }
+            }
+            if (ImGui::MenuItem(label, length.c_str())) {
+                pick(one(s));
+            }
+        }
+        ImGui::EndMenu();
+    }
+    std::snprintf(label, sizeof(label), "All %u Subtunes", how.tune.songs);
+    if (ImGui::MenuItem(label)) {
+        pick(allSubtunes(tune, how.tune.songs));
+    }
+    ImGui::EndPopup();
+}
+
 void PlaylistPanel::selectRow(std::size_t row, SelectionModel& selection)
 {
     cursor_ = row;
@@ -165,8 +286,22 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     if (ImGui::MenuItem("Move to Bottom")) {
         commands.moveInPlaylist = Commands::PlaylistMove{rows, playlist_->entries.size()};
     }
-    ImGui::Separator();
     const auto tune = tuneOf(entry);
+    if (const auto [songs, start] = songsOf(entry); songs > 1 && ImGui::BeginMenu("Change Subtune")) {
+        for (std::uint32_t s = 1; s <= songs; ++s) {
+            char label[32];
+            std::snprintf(label, sizeof(label), "%u%s", s, s == start ? "  (start)" : "");
+            std::string length;
+            if (const auto ms = library_->index->lengthMs(library_->index->tune(*tune), s)) {
+                length = formatTime(*ms);
+            }
+            if (ImGui::MenuItem(label, length.c_str(), s == entry.subtune) && s != entry.subtune) {
+                commands.changeEntrySubtune = Commands::SubtuneChange{row, s};
+            }
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::Separator();
     if (library_->liked != nullptr) {
         // A subtune entry is one song; a whole tune's subtunes are liked one by one.
         if (entry.subtune != 0) {
@@ -217,9 +352,19 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     }
     playingMd5_ = player.tune ? library::Md5::fromHex(player.tune->md5) : std::nullopt;
 
+    rowSpans_.clear();
     if (!ImGui::Begin(playlistPanelName, open)) {
+        right_ = left_;
         ImGui::End();
         return;
+    }
+    {
+        const ImVec2 min = ImGui::GetWindowPos();
+        const ImVec2 size = ImGui::GetWindowSize();
+        left_ = min.x;
+        top_ = min.y;
+        right_ = min.x + size.x;
+        bottom_ = min.y + size.y;
     }
     if (!playlist_) {
         ImGui::End();
@@ -236,7 +381,9 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
 
     const auto acceptDrop = [&](std::optional<std::size_t> before, ImGuiDragDropFlags flags) {
         if (ImGui::AcceptDragDropPayload(dragPayload, flags) != nullptr) {
-            commands.addToPlaylist = PlaylistAdd{draggedTunes(), before};
+            if (auto add = resolveDrop(draggedTunes(), before)) {
+                commands.addToPlaylist = std::move(add);
+            }
         }
         if (ImGui::AcceptDragDropPayload(rowsPayload, flags) != nullptr) {
             commands.moveInPlaylist =
@@ -323,6 +470,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                                                    : (std::to_string(selected_.size()) + " entries").c_str());
                         ImGui::EndDragDropSource();
                     }
+                    rowSpans_.push_back({row, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().y});
                     // Dropped on a row: in front of it, or after it on its lower half,
                     // shown by a line there.
                     if (ImGui::BeginDragDropTarget()) {
@@ -389,6 +537,22 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                       entries.size());
         widgets::textDim(status);
     }
+
+    // Files dragged from the file manager: the line where they'd go.
+    if (externalDrag_ && onPanel(externalDrag_->first, externalDrag_->second)) {
+        const std::size_t place = *dropPlace(externalDrag_->first, externalDrag_->second);
+        float y = top_;
+        for (const RowSpan& span : rowSpans_) {
+            if (span.row == place) {
+                y = span.top;
+            } else if (span.row + 1 == place) {
+                y = span.bottom;
+            }
+        }
+        ImGui::GetForegroundDrawList()->AddLine(ImVec2(left_, y), ImVec2(right_, y),
+                                                ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0f);
+    }
+    drawHowToAdd(commands);
 
     // Anywhere else on the panel: at the end.
     if (!rowTarget) {

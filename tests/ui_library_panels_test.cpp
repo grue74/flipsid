@@ -398,4 +398,46 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     }
 }
 
+TEST_CASE("library panels: where files dropped from the file manager go in the playlist")
+{
+    Fixture f;
+    auto playlist = std::make_shared<Playlist>();
+    if (const auto tune = f.index->findPath("/MUSICIANS/H/Hubbard_Rob/Commando.sid")) {
+        for (PlaylistEntry& e : allSubtunes(playlistEntry(*f.index, *tune, 0), 3)) {
+            playlist->entries.push_back(std::move(e));
+        }
+    }
+    REQUIRE(playlist->entries.size() == 3);
+    LibraryView view = f.view();
+    view.playlist = playlist;
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    const ImGuiWindow* panel = ImGui::FindWindowByName(playlistPanelName);
+    REQUIRE(panel != nullptr);
+    PlaylistPanel& p = f.window.playlistPanel();
+    const float x = panel->Pos.x + panel->Size.x * 0.5f;
+    // Off the panel: nowhere in particular (the end of the playlist).
+    CHECK_FALSE(p.dropPlace(panel->Pos.x - 10.0f, panel->Pos.y + 10.0f).has_value());
+    // Below the rows: the end.
+    CHECK(p.dropPlace(x, panel->Pos.y + panel->Size.y - 2.0f) == std::size_t{3});
+    // On a row: in front of it, or after it on its lower half.
+    bool sawFront = false;
+    for (float y = panel->Pos.y; y < panel->Pos.y + panel->Size.y; y += 1.0f) {
+        const auto place = p.dropPlace(x, y);
+        REQUIRE(place.has_value());
+        sawFront = sawFront || *place == 0;
+        CHECK(*place <= 3);
+    }
+    CHECK(sawFront);
+    // A tune with several subtunes, dropped alone, asks; the question draws.
+    WholeTune tune{playlist->entries[0], 3, 1};
+    tune.entry.subtune = 0;
+    p.askHowToAdd(tune, 1, false, std::pair{x, panel->Pos.y + 40.0f});
+    for (int i = 0; i < 2; ++i) {
+        CHECK_FALSE(f.imgui.frame(f.window, {}, {}, view).addToPlaylist.has_value());
+    }
+    CHECK(ImGui::IsPopupOpen("##howToAdd", ImGuiPopupFlags_AnyPopupId));
+}
+
 } // namespace flipsid::ui

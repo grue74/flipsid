@@ -838,6 +838,10 @@ void App::runLoop()
 
 void App::handleEvent(const SDL_Event& event)
 {
+    // The mouse moves again once a drag from the file manager is over, dropped or not.
+    if (event.type == SDL_EVENT_MOUSE_MOTION) {
+        mainWindow_.playlistPanel().setExternalDrag(std::nullopt);
+    }
     switch (event.type) {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -850,16 +854,24 @@ void App::handleEvent(const SDL_Event& event)
             droppedFiles_.emplace_back(event.drop.data);
         }
         return;
+    case SDL_EVENT_DROP_POSITION: // many per second while dragging over the window
+        // The playlist shows where they'd go.
+        mainWindow_.playlistPanel().setExternalDrag(std::pair{event.drop.x, event.drop.y});
+        scheduler_.requestFrame();
+        return;
     case SDL_EVENT_DROP_COMPLETE:
-        // To the end of the playlist, wherever they were dropped; played too when the
-        // settings say so (DESIGN §4.4).
+        // Into the playlist where they were dropped on it, else at its end; played too when
+        // the settings say so (DESIGN §4.4).
+        mainWindow_.playlistPanel().setExternalDrag(std::nullopt);
+        scheduler_.requestFrame();
         if (!droppedFiles_.empty()) {
             const std::vector<std::string> files = std::exchange(droppedFiles_, {});
-            addFilesToPlaylist(files, settings_.playDropped);
+            addFilesToPlaylist(files, settings_.playDropped,
+                               mainWindow_.playlistPanel().dropPlace(event.drop.x, event.drop.y),
+                               std::pair{event.drop.x, event.drop.y});
         }
         return;
     case SDL_EVENT_DROP_BEGIN:
-    case SDL_EVENT_DROP_POSITION: // many per second while dragging over the window
     case SDL_EVENT_DROP_TEXT:
         return;
 
@@ -954,7 +966,7 @@ void App::runDebugAction()
     } else if (action == "open") {
         commands.openFile = true;
     } else if (action.starts_with("drop:")) {
-        addFilesToPlaylist({action.substr(5)}, settings_.playDropped);
+        addFilesToPlaylist({action.substr(5)}, settings_.playDropped, std::nullopt, std::nullopt);
     } else if (action == "settings") {
         commands.openSettings = true;
     } else if (action == "forever") {

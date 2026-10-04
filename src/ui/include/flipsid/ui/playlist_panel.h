@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 struct ImVec2;
@@ -32,11 +33,32 @@ public:
     // The selected entries, in playlist order.
     std::vector<std::size_t> selectedRows() const;
 
+    // Files dragged from the file manager (SDL's drop events, in ImGui's screen
+    // coordinates): where they're over now, for the insertion line (nullopt: not dragging),
+    // and where a drop at a point goes: nullopt when it isn't on the panel (the end of the
+    // playlist, then), else in front of that entry, as rows dragged within the app go.
+    void setExternalDrag(std::optional<std::pair<float, float>> at);
+    std::optional<std::size_t> dropPlace(float x, float y) const;
+    bool onPanel(float x, float y) const;
+
+    // A single tune with several subtunes was dropped: ask which to add, at `at` (the
+    // drop's place on the screen; nullopt: the mouse).
+    void askHowToAdd(WholeTune tune, std::optional<std::size_t> before, bool play,
+                     std::optional<std::pair<float, float>> at);
+
 private:
     void clickRow(std::size_t row, SelectionModel& selection);
     void selectRow(std::size_t row, SelectionModel& selection);
     void handleKeys(SelectionModel& selection, Commands& commands);
     void drawMenu(std::size_t row, Commands& commands);
+    void drawHowToAdd(Commands& commands);
+    // Dragged tunes into entries: a whole tune becomes all its subtunes, except a single
+    // one with several, which is asked about. Returns nullopt when it asks.
+    std::optional<PlaylistAdd> resolveDrop(std::vector<PlaylistEntry> entries,
+                                           std::optional<std::size_t> before);
+    // A tune's subtune count and start subtune, from the index (1 and 1 when it doesn't
+    // have the tune).
+    std::pair<std::uint32_t, std::uint32_t> songsOf(const PlaylistEntry& entry) const;
     // The index's tune an entry is (the one at its HVSC path when there are two).
     std::optional<std::uint32_t> tuneOf(const PlaylistEntry& entry) const;
     // Where it plays from: the collection's file, else the one it was added from.
@@ -50,6 +72,24 @@ private:
     bool scrollToCursor_ = false;
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
     std::optional<library::Md5> playingMd5_;
+
+    struct HowToAdd {
+        WholeTune tune;
+        std::optional<std::size_t> before;
+        bool play = false;
+        std::optional<std::pair<float, float>> at;
+    };
+    std::optional<HowToAdd> howToAdd_;
+    bool openHowToAdd_ = false;
+    // The rows drawn last frame (screen y) and the panel, for drops from the file manager.
+    struct RowSpan {
+        std::size_t row;
+        float top;
+        float bottom;
+    };
+    std::vector<RowSpan> rowSpans_;
+    float left_ = 0.0f, top_ = 0.0f, right_ = 0.0f, bottom_ = 0.0f;
+    std::optional<std::pair<float, float>> externalDrag_;
 };
 
 inline constexpr const char* playlistPanelName = "Playlist";

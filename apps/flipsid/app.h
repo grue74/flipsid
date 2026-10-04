@@ -188,9 +188,12 @@ private:
     void playEntry(std::size_t row);
     // Moves on when what the playlist plays has ended.
     void updatePlaylist(const PlayerSnapshot& snapshot);
-    // Files and folders dropped on the window, to the end of the playlist; `play`: the
-    // first of them plays too.
-    void addFilesToPlaylist(const std::vector<std::string>& paths, bool play);
+    // Files and folders dropped on the window, in front of entry `before` (nullopt: at the
+    // end); `play`: the first of them plays too. A single tune with several subtunes is
+    // asked about, by a menu at `at`.
+    void addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
+                            std::optional<std::size_t> before,
+                            std::optional<std::pair<float, float>> at);
 
     // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
     // settings and saved with them; the player's settings lookup, which resolves each

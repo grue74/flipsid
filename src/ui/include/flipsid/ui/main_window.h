@@ -106,6 +106,11 @@ struct Commands {
     std::optional<PlaylistMove> moveInPlaylist;
     std::optional<std::size_t> playEntry;
     bool clearPlaylist = false;
+    struct SubtuneChange {
+        std::size_t row = 0;
+        std::uint32_t subtune = 1;
+    };
+    std::optional<SubtuneChange> changeEntrySubtune;
     std::optional<PlayModes> playModes; // new modes
     // The transport's previous and next while the playlist plays: its entries, not the
     // tune's subtunes (Left and Right stay the subtunes').
@@ -133,6 +138,9 @@ public:
 
     // The library selection the panels share (selection.h).
     SelectionModel& selection() { return selection_; }
+    // The Playlist panel: where files dropped from the file manager go, and its question
+    // which subtunes of a dropped tune to add.
+    PlaylistPanel& playlistPanel() { return playlist_; }
     const SelectionModel& selection() const { return selection_; }
     // Opens the Browser at a tune of the current index: its folders open, selected and
     // scrolled to.

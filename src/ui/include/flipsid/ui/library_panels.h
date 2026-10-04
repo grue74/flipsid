@@ -31,8 +31,12 @@ namespace flipsid::ui {
 
 struct Commands;
 
-// A playlist entry for a tune of the index (subtune 0: the whole tune), with its paths and
-// names as hints; and one for a liked song.
+// Every subtune of a tune, in order: what adding a whole tune to the playlist adds.
+std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t songs);
+
+// A playlist entry for a tune of the index (subtune 0: the whole tune, which is how drags
+// carry it until the playlist decides), with its paths and names as hints; and one for a
+// liked song.
 PlaylistEntry playlistEntry(const library::LibraryIndex& index, std::uint32_t tune,
                             std::uint32_t subtune);
 PlaylistEntry playlistEntry(const LikedSong& song, const library::LibraryIndex* index);
@@ -46,8 +50,9 @@ std::vector<PlaylistEntry>& draggedTunes();
 // (a folder's thousands of tunes are made once, at the start of a drag).
 void dragTunes(const std::function<std::vector<PlaylistEntry>()>& entries, const char* label);
 
-// The "Add to Playlist" items of a tune's menu: the whole tune, and for a tune with
-// several subtunes a submenu with one each. Returns what was picked.
+// The "Add to Playlist" items of a tune's menu: one item for a tune with one subtune; for
+// more, all its subtunes, its start one, or one picked from a submenu. Returns what was
+// picked.
 std::optional<PlaylistAdd> addToPlaylistMenu(const library::LibraryIndex& index,
                                              std::uint32_t tune);
 

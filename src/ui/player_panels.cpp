@@ -439,8 +439,9 @@ void MainWindow::drawTransport(const PlayerSnapshot& player, const LibraryView& 
         }
         ImGui::SameLine();
         ImGui::Checkbox("All subtunes", &modes.allSubtunes);
-        ImGui::SetItemTooltip("A whole tune plays all its subtunes in turn; off, only its "
-                              "start subtune");
+        ImGui::SetItemTooltip("A tune played from the library (or a whole-tune playlist entry "
+                              "from an older version) plays all its subtunes in turn; off, "
+                              "only its start subtune");
         if (modes != library.playModes) {
             commands.playModes = modes;
         }

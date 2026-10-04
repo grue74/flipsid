@@ -190,6 +190,18 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         }
         logInfo("playlist: added %zu entries at %zu", count, before + 1);
         changePlaylist(std::move(playlist), playing, oldOf);
+        if (c.addToPlaylist->play) {
+            playEntry(before);
+        }
+    }
+    if (c.changeEntrySubtune && c.changeEntrySubtune->row < playlist_->entries.size()) {
+        Playlist playlist = *playlist_;
+        playlist.entries[c.changeEntrySubtune->row].subtune = c.changeEntrySubtune->subtune;
+        std::vector<std::optional<std::size_t>> same(playlist.entries.size());
+        for (std::size_t i = 0; i < same.size(); ++i) {
+            same[i] = i;
+        }
+        changePlaylist(std::move(playlist), playingEntry_, same);
     }
     if (c.removeFromPlaylist && !c.removeFromPlaylist->empty()) {
         Playlist playlist = *playlist_;
@@ -260,7 +272,9 @@ void App::applyPlaylistCommands(const ui::Commands& c)
     }
 }
 
-void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play)
+void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
+                             std::optional<std::size_t> before,
+                             std::optional<std::pair<float, float>> at)
 {
     const auto started = std::chrono::steady_clock::now();
     std::vector<std::filesystem::path> files;
@@ -294,7 +308,7 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play)
     const std::filesystem::path root =
         index != nullptr && !index->root().empty() ? fileio::pathFromUtf8(index->root())
                                                    : std::filesystem::path();
-    ui::PlaylistAdd add;
+    std::vector<ui::WholeTune> tunes;
     std::size_t skipped = 0;
     std::vector<std::uint8_t> data;
     for (const std::filesystem::path& file : files) {
@@ -304,7 +318,8 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play)
             const std::string hvscPath = "/" + std::string(generic.begin(), generic.end());
             if (!relative.empty() && !hvscPath.starts_with("/..")) {
                 if (const auto tune = index->findPath(hvscPath)) {
-                    add.entries.push_back(ui::playlistEntry(*index, *tune, 0));
+                    const library::LibraryTune& t = index->tune(*tune);
+                    tunes.push_back({ui::playlistEntry(*index, *tune, 0), t.songs, t.startSong});
                     continue;
                 }
             }
@@ -326,19 +341,25 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play)
         entry.file = fileio::utf8FromPath(file);
         entry.title = header->title;
         entry.author = header->author;
-        add.entries.push_back(std::move(entry));
+        tunes.push_back({std::move(entry), header->songs, header->startSong});
     }
-    logInfo("playlist: %zu dropped files in %.0f ms%s", add.entries.size(),
+    logInfo("playlist: %zu dropped files in %.0f ms%s", tunes.size(),
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
             skipped != 0 ? (", " + std::to_string(skipped) + " skipped (not SID tunes)").c_str() : "");
-    if (!add.entries.empty()) {
-        const std::size_t first = playlist_->entries.size();
+    if (tunes.size() == 1 && tunes.front().songs > 1) {
+        // One tune with several subtunes: which of them is the user's to say.
+        mainWindow_.playlistPanel().askHowToAdd(std::move(tunes.front()), before, play, at);
+        scheduler_.requestFrame();
+    } else if (!tunes.empty()) {
+        // Several tunes, or one subtune: every subtune of each, in order.
         ui::Commands commands;
-        commands.addToPlaylist = std::move(add); // at the end
-        applyPlaylistCommands(commands);
-        if (play) {
-            playEntry(first);
+        commands.addToPlaylist = ui::PlaylistAdd{{}, before, play};
+        for (const ui::WholeTune& tune : tunes) {
+            for (PlaylistEntry& entry : ui::allSubtunes(tune.entry, tune.songs)) {
+                commands.addToPlaylist->entries.push_back(std::move(entry));
+            }
         }
+        applyPlaylistCommands(commands);
     } else if (!paths.empty()) {
         notice_ = "Nothing to add: no SID tunes among what was dropped.";
         scheduler_.requestFrame();

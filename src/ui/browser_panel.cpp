@@ -132,6 +132,17 @@ PlaylistEntry playlistEntry(const LikedSong& song, const LibraryIndex* index)
     return entry;
 }
 
+std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t songs)
+{
+    std::vector<PlaylistEntry> entries;
+    for (std::uint32_t s = 1; s <= std::max<std::uint32_t>(songs, 1); ++s) {
+        PlaylistEntry entry = tune;
+        entry.subtune = s;
+        entries.push_back(std::move(entry));
+    }
+    return entries;
+}
+
 std::vector<PlaylistEntry>& draggedTunes()
 {
     static std::vector<PlaylistEntry> dragged;
@@ -161,11 +172,23 @@ std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryIndex& index, std::uin
 {
     std::optional<PlaylistAdd> picked;
     const LibraryTune& t = index.tune(tune);
-    if (ImGui::MenuItem("Add to Playlist")) {
-        picked = PlaylistAdd{{playlistEntry(index, tune, 0)}, std::nullopt};
+    if (t.songs <= 1) {
+        if (ImGui::MenuItem("Add to Playlist")) {
+            picked = PlaylistAdd{{playlistEntry(index, tune, 1)}, std::nullopt};
+        }
+        return picked;
     }
-    ImGui::SetItemTooltip("The whole tune: its subtunes play in turn");
-    if (t.songs > 1 && ImGui::BeginMenu("Add Subtune to Playlist")) {
+    char all[48];
+    std::snprintf(all, sizeof(all), "Add All %u Subtunes to Playlist", t.songs);
+    if (ImGui::MenuItem(all)) {
+        picked = PlaylistAdd{allSubtunes(playlistEntry(index, tune, 0), t.songs), std::nullopt};
+    }
+    char start[48];
+    std::snprintf(start, sizeof(start), "Add Start Subtune (#%u) to Playlist", t.startSong);
+    if (ImGui::MenuItem(start)) {
+        picked = PlaylistAdd{{playlistEntry(index, tune, t.startSong)}, std::nullopt};
+    }
+    if (ImGui::BeginMenu("Add Subtune to Playlist")) {
         for (std::uint32_t s = 1; s <= t.songs; ++s) {
             char label[48];
             std::snprintf(label, sizeof(label), "Subtune %u%s", s, s == t.startSong ? "  (start)" : "");
@@ -442,9 +465,12 @@ std::vector<PlaylistEntry> BrowserPanel::folderEntries(std::uint32_t folder) con
     const LibraryIndex& index = *tree_.index();
     const library::LibraryFolder& f = index.folders()[folder];
     std::vector<PlaylistEntry> entries;
+    // Each tune with all its subtunes, as adding a tune does.
     for (std::uint32_t t = f.firstTune; t < f.tuneEnd; ++t) {
         if (!tree_.filtering() || tree_.filter()->contains(t)) {
-            entries.push_back(playlistEntry(index, t, 0));
+            for (PlaylistEntry& entry : allSubtunes(playlistEntry(index, t, 0), index.tune(t).songs)) {
+                entries.push_back(std::move(entry));
+            }
         }
     }
     return entries;

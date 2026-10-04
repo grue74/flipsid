@@ -1523,8 +1523,18 @@ subtune**. **[PROPOSED]**
   from the file manager onto the panel (folders with everything in them, in name order;
   files in the collection by its index, others read for their MD5 and names, on the UI
   thread). Dropped anywhere else, a file plays, as before. **[PROPOSED]**
+- **Every added entry is a subtune** (decided with the user, 2026-10-04): "Add All N
+  Subtunes to Playlist" adds a tune's subtunes in order, one entry each (also folders and
+  several dropped tunes); "Add Start Subtune (#n)" and "Add Subtune ▸" one. A single
+  tune with several subtunes dropped on the playlist, from the app or the file manager,
+  asks with a little menu where it was dropped: its start subtune (#n), one picked from a
+  list, or all. Whole-tune entries (no `subtune`) are still read from older files and
+  play as before. A playlist entry's menu has "Change Subtune ▸".
+- **Drops go where they're dropped**, from the app or the file manager: in front of the
+  row (or after it, on its lower half), with a line showing where while dragging (SDL's
+  drop position events); dropped elsewhere on the window, at the end.
 - **Dropped files** (decided with the user, 2026-10-03): files and folders dropped
-  anywhere on the window go to the end of the playlist, all of one drop as one addition;
+  on the window go into the playlist, all of one drop as one addition;
   with the setting "Play dropped files at once" (`playback.playDropped`, on by default,
   Settings > Dropped files) the first of them plays too, from the playlist.
 - **Playing it**: an entry plays through `openFile()` with the list remembered; when it
