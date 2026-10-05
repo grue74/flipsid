@@ -63,15 +63,24 @@ struct Fixture {
 
     // Presses a key over two frames with the Browser focused (from the frame before, since
     // shortcut routes register a frame before they fire), and returns what was asked for.
-    Commands press(ImGuiKey key, const LibraryView& library, const PlayerSnapshot& player = {},
+    // `key` may carry ImGuiMod_Shift, held for the press.
+    Commands press(ImGuiKey chord, const LibraryView& library, const PlayerSnapshot& player = {},
                    const char* focus = browserPanelName)
     {
         const auto focusIt = [focus] { ImGui::SetWindowFocus(focus); };
+        const bool shift = (chord & ImGuiMod_Shift) != 0;
+        const auto key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
         imgui.frame(window, player, {}, library, focusIt);
         ImGuiIO& io = ImGui::GetIO();
+        if (shift) {
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+        }
         io.AddKeyEvent(key, true);
         Commands commands = imgui.frame(window, player, {}, library, focusIt);
         io.AddKeyEvent(key, false);
+        if (shift) {
+            io.AddKeyEvent(ImGuiMod_Shift, false);
+        }
         const Commands after = imgui.frame(window, player, {}, library, focusIt);
         if (!commands.playFile) {
             commands.playFile = after.playFile;
@@ -388,6 +397,16 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     REQUIRE(remove.removeFromPlaylist);
     CHECK(*remove.removeFromPlaylist == std::vector<std::size_t>{1});
 
+    // Shift+Up from row 1: rows 0 and 1, and Delete takes both; Up without Shift is one
+    // again.
+    f.press(static_cast<ImGuiKey>(ImGuiMod_Shift | ImGuiKey_UpArrow), view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0, 1});
+    const Commands both = f.press(ImGuiKey_Delete, view, {}, playlistPanelName);
+    REQUIRE(both.removeFromPlaylist);
+    CHECK(*both.removeFromPlaylist == std::vector<std::size_t>{0, 1});
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{1});
+
     // Playing from the playlist, and an entry outside the collection, draw.
     PlayerSnapshot heard = playingTune(playlist->entries[0].md5.hex());
     heard.tuneHeard = true;
@@ -433,7 +452,7 @@ TEST_CASE("library panels: where files dropped from the file manager go in the p
     // A tune with several subtunes, dropped alone, asks; the question draws.
     WholeTune tune{playlist->entries[0], 3, 1};
     tune.entry.subtune = 0;
-    p.askHowToAdd(tune, 1, false, std::pair{x, panel->Pos.y + 40.0f});
+    p.askHowToAdd({tune}, 1, false, std::pair{x, panel->Pos.y + 40.0f});
     for (int i = 0; i < 2; ++i) {
         CHECK_FALSE(f.imgui.frame(f.window, {}, {}, view).addToPlaylist.has_value());
     }

@@ -148,6 +148,7 @@ void App::updateLibrary()
         libraryGeneration_ = libraryStatus_.generation;
         scheduler_.requestFrame();
         takeSongLengths(library_->index().get());
+        expandWholeEntries();
         // A new index (a rescan, other settings): the browser's filter again, on it.
         if (!browserFilterText_.empty()) {
             filteredIndex_ = library_->index();
@@ -221,6 +222,9 @@ void App::applyLibraryCommands(const ui::Commands& c)
     }
     if (c.like) {
         applyLike(*c.like);
+    }
+    for (const ui::LikeRequest& like : c.likes) {
+        applyLike(like);
     }
     applyPlaylistCommands(c);
     if (c.reveal) {

@@ -186,6 +186,9 @@ private:
     // Where an entry plays from: the collection's file, else the one it was added from.
     std::string entryFile(const PlaylistEntry& entry) const;
     void playEntry(std::size_t row);
+    // Whole-tune entries (an older version's) into their subtunes, once the index can say
+    // how many each has (DESIGN §4.4: the playlist holds subtunes only).
+    void expandWholeEntries();
     // Moves on when what the playlist plays has ended.
     void updatePlaylist(const PlayerSnapshot& snapshot);
     // Files and folders dropped on the window, in front of entry `before` (nullopt: at the

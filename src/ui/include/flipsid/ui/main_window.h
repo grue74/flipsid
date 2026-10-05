@@ -96,6 +96,7 @@ struct Commands {
     // The library's panels (library_panels.h, search_panel.h).
     std::optional<PlayRequest> playFile;        // open this tune from the library
     std::optional<LikeRequest> like;            // Liked Songs: like or unlike a song
+    std::vector<LikeRequest> likes;             // several at once (the playlist's menu)
     // The playlist (DESIGN §4.4).
     std::optional<PlaylistAdd> addToPlaylist;
     std::optional<std::vector<std::size_t>> removeFromPlaylist; // entries

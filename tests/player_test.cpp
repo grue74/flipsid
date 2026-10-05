@@ -862,9 +862,15 @@ TEST_CASE("Player asks the settings lookup for each tune and subtune")
     EngineSettings unfiltered = resid();
     unfiltered.filter = false;
     player.setEngineSettings(unfiltered);
-    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+    const bool switched = waitForSnapshot(player, [](const PlayerSnapshot& s) {
         return !s.engine.filter && !s.switchingEngine;
-    }));
+    });
+    const PlayerSnapshot& last = player.snapshot();
+    INFO("engine " << int(last.engine.engine) << " filter " << last.engine.filter << ", requested "
+                   << int(last.requestedEngine.engine) << " filter " << last.requestedEngine.filter
+                   << ", switching " << last.switchingEngine << ", state " << int(last.state)
+                   << ", busy " << last.busy << ", subtune " << last.subtune);
+    REQUIRE(switched);
 }
 
 TEST_CASE("Player keeps playing through an output reopen")

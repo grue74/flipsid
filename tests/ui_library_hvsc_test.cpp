@@ -16,6 +16,7 @@
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/log/log.h>
 #include <flipsid/ui/browser_tree.h>
+#include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/tune_details.h>
 
 #include <doctest/doctest.h>
@@ -100,6 +101,13 @@ TEST_CASE("browser and tune info over HVSC" * doctest::test_suite("hvsc"))
     CHECK(lengthsOnly->mode() == library::IndexMode::SongLengthsOnly);
     checkEveryTune(*lengthsOnly, "Songlengths.md5 only");
 
+    // A subtune's STIL name, for the playlist and Liked Songs.
+    if (const auto tune = lengthsOnly->findPath("/GAMES/A-F/Attack_of_the_PETSCII_Robots.sid")) {
+        const library::LibraryTune& t = lengthsOnly->tune(*tune);
+        CHECK(subtuneLabel(lengthsOnly.get(), t.md5, t.path, 1) == "#1 Metal Heads");
+        CHECK(subtuneLabel(lengthsOnly.get(), t.md5, t.path, 3) == "#3 Rushin' In");
+    }
+
     library::IndexSources sources = docs;
     sources.catalog = library::scanCollection(hvsc, nullptr).catalog;
     if (sources.catalog == nullptr || sources.catalog->files.empty()) {
@@ -109,6 +117,14 @@ TEST_CASE("browser and tune info over HVSC" * doctest::test_suite("hvsc"))
     const auto index = library::LibraryIndex::build(sources);
     REQUIRE(index);
     checkEveryTune(*index, "collection");
+    if (const auto tune = index->findPath("/GAMES/A-F/Attack_of_the_PETSCII_Robots.sid")) {
+        const library::LibraryTune& t = index->tune(*tune);
+        CHECK(t.hasStil);
+        CHECK(subtuneLabel(index.get(), t.md5, t.path, 1) == "#1 Metal Heads");
+        MESSAGE("md5 " << t.md5.hex() << " copies " << index->findMd5(t.md5).size());
+        CHECK(subtuneLabel(index.get(), *library::Md5::fromHex("cfa8a19d1a45dd22f639c60f89332442"),
+                           "/GAMES/A-F/Attack_of_the_PETSCII_Robots.sid", 1) == "#1 Metal Heads");
+    }
 
     // Every folder open: a row for each tune and each folder but the root.
     BrowserTree tree;

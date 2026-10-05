@@ -132,6 +132,48 @@ PlaylistEntry playlistEntry(const LikedSong& song, const LibraryIndex* index)
     return entry;
 }
 
+std::string subtuneLabel(const LibraryIndex* index, const library::Md5& md5,
+                         std::string_view hvscPath, std::uint32_t subtune)
+{
+    std::string label = "#" + std::to_string(subtune);
+    if (index == nullptr) {
+        return label;
+    }
+    const auto tunes = index->findMd5(md5);
+    if (tunes.empty()) {
+        return label;
+    }
+    std::uint32_t found = tunes.front();
+    for (const std::uint32_t tune : tunes) {
+        if (index->tune(tune).path == hvscPath) {
+            found = tune;
+        }
+    }
+    const LibraryTune& t = index->tune(found);
+    const auto entry = index->stilEntry(t);
+    if (!entry) {
+        return label;
+    }
+    const auto nameOf = [](const library::StilBlock& block) {
+        std::string_view name = block.first(library::StilFieldKind::Name);
+        if (name.empty()) {
+            name = block.first(library::StilFieldKind::Title);
+        }
+        // A wrapped field: one line is enough here.
+        return std::string(name.substr(0, name.find('\n')));
+    };
+    std::string name;
+    if (const auto block = entry->subtune(subtune)) {
+        name = nameOf(*block);
+    }
+    if (name.empty() && t.songs <= 1) {
+        if (const auto block = entry->fileBlock()) {
+            name = nameOf(*block);
+        }
+    }
+    return name.empty() ? label : label + " " + name;
+}
+
 std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t songs)
 {
     std::vector<PlaylistEntry> entries;
@@ -460,16 +502,33 @@ std::string BrowserPanel::likedFile(std::uint32_t song) const
     return tree_.liked()->songs()[song].file;
 }
 
-std::vector<PlaylistEntry> BrowserPanel::folderEntries(std::uint32_t folder) const
+std::vector<PlaylistEntry> BrowserPanel::folderTunes(std::uint32_t folder) const
 {
     const LibraryIndex& index = *tree_.index();
     const library::LibraryFolder& f = index.folders()[folder];
     std::vector<PlaylistEntry> entries;
-    // Each tune with all its subtunes, as adding a tune does.
     for (std::uint32_t t = f.firstTune; t < f.tuneEnd; ++t) {
         if (!tree_.filtering() || tree_.filter()->contains(t)) {
-            for (PlaylistEntry& entry : allSubtunes(playlistEntry(index, t, 0), index.tune(t).songs)) {
-                entries.push_back(std::move(entry));
+            entries.push_back(playlistEntry(index, t, 0));
+        }
+    }
+    return entries;
+}
+
+std::vector<PlaylistEntry> BrowserPanel::folderEntries(std::uint32_t folder, bool all) const
+{
+    const LibraryIndex& index = *tree_.index();
+    const library::LibraryFolder& f = index.folders()[folder];
+    std::vector<PlaylistEntry> entries;
+    for (std::uint32_t t = f.firstTune; t < f.tuneEnd; ++t) {
+        if (!tree_.filtering() || tree_.filter()->contains(t)) {
+            const LibraryTune& tune = index.tune(t);
+            if (all) {
+                for (PlaylistEntry& entry : allSubtunes(playlistEntry(index, t, 0), tune.songs)) {
+                    entries.push_back(std::move(entry));
+                }
+            } else {
+                entries.push_back(playlistEntry(index, t, std::max<std::uint32_t>(tune.startSong, 1)));
             }
         }
     }
@@ -559,10 +618,10 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     if (playing) {
         widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y);
     }
-    // The subtune after the title, dim, as the folders' counts are.
+    // The subtune after the title (and its STIL name), dim, as the folders' counts are.
     {
-        char number[16];
-        std::snprintf(number, sizeof(number), "#%u", s.subtune);
+        const std::string label = subtuneLabel(&index, s.md5, s.hvscPath, s.subtune);
+        const char* number = label.c_str();
         const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
                         std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) +
                         ImGui::GetStyle().ItemSpacing.x;
@@ -613,10 +672,15 @@ void BrowserPanel::drawFolderMenu(std::uint32_t folder, Commands& commands)
     if (ImGui::MenuItem(open ? "Close" : "Open", "Enter")) {
         tree_.setOpen(folder, !open);
     }
-    char add[64];
-    std::snprintf(add, sizeof(add), "Add %s Tunes to Playlist", grouped(tree_.tuneCount(folder)).c_str());
+    const std::string tunes = grouped(tree_.tuneCount(folder));
+    char add[80];
+    std::snprintf(add, sizeof(add), "Add All Subtunes of %s Tunes to Playlist", tunes.c_str());
     if (ImGui::MenuItem(add, nullptr, false, tree_.tuneCount(folder) > 0)) {
-        commands.addToPlaylist = PlaylistAdd{folderEntries(folder), std::nullopt};
+        commands.addToPlaylist = PlaylistAdd{folderEntries(folder, true), std::nullopt};
+    }
+    std::snprintf(add, sizeof(add), "Add Start Subtunes of %s Tunes to Playlist", tunes.c_str());
+    if (ImGui::MenuItem(add, nullptr, false, tree_.tuneCount(folder) > 0)) {
+        commands.addToPlaylist = PlaylistAdd{folderEntries(folder, false), std::nullopt};
     }
     ImGui::Separator();
     const bool onDisk = index.mode() == library::IndexMode::Collection;
@@ -778,7 +842,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     drawFolderMenu(row.item, commands);
                     ImGui::EndPopup();
                 }
-                dragTunes([this, item = row.item] { return folderEntries(item); }, name.c_str());
+                dragTunes([this, item = row.item] { return folderTunes(item); }, name.c_str());
             } else {
                 const LibraryTune& tune = index.tune(row.item);
                 const TuneRowText& text = rowText(row.item);

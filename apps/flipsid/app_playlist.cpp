@@ -70,6 +70,56 @@ void App::loadPlaylist(const std::string& prefDir)
     savedPlaylist_ = read.playlist;
     playlist_ = std::make_shared<const Playlist>(std::move(read.playlist));
     playOrder_.reset(playlist_->entries.size(), std::nullopt, settings_.playModes.shuffle);
+    expandWholeEntries();
+}
+
+void App::expandWholeEntries()
+{
+    if (std::ranges::none_of(playlist_->entries, [](const PlaylistEntry& e) { return e.subtune == 0; })) {
+        return;
+    }
+    const auto index = library_ ? library_->index() : nullptr;
+    const bool configured = !settings_.hvscPath.empty() || !settings_.songlengthsPath.empty();
+    if (index == nullptr && configured) {
+        return; // the index is on its way: it knows how many subtunes they have
+    }
+    Playlist playlist;
+    playlist.name = playlist_->name;
+    std::vector<std::optional<std::size_t>> oldOf;
+    std::optional<std::size_t> playing;
+    std::size_t expanded = 0;
+    for (std::size_t i = 0; i < playlist_->entries.size(); ++i) {
+        const PlaylistEntry& entry = playlist_->entries[i];
+        std::uint32_t songs = 1;
+        if (entry.subtune == 0) {
+            ++expanded;
+            const auto tunes = index != nullptr ? index->findMd5(entry.md5) : std::span<const std::uint32_t>();
+            if (!tunes.empty()) {
+                songs = index->tune(tunes.front()).songs;
+            } else if (std::string text, error;
+                       !entry.file.empty() &&
+                       fileio::readWholeFile(fileio::pathFromUtf8(entry.file), text, error, maxTuneBytes)) {
+                const std::vector<std::uint8_t> data(text.begin(), text.end());
+                if (const auto header = library::parseTuneHeader(data)) {
+                    songs = header->songs;
+                }
+            }
+        }
+        for (std::uint32_t s = 1; s <= std::max<std::uint32_t>(songs, 1); ++s) {
+            if (playingEntry_ == i && s == 1) {
+                playing = playlist.entries.size();
+            }
+            PlaylistEntry one = entry;
+            one.subtune = entry.subtune != 0 ? entry.subtune : s;
+            playlist.entries.push_back(std::move(one));
+            oldOf.push_back(s == 1 ? std::optional<std::size_t>(i) : std::nullopt);
+            if (entry.subtune != 0) {
+                break;
+            }
+        }
+    }
+    logInfo("playlist: %zu whole-tune entries made into their subtunes", expanded);
+    changePlaylist(std::move(playlist), playing, oldOf);
 }
 
 void App::savePlaylist()
@@ -346,12 +396,13 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
     logInfo("playlist: %zu dropped files in %.0f ms%s", tunes.size(),
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
             skipped != 0 ? (", " + std::to_string(skipped) + " skipped (not SID tunes)").c_str() : "");
-    if (tunes.size() == 1 && tunes.front().songs > 1) {
-        // One tune with several subtunes: which of them is the user's to say.
-        mainWindow_.playlistPanel().askHowToAdd(std::move(tunes.front()), before, play, at);
+    const bool several = std::ranges::any_of(tunes, [](const ui::WholeTune& t) { return t.songs > 1; });
+    if (several) {
+        // Tunes with several subtunes: which of them is the user's to say.
+        mainWindow_.playlistPanel().askHowToAdd(std::move(tunes), before, play, at);
         scheduler_.requestFrame();
     } else if (!tunes.empty()) {
-        // Several tunes, or one subtune: every subtune of each, in order.
+        // One subtune each: all of them, in order.
         ui::Commands commands;
         commands.addToPlaylist = ui::PlaylistAdd{{}, before, play};
         for (const ui::WholeTune& tune : tunes) {

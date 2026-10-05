@@ -41,9 +41,10 @@ public:
     std::optional<std::size_t> dropPlace(float x, float y) const;
     bool onPanel(float x, float y) const;
 
-    // A single tune with several subtunes was dropped: ask which to add, at `at` (the
-    // drop's place on the screen; nullopt: the mouse).
-    void askHowToAdd(WholeTune tune, std::optional<std::size_t> before, bool play,
+    // Tunes with several subtunes were dropped: ask which to add, at `at` (the drop's place
+    // on the screen; nullopt: the mouse). One tune: its start subtune, one picked, or all;
+    // several (a folder): all their subtunes, or each one's start subtune.
+    void askHowToAdd(std::vector<WholeTune> tunes, std::optional<std::size_t> before, bool play,
                      std::optional<std::pair<float, float>> at);
 
 private:
@@ -74,7 +75,7 @@ private:
     std::optional<library::Md5> playingMd5_;
 
     struct HowToAdd {
-        WholeTune tune;
+        std::vector<WholeTune> tunes;
         std::optional<std::size_t> before;
         bool play = false;
         std::optional<std::pair<float, float>> at;

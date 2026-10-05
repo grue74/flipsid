@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string>
 
 namespace flipsid::ui {
@@ -116,22 +117,29 @@ std::optional<std::size_t> PlaylistPanel::dropPlace(float x, float y) const
     return playlist_->entries.size(); // below the rows
 }
 
-void PlaylistPanel::askHowToAdd(WholeTune tune, std::optional<std::size_t> before, bool play,
-                                std::optional<std::pair<float, float>> at)
+void PlaylistPanel::askHowToAdd(std::vector<WholeTune> tunes, std::optional<std::size_t> before,
+                                bool play, std::optional<std::pair<float, float>> at)
 {
-    howToAdd_ = HowToAdd{std::move(tune), before, play, at};
+    howToAdd_ = HowToAdd{std::move(tunes), before, play, at};
     openHowToAdd_ = true;
 }
 
 std::optional<PlaylistAdd> PlaylistPanel::resolveDrop(std::vector<PlaylistEntry> entries,
                                                       std::optional<std::size_t> before)
 {
-    if (entries.size() == 1 && entries.front().subtune == 0) {
-        const auto [songs, start] = songsOf(entries.front());
-        if (songs > 1) {
-            askHowToAdd(WholeTune{entries.front(), songs, start}, before, false, std::nullopt);
-            return std::nullopt;
+    // Whole tunes with several subtunes in them: the user says which.
+    std::vector<WholeTune> whole;
+    bool several = false;
+    for (const PlaylistEntry& entry : entries) {
+        if (entry.subtune == 0) {
+            const auto [songs, start] = songsOf(entry);
+            whole.push_back({entry, songs, start});
+            several = several || songs > 1;
         }
+    }
+    if (several && whole.size() == entries.size()) {
+        askHowToAdd(std::move(whole), before, false, std::nullopt);
+        return std::nullopt;
     }
     PlaylistAdd add{{}, before};
     for (PlaylistEntry& entry : entries) {
@@ -162,27 +170,57 @@ void PlaylistPanel::drawHowToAdd(Commands& commands)
         return;
     }
     const HowToAdd& how = *howToAdd_;
-    const PlaylistEntry& tune = how.tune.entry;
-    widgets::textDim(tune.title.empty() ? std::string("Add to the playlist") : tune.title);
-    ImGui::Separator();
     const auto pick = [&](std::vector<PlaylistEntry> entries) {
         commands.addToPlaylist = PlaylistAdd{std::move(entries), how.before, how.play};
         ImGui::CloseCurrentPopup();
     };
+    if (how.tunes.size() > 1) {
+        // A folder, or several tunes: all subtunes, or each tune's start one.
+        std::vector<PlaylistEntry> all;
+        std::vector<PlaylistEntry> starts;
+        for (const WholeTune& tune : how.tunes) {
+            for (PlaylistEntry& entry : allSubtunes(tune.entry, tune.songs)) {
+                all.push_back(std::move(entry));
+            }
+            PlaylistEntry start = tune.entry;
+            start.subtune = tune.startSong;
+            starts.push_back(std::move(start));
+        }
+        char heading[48];
+        std::snprintf(heading, sizeof(heading), "%zu tunes", how.tunes.size());
+        widgets::textDim(heading);
+        ImGui::Separator();
+        char label[64];
+        std::snprintf(label, sizeof(label), "All Subtunes (%zu)", all.size());
+        if (ImGui::MenuItem(label)) {
+            pick(std::move(all));
+        }
+        std::snprintf(label, sizeof(label), "Start Subtunes Only (%zu)", starts.size());
+        if (ImGui::MenuItem(label)) {
+            pick(std::move(starts));
+        }
+        ImGui::EndPopup();
+        return;
+    }
+    const WholeTune& whole = how.tunes.front();
+    const PlaylistEntry& tune = whole.entry;
+    widgets::textDim(tune.title.empty() ? std::string("Add to the playlist") : tune.title);
+    ImGui::Separator();
     const auto one = [&](std::uint32_t subtune) {
         PlaylistEntry entry = tune;
         entry.subtune = subtune;
         return std::vector<PlaylistEntry>{entry};
     };
     char label[64];
-    std::snprintf(label, sizeof(label), "Start Subtune (#%u)", how.tune.startSong);
+    std::snprintf(label, sizeof(label), "Start Subtune (#%u)", whole.startSong);
     if (ImGui::MenuItem(label)) {
-        pick(one(how.tune.startSong));
+        pick(one(whole.startSong));
     }
     if (ImGui::BeginMenu("Subtune")) {
         const auto t = tuneOf(tune);
-        for (std::uint32_t s = 1; s <= how.tune.songs; ++s) {
-            std::snprintf(label, sizeof(label), "%u%s", s, s == how.tune.startSong ? "  (start)" : "");
+        for (std::uint32_t s = 1; s <= whole.songs; ++s) {
+            const std::string name = subtuneLabel(library_->index.get(), tune.md5, tune.hvscPath, s);
+            std::snprintf(label, sizeof(label), "%s%s", name.c_str(), s == whole.startSong ? "  (start)" : "");
             std::string length;
             if (t) {
                 if (const auto ms = library_->index->lengthMs(library_->index->tune(*t), s)) {
@@ -195,9 +233,9 @@ void PlaylistPanel::drawHowToAdd(Commands& commands)
         }
         ImGui::EndMenu();
     }
-    std::snprintf(label, sizeof(label), "All %u Subtunes", how.tune.songs);
+    std::snprintf(label, sizeof(label), "All %u Subtunes", whole.songs);
     if (ImGui::MenuItem(label)) {
-        pick(allSubtunes(tune, how.tune.songs));
+        pick(allSubtunes(tune, whole.songs));
     }
     ImGui::EndPopup();
 }
@@ -244,8 +282,11 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
         return;
     }
     constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
-    const bool up = ImGui::Shortcut(ImGuiKey_UpArrow, repeat);
-    const bool down = ImGui::Shortcut(ImGuiKey_DownArrow, repeat);
+    // With Shift: the selection grows (or shrinks) from where Shift went down.
+    const bool shiftUp = ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_UpArrow, repeat);
+    const bool shiftDown = ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_DownArrow, repeat);
+    const bool up = shiftUp || ImGui::Shortcut(ImGuiKey_UpArrow, repeat);
+    const bool down = shiftDown || ImGui::Shortcut(ImGuiKey_DownArrow, repeat);
     const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
     const bool remove = ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace);
     const std::size_t last = playlist_->entries.size() - 1;
@@ -254,8 +295,18 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
         if (cursor_) {
             row = up ? (*cursor_ > 0 ? *cursor_ - 1 : 0) : std::min(*cursor_ + 1, last);
         }
-        selected_ = {row};
-        anchor_ = row;
+        if (shiftUp || shiftDown) {
+            if (!anchor_) {
+                anchor_ = cursor_.value_or(row);
+            }
+            selected_.clear();
+            for (std::size_t r = std::min(*anchor_, row); r <= std::max(*anchor_, row); ++r) {
+                selected_.insert(r);
+            }
+        } else {
+            selected_ = {row};
+            anchor_ = row;
+        }
         selectRow(row, selection);
         scrollToCursor_ = true;
     } else if (enter && cursor_) {
@@ -269,11 +320,22 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
 {
     const PlaylistEntry& entry = playlist_->entries[row];
     const std::string file = fileOf(entry);
+    // What the menu works on: the selection when the row is in it, else the row.
+    const std::vector<std::size_t> rows =
+        selected_.contains(row) ? selectedRows() : std::vector<std::size_t>{row};
+    const bool many = rows.size() > 1;
+    if (many) {
+        char heading[48];
+        std::snprintf(heading, sizeof(heading), "%zu entries", rows.size());
+        widgets::textDim(heading);
+        ImGui::Separator();
+    }
     if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
         commands.playEntry = row;
     }
-    const std::vector<std::size_t> rows =
-        selected_.contains(row) ? selectedRows() : std::vector<std::size_t>{row};
+    if (many) {
+        ImGui::SetItemTooltip("This one, the one right-clicked");
+    }
     char remove[64];
     std::snprintf(remove, sizeof(remove), rows.size() == 1 ? "Remove" : "Remove %zu Entries",
                   rows.size());
@@ -287,10 +349,11 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
         commands.moveInPlaylist = Commands::PlaylistMove{rows, playlist_->entries.size()};
     }
     const auto tune = tuneOf(entry);
-    if (const auto [songs, start] = songsOf(entry); songs > 1 && ImGui::BeginMenu("Change Subtune")) {
+    if (const auto [songs, start] = songsOf(entry); !many && songs > 1 && ImGui::BeginMenu("Change Subtune")) {
         for (std::uint32_t s = 1; s <= songs; ++s) {
-            char label[32];
-            std::snprintf(label, sizeof(label), "%u%s", s, s == start ? "  (start)" : "");
+            char label[96];
+            const std::string name = subtuneLabel(library_->index.get(), entry.md5, entry.hvscPath, s);
+            std::snprintf(label, sizeof(label), "%s%s", name.c_str(), s == start ? "  (start)" : "");
             std::string length;
             if (const auto ms = library_->index->lengthMs(library_->index->tune(*tune), s)) {
                 length = formatTime(*ms);
@@ -302,7 +365,25 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
         ImGui::EndMenu();
     }
     ImGui::Separator();
-    if (library_->liked != nullptr) {
+    if (library_->liked != nullptr && many) {
+        // Several: liked all, unless all are liked already, then all unliked.
+        bool all = true;
+        for (const std::size_t r : rows) {
+            const PlaylistEntry& e = playlist_->entries[r];
+            all = all && e.subtune != 0 && library_->liked->contains(e.md5, e.subtune);
+        }
+        char label[48];
+        std::snprintf(label, sizeof(label), all ? "Remove %zu from Liked Songs" : "Like %zu Songs",
+                      rows.size());
+        if (ImGui::MenuItem(label)) {
+            for (const std::size_t r : rows) {
+                const PlaylistEntry& e = playlist_->entries[r];
+                if (e.subtune != 0 && library_->liked->contains(e.md5, e.subtune) == all) {
+                    commands.likes.push_back(LikeRequest{e.md5, e.subtune, !all, fileOf(e)});
+                }
+            }
+        }
+    } else if (library_->liked != nullptr) {
         // A subtune entry is one song; a whole tune's subtunes are liked one by one.
         if (entry.subtune != 0) {
             const bool on = library_->liked->contains(entry.md5, entry.subtune);
@@ -316,11 +397,19 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
             }
         }
     }
-    if (ImGui::MenuItem("Copy File Path", nullptr, false, !file.empty())) {
-        ImGui::SetClipboardText(file.c_str());
+    // Several: one line each.
+    const auto copy = [&](const std::function<std::string(const PlaylistEntry&)>& text) {
+        std::string lines;
+        for (const std::size_t r : rows) {
+            lines += (lines.empty() ? "" : "\n") + text(playlist_->entries[r]);
+        }
+        ImGui::SetClipboardText(lines.c_str());
+    };
+    if (ImGui::MenuItem(many ? "Copy File Paths" : "Copy File Path", nullptr, false, !file.empty())) {
+        copy([this](const PlaylistEntry& e) { return fileOf(e); });
     }
-    if (ImGui::MenuItem("Copy MD5")) {
-        ImGui::SetClipboardText(entry.md5.hex().c_str());
+    if (ImGui::MenuItem(many ? "Copy MD5s" : "Copy MD5")) {
+        copy([](const PlaylistEntry& e) { return e.md5.hex(); });
     }
     ImGui::Separator();
     if (ImGui::MenuItem("Clear Playlist")) {
@@ -503,11 +592,16 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                         ImGui::TextUnformatted(title.c_str());
                     }
                     if (entry.subtune != 0) {
-                        // The subtune after the title, dim, as in Liked Songs.
+                        // The subtune after the title (and its STIL name), dim, as in
+                        // Liked Songs; the whole line in a tooltip when the column cuts it.
+                        const std::string label =
+                            subtuneLabel(index, entry.md5, entry.hvscPath, entry.subtune);
                         ImGui::SameLine();
-                        char number[16];
-                        std::snprintf(number, sizeof(number), "#%u", entry.subtune);
-                        widgets::textDim(number);
+                        const float room = ImGui::GetContentRegionAvail().x;
+                        widgets::textDim(label);
+                        if (ImGui::CalcTextSize(label.c_str()).x > room) {
+                            ImGui::SetItemTooltip("%s %s", title.c_str(), label.c_str());
+                        }
                     }
 
                     if (ImGui::TableNextColumn()) {

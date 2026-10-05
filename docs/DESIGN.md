@@ -1528,8 +1528,21 @@ subtune**. **[PROPOSED]**
   several dropped tunes); "Add Start Subtune (#n)" and "Add Subtune ▸" one. A single
   tune with several subtunes dropped on the playlist, from the app or the file manager,
   asks with a little menu where it was dropped: its start subtune (#n), one picked from a
-  list, or all. Whole-tune entries (no `subtune`) are still read from older files and
-  play as before. A playlist entry's menu has "Change Subtune ▸".
+  list, or all; several tunes or a folder (from the Browser or the file manager) ask
+  "All subtunes" or "Start subtunes only" when any has more than one, and a folder's menu
+  has both. **The playlist holds subtunes only** (decided with the user, 2026-10-05):
+  whole-tune entries (no `subtune`) from older files become all their subtunes once the
+  index can say how many (a file outside the collection: its header). An entry's menu has
+  "Change Subtune ▸".
+- **Subtune names**: after the number, dim, STIL's name for the subtune (its NAME, else
+  the TITLE of the tune it covers; a one-subtune tune's file block): "#3 Rushin' In", in
+  the playlist, Liked Songs and the subtune menus; the whole line in a tooltip when the
+  column cuts it.
+- **Selecting with keys**: Up and Down move the selection; Shift+Up/Down grow or shrink
+  it from where it started, and it stays when Shift is let go, until a click or a plain
+  Up/Down. Delete removes the selection, Enter plays the entry at the cursor. With
+  several selected, the menu works on all of them (Remove, Move, Like or unlike all,
+  Copy as lines); Change Subtune shows for one only.
 - **Drops go where they're dropped**, from the app or the file manager: in front of the
   row (or after it, on its lower half), with a line showing where while dragging (SDL's
   drop position events); dropped elsewhere on the window, at the end.
@@ -2227,6 +2240,32 @@ firmware, the TCP command socket on port 64. As an output target, the player:
   Ultimate.
 
 Which API the installed firmware supports must be verified before building on it.
+
+#### SIDFX (researched 2026-10-05, not tried on hardware)
+
+SIDFX (Lotus Electronics, Denmark) holds two SIDs in one C64. Software can choose what
+plays, per tune, through its documented API (the "SIDFX API" pack: *SIDFX Control
+Registers* 2016-04-23, *SCI Commands* 2015-05-30 and the example `sidfx-api-code-0.05.txt`,
+mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs/`).
+
+- **Talking to it**: a serial interface over $D41E (bit 7: sync) and $D41F (write bit 7:
+  data out, MSB first; read bit 7: ready, bit 0: data in). Detect: 16 sync "nops", send
+  `$80 $50 $4E $50` ("PNP"), expect `$45 $4C $12 $58` (the 2015 PDF says `$13`; all code
+  checks `$12`). Wait more than 1.2 ms after a reset first: it detects its SIDs then.
+- **Registers**, after "unhide" (`$C0 $45` and a sync; "hide" with `$C1 $44` before
+  playing, since writes to $D41D–$D41F otherwise misbehave): $D41D reads SW2 (bits 7–6),
+  SW1 (bits 5–4: centre = software control, left = SID1 forced, right = SID2 forced),
+  stereo capable (bit 3: the address grabbers are fitted) and the mode (bits 2–0);
+  writing bits 2–0 (upper bits 1s) sets the mode: mono auto, SID1, SID2, both, or stereo
+  with SID2 at $D420, $D500 or $DE00. $D41E reads the SIDs' models (6581, 8580, none,
+  unknown); a SwinSID may show as none or unknown.
+- **Per tune**: yes, while SW1 is centred (otherwise the switch wins, and software can
+  tell the user). The Ultimate's own SID player (`1541ultimate/software/6502/sidcrt/
+  sidfx.asm`) does it: it picks the SID whose model the tune wants, or a stereo mode for
+  2SID tunes. So playing through the Ultimate's player may already do it (not tried).
+- **Persistence**: profiles saved by the configuration tool go to flash, picked by SW2 at
+  power-on. Nothing documents an API command that saves, so a mode set by software is
+  presumably live only until reset, with no flash wear (inferred, not verified).
 
 ## 8. Future features (not in v1)
 

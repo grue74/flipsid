@@ -31,6 +31,11 @@ namespace flipsid::ui {
 
 struct Commands;
 
+// "#3", or "#3 In-game music" when STIL names the subtune (its NAME, else the TITLE of the
+// tune it covers; a tune with one subtune: its file's).
+std::string subtuneLabel(const library::LibraryIndex* index, const library::Md5& md5,
+                         std::string_view hvscPath, std::uint32_t subtune);
+
 // Every subtune of a tune, in order: what adding a whole tune to the playlist adds.
 std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t songs);
 
@@ -82,9 +87,11 @@ private:
     void drawLikedRow(std::size_t row, std::uint32_t song, bool selected, Commands& commands,
                       std::optional<std::size_t>& clicked, std::optional<std::size_t>& activated);
     void drawLikedMenu(std::uint32_t song, Commands& commands);
-    // Entries for every tune below a folder (with a filter, the matching ones), and for
-    // every liked song shown.
-    std::vector<PlaylistEntry> folderEntries(std::uint32_t folder) const;
+    // Every tune below a folder (with a filter, the matching ones), whole (subtune 0, for
+    // the playlist to ask about), or as entries: all their subtunes, or each one's start
+    // subtune; and every liked song shown.
+    std::vector<PlaylistEntry> folderTunes(std::uint32_t folder) const;
+    std::vector<PlaylistEntry> folderEntries(std::uint32_t folder, bool allSubtunes) const;
     std::vector<PlaylistEntry> likedEntries() const;
     // Where a liked song plays from: the collection's file, else the one it was liked from.
     std::string likedFile(std::uint32_t song) const;
