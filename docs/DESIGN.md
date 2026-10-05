@@ -1479,7 +1479,7 @@ submissions.
   10 ms), a worker wake-up (5 ms), making the next session and the 25 ms hold release;
   one app log showed 82 ms from the worker noticing the end to the next subtune playing
   (not measured precisely). **[PROPOSED]**
-- **Play forever**: the Transport's ∞ toggle and the F key, both working without a tune;
+- **Play forever**: the top bar's ∞ toggle and the F key, both working without a tune;
   saved as `playback.playForever`. The length still shows, and the seek bar fills up once
   the tune plays past it.
 
@@ -1769,10 +1769,12 @@ Default layout (M2):
   central node, so closing Engine and Output gives Tune Info the whole column instead of
   leaving an empty hole; layouts saved before that change keep the hole until View >
   Reset Layout.
-- **Middle, 28 %**: Now Playing (64 %) over Transport.
+- **Middle, 28 %**: Tune Info, the whole height (since the top bar, 2026-10-05; before
+  that over Transport).
 - **Right, 36 %**: Tune Info (48 %) over Engine and Output, which share one node as tabs,
   Engine in front.
-- A saved layout without the new panels is replaced by this one once.
+- A saved layout without the new panels is replaced by this one once, and so is one that
+  still has the Transport panel (its node would stay as an empty hole).
 - At 1100×720 (the size an M1 user has saved) the Browser's names are cut to about 10
   characters and the Engine panel scrolls; at 1280×800 Engine still scrolls with reSID's
   extra row ("Reset to defaults" is below the fold).
@@ -1782,12 +1784,33 @@ Default layout (M2):
 | Browser (left) | See "Browser" below |
 | Search (left, behind Browser) | §5.4 |
 | Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
-| Transport (middle, bottom) | Previous, play/pause, stop, next, subtune list (with each subtune's length), −10 s / +10 s, "go to" a time, a seek bar, "m:ss / m:ss", and the ∞ toggle (play forever, §4.3). The time moves to its own right-aligned line when it doesn't fit beside the buttons, judged by the tune's widest time so it doesn't jump between lines |
+| Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (middle, top) | §5.3; for the tune that plays, also the heart before its title and a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Tab compares with the other engine, said under the toggle |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
+
+**Top bar** (#190, 2026-10-05) **[PROPOSED]**: fixed under the menu bar, not a dockable
+panel, since a layout without it couldn't play. Inspired by a mock-up the user shared
+(`out/mr_ammo-native-macos-sidplayer-gemini.png`), without its search field. One row:
+
+- **Transport**: previous, play/pause, stop, next (big buttons).
+- **Modes**: shuffle, repeat (off → all → one), stop after this entry, all subtunes, play
+  forever. Before, they were a row in Transport.
+- **The display**, like a hi-fi's LCD, filling the middle: the title, author and release
+  on the left (cut with an ellipsis; the full text in a tooltip); the subtune as
+  **"#4 / 9"**, which opens the subtune list (each with its length, the start one and the
+  file name's marked) when there are several, with "start #1" or the file-name note under
+  it; and the time, big, in JetBrains Mono and a phosphor green, with "of 3:00" under it
+  (", default" or ", forever"), or the seek or load in progress. A click on the time
+  opens "go to" (m:ss) and −10 s / +10 s.
+- **Volume**: a mute button and a −40..0 dB slider (also in Output).
+- Under the row, a **seek bar as wide as the window**, 1.4× a frame high with a thick
+  track: the control aimed at most, and the wider, the finer the seeks.
+- In a narrow window the volume goes first (below about 18 em of display), then the
+  modes; the transport and display stay.
+- Nothing else of Transport's moved: the keys are the same.
 
 Keys **[PROPOSED]**:
 
@@ -1887,7 +1910,7 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   N is 1–3 ASCII digits, so a year in `Tune.2024.sid` isn't one; `3.sid` and `.psid` names
   don't count (`subtuneFromFileName()`). An N the tune hasn't got (0, 30 of 19) plays the
   start subtune and logs why. Now Playing says "(from the file name)" or "(not the file
-  name's 30)" beside the subtune, with the details in a tooltip; the Transport list marks
+  name's 30)" beside the subtune, with the details in a tooltip; the subtune list marks
   it "(file name)".
 - **One file dialog at a time** (#207): File > Open and the Settings pickers share a gate
   (`FileDialogGate`), since on macOS both are sheets on the one window and a second sheet
@@ -2032,11 +2055,11 @@ and the player stops after the last one.
 
 The modes as built (#153, 2026-10-03) **[PROPOSED]**:
 
-- A **Playlist** row in Transport: Shuffle (a toggle), Repeat (off → all → one), Stop
-  after this entry, and "All subtunes" (a whole tune plays all its subtunes, or only its
+- Buttons in the top bar (a Transport row until 2026-10-05): Shuffle (a toggle), Repeat
+  (off → all → one), Stop after this entry, and "All subtunes" (a whole tune plays all its subtunes, or only its
   start one; for a tune played from the library too). Saved in `settings.json`'s
   `playback` group (`shuffle`, `repeat`, `stopAfterCurrent`, `allSubtunes`).
-- While the playlist plays, Transport's previous and next step through it by the play
+- While the playlist plays, the top bar's previous and next step through it by the play
   order (stopping at its ends unless Repeat All); otherwise, and with Left and Right
   always, they step through the tune's subtunes.
 - Turning shuffle on or off starts a new order from the entry that plays.
@@ -2216,6 +2239,8 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      `playlist.json` and play order (#149); the Playlist panel with drag and drop,
      multi-select keys and STIL subtune names (#152, #216); the play modes (#153); Tune
      Info absorbing Now Playing, and dropped files going to the playlist (#215).
+   - The top bar (#190, 2026-10-05, §5): the transport, the modes, an LCD-like display of
+     what plays and a full-width seek bar replace the Transport panel.
    - Not built: several playlists (tabs), M3U import and export (#155), "Add Files…" in
      a file dialog; folders dropped from outside the collection are read on the UI thread.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.

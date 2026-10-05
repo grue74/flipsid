@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Everything inside the app window: the menu bar, the status bar, and a dockspace with the
-// player's panels (Transport, Engine, Output; the Engine panel edits SID
-// profiles, DESIGN §4.2) and the library's (Browser,
+// Everything inside the app window: the menu bar, the top bar (the transport, what plays
+// and a seek bar), the status bar, and a dockspace with the player's panels (Engine,
+// Output; the Engine panel edits SID profiles, DESIGN §4.2) and the library's (Browser,
 // Search, Tune Info; library_panels.h, search_panel.h). Pure ImGui: it shows a
 // PlayerSnapshot and a LibraryView and hands what the user asked for back as Commands,
 // which the app carries out on the Player, the AudioOutput and the library after the
@@ -31,6 +31,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+
+struct ImVec2;
 
 namespace flipsid::ui {
 
@@ -165,15 +167,17 @@ private:
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                        std::string_view notice, const ProfilesView& profiles,
                        Commands& commands);
-    void drawTransport(const PlayerSnapshot& player, const LibraryView& library,
-                       Commands& commands);
+    void drawTopBar(const PlayerSnapshot& player, const LibraryView& library,
+                    Commands& commands);
+    // The top bar's display of what plays, in [min, max].
+    void drawDisplay(const PlayerSnapshot& player, const ImVec2& min, const ImVec2& max,
+                     Commands& commands);
     void drawEngine(const PlayerSnapshot& player, const ProfilesView& profiles,
                     Commands& commands);
     void drawProfileDefaults(const ProfileSet& profiles, Commands& commands);
     void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
     void seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands);
 
-    bool showTransport_ = true;
     bool showEngine_ = true;
     bool showOutput_ = true;
     bool showBrowser_ = true;
@@ -224,8 +228,9 @@ void drawPlayingRows(const PlayerSnapshot& player, float labelWidth);
 std::optional<LikeRequest> toggledLike(const PlayerSnapshot& player, const LikedSongs* liked);
 
 // The panel names, which also key their docking state in the ini file.
-inline constexpr const char* transportPanelName = "Transport";
 inline constexpr const char* enginePanelName = "Engine";
 inline constexpr const char* outputPanelName = "Output";
+// The top bar's window, which isn't a panel: it's always there.
+inline constexpr const char* topBarName = "##TopBar";
 
 } // namespace flipsid::ui

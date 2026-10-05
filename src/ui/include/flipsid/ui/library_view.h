@@ -79,7 +79,7 @@ struct LibraryView {
     // tests that don't show one.
     std::shared_ptr<const Playlist> playlist;
     std::optional<std::size_t> playingEntry;
-    PlayModes playModes; // how it plays (Transport's Playlist row)
+    PlayModes playModes; // how it plays (the top bar's mode buttons)
     // Liked Songs; null when there are none to show (the unit tests).
     std::shared_ptr<const LikedSongs> liked;
     // What plays when Songlengths.md5 doesn't know a subtune (Settings).

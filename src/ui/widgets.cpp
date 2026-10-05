@@ -165,16 +165,52 @@ bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, boo
         draw->AddRectFilled(ImVec2(c.x + s * 0.2f, c.y - s * 0.7f), ImVec2(c.x + s * 1.4f, c.y + s * 0.5f),
                             color);
         break;
+    case Icon::AllSubtunes: {
+        // A list, each row led by a dot: every subtune in turn.
+        const float line = std::max(1.0f, s * 0.3f);
+        for (const float y : {c.y - s * 0.8f, c.y, c.y + s * 0.8f}) {
+            draw->AddCircleFilled(ImVec2(c.x - s * 1.1f, y), line * 0.9f, color);
+            draw->AddLine(ImVec2(c.x - s * 0.55f, y), ImVec2(c.x + s * 1.3f, y), color, line);
+        }
+        break;
+    }
+    case Icon::Speaker:
+    case Icon::SpeakerMuted: {
+        // A speaker, then sound waves, or a cross when muted.
+        const float line = std::max(1.0f, s * 0.25f);
+        const float back = c.x - s * 1.3f;
+        const float neck = c.x - s * 0.7f;
+        const float mouth = c.x - s * 0.1f;
+        const ImVec2 cone[] = {ImVec2(back, c.y - s * 0.4f), ImVec2(neck, c.y - s * 0.4f),
+                               ImVec2(mouth, c.y - s * 1.0f), ImVec2(mouth, c.y + s * 1.0f),
+                               ImVec2(neck, c.y + s * 0.4f), ImVec2(back, c.y + s * 0.4f)};
+        draw->AddConcavePolyFilled(cone, 6, color);
+        if (icon == Icon::SpeakerMuted) {
+            const float x = c.x + s * 0.8f;
+            const float r = s * 0.45f;
+            draw->AddLine(ImVec2(x - r, c.y - r), ImVec2(x + r, c.y + r), color, line);
+            draw->AddLine(ImVec2(x - r, c.y + r), ImVec2(x + r, c.y - r), color, line);
+        } else {
+            for (const float r : {s * 0.6f, s * 1.15f}) {
+                draw->PathArcTo(ImVec2(mouth, c.y), r, -IM_PI * 0.3f, IM_PI * 0.3f, 8);
+                draw->PathStroke(color, line);
+            }
+        }
+        break;
+    }
     }
     return pressed;
 }
 
 std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, std::uint64_t lengthMs,
-                                     std::optional<std::uint64_t> shownTargetMs, bool enabled)
+                                     std::optional<std::uint64_t> shownTargetMs, bool enabled,
+                                     float height)
 {
     ImGui::PushID(id);
     const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-    const float height = ImGui::GetFrameHeight();
+    if (height <= 0.0f) {
+        height = ImGui::GetFrameHeight();
+    }
     ImGui::BeginDisabled(!enabled || lengthMs == 0);
     ImGui::InvisibleButton("##bar", ImVec2(width, height));
     const bool active = ImGui::IsItemActive();
@@ -203,7 +239,8 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, s
         shown = msAt(mouseX);
     }
     const float y = std::round((min.y + max.y) * 0.5f);
-    const float track = std::max(2.0f, std::round(height * 0.18f));
+    // A thick track: it's the one control people aim at from across the window.
+    const float track = std::max(2.0f, std::round(height * 0.3f));
     const ImGuiStyle& style = ImGui::GetStyle();
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const float alpha = enabled && lengthMs > 0 ? 1.0f : style.DisabledAlpha;

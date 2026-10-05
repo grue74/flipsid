@@ -230,8 +230,7 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
     snapshot.volume = 0.5f;
     imgui.frame(window, snapshot, openOutput());
 
-    for (const char* name : {tuneInfoPanelName, transportPanelName, enginePanelName,
-                             outputPanelName}) {
+    for (const char* name : {tuneInfoPanelName, enginePanelName, outputPanelName}) {
         CAPTURE(name);
         ImGuiWindow* panel = ImGui::FindWindowByName(name);
         REQUIRE(panel != nullptr);
@@ -326,7 +325,7 @@ TEST_CASE("ui: closing Engine and Output gives their column to the others, not a
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playingSnapshot(), openOutput());
     }
-    // The right column's room goes to the middle one (Tune Info and Transport).
+    // The right column's room goes to the middle one (Tune Info).
     CHECK(tuneInfo->Size.x > before * 1.5f);
     const ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
     REQUIRE(browser != nullptr);
@@ -362,7 +361,7 @@ TEST_CASE("ui: the panels keep their proportions when the window is resized")
         CHECK(widthOf(enginePanelName) / size.x == doctest::Approx(engine).epsilon(0.03));
         CHECK(widthOf(outputPanelName) == doctest::Approx(widthOf(enginePanelName)));
         // No panel collapses to a sliver, even at the smallest window.
-        for (const char* name : {tuneInfoPanelName, transportPanelName, enginePanelName, outputPanelName}) {
+        for (const char* name : {tuneInfoPanelName, enginePanelName, outputPanelName}) {
             CAPTURE(name);
             CHECK(widthOf(name) > size.x / 4.0f);
             CHECK(heightOf(name) > size.y / 5.0f);
@@ -432,7 +431,7 @@ TEST_CASE("ui: the seek bar seeks where it's let go")
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playing, openOutput());
     }
-    ImGuiWindow* transport = ImGui::FindWindowByName(transportPanelName);
+    ImGuiWindow* transport = ImGui::FindWindowByName(topBarName);
     REQUIRE(transport != nullptr);
     const ImGuiID bar = ImHashStr("##bar", 0, ImHashStr("seekbar", 0, transport->ID));
 
@@ -490,13 +489,81 @@ TEST_CASE("ui: a layout saved before the player panels existed is replaced")
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playingSnapshot());
     }
-    for (const char* name : {tuneInfoPanelName, transportPanelName, enginePanelName,
-                             outputPanelName}) {
+    for (const char* name : {tuneInfoPanelName, enginePanelName, outputPanelName}) {
         CAPTURE(name);
         ImGuiWindow* panel = ImGui::FindWindowByName(name);
         REQUIRE(panel != nullptr);
         CHECK(panel->DockIsActive);
     }
+}
+
+TEST_CASE("ui: a layout with the old Transport panel gets the default layout once")
+{
+    HeadlessImGui imgui;
+    // Tune Info over Transport in the middle, as before the top bar.
+    const char* oldIni = "[Window][Tune Info]\nPos=0,19\nSize=640,500\nCollapsed=0\n"
+                         "DockId=0x00000001,0\n\n"
+                         "[Window][Transport]\nPos=0,519\nSize=640,281\nCollapsed=0\n"
+                         "DockId=0x00000002,0\n\n"
+                         "[Docking][Data]\nDockSpace ID=0x8B93E3BD Pos=0,19 Size=1280,781 "
+                         "Split=Y\n  DockNode ID=0x00000001 Parent=0x8B93E3BD SizeRef=1280,500 "
+                         "CentralNode=1\n  DockNode ID=0x00000002 Parent=0x8B93E3BD "
+                         "SizeRef=1280,281\n";
+    ImGui::LoadIniSettingsFromMemory(oldIni);
+    MainWindow window;
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playingSnapshot(), openOutput());
+    }
+    CHECK(ImGui::FindWindowSettingsByID(ImHashStr("Transport")) == nullptr);
+    const ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    REQUIRE(tuneInfo != nullptr);
+    CHECK(tuneInfo->DockIsActive);
+    // The middle column's whole height, between the top bar and the status bar.
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    CHECK(tuneInfo->Size.y == doctest::Approx(viewport->WorkSize.y).epsilon(0.02));
+
+    // Saved and loaded again, the layout stays the user's.
+    const std::string saved = ImGui::SaveIniSettingsToMemory();
+    CHECK(saved.find("[Window][Transport]") == std::string::npos);
+}
+
+TEST_CASE("ui: the top bar draws in every state, and drawing it asks for nothing")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    PlayerSnapshot snapshot = playingSnapshot();
+    snapshot.tuneHeard = true;
+    auto longTune = std::make_shared<TuneInfo>(*snapshot.tune);
+    longTune->title = std::string(200, 'W');
+    longTune->subtunes = 120;
+    longTune->startSubtune = 7;
+    for (const ImVec2 size : {ImVec2(1280.0f, 800.0f), ImVec2(480.0f, 320.0f)}) {
+        ImGui::GetIO().DisplaySize = size;
+        for (int state = 0; state < 4; ++state) {
+            PlayerSnapshot shown = state == 0 ? PlayerSnapshot{} : snapshot;
+            if (state == 2) {
+                shown.tune = longTune;
+                shown.subtune = 99;
+                shown.songEnd.playForever = true;
+            } else if (state == 3) {
+                shown.activity = PlayerActivity::Seeking;
+                shown.seekTargetMs = 120'000;
+            }
+            for (int i = 0; i < 2; ++i) {
+                const Commands c = imgui.frame(window, shown, openOutput());
+                CHECK_FALSE(c.playPause);
+                CHECK_FALSE(c.subtune);
+                CHECK_FALSE(c.seekMs);
+                CHECK_FALSE(c.volume);
+                CHECK_FALSE(c.muted);
+                CHECK_FALSE(c.playModes);
+                CHECK_FALSE(c.playForever);
+            }
+        }
+    }
+    const ImGuiWindow* bar = ImGui::FindWindowByName(topBarName);
+    REQUIRE(bar != nullptr);
+    CHECK(bar->Active);
 }
 
 TEST_CASE("ui: idle frames ask for no follow-up frames")

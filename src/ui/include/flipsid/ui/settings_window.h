@@ -3,7 +3,7 @@
 // The Settings window (File > Settings..., Cmd/Ctrl+,): where HVSC is, or a Songlengths.md5
 // and STIL.txt on their own (DESIGN §1 goal 6), the C64 ROM folder (§4.6), and the song-end
 // defaults (§4.3): default length, silence and fade-out. The engine and output settings
-// stay in their panels; play forever is a Transport button.
+// stay in their panels; play forever is a top bar button.
 //
 // Like the panels it's pure ImGui: it draws the settings and returns what the user changed.
 // The app shows the file and folder pickers (SDL), checks what's at the paths, applies the
