@@ -410,8 +410,10 @@ Plan and status:
   Ninja, Laxity's Close to You and Jammer's Advanced Chemistry on the 8580, LMan's Blade
   Runner on two 8580s), 60 s each with both engines (resample, default filter settings),
   matched to −21 LUFS, into `out/ab/`, with a blind X/Y copy and `KEY.txt`. In the app,
-  Tab switches engines (§5). Until the pick, `EngineSettings` defaults to reSIDfp.
-  **[OPEN]**
+  Tab switches engines (§5).
+- **Default engine: reSIDfp** (user decision, 2026-10-05, §10). In the A/B set it was
+  clearly better on a couple of tunes, and classic reSID's default filter settings are
+  off. Classic reSID stays as the second engine, selectable per profile.
 
 #### Classic reSID as built
 
@@ -2186,8 +2188,8 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
 
 1. **Skeleton** (**built**, 2026-09): CMake, SDL3 + ImGui window, libsidplayfp plays a
    file from the command line/drag and drop, audio via miniaudio. Both engines (reSIDfp
-   and classic reSID) with an A/B switch to pick the default. Remaining: pick the default
-   engine by listening to the A/B set in `out/ab/` (§2.4). **[OPEN]**
+   and classic reSID) with an A/B switch to pick the default. The default is reSIDfp,
+   picked by listening to the A/B set (2026-10-05, §2.4).
 2. **HVSC library** (**built**, 2026-09-28): scan, index, browser, song lengths, STIL,
    search. Also the settings store (#133), C64 ROMs (#192), song ends with silence
    detection and play forever (#154, planned for M3), and forward seeks by fast-forward
@@ -2368,6 +2370,10 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
 - **Audio**: miniaudio instead of SDL audio (the user's bad experience with SDL2/SDL3
   audio).
 - **No plugins**: see §2.3.
+- **Default engine**: reSIDfp over classic reSID 1.0 (2026-10-05), by A/B listening to
+  nine tunes at matched loudness (§2.4). The difference was clear on a couple of them,
+  and classic reSID's default filter settings are off; both remain compromises next to
+  a real chip.
 - **Prior art**: JSIDPlay2 (closest in features, Java), ACID64 (Windows only, the best
   for hardware), sidplaywx (libsidplayfp + wxWidgets, cross-platform), DeepSID (web,
   the best HVSC browsing), VSID, foobar2000/DeaDBeeF/Audacious SID plugins. None combines
@@ -2486,8 +2492,6 @@ most worth a look. Each names the section with the details.
 
 **Engines and sound**
 
-- Default engine: listen to `out/ab/` (blind copies in `blind/`, answers in `KEY.txt`) and
-  pick (§2.4, §6). **[OPEN]**
 - Wizball/WebSid (§2.4): offer a deliberately clean 6581 (e.g. a reSID 0.16 engine) as
   well as the chip presets calibrated on real chips (built)? **[OPEN]**
 - Defaults after the chip calibration (§2.4, "Chip presets"; listen to `out/presets/`
