@@ -4,7 +4,8 @@
 #   scripts\run.ps1                            build the Debug preset and launch
 #   scripts\run.ps1 '--' --subtune 2 a.sid     everything after '--' goes to the app
 #   scripts\run.ps1 -Run                       relaunch the existing build, no build
-#   $env:BUILD_TYPE = 'Release'; scripts\run.ps1
+#   scripts\run.ps1 -Release                   the release preset instead (-Debug: debug)
+#   $env:BUILD_TYPE = 'Release'; scripts\run.ps1   the same as -Release
 #
 # Quote the '--': PowerShell swallows a bare -- before the script sees it. --run works
 # as well as -Run. If the execution policy blocks scripts, run it as
@@ -59,6 +60,7 @@ function Fail([string[]] $Lines) {
 # an unknown option exits 2.
 $RunOnly = $false
 $AppArgs = @()
+$BuildType = if ($env:BUILD_TYPE) { $env:BUILD_TYPE } else { 'Debug' }
 for ($i = 0; $i -lt $args.Count; $i++) {
     $arg = [string]$args[$i]
     if ($arg -eq '--') {
@@ -66,6 +68,10 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         break
     } elseif ($arg -eq '-Run' -or $arg -eq '--run') {
         $RunOnly = $true
+    } elseif ($arg -eq '-Release' -or $arg -eq '--release') {
+        $BuildType = 'Release'
+    } elseif ($arg -eq '-Debug' -or $arg -eq '--debug') {
+        $BuildType = 'Debug'
     } elseif ($arg -eq '-h' -or $arg -eq '--help' -or $arg -eq '-Help') {
         Show-Usage
         exit 0
@@ -78,7 +84,6 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     }
 }
 
-$BuildType = if ($env:BUILD_TYPE) { $env:BUILD_TYPE } else { 'Debug' }
 switch ($BuildType) {
     'Debug' { $Preset = 'windows-debug' }
     'Release' { $Preset = 'windows-release' }

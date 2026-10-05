@@ -6,7 +6,8 @@
 #   scripts/run.sh                          build the Debug preset and launch
 #   scripts/run.sh -- --subtune 2 a.sid     everything after -- goes to the app
 #   scripts/run.sh --run                    relaunch the existing build, no build
-#   BUILD_TYPE=Release scripts/run.sh       the release preset instead
+#   scripts/run.sh --release                the release preset instead (--debug: debug)
+#   BUILD_TYPE=Release scripts/run.sh       the same as --release
 #
 # What it does:
 #   1. Checks what can fail cheaply first (cmake, ninja, the lib/ clones, on Windows the
@@ -25,7 +26,8 @@
 #      Follow it with scripts/watch-logs.sh.
 #
 # BUILD_TYPE is Debug (default) or Release: presets debug/release, or
-# windows-debug/windows-release (MSVC + Ninja) on Windows.
+# windows-debug/windows-release (MSVC + Ninja) on Windows. --release and --debug override
+# it; --run with --release relaunches the release build.
 #
 # Windows: MSVC with Ninja needs a Visual Studio developer environment. From a developer
 # prompt (cl.exe on PATH) the script uses it as is. Otherwise it finds Visual Studio with
@@ -45,6 +47,8 @@ APP_ARGS=()
 while (($#)); do
     case "$1" in
         --run) RUN_ONLY=1 ;;
+        --release) BUILD_TYPE=Release ;;
+        --debug) BUILD_TYPE=Debug ;;
         -h|--help) usage; exit 0 ;;
         --) shift; APP_ARGS=("$@"); break ;;
         *)
