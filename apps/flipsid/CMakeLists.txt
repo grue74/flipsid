@@ -62,6 +62,11 @@ if(APPLE)
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_ICON_FILE flipsid.icns
     )
+    # Finder and the Dock cache a bundle's icon until the bundle itself looks changed;
+    # a build only changes files inside it.
+    add_custom_command(TARGET flipsid POST_BUILD
+        COMMAND touch "$<TARGET_BUNDLE_DIR:flipsid>"
+        VERBATIM)
 elseif(WIN32)
     set_target_properties(flipsid PROPERTIES WIN32_EXECUTABLE TRUE)
     enable_language(RC)
