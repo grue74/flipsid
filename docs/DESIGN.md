@@ -1540,7 +1540,10 @@ subtune**. **[PROPOSED]**
   column cuts it.
 - **Selecting with keys**: Up and Down move the selection; Shift+Up/Down grow or shrink
   it from where it started, and it stays when Shift is let go, until a click or a plain
-  Up/Down. Delete removes the selection, Enter plays the entry at the cursor. With
+  Up/Down. Delete removes the selection, Enter plays the entry at the cursor. After a
+  removal one row is selected: the one after the removed ones, else the one before, else
+  none (decided with the user). Moving (dragging, Move to Top/Bottom, or Alt+Up/Down,
+  one place) keeps the moved rows selected where they land, the cursor with its row. With
   several selected, the menu works on all of them (Remove, Move, Like or unlike all,
   Copy as lines); Change Subtune shows for one only.
 - **Drops go where they're dropped**, from the app or the file manager: in front of the

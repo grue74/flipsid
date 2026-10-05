@@ -69,17 +69,24 @@ struct Fixture {
     {
         const auto focusIt = [focus] { ImGui::SetWindowFocus(focus); };
         const bool shift = (chord & ImGuiMod_Shift) != 0;
+        const bool alt = (chord & ImGuiMod_Alt) != 0;
         const auto key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
         imgui.frame(window, player, {}, library, focusIt);
         ImGuiIO& io = ImGui::GetIO();
         if (shift) {
             io.AddKeyEvent(ImGuiMod_Shift, true);
         }
+        if (alt) {
+            io.AddKeyEvent(ImGuiMod_Alt, true);
+        }
         io.AddKeyEvent(key, true);
         Commands commands = imgui.frame(window, player, {}, library, focusIt);
         io.AddKeyEvent(key, false);
         if (shift) {
             io.AddKeyEvent(ImGuiMod_Shift, false);
+        }
+        if (alt) {
+            io.AddKeyEvent(ImGuiMod_Alt, false);
         }
         const Commands after = imgui.frame(window, player, {}, library, focusIt);
         if (!commands.playFile) {
@@ -95,6 +102,9 @@ struct Fixture {
         }
         if (!commands.removeFromPlaylist) {
             commands.removeFromPlaylist = after.removeFromPlaylist;
+        }
+        if (!commands.moveInPlaylist) {
+            commands.moveInPlaylist = after.moveInPlaylist;
         }
         return commands;
     }
@@ -366,7 +376,8 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
 {
     Fixture f;
     auto playlist = std::make_shared<Playlist>();
-    for (const char* path : {"/MUSICIANS/H/Hubbard_Rob/Commando.sid", "/DEMOS/Intro.sid"}) {
+    for (const char* path : {"/MUSICIANS/H/Hubbard_Rob/Commando.sid",
+                             "/MUSICIANS/G/Galway_Martin/Wizball.sid"}) {
         if (const auto tune = f.index->findPath(path)) {
             playlist->entries.push_back(playlistEntry(*f.index, *tune, 0));
         }
@@ -377,7 +388,7 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     outside.file = "/elsewhere/Gone.sid";
     outside.title = "Gone";
     playlist->entries.push_back(outside);
-    REQUIRE(playlist->entries.size() >= 2);
+    REQUIRE(playlist->entries.size() == 3);
 
     LibraryView view = f.view();
     view.playlist = playlist;
@@ -406,6 +417,56 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     CHECK(*both.removeFromPlaylist == std::vector<std::size_t>{0, 1});
     f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
     CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{1});
+
+    // Removed, the selection becomes one row: the one after the removed ones...
+    auto shorter = [&](std::vector<std::size_t> gone) {
+        auto p = std::make_shared<Playlist>(*view.playlist);
+        removeEntries(*p, gone);
+        LibraryView v = view;
+        v.playlist = p;
+        return v;
+    };
+    f.press(static_cast<ImGuiKey>(ImGuiMod_Shift | ImGuiKey_UpArrow), view, {}, playlistPanelName);
+    f.press(ImGuiKey_Delete, view, {}, playlistPanelName); // rows 0 and 1 of 3
+    LibraryView after = shorter({0, 1});
+    f.imgui.frame(f.window, {}, {}, after);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0});
+    // ...else the one before them...
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName); // row 1 of 3
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName); // row 2, the last
+    f.press(ImGuiKey_Delete, view, {}, playlistPanelName);
+    after = shorter({2});
+    f.imgui.frame(f.window, {}, {}, after);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{1});
+    // Moved (Alt+Down), the selection follows: rows 0 and 1 down one are rows 1 and 2.
+    f.press(ImGuiKey_UpArrow, view, {}, playlistPanelName);
+    f.press(ImGuiKey_UpArrow, view, {}, playlistPanelName); // row 0
+    f.press(static_cast<ImGuiKey>(ImGuiMod_Shift | ImGuiKey_DownArrow), view, {}, playlistPanelName);
+    REQUIRE(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0, 1});
+    const Commands move = f.press(static_cast<ImGuiKey>(ImGuiMod_Alt | ImGuiKey_DownArrow), view, {},
+                                  playlistPanelName);
+    REQUIRE(move.moveInPlaylist);
+    CHECK(move.moveInPlaylist->rows == std::vector<std::size_t>{0, 1});
+    CHECK(move.moveInPlaylist->before == 3);
+    {
+        auto moved = std::make_shared<Playlist>(*view.playlist);
+        moveEntries(*moved, move.moveInPlaylist->rows, move.moveInPlaylist->before);
+        LibraryView v = view;
+        v.playlist = moved;
+        f.imgui.frame(f.window, {}, {}, v);
+        CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{1, 2});
+    }
+    // ...else nothing, when the playlist is empty.
+    LibraryView one = shorter({1, 2});
+    f.imgui.frame(f.window, {}, {}, one);
+    f.press(ImGuiKey_UpArrow, one, {}, playlistPanelName);
+    f.press(ImGuiKey_Delete, one, {}, playlistPanelName);
+    LibraryView empty = one;
+    empty.playlist = std::make_shared<Playlist>();
+    f.imgui.frame(f.window, {}, {}, empty);
+    CHECK(f.window.playlistPanel().selectedRows().empty());
+    view = f.view();
+    view.playlist = playlist;
 
     // Playing from the playlist, and an entry outside the collection, draw.
     PlayerSnapshot heard = playingTune(playlist->entries[0].md5.hex());

@@ -285,8 +285,21 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     // With Shift: the selection grows (or shrinks) from where Shift went down.
     const bool shiftUp = ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_UpArrow, repeat);
     const bool shiftDown = ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_DownArrow, repeat);
+    // With Alt (Option): the selected rows move up or down one place.
+    const bool moveUp = ImGui::Shortcut(ImGuiMod_Alt | ImGuiKey_UpArrow, repeat);
+    const bool moveDown = ImGui::Shortcut(ImGuiMod_Alt | ImGuiKey_DownArrow, repeat);
     const bool up = shiftUp || ImGui::Shortcut(ImGuiKey_UpArrow, repeat);
     const bool down = shiftDown || ImGui::Shortcut(ImGuiKey_DownArrow, repeat);
+    if ((moveUp || moveDown) && !selected_.empty()) {
+        const std::vector<std::size_t> rows = selectedRows();
+        // Up: in front of the row above the first; down: after the row below the last.
+        if (moveUp && rows.front() > 0) {
+            moveRows(rows, rows.front() - 1, commands);
+        } else if (moveDown && rows.back() + 1 < playlist_->entries.size()) {
+            moveRows(rows, rows.back() + 2, commands);
+        }
+        return;
+    }
     const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
     const bool remove = ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace);
     const std::size_t last = playlist_->entries.size() - 1;
@@ -312,8 +325,52 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     } else if (enter && cursor_) {
         commands.playEntry = *cursor_;
     } else if (remove && !selected_.empty()) {
-        commands.removeFromPlaylist = selectedRows();
+        removeRows(selectedRows(), commands);
     }
+}
+
+void PlaylistPanel::removeRows(std::vector<std::size_t> rows, Commands& commands)
+{
+    if (rows.empty() || !playlist_) {
+        return;
+    }
+    std::ranges::sort(rows);
+    const std::size_t size = playlist_->entries.size();
+    // The first row left after the removed area, which moves up by as many as go; else
+    // the last one left before it, which stays where it is.
+    std::optional<std::size_t> next;
+    for (std::size_t r = rows.back() + 1; r < size && !next; ++r) {
+        next = r - rows.size();
+    }
+    if (!next && rows.front() > 0) {
+        next = rows.front() - 1;
+    }
+    selectAfterChange_ = next ? PendingSelection{{*next}, next} : PendingSelection{};
+    commands.removeFromPlaylist = std::move(rows);
+}
+
+void PlaylistPanel::moveRows(std::vector<std::size_t> rows, std::size_t before, Commands& commands)
+{
+    if (rows.empty() || !playlist_) {
+        return;
+    }
+    // Where each of them lands: the same move on numbers (movedOrder() gives each new
+    // place's old row).
+    const std::vector<std::size_t> order = movedOrder(playlist_->entries.size(), rows, before);
+    PendingSelection pending;
+    for (std::size_t place = 0; place < order.size(); ++place) {
+        if (std::ranges::find(rows, order[place]) != rows.end()) {
+            pending.rows.push_back(place);
+        }
+        if (cursor_ && order[place] == *cursor_) {
+            pending.cursor = place;
+        }
+    }
+    if (!pending.cursor || std::ranges::find(pending.rows, *pending.cursor) == pending.rows.end()) {
+        pending.cursor = pending.rows.front();
+    }
+    selectAfterChange_ = std::move(pending);
+    commands.moveInPlaylist = Commands::PlaylistMove{std::move(rows), before};
 }
 
 void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
@@ -340,13 +397,13 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     std::snprintf(remove, sizeof(remove), rows.size() == 1 ? "Remove" : "Remove %zu Entries",
                   rows.size());
     if (ImGui::MenuItem(remove, "Delete")) {
-        commands.removeFromPlaylist = rows;
+        removeRows(rows, commands);
     }
     if (ImGui::MenuItem("Move to Top", nullptr, false, row > 0 || rows.size() > 1)) {
-        commands.moveInPlaylist = Commands::PlaylistMove{rows, 0};
+        moveRows(rows, 0, commands);
     }
     if (ImGui::MenuItem("Move to Bottom")) {
-        commands.moveInPlaylist = Commands::PlaylistMove{rows, playlist_->entries.size()};
+        moveRows(rows, playlist_->entries.size(), commands);
     }
     const auto tune = tuneOf(entry);
     if (const auto [songs, start] = songsOf(entry); !many && songs > 1 && ImGui::BeginMenu("Change Subtune")) {
@@ -432,6 +489,24 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         if (anchor_ && *anchor_ >= size) {
             anchor_.reset();
         }
+        if (selectAfterChange_) {
+            // What a removal picked (one row, or nothing when the playlist is empty), or
+            // where moved rows went.
+            selected_.clear();
+            cursor_.reset();
+            anchor_.reset();
+            for (const std::size_t row : selectAfterChange_->rows) {
+                if (row < size) {
+                    selected_.insert(row);
+                }
+            }
+            if (const auto row = selectAfterChange_->cursor; row && *row < size) {
+                anchor_ = selected_.empty() ? *row : *selected_.begin();
+                selectRow(*row, selection);
+                scrollToCursor_ = true;
+            }
+            selectAfterChange_.reset();
+        }
     }
     if (selection.generation() != selectionGeneration_ &&
         selection.source() != SelectionModel::Source::Playlist) {
@@ -475,8 +550,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
             }
         }
         if (ImGui::AcceptDragDropPayload(rowsPayload, flags) != nullptr) {
-            commands.moveInPlaylist =
-                Commands::PlaylistMove{selectedRows(), before.value_or(entries.size())};
+            moveRows(selectedRows(), before.value_or(entries.size()), commands);
         }
     };
 

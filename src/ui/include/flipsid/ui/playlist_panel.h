@@ -5,7 +5,8 @@
 // here). Tunes come in from the Browser's, Search's and Liked Songs' menus, by dragging
 // rows from them, or by dropping files and folders from the file manager anywhere on the
 // window (the app adds those). Rows are selected as in a file manager (click, Cmd/Ctrl,
-// Shift), dragged to reorder, played with Enter or a double click, and removed with Delete.
+// Shift, Shift+Up/Down), moved by dragging or Alt+Up/Down (the selection follows them),
+// played with Enter or a double click, and removed with Delete.
 
 #pragma once
 
@@ -53,6 +54,11 @@ private:
     void handleKeys(SelectionModel& selection, Commands& commands);
     void drawMenu(std::size_t row, Commands& commands);
     void drawHowToAdd(Commands& commands);
+    // Asks to remove `rows`, and picks the row to select once they're gone: the one after
+    // them, else the one before, else none (an empty playlist).
+    void removeRows(std::vector<std::size_t> rows, Commands& commands);
+    // Asks to move `rows` in front of `before`; the selection follows them.
+    void moveRows(std::vector<std::size_t> rows, std::size_t before, Commands& commands);
     // Dragged tunes into entries: a whole tune becomes all its subtunes, except a single
     // one with several, which is asked about. Returns nullopt when it asks.
     std::optional<PlaylistAdd> resolveDrop(std::vector<PlaylistEntry> entries,
@@ -69,6 +75,13 @@ private:
     std::shared_ptr<const Playlist> playlist_;
     std::set<std::size_t> selected_;
     std::optional<std::size_t> anchor_; // where a Shift-click's range starts
+    // After a removal or a move: what to select when the changed playlist arrives (no rows:
+    // nothing), and the cursor's row.
+    struct PendingSelection {
+        std::vector<std::size_t> rows;
+        std::optional<std::size_t> cursor;
+    };
+    std::optional<PendingSelection> selectAfterChange_;
     std::optional<std::size_t> cursor_; // the row the keys move from
     bool scrollToCursor_ = false;
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
