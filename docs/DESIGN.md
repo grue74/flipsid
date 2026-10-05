@@ -1740,12 +1740,15 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 - **Search** (built in M2): incremental search over title, author, released, path, STIL
   and BUGlist, with filters; a results table with sortable columns (§5.4).
 - **Tune Info** (built in M2): everything known about the selected tune (§5.3).
-- **Playlist(s)**: tabs; drag and drop from the browser, search and file manager.
-  Columns: title, author, subtune, length, chip, profile.
+- **Playlist** (built 2026-10-03/05, §4.4): one playlist for now (tabs later), under the
+  Browser; drag and drop from the Browser, Search, Liked Songs and the file manager.
+  Columns: title (with the subtune and its STIL name), author, length, chip; the profile
+  comes with #158.
 - **Now playing**: header info, subtune selector, seek bar (built in M1 and M2, as Now
   Playing and Transport; since 2026-10-03 Now Playing is part of Tune Info, which shows
   the playing tune when nothing is selected). (Per-voice visuals come after v1, see §8.)
-- **Profiles**: profile editor with A/B preview on the current tune.
+- **Profiles**: profile editor with A/B preview on the current tune (since #150 the
+  Engine panel edits profiles, §4.2; the A/B preview is #156).
 - **Song lengths**: edit the lengths for the current tune and its subtunes.
 
 ### Player window (M1 2026-09, extended in M2 2026-09-28)
@@ -2207,11 +2210,22 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      seek takes about 9 s; switching sampling during a fast-forward would lose exact
      frames, an idea only).
 3. **Playlists**: model, UI, persistence, auto-advance.
+   - Built (2026-10-03 to 10-05, §4.4, §5.2): Liked Songs (#214); the playlist model,
+     `playlist.json` and play order (#149); the Playlist panel with drag and drop,
+     multi-select keys and STIL subtune names (#152, #216); the play modes (#153); Tune
+     Info absorbing Now Playing, and dropped files going to the playlist (#215).
+   - Not built: several playlists (tabs), M3U import and export (#155), "Add Files…" in
+     a file dialog; folders dropped from outside the collection are read on the UI thread.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
    - Built: the profile model and `profiles.json` (#144, 2026-09-29), and the resolution
-     with the Engine panel as the profile editor (#150, 2026-10-03), §4.2.
+     with the Engine panel as the profile editor (#150, 2026-10-03), §4.2; what plays in
+     the status bar (#210).
+   - Next: per-entry overrides and tune assignments (#158), live overrides (#211), the
+     editor's A/B preview and gain (#156), portable profiles in playlists (#159).
 5. **User song lengths**: overlay, editor.
 6. **Polish**: theme, platform integration, packaging (DMG, zip/installer, AppImage).
+   - App icon (#213, 2026-10-03, §5); a build touches the bundle so Finder and the Dock
+     refresh it.
    - Fixed (#212, 2026-10-03): on macOS flipSID started behind other apps and last in
      Cmd+Tab when launched as the bundle's executable (a terminal, `scripts/run.sh`).
      Since macOS 14 SDL3 leaves activation to the launcher (SDL issue 10340), which
