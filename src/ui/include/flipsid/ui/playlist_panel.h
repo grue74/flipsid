@@ -5,7 +5,8 @@
 // here). Tunes come in from the Browser's, Search's and Liked Songs' menus, by dragging
 // rows from them, or by dropping files and folders from the file manager anywhere on the
 // window (the app adds those). Rows are selected as in a file manager (click, Cmd/Ctrl,
-// Shift, Shift+Up/Down), moved by dragging or Alt+Up/Down (the selection follows them),
+// Shift; the arrows, Page Up/Down, Home and End, with Shift to extend), moved by dragging
+// or with Alt and those keys (the selection follows them),
 // played with Enter or a double click, and removed with Delete.
 
 #pragma once
@@ -84,6 +85,7 @@ private:
     std::optional<PendingSelection> selectAfterChange_;
     std::optional<std::size_t> cursor_; // the row the keys move from
     bool scrollToCursor_ = false;
+    std::size_t pageRows_ = 10; // rows in view last frame
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
     std::optional<library::Md5> playingMd5_;
 

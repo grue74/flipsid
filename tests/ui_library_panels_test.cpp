@@ -438,6 +438,17 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     after = shorter({2});
     f.imgui.frame(f.window, {}, {}, after);
     CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{1});
+    // End and Home go to the last and first row; Shift+End selects to the end.
+    f.press(ImGuiKey_End, view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{2});
+    f.press(ImGuiKey_Home, view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0});
+    f.press(ImGuiKey_PageDown, view, {}, playlistPanelName); // a page is more than three rows
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{2});
+    f.press(static_cast<ImGuiKey>(ImGuiMod_Shift | ImGuiKey_PageUp), view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0, 1, 2});
+    f.press(ImGuiKey_Home, view, {}, playlistPanelName);
+
     // Moved (Alt+Down), the selection follows: rows 0 and 1 down one are rows 1 and 2.
     f.press(ImGuiKey_UpArrow, view, {}, playlistPanelName);
     f.press(ImGuiKey_UpArrow, view, {}, playlistPanelName); // row 0

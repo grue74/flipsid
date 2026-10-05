@@ -1538,7 +1538,9 @@ subtune**. **[PROPOSED]**
   the TITLE of the tune it covers; a one-subtune tune's file block): "#3 Rushin' In", in
   the playlist, Liked Songs and the subtune menus; the whole line in a tooltip when the
   column cuts it.
-- **Selecting with keys**: Up and Down move the selection; Shift+Up/Down grow or shrink
+- **Selecting with keys**: Up and Down move the selection (Page Up/Down a page of the
+  rows in view, Home and End to either end, with Shift and Alt as the arrows have them);
+  Shift+Up/Down grow or shrink
   it from where it started, and it stays when Shift is let go, until a click or a plain
   Up/Down. Delete removes the selection, Enter plays the entry at the cursor. After a
   removal one row is selected: the one after the removed ones, else the one before, else

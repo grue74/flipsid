@@ -281,34 +281,55 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     if (playlist_->entries.empty()) {
         return;
     }
+    const auto size = static_cast<std::ptrdiff_t>(playlist_->entries.size());
+    // How far each key goes: a row, a page (the rows in view, less one so a row stays in
+    // sight), or to the end.
+    const std::ptrdiff_t page = std::max<std::ptrdiff_t>(1, static_cast<std::ptrdiff_t>(pageRows_) - 1);
+    const std::pair<ImGuiKey, std::ptrdiff_t> steps[] = {
+        {ImGuiKey_UpArrow, -1}, {ImGuiKey_DownArrow, 1}, {ImGuiKey_PageUp, -page},
+        {ImGuiKey_PageDown, page}, {ImGuiKey_Home, -size}, {ImGuiKey_End, size},
+    };
     constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
-    // With Shift: the selection grows (or shrinks) from where Shift went down.
-    const bool shiftUp = ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_UpArrow, repeat);
-    const bool shiftDown = ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_DownArrow, repeat);
-    // With Alt (Option): the selected rows move up or down one place.
-    const bool moveUp = ImGui::Shortcut(ImGuiMod_Alt | ImGuiKey_UpArrow, repeat);
-    const bool moveDown = ImGui::Shortcut(ImGuiMod_Alt | ImGuiKey_DownArrow, repeat);
-    const bool up = shiftUp || ImGui::Shortcut(ImGuiKey_UpArrow, repeat);
-    const bool down = shiftDown || ImGui::Shortcut(ImGuiKey_DownArrow, repeat);
-    if ((moveUp || moveDown) && !selected_.empty()) {
+    std::ptrdiff_t step = 0;
+    bool extend = false; // Shift: the selection grows (or shrinks) from where it started
+    bool move = false;   // Alt (Option): the selected rows move
+    for (const auto& [key, by] : steps) {
+        if (ImGui::Shortcut(key, repeat)) {
+            step = by;
+        } else if (ImGui::Shortcut(ImGuiMod_Shift | key, repeat)) {
+            step = by;
+            extend = true;
+        } else if (ImGui::Shortcut(ImGuiMod_Alt | key, repeat)) {
+            step = by;
+            move = true;
+        }
+    }
+
+    if (step != 0 && move) {
+        if (selected_.empty()) {
+            return;
+        }
+        // In front of the row `step` above the first, or after the one `step` below the
+        // last (moveEntries() counts in the rows before the move).
         const std::vector<std::size_t> rows = selectedRows();
-        // Up: in front of the row above the first; down: after the row below the last.
-        if (moveUp && rows.front() > 0) {
-            moveRows(rows, rows.front() - 1, commands);
-        } else if (moveDown && rows.back() + 1 < playlist_->entries.size()) {
-            moveRows(rows, rows.back() + 2, commands);
+        const auto first = static_cast<std::ptrdiff_t>(rows.front());
+        const auto last = static_cast<std::ptrdiff_t>(rows.back());
+        if (step < 0 && first > 0) {
+            moveRows(rows, static_cast<std::size_t>(std::max<std::ptrdiff_t>(0, first + step)), commands);
+        } else if (step > 0 && last + 1 < size) {
+            moveRows(rows, static_cast<std::size_t>(std::min(size, last + 1 + step)), commands);
         }
         return;
     }
-    const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
-    const bool remove = ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace);
-    const std::size_t last = playlist_->entries.size() - 1;
-    if (up || down) {
+    if (step != 0) {
         std::size_t row = 0;
         if (cursor_) {
-            row = up ? (*cursor_ > 0 ? *cursor_ - 1 : 0) : std::min(*cursor_ + 1, last);
+            row = static_cast<std::size_t>(
+                std::clamp<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(*cursor_) + step, 0, size - 1));
+        } else if (step < 0) {
+            row = static_cast<std::size_t>(size - 1);
         }
-        if (shiftUp || shiftDown) {
+        if (extend) {
             if (!anchor_) {
                 anchor_ = cursor_.value_or(row);
             }
@@ -322,7 +343,11 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
         }
         selectRow(row, selection);
         scrollToCursor_ = true;
-    } else if (enter && cursor_) {
+        return;
+    }
+    const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
+    const bool remove = ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace);
+    if (enter && cursor_) {
         commands.playEntry = *cursor_;
     } else if (remove && !selected_.empty()) {
         removeRows(selectedRows(), commands);
@@ -698,6 +723,8 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                 }
             }
             clipper.End();
+            // The rows in view, for Page Up and Down (the clipper draws just those).
+            pageRows_ = rowSpans_.size();
             ImGui::EndTable();
         }
         char status[64];
