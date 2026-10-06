@@ -300,6 +300,8 @@ recording feature (§8) will need.
       path>`, `play:<HVSC path>`, `search:<text>` (also brings Search to the front),
       `filter:<spec>` (Search's filters), `sort:<col>[:desc]`, `select:<n>`,
       `playselected`, `filters`.
+    - Actions for profiles (#241, §4.2): `ab`, `draft`, `engine`, `save`, `saveas`,
+      `revert`, `restore`, `asksaveas`, `askdelete`, `askrestore`, `stereo`, `clock`.
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
@@ -695,11 +697,15 @@ still an option:
 | **6581R4 (SOASC)** | MOS 6581R4 3387 | curve **0.06**, combined waveforms **strong** | **−375 mV** |
 | **8580R5 (SOASC)** | CSG 8580R5 in SOASC's C64C | 8580 curve **0.55** | 8580 bias **−2200 mV** |
 
-- **As built**: `core/engines/chip_presets.h` holds the table. `EngineSettings` has
-  `preset6581` and `preset8580` (the presets above plus **Custom**) next to the per-chip
-  settings, which stay what the engines use: picking a preset sets its model's settings
-  for both engines, and changing one by hand makes that model Custom. `sameSound()`
-  counts the preset names too, since the UI shows the playing session's. **[PROPOSED]**
+- **As built**: `core/engines/chip_presets.h` holds the table; each preset has values
+  for reSIDfp (curve, combined waveforms) and for reSID (bias). Since #241 a profile has
+  one engine (§4.2), so reSIDfp's and reSID's settings each have `preset6581` and
+  `preset8580` (the presets above plus **Custom**) next to their own values: picking a
+  preset sets its model's values for that engine, and changing one by hand makes that
+  model Custom. Switching a profile between reSIDfp and reSID carries the preset over
+  with the other engine's values. `sameSound()` counts the preset names too, since the
+  UI shows the playing session's. Each preset is also a ready-made reSIDfp profile
+  ("reSIDfp · SOASC 6581R3"). **[PROPOSED]**
 - **Combined waveforms** are now a setting per model (`combinedWaveforms6581` and
   `…8580`, average / weak / strong, reSIDfp only). libsidplayfp's builder sets one
   strength on every chip of a tune, so a tune with a 6581 gets the 6581's on all its chips
@@ -949,8 +955,9 @@ every preset fits, and the tests render every corner finite and audible):
   (from a file named `6581R2_3984_1_or_2_cwmk4.txt`); the week/year reading of "1986 S"
   and "0486 S". Enigma's chips have no curve files.
 
-**Settings and profiles**: `EngineSettings` has `lankilaPreset6581`/`8580` and the values
-`lankila6581` (`attenuation`, `distortionNonlinearity`, `voiceNonlinearity`,
+**Settings and profiles**: Lankila's settings (`LankilaSettings`, the profile's engine
+since #241) have a preset per model and the values; in files `lankilaPreset6581`/`8580`
+and (`attenuation`, `distortionNonlinearity`, `voiceNonlinearity`,
 `baseResistance`, `offset`, `steepness`, `minimumFetResistance`) and `lankila8580` (`k`,
 `b`), as JSON objects of those names in the engine group (§4.2). They work like the SOASC
 presets: a preset named alone brings its values, explicit values override them and make
@@ -958,16 +965,17 @@ it Custom (noted), an unknown key is noted and becomes Default, and a file witho
 reads as the defaults with no note. A hand edit makes that model's preset Custom
 (`editLankila6581/8580`).
 
-- **Hash** (§4.2): the Lankila preset names never count, and the value objects count only
-  when they differ from the defaults. So every profile that doesn't use Lankila values
-  keeps the hash it had (pinned by a test: the built-in 6581 `fnv1a64:17113bac35303e7c`,
-  8580 `fnv1a64:445129c732f98862`), and the planned loudness cache (keyed by the hash,
-  §4.2) won't be invalidated. Choosing Lankila still changes the hash through `engine`. The
-  cost: an older flipSID hashes the new members as unknown extras, but only hashes from
-  one version are ever compared. A newer version's unknown members inside those objects
-  still count, defaults or not. An older flipSID turns a Lankila profile into reSIDfp on
-  save (§4.2, "Profiles grow").
-- **flipsid-render**: `--engine lankila`, `--lankila-preset6581/8580 KEY`, and
+- **Hash** (§4.2): until #241 the Lankila value objects counted only when they differed
+  from the defaults, so profiles from before them kept their hashes. Since #241 (by
+  decision) a profile has only its own engine's members and every one counts: every
+  hash changed once (pinned by a test: the ready-made reSIDfp Default 6581
+  `fnv1a64:08f539d303d354ec`, 8580 `fnv1a64:43e1243f06f811bc`, and one per engine).
+  Nothing persisted keyed on them yet. An older flipSID turns a Lankila profile into
+  reSIDfp on save (§4.2, "Profiles grow").
+- **Ready-made profiles** (§4.2, #241): Lankila's Defaults and one profile per community
+  preset, "Lankila · 6581R4AR 3488 (Grue)".
+- **flipsid-render**: `--engine lankila` (needed since #241: another engine ignores
+  Lankila's options, noted), `--lankila-preset6581/8580 KEY`, and
   `--lankila6581 name=value,…` / `--lankila8580 k=V,b=V` with the settings file's names,
   applied after the preset wherever they are on the line. `--list-presets` prints every
   preset's key, name and a value line that pastes back exactly. `player_probe --bench`
@@ -1088,14 +1096,15 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
   and playlists. `json_file.h` (M4) loads any of flipSID's own JSON files the same way
   (missing, corrupt kept as `.bad`, unreadable turns saving off), for settings and
   profiles. Loaded and saved on the UI thread only.
-- **core/engines**: `EngineSettings` (engine, sampling, fast sampling, dither, filter,
-  chip, clock, digi boost, reSIDfp filter curves, reSID 6581 and 8580 biases), free of
-  libsidplayfp's types so profiles and the UI don't need its headers; the factory that
-  turns them into a builder and a `SidConfig`; `ReSIDBuilder` (§2.4); `TpdfDither`;
-  `cyclesPerSample()`, each engine's exact rate; and `sameSound()`, whether two settings
-  sound the same (the sample rate doesn't count, stereo does, and members only another
-  engine uses don't, so editing them while A/B plays this engine doesn't restart it). Only the reSID builder sees
-  libsidplayfp's private headers.
+- **core/engines**: `SidSound` (one engine's settings as a variant, sampling, filter,
+  digi boost; #241) and `EngineSettings` (a sound plus chip, clock, stereo and sample
+  rate), free of libsidplayfp's types so profiles and the UI don't need its headers;
+  `sid_sound.cpp` (the engine switch, a profile's model, the presets' names, the range
+  checks); the factory that turns settings into a builder and a `SidConfig`;
+  `ReSIDBuilder` (§2.4); `TpdfDither`; `cyclesPerSample()`, each engine's exact rate; and
+  `sameSound()`, whether two settings sound the same (everything but the sample rate; a
+  profile's name isn't in them, so renaming one restarts nothing). Only the reSID and
+  Lankila builders see libsidplayfp's private headers.
 - **core/sidstate**: the per-voice SID state (oscillator, envelope, registers) that feeds
   visuals. It's fed by the player's SID writes, whatever the output.
 - **core/player** (`Player`): plays tunes into core/output. Every call comes from the UI
@@ -1198,11 +1207,12 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
 - **core/songlengths**: the user overlay (M5, §4.3). The Songlengths.md5 parser is in
   core/library since M2, and `src/CMakeLists.txt` still lists this module; whether the
   overlay gets its own module or joins core/library is **[OPEN]**.
-- **core/profiles** (M4, #144): `profile.h` (`Profile`, the built-ins' fixed ids,
-  `newProfileId()`, `profileHash()`, a profile as JSON) and `profile_store.h`
-  (`ProfileSet`: the built-ins, the user's profiles and the defaults; `ProfileStore`:
-  `profiles.json`), §4.2. Links core/settings for the engine settings' JSON and the file
-  handling. The resolution per tune is still to come (#150).
+- **core/profiles** (M4, #144; #241): `profile.h` (`Profile`, the reSIDfp Defaults' fixed
+  ids, `newProfileId()`, `profileHash()`, a profile as JSON, schema 1's conversion),
+  `ready_made.h` (the 34 ready-made profiles), `profile_store.h` (`ProfileSet`: every
+  profile, the drafts and the defaults; Restore; `ProfileStore`: `profiles.json`),
+  `resolve.h` (#150) and the internal `sound_json.h` (a sound's JSON), §4.2. Links
+  core/settings for the JSON helpers and the file handling.
 - **core/playlist**: since #214 Liked Songs (`liked_songs.h`: the model, `liked.json`,
   §4.4); the playlist model, persistence, import and export come with #149.
 - **ui/**: ImGui panels and theme, without SDL. The panels draw the player's snapshot and
@@ -1437,9 +1447,9 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 
 | Group | Setting | v1 | Notes |
 |---|---|---|---|
-| Engine | Emulation: reSIDfp / classic reSID 1.0 / Lankila (resid-fp 2011) | ✅ | §2.4; Lankila since 2026-10-06 (#240) |
+| Engine | Emulation: reSIDfp / classic reSID 1.0 / Lankila (resid-fp 2011) | ✅ | §2.4; Lankila since 2026-10-06 (#240). Since #241 a profile has one engine and only its settings |
 | Chip | Model 6581 / 8580: the profile always plays it | ✅ | Decided 2026-09-29: the header picks the profile, the profile decides the chip |
-| Chip | Chip preset, one per model: 6581R2, 6581R3, 6581R4 (SOASC); 8580R5 (SOASC); Default; Custom | ✅ | Built 2026-09 (#202): named after the real chip it was fitted to, sets that model's settings in both engines (§2.4) |
+| Chip | Chip preset for the model: 6581R2, 6581R3, 6581R4 (SOASC); 8580R5 (SOASC); Default; Custom | ✅ | Built 2026-09 (#202): named after the real chip it was fitted to; has values for reSIDfp and reSID, and a profile uses its engine's (§2.4) |
 | Filter | Filter on/off | ✅ | |
 | Filter | Lankila's filter values per model (6581: 7, 8580: k and b) and its community preset per model (22 + 2, Default, Custom) | ✅ | Lankila only; built 2026-10-06, typed under Advanced (§2.4, §5) |
 | Filter | reSIDfp 6581 filter curve | ✅ | "Filter character" slider |
@@ -1450,7 +1460,7 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | Filter | reSIDfp DAC leakage, 6581 offset, DC-blocker resistance, old 6581 caps | | libsidplayfp 3.x. Old caps is process-wide, like the range |
 | Waveforms | Combined waveform strength (average / weak / strong), per model | | reSIDfp. Built (§2.4); the R4 preset sets strong |
 | Digis | 8580 digi boost | ✅ | |
-| Machine | Clock: PAL / NTSC / old NTSC / Drean / PAL-M + force | ✅ PAL/NTSC | |
+| Machine | Clock: PAL / NTSC / old NTSC / Drean / PAL-M + force | ✅ PAL/NTSC | Not a profile's since #241: the tune's header, or a global forced clock (per tune with #158) |
 | Machine | CIA model (6526 / 8521 / 6526W4485) | | Affects some CIA-timed tunes |
 | Machine | Power-on delay | | Affects some RSID tunes. M1 fixes it per tune from the MD5 (§3) |
 | Sampling | Method: interpolate / resample-interpolate; fast sampling | ✅ | Affects brightness (§2.4) |
@@ -1459,14 +1469,16 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | Output | C64 output stage / DC and low-pass colouration | | Mimics a real C64 audio output |
 | Output | Fade-out length at song end | | |
 | Multi-SID | Settings for each chip (model, filter, gain) for 2SID/3SID | | Until then, all chips use the same settings |
-| Multi-SID | Stereo placement / separation for each SID | | |
+| Multi-SID | Stereo placement / separation for each SID | | Stereo on/off is the Output panel's since #241, not a profile's |
 | Multi-SID | Forced extra-SID addresses | | For tunes with wrong headers |
 | Stereo | Headphone crossfeed | | |
 | Voices | Per-voice mute defaults | | Mostly useful for debugging and study |
 | Ultimate | UltiSID filter profile, SID socket/chip selection | | Used only when the output target is an Ultimate (§7.1) |
 
-Built-in defaults: **"Default 6581"** and **"Default 8580"**. The user can create more
-profiles and pick which one is their default for each chip model.
+Ready-made profiles (since #241, below): the engines' Defaults for each chip, SOASC's
+fitted chips for reSIDfp and resid-fp's community presets for Lankila, 34 in all, seeded
+into `profiles.json` and editable like the user's own. The user picks which one is their
+default for each chip model.
 
 #### Profile model and store as built (M4, #144, 2026-09-29)
 
@@ -1478,16 +1490,16 @@ player plays every tune with its resolved profile, and the Engine panel edits th
   and a `gainDb` (±24 dB).
   - **The profile defines the chip** (decided with the user, 2026-09-29): `model` is the
     chip every tune plays on with this profile, whatever the header says. Chip
-    detection only decides *which profile* a tune gets (the resolution below). The
-    engine settings' `chip` is always the model; a file whose engine says otherwise is
-    corrected (noted), and one with no `model` takes its engine's chip.
+    detection only decides *which profile* a tune gets (the resolution below). Until
+    #241 the engine settings' `chip` was always the model; a schema-1 file with no
+    `model` still takes its engine's chip.
   - Multi-SID tunes play every chip as the profile's model, including the one HVSC #85
     tune that mixes models, until per-chip multi-SID settings exist.
   - **Two profiles, not one per clock** (decided with the user, 2026-09-29). The chip
     carries sound settings (filter curves, bias, presets); the clock carries none, and
     is about playing the tune right. Built-ins per chip *and* clock would make every
-    sound profile exist twice. So the clock is resolved beside the profile (below), and
-    a profile's clock stays Auto (follow the header) unless it forces PAL or NTSC.
+    sound profile exist twice. So the clock is resolved beside the profile (below); since
+    #241 it isn't a profile's at all (a global forced clock, per tune with #158).
   - The sample rate isn't part of a profile, because the output decides it.
   - **Profiles grow.** Only the settings that are built are in the schema; unbuilt ones
     (the CIA model, the output stage, multi-SID) come later as new members. A member
@@ -1501,11 +1513,12 @@ player plays every tune with its resolved profile, and the Engine panel edits th
     flipSID before #240 as reSIDfp, with its `lankila6581`/`lankila8580` values kept as
     extras; choosing Lankila again restores it.
   - The gain is stored, but the player doesn't apply it yet.
-- **Ids**: random version 4 UUIDs. The built-ins have fixed ones
-  (`6bf9a649-…` for 6581, `d8817ef9-…` for 8580), come from code, and can't be edited or
-  removed. The user duplicates one to change it.
-- **Hash**: `fnv1a64:` plus 16 hex digits, over the profile's model, gain, engine and
-  extra members as **canonical JSON**: compact, with every object's keys in byte order at
+- **Ids**: random version 4 UUIDs. The built-ins had fixed ones (`6bf9a649-…` for 6581,
+  `d8817ef9-…` for 8580), came from code, and couldn't be edited or removed. Since #241
+  those ids are the ready-made reSIDfp Defaults', seeded into the file like every
+  ready-made profile (below).
+- **Hash**: `fnv1a64:` plus 16 hex digits, over the profile's model, gain, engine (since
+  #241 only its own engine's and model's members) and extra members as **canonical JSON**: compact, with every object's keys in byte order at
   every level (arrays keep their order). The order a file or another program writes the
   members in doesn't change the hash. The id, the name, the preset names and the sample
   rate don't count, so a renamed profile keeps its hash.
@@ -1523,15 +1536,17 @@ player plays every tune with its resolved profile, and the Engine panel edits th
 - **Defaults**: a default profile id for 6581 tunes, one for 8580 tunes, and `unknown`
   (6581 or 8580), which says whose default a tune with an unknown or either chip gets.
   They're kept in `profiles.json`, not `settings.json`, so the ids they name live in the
-  same file. A default whose profile is missing or removed falls back to that chip's
-  built-in.
+  same file. A default whose profile is missing falls back to the first profile of that
+  chip; one whose profile is deleted moves to the first other profile of its model (#241).
 - **`profiles.json`** (§4.5):
-  - Format: `{ "schema": 1, "defaults": { "6581": id, "8580": id, "unknown": "6581" },
-    "profiles": [ ... ] }`. It's a list, so the UI's order is kept, and the built-ins
-    aren't written.
+  - Format (schema 2, #241): `{ "schema": 2, "defaults": { "6581": id, "8580": id,
+    "unknown": "6581", "clock": "pal" }, "seeded": [ ids ], "profiles": [ ... ],
+    "drafts": [ ... ] }`. It's a list, so the UI's order is kept. Schema 1 had no
+    `seeded` or `drafts`, every engine's members in each profile, and didn't write the
+    built-ins.
   - Read forgivingly, like `settings.json`. A bad member is noted and keeps its default.
     A profile without an id gets a new one. A duplicate id gets a new one too, with a
-    note, so no profile is lost. A built-in's id in the file is skipped.
+    note, so no profile is lost. (Before #241 a built-in's id in the file was skipped.)
   - A save writes the whole list, so the last of two flipSIDs to save wins. It keeps the
     members this version doesn't know, top-level ones and each profile's own (matched by
     id), as long as the profile is kept.
@@ -1547,9 +1562,9 @@ player plays every tune with its resolved profile, and the Engine panel edits th
    setting that picks the 6581 or 8580 default). *Future:* a heuristic guess (release year, STIL hints) before
    falling back to the default.
 
-**The clock** is resolved beside the profile: the profile's forced clock if it has one,
-else the header's PAL or NTSC, else (both or unknown) the user's preferred clock
-(default PAL). Real machines have more models (old NTSC, Drean, PAL-M; libsidplayfp
+**The clock** is resolved beside the profile: the forced clock if there is one (the
+profile's until #241, a global setting since), else the header's PAL or NTSC, else
+(both or unknown) the user's preferred clock (default PAL). Real machines have more models (old NTSC, Drean, PAL-M; libsidplayfp
 emulates them) but headers only say PAL or NTSC, so they'd be advanced choices later.
 
 #### Resolution as built (M4, #150, 2026-10-03)
@@ -1577,15 +1592,10 @@ emulates them) but headers only say PAL or NTSC, so they'd be advanced choices l
   `Settings::engine` is gone, an old file's `engine` group is kept unused like any
   unknown member, and nothing is migrated: tunes play with the built-ins until the user
   makes profiles.
-- **A/B (the Engine panel's "Compare with" buttons; Tab until 2026-10-06)** is a
-  comparison, not an edit: what plays uses the chosen engine instead of the profile's,
-  for every tune, until "Back". Not saved. With a tune loaded, the panel offers the
-  profile's other two engines ("Compare with reSID Lankila" for a reSIDfp profile);
-  while comparing it shows "Comparing: playing with X." with Back and the third engine,
-  which switches straight to it, so all three can be heard without going back. The debug
-  action `ab` toggles: the first of the other two (reSIDfp and reSID are each other's
-  first, Lankila's is reSIDfp), or back. A first piece of #211's live overrides.
-  **[PROPOSED]**
+- **A/B (the Engine panel's "Compare with" buttons; Tab until 2026-10-06)** was a
+  comparison of engines: what played used another engine with the profile's other
+  settings. Since #241 a profile has only its own engine's settings, so "Compare with"
+  picks **another profile** (below); the debug action `ab` toggles that.
 - **The Engine panel is the profile editor** (decided with the user, 2026-10-03; §5).
   The full editor (#156) adds the A/B preview and the gain; live and playlist overrides
   (#211, #158) get their own view, which shows what's changed against the profile.
@@ -1593,8 +1603,11 @@ emulates them) but headers only say PAL or NTSC, so they'd be advanced choices l
 **Overrides are a profile plus a few changed settings** (decided with the user,
 2026-09-29). A playlist entry, a tune or subtune assignment, and the live player can each
 hold a profile id and a sparse set of settings on top of it, in the profile's own JSON
-spellings: `{ "profile": "<id>", "overrides": { "engine": { "clock": "ntsc" } } }`
-keeps "Default 6581, but NTSC" without a new profile. That's how a playlist stores a
+spellings: `{ "profile": "<id>", "overrides": { "model": "8580" } }` keeps "Default
+6581, but on an 8580" without a new profile (the clock isn't a profile's since #241: an
+override of it is noted and unused; per-tune clocks come with #158). A changed `model`
+or `engine.engine` follows the Engine panel's rules (`changeModel()`, `switchEngine()`),
+so an override and a hand edit sound the same. That's how a playlist stores a
 tune played "wrong" on purpose (a PAL tune on NTSC, a 6581 tune on an 8580). The
 overrides are applied by merging them into the profile's JSON and reading the result, so
 they take any member a profile has, unknown ones included. **[PROPOSED]**
@@ -1605,6 +1618,168 @@ they take any member a profile has, unknown ones included. **[PROPOSED]**
   or keep it in the playlist entry. **[PROPOSED]**
 - **Overrides are stored in both places.** A playlist entry can hold its own, and a
   "save for this tune everywhere" action writes a tune/subtune assignment.
+
+#### One profile, one sound (#241, 2026-10-07)
+
+Decided with the user 2026-10-06/07, for two uses: clicking through ready-made sounds and
+maybe tweaking one, and comparing sounds on a tune (a Compare view is #244). "Let's not
+store things in the profile that don't belong there." This supersedes the parts of the
+sections above that say otherwise (built-ins, every engine's members, the profile's clock
+and stereo, the hash's Lankila rule, Duplicate).
+
+- **A profile is one complete sound**: `id`, `name`, `schema`, the chip `model`, **one
+  engine with only that engine's settings**, the filter, the digi boost (8580), the
+  sampling and `gainDb`. Nothing for other engines.
+  - In code (`engine_settings.h`) a `SidSound` holds `std::variant<ReSidFpSettings,
+    ReSidSettings, LankilaSettings>` plus sampling, filter and digi boost; a `Profile` is
+    id, name, model, `SidSound`, gain and extras. `EngineSettings` is what a session is
+    made from: a sound, the chip (the profile's model, or Auto), the clock, the stereo mix
+    and the sample rate. **Why a variant** rather than one struct with every engine's
+    members: other engines' values can't exist (a type invariant, not a `normalize()`
+    everyone must remember), `==`, `sameSound()`, the hash and the JSON become plain (the
+    per-engine masking in `sameSound()` and the hash's Lankila special case are gone),
+    `isValid()` checks only the engine in use, and an engine switch is an explicit
+    conversion. Every alternative is plain data, so `EngineSettings` stays trivially
+    copyable for the render thread (static_asserts). Cost: `std::get_if`/`std::visit`
+    in the UI and the factory. **[PROPOSED]**
+  - Each engine struct still has a 6581 and an 8580 half: sessions without a profile
+    (flipsid-render's `--chip auto`, a player without a lookup, the HVSC tune that mixes
+    models) play both. In a profile only the model's half is used: `normalize()` resets
+    the other half and a 6581's digi boost, and the JSON writes only the model's half.
+    **[PROPOSED]**
+- **The clock is the tune's, not the profile's.** Auto follows the header, with the
+  preferred clock when it doesn't say (unchanged). Forcing PAL or NTSC is a **global
+  setting** (`settings.json` `playback.clock`, the Engine panel's Defaults) until
+  per-tune choices come with #158. **Stereo mixing** of multi-SID tunes is the Output
+  panel's (`output.stereo`). The sample rate stays the output's.
+- **The engine segment edits the profile** [PROPOSED]: the new engine starts from the
+  **matching preset** when there is one (a SOASC preset has values for reSIDfp and
+  reSID, so "reSIDfp, 6581R3" becomes "reSID, 6581R3" with reSID's bias), else from that
+  engine's Default (Custom, and into or out of Lankila); reSID's fast sampling and dither
+  start off; the model, sampling, filter, digi boost and gain stay
+  (`switchEngine()`). Hand-edited values are dropped by a switch away and back; it's a
+  draft, so Revert brings them back.
+- **The chip segment** keeps the engine; the new model's values start from the engine's
+  Default (`changeModel()`). **[PROPOSED]**
+- **One hash** over every member but the id, the name and the preset names (they only
+  name values, [PROPOSED] kept): the model, the gain, the engine object (only the
+  profile's engine and model) and the extras, as canonical JSON. No special cases; the
+  other half and a 6581's digi boost can't count. Every profile's hash changed once with
+  #241 (accepted by the user; nothing persisted keyed on them yet). The loudness cache
+  keys on it (below), so there's no separate sound key.
+- **Editing without "Duplicate first"**: any change to any profile, its name included,
+  makes an unsaved **draft** of it, marked **Modified** (the panel, every profile picker,
+  the status bar, the log), which plays at once. **Save** overwrites the profile, **Save
+  as new…** asks a name (like New Playlist's prompt; default "<name> copy") and adds a
+  profile after the original, which goes back to how it was saved, **Revert** drops the
+  draft. One draft per profile, kept when another profile is picked, and kept across a
+  restart. Nothing is written to the profile itself until Save. The player plays a
+  profile's draft while it exists (`ProfileSet::playable()`).
+  - Drafts are stored in **`profiles.json`'s `drafts` array** [PROPOSED]: profile objects
+    with the id of the profile they change. Why not a separate file: drafts are keyed by
+    profile id and must go with their profile, and one atomic write keeps the two
+    consistent (a separate `drafts.json` could disagree after a crash or with a second
+    flipSID). Older versions keep the array as an unknown member. A draft equal to its
+    profile is dropped, so editing a value back clears Modified [PROPOSED]: a hand edit
+    makes the preset Custom, so a Custom draft whose values are the saved profile's gets
+    the saved preset name back first. A draft whose profile is gone is dropped, noted.
+  - Save as new is offered without a draft too (a copy, which is how a ready-made
+    profile is kept untouched). When the original is a default, "Use it for 6581 tunes"
+    (ticked) moves the default to the new profile, so saving what plays doesn't change
+    what's heard [PROPOSED].
+  - Save is refused (the button disabled, with why) when the draft changes the model of
+    the last profile of its old model; Save as new is fine. A saved model change of a
+    profile that's a default keeps the default (defaults may name either model), logged.
+    [PROPOSED]
+- **Every profile can be edited and deleted**, except the **last profile of a chip
+  model** (then no tune of that chip could play). Delete asks first (it names the
+  unsaved changes and which tunes get which profile instead) [PROPOSED]. A default that
+  named the deleted profile moves to the first other profile of its model, in list order
+  [PROPOSED].
+- **Ready-made profiles** (`ready_made.h`), at least one per engine per chip, the
+  user's fitted ones on top for reSIDfp and Lankila, only the Defaults for reSID (the
+  user finds it the least interesting):
+
+  | Engine | 6581 | 8580 |
+  |---|---|---|
+  | reSIDfp | Default 6581; SOASC 6581R2, 6581R3, 6581R4 | Default 8580; SOASC 8580R5 |
+  | reSID | Default 6581 | Default 8580 |
+  | Lankila | Default 6581; one per community preset (22: Alankila, LordNightmare, ZrX, Trurl, Nata, Grue, KruLLo, Enigma) | Default 8580; Trurl's 8580R5 1489 and 3691 |
+
+  34 profiles, named **"<engine> · <what>"**: "reSIDfp · SOASC 6581R3", "Lankila ·
+  6581R4AR 3488 (Grue)", "reSID · Default 6581" [PROPOSED naming]. Sampling Resample,
+  filter on, no gain. The reSIDfp Defaults keep the built-ins' ids (`6bf9a649-…`,
+  `d8817ef9-…`), so defaults and playlists that named them still work; every other one
+  has its own fixed UUID, Lankila's by preset key so reordering the preset table changes
+  no id. About 3 KB of binary.
+  - They're **seeded into `profiles.json`**: no code-only, read-only built-ins. A new or
+    schema-1 file gets every one, before the user's own [PROPOSED]. `profiles.json` keeps
+    a `seeded` list of every ready-made id it has had, kept as read (deleted ones and a
+    later version's included): one missing from the file but listed was deleted and
+    stays deleted; one not listed is new in this version and is
+    added (noted); a deleted one that a default still names comes back (an older flipSID
+    drops the two old built-in ids when it saves); a model left without any profile gets
+    its reSIDfp Default back. [PROPOSED]
+  - **Restore default profiles** (under Defaults) adds the missing ones. On a name clash
+    with a profile the user has, it asks: **Replace** (that profile goes and the
+    defaults that named it name the ready-made one), **Keep mine** (the clashing ones are
+    skipped) or Cancel. A replacement that would leave a model without a profile keeps
+    both. An edited ready-made profile (same id) isn't reset: delete it first.
+    [PROPOSED]
+- **"Compare with" picks another profile** (until #244): a profile picker (the playing
+  profile's model first) plays it for every tune, without changing anything, until
+  **Back**; "Other…" picks another, "Edit" shows it in the panel, which otherwise keeps
+  showing the profile compared from [PROPOSED]. Comparing with the profile that plays
+  anyway, or deleting the compared one, ends it. The debug action `ab` compares with the
+  last compared profile (or the next one in the picker, of the same model), then Back.
+- **The profile picker** (the Engine panel's profile, both Defaults rows, Compare with)
+  groups the ~34+ profiles by engine, then model (the row's model first), each draft
+  marked "(modified)" and the playing one ▶, with a filter field at the top (typing
+  filters by name) and the list keys: Up/Down, PageUp/PageDown, Home/End skip the
+  headers, Enter picks, Escape closes. Shift and Alt (ranges, moving rows) don't apply to
+  a single choice. [PROPOSED]
+- **profiles.json schema 2** (§4.5). Member names stay schema 1's (`preset6581`,
+  `filter8580Curve`, `residBias6581`, `lankilaPreset6581`, `lankila6581`, …)
+  [PROPOSED]: only what's written changes (the profile's engine and model), so a
+  flipSID before #241 still reads a schema-2 profile with the same sound. The engine
+  object's order: `engine`, `sampling`, reSID's `fastSampling` and `dither`, `filter`,
+  `digiBoost` (8580), the preset, its values.
+  - Reading a schema-2 profile, another engine's or model's members (and schema 1's
+    `chip`, `clock`, `stereo`) are noted and dropped, not kept as extras. Unknown members
+    under such an object go with it; unknown members directly under `engine` stay extras
+    (which engine they belong to can't be told) [PROPOSED]. An engine or model change
+    drops the old one's object from the extras too (`normalize()`), so the hash doesn't
+    change at the next read.
+  - A save merges back only what this version doesn't know from the old file's object,
+    so a converted file or an engine change never brings back old members; `drafts` is
+    always written, even empty, so a reverted draft can't come back from the old file.
+- **Converting schema 1** (on read; each profile by its own `schema`, else the file's):
+  each profile keeps its own engine's values for its model (the preset check uses only
+  that engine's half of a SOASC preset, so a reSID R3 profile whose reSIDfp curve was
+  edited stays R3) and drops the rest silently, with one note per profile naming the
+  non-default values it lost; a schema-1 Custom whose own values equal a preset stays
+  Custom [PROPOSED]. The forced clock and the stereo mix move to `settings.json`: the
+  default 6581 profile's (Auto and stereo when it had none), each differing profile noted,
+  and only when `settings.json` hasn't got `playback.clock`/`output.stereo` yet (an old
+  flipSID may write schema-1 profiles into a schema-2 file later) [PROPOSED]. The file is
+  copied to `profiles.json.schema1` once, before it's first saved [PROPOSED], and both
+  files are written at once, `settings.json` first: if it can't be written, `profiles.json`
+  isn't converted this session (the clock and stereo would be lost), and the next start
+  tries again. The user's file (checked 2026-10-07) converts to: "6581
+  codise" reSID **8580** Default with interpolate and fast sampling (its 6581 R2 and
+  Lankila Grue choices were for the other model, and are dropped, noted); "Codise's 8580"
+  reSIDfp 8580 Custom (curve 0.69, strong waveforms). "6581 codise" is the default for
+  6581 tunes, so 6581 tunes play on an 8580, as they did.
+- **flipsid-render** builds one sound the same way: `--engine` picks it, the preset and
+  value options apply to that engine, and another engine's options are **ignored with a
+  note** on stderr (render_ab.sh passes the same options to every engine) [PROPOSED].
+  `--clock` and the channels stay render options.
+- **Debug actions** (app-level checks, on a copied `FLIPSID_PREF_DIR`): `draft` (nudge
+  the playing profile's curve, bias or first Lankila value), `engine` (the next engine
+  segment), `save`, `saveas`, `revert`, `restore` (Keep mine), `asksaveas`, `askdelete`,
+  `askrestore` (the questions, for screenshots), `stereo`, `clock` (cycle the forced
+  clock), and `ab`. Run 2026-10-07 on a copy of the user's files: the conversion, drafts,
+  Save, Save as new, compare and Back, stereo and clock switches all worked.
 
 #### Portable profiles
 
@@ -1632,11 +1807,11 @@ just a name or ID:
   "schema": 1,
   "name": "Galway favourites",
   "profiles": {
-    "9f1c…": { "id": "9f1c…", "name": "My 6581 R4AR", "schema": 1,
+    "9f1c…": { "id": "9f1c…", "name": "My 6581 R4", "schema": 2,
                "hash": "fnv1a64:…", "model": "6581", "gainDb": 0,
-               "engine": { "engine": "residfp", "chip": "auto", "clock": "auto",
-                           "filter": true, "preset6581": "r4", "filter6581Curve": 0.5,
-                           "sampling": "resample", "digiBoost": false, … } }
+               "engine": { "engine": "residfp", "sampling": "resample", "filter": true,
+                           "preset6581": "r4", "filter6581Curve": 0.06,
+                           "combinedWaveforms6581": "strong" } }
   },
   "entries": [
     { "md5": "5f08a730b280e54fd1e75a7046b93fdc", "subtune": 1,
@@ -1652,7 +1827,14 @@ just a name or ID:
 - **Auto-normalize** (a global setting, can be turned on or off): each tune/subtune is
   brought to a configurable **target loudness** (default e.g. −18 LUFS). The tune is
   measured once by rendering it offline in the background (emulation runs far faster than
-  real time). The result is cached in user data, keyed by `(md5, subtune, profile hash)`.
+  real time). The result is cached in user data, keyed by `(md5, subtune, profile hash,
+  clock as played, stereo for multi-SID tunes)` [PROPOSED]: the profile hash of what
+  plays (the draft, overrides applied; no separate sound key, #241), with the playback
+  conditions that left the profile with #241 beside it, since a forced NTSC or a mono
+  mix measures differently. The gain is in the hash, so a gain change re-measures,
+  though the measurement could be taken before the gain; and a draft gets a new hash on
+  every edit, so measuring one should wait until it has been stable for a while (or
+  saved). Both **[OPEN]** until auto-normalize is built.
   Until a measurement exists, the tune plays with the profile gain only.
 - A peak limiter prevents clipping when normalization adds gain.
 
@@ -1918,8 +2100,11 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   `imgui.ini` (the dock layout), `logs/flipsid.log` (and `.1`), and transient
   `*.<pid>.tmp` files from atomic writes, which the next write removes once they're a
   minute old.
-- M4 (#144, #150) adds `profiles.json` (the user's SID profiles, the defaults per chip
-  and the clock for unknown clocks, §4.2) and `profiles.json.bad`.
+- M4 (#144, #150) adds `profiles.json` (the SID profiles, the defaults per chip and the
+  clock for unknown clocks, §4.2) and `profiles.json.bad`. #241 makes it schema 2 (one
+  sound per profile, the ready-made profiles seeded into it, a `seeded` list and the
+  unsaved `drafts`), and a schema-1 file is kept once as `profiles.json.schema1` when
+  it's converted.
 - #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`.
 - Planned: `assignments`, `songlengths.user.md5` and `playlists/`.
 - **The index cache** isn't kept there but in the per-user cache folder, which Windows'
@@ -1937,9 +2122,9 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | Group | Members |
 |---|---|
 | `paths` | `hvsc`, `songlengths`, `stil`, `roms` (UTF-8; unset ones written as `null`) |
-| `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused |
-| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted` |
-| `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3) |
+| `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused, its clock and stereo too |
+| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before) |
+| `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open dialog's), `panels` (open or closed by name), `window` (size, position, maximized) |
 
 - **Reading** is forgiving **[PROPOSED]**:
@@ -2113,8 +2298,8 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
-| Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip), sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Under the engine control, "Compare with" and the other two engines' buttons play the tune with that engine without changing the profile; while comparing, "Back" ends it and the third engine's button switches to it (§4.2; Tab did until 2026-10-06, removed at the user's request) |
-| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
+| Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. The profile picker (grouped by engine and model, a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes). Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
+| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
 
@@ -2275,9 +2460,11 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   - the profile and where it came from ("the default for 6581 tunes", "the default for
     an unknown chip", later "the playlist entry's");
   - each chip with its preset ("the profile's");
-  - the clock ("from the tune", "the profile's", "default; the tune says unknown");
-  - the engine with its options, the C64 ROMs, and an A/B comparison when one is on
-    (the item is then in the accent colour).
+  - the clock ("from the tune", "forced (Defaults)", "default; the tune says unknown");
+  - the engine with its options, the C64 ROMs, and a comparison with another profile
+    when one is on (the item then names the compared profile, in the accent colour).
+
+  A profile with a draft shows "(modified)" after its name (#241).
 
   A click shows the profile in the Engine panel. Before a tune is heard, it shows the
   engine that will play. The "Emulated as" line below is what the log says, with the
@@ -2974,13 +3161,38 @@ render). The details are **[PROPOSED]** (§2.4, "The Lankila engine"; §5):
 - **Preset order** as in sidplay2.ini, grouped by contributor, Default first: the order
   sidplay2-fp and JSIDPlay2 users know. Files store keys, so it can change.
 - **Profile hash** unchanged for profiles that don't use Lankila values: the Lankila
-  preset names never count and the value objects only when they differ from the
-  defaults. Rejected: hashing every member, which would have changed every existing
-  profile's hash.
+  preset names never counted and the value objects only when they differed from the
+  defaults. Rejected then: hashing every member, which would have changed every existing
+  profile's hash. Superseded by #241 (below), which changed every hash once, by decision.
 - **flipsid-render options**: separate `--lankila-preset6581/8580` and one
   `--lankila6581/8580 name=value,…` option with the settings file's names. Rejected:
   Lankila keys in `--preset6581` (the SOASC and Lankila presets are independent fields),
   nine separate flags.
+
+**SID profiles as one sound (#241, decided with the user 2026-10-06/07, §4.2)**
+
+- **Model B: a profile is one complete sound** (one engine with only its settings, the
+  model, filter, digi boost, sampling, gain). Rejected: profiles carrying every engine's
+  settings (model A), where switching engines kept the others' values and the hash had
+  to special-case them.
+- **The clock and the stereo mix are global**, not a profile's: the clock is the tune's
+  (per-tune choices with #158), stereo the output's.
+- **Drafts instead of "Duplicate first"**: every change is an unsaved draft that plays
+  at once, with Save, Save as new… and Revert, kept across restarts.
+- **Everything editable and deletable**, except the last profile of a chip model; the
+  ready-made profiles are seeded into `profiles.json`, with Restore default profiles.
+  Rejected: code-only read-only built-ins.
+- **Ready-made set**: at least one per engine per chip; reSIDfp's SOASC presets and every
+  Lankila community preset on top; reSID only its Defaults.
+- **One profile hash**, also the loudness cache's key. Rejected: a separate sound key.
+- **"Compare with" another profile** until the Compare view (#244). Rejected: comparing
+  engines with one profile's other settings, which a one-engine profile hasn't got.
+- [PROPOSED] details: the variant in code; each engine keeping both models' halves; JSON
+  member names kept from schema 1; drafts in `profiles.json`; the engine-switch rule
+  (matching SOASC preset, else Default); the model switch from Default; names
+  "<engine> · <what>"; the `seeded` list; Restore's Replace / Keep mine; the picker;
+  where the forced clock and stereo live in the UI; flipsid-render ignoring another
+  engine's options. Listed under Open questions.
 
 ## Open questions
 
@@ -3121,15 +3333,68 @@ most worth a look. Each names the section with the details.
   **[PROPOSED]**
 - The per-chip defaults and the unknown-chip default live in `profiles.json`; a save
   writes the whole list, and the last save wins (§4.2, §4.5). **[PROPOSED]**
-- Built-ins can't be edited, only duplicated (§4.2). **[PROPOSED]**
+- Built-ins can't be edited, only duplicated (§4.2). Superseded by #241: every profile
+  is editable, through drafts.
 - Resolution in the player's worker through a settings lookup; the preferred clock in
-  `profiles.json`; A/B (the Engine panel's "Compare with" buttons, Tab until 2026-10-06)
-  as a session-only comparison for every tune (§4.2, #150).
-  **[PROPOSED]**
-- Two profiles (per chip), with the clock resolved beside them (the profile's forced
-  clock, the header, then a preferred clock), decided with the user 2026-09-29 (§4.2).
+  `profiles.json`; "Compare with" (another profile since #241; engines before) as a
+  session-only comparison for every tune (§4.2, #150). **[PROPOSED]**
+- Two profiles (per chip), with the clock resolved beside them (a forced clock, the
+  header, then a preferred clock), decided with the user 2026-09-29 (§4.2); the forced
+  clock is global since #241.
 - Overrides as a profile plus sparse settings in the profile's JSON spellings, for
   playlist entries, tune assignments and live switching (§4.2). **[PROPOSED]**
+**Profiles as one sound (#241, §4.2, "One profile, one sound")**: the details the user
+didn't decide, all **[PROPOSED]**:
+
+- In code a variant of per-engine structs; each engine keeps a 6581 and an 8580 half for
+  sessions without a profile, and a profile uses only its model's (normalize()).
+- JSON member names stay schema 1's, so a flipSID before #241 reads a schema-2 profile
+  with the same sound (and drops the two reSIDfp Defaults' ids when it saves, which the
+  `seeded` rule brings back while a default names them).
+- Drafts live in `profiles.json` (`drafts`); a draft equal to its profile is dropped; the
+  name is part of the draft (no immediate rename).
+- Save as new: the original goes back to how it was saved; "Use it for 6581 tunes"
+  (ticked when the original is that default) moves the default along; offered without a
+  draft too (replaces Duplicate).
+- A model change in a draft is fine; Save is refused when it would leave the old model
+  without a profile (Save as new is fine). A saved model change of a default keeps the
+  default, logged.
+- Delete asks first; a deleted default moves to the first other profile of its model.
+- Restore default profiles: only missing ids are added; a name clash asks Replace / Keep
+  mine / Cancel; Replace removes the clashing profile and points its defaults at the
+  ready-made one; a replacement that would empty a model keeps both. An edited
+  ready-made profile isn't reset by Restore.
+- Seeding: a schema-1 or new file gets every ready-made profile, before the user's own;
+  `seeded` lists every ready-made id a file has had, kept as read (new ones added,
+  deleted ones stay deleted, ones a default names come back); a model left with no profile gets its
+  reSIDfp Default.
+- Ready-made names "<engine> · <what>" ("reSIDfp · SOASC 6581R3", "Lankila · 6581R4AR
+  3488 (Grue)"), in the order of the table.
+- The engine segment carries a matching SOASC preset between reSIDfp and reSID, else
+  starts from the engine's Default; fast sampling and dither start off. The chip segment
+  starts the new model from the engine's Default. "Reset to defaults" is gone (Revert and
+  the Default preset do its job).
+- The forced clock and the unknown clock both under the Engine panel's Defaults (stored
+  in `settings.json` and `profiles.json`); the stereo checkbox in the Output panel,
+  always shown.
+- The picker: grouped by engine then model, a filter field, no Shift/Alt keys; only the
+  keyboard cursor's row is lit, the current profile says "(current)"; while
+  comparing, the panel keeps showing the profile compared from, with Edit for the other.
+- Conversion: other engines'/models' values dropped silently but for one note per
+  profile naming the non-default ones; a schema-1 Custom whose own values equal a preset
+  stays Custom; the clock and stereo go to `settings.json` only when it hasn't got its
+  own; the old file kept once as `profiles.json.schema1`.
+- Unknown members inside another engine's or model's object are dropped (noted); unknown
+  members directly under `engine` stay extras. Overrides that change `engine` or `model`
+  follow the panel's rules.
+- flipsid-render ignores another engine's options, with a note.
+- Loudness cache key `(md5, subtune, profile hash, clock as played, stereo for multi-SID
+  tunes)`; gain is in the hash, so a gain change re-measures (could be taken before the
+  gain); a draft's changing hash: measure only once it's stable. **[OPEN]**
+- **Heads-up for the user's own file**: "6581 codise" is an 8580 profile (it has been
+  since before #241) and the default for 6581 tunes, so 6581 tunes play on an 8580. Set
+  its chip to 6581 if that isn't meant (reSID's 6581 then starts from Default; R2 can
+  be picked again). **[OPEN]**
 
 **Library, settings and song ends (M2)**
 

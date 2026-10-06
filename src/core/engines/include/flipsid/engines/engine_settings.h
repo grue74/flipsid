@@ -6,10 +6,13 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <variant>
 
 namespace flipsid {
 
@@ -35,8 +38,8 @@ enum class ClockMode { Auto, Pal, Ntsc };
 // found no pattern across revisions (libsidplayfp#97).
 enum class CombinedWaveforms : std::uint8_t { Average, Weak, Strong };
 
-// Named sets of one chip model's settings in both engines (chip_presets.h), after the real
-// chip they were fitted to. Custom: changed by hand since.
+// Named sets of one chip model's values for reSIDfp and reSID (chip_presets.h), after the
+// real chip they were fitted to. Custom: changed by hand since.
 enum class Preset6581 : std::uint8_t { Default, R2Soasc, R3Soasc, R4Soasc, Custom };
 enum class Preset8580 : std::uint8_t { Default, R5Soasc, Custom };
 
@@ -112,57 +115,122 @@ enum class ModelOrigin : std::uint8_t {
     Either,  // Auto, and the header says either will do: the same as for Unknown
 };
 
-struct EngineSettings {
-    Engine engine = Engine::ReSidFp;
-    Sampling sampling = Sampling::Resample;
-    // reSID only: Interpolate becomes reSID's SAMPLE_FAST (no per-cycle clocking, audible
-    // aliasing) and Resample its SAMPLE_RESAMPLE_FASTMEM, as libsidplayfp 2.x did.
-    // Takes effect when the chips are next created (sidplayfp::load() or config()).
+// reSIDfp's values for one chip model.
+struct ReSidFpChip {
+    // The filter's centre frequency, 0..1. On the 6581 0 is dark and 1 bright; on the 8580
+    // it's the other way round, whatever libsidplayfp's header says (measured 2026-09:
+    // 13.9 kHz at 0, 7.2 kHz at 0.5 and 0.64 kHz at 1 for FC 1024).
+    double filterCurve = 0.5;
+    // Its builder sets one strength on every chip of a tune, so a tune with a 6581 gets the
+    // 6581's on all its chips, and only an all-8580 tune gets the 8580's
+    // (combinedWaveformsFor()). One HVSC #85 tune mixes the models.
+    CombinedWaveforms combinedWaveforms = CombinedWaveforms::Average;
+
+    bool operator==(const ReSidFpChip&) const = default;
+};
+
+// Classic reSID's values for one chip model.
+struct ReSidChip {
+    // The filter bias in millivolts, the same numbers as VICE's reSID settings
+    // (SidResidFilterBias, SidResid8580FilterBias). Positive values raise the cutoff for a
+    // given FC register value. On the 6581 it's added to the cutoff DAC's output (VICE's
+    // default is +500 mV); on the 8580 it moves the gate voltage of the filter's
+    // integrators (VICE's default is 0).
+    double bias = 0.0;
+
+    bool operator==(const ReSidChip&) const = default;
+};
+
+// Each engine's own settings. Every one keeps a half per chip model, because sessions
+// without a profile (flipsid-render's --chip auto, the one HVSC tune that mixes models)
+// play both; a profile uses only its model's half (keepOnlyModel()). The presets name the
+// values next to them: picking one sets them (applyPreset()), changing one by hand makes
+// it Custom.
+struct ReSidFpSettings {
+    Preset6581 preset6581 = Preset6581::Default;
+    Preset8580 preset8580 = Preset8580::Default;
+    ReSidFpChip mos6581;
+    ReSidFpChip mos8580;
+
+    bool operator==(const ReSidFpSettings&) const = default;
+};
+
+struct ReSidSettings {
+    // Interpolate becomes reSID's SAMPLE_FAST (no per-cycle clocking, audible aliasing) and
+    // Resample its SAMPLE_RESAMPLE_FASTMEM, as libsidplayfp 2.x did. Takes effect when the
+    // chips are next created (sidplayfp::load() or config()).
     bool fastSampling = false;
-    // reSID only: high-pass triangular dither of +-1 LSB where the output is rounded to
-    // 16 bits (tpdf_dither.h).
+    // High-pass triangular dither of +-1 LSB where the output is rounded to 16 bits
+    // (tpdf_dither.h).
     bool dither = false;
+    // The SOASC presets carry values for reSIDfp and reSID alike (chip_presets.h).
+    Preset6581 preset6581 = Preset6581::Default;
+    Preset8580 preset8580 = Preset8580::Default;
+    ReSidChip mos6581;
+    ReSidChip mos8580;
+
+    bool operator==(const ReSidSettings&) const = default;
+};
+
+struct LankilaSettings {
+    // resid-fp's community presets (lankila_presets.h), each model its own.
+    LankilaPreset preset6581 = LankilaPreset::Default;
+    LankilaPreset preset8580 = LankilaPreset::Default;
+    Lankila6581 mos6581;
+    Lankila8580 mos8580;
+
+    bool operator==(const LankilaSettings&) const = default;
+};
+
+// One engine's settings: only the engine in use has any (DESIGN §4.2, a profile is one
+// sound). In Engine's order, so index() is the Engine.
+using EngineValues = std::variant<ReSidFpSettings, ReSidSettings, LankilaSettings>;
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(Engine::ReSidFp),
+                                                        EngineValues>,
+                             ReSidFpSettings>);
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(Engine::ReSid),
+                                                        EngineValues>,
+                             ReSidSettings>);
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(Engine::Lankila),
+                                                        EngineValues>,
+                             LankilaSettings>);
+
+// One complete sound: what a SID profile plays (DESIGN §4.2), without the profile's id,
+// name and gain, and without what belongs to the tune or the output (the clock, the stereo
+// mix, the sample rate: EngineSettings).
+struct SidSound {
+    EngineValues values; // reSIDfp's defaults unless set
+    Sampling sampling = Sampling::Resample;
     bool filter = true;
-    // Auto follows the tune's header, with 6581 and PAL when it doesn't say.
-    ChipModel chip = ChipModel::Auto;
-    ClockMode clock = ClockMode::Auto;
     // 8580 only: feeds a DC level into EXT IN so volume-register digis are audible, as the
     // common hardware mod does.
     bool digiBoost = false;
-    // The presets the per-chip settings below come from. Picking one sets its model's
-    // settings for both engines (applyPreset()); changing one of them by hand makes it
-    // Custom. The settings are what the engines use, the preset only names them.
-    Preset6581 preset6581 = Preset6581::Default;
-    Preset8580 preset8580 = Preset8580::Default;
-    // reSIDfp only: filter centre frequency, 0..1. On the 6581 0 is dark and 1 bright; on
-    // the 8580 it's the other way round, whatever libsidplayfp's header says (measured
-    // 2026-09: 13.9 kHz at 0, 7.2 kHz at 0.5 and 0.64 kHz at 1 for FC 1024).
-    double filter6581Curve = 0.5;
-    double filter8580Curve = 0.5;
-    // reSIDfp only. Its builder sets one strength on every chip of a tune, so a tune with
-    // a 6581 gets the 6581's on all its chips, and only an all-8580 tune gets the 8580's
-    // (combinedWaveformsFor()). One HVSC #85 tune mixes the models.
-    CombinedWaveforms combinedWaveforms6581 = CombinedWaveforms::Average;
-    CombinedWaveforms combinedWaveforms8580 = CombinedWaveforms::Average;
-    // reSID only: filter bias in millivolts, the same numbers as VICE's reSID settings
-    // (SidResidFilterBias, SidResid8580FilterBias). Positive values raise the cutoff for
-    // a given FC register value. On the 6581 it's added to the cutoff DAC's output (VICE's
-    // default is +500 mV); on the 8580 it moves the gate voltage of the filter's
-    // integrators (VICE's default is 0).
-    double residBias6581 = 0.0;
-    double residBias8580 = 0.0;
-    // Lankila only: each model's filter values and the preset they come from. Picking a
-    // preset sets the values (applyLankilaPreset()); changing one by hand makes it Custom.
-    LankilaPreset lankilaPreset6581 = LankilaPreset::Default;
-    LankilaPreset lankilaPreset8580 = LankilaPreset::Default;
-    Lankila6581 lankila6581;
-    Lankila8580 lankila8580;
+
+    Engine engine() const { return static_cast<Engine>(values.index()); }
+    bool operator==(const SidSound&) const = default;
+};
+
+// What a session is made from: a sound, and how the tune is played.
+struct EngineSettings {
+    SidSound sound;
+    // A profile's model, forced on every chip; or Auto: the tune's header decides, with
+    // the 6581 when it doesn't say (flipsid-render, the player without a profile lookup).
+    ChipModel chip = ChipModel::Auto;
+    // Auto follows the tune's header (PAL when it doesn't say); the app's global setting
+    // or its preferred clock for unknown headers forces one.
+    ClockMode clock = ClockMode::Auto;
+    // How multi-SID tunes are mixed: SID 2 and 3 left and right (the Output panel's
+    // setting), or all in the middle.
+    bool stereo = true;
     // libsidplayfp accepts 8000..192000 Hz.
     std::uint32_t sampleRate = 48000;
-    bool stereo = true;
 
     bool operator==(const EngineSettings&) const = default;
 };
+
+// SessionInfo carries the settings to the render thread, which may neither allocate nor
+// lock: every alternative of the variant must be plain data.
+static_assert(std::is_trivially_copyable_v<EngineSettings>);
 
 inline constexpr std::uint32_t minSampleRate = 8000;
 inline constexpr std::uint32_t maxSampleRate = 192000;
@@ -229,51 +297,51 @@ constexpr EngineCaps engineCaps(Engine engine)
     return {};
 }
 
-// Checks the numeric ranges and the enums. On failure returns false and, if why isn't
-// null, says which setting is out of range.
+// The engine's own defaults: every preset Default, sampling Resample, filter on.
+SidSound defaultSound(Engine engine);
+
+// reSID's fast sampling; false for the other engines, which have none.
+bool fastSampling(const SidSound& sound);
+
+// The Engine panel's engine segment (DESIGN §4.2) [PROPOSED]: the sound becomes `to`'s,
+// keeping the sampling, the filter and the digi boost. Each model's preset carries over
+// when `to` has the same one (a SOASC preset has values for reSIDfp and reSID), with `to`'s
+// values for it; anything else (Custom, into or out of Lankila) starts from `to`'s
+// Default, as do reSID's fast sampling and dither. Nothing changes when `to` is the
+// sound's engine already.
+void switchEngine(SidSound& sound, Engine to);
+
+// Resets the half of the engine's values that isn't `model`'s to the engine's Default,
+// and the digi boost on a 6581: what a profile of that model can't use. model is Mos6581
+// or Mos8580; Auto changes nothing.
+void keepOnlyModel(SidSound& sound, ChipModel model);
+
+// The sound's preset for a model, by its engine: "6581R3 (SOASC)", "6581R4AR 3488 (Grue)",
+// "Default", "Custom"; and its key in files ("r3", "grue-6581r4ar-3488", "default",
+// "custom"). model Auto is the 6581.
+std::string_view presetName(const SidSound& sound, ChipModel model);
+std::string_view presetKey(const SidSound& sound, ChipModel model);
+
+// Checks the engine's values (both models' halves) and the enums. On failure returns false
+// and, if why isn't null, says which setting is out of range. Other engines' values don't
+// exist, so there is nothing else to check.
+bool isValid(const SidSound& sound, std::string* why = nullptr);
+// The sample rate too.
 bool isValid(const EngineSettings& settings, std::string* why = nullptr);
 
 // The combined waveforms strength reSIDfp gets for a tune whose chips are `chips`
 // (Mos6581 or Mos8580 each): the 8580's when they're all 8580s, else the 6581's.
-CombinedWaveforms combinedWaveformsFor(const EngineSettings& settings,
+CombinedWaveforms combinedWaveformsFor(const ReSidFpSettings& settings,
                                        std::span<const ChipModel> chips);
 
 // Whether two settings make the same sound, so switching from one to the other is a no-op.
 // The sample rate doesn't count: the player renders at the output's rate whatever the
-// settings say. Stereo does: it changes how multi-SID tunes are mixed. So do the shared
-// presets' names (reSIDfp's and reSID's), although they change nothing by themselves: the
-// UI shows the playing session's. Members only another engine uses don't count: a profile
-// carries them while A/B plays this engine, and editing them mustn't restart it.
+// settings say. Everything else does, the stereo mix and the presets' names included (they
+// change nothing by themselves, but the UI shows the playing session's). A profile's name
+// isn't in the settings, so renaming one restarts nothing.
 inline bool sameSound(EngineSettings a, const EngineSettings& b)
 {
     a.sampleRate = b.sampleRate;
-    if (a.engine == b.engine) {
-        const EngineCaps caps = engineCaps(a.engine);
-        if (!caps.fastSampling) {
-            a.fastSampling = b.fastSampling;
-        }
-        if (!caps.dither) {
-            a.dither = b.dither;
-        }
-        if (!caps.filterCurves) {
-            a.filter6581Curve = b.filter6581Curve;
-            a.filter8580Curve = b.filter8580Curve;
-        }
-        if (!caps.combinedWaveforms) {
-            a.combinedWaveforms6581 = b.combinedWaveforms6581;
-            a.combinedWaveforms8580 = b.combinedWaveforms8580;
-        }
-        if (!caps.bias) {
-            a.residBias6581 = b.residBias6581;
-            a.residBias8580 = b.residBias8580;
-        }
-        if (!caps.lankilaFilter) {
-            a.lankilaPreset6581 = b.lankilaPreset6581;
-            a.lankilaPreset8580 = b.lankilaPreset8580;
-            a.lankila6581 = b.lankila6581;
-            a.lankila8580 = b.lankila8580;
-        }
-    }
     return a == b;
 }
 

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <flipsid/profiles/profile.h>
 
+#include "sound_json.h"
+
 #include <flipsid/settings/json.h>
-#include <flipsid/settings/settings.h>
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,8 @@
 #include <limits>
 #include <memory>
 #include <random>
+#include <string>
+#include <utility>
 
 namespace flipsid {
 namespace {
@@ -33,7 +36,7 @@ void writeSound(json::Writer& writer, const Profile& profile)
     writer.string("model", modelKey(profile.model));
     writer.number("gainDb", std::isfinite(profile.gainDb) ? profile.gainDb : 0.0);
     json::Writer engine = writer.object("engine");
-    writeEngineSettings(engine, profile.engine);
+    detail::writeSoundMembers(engine, profile.sound, profile.model);
     if (!profile.extra.empty()) {
         std::string error;
         const json::Doc extra = json::parse(profile.extra, error);
@@ -42,58 +45,7 @@ void writeSound(json::Writer& writer, const Profile& profile)
     }
 }
 
-// The members a profile has in this version, all of them: what readProfile() knows.
-yyjson_mut_val* knownMembers(yyjson_mut_doc* doc)
-{
-    yyjson_mut_val* object = yyjson_mut_obj(doc);
-    json::Writer writer(doc, object);
-    writeProfile(writer, Profile{});
-    return object;
-}
-
-// Removes the members of engine[key] that this version knows (as writeEngineSettings()
-// writes them), and the object itself when nothing else is left in it: an unknown member
-// a newer version put there still counts in the hash.
-void removeKnownObject(yyjson_mut_doc* doc, yyjson_mut_val* engine, const char* key)
-{
-    yyjson_mut_val* object = yyjson_mut_obj_get(engine, key);
-    if (!yyjson_mut_is_obj(object)) {
-        return;
-    }
-    yyjson_mut_val* known = yyjson_mut_obj(doc);
-    json::Writer writer(doc, known);
-    writeEngineSettings(writer, EngineSettings{});
-    yyjson_mut_obj_iter iter = yyjson_mut_obj_iter_with(yyjson_mut_obj_get(known, key));
-    while (yyjson_mut_val* name = yyjson_mut_obj_iter_next(&iter)) {
-        yyjson_mut_obj_remove_keyn(object, yyjson_mut_get_str(name), yyjson_mut_get_len(name));
-    }
-    if (yyjson_mut_obj_size(object) == 0) {
-        yyjson_mut_obj_remove_key(engine, key);
-    }
-}
-
 } // namespace
-
-bool isBuiltIn(std::string_view id)
-{
-    return id == builtIn6581Id || id == builtIn8580Id;
-}
-
-Profile builtInProfile(ChipModel model)
-{
-    Profile profile;
-    if (model == ChipModel::Mos8580) {
-        profile.id = builtIn8580Id;
-        profile.name = "Default 8580";
-        profile.model = ChipModel::Mos8580;
-    } else {
-        profile.id = builtIn6581Id;
-        profile.name = "Default 6581";
-        profile.model = ChipModel::Mos6581;
-    }
-    normalize(profile);
-    return profile;
-}
 
 std::string newProfileId()
 {
@@ -125,13 +77,49 @@ std::string newProfileId()
 
 void normalize(Profile& profile)
 {
-    profile.engine.sampleRate = EngineSettings{}.sampleRate;
     if (profile.model == ChipModel::Auto) {
         profile.model = ChipModel::Mos6581;
     }
-    profile.engine.chip = profile.model;
+    keepOnlyModel(profile.sound, profile.model);
     profile.gainDb =
         std::isfinite(profile.gainDb) ? std::clamp(profile.gainDb, -maxGainDb, maxGainDb) : 0.0;
+    if (!profile.extra.empty()) {
+        // A file's unknown members nested in the old engine's or model's object would be
+        // written back and hashed, then dropped by the next read: the hash would change
+        // without an edit.
+        std::string error;
+        const json::Doc extra = json::parse(profile.extra, error);
+        const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
+        if (extra && doc && yyjson_is_obj(yyjson_doc_get_root(extra.get()))) {
+            yyjson_mut_val* object =
+                yyjson_val_mut_copy(doc.get(), yyjson_doc_get_root(extra.get()));
+            detail::dropForeignMembers(doc.get(), object, profile.sound.engine(), profile.model);
+            profile.extra = yyjson_mut_obj_size(object) > 0
+                                ? json::writeCompact(json::sortedCopy(doc.get(), object))
+                                : std::string{};
+        }
+    }
+}
+
+EngineSettings engineSettings(const Profile& profile, ClockMode clock, bool stereo)
+{
+    EngineSettings settings;
+    settings.sound = profile.sound;
+    settings.chip = profile.model == ChipModel::Mos8580 ? ChipModel::Mos8580 : ChipModel::Mos6581;
+    settings.clock = clock;
+    settings.stereo = stereo;
+    return settings;
+}
+
+void changeModel(Profile& profile, ChipModel model)
+{
+    if (model == ChipModel::Auto || model == profile.model) {
+        return;
+    }
+    // The new model's half may hold anything a hand-made Profile put there: Default it is.
+    keepOnlyModel(profile.sound, profile.model);
+    profile.model = model;
+    normalize(profile);
 }
 
 std::string profileHash(const Profile& original)
@@ -148,20 +136,8 @@ std::string profileHash(const Profile& original)
     writeSound(writer, profile);
     // A preset only names the values next to it.
     yyjson_mut_val* engine = yyjson_mut_obj_get(root, "engine");
-    yyjson_mut_obj_remove_key(engine, "preset6581");
-    yyjson_mut_obj_remove_key(engine, "preset8580");
-    yyjson_mut_obj_remove_key(engine, "lankilaPreset6581");
-    yyjson_mut_obj_remove_key(engine, "lankilaPreset8580");
-    // Lankila's values came after the hash did: at their defaults they're left out, so a
-    // profile from before them keeps its hash (and whatever is keyed by it). An older
-    // version reading a newer profile hashes them as unknown members, but only hashes made
-    // by the same version are ever compared. Unknown members inside them stay.
-    const EngineSettings defaults;
-    if (profile.engine.lankila6581 == defaults.lankila6581) {
-        removeKnownObject(doc.get(), engine, "lankila6581");
-    }
-    if (profile.engine.lankila8580 == defaults.lankila8580) {
-        removeKnownObject(doc.get(), engine, "lankila8580");
+    for (const char* key : {"preset6581", "preset8580", "lankilaPreset6581", "lankilaPreset8580"}) {
+        yyjson_mut_obj_remove_key(engine, key);
     }
 
     // Canonical: the known members' order is fixed, but the extra ones are as a file had
@@ -188,17 +164,22 @@ void writeProfile(json::Writer& writer, const Profile& original)
     writeSound(writer, profile);
 }
 
-bool readProfile(const json::Reader& reader, Profile& profile)
+bool readProfile(const json::Reader& reader, Profile& profile, int fileSchema,
+                 LegacyProfileMembers* legacy)
 {
     if (!reader.valid()) {
         return false;
     }
     profile = Profile{};
-    if (const auto schema = reader.integer("schema", 1, std::numeric_limits<int>::max());
-        schema && *schema > Profile::schemaVersion) {
-        reader.note("schema", "written by a newer flipSID (schema " + std::to_string(*schema) +
+    int schema = fileSchema;
+    if (const auto own = reader.integer("schema", 1, std::numeric_limits<int>::max())) {
+        schema = static_cast<int>(*own);
+    }
+    if (schema > Profile::schemaVersion) {
+        reader.note("schema", "written by a newer flipSID (schema " + std::to_string(schema) +
                                   "); reading what this version knows");
     }
+    const bool schema1 = schema < 2;
     if (const auto id = reader.string("id"); id && !id->empty()) {
         profile.id = *id;
     } else {
@@ -211,36 +192,47 @@ bool readProfile(const json::Reader& reader, Profile& profile)
         profile.name = "Untitled";
         reader.note("name", "missing; calling it \"Untitled\"");
     }
-    const auto modelIndex = reader.oneOf("model", modelKeys);
-    if (modelIndex) {
+    const json::Reader engine = reader.object("engine");
+    if (const auto modelIndex = reader.oneOf("model", modelKeys)) {
         profile.model = modelFromKeyIndex(*modelIndex);
+    } else if (schema1) {
+        // A schema-1 file without a model (written by hand): its engine's chip is the one.
+        constexpr std::array<std::string_view, 3> chipKeys{"auto", "6581", "8580"};
+        if (const auto chip = engine.oneOf("chip", chipKeys); chip && *chip == 2) {
+            profile.model = ChipModel::Mos8580;
+        }
     }
     if (const auto gain = reader.number("gainDb", -maxGainDb, maxGainDb)) {
         profile.gainDb = *gain;
     }
-    const json::Reader engine = reader.object("engine");
-    readEngineSettings(engine, profile.engine);
-    if (std::string why; !isValid(profile.engine, &why)) {
-        // Every member was range-checked, so this would be a combination.
-        reader.note("engine", why + "; using the defaults");
-        profile.engine = EngineSettings{};
-    }
-    if (profile.engine.chip != ChipModel::Auto && profile.engine.chip != profile.model) {
-        if (modelIndex) {
-            engine.note("chip", "not the profile's model; the model decides");
-        } else {
-            // A file without a model (written by hand): its engine's chip is the one.
-            profile.model = profile.engine.chip;
+
+    LegacyProfileMembers found;
+    found.converted = schema1;
+    detail::readSoundMembers(engine, profile.model, profile.sound, schema1, &found.dropped);
+    if (schema1) {
+        if (const auto clock = engine.oneOf("clock", detail::clockKeys); clock && *clock != 0) {
+            found.clock = static_cast<ClockMode>(*clock);
         }
+        if (const auto stereo = engine.boolean("stereo"); stereo && !*stereo) {
+            found.stereo = false;
+        }
+    }
+    if (std::string why; !isValid(profile.sound, &why)) {
+        // Every member was range-checked, so this would be a combination.
+        reader.note("engine", why + "; using the engine's defaults");
+        profile.sound = defaultSound(profile.sound.engine());
     }
     normalize(profile);
 
     const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
     if (doc) {
-        yyjson_mut_val* known = knownMembers(doc.get());
-        if (yyjson_mut_val* extra = json::missingMembers(doc.get(), reader.value(), known)) {
+        if (yyjson_mut_val* extra = detail::unknownMembers(doc.get(), reader.value(),
+                                                           profile.sound.engine(), profile.model)) {
             profile.extra = json::writeCompact(json::sortedCopy(doc.get(), extra));
         }
+    }
+    if (legacy != nullptr) {
+        *legacy = std::move(found);
     }
     return true;
 }

@@ -36,6 +36,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace flipsid {
@@ -266,44 +267,43 @@ int run(const Options& options)
                     info.numberOfInfoStrings() > 0 ? info.infoString(0) : "?",
                     info.numberOfInfoStrings() > 2 ? info.infoString(2) : "?", s.subtune,
                     info.songs(), md5);
+        const SidSound& sound = s.settings.sound;
+        const auto* resid = std::get_if<ReSidSettings>(&sound.values);
         std::printf("engine:   %s %s%s%s%s, %u Hz, %u channel%s\n",
-                    engineName(s.settings.engine).data(),
-                    s.settings.sampling == Sampling::Interpolate ? "interpolate" : "resample",
-                    s.settings.fastSampling && engineCaps(s.settings.engine).fastSampling ? " fast" : "",
-                    s.settings.dither && engineCaps(s.settings.engine).dither ? ", dither" : "",
-                    s.settings.filter ? "" : ", no filter", options.rate, channels,
+                    engineName(sound.engine()).data(),
+                    sound.sampling == Sampling::Interpolate ? "interpolate" : "resample",
+                    fastSampling(sound) ? " fast" : "",
+                    resid != nullptr && resid->dither ? ", dither" : "",
+                    sound.filter ? "" : ", no filter", options.rate, channels,
                     channels == 1 ? "" : "s");
         std::printf("chips:    ");
         for (std::uint32_t i = 0; i < s.sidCount; ++i) {
             std::printf("%s%s", i > 0 ? " + " : "", s.chips[i] == ChipModel::Mos8580 ? "8580" : "6581");
         }
         std::printf(", %s\n", s.clock == ClockMode::Ntsc ? "NTSC" : "PAL");
-        const auto printChip = [&s](ChipModel model, std::string_view preset) {
-            const ChipValues values = chipValues(s.settings, model);
-            std::printf("%s:     %.*s: reSIDfp curve %.2f, %s combined waveforms; reSID bias "
-                        "%+.0f mV\n",
-                        model == ChipModel::Mos8580 ? "8580" : "6581",
-                        static_cast<int>(preset.size()), preset.data(), values.filterCurve,
-                        combinedWaveformsName(values.combinedWaveforms).data(), values.residBias);
-        };
-        if (s.settings.engine == Engine::Lankila) {
-            // Lankila takes none of the values above: its own instead.
-            const Lankila6581& v = s.settings.lankila6581;
-            const std::string_view p6581 =
-                lankilaPresetName(ChipModel::Mos6581, s.settings.lankilaPreset6581);
-            std::printf("6581:     %.*s: attenuation %g, distortion nonlinearity %g, voice "
-                        "nonlinearity %g,\n          base resistance %g, offset %g, steepness "
-                        "%g, minimum FET resistance %g\n",
-                        static_cast<int>(p6581.size()), p6581.data(), v.attenuation,
-                        v.distortionNonlinearity, v.voiceNonlinearity, v.baseResistance,
-                        v.offset, v.steepness, v.minimumFetResistance);
-            const std::string_view p8580 =
-                lankilaPresetName(ChipModel::Mos8580, s.settings.lankilaPreset8580);
-            std::printf("8580:     %.*s: k %g, b %g\n", static_cast<int>(p8580.size()),
-                        p8580.data(), s.settings.lankila8580.k, s.settings.lankila8580.b);
-        } else {
-            printChip(ChipModel::Mos6581, presetName(s.settings.preset6581));
-            printChip(ChipModel::Mos8580, presetName(s.settings.preset8580));
+        for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            const std::string_view preset = presetName(sound, model);
+            std::printf("%s:     %.*s: ", model == ChipModel::Mos8580 ? "8580" : "6581",
+                        static_cast<int>(preset.size()), preset.data());
+            if (const auto* v = std::get_if<ReSidFpSettings>(&sound.values)) {
+                const ReSidFpChip& chip = chipValues(*v, model);
+                std::printf("curve %.2f, %s combined waveforms\n", chip.filterCurve,
+                            combinedWaveformsName(chip.combinedWaveforms).data());
+            } else if (resid != nullptr) {
+                std::printf("bias %+.0f mV\n", chipValues(*resid, model).bias);
+            } else if (const auto* l = std::get_if<LankilaSettings>(&sound.values)) {
+                if (model == ChipModel::Mos8580) {
+                    std::printf("k %g, b %g\n", l->mos8580.k, l->mos8580.b);
+                } else {
+                    const Lankila6581& v6581 = l->mos6581;
+                    std::printf("attenuation %g, distortion nonlinearity %g, voice "
+                                "nonlinearity %g,\n          base resistance %g, offset %g, "
+                                "steepness %g, minimum FET resistance %g\n",
+                                v6581.attenuation, v6581.distortionNonlinearity,
+                                v6581.voiceNonlinearity, v6581.baseResistance, v6581.offset,
+                                v6581.steepness, v6581.minimumFetResistance);
+                }
+            }
         }
         const double seconds = static_cast<double>(samples.size() / channels) / options.rate;
         std::printf("rendered: %.1f s in %.2f s (%.0fx real time) to %s (%s)\n", seconds,
@@ -351,6 +351,9 @@ int main(int argc, char* argv[])
         return 2;
     case Parsed::Ok:
         break;
+    }
+    for (const std::string& note : options.notes) {
+        std::fprintf(stderr, "flipsid-render: %s\n", note.c_str());
     }
     return flipsid::run(options);
 }

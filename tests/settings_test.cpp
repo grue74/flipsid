@@ -6,8 +6,6 @@
 #include "fixtures/temp_dir.h"
 
 #include <flipsid/common/file_io.h>
-#include <flipsid/engines/chip_presets.h>
-#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/settings/json.h>
 #include <flipsid/settings/settings.h>
 
@@ -82,62 +80,12 @@ Settings unusualSettings()
     s.playModes = {.shuffle = true, .repeat = RepeatMode::One, .stopAfterCurrent = true,
                    .allSubtunes = false};
     s.playDropped = false;
+    s.stereo = false;
+    s.clock = ClockMode::Ntsc;
     s.lastDirectory = "/Volumes/Ünïcödé/tunes";
     s.panels = {{"Now Playing", true}, {"Engine", false}, {"Output", false}};
     s.window = {.width = 1234, .height = 777, .hasPosition = true, .x = -1500, .y = 40, .maximized = true};
     return s;
-}
-
-// Every engine setting away from its default.
-EngineSettings unusualEngine()
-{
-    EngineSettings e;
-    e.engine = Engine::ReSid;
-    e.sampling = Sampling::Interpolate;
-    e.fastSampling = true;
-    e.dither = true;
-    e.filter = false;
-    e.chip = ChipModel::Mos8580;
-    e.clock = ClockMode::Ntsc;
-    e.digiBoost = true;
-    applyPreset(e, Preset6581::R3Soasc);
-    ChipValues custom = chipValues(e, ChipModel::Mos8580);
-    custom.filterCurve = 0.8125;
-    custom.residBias = -1234.5;
-    custom.combinedWaveforms = CombinedWaveforms::Weak;
-    editChipValues(e, ChipModel::Mos8580, custom);
-    applyLankilaPreset(e, ChipModel::Mos6581,
-                       *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
-    editLankila8580(e, {.k = 6.125, .b = 12.5});
-    e.stereo = false;
-    return e;
-}
-
-// The engine settings' members (readEngineSettings()), as profiles hold them.
-struct EngineRead {
-    EngineSettings settings;
-    std::vector<std::string> notes;
-};
-
-EngineRead readEngine(const std::string& text)
-{
-    EngineRead read;
-    std::string error;
-    const json::Doc doc = json::parse(text, error);
-    REQUIRE_MESSAGE(doc, error);
-    readEngineSettings(json::Reader(yyjson_doc_get_root(doc.get()), "engine", &read.notes),
-                       read.settings);
-    return read;
-}
-
-std::string writeEngine(const EngineSettings& settings)
-{
-    const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
-    yyjson_mut_val* root = yyjson_mut_obj(doc.get());
-    yyjson_mut_doc_set_root(doc.get(), root);
-    json::Writer writer(doc.get(), root);
-    writeEngineSettings(writer, settings);
-    return json::write(doc.get());
 }
 
 SettingsRead parse(const std::string& text)
@@ -177,181 +125,6 @@ TEST_CASE("settings: the file uses the documented names")
     CHECK(text.back() == '\n');
     // The engine settings are profiles' now.
     CHECK_FALSE(contains(text, "\"engine\""));
-}
-
-TEST_CASE("engine settings: every member survives a round trip, with the documented names")
-{
-    for (const EngineSettings& settings : {EngineSettings{}, unusualEngine()}) {
-        const EngineRead read = readEngine(writeEngine(settings));
-        CHECK(read.notes.empty());
-        CHECK(read.settings == settings);
-    }
-    EngineSettings settings;
-    settings.chip = ChipModel::Mos6581;
-    applyPreset(settings, Preset6581::R4Soasc);
-    const std::string text = writeEngine(settings);
-    CHECK(contains(text, "\"engine\": \"residfp\""));
-    CHECK(contains(text, "\"chip\": \"6581\""));
-    CHECK(contains(text, "\"clock\": \"auto\""));
-    CHECK(contains(text, "\"preset6581\": \"r4\""));
-    CHECK(contains(text, "\"combinedWaveforms6581\": \"strong\""));
-}
-
-TEST_CASE("engine settings: Lankila's presets and values, with the documented names")
-{
-    EngineSettings settings;
-    settings.engine = Engine::Lankila;
-    applyLankilaPreset(settings, ChipModel::Mos6581,
-                       *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
-    const std::string text = writeEngine(settings);
-    CHECK(contains(text, "\"engine\": \"lankila\""));
-    CHECK(contains(text, "\"lankilaPreset6581\": \"grue-6581r4ar-3488\""));
-    CHECK(contains(text, "\"lankilaPreset8580\": \"default\""));
-    CHECK(contains(text, "\"lankila6581\": {"));
-    CHECK(contains(text, "\"voiceNonlinearity\": 0.96"));
-    CHECK(contains(text, "\"baseResistance\": 1450000"));
-    CHECK(contains(text, "\"minimumFetResistance\": 10000"));
-    CHECK(contains(text, "\"lankila8580\": {"));
-    CHECK(contains(text, "\"k\": 5.5"));
-    const EngineRead read = readEngine(text);
-    CHECK(read.notes.empty());
-    CHECK(read.settings == settings);
-
-    // Custom values with a Custom name survive as they are.
-    editLankila6581(settings, {.attenuation = 0.25,
-                               .distortionNonlinearity = 2.0e6,
-                               .voiceNonlinearity = 0.9,
-                               .baseResistance = 1.2e6,
-                               .offset = 3.0e8,
-                               .steepness = 1.007,
-                               .minimumFetResistance = 1.3e4});
-    REQUIRE(settings.lankilaPreset6581 == LankilaPreset::Custom);
-    const EngineRead custom = readEngine(writeEngine(settings));
-    CHECK(custom.notes.empty());
-    CHECK(custom.settings == settings);
-}
-
-TEST_CASE("engine settings: a Lankila preset named alone brings its values; changed values make "
-          "it Custom")
-{
-    const EngineRead named = readEngine(
-        R"({"lankilaPreset6581": "Grue-6581R4AR-3488", "lankilaPreset8580": "trurl-8580r5-1489"})");
-    CHECK(named.notes.empty());
-    CHECK(lankilaPresetKey(ChipModel::Mos6581, named.settings.lankilaPreset6581) ==
-          "grue-6581r4ar-3488");
-    CHECK(lankilaPresetKey(ChipModel::Mos8580, named.settings.lankilaPreset8580) ==
-          "trurl-8580r5-1489");
-    CHECK(named.settings.lankila6581.baseResistance == 1.45e6);
-    CHECK(named.settings.lankila6581.offset == 1.75e8);
-    CHECK(named.settings.lankila8580.k == 5.7);
-
-    // A value given next to the preset overrides it, the rest stays the preset's.
-    const EngineRead edited = readEngine(
-        R"({"lankilaPreset6581": "grue-6581r4ar-3488", "lankila6581": {"steepness": 1.006}})");
-    CHECK(edited.settings.lankilaPreset6581 == LankilaPreset::Custom);
-    CHECK(edited.settings.lankila6581.steepness == 1.006);
-    CHECK(edited.settings.lankila6581.baseResistance == 1.45e6);
-    CHECK(anyNoteMentions(edited.notes, "engine.lankilaPreset6581"));
-
-    // The preset's own values next to its name: still the preset, nothing noted.
-    const EngineRead same = readEngine(
-        R"({"lankilaPreset8580": "trurl-8580r5-3691", "lankila8580": {"k": 6.55, "b": 20}})");
-    CHECK(same.notes.empty());
-    CHECK(lankilaPresetKey(ChipModel::Mos8580, same.settings.lankilaPreset8580) ==
-          "trurl-8580r5-3691");
-
-    // Values alone, with no preset named: the Default preset's name doesn't fit them.
-    const EngineRead valuesOnly = readEngine(R"({"lankila8580": {"k": 7}})");
-    CHECK(valuesOnly.settings.lankilaPreset8580 == LankilaPreset::Custom);
-    CHECK(valuesOnly.settings.lankila8580.k == 7.0);
-    CHECK(valuesOnly.settings.lankila8580.b == 20.0);
-
-    const EngineRead customNamed = readEngine(R"({"lankilaPreset6581": "custom"})");
-    CHECK(customNamed.notes.empty());
-    CHECK(customNamed.settings.lankilaPreset6581 == LankilaPreset::Custom);
-    CHECK(customNamed.settings.lankila6581 == Lankila6581{});
-    // Ignoring case, like every preset key.
-    const EngineRead customCased =
-        readEngine(R"({"lankilaPreset6581": "Custom", "preset8580": "CUSTOM"})");
-    CHECK(customCased.notes.empty());
-    CHECK(customCased.settings.lankilaPreset6581 == LankilaPreset::Custom);
-    CHECK(customCased.settings.preset8580 == Preset8580::Custom);
-
-    // An 8580 preset's key isn't a 6581 preset.
-    const EngineRead unknown = readEngine(
-        R"({"lankilaPreset6581": "trurl-8580r5-1489", "lankilaPreset8580": "nobody"})");
-    CHECK(unknown.settings.lankilaPreset6581 == LankilaPreset::Default);
-    CHECK(unknown.settings.lankilaPreset8580 == LankilaPreset::Default);
-    CHECK(unknown.settings.lankila6581 == Lankila6581{});
-    CHECK(anyNoteMentions(unknown.notes, "engine.lankilaPreset6581: unknown preset"));
-    CHECK(anyNoteMentions(unknown.notes, "engine.lankilaPreset8580: unknown preset"));
-}
-
-TEST_CASE("engine settings: Lankila values out of range keep the preset's and are noted")
-{
-    const EngineRead read = readEngine(R"({"lankilaPreset6581": "grue-6581r4ar-3488",
-        "lankila6581": {"attenuation": 1.5, "voiceNonlinearity": 0.2, "offset": -1,
-                        "steepness": 1.0, "minimumFetResistance": "big",
-                        "baseResistance": 1.3e6},
-        "lankila8580": {"k": 100, "b": -5000}, "engine": "lankila"})");
-    const LankilaPreset6581Info* grue =
-        lankilaPreset6581(*lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
-    REQUIRE(grue != nullptr);
-    const Lankila6581& v = read.settings.lankila6581;
-    CHECK(read.settings.engine == Engine::Lankila);
-    CHECK(v.attenuation == grue->values.attenuation);
-    CHECK(v.voiceNonlinearity == grue->values.voiceNonlinearity);
-    CHECK(v.offset == grue->values.offset);
-    CHECK(v.steepness == grue->values.steepness);
-    CHECK(v.minimumFetResistance == grue->values.minimumFetResistance);
-    CHECK(v.baseResistance == 1.3e6); // the one good value is read
-    CHECK(read.settings.lankila8580 == Lankila8580{});
-    for (const char* key :
-         {"engine.lankila6581.attenuation:", "engine.lankila6581.voiceNonlinearity:",
-          "engine.lankila6581.offset:", "engine.lankila6581.steepness:",
-          "engine.lankila6581.minimumFetResistance:", "engine.lankila8580.k:",
-          "engine.lankila8580.b:"}) {
-        CAPTURE(key);
-        CHECK(anyNoteMentions(read.notes, key));
-    }
-    CHECK(read.settings.lankilaPreset6581 == LankilaPreset::Custom);
-    CHECK(read.settings.lankilaPreset8580 == LankilaPreset::Default);
-
-    const EngineRead wrongType = readEngine(R"({"lankila6581": 3})");
-    CHECK(wrongType.settings.lankila6581 == Lankila6581{});
-    CHECK(anyNoteMentions(wrongType.notes, "engine.lankila6581:"));
-}
-
-TEST_CASE("engine settings: a file from before Lankila's engine reads it as the defaults")
-{
-    const EngineRead read = readEngine(R"({"engine": "resid", "preset6581": "r3"})");
-    CHECK(read.notes.empty());
-    CHECK(read.settings.lankilaPreset6581 == LankilaPreset::Default);
-    CHECK(read.settings.lankilaPreset8580 == LankilaPreset::Default);
-    CHECK(read.settings.lankila6581 == Lankila6581{});
-    CHECK(read.settings.lankila8580 == Lankila8580{});
-}
-
-TEST_CASE("engine settings: a bad member keeps its default and is noted")
-{
-    const EngineRead read = readEngine(R"({"engine": "resid", "chip": "6582",
-        "filter6581Curve": 2.0, "residBias8580": -9000, "dither": "yes",
-        "combinedWaveforms8580": "WEAK"})");
-    const EngineSettings& e = read.settings;
-    const EngineSettings defaults;
-    CHECK(e.engine == Engine::ReSid);
-    CHECK(e.chip == defaults.chip);
-    CHECK(e.filter6581Curve == defaults.filter6581Curve);
-    CHECK(e.residBias8580 == defaults.residBias8580);
-    CHECK(e.dither == defaults.dither);
-    // Names are matched ignoring case; a changed strength makes the 8580 Custom.
-    CHECK(e.combinedWaveforms8580 == CombinedWaveforms::Weak);
-    CHECK(e.preset8580 == Preset8580::Custom);
-    for (const char* key : {"engine.chip", "engine.filter6581Curve", "engine.residBias8580",
-                            "engine.dither"}) {
-        CAPTURE(key);
-        CHECK(anyNoteMentions(read.notes, std::string(key) + ":"));
-    }
 }
 
 TEST_CASE("settings: missing members keep their defaults")
@@ -433,33 +206,70 @@ TEST_CASE("settings: hand edits with comments, trailing commas and a BOM are rea
     CHECK(read.notes.empty());
 }
 
-TEST_CASE("engine settings: a preset named alone brings its values; changed values make it Custom")
-{
-    const EngineRead named = readEngine(R"({"preset6581": "R3", "preset8580": "r5"})");
-    EngineSettings expected;
-    applyPreset(expected, Preset6581::R3Soasc);
-    applyPreset(expected, Preset8580::R5Soasc);
-    CHECK(named.settings == expected);
-    CHECK(named.notes.empty());
-
-    const EngineRead edited = readEngine(R"({"preset6581": "r3", "filter6581Curve": 0.61})");
-    CHECK(edited.settings.preset6581 == Preset6581::Custom);
-    CHECK(edited.settings.filter6581Curve == doctest::Approx(0.61));
-    CHECK(edited.settings.residBias6581 == doctest::Approx(700.0)); // the rest of R3
-    CHECK(anyNoteMentions(edited.notes, "engine.preset6581"));
-
-    const EngineRead unknown = readEngine(R"({"preset6581": "r9"})");
-    CHECK(unknown.settings.preset6581 == Preset6581::Default);
-    CHECK(anyNoteMentions(unknown.notes, "unknown preset"));
-}
-
 TEST_CASE("settings: an old file's engine group is kept, unused")
 {
-    const std::string file = R"({"schema": 1, "engine": {"engine": "resid", "dither": true}})";
+    // Its clock and stereo were the defaults' before profiles: they don't feed the global
+    // ones that came with #241.
+    const std::string file = R"({"schema": 1, "engine": {"engine": "resid", "dither": true,
+        "clock": "ntsc", "stereo": false}})";
     const SettingsRead read = parse(file);
     CHECK(read.notes.empty());
     CHECK(read.settings == Settings{});
+    CHECK_FALSE(read.hasClock);
+    CHECK_FALSE(read.hasStereo);
     CHECK(contains(serializeSettings(read.settings, file), "\"dither\": true"));
+}
+
+TEST_CASE("settings: the clock and the stereo mix, global since profiles lost them")
+{
+    Settings settings;
+    CHECK(settings.clock == ClockMode::Auto);
+    CHECK(settings.stereo);
+    std::string text = serializeSettings(settings);
+    CHECK(contains(text, "\"clock\": \"auto\""));
+    CHECK(contains(text, "\"stereo\": true"));
+    settings.clock = ClockMode::Pal;
+    settings.stereo = false;
+    text = serializeSettings(settings);
+    CHECK(contains(text, "\"clock\": \"pal\""));
+    const SettingsRead read = parse(text);
+    CHECK(read.settings.clock == ClockMode::Pal);
+    CHECK_FALSE(read.settings.stereo);
+    CHECK(read.hasClock);
+    CHECK(read.hasStereo);
+
+    const SettingsRead missing = parse(R"({"schema": 1, "output": {}, "playback": {}})");
+    CHECK_FALSE(missing.hasClock);
+    CHECK_FALSE(missing.hasStereo);
+
+    const SettingsRead bad = parse(R"({"schema": 1, "output": {"stereo": "yes"},
+        "playback": {"clock": "secam"}})");
+    CHECK(bad.settings.clock == ClockMode::Auto);
+    CHECK(bad.settings.stereo);
+    CHECK(anyNoteMentions(bad.notes, "playback.clock:"));
+    CHECK(anyNoteMentions(bad.notes, "output.stereo:"));
+    // Present, though unusable: a conversion doesn't overwrite it either.
+    CHECK(bad.hasClock);
+    CHECK(bad.hasStereo);
+}
+
+TEST_CASE("settings: another process's clock and stereo survive a save of other changes")
+{
+    Settings base;
+    // The file as another flipSID left it: NTSC forced, mono.
+    Settings theirs = base;
+    theirs.clock = ClockMode::Ntsc;
+    theirs.stereo = false;
+    const std::string file = serializeSettings(theirs);
+    Settings ours = base;
+    ours.volume = 0.5f;
+    const SettingsRead read = parse(serializeSettings(ours, file, &base));
+    CHECK(read.settings.clock == ClockMode::Ntsc);
+    CHECK_FALSE(read.settings.stereo);
+    CHECK(read.settings.volume == 0.5f);
+    // Ours win where we changed them.
+    ours.clock = ClockMode::Pal;
+    CHECK(parse(serializeSettings(ours, file, &base)).settings.clock == ClockMode::Pal);
 }
 
 TEST_CASE("settings: members this version doesn't know are kept when saving")

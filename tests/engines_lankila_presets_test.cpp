@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // core/engines: resid-fp's community filter presets (sidplay2.ini) and how they map onto
-// EngineSettings.
+// LankilaSettings.
 
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/engines/lankila_presets.h>
@@ -33,13 +33,13 @@ TEST_CASE("lankila presets: all of sidplay2.ini's, Default first")
     REQUIRE(lankilaPresets6581().size() == 1 + 22);
     REQUIRE(lankilaPresets8580().size() == 1 + 2);
 
-    const EngineSettings defaults;
-    CHECK(defaults.lankilaPreset6581 == LankilaPreset::Default);
-    CHECK(defaults.lankilaPreset8580 == LankilaPreset::Default);
+    const LankilaSettings defaults;
+    CHECK(defaults.preset6581 == LankilaPreset::Default);
+    CHECK(defaults.preset8580 == LankilaPreset::Default);
     CHECK(lankilaPresets6581().front().info.key == "default");
     CHECK(lankilaPresets8580().front().info.key == "default");
-    CHECK(lankilaPresets6581().front().values == defaults.lankila6581);
-    CHECK(lankilaPresets8580().front().values == defaults.lankila8580);
+    CHECK(lankilaPresets6581().front().values == defaults.mos6581);
+    CHECK(lankilaPresets8580().front().values == defaults.mos8580);
     CHECK(lankilaPreset6581(LankilaPreset::Default) == &lankilaPresets6581().front());
     CHECK(lankilaPreset8580(LankilaPreset::Default) == &lankilaPresets8580().front());
 }
@@ -86,9 +86,8 @@ TEST_CASE("lankila presets: unique names, keys and sections, all filled in and i
         CHECK(inRange(v.steepness, r.steepness));
         CHECK(inRange(v.minimumFetResistance, r.minimumFetResistance));
 
-        EngineSettings settings;
-        settings.engine = Engine::Lankila;
-        settings.lankila6581 = v;
+        SidSound settings = defaultSound(Engine::Lankila);
+        std::get<LankilaSettings>(settings.values).mos6581 = v;
         std::string why;
         CHECK_MESSAGE(isValid(settings, &why), why);
     }
@@ -228,58 +227,58 @@ TEST_CASE("lankila presets: picking one sets its values; a hand edit makes it Cu
     const LankilaPreset grue = *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488");
     const LankilaPreset trurl = *lankilaPresetFromKey(ChipModel::Mos8580, "trurl-8580r5-3691");
 
-    EngineSettings settings;
+    LankilaSettings settings;
     applyLankilaPreset(settings, ChipModel::Mos6581, grue);
-    CHECK(settings.lankilaPreset6581 == grue);
-    CHECK(settings.lankila6581 == lankilaPreset6581(grue)->values);
-    // The other model and the other engines' settings stay as they were.
-    CHECK(settings.lankilaPreset8580 == LankilaPreset::Default);
-    CHECK(settings.lankila8580 == Lankila8580{});
-    EngineSettings expected;
-    expected.lankilaPreset6581 = grue;
-    expected.lankila6581 = lankilaPreset6581(grue)->values;
+    CHECK(settings.preset6581 == grue);
+    CHECK(settings.mos6581 == lankilaPreset6581(grue)->values);
+    // The other model stays as it was.
+    CHECK(settings.preset8580 == LankilaPreset::Default);
+    CHECK(settings.mos8580 == Lankila8580{});
+    LankilaSettings expected;
+    expected.preset6581 = grue;
+    expected.mos6581 = lankilaPreset6581(grue)->values;
     CHECK(settings == expected);
 
     applyLankilaPreset(settings, ChipModel::Mos8580, trurl);
-    CHECK(settings.lankilaPreset8580 == trurl);
-    CHECK(settings.lankila8580.k == 6.55);
+    CHECK(settings.preset8580 == trurl);
+    CHECK(settings.mos8580.k == 6.55);
 
     SUBCASE("an edit to the same values changes nothing")
     {
-        editLankila6581(settings, settings.lankila6581);
-        editLankila8580(settings, settings.lankila8580);
-        CHECK(settings.lankilaPreset6581 == grue);
-        CHECK(settings.lankilaPreset8580 == trurl);
+        editLankila6581(settings, settings.mos6581);
+        editLankila8580(settings, settings.mos8580);
+        CHECK(settings.preset6581 == grue);
+        CHECK(settings.preset8580 == trurl);
     }
     SUBCASE("a changed value makes that model Custom, and only that model")
     {
-        Lankila6581 values = settings.lankila6581;
+        Lankila6581 values = settings.mos6581;
         values.offset = 1.8e8;
         editLankila6581(settings, values);
-        CHECK(settings.lankilaPreset6581 == LankilaPreset::Custom);
-        CHECK(settings.lankila6581 == values);
-        CHECK(settings.lankilaPreset8580 == trurl);
+        CHECK(settings.preset6581 == LankilaPreset::Custom);
+        CHECK(settings.mos6581 == values);
+        CHECK(settings.preset8580 == trurl);
 
         editLankila8580(settings, {.k = 6.0, .b = 20.0});
-        CHECK(settings.lankilaPreset8580 == LankilaPreset::Custom);
-        CHECK(settings.lankila8580.k == 6.0);
+        CHECK(settings.preset8580 == LankilaPreset::Custom);
+        CHECK(settings.mos8580.k == 6.0);
     }
     SUBCASE("Custom only renames")
     {
         applyLankilaPreset(settings, ChipModel::Mos6581, LankilaPreset::Custom);
-        CHECK(settings.lankilaPreset6581 == LankilaPreset::Custom);
-        CHECK(settings.lankila6581 == lankilaPreset6581(grue)->values);
+        CHECK(settings.preset6581 == LankilaPreset::Custom);
+        CHECK(settings.mos6581 == lankilaPreset6581(grue)->values);
     }
     SUBCASE("picking a preset again brings its values back")
     {
         editLankila6581(settings, Lankila6581{});
         applyLankilaPreset(settings, ChipModel::Mos6581, grue);
-        CHECK(settings.lankilaPreset6581 == grue);
-        CHECK(settings.lankila6581 == lankilaPreset6581(grue)->values);
+        CHECK(settings.preset6581 == grue);
+        CHECK(settings.mos6581 == lankilaPreset6581(grue)->values);
     }
     SUBCASE("Auto names no model and changes nothing")
     {
-        const EngineSettings before = settings;
+        const LankilaSettings before = settings;
         applyLankilaPreset(settings, ChipModel::Auto, LankilaPreset::Default);
         CHECK(settings == before);
     }

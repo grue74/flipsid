@@ -98,7 +98,10 @@ void App::loadSettings(const std::string& prefDir)
             logWarn("settings: %s", note.c_str());
         }
         settings_ = std::move(read.settings);
+        settingsHadClock_ = read.hasClock;
+        settingsHadStereo_ = read.hasStereo;
     }
+    // After the settings: a converted profiles.json may move its clock and stereo there.
     loadProfiles(prefDir);
     loadLiked(prefDir);
     loadPlaylists(prefDir);
@@ -117,7 +120,8 @@ void App::loadSettings(const std::string& prefDir)
     // The paths are checked when the Settings window opens, not here: a folder on a
     // network drive that's gone can take seconds to answer, and startup shouldn't wait.
 
-    beforePlayer_.requestedEngine = profiles_->defaultFor(ChipModel::Auto).engine;
+    beforePlayer_.requestedEngine =
+        engineSettings(profiles_->defaultFor(ChipModel::Auto), settings_.clock, settings_.stereo);
     advanceSubtunes_ = settings_.playModes.allSubtunes;
     beforePlayer_.volume = settings_.volume;
     beforePlayer_.muted = settings_.muted;

@@ -57,80 +57,45 @@ TEST_CASE("EngineSettings compare by value")
     EngineSettings a;
     EngineSettings b;
     CHECK(a == b);
-    b.dither = true;
+    b.sound = defaultSound(Engine::ReSid);
+    CHECK_FALSE(a == b);
+    a.sound = defaultSound(Engine::ReSid);
+    CHECK(a == b);
+    std::get<ReSidSettings>(b.sound.values).dither = true;
     CHECK_FALSE(a == b);
 }
 
-TEST_CASE("sameSound ignores the sample rate and what the engine doesn't use")
+TEST_CASE("sameSound ignores the sample rate only")
 {
     EngineSettings a;
     EngineSettings b;
     b.sampleRate = 44100;
     CHECK(sameSound(a, b));
-    b.stereo = false; // mixes multi-SID tunes differently
+    b.stereo = false; // the app's setting: mixes multi-SID tunes differently
     CHECK_FALSE(sameSound(a, b));
     b = a;
-    b.engine = Engine::ReSid;
+    b.clock = ClockMode::Ntsc; // the app's forced clock
     CHECK_FALSE(sameSound(a, b));
     b = a;
-    b.filter6581Curve = 0.25;
+    b.sound = defaultSound(Engine::ReSid);
     CHECK_FALSE(sameSound(a, b));
     b = a;
-    b.combinedWaveforms6581 = CombinedWaveforms::Strong;
+    std::get<ReSidFpSettings>(b.sound.values).mos6581.filterCurve = 0.25;
     CHECK_FALSE(sameSound(a, b));
     b = a;
-    b.combinedWaveforms8580 = CombinedWaveforms::Weak;
+    std::get<ReSidFpSettings>(b.sound.values).mos8580.combinedWaveforms = CombinedWaveforms::Weak;
     CHECK_FALSE(sameSound(a, b));
     // A preset's name alone changes nothing audible, but the UI shows what the playing
-    // session was made with, so it counts. reSIDfp and reSID share these.
+    // session was made with, so it counts.
     b = a;
-    b.preset6581 = Preset6581::Custom;
+    std::get<ReSidFpSettings>(b.sound.values).preset6581 = Preset6581::Custom;
     CHECK_FALSE(sameSound(a, b));
     b = a;
-    b.preset8580 = Preset8580::Custom;
+    b.sound.digiBoost = true;
     CHECK_FALSE(sameSound(a, b));
-
-    // Another engine's members don't count (a profile carries them while A/B plays this
-    // engine), but they do on the engine that uses them.
-    SUBCASE("reSIDfp ignores reSID's and Lankila's")
-    {
-        b = a;
-        b.residBias8580 = -500.0;
-        b.dither = true;
-        b.fastSampling = true;
-        b.lankilaPreset6581 = LankilaPreset::Custom;
-        b.lankila6581.offset *= 2.0;
-        b.lankila8580.k = 5.0;
-        CHECK(sameSound(a, b));
-    }
-    SUBCASE("reSID uses its bias, not the curves or Lankila's")
-    {
-        a.engine = Engine::ReSid;
-        b = a;
-        b.residBias8580 = -500.0;
-        CHECK_FALSE(sameSound(a, b));
-        b = a;
-        b.filter6581Curve = 0.25;
-        b.lankilaPreset8580 = LankilaPreset::Custom;
-        CHECK(sameSound(a, b));
-    }
-    SUBCASE("Lankila uses its own")
-    {
-        a.engine = Engine::Lankila;
-        b = a;
-        b.lankila6581.offset *= 2.0;
-        CHECK_FALSE(sameSound(a, b));
-        b = a;
-        b.lankilaPreset6581 = LankilaPreset::Custom;
-        CHECK_FALSE(sameSound(a, b));
-        b = a;
-        b.filter6581Curve = 0.25;
-        b.residBias6581 = 500.0;
-        CHECK(sameSound(a, b));
-    }
 }
 
-TEST_CASE("isValid checks the numeric ranges")
+TEST_CASE("isValid checks the numeric ranges of the sound's own engine")
 {
     constexpr double nan = std::numeric_limits<double>::quiet_NaN();
     std::string why;
@@ -151,41 +116,48 @@ TEST_CASE("isValid checks the numeric ranges")
     }
     SUBCASE("filter curves")
     {
-        settings.filter6581Curve = 1.0;
-        settings.filter8580Curve = 0.0;
+        auto& v = std::get<ReSidFpSettings>(settings.sound.values);
+        v.mos6581.filterCurve = 1.0;
+        v.mos8580.filterCurve = 0.0;
         CHECK(isValid(settings));
-        settings.filter6581Curve = 1.01;
+        v.mos6581.filterCurve = 1.01;
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("6581") != std::string::npos);
-        settings.filter6581Curve = 0.5;
-        settings.filter8580Curve = nan;
+        v.mos6581.filterCurve = 0.5;
+        v.mos8580.filterCurve = nan;
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("8580") != std::string::npos);
     }
     SUBCASE("6581 bias")
     {
-        settings.residBias6581 = -maxResidBias6581;
+        settings.sound = defaultSound(Engine::ReSid);
+        auto& v = std::get<ReSidSettings>(settings.sound.values);
+        v.mos6581.bias = -maxResidBias6581;
         CHECK(isValid(settings));
-        settings.residBias6581 = maxResidBias6581 + 1.0;
+        v.mos6581.bias = maxResidBias6581 + 1.0;
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("6581 filter bias") != std::string::npos);
-        settings.residBias6581 = nan;
+        v.mos6581.bias = nan;
         CHECK_FALSE(isValid(settings));
     }
     SUBCASE("8580 bias")
     {
         // VICE's range for SidResid8580FilterBias.
         CHECK(maxResidBias8580 == 5000.0);
-        settings.residBias8580 = maxResidBias8580;
+        settings.sound = defaultSound(Engine::ReSid);
+        auto& v = std::get<ReSidSettings>(settings.sound.values);
+        v.mos8580.bias = maxResidBias8580;
         CHECK(isValid(settings));
-        settings.residBias8580 = -maxResidBias8580 - 1.0;
+        v.mos8580.bias = -maxResidBias8580 - 1.0;
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("8580 filter bias") != std::string::npos);
-        settings.residBias8580 = nan;
+        v.mos8580.bias = nan;
         CHECK_FALSE(isValid(settings));
     }
     SUBCASE("Lankila values")
     {
+        settings.sound = defaultSound(Engine::Lankila);
+        auto& lankila = std::get<LankilaSettings>(settings.sound.values);
         // Every value at both ends passes, and just outside them and NaN fail, naming it.
         struct Value6581 {
             double Lankila6581::*value;
@@ -208,70 +180,77 @@ TEST_CASE("isValid checks the numeric ranges")
             CHECK(defaults.*value.value >= value.range.min);
             CHECK(defaults.*value.value <= value.range.max);
             for (const double ok : {value.range.min, value.range.max}) {
-                settings.lankila6581 = defaults;
-                settings.lankila6581.*value.value = ok;
+                lankila.mos6581 = defaults;
+                lankila.mos6581.*value.value = ok;
                 CHECK(isValid(settings));
             }
             const double outside[] = {value.range.min - std::abs(value.range.min) * 0.01 - 1e-9,
                                       value.range.max + std::abs(value.range.max) * 0.01, nan};
             for (const double bad : outside) {
-                settings.lankila6581 = defaults;
-                settings.lankila6581.*value.value = bad;
+                lankila.mos6581 = defaults;
+                lankila.mos6581.*value.value = bad;
                 CHECK_FALSE(isValid(settings, &why));
                 CHECK(why.find("Lankila 6581") != std::string::npos);
                 CHECK(why.find(value.name) != std::string::npos);
             }
-            settings.lankila6581 = defaults;
+            lankila.mos6581 = defaults;
         }
         const LankilaRanges8580& r8580 = lankilaRanges8580;
-        settings.lankila8580 = {.k = r8580.k.max, .b = r8580.b.min};
+        lankila.mos8580 = {.k = r8580.k.max, .b = r8580.b.min};
         CHECK(isValid(settings));
-        settings.lankila8580 = {.k = r8580.k.min, .b = r8580.b.max};
+        lankila.mos8580 = {.k = r8580.k.min, .b = r8580.b.max};
         CHECK(isValid(settings));
-        settings.lankila8580.b = -1.0; // a negative cutoff makes the 8580 filter unstable
+        lankila.mos8580.b = -1.0; // a negative cutoff makes the 8580 filter unstable
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("Lankila 8580 b") != std::string::npos);
-        settings.lankila8580 = {.k = nan, .b = 20.0};
+        lankila.mos8580 = {.k = nan, .b = 20.0};
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("Lankila 8580 k") != std::string::npos);
         // The range text is readable: "100000..1e+08", not 100000000.000000.
-        settings.lankila8580 = {};
-        settings.lankila6581.distortionNonlinearity = 0.0;
+        lankila.mos8580 = {};
+        lankila.mos6581.distortionNonlinearity = 0.0;
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("100000..1e+08") != std::string::npos);
     }
     SUBCASE("Lankila presets")
     {
-        settings.lankilaPreset6581 = LankilaPreset::Custom;
-        settings.lankilaPreset8580 = LankilaPreset::Custom;
+        settings.sound = defaultSound(Engine::Lankila);
+        auto& lankila = std::get<LankilaSettings>(settings.sound.values);
+        lankila.preset6581 = LankilaPreset::Custom;
+        lankila.preset8580 = LankilaPreset::Custom;
         CHECK(isValid(settings));
-        settings.lankilaPreset6581 = static_cast<LankilaPreset>(lankilaPresets6581().size() - 1);
-        settings.lankilaPreset8580 = static_cast<LankilaPreset>(lankilaPresets8580().size() - 1);
+        lankila.preset6581 = static_cast<LankilaPreset>(lankilaPresets6581().size() - 1);
+        lankila.preset8580 = static_cast<LankilaPreset>(lankilaPresets8580().size() - 1);
         CHECK(isValid(settings));
-        settings.lankilaPreset6581 = static_cast<LankilaPreset>(lankilaPresets6581().size());
+        lankila.preset6581 = static_cast<LankilaPreset>(lankilaPresets6581().size());
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("Lankila 6581 preset") != std::string::npos);
-        settings.lankilaPreset6581 = LankilaPreset::Default;
-        settings.lankilaPreset8580 = static_cast<LankilaPreset>(lankilaPresets8580().size());
+        lankila.preset6581 = LankilaPreset::Default;
+        lankila.preset8580 = static_cast<LankilaPreset>(lankilaPresets8580().size());
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("Lankila 8580 preset") != std::string::npos);
     }
     SUBCASE("enums")
     {
-        settings.combinedWaveforms6581 = CombinedWaveforms::Strong;
-        settings.combinedWaveforms8580 = CombinedWaveforms::Weak;
-        settings.preset6581 = Preset6581::Custom;
-        settings.preset8580 = Preset8580::R5Soasc;
+        auto& v = std::get<ReSidFpSettings>(settings.sound.values);
+        v.mos6581.combinedWaveforms = CombinedWaveforms::Strong;
+        v.mos8580.combinedWaveforms = CombinedWaveforms::Weak;
+        v.preset6581 = Preset6581::Custom;
+        v.preset8580 = Preset8580::R5Soasc;
         CHECK(isValid(settings));
-        settings.combinedWaveforms8580 = static_cast<CombinedWaveforms>(3);
+        v.mos8580.combinedWaveforms = static_cast<CombinedWaveforms>(3);
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("combined waveforms") != std::string::npos);
-        settings.combinedWaveforms8580 = CombinedWaveforms::Average;
-        settings.preset6581 = static_cast<Preset6581>(5);
+        v.mos8580.combinedWaveforms = CombinedWaveforms::Average;
+        v.preset6581 = static_cast<Preset6581>(5);
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("6581 preset") != std::string::npos);
-        settings.preset6581 = Preset6581::Default;
-        settings.preset8580 = static_cast<Preset8580>(3);
+        v.preset6581 = Preset6581::Default;
+        v.preset8580 = static_cast<Preset8580>(3);
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("8580 preset") != std::string::npos);
+        settings.sound = defaultSound(Engine::ReSid);
+        std::get<ReSidSettings>(settings.sound.values).preset8580 = static_cast<Preset8580>(3);
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("8580 preset") != std::string::npos);
     }
@@ -281,9 +260,9 @@ TEST_CASE("reSIDfp's combined waveforms follow the tune's chips")
 {
     // One strength for all of a tune's chips (the builder sets it on each): the 8580's only
     // when there's no 6581.
-    EngineSettings settings;
-    settings.combinedWaveforms6581 = CombinedWaveforms::Strong;
-    settings.combinedWaveforms8580 = CombinedWaveforms::Weak;
+    ReSidFpSettings settings;
+    settings.mos6581.combinedWaveforms = CombinedWaveforms::Strong;
+    settings.mos8580.combinedWaveforms = CombinedWaveforms::Weak;
     constexpr ChipModel sid6581 = ChipModel::Mos6581;
     constexpr ChipModel sid8580 = ChipModel::Mos8580;
     CHECK(combinedWaveformsFor(settings, std::array{sid6581}) == CombinedWaveforms::Strong);
@@ -321,9 +300,9 @@ TEST_CASE("makeSidConfig maps the settings")
     {
         settings.chip = ChipModel::Mos8580;
         settings.clock = ClockMode::Ntsc;
-        settings.sampling = Sampling::Interpolate;
+        settings.sound.sampling = Sampling::Interpolate;
         settings.sampleRate = 44100;
-        settings.digiBoost = true;
+        settings.sound.digiBoost = true;
         const SidConfig config = makeSidConfig(settings, &builder);
         CHECK(config.defaultSidModel == SidConfig::MOS8580);
         CHECK(config.forceSidModel);
@@ -352,7 +331,7 @@ TEST_CASE("makeBuilder makes the engine's builder")
 
     SUBCASE("reSIDfp")
     {
-        settings.engine = Engine::ReSidFp;
+        settings.sound = defaultSound(Engine::ReSidFp);
         const std::unique_ptr<sidbuilder> builder = makeBuilder(settings, error);
         REQUIRE(builder != nullptr);
         CHECK(dynamic_cast<ReSIDfpBuilder*>(builder.get()) != nullptr);
@@ -360,7 +339,7 @@ TEST_CASE("makeBuilder makes the engine's builder")
     }
     SUBCASE("reSID")
     {
-        settings.engine = Engine::ReSid;
+        settings.sound = defaultSound(Engine::ReSid);
         const std::unique_ptr<sidbuilder> builder = makeBuilder(settings, error);
         REQUIRE(builder != nullptr);
         CHECK(dynamic_cast<ReSIDBuilder*>(builder.get()) != nullptr);
@@ -372,7 +351,7 @@ TEST_CASE("makeBuilder makes the engine's builder")
     }
     SUBCASE("Lankila")
     {
-        settings.engine = Engine::Lankila;
+        settings.sound = defaultSound(Engine::Lankila);
         const std::unique_ptr<sidbuilder> builder = makeBuilder(settings, error);
         REQUIRE(builder != nullptr);
         CHECK(dynamic_cast<LankilaBuilder*>(builder.get()) != nullptr);
@@ -387,6 +366,12 @@ TEST_CASE("makeBuilder makes the engine's builder")
         settings.sampleRate = 1000;
         CHECK(makeBuilder(settings, error) == nullptr);
         CHECK_FALSE(error.empty());
+        settings.sampleRate = 48000;
+        settings.sound = defaultSound(Engine::Lankila);
+        std::get<LankilaSettings>(settings.sound.values).mos8580.b = -5.0;
+        error.clear();
+        CHECK(makeBuilder(settings, error) == nullptr);
+        CHECK(error.find("Lankila 8580 b") != std::string::npos);
     }
 }
 

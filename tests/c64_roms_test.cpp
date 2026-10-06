@@ -186,7 +186,7 @@ TEST_CASE("C64 ROMs: a session gets them, and a PSID sounds the same with them")
     params.roms = &roms;
     // Classic reSID: reSIDfp's sessions aren't bit-identical to each other (a dither table
     // shared by every chip in the process).
-    params.settings.engine = Engine::ReSid;
+    params.settings.sound = defaultSound(Engine::ReSid);
     std::string error;
     const std::unique_ptr<Session> session = Session::create(params, error);
     REQUIRE_MESSAGE(session != nullptr, error);

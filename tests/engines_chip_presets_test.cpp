@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// core/engines: the chip presets and how they map onto EngineSettings.
+// core/engines: the chip presets and how they map onto reSIDfp's and reSID's settings.
 
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
@@ -14,15 +14,19 @@
 namespace flipsid {
 namespace {
 
-TEST_CASE("chip presets: Default is the settings' defaults")
+TEST_CASE("chip presets: Default is the engines' defaults")
 {
-    const EngineSettings defaults;
-    CHECK(defaults.preset6581 == Preset6581::Default);
-    CHECK(defaults.preset8580 == Preset8580::Default);
+    const ReSidFpSettings residFp;
+    const ReSidSettings resid;
+    CHECK(residFp.preset6581 == Preset6581::Default);
+    CHECK(residFp.preset8580 == Preset8580::Default);
+    CHECK(resid.preset6581 == Preset6581::Default);
     REQUIRE(chipPreset(Preset6581::Default) != nullptr);
     REQUIRE(chipPreset(Preset8580::Default) != nullptr);
-    CHECK(chipPreset(Preset6581::Default)->values == chipValues(defaults, ChipModel::Mos6581));
-    CHECK(chipPreset(Preset8580::Default)->values == chipValues(defaults, ChipModel::Mos8580));
+    CHECK(chipPreset(Preset6581::Default)->values.residFp == residFp.mos6581);
+    CHECK(chipPreset(Preset8580::Default)->values.residFp == residFp.mos8580);
+    CHECK(chipPreset(Preset6581::Default)->values.resid == resid.mos6581);
+    CHECK(chipPreset(Preset8580::Default)->values.resid == resid.mos8580);
     CHECK(presets6581.front() == Preset6581::Default);
     CHECK(presets8580.front() == Preset8580::Default);
 }
@@ -47,9 +51,9 @@ TEST_CASE("chip presets: the calibrated values")
         REQUIRE(e.preset != nullptr);
         CAPTURE(e.name);
         CHECK(e.preset->name == e.name);
-        CHECK(e.preset->values.filterCurve == e.curve);
-        CHECK(e.preset->values.combinedWaveforms == e.waveforms);
-        CHECK(e.preset->values.residBias == e.bias);
+        CHECK(e.preset->values.residFp.filterCurve == e.curve);
+        CHECK(e.preset->values.residFp.combinedWaveforms == e.waveforms);
+        CHECK(e.preset->values.resid.bias == e.bias);
         CHECK_FALSE(e.preset->about.empty());
     }
 }
@@ -62,9 +66,12 @@ TEST_CASE("chip presets: every preset is valid in both engines, with its own nam
         const ChipPreset* p = chipPreset(preset);
         REQUIRE(p != nullptr);
         CAPTURE(p->name);
-        EngineSettings settings;
-        applyPreset(settings, preset);
-        CHECK(isValid(settings));
+        SidSound residFp = defaultSound(Engine::ReSidFp);
+        applyPreset(std::get<ReSidFpSettings>(residFp.values), preset);
+        CHECK(isValid(residFp));
+        SidSound resid = defaultSound(Engine::ReSid);
+        applyPreset(std::get<ReSidSettings>(resid.values), preset);
+        CHECK(isValid(resid));
         CHECK(presetName(preset) == p->name);
         CHECK(preset6581FromKey(p->key) == preset);
         // "Default" is on both lists; the others must be told apart.
@@ -78,9 +85,12 @@ TEST_CASE("chip presets: every preset is valid in both engines, with its own nam
         const ChipPreset* p = chipPreset(preset);
         REQUIRE(p != nullptr);
         CAPTURE(p->name);
-        EngineSettings settings;
-        applyPreset(settings, preset);
-        CHECK(isValid(settings));
+        SidSound residFp = defaultSound(Engine::ReSidFp);
+        applyPreset(std::get<ReSidFpSettings>(residFp.values), preset);
+        CHECK(isValid(residFp));
+        SidSound resid = defaultSound(Engine::ReSid);
+        applyPreset(std::get<ReSidSettings>(resid.values), preset);
+        CHECK(isValid(resid));
         CHECK(presetName(preset) == p->name);
         CHECK(preset8580FromKey(p->key) == preset);
         if (preset != Preset8580::Default) {
@@ -112,106 +122,94 @@ TEST_CASE("chip presets: keys ignore case, and unknown ones aren't found")
     CHECK_FALSE(preset6581FromKey("r33").has_value());
 }
 
-TEST_CASE("chip presets: picking one sets its model's settings for both engines")
+TEST_CASE("chip presets: picking one sets its model's values for the engine")
 {
-    EngineSettings settings;
-    settings.engine = Engine::ReSid; // the engine doesn't matter
-    settings.digiBoost = true;
+    ReSidFpSettings residFp;
+    applyPreset(residFp, Preset6581::R4Soasc);
+    CHECK(residFp.preset6581 == Preset6581::R4Soasc);
+    CHECK(residFp.mos6581.filterCurve == 0.06);
+    CHECK(residFp.mos6581.combinedWaveforms == CombinedWaveforms::Strong);
+    // The other model stays as it was.
+    CHECK(residFp.mos8580 == ReSidFpChip{});
+    CHECK(residFp.preset8580 == Preset8580::Default);
 
-    applyPreset(settings, Preset6581::R4Soasc);
-    CHECK(settings.preset6581 == Preset6581::R4Soasc);
-    CHECK(settings.filter6581Curve == 0.06);
-    CHECK(settings.combinedWaveforms6581 == CombinedWaveforms::Strong);
-    CHECK(settings.residBias6581 == -375.0);
+    ReSidSettings resid;
+    resid.fastSampling = true;
+    applyPreset(resid, Preset6581::R4Soasc);
+    applyPreset(resid, Preset8580::R5Soasc);
+    CHECK(resid.mos6581.bias == -375.0);
+    CHECK(resid.mos8580.bias == -2200.0);
+    CHECK(resid.preset8580 == Preset8580::R5Soasc);
+    CHECK(resid.fastSampling);
 
-    // The other model and everything else stay as they were.
-    EngineSettings expected;
-    expected.engine = Engine::ReSid;
-    expected.digiBoost = true;
-    setChipValues(expected, ChipModel::Mos6581, chipPreset(Preset6581::R4Soasc)->values);
-    expected.preset6581 = Preset6581::R4Soasc;
-    CHECK(settings == expected);
-
-    applyPreset(settings, Preset8580::R5Soasc);
-    CHECK(settings.preset8580 == Preset8580::R5Soasc);
-    CHECK(settings.filter8580Curve == 0.55);
-    CHECK(settings.residBias8580 == -2200.0);
-    CHECK(settings.preset6581 == Preset6581::R4Soasc);
-    CHECK(settings.filter6581Curve == 0.06);
-
-    // Back to Default: the settings' defaults again.
-    applyPreset(settings, Preset6581::Default);
-    applyPreset(settings, Preset8580::Default);
-    expected = EngineSettings{};
-    expected.engine = Engine::ReSid;
-    expected.digiBoost = true;
-    CHECK(settings == expected);
+    // Back to Default: the defaults again.
+    applyPreset(resid, Preset6581::Default);
+    applyPreset(resid, Preset8580::Default);
+    ReSidSettings expected;
+    expected.fastSampling = true;
+    CHECK(resid == expected);
 }
 
 TEST_CASE("chip presets: Custom keeps the values it's given")
 {
-    EngineSettings settings;
+    ReSidFpSettings settings;
     applyPreset(settings, Preset6581::R3Soasc);
-    settings.filter6581Curve = 0.62; // a hand edit, as the UI makes it
+    settings.mos6581.filterCurve = 0.62; // a hand edit, as the UI makes it
     applyPreset(settings, Preset6581::Custom);
     CHECK(settings.preset6581 == Preset6581::Custom);
-    CHECK(settings.filter6581Curve == 0.62);
-    CHECK(settings.residBias6581 == 700.0);
-    CHECK(isValid(settings));
+    CHECK(settings.mos6581.filterCurve == 0.62);
+    SidSound sound;
+    sound.values = settings;
+    CHECK(isValid(sound));
 }
 
 TEST_CASE("chip presets: a hand edit makes its own model Custom, if it changes anything")
 {
-    EngineSettings settings;
+    ReSidFpSettings settings;
     applyPreset(settings, Preset6581::R2Soasc);
     applyPreset(settings, Preset8580::R5Soasc);
 
     // The same values: nothing changes, the presets keep their names.
-    editChipValues(settings, ChipModel::Mos6581, chipValues(settings, ChipModel::Mos6581));
+    editChip(settings, ChipModel::Mos6581, chipValues(settings, ChipModel::Mos6581));
     CHECK(settings.preset6581 == Preset6581::R2Soasc);
 
-    // Any one setting of a model, in either engine.
-    ChipValues values = chipValues(settings, ChipModel::Mos6581);
-    values.residBias = 300.0; // reSID's, while reSIDfp may be the engine
-    editChipValues(settings, ChipModel::Mos6581, values);
+    ReSidFpChip values = chipValues(settings, ChipModel::Mos6581);
+    values.filterCurve = 0.4;
+    editChip(settings, ChipModel::Mos6581, values);
     CHECK(settings.preset6581 == Preset6581::Custom);
-    CHECK(settings.residBias6581 == 300.0);
-    CHECK(settings.filter6581Curve == 0.37);
+    CHECK(settings.mos6581.filterCurve == 0.4);
     CHECK(settings.preset8580 == Preset8580::R5Soasc);
 
     values = chipValues(settings, ChipModel::Mos8580);
     values.combinedWaveforms = CombinedWaveforms::Strong;
-    editChipValues(settings, ChipModel::Mos8580, values);
+    editChip(settings, ChipModel::Mos8580, values);
     CHECK(settings.preset8580 == Preset8580::Custom);
-    CHECK(settings.combinedWaveforms8580 == CombinedWaveforms::Strong);
+    CHECK(settings.mos8580.combinedWaveforms == CombinedWaveforms::Strong);
 
     // Picking a preset again replaces the hand edits.
     applyPreset(settings, Preset6581::R2Soasc);
-    CHECK(settings.residBias6581 == 250.0);
+    CHECK(settings.mos6581.filterCurve == 0.37);
     CHECK(settings.preset6581 == Preset6581::R2Soasc);
 
-    const EngineSettings before = settings;
-    editChipValues(settings, ChipModel::Auto, ChipValues{.filterCurve = 0.9});
+    const ReSidFpSettings before = settings;
+    editChip(settings, ChipModel::Auto, ReSidFpChip{.filterCurve = 0.9});
     CHECK(settings == before);
+
+    ReSidSettings resid;
+    applyPreset(resid, Preset6581::R3Soasc);
+    editChip(resid, ChipModel::Mos6581, ReSidChip{.bias = 300.0});
+    CHECK(resid.preset6581 == Preset6581::Custom);
+    CHECK(resid.mos6581.bias == 300.0);
 }
 
-TEST_CASE("chip presets: a model's values read and write its own settings only")
+TEST_CASE("chip presets: a model's values are its own")
 {
-    EngineSettings settings;
-    const ChipValues values{.filterCurve = 0.25, .combinedWaveforms = CombinedWaveforms::Weak,
-                            .residBias = -1000.0};
-    setChipValues(settings, ChipModel::Mos8580, values);
-    CHECK(settings.filter8580Curve == 0.25);
-    CHECK(settings.combinedWaveforms8580 == CombinedWaveforms::Weak);
-    CHECK(settings.residBias8580 == -1000.0);
-    CHECK(chipValues(settings, ChipModel::Mos8580) == values);
-    CHECK(chipValues(settings, ChipModel::Mos6581) == ChipValues{});
-
-    // Auto isn't a model: nothing to read or write.
-    const EngineSettings before = settings;
-    setChipValues(settings, ChipModel::Auto, ChipValues{.filterCurve = 0.9});
-    CHECK(settings == before);
-    CHECK(chipValues(settings, ChipModel::Auto) == ChipValues{});
+    ReSidSettings settings;
+    settings.mos8580.bias = -1000.0;
+    CHECK(chipValues(settings, ChipModel::Mos8580).bias == -1000.0);
+    CHECK(chipValues(settings, ChipModel::Mos6581) == ReSidChip{});
+    // Auto stands for the 6581.
+    CHECK(&chipValues(settings, ChipModel::Auto) == &settings.mos6581);
 }
 
 TEST_CASE("chip presets: combined waveform names")

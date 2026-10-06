@@ -4,7 +4,9 @@
 #include "file_dialogs.h"
 #include "window_sheet.h"
 
+#include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/log/log.h>
 #include <flipsid/player/file_name_subtune.h>
 #include <flipsid/ui/context.h>
@@ -41,6 +43,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace flipsid {
@@ -1061,12 +1064,66 @@ void App::runDebugAction()
     // The same commands the UI would give.
     ui::Commands commands;
     if (action == "ab") {
-        // The profile's engine, then the first other one, as the Engine panel offers them.
-        if (const auto engine = ui::toggledCompare(playingProfile_.profile.engine.engine, abEngine_)) {
-            commands.compareEngine = engine;
-        } else {
+        // Compare with the last compared profile (or the next one), then back.
+        if (compareProfile_) {
             commands.endCompare = true;
+        } else {
+            commands.compareProfile =
+                ui::compareCandidate(*profiles_, playingProfile_.profile.id, lastCompared_);
         }
+    } else if (action == "draft" || action == "engine") {
+        // A hand edit of the playing profile, as the Engine panel makes one: the filter
+        // curve, bias or first Lankila value nudged; or the engine segment's next engine.
+        if (const Profile* playing = profiles_->playable(playingProfile_.profile.id)) {
+            Profile draft = *playing;
+            if (action == "engine") {
+                const auto next = (static_cast<std::size_t>(draft.sound.engine()) + 1) %
+                                  ui::allEngines.size();
+                switchEngine(draft.sound, ui::allEngines[next]);
+            } else if (auto* fp = std::get_if<ReSidFpSettings>(&draft.sound.values)) {
+                ReSidFpChip chip = chipValues(*fp, draft.model);
+                chip.filterCurve = chip.filterCurve >= 0.9 ? 0.1 : chip.filterCurve + 0.1;
+                editChip(*fp, draft.model, chip);
+            } else if (auto* r = std::get_if<ReSidSettings>(&draft.sound.values)) {
+                ReSidChip chip = chipValues(*r, draft.model);
+                chip.bias = chip.bias >= 1000.0 ? -1000.0 : chip.bias + 250.0;
+                editChip(*r, draft.model, chip);
+            } else if (auto* l = std::get_if<LankilaSettings>(&draft.sound.values)) {
+                if (draft.model == ChipModel::Mos8580) {
+                    Lankila8580 values = l->mos8580;
+                    values.k = values.k >= 15.0 ? 2.0 : values.k + 1.0;
+                    editLankila8580(*l, values);
+                } else {
+                    Lankila6581 values = l->mos6581;
+                    values.attenuation = values.attenuation >= 0.9 ? 0.2 : values.attenuation + 0.1;
+                    editLankila6581(*l, values);
+                }
+            }
+            normalize(draft);
+            commands.profileDraft = std::move(draft);
+        }
+    } else if (action == "save") {
+        commands.saveProfile = playingProfile_.profile.id;
+    } else if (action == "saveas") {
+        commands.saveProfileAs = ui::Commands::SaveAs{playingProfile_.profile.id,
+                                                      playingProfile_.profile.name + " copy", true};
+    } else if (action == "revert") {
+        commands.revertProfile = playingProfile_.profile.id;
+    } else if (action == "restore") {
+        commands.restoreProfiles = false; // "Keep mine" for any clash
+    } else if (action == "askrestore") {
+        mainWindow_.askRestoreProfiles();
+        scheduler_.requestFrame();
+    } else if (action == "asksaveas") {
+        mainWindow_.askSaveProfileAs();
+        scheduler_.requestFrame();
+    } else if (action == "askdelete") {
+        mainWindow_.askDeleteProfile();
+        scheduler_.requestFrame();
+    } else if (action == "stereo") {
+        commands.stereo = !settings_.stereo;
+    } else if (action == "clock") {
+        commands.forcedClock = static_cast<ClockMode>((static_cast<int>(settings_.clock) + 1) % 3);
     } else if (action == "play" || action == "pause") {
         if ((player_->snapshot().state == PlayState::Playing) == (action == "pause")) {
             commands.playPause = true;
@@ -1349,6 +1406,7 @@ ui::OutputView App::outputView() const
     view.latencyMs = view.sampleRate != 0 ? activeDevice_.latencyFrames * 1000 / view.sampleRate : 0;
     view.bufferMs = outputParams_.bufferMs;
     view.error = outputError_;
+    view.stereo = settings_.stereo;
     return view;
 }
 

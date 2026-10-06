@@ -18,6 +18,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace flipsid::ui {
@@ -213,11 +214,11 @@ TEST_CASE("ui format: what the playing session emulates, and why")
     }
     SUBCASE("forced chip and clock, reSID with its options")
     {
-        s.engine.engine = Engine::ReSid;
-        s.engine.sampling = Sampling::Interpolate;
-        s.engine.fastSampling = true;
-        s.engine.filter = false;
-        s.engine.digiBoost = true;
+        s.engine.sound = defaultSound(Engine::ReSid);
+        s.engine.sound.sampling = Sampling::Interpolate;
+        std::get<ReSidSettings>(s.engine.sound.values).fastSampling = true;
+        s.engine.sound.filter = false;
+        s.engine.sound.digiBoost = true;
         s.chips[0] = ChipModel::Mos8580;
         s.chipOrigins[0] = ModelOrigin::Forced;
         s.clock = ClockMode::Ntsc;
@@ -228,8 +229,7 @@ TEST_CASE("ui format: what the playing session emulates, and why")
     }
     SUBCASE("digi boost and fast sampling only where they apply")
     {
-        s.engine.digiBoost = true;    // no 8580 plays
-        s.engine.fastSampling = true; // reSIDfp has none
+        s.engine.sound.digiBoost = true; // no 8580 plays
         CHECK(emulatedAs(s).starts_with("reSIDfp, resample \xC2\xB7 6581"));
     }
     SUBCASE("chips that share a reason share it")
@@ -257,12 +257,13 @@ TEST_CASE("ui format: what the playing session emulates, and why")
     }
     SUBCASE("chips show their presets")
     {
-        applyPreset(s.engine, Preset6581::R3Soasc);
+        auto& fp = std::get<ReSidFpSettings>(s.engine.sound.values);
+        applyPreset(fp, Preset6581::R3Soasc);
         CHECK(emulatedAs(s) == "reSIDfp, resample \xC2\xB7 6581R3 (SOASC) (from the tune) "
                                "\xC2\xB7 PAL (from the tune) \xC2\xB7 44.1 kHz");
         // Each chip its own model's; an 8580 preset alone changes nothing for a 6581.
-        s.engine.preset6581 = Preset6581::Custom;
-        applyPreset(s.engine, Preset8580::R5Soasc);
+        fp.preset6581 = Preset6581::Custom;
+        applyPreset(fp, Preset8580::R5Soasc);
         s.sidCount = 2;
         s.chips = {ChipModel::Mos6581, ChipModel::Mos8580, ChipModel::Mos6581};
         s.chipOrigins = {ModelOrigin::Forced, ModelOrigin::Forced, ModelOrigin::Forced};
@@ -284,8 +285,8 @@ TEST_CASE("ui format: what plays, with the profile's reasons")
     s.clock = ClockMode::Pal;
     s.clockOrigin = ModelOrigin::Unknown;
     s.sampleRate = 48000;
-    s.engine.engine = Engine::ReSid;
-    applyPreset(s.engine, Preset6581::R4Soasc);
+    s.engine.sound = defaultSound(Engine::ReSid);
+    applyPreset(std::get<ReSidSettings>(s.engine.sound.values), Preset6581::R4Soasc);
 
     PlayingProfile profile;
     profile.id = "6bf9a649-0ee7-4561-a08f-94079cf2a893";
@@ -294,7 +295,7 @@ TEST_CASE("ui format: what plays, with the profile's reasons")
     profile.clockSource = ClockSource::Preferred;
 
     // Nothing heard yet: the engine that will play.
-    s.requestedEngine.engine = Engine::ReSidFp;
+    s.requestedEngine.sound = defaultSound(Engine::ReSidFp);
     CHECK(playingStatus(s, profile).line == "reSIDfp resample");
     CHECK(emulatedAs(s, profile).empty());
 
@@ -314,11 +315,24 @@ TEST_CASE("ui format: what plays, with the profile's reasons")
     CHECK(status.details.find("C64 ROMs: none") != std::string::npos);
     CHECK(status.details.find("Comparing") == std::string::npos);
 
-    profile.abEngine = Engine::ReSidFp;
-    CHECK(playingStatus(s, profile).details.find("Comparing: playing with reSIDfp") !=
-          std::string::npos);
+    // A draft plays: said in the line and the details.
+    profile.modified = true;
+    CHECK(playingStatus(s, profile).line.starts_with("My 6581 (modified) \xC2\xB7 "));
+    CHECK(playingStatus(s, profile).details.starts_with(
+        "Profile: My 6581 (modified, not saved), the default for 6581 tunes\n"));
+    profile.modified = false;
 
-    CHECK(clockSourceText(ClockSource::Profile, tune.get()) == "the profile's");
+    // Comparing: the compared profile is what's heard.
+    profile.comparingId = "3a3403c9-1a2a-47dc-a7a5-c9ded24f207f";
+    profile.comparingName = "reSIDfp \xC2\xB7 SOASC 6581R3";
+    const PlayingStatus comparing = playingStatus(s, profile);
+    CHECK(comparing.line.starts_with("reSIDfp \xC2\xB7 SOASC 6581R3 \xC2\xB7 "));
+    CHECK(comparing.details.starts_with(
+        "Profile: reSIDfp \xC2\xB7 SOASC 6581R3, compared with \"My 6581\"\n"));
+    CHECK(comparing.details.find("Comparing: playing \"reSIDfp \xC2\xB7 SOASC 6581R3\" instead "
+                                 "of \"My 6581\"") != std::string::npos);
+
+    CHECK(clockSourceText(ClockSource::Forced, tune.get()) == "forced (Defaults)");
     CHECK(clockSourceText(ClockSource::Tune, tune.get()) == "from the tune");
     tune->clock = TuneInfo::Clock::Any;
     CHECK(clockSourceText(ClockSource::Preferred, tune.get()) == "default; the tune says PAL/NTSC");
@@ -331,54 +345,62 @@ TEST_CASE("ui format: what plays, with the profile's reasons")
 
 TEST_CASE("ui format: a chip model with its preset, and a preset's values")
 {
-    EngineSettings settings;
-    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581");
-    CHECK(chipWithPreset(settings, ChipModel::Mos8580) == "8580");
-    applyPreset(settings, Preset6581::R4Soasc);
-    applyPreset(settings, Preset8580::Custom);
-    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581R4 (SOASC)");
-    CHECK(chipWithPreset(settings, ChipModel::Mos8580) == "8580 custom");
+    SidSound sound;
+    CHECK(chipWithPreset(sound, ChipModel::Mos6581) == "6581");
+    CHECK(chipWithPreset(sound, ChipModel::Mos8580) == "8580");
+    auto& fp = std::get<ReSidFpSettings>(sound.values);
+    applyPreset(fp, Preset6581::R4Soasc);
+    applyPreset(fp, Preset8580::Custom);
+    CHECK(chipWithPreset(sound, ChipModel::Mos6581) == "6581R4 (SOASC)");
+    CHECK(chipWithPreset(sound, ChipModel::Mos8580) == "8580 custom");
 
-    const ChipValues r4 = chipPreset(Preset6581::R4Soasc)->values;
-    CHECK(chipValuesText(r4, Engine::ReSidFp) == "curve 0.06, strong combined waveforms");
-    CHECK(chipValuesText(r4, Engine::ReSid) == "bias -375 mV");
-    CHECK(chipValuesText(chipPreset(Preset6581::R3Soasc)->values, Engine::ReSid) ==
-          "bias +700 mV");
+    const SoascValues& r4 = chipPreset(Preset6581::R4Soasc)->values;
+    CHECK(chipValuesText(r4.residFp) == "curve 0.06, strong combined waveforms");
+    CHECK(chipValuesText(r4.resid) == "bias -375 mV");
+    CHECK(chipValuesText(chipPreset(Preset6581::R3Soasc)->values.resid) == "bias +700 mV");
 }
 
-TEST_CASE("ui format: engine summaries show what applies to the engine")
+TEST_CASE("ui format: engine summaries show the sound's engine and what isn't its default")
 {
     EngineSettings settings;
     CHECK(engineSummary(settings) == "reSIDfp resample, filter on, chip Auto, clock Auto");
 
-    settings.engine = Engine::ReSid;
-    settings.sampling = Sampling::Interpolate;
-    settings.fastSampling = true;
-    settings.dither = true;
-    settings.residBias6581 = 200.0;
-    settings.residBias8580 = -1500.0;
-    settings.filter6581Curve = 0.7; // reSIDfp only: not shown
-    settings.chip = ChipModel::Mos8580;
+    settings.sound = defaultSound(Engine::ReSid);
+    settings.sound.sampling = Sampling::Interpolate;
+    auto& resid = std::get<ReSidSettings>(settings.sound.values);
+    resid.fastSampling = true;
+    resid.dither = true;
+    editChip(resid, ChipModel::Mos6581, ReSidChip{.bias = 200.0});
+    editChip(resid, ChipModel::Mos8580, ReSidChip{.bias = -1500.0});
     settings.clock = ClockMode::Ntsc;
-    settings.digiBoost = true;
-    CHECK(engineSummary(settings) == "reSID interpolate fast, dither, filter on, 6581 bias 200 mV, "
-                                     "8580 bias -1500 mV, chip 8580, clock NTSC, digi boost");
-
-    settings.engine = Engine::ReSidFp;
-    settings.filter = false;
-    CHECK(engineSummary(settings) == "reSIDfp interpolate, filter off, 6581 curve 0.70, chip 8580, "
-                                     "clock NTSC, digi boost");
-
-    // Presets by name, then the values that differ from the defaults, for this engine.
-    settings = EngineSettings{};
-    applyPreset(settings, Preset6581::R4Soasc);
-    applyPreset(settings, Preset8580::Custom);
+    settings.sound.digiBoost = true;
     CHECK(engineSummary(settings) ==
-          "reSIDfp resample, filter on, 6581R4 (SOASC), 8580 custom, 6581 curve 0.06, 6581 "
-          "combined waveforms strong, chip Auto, clock Auto");
-    settings.engine = Engine::ReSid;
-    CHECK(engineSummary(settings) == "reSID resample, filter on, 6581R4 (SOASC), 8580 custom, "
-                                     "6581 bias -375 mV, chip Auto, clock Auto");
+          "reSID interpolate fast, dither, filter on, 6581 custom, 6581 bias 200 mV, 8580 custom, "
+          "8580 bias -1500 mV, chip Auto, clock NTSC, digi boost");
+    // A forced chip: only that model's, as a profile plays it.
+    settings.chip = ChipModel::Mos8580;
+    CHECK(engineSummary(settings) == "reSID interpolate fast, dither, filter on, 8580 custom, "
+                                     "8580 bias -1500 mV, chip 8580, clock NTSC, digi boost");
+    settings.chip = ChipModel::Mos6581;
+    settings.stereo = false;
+    CHECK(engineSummary(settings) == "reSID interpolate fast, dither, filter on, 6581 custom, "
+                                     "6581 bias 200 mV, chip 6581, clock NTSC, mono");
+
+    // Presets by name, then the values that differ from the defaults.
+    settings = EngineSettings{};
+    applyPreset(std::get<ReSidFpSettings>(settings.sound.values), Preset6581::R4Soasc);
+    CHECK(engineSummary(settings) ==
+          "reSIDfp resample, filter on, 6581R4 (SOASC), 6581 curve 0.06, 6581 combined waveforms "
+          "strong, chip Auto, clock Auto");
+
+    // A profile's sound, for the log.
+    CHECK(soundSummary(settings.sound, ChipModel::Mos8580) == "reSIDfp resample, filter on");
+    settings.sound.digiBoost = true;
+    CHECK(soundSummary(settings.sound, ChipModel::Mos8580) ==
+          "reSIDfp resample, filter on, digi boost");
+    CHECK(soundSummary(settings.sound, ChipModel::Mos6581) ==
+          "reSIDfp resample, filter on, 6581R4 (SOASC), 6581 curve 0.06, 6581 combined waveforms "
+          "strong");
 }
 
 TEST_CASE("ui format: relative seeks add up while a seek is on its way, and stop at 0")
@@ -425,137 +447,73 @@ TEST_CASE("ui format: volume in decibels")
 
 TEST_CASE("ui engine controls: each engine offers only its own settings")
 {
-    EngineSettings settings;
-    settings.engine = Engine::ReSidFp;
-    EngineControls controls = engineControls(settings, {});
+    EngineControls controls = engineControls(defaultSound(Engine::ReSidFp));
     CHECK(controls.filterCurves);
     CHECK(controls.combinedWaveforms);
     CHECK_FALSE(controls.filterBias);
     CHECK_FALSE(controls.dither);
     CHECK_FALSE(controls.fastSampling);
+    CHECK_FALSE(controls.lankilaFilter);
 
-    settings.engine = Engine::ReSid;
-    controls = engineControls(settings, {});
+    controls = engineControls(defaultSound(Engine::ReSid));
     CHECK_FALSE(controls.filterCurves);
     CHECK_FALSE(controls.combinedWaveforms);
     CHECK(controls.filterBias);
     CHECK(controls.dither);
     CHECK(controls.fastSampling);
 
+    controls = engineControls(defaultSound(Engine::Lankila));
+    CHECK(controls.lankilaFilter);
+    CHECK_FALSE(controls.filterCurves);
+    CHECK_FALSE(controls.filterBias);
+
     // The same as the engines' own capabilities, so a new engine can't be half wired up.
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
-        settings.engine = engine;
-        controls = engineControls(settings, {});
+    for (const Engine engine : allEngines) {
+        controls = engineControls(defaultSound(engine));
         const EngineCaps caps = engineCaps(engine);
         CHECK(controls.filterCurves == caps.filterCurves);
         CHECK(controls.combinedWaveforms == caps.combinedWaveforms);
         CHECK(controls.filterBias == caps.bias);
         CHECK(controls.dither == caps.dither);
         CHECK(controls.fastSampling == caps.fastSampling);
+        CHECK(controls.lankilaFilter == caps.lankilaFilter);
     }
 }
 
 TEST_CASE("ui engine controls: filter tuning needs the filter")
 {
-    EngineSettings settings;
-    CHECK(engineControls(settings, {}).filterTuning);
-    settings.filter = false;
-    CHECK_FALSE(engineControls(settings, {}).filterTuning);
-    settings.engine = Engine::ReSid;
-    CHECK_FALSE(engineControls(settings, {}).filterTuning);
-}
-
-TEST_CASE("ui engine controls: chip-specific settings know whether the tune uses them")
-{
-    EngineSettings settings;
-    // Nothing playing: everything may matter for the next tune.
-    EngineControls controls = engineControls(settings, {});
-    CHECK(controls.uses6581);
-    CHECK(controls.uses8580);
-
-    const std::array<ChipModel, 1> sid8580{ChipModel::Mos8580};
-    controls = engineControls(settings, sid8580);
-    CHECK_FALSE(controls.uses6581);
-    CHECK(controls.uses8580);
-
-    const std::array<ChipModel, 2> mixed{ChipModel::Mos6581, ChipModel::Mos8580};
-    controls = engineControls(settings, mixed);
-    CHECK(controls.uses6581);
-    CHECK(controls.uses8580);
-
-    // A forced chip decides, whatever still plays during the switch to it.
-    settings.chip = ChipModel::Mos6581;
-    controls = engineControls(settings, sid8580);
-    CHECK(controls.uses6581);
-    CHECK_FALSE(controls.uses8580);
-    settings.chip = ChipModel::Mos8580;
-    controls = engineControls(settings, {});
-    CHECK_FALSE(controls.uses6581);
-    CHECK(controls.uses8580);
+    SidSound sound;
+    CHECK(engineControls(sound).filterTuning);
+    sound.filter = false;
+    CHECK_FALSE(engineControls(sound).filterTuning);
 }
 
 TEST_CASE("ui engine controls: a slider that moved makes its chip Custom, drawing it doesn't")
 {
-    EngineSettings settings;
-    applyPreset(settings, Preset6581::R2Soasc); // curve 0.37: no float holds it
-    applyPreset(settings, Preset8580::R5Soasc);
-    const EngineSettings preset = settings;
+    ReSidFpSettings fp;
+    applyPreset(fp, Preset6581::R2Soasc); // curve 0.37: no float holds it
+    const ReSidFpSettings fpPreset = fp;
+    ReSidSettings resid;
+    applyPreset(resid, Preset8580::R5Soasc);
+    const ReSidSettings residPreset = resid;
 
     // What the slider shows, handed back unmoved.
-    CHECK_FALSE(applySliderValue(settings, ChipModel::Mos6581, &ChipValues::filterCurve,
-                                 static_cast<float>(settings.filter6581Curve)));
-    CHECK_FALSE(applySliderValue(settings, ChipModel::Mos8580, &ChipValues::residBias,
-                                 static_cast<float>(settings.residBias8580)));
-    CHECK(settings == preset);
-    CHECK(settings.filter6581Curve == 0.37);
+    CHECK_FALSE(applySliderValue(fp, ChipModel::Mos6581, &ReSidFpChip::filterCurve,
+                                 static_cast<float>(fp.mos6581.filterCurve)));
+    CHECK_FALSE(applySliderValue(resid, ChipModel::Mos8580, &ReSidChip::bias,
+                                 static_cast<float>(resid.mos8580.bias)));
+    CHECK(fp == fpPreset);
+    CHECK(resid == residPreset);
 
     // Moved: that model's preset is Custom, the other keeps its own.
-    CHECK(applySliderValue(settings, ChipModel::Mos6581, &ChipValues::filterCurve, 0.4f));
-    CHECK(settings.filter6581Curve == doctest::Approx(0.4));
-    CHECK(settings.preset6581 == Preset6581::Custom);
-    CHECK(settings.residBias6581 == 250.0);
-    CHECK(settings.preset8580 == Preset8580::R5Soasc);
+    CHECK(applySliderValue(fp, ChipModel::Mos6581, &ReSidFpChip::filterCurve, 0.4f));
+    CHECK(fp.mos6581.filterCurve == doctest::Approx(0.4));
+    CHECK(fp.preset6581 == Preset6581::Custom);
+    CHECK(fp.preset8580 == Preset8580::Default);
 
-    CHECK(applySliderValue(settings, ChipModel::Mos8580, &ChipValues::residBias, -1000.0f));
-    CHECK(settings.residBias8580 == -1000.0);
-    CHECK(settings.preset8580 == Preset8580::Custom);
-}
-
-TEST_CASE("ui engine controls: A/B offers the other two engines, and the shortcut toggles")
-{
-    CHECK(compareEngines(Engine::ReSidFp) == std::array{Engine::ReSid, Engine::Lankila});
-    CHECK(compareEngines(Engine::ReSid) == std::array{Engine::ReSidFp, Engine::Lankila});
-    CHECK(compareEngines(Engine::Lankila) == std::array{Engine::ReSidFp, Engine::ReSid});
-    for (const Engine engine : allEngines) {
-        const std::string name(engineName(engine));
-        CAPTURE(name);
-        const auto others = compareEngines(engine);
-        CHECK(std::ranges::find(others, engine) == others.end());
-        CHECK(others[0] != others[1]);
-        // The shortcut: the first other engine, then back.
-        CHECK(toggledCompare(engine, std::nullopt) == others[0]);
-        CHECK_FALSE(toggledCompare(engine, others[1]).has_value());
-    }
-    // reSIDfp and reSID stay each other's first choice, as before Lankila.
-    CHECK(toggledCompare(Engine::ReSidFp, std::nullopt) == Engine::ReSid);
-    CHECK(toggledCompare(Engine::ReSid, std::nullopt) == Engine::ReSidFp);
-}
-
-TEST_CASE("ui engine controls: Lankila offers its own filter values and presets")
-{
-    EngineSettings settings;
-    for (const Engine engine : allEngines) {
-        settings.engine = engine;
-        CHECK(engineControls(settings, {}).lankilaFilter == engineCaps(engine).lankilaFilter);
-    }
-    settings.engine = Engine::Lankila;
-    const EngineControls controls = engineControls(settings, {});
-    CHECK(controls.lankilaFilter);
-    CHECK_FALSE(controls.filterCurves);
-    CHECK_FALSE(controls.combinedWaveforms);
-    CHECK_FALSE(controls.filterBias);
-    CHECK_FALSE(controls.dither);
-    CHECK_FALSE(controls.fastSampling);
+    CHECK(applySliderValue(resid, ChipModel::Mos8580, &ReSidChip::bias, -1000.0f));
+    CHECK(resid.mos8580.bias == -1000.0);
+    CHECK(resid.preset8580 == Preset8580::Custom);
 }
 
 template <typename Values>
@@ -629,14 +587,14 @@ TEST_CASE("ui engine controls: the fields show every preset's values to 0.01 %")
 
 TEST_CASE("ui engine controls: a typed Lankila value is clamped, and makes its model Custom")
 {
-    EngineSettings settings;
+    LankilaSettings settings;
     const auto grue = lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488");
     const auto trurl = lankilaPresetFromKey(ChipModel::Mos8580, "trurl-8580r5-1489");
     REQUIRE(grue);
     REQUIRE(trurl);
     applyLankilaPreset(settings, ChipModel::Mos6581, *grue);
     applyLankilaPreset(settings, ChipModel::Mos8580, *trurl);
-    const EngineSettings preset = settings;
+    const LankilaSettings preset = settings;
 
     const auto field6581 = [](std::string_view ini) {
         const auto fields = lankilaFields6581();
@@ -648,31 +606,33 @@ TEST_CASE("ui engine controls: a typed Lankila value is clamped, and makes its m
     };
 
     // The value it had, typed again: no edit.
-    CHECK_FALSE(commitLankilaValue(settings, field6581("Type3Offset"), settings.lankila6581.offset));
-    CHECK_FALSE(commitLankilaValue(settings, field8580("Type4K"), settings.lankila8580.k));
+    CHECK_FALSE(commitLankilaValue(settings, field6581("Type3Offset"), settings.mos6581.offset));
+    CHECK_FALSE(commitLankilaValue(settings, field8580("Type4K"), settings.mos8580.k));
     // Not a number: ignored.
     CHECK_FALSE(commitLankilaValue(settings, field6581("Type3Steepness"), std::nan("")));
     CHECK(settings == preset);
 
     // A new value: that model is Custom, the other keeps its preset.
     CHECK(commitLankilaValue(settings, field6581("Type3Offset"), 2.0e8));
-    CHECK(settings.lankila6581.offset == 2.0e8);
-    CHECK(settings.lankilaPreset6581 == LankilaPreset::Custom);
-    CHECK(settings.lankilaPreset8580 == *trurl);
-    CHECK(settings.lankila6581.baseResistance == preset.lankila6581.baseResistance);
+    CHECK(settings.mos6581.offset == 2.0e8);
+    CHECK(settings.preset6581 == LankilaPreset::Custom);
+    CHECK(settings.preset8580 == *trurl);
+    CHECK(settings.mos6581.baseResistance == preset.mos6581.baseResistance);
 
     // Out of range: clamped to its end, whichever way.
     CHECK(commitLankilaValue(settings, field6581("VoiceNonlinearity"), 0.5));
-    CHECK(settings.lankila6581.voiceNonlinearity == lankilaRanges6581.voiceNonlinearity.min);
+    CHECK(settings.mos6581.voiceNonlinearity == lankilaRanges6581.voiceNonlinearity.min);
     CHECK(commitLankilaValue(settings, field6581("Type3BaseResistance"), 1e30));
-    CHECK(settings.lankila6581.baseResistance == lankilaRanges6581.baseResistance.max);
+    CHECK(settings.mos6581.baseResistance == lankilaRanges6581.baseResistance.max);
     CHECK(commitLankilaValue(settings, field8580("Type4B"), -12.5)); // unstable below 0
-    CHECK(settings.lankila8580.b == 0.0);
-    CHECK(settings.lankilaPreset8580 == LankilaPreset::Custom);
+    CHECK(settings.mos8580.b == 0.0);
+    CHECK(settings.preset8580 == LankilaPreset::Custom);
     CHECK(commitLankilaValue(settings, field8580("Type4K"), INFINITY));
-    CHECK(settings.lankila8580.k == lankilaRanges8580.k.max);
+    CHECK(settings.mos8580.k == lankilaRanges8580.k.max);
+    SidSound sound;
+    sound.values = settings;
     std::string why;
-    CHECK(isValid(settings, &why));
+    CHECK(isValid(sound, &why));
 
     // Clamped to what it already was: no edit.
     CHECK_FALSE(commitLankilaValue(settings, field8580("Type4B"), -1.0));
@@ -689,38 +649,38 @@ TEST_CASE("ui engine controls: a Lankila field left untouched isn't an edit")
     // Tab, Escape): that must keep the exact value and the preset.
     for (std::size_t i = 0; i < lankilaPresets6581().size(); ++i) {
         CAPTURE(lankilaPresets6581()[i].info.name);
-        EngineSettings settings;
+        LankilaSettings settings;
         applyLankilaPreset(settings, ChipModel::Mos6581, static_cast<LankilaPreset>(i));
-        const EngineSettings before = settings;
+        const LankilaSettings before = settings;
         for (const LankilaField<Lankila6581>& field : lankilaFields6581()) {
             CAPTURE(field.label);
-            const double value = settings.lankila6581.*field.value;
+            const double value = settings.mos6581.*field.value;
             CHECK_FALSE(commitLankilaValue(settings, field, shown(field, value)));
         }
         CHECK(settings == before);
     }
     for (std::size_t i = 0; i < lankilaPresets8580().size(); ++i) {
         CAPTURE(lankilaPresets8580()[i].info.name);
-        EngineSettings settings;
+        LankilaSettings settings;
         applyLankilaPreset(settings, ChipModel::Mos8580, static_cast<LankilaPreset>(i));
-        const EngineSettings before = settings;
+        const LankilaSettings before = settings;
         for (const LankilaField<Lankila8580>& field : lankilaFields8580()) {
             CAPTURE(field.label);
-            const double value = settings.lankila8580.*field.value;
+            const double value = settings.mos8580.*field.value;
             CHECK_FALSE(commitLankilaValue(settings, field, shown(field, value)));
         }
         CHECK(settings == before);
     }
 
     // A typed value the format rounds is kept as typed when its field is left again.
-    EngineSettings settings;
+    LankilaSettings settings;
     const auto fields = lankilaFields6581();
     const LankilaField<Lankila6581>& attenuation =
         *std::ranges::find(fields, "DistortionRate", &LankilaField<Lankila6581>::iniName);
     CHECK(commitLankilaValue(settings, attenuation, 0.555));
-    CHECK(settings.lankila6581.attenuation == 0.555);
+    CHECK(settings.mos6581.attenuation == 0.555);
     CHECK_FALSE(commitLankilaValue(settings, attenuation, shown(attenuation, 0.555)));
-    CHECK(settings.lankila6581.attenuation == 0.555);
+    CHECK(settings.mos6581.attenuation == 0.555);
 }
 
 TEST_CASE("ui engine controls: Lankila's presets group by who measured the chip")
@@ -749,18 +709,17 @@ TEST_CASE("ui engine controls: Lankila's presets group by who measured the chip"
 TEST_CASE("ui format: Lankila's presets, values and cutoffs")
 {
     EngineSettings settings;
-    settings.engine = Engine::Lankila;
-    // The SOASC presets mean nothing to Lankila.
-    applyPreset(settings, Preset6581::R4Soasc);
-    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581");
+    settings.sound = defaultSound(Engine::Lankila);
+    auto& lankila = std::get<LankilaSettings>(settings.sound.values);
+    CHECK(chipWithPreset(settings.sound, ChipModel::Mos6581) == "6581");
     CHECK(engineSummary(settings) == "Lankila resample, filter on, chip Auto, clock Auto");
 
     const auto grue = lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488");
     REQUIRE(grue);
-    applyLankilaPreset(settings, ChipModel::Mos6581, *grue);
-    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581R4AR 3488 (Grue)");
-    CHECK(chipWithPreset(settings, ChipModel::Mos8580) == "8580");
-    CHECK(lankilaValuesText(settings.lankila6581) ==
+    applyLankilaPreset(lankila, ChipModel::Mos6581, *grue);
+    CHECK(chipWithPreset(settings.sound, ChipModel::Mos6581) == "6581R4AR 3488 (Grue)");
+    CHECK(chipWithPreset(settings.sound, ChipModel::Mos8580) == "8580");
+    CHECK(lankilaValuesText(lankila.mos6581) ==
           "distortion 0.5 / 3.3e6, voice nonlinearity 0.96, Type3 1.45e6 / 1.75e8 / 1.0055 / "
           "10000");
     CHECK(lankilaValuesText(Lankila8580{}) == "Type4 k 5.5, b 20");
@@ -770,22 +729,17 @@ TEST_CASE("ui format: Lankila's presets, values and cutoffs")
     // Hand-edited values are spelled out, since no name says what they are.
     Lankila8580 values;
     values.k = 6.0;
-    editLankila8580(settings, values);
-    CHECK(chipWithPreset(settings, ChipModel::Mos8580) == "8580 custom");
+    editLankila8580(lankila, values);
+    CHECK(chipWithPreset(settings.sound, ChipModel::Mos8580) == "8580 custom");
     CHECK(engineSummary(settings) ==
           "Lankila resample, filter on, 6581R4AR 3488 (Grue), 8580 custom (Type4 k 6, b 20), "
           "chip Auto, clock Auto");
 
-    // Back on reSIDfp, the SOASC preset is what counts again.
-    settings.engine = Engine::ReSidFp;
-    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581R4 (SOASC)");
-    CHECK(engineSummary(settings).find("Grue") == std::string::npos);
-
     // Every engine has text for every chip.
     for (const Engine engine : allEngines) {
-        settings.engine = engine;
+        settings.sound = defaultSound(engine);
         CHECK(!engineSummary(settings).empty());
-        CHECK(!chipWithPreset(settings, ChipModel::Mos8580).empty());
+        CHECK(!chipWithPreset(settings.sound, ChipModel::Mos8580).empty());
     }
 }
 
@@ -804,7 +758,7 @@ TEST_CASE("ui format: compact numbers and cutoffs")
     CHECK(cutoffText(21'040.0) == "21.0 kHz");
     CHECK(cutoffText(std::nan("")) == "?");
 
-    EngineSettings settings;
+    const LankilaSettings settings;
     // The 8580's line: 5.5 x FC + 20 Hz.
     CHECK(lankilaCutoffsText(settings, ChipModel::Mos8580) == "20 Hz, 5.65 kHz, 11.3 kHz");
     const std::string cutoffs = lankilaCutoffsText(settings, ChipModel::Mos6581);

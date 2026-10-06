@@ -235,24 +235,24 @@ std::optional<LankilaPreset> lankilaPresetFromKey(ChipModel model, std::string_v
     return model == ChipModel::Mos8580 ? fromKey(presets8580, key) : fromKey(presets6581, key);
 }
 
-void applyLankilaPreset(EngineSettings& settings, ChipModel model, LankilaPreset preset)
+void applyLankilaPreset(LankilaSettings& settings, ChipModel model, LankilaPreset preset)
 {
     switch (model) {
     case ChipModel::Mos6581:
         if (const LankilaPreset6581Info* found = lankilaPreset6581(preset)) {
-            settings.lankila6581 = found->values;
-            settings.lankilaPreset6581 = preset;
+            settings.mos6581 = found->values;
+            settings.preset6581 = preset;
         } else {
             // Custom, or an index no table has: the values stay, and nothing names them.
-            settings.lankilaPreset6581 = LankilaPreset::Custom;
+            settings.preset6581 = LankilaPreset::Custom;
         }
         break;
     case ChipModel::Mos8580:
         if (const LankilaPreset8580Info* found = lankilaPreset8580(preset)) {
-            settings.lankila8580 = found->values;
-            settings.lankilaPreset8580 = preset;
+            settings.mos8580 = found->values;
+            settings.preset8580 = preset;
         } else {
-            settings.lankilaPreset8580 = LankilaPreset::Custom;
+            settings.preset8580 = LankilaPreset::Custom;
         }
         break;
     case ChipModel::Auto:
@@ -260,22 +260,22 @@ void applyLankilaPreset(EngineSettings& settings, ChipModel model, LankilaPreset
     }
 }
 
-void editLankila6581(EngineSettings& settings, const Lankila6581& values)
+void editLankila6581(LankilaSettings& settings, const Lankila6581& values)
 {
-    if (values == settings.lankila6581) {
+    if (values == settings.mos6581) {
         return;
     }
-    settings.lankila6581 = values;
-    settings.lankilaPreset6581 = LankilaPreset::Custom;
+    settings.mos6581 = values;
+    settings.preset6581 = LankilaPreset::Custom;
 }
 
-void editLankila8580(EngineSettings& settings, const Lankila8580& values)
+void editLankila8580(LankilaSettings& settings, const Lankila8580& values)
 {
-    if (values == settings.lankila8580) {
+    if (values == settings.mos8580) {
         return;
     }
-    settings.lankila8580 = values;
-    settings.lankilaPreset8580 = LankilaPreset::Custom;
+    settings.mos8580 = values;
+    settings.preset8580 = LankilaPreset::Custom;
 }
 
 double lankilaCutoffHz(const Lankila6581& values, unsigned fc)

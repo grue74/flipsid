@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <iterator>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace flipsid::render {
@@ -39,12 +40,12 @@ struct ChipOverrides {
     std::optional<CombinedWaveforms> waveforms;
     std::optional<double> bias;
 
-    void applyTo(ChipValues& values) const
+    void applyTo(ReSidFpChip& values) const
     {
         values.filterCurve = curve.value_or(values.filterCurve);
         values.combinedWaveforms = waveforms.value_or(values.combinedWaveforms);
-        values.residBias = bias.value_or(values.residBias);
     }
+    void applyTo(ReSidChip& values) const { values.bias = bias.value_or(values.bias); }
 };
 
 // Lankila's values by the names settings files give them, so a value from a profile can be
@@ -122,19 +123,19 @@ bool parseLankilaValues(std::string_view option, std::string_view text,
 }
 
 // Applies a model's Lankila preset and then its values given by name, as a hand edit.
-void applyLankila(EngineSettings& settings, LankilaPreset preset6581, LankilaPreset preset8580,
+void applyLankila(LankilaSettings& settings, LankilaPreset preset6581, LankilaPreset preset8580,
                   const LankilaOverrides<std::size(lankilaFields6581)>& values6581,
                   const LankilaOverrides<std::size(lankilaFields8580)>& values8580)
 {
     applyLankilaPreset(settings, ChipModel::Mos6581, preset6581);
     applyLankilaPreset(settings, ChipModel::Mos8580, preset8580);
-    Lankila6581 v6581 = settings.lankila6581;
+    Lankila6581 v6581 = settings.mos6581;
     for (std::size_t i = 0; i < values6581.size(); ++i) {
         v6581.*lankilaFields6581[i].member =
             values6581[i].value_or(v6581.*lankilaFields6581[i].member);
     }
     editLankila6581(settings, v6581);
-    Lankila8580 v8580 = settings.lankila8580;
+    Lankila8580 v8580 = settings.mos8580;
     for (std::size_t i = 0; i < values8580.size(); ++i) {
         v8580.*lankilaFields8580[i].member =
             values8580[i].value_or(v8580.*lankilaFields8580[i].member);
@@ -143,14 +144,13 @@ void applyLankila(EngineSettings& settings, LankilaPreset preset6581, LankilaPre
 }
 
 // Applies a model's overrides after its preset, as a hand edit.
-template <typename Preset>
-void applyChip(EngineSettings& settings, ChipModel model, Preset preset,
-               const ChipOverrides& overrides)
+template <typename Settings, typename Preset>
+void applyChip(Settings& settings, ChipModel model, Preset preset, const ChipOverrides& overrides)
 {
     applyPreset(settings, preset);
-    ChipValues values = chipValues(settings, model);
+    auto values = chipValues(settings, model);
     overrides.applyTo(values);
-    editChipValues(settings, model, values);
+    editChip(settings, model, values);
 }
 
 // The shortest of %.15g and %.17g that reads back as the same double: the ini's own 0.96
@@ -212,10 +212,13 @@ void printUsage(std::FILE* stream)
         "  --gain DB                       extra gain (after --lufs)\n"
         "  --quiet                         print only the result line\n"
         "\n"
-        "A preset sets both engines' values for its chip model; the curve, waveforms and\n"
-        "bias options then change them, wherever they are on the line (the preset is then\n"
-        "Custom). Lankila's presets and values work the same way, apart from the others;\n"
-        "the names are those of settings files, and the values must be in their ranges.\n"
+        "The options make one sound, as a profile is (DESIGN 4.2): those for another\n"
+        "engine are ignored, with a note. A preset (reSIDfp and reSID) sets the engine's\n"
+        "values for its chip model; the curve, waveforms and bias options then change\n"
+        "them, wherever they are on the line (the preset is then Custom). Lankila's\n"
+        "presets and values work the same way; the names are those of profiles.json, and\n"
+        "the values must be in their ranges. --clock and the channels are the render's,\n"
+        "not the sound's.\n"
         "16-bit output that's scaled is rounded with triangular dither. The last line is\n"
         "machine-readable: loudness (LUFS) before scaling, gain (dB), true peak after\n"
         "scaling (dBTP) and clipped samples.\n",
@@ -276,6 +279,14 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     LankilaOverrides<std::size(lankilaFields6581)> lankila6581;
     LankilaOverrides<std::size(lankilaFields8580)> lankila8580;
     EngineSettings& s = options.settings;
+    Engine engine = Engine::ReSidFp;
+    Sampling sampling = Sampling::Resample;
+    bool fast = false;
+    bool dither = false;
+    bool filter = true;
+    bool digiBoost = false;
+    bool soascPreset = false;
+    bool lankilaGiven = false;
 
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string_view arg = args[i];
@@ -332,11 +343,11 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
             }
             const std::string_view v = text;
             if (v == "residfp") {
-                s.engine = Engine::ReSidFp;
+                engine = Engine::ReSidFp;
             } else if (v == "resid") {
-                s.engine = Engine::ReSid;
+                engine = Engine::ReSid;
             } else if (v == "lankila") {
-                s.engine = Engine::Lankila;
+                engine = Engine::Lankila;
             } else {
                 return fail("unknown engine '" + std::string(v) + "'");
             }
@@ -346,9 +357,9 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
             }
             const std::string_view v = text;
             if (v == "interpolate") {
-                s.sampling = Sampling::Interpolate;
+                sampling = Sampling::Interpolate;
             } else if (v == "resample") {
-                s.sampling = Sampling::Resample;
+                sampling = Sampling::Resample;
             } else {
                 return fail("unknown sampling '" + std::string(v) + "'");
             }
@@ -381,13 +392,13 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
                 return fail("unknown clock '" + std::string(v) + "'");
             }
         } else if (arg == "--fast") {
-            s.fastSampling = true;
+            fast = true;
         } else if (arg == "--dither") {
-            s.dither = true;
+            dither = true;
         } else if (arg == "--no-filter") {
-            s.filter = false;
+            filter = false;
         } else if (arg == "--digi-boost") {
-            s.digiBoost = true;
+            digiBoost = true;
         } else if (arg == "--preset6581") {
             if (!take(text)) {
                 return Parsed::Error;
@@ -398,6 +409,7 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
                             "' (default, r2, r3 or r4)");
             }
             preset6581 = *preset;
+            soascPreset = true;
         } else if (arg == "--preset8580") {
             if (!take(text)) {
                 return Parsed::Error;
@@ -407,6 +419,7 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
                 return fail("unknown 8580 preset '" + std::string(text) + "' (default or r5)");
             }
             preset8580 = *preset;
+            soascPreset = true;
         } else if (arg == "--lankila-preset6581" || arg == "--lankila-preset8580") {
             if (!take(text)) {
                 return Parsed::Error;
@@ -419,14 +432,17 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
                             " preset '" + std::string(text) + "' (see --list-presets)");
             }
             (is6581 ? lankilaPreset6581 : lankilaPreset8580) = *preset;
+            lankilaGiven = true;
         } else if (arg == "--lankila6581") {
             if (!take(text) || !parseLankilaValues(arg, text, lankilaFields6581, lankila6581, error)) {
                 return Parsed::Error;
             }
+            lankilaGiven = true;
         } else if (arg == "--lankila8580") {
             if (!take(text) || !parseLankilaValues(arg, text, lankilaFields8580, lankila8580, error)) {
                 return Parsed::Error;
             }
+            lankilaGiven = true;
         } else if (arg == "--list-presets") {
             return Parsed::ListPresets;
         } else if (arg == "--bias6581" || arg == "--bias") { // --bias: the old name
@@ -499,9 +515,45 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     options.input = files[0];
     options.output = files[1];
 
-    applyChip(s, ChipModel::Mos6581, preset6581, chip6581);
-    applyChip(s, ChipModel::Mos8580, preset8580, chip8580);
-    applyLankila(s, lankilaPreset6581, lankilaPreset8580, lankila6581, lankila8580);
+    // One sound, as a profile has (DESIGN §4.2): the chosen engine's options make it, and
+    // another engine's are ignored rather than refused, so that render_ab.sh can pass the
+    // same options to every engine. [PROPOSED]
+    s.sound = defaultSound(engine);
+    s.sound.sampling = sampling;
+    s.sound.filter = filter;
+    s.sound.digiBoost = digiBoost;
+    const std::string name(engineName(engine));
+    const auto ignored = [&](std::string_view what) {
+        options.notes.push_back(std::string(what) + " ignored: not " + name + "'s");
+    };
+    const bool curves = chip6581.curve || chip6581.waveforms || chip8580.curve || chip8580.waveforms;
+    const bool biases = chip6581.bias || chip8580.bias;
+    if (auto* v = std::get_if<ReSidFpSettings>(&s.sound.values)) {
+        applyChip(*v, ChipModel::Mos6581, preset6581, chip6581);
+        applyChip(*v, ChipModel::Mos8580, preset8580, chip8580);
+    } else if (auto* r = std::get_if<ReSidSettings>(&s.sound.values)) {
+        r->fastSampling = fast;
+        r->dither = dither;
+        applyChip(*r, ChipModel::Mos6581, preset6581, chip6581);
+        applyChip(*r, ChipModel::Mos8580, preset8580, chip8580);
+    } else if (auto* l = std::get_if<LankilaSettings>(&s.sound.values)) {
+        applyLankila(*l, lankilaPreset6581, lankilaPreset8580, lankila6581, lankila8580);
+    }
+    if (engine != Engine::ReSid && (fast || dither)) {
+        ignored(fast && dither ? "--fast and --dither" : fast ? "--fast" : "--dither");
+    }
+    if (engine != Engine::ReSidFp && curves) {
+        ignored("--curve and --waveforms");
+    }
+    if (engine != Engine::ReSid && biases) {
+        ignored("--bias");
+    }
+    if (engine == Engine::Lankila && soascPreset) {
+        ignored("--preset6581/8580");
+    }
+    if (engine != Engine::Lankila && lankilaGiven) {
+        ignored("--lankila options");
+    }
     if (std::string why; !isValid(s, &why)) {
         return fail(why);
     }

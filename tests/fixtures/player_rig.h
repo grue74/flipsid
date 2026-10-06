@@ -73,7 +73,7 @@ inline void checkNoUnderruns(AudioOutput& output, std::uint32_t before)
 inline EngineSettings resid()
 {
     EngineSettings settings;
-    settings.engine = Engine::ReSid;
+    settings.sound = defaultSound(Engine::ReSid);
     return settings;
 }
 

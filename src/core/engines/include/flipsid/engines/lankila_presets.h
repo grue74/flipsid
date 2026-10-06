@@ -49,11 +49,11 @@ std::string_view lankilaPresetKey(ChipModel model, LankilaPreset preset); // "cu
 std::optional<LankilaPreset> lankilaPresetFromKey(ChipModel model, std::string_view key);
 
 // Picks a preset for a model: sets its values and names it. Custom only renames.
-void applyLankilaPreset(EngineSettings& settings, ChipModel model, LankilaPreset preset);
+void applyLankilaPreset(LankilaSettings& settings, ChipModel model, LankilaPreset preset);
 
 // A hand edit: sets the values and, if that changed them, makes the model's preset Custom.
-void editLankila6581(EngineSettings& settings, const Lankila6581& values);
-void editLankila8580(EngineSettings& settings, const Lankila8580& values);
+void editLankila6581(LankilaSettings& settings, const Lankila6581& values);
+void editLankila8580(LankilaSettings& settings, const Lankila8580& values);
 
 // The filter's cutoff in Hz for the FC register value fc (0..2047, clamped), as resid-fp
 // computes it (filter.h, type3_w0() and type4_w0()). For the 6581 that's the small-signal

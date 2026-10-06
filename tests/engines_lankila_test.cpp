@@ -147,7 +147,7 @@ TEST_CASE("Lankila plays at about reSIDfp's level on both models")
         CAPTURE(name);
         EngineSettings settings = lankilaSettings(chip);
         const double lankila = acRms(steady(renderPsid(file, settings, halfSecond).samples));
-        settings.engine = Engine::ReSidFp;
+        settings.sound = defaultSound(Engine::ReSidFp);
         const double residfp = acRms(steady(renderPsid(file, settings, halfSecond).samples));
         const double db = 20.0 * std::log10(lankila / residfp);
         MESSAGE(name << ": Lankila is " << db << " dB against reSIDfp");
@@ -187,7 +187,7 @@ TEST_CASE("Lankila presets change their own model's sound only")
             EngineSettings settings = lankilaSettings(chip);
             const std::vector<std::uint8_t> file = filterStress();
             const RenderResult plain = renderPsid(file, settings, halfSecond);
-            applyLankilaPreset(settings, preset.model, presetFor(preset.model, preset.key));
+            applyLankilaPreset(test::lankilaOf(settings), preset.model, presetFor(preset.model, preset.key));
             const RenderResult withPreset = renderPsid(file, settings, halfSecond);
             const double difference = relativeDifference(steady(plain.samples), steady(withPreset.samples));
             MESSAGE(name << ": " << difference << " from Default");
@@ -213,19 +213,19 @@ TEST_CASE("every Lankila value changes the sound of its model")
         bool unfiltered = false;
     };
     const Knob knobs[] = {
-        {"attenuation", ChipModel::Mos6581, [](EngineSettings& s) { s.lankila6581.attenuation = 0.8; }},
+        {"attenuation", ChipModel::Mos6581, [](EngineSettings& s) { test::lankilaOf(s).mos6581.attenuation = 0.8; }},
         {"distortion nonlinearity", ChipModel::Mos6581,
-         [](EngineSettings& s) { s.lankila6581.distortionNonlinearity = 1.0e6; }, true},
+         [](EngineSettings& s) { test::lankilaOf(s).mos6581.distortionNonlinearity = 1.0e6; }, true},
         {"voice nonlinearity", ChipModel::Mos6581,
-         [](EngineSettings& s) { s.lankila6581.voiceNonlinearity = 0.92; }},
+         [](EngineSettings& s) { test::lankilaOf(s).mos6581.voiceNonlinearity = 0.92; }},
         {"base resistance", ChipModel::Mos6581,
-         [](EngineSettings& s) { s.lankila6581.baseResistance = 5.0e5; }},
-        {"offset", ChipModel::Mos6581, [](EngineSettings& s) { s.lankila6581.offset = 1.0e7; }},
-        {"steepness", ChipModel::Mos6581, [](EngineSettings& s) { s.lankila6581.steepness = 1.01; }},
+         [](EngineSettings& s) { test::lankilaOf(s).mos6581.baseResistance = 5.0e5; }},
+        {"offset", ChipModel::Mos6581, [](EngineSettings& s) { test::lankilaOf(s).mos6581.offset = 1.0e7; }},
+        {"steepness", ChipModel::Mos6581, [](EngineSettings& s) { test::lankilaOf(s).mos6581.steepness = 1.01; }},
         {"minimum FET resistance", ChipModel::Mos6581,
-         [](EngineSettings& s) { s.lankila6581.minimumFetResistance = 8.0e3; }},
-        {"k", ChipModel::Mos8580, [](EngineSettings& s) { s.lankila8580.k = 10.0; }},
-        {"b", ChipModel::Mos8580, [](EngineSettings& s) { s.lankila8580.b = 500.0; }},
+         [](EngineSettings& s) { test::lankilaOf(s).mos6581.minimumFetResistance = 8.0e3; }},
+        {"k", ChipModel::Mos8580, [](EngineSettings& s) { test::lankilaOf(s).mos8580.k = 10.0; }},
+        {"b", ChipModel::Mos8580, [](EngineSettings& s) { test::lankilaOf(s).mos8580.b = 500.0; }},
     };
     std::vector<PokeWrite> unfilteredInit(std::begin(filterStressInit), std::end(filterStressInit));
     for (PokeWrite& write : unfilteredInit) {
@@ -265,7 +265,7 @@ TEST_CASE("Lankila chips in two engines don't disturb each other")
         {lankilaSettings(ChipModel::Mos6581), filterStress()},
         {lankilaSettings(ChipModel::Mos8580), filterStress(palMos8580)},
     };
-    applyLankilaPreset(sides[0].settings, ChipModel::Mos6581,
+    applyLankilaPreset(test::lankilaOf(sides[0].settings), ChipModel::Mos6581,
                        presetFor(ChipModel::Mos6581, "grue-6581r4ar-3488"));
 
     std::vector<short> alone[2];
@@ -338,7 +338,7 @@ TEST_CASE("Lankila plays a mixed 6581 + 8580 2SID tune with each chip on its own
     EngineSettings settings = lankilaSettings(ChipModel::Auto);
     settings.stereo = true;
     // A 6581 voice nonlinearity of its own, so the models' tables differ in that too.
-    applyLankilaPreset(settings, ChipModel::Mos6581, presetFor(ChipModel::Mos6581, "grue-6581r4ar-3488"));
+    applyLankilaPreset(test::lankilaOf(settings), ChipModel::Mos6581, presetFor(ChipModel::Mos6581, "grue-6581r4ar-3488"));
 
     const RenderResult mixedResult = renderPsid(mixed, settings, halfSecond);
     const RenderResult result6581 = renderPsid(all6581, settings, halfSecond);
@@ -383,8 +383,8 @@ TEST_CASE("Lankila renders the same on concurrent threads as alone")
     // resid-fp's process-wide tables the threads overwrote each other's.
     const std::vector<std::uint8_t> file = filterStress();
     EngineSettings settings[2] = {lankilaSettings(ChipModel::Mos6581), lankilaSettings(ChipModel::Mos6581)};
-    settings[0].lankila6581.voiceNonlinearity = 0.9;
-    settings[1].lankila6581.voiceNonlinearity = 1.0;
+    test::lankilaOf(settings[0]).mos6581.voiceNonlinearity = 0.9;
+    test::lankilaOf(settings[1]).mos6581.voiceNonlinearity = 1.0;
     std::vector<short> alone[2];
     for (int i = 0; i < 2; ++i) {
         alone[i] = renderPsid(file, settings[i], halfSecond).samples;
@@ -478,7 +478,7 @@ TEST_CASE("Lankila stays finite at the ends of its value ranges")
             const std::string name = std::string(knob.name) + " " + std::to_string(value);
             CAPTURE(name);
             EngineSettings settings = lankilaSettings(ChipModel::Mos6581);
-            settings.lankila6581.*knob.value = value;
+            test::lankilaOf(settings).mos6581.*knob.value = value;
             REQUIRE(isValid(settings));
             checkAlive(renderPsid(file6581, settings, oneSecond).samples, name);
         }
@@ -487,7 +487,7 @@ TEST_CASE("Lankila stays finite at the ends of its value ranges")
     // Fastest: every resistance at its lowest and the FET curve at its steepest, so that
     // large filter states drive fastexp() far below its range; and the loudest feedback.
     EngineSettings fastest = lankilaSettings(ChipModel::Mos6581);
-    fastest.lankila6581 = {.attenuation = r.attenuation.max,
+    test::lankilaOf(fastest).mos6581 = {.attenuation = r.attenuation.max,
                            .distortionNonlinearity = r.distortionNonlinearity.min,
                            .voiceNonlinearity = r.voiceNonlinearity.min,
                            .baseResistance = r.baseResistance.min,
@@ -495,7 +495,7 @@ TEST_CASE("Lankila stays finite at the ends of its value ranges")
                            .steepness = r.steepness.max,
                            .minimumFetResistance = r.minimumFetResistance.min};
     EngineSettings slowest = lankilaSettings(ChipModel::Mos6581);
-    slowest.lankila6581 = {.attenuation = r.attenuation.min,
+    test::lankilaOf(slowest).mos6581 = {.attenuation = r.attenuation.min,
                            .distortionNonlinearity = r.distortionNonlinearity.max,
                            .voiceNonlinearity = r.voiceNonlinearity.max,
                            .baseResistance = r.baseResistance.max,
@@ -504,7 +504,7 @@ TEST_CASE("Lankila stays finite at the ends of its value ranges")
                            .minimumFetResistance = r.minimumFetResistance.max};
     // The steepest FET curve with the presets' resistances.
     EngineSettings steep = lankilaSettings(ChipModel::Mos6581);
-    steep.lankila6581.steepness = r.steepness.max;
+    test::lankilaOf(steep).mos6581.steepness = r.steepness.max;
     for (const auto& [name, settings] :
          {std::pair{std::string("fastest 6581"), fastest}, std::pair{std::string("slowest 6581"), slowest},
           std::pair{std::string("steepest 6581"), steep}}) {
@@ -520,7 +520,7 @@ TEST_CASE("Lankila stays finite at the ends of its value ranges")
             const std::string name = "8580 k " + std::to_string(k) + ", b " + std::to_string(b);
             CAPTURE(name);
             EngineSettings settings = lankilaSettings(ChipModel::Mos8580);
-            settings.lankila8580 = {.k = k, .b = b};
+            test::lankilaOf(settings).mos8580 = {.k = k, .b = b};
             REQUIRE(isValid(settings));
             checkAlive(renderPsid(file8580, settings, oneSecond).samples, name);
         }
@@ -539,7 +539,7 @@ TEST_CASE("every Lankila preset stays finite under the filter stress")
             const std::string name(lankilaPresetName(model, preset));
             CAPTURE(name);
             EngineSettings settings = lankilaSettings(model);
-            applyLankilaPreset(settings, model, preset);
+            applyLankilaPreset(test::lankilaOf(settings), model, preset);
             checkAlive(renderPsid(file, settings, sampleRate).samples, name);
         }
     }
@@ -551,7 +551,7 @@ TEST_CASE("Lankila's filter values reach chips that already exist")
     // values must reach those too, not only chips created later.
     const std::vector<std::uint8_t> file = filterStress();
     EngineSettings settings = lankilaSettings(ChipModel::Mos6581);
-    applyLankilaPreset(settings, ChipModel::Mos6581, presetFor(ChipModel::Mos6581, "grue-6581r4ar-3488"));
+    applyLankilaPreset(test::lankilaOf(settings), ChipModel::Mos6581, presetFor(ChipModel::Mos6581, "grue-6581r4ar-3488"));
     const std::vector<short> expected = renderPsid(file, settings, halfSecond).samples;
 
     std::string error;
@@ -569,7 +569,7 @@ TEST_CASE("Lankila's filter values reach chips that already exist")
     // As a profile change does it: on the existing builder, then reload.
     auto* lankila = dynamic_cast<LankilaBuilder*>(builder.get());
     REQUIRE(lankila != nullptr);
-    lankila->filter6581(settings.lankila6581);
+    lankila->filter6581(test::lankilaOf(settings).mos6581);
     REQUIRE(engine.load(&tune));
     applyAfterLoad(engine, *builder, settings);
     CHECK(render(engine, halfSecond) == expected);

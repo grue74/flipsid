@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Which emulation settings the Engine panel offers. Only what the selected engine can do
-// is shown (EngineCaps), so the basic player stays simple (CLAUDE.md: advanced settings
-// stay out of the way): the chip presets are offered in both engines, and the settings
-// they're made of sit under "Advanced". Plain logic, unit-tested.
+// Which emulation settings the Engine panel offers, and its profile picker's rows and
+// keys. Only what the profile's engine can do is shown (EngineCaps), so the basic player
+// stays simple (CLAUDE.md: advanced settings stay out of the way): the chip presets are
+// offered, and the settings they're made of sit under "Advanced". Plain logic, unit-tested.
 
 #pragma once
 
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
+#include <flipsid/profiles/profile_store.h>
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace flipsid::ui {
 
@@ -29,27 +33,46 @@ struct EngineControls {
     // The filter curves and biases only change anything with the filter on; they're
     // greyed out without it.
     bool filterTuning = false;
-    // Whether the chip-specific settings (presets included) apply to what plays: with
-    // chip Auto, to the chips the tune uses (both when nothing plays), otherwise to the
-    // forced chip. The panel notes "not used by this tune" instead of hiding them.
-    bool uses6581 = true;
-    bool uses8580 = true;
 };
 
-// `playing` is the chips being emulated now (PlayerSnapshot::chips up to sidCount); empty
-// when nothing plays.
-EngineControls engineControls(const EngineSettings& settings, std::span<const ChipModel> playing);
+// A profile's sound plays one model (the profile's), so only its rows are offered.
+EngineControls engineControls(const SidSound& sound);
 
 // Every engine, in the order the Engine panel offers them.
 inline constexpr std::array<Engine, 3> allEngines{Engine::ReSidFp, Engine::ReSid, Engine::Lankila};
 
-// A/B (DESIGN §4.2): the engines a profile with `engine` can be compared with, in the
-// panel's order. A comparison only swaps the engine; everything else is the profile's.
-std::array<Engine, 2> compareEngines(Engine engine);
+// One line of the profile picker (DESIGN §4.2, §5): a group's header ("reSIDfp · 6581"),
+// or a profile as it plays (its draft when it has one).
+struct PickerRow {
+    const Profile* profile = nullptr; // null: a header
+    Engine engine = Engine::ReSidFp;
+    ChipModel model = ChipModel::Mos6581;
+    bool modified = false; // it has a draft
+    bool playing = false;
+};
 
-// The A/B shortcut (the debug action): not comparing, compare with the first of
-// compareEngines(); comparing, back to the profile's engine (nullopt).
-std::optional<Engine> toggledCompare(Engine profileEngine, std::optional<Engine> comparing);
+// The picker's rows: the profiles grouped by engine (the panel's order), then by model,
+// `firstModel`'s group first in each engine (Auto: 6581 first), each group under its header
+// and in list order. `filter` keeps the profiles whose names contain it, ignoring case;
+// groups left empty lose their headers. The pointers last until the set changes.
+std::vector<PickerRow> profilePickerRows(const ProfileSet& set, ChipModel firstModel,
+                                         std::string_view playingId, std::string_view filter = {});
+
+// The picker's cursor after a key: `delta` rows of profiles on (headers skipped), clamped
+// to the first and last: +-1 for the arrows, +-a page for PageUp/PageDown, +-rows.size()
+// for Home and End. A cursor on a header stands just before its group; rows.size() (none
+// yet) before the first profile going down and after the last going up. Returns
+// rows.size() when there's no profile at all.
+std::size_t movePickerCursor(std::span<const PickerRow> rows, std::size_t cursor, int delta);
+
+// The row of a profile, or rows.size().
+std::size_t pickerRowOf(std::span<const PickerRow> rows, std::string_view id);
+
+// The debug action's "compare with" (the Engine panel's picker until #244): the profile
+// last compared, while it exists and isn't the one playing, else the profile after the
+// playing one in the picker (its model first, wrapping). nullopt when there's no other.
+std::optional<std::string> compareCandidate(const ProfileSet& set, std::string_view playingId,
+                                            std::string_view lastCompared);
 
 // One of Lankila's filter values as the Engine panel's Advanced section edits it: typed
 // into a field, checked against its range when the field is left.
@@ -72,9 +95,9 @@ std::span<const LankilaField<Lankila8580>> lankilaFields8580();
 // the value changed. Not a number, or the current value as the field's format shows it
 // (what ImGui hands back when the field is left untouched): ignored. Returns whether the
 // settings changed.
-bool commitLankilaValue(EngineSettings& settings, const LankilaField<Lankila6581>& field,
+bool commitLankilaValue(LankilaSettings& settings, const LankilaField<Lankila6581>& field,
                         double typed);
-bool commitLankilaValue(EngineSettings& settings, const LankilaField<Lankila8580>& field,
+bool commitLankilaValue(LankilaSettings& settings, const LankilaField<Lankila8580>& field,
                         double typed);
 
 // Who measured the chip a Lankila preset is fitted to, from its name: "Grue" for
@@ -85,7 +108,9 @@ std::string_view lankilaContributor(std::string_view presetName);
 // float). A hand edit, so it makes the model's preset Custom, but only when the value
 // moved: a preset's 0.37, which a float can't hold, mustn't become an edit just by being
 // drawn. Returns whether the settings changed.
-bool applySliderValue(EngineSettings& settings, ChipModel model, double ChipValues::*field,
+bool applySliderValue(ReSidFpSettings& settings, ChipModel model, double ReSidFpChip::*field,
+                      float value);
+bool applySliderValue(ReSidSettings& settings, ChipModel model, double ReSidChip::*field,
                       float value);
 
 } // namespace flipsid::ui

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Chip presets (DESIGN §2.4, "Chip presets"): named values for one chip model's own
-// settings in both engines, fitted to real chips. Each is named after the one chip SOASC
+// settings in reSIDfp and in reSID, fitted to real chips. Each is named after the one chip SOASC
 // recorded for its revision: chips of one revision differ about as much as revisions do,
 // so a preset describes that chip, not the revision.
 //
@@ -19,20 +19,20 @@
 
 namespace flipsid {
 
-// One chip model's own settings: what a preset sets.
-struct ChipValues {
-    double filterCurve = 0.5; // reSIDfp's filter6581Curve or filter8580Curve
-    CombinedWaveforms combinedWaveforms = CombinedWaveforms::Average; // reSIDfp
-    double residBias = 0.0; // reSID's residBias6581 or residBias8580, mV
+// What a preset sets for one chip model, in each engine that has it. A profile uses the
+// half of its own engine.
+struct SoascValues {
+    ReSidFpChip residFp;
+    ReSidChip resid;
 
-    bool operator==(const ChipValues&) const = default;
+    bool operator==(const SoascValues&) const = default;
 };
 
 struct ChipPreset {
     std::string_view name;  // as the UI shows it: "6581R3 (SOASC)"
-    std::string_view key;   // flipsid-render's name for it: "r3"
+    std::string_view key;   // in files and flipsid-render: "r3"
     std::string_view about; // the chip it was fitted to, for a tooltip
-    ChipValues values;
+    SoascValues values;
 };
 
 // In the order the UI offers them, Default first; Custom isn't a preset.
@@ -52,17 +52,21 @@ std::string_view presetName(Preset8580 preset);
 std::optional<Preset6581> preset6581FromKey(std::string_view key);
 std::optional<Preset8580> preset8580FromKey(std::string_view key);
 
-// A model's settings (model is Mos6581 or Mos8580; Auto reads and writes nothing).
-ChipValues chipValues(const EngineSettings& settings, ChipModel model);
-void setChipValues(EngineSettings& settings, ChipModel model, const ChipValues& values);
+// A model's values (model is Mos6581 or Mos8580; Auto is the 6581).
+const ReSidFpChip& chipValues(const ReSidFpSettings& settings, ChipModel model);
+const ReSidChip& chipValues(const ReSidSettings& settings, ChipModel model);
 
-// Picks a preset: sets its values for both engines and names it. Custom only renames.
-void applyPreset(EngineSettings& settings, Preset6581 preset);
-void applyPreset(EngineSettings& settings, Preset8580 preset);
+// Picks a preset for its model: sets its values for the engine and names it. Custom only
+// renames.
+void applyPreset(ReSidFpSettings& settings, Preset6581 preset);
+void applyPreset(ReSidFpSettings& settings, Preset8580 preset);
+void applyPreset(ReSidSettings& settings, Preset6581 preset);
+void applyPreset(ReSidSettings& settings, Preset8580 preset);
 
-// A hand edit of a model's settings: sets them and, if that changed them, makes the
-// model's preset Custom.
-void editChipValues(EngineSettings& settings, ChipModel model, const ChipValues& values);
+// A hand edit of a model's values (Mos6581 or Mos8580): sets them and, if that changed
+// them, makes the model's preset Custom.
+void editChip(ReSidFpSettings& settings, ChipModel model, const ReSidFpChip& values);
+void editChip(ReSidSettings& settings, ChipModel model, const ReSidChip& values);
 
 std::string_view combinedWaveformsName(CombinedWaveforms strength); // "average", ...
 

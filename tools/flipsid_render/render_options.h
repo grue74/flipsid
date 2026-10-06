@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace flipsid::render {
 
@@ -26,14 +27,18 @@ struct Options {
     bool quiet = false;
     std::string input;
     std::string output;
+    // Options that had no effect, for stderr: another engine's.
+    std::vector<std::string> notes;
 };
 
 enum class Parsed { Ok, Help, ListPresets, Error };
 
 // args: the arguments after the program name. On Error, `error` says why.
 //
-// A chip preset (--preset6581, --preset8580) applies before the settings given one by
-// one, wherever it is on the line; a model whose settings then differ from its preset's
+// The options make one sound, as a profile's (DESIGN §4.2): the --engine's, from its
+// defaults. Another engine's options are ignored, each with a note in options.notes. A chip
+// preset (--preset6581, --preset8580) applies before the settings given one by one,
+// wherever it is on the line; a model whose settings then differ from its preset's
 // becomes Custom, as a hand edit in the app does. Lankila's presets and values
 // (--lankila-preset6581/8580, --lankila6581/8580) work the same way.
 Parsed parseOptions(std::span<const char* const> args, Options& options, std::string& error);

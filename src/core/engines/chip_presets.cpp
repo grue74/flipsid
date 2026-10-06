@@ -3,6 +3,7 @@
 #include <flipsid/engines/chip_presets.h>
 
 #include <cctype>
+#include <type_traits>
 
 namespace flipsid {
 namespace {
@@ -16,26 +17,29 @@ namespace {
 // the other presets are in 22 of 24 recordings, and the two engines' presets are within
 // 0.06 dB of each other. Method, results and caveats: DESIGN §2.4. [PROPOSED]
 //
-// Defaults are the EngineSettings defaults (tested). The two engines' 6581 fits line up
+// Defaults are the per-engine structs' defaults (tested). The two engines' 6581 fits line up
 // as reSID bias = 2000 * curve - 500 mV, the models' nominal relation.
 constexpr ChipPreset default6581{
     .name = "Default",
     .key = "default",
     .about = "The engines' own defaults",
-    .values = {.filterCurve = 0.5, .combinedWaveforms = CombinedWaveforms::Average, .residBias = 0.0},
+    .values = {.residFp = {.filterCurve = 0.5, .combinedWaveforms = CombinedWaveforms::Average},
+               .resid = {.bias = 0.0}},
 };
 constexpr ChipPreset soasc6581R2{
     .name = "6581R2 (SOASC)",
     .key = "r2",
     .about = "SOASC's R2: MOS 6581 4982 (week 49, 1982)",
-    .values = {.filterCurve = 0.37, .combinedWaveforms = CombinedWaveforms::Average, .residBias = 250.0},
+    .values = {.residFp = {.filterCurve = 0.37, .combinedWaveforms = CombinedWaveforms::Average},
+               .resid = {.bias = 250.0}},
 };
 constexpr ChipPreset soasc6581R3{
     .name = "6581R3 (SOASC)",
     .key = "r3",
     .about = "SOASC's R3: MOS 6581 2383 (week 23, 1983; SOASC called it R2 until 2015). "
               "The brightest and cleanest of the three",
-    .values = {.filterCurve = 0.60, .combinedWaveforms = CombinedWaveforms::Average, .residBias = 700.0},
+    .values = {.residFp = {.filterCurve = 0.60, .combinedWaveforms = CombinedWaveforms::Average},
+               .resid = {.bias = 700.0}},
 };
 // Strong combined waveforms: closer on all four tunes that use them, but by more than
 // 0.1 dB on only one, so weak evidence.
@@ -43,13 +47,15 @@ constexpr ChipPreset soasc6581R4{
     .name = "6581R4 (SOASC)",
     .key = "r4",
     .about = "SOASC's R4: MOS 6581R4 3387. The darkest of the three, and the most distorted",
-    .values = {.filterCurve = 0.06, .combinedWaveforms = CombinedWaveforms::Strong, .residBias = -375.0},
+    .values = {.residFp = {.filterCurve = 0.06, .combinedWaveforms = CombinedWaveforms::Strong},
+               .resid = {.bias = -375.0}},
 };
 constexpr ChipPreset default8580{
     .name = "Default",
     .key = "default",
     .about = "The engines' own defaults",
-    .values = {.filterCurve = 0.5, .combinedWaveforms = CombinedWaveforms::Average, .residBias = 0.0},
+    .values = {.residFp = {.filterCurve = 0.5, .combinedWaveforms = CombinedWaveforms::Average},
+               .resid = {.bias = 0.0}},
 };
 // reSID's 8580 at bias 0 is about 1 dB further from this chip on every one of the 30
 // recordings; reSIDfp's 0.5 is 0.1-0.2 dB further on 24 of them.
@@ -57,7 +63,8 @@ constexpr ChipPreset soasc8580R5{
     .name = "8580R5 (SOASC)",
     .key = "r5",
     .about = "SOASC's CSG 8580R5, in its C64C",
-    .values = {.filterCurve = 0.55, .combinedWaveforms = CombinedWaveforms::Average, .residBias = -2200.0},
+    .values = {.residFp = {.filterCurve = 0.55, .combinedWaveforms = CombinedWaveforms::Average},
+               .resid = {.bias = -2200.0}},
 };
 
 bool sameKey(std::string_view a, std::string_view b)
@@ -140,68 +147,94 @@ std::optional<Preset8580> preset8580FromKey(std::string_view key)
     return std::nullopt;
 }
 
-ChipValues chipValues(const EngineSettings& settings, ChipModel model)
+namespace {
+
+template <typename Settings>
+auto& chipOf(Settings& settings, ChipModel model)
 {
-    switch (model) {
-    case ChipModel::Mos6581:
-        return {.filterCurve = settings.filter6581Curve,
-                .combinedWaveforms = settings.combinedWaveforms6581,
-                .residBias = settings.residBias6581};
-    case ChipModel::Mos8580:
-        return {.filterCurve = settings.filter8580Curve,
-                .combinedWaveforms = settings.combinedWaveforms8580,
-                .residBias = settings.residBias8580};
-    case ChipModel::Auto:
-        break;
-    }
-    return {};
+    return model == ChipModel::Mos8580 ? settings.mos8580 : settings.mos6581;
 }
 
-void setChipValues(EngineSettings& settings, ChipModel model, const ChipValues& values)
+// The preset's values for the engine whose settings these are.
+const ReSidFpChip& presetValues(const ReSidFpSettings&, const ChipPreset& preset)
 {
-    switch (model) {
-    case ChipModel::Mos6581:
-        settings.filter6581Curve = values.filterCurve;
-        settings.combinedWaveforms6581 = values.combinedWaveforms;
-        settings.residBias6581 = values.residBias;
-        break;
-    case ChipModel::Mos8580:
-        settings.filter8580Curve = values.filterCurve;
-        settings.combinedWaveforms8580 = values.combinedWaveforms;
-        settings.residBias8580 = values.residBias;
-        break;
-    case ChipModel::Auto:
-        break;
-    }
+    return preset.values.residFp;
 }
 
-void applyPreset(EngineSettings& settings, Preset6581 preset)
+const ReSidChip& presetValues(const ReSidSettings&, const ChipPreset& preset)
 {
+    return preset.values.resid;
+}
+
+template <typename Settings, typename Preset>
+void apply(Settings& settings, Preset preset)
+{
+    constexpr ChipModel model =
+        std::is_same_v<Preset, Preset6581> ? ChipModel::Mos6581 : ChipModel::Mos8580;
     if (const ChipPreset* found = chipPreset(preset)) {
-        setChipValues(settings, ChipModel::Mos6581, found->values);
+        chipOf(settings, model) = presetValues(settings, *found);
     }
-    settings.preset6581 = preset;
+    if constexpr (model == ChipModel::Mos6581) {
+        settings.preset6581 = preset;
+    } else {
+        settings.preset8580 = preset;
+    }
 }
 
-void applyPreset(EngineSettings& settings, Preset8580 preset)
+template <typename Settings, typename Values>
+void edit(Settings& settings, ChipModel model, const Values& values)
 {
-    if (const ChipPreset* found = chipPreset(preset)) {
-        setChipValues(settings, ChipModel::Mos8580, found->values);
-    }
-    settings.preset8580 = preset;
-}
-
-void editChipValues(EngineSettings& settings, ChipModel model, const ChipValues& values)
-{
-    if (model == ChipModel::Auto || values == chipValues(settings, model)) {
+    if (model == ChipModel::Auto || values == chipOf(settings, model)) {
         return;
     }
-    setChipValues(settings, model, values);
+    chipOf(settings, model) = values;
     if (model == ChipModel::Mos6581) {
         settings.preset6581 = Preset6581::Custom;
     } else {
         settings.preset8580 = Preset8580::Custom;
     }
+}
+
+} // namespace
+
+const ReSidFpChip& chipValues(const ReSidFpSettings& settings, ChipModel model)
+{
+    return chipOf(settings, model);
+}
+
+const ReSidChip& chipValues(const ReSidSettings& settings, ChipModel model)
+{
+    return chipOf(settings, model);
+}
+
+void applyPreset(ReSidFpSettings& settings, Preset6581 preset)
+{
+    apply(settings, preset);
+}
+
+void applyPreset(ReSidFpSettings& settings, Preset8580 preset)
+{
+    apply(settings, preset);
+}
+
+void applyPreset(ReSidSettings& settings, Preset6581 preset)
+{
+    apply(settings, preset);
+}
+
+void applyPreset(ReSidSettings& settings, Preset8580 preset)
+{
+    apply(settings, preset);
+}
+
+void editChip(ReSidFpSettings& settings, ChipModel model, const ReSidFpChip& values)
+{
+    edit(settings, model, values);
+}
+
+void editChip(ReSidSettings& settings, ChipModel model, const ReSidChip& values)
+{
+    edit(settings, model, values);
 }
 
 std::string_view combinedWaveformsName(CombinedWaveforms strength)

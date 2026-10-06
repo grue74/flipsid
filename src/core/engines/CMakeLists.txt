@@ -35,6 +35,7 @@ add_library(flipsid_engines STATIC
     chip_presets.cpp
     engine_factory.cpp
     lankila_presets.cpp
+    sid_sound.cpp
 )
 add_library(flipsid::engines ALIAS flipsid_engines)
 

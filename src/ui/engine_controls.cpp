@@ -5,15 +5,16 @@
 #include <flipsid/engines/lankila_presets.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
 namespace flipsid::ui {
 
-EngineControls engineControls(const EngineSettings& settings, std::span<const ChipModel> playing)
+EngineControls engineControls(const SidSound& sound)
 {
-    const EngineCaps caps = engineCaps(settings.engine);
+    const EngineCaps caps = engineCaps(sound.engine());
     EngineControls controls;
     controls.fastSampling = caps.fastSampling;
     controls.dither = caps.dither;
@@ -21,47 +22,120 @@ EngineControls engineControls(const EngineSettings& settings, std::span<const Ch
     controls.combinedWaveforms = caps.combinedWaveforms;
     controls.filterBias = caps.bias;
     controls.lankilaFilter = caps.lankilaFilter;
-    controls.filterTuning = settings.filter;
-
-    switch (settings.chip) {
-    case ChipModel::Mos6581:
-        controls.uses6581 = true;
-        controls.uses8580 = false;
-        break;
-    case ChipModel::Mos8580:
-        controls.uses6581 = false;
-        controls.uses8580 = true;
-        break;
-    case ChipModel::Auto:
-        // Right after a switch to Auto the playing chips may still be the forced ones
-        // for a moment; that corrects itself when the switch is heard.
-        if (!playing.empty()) {
-            controls.uses6581 = std::ranges::find(playing, ChipModel::Mos6581) != playing.end();
-            controls.uses8580 = std::ranges::find(playing, ChipModel::Mos8580) != playing.end();
-        }
-        break;
-    }
+    controls.filterTuning = sound.filter;
     return controls;
 }
 
-std::array<Engine, 2> compareEngines(Engine engine)
+namespace {
+
+bool containsIgnoringCase(std::string_view text, std::string_view part)
 {
-    std::array<Engine, 2> others{};
-    std::size_t n = 0;
-    for (const Engine other : allEngines) {
-        if (other != engine && n < others.size()) {
-            others[n++] = other;
-        }
-    }
-    return others;
+    const auto lower = [](char c) {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    };
+    return std::ranges::search(text, part, [&](char a, char b) { return lower(a) == lower(b); })
+               .begin() != text.end() ||
+           part.empty();
 }
 
-std::optional<Engine> toggledCompare(Engine profileEngine, std::optional<Engine> comparing)
+} // namespace
+
+std::vector<PickerRow> profilePickerRows(const ProfileSet& set, ChipModel firstModel,
+                                         std::string_view playingId, std::string_view filter)
 {
-    if (comparing) {
-        return std::nullopt;
+    const ChipModel first = firstModel == ChipModel::Mos8580 ? ChipModel::Mos8580 : ChipModel::Mos6581;
+    const ChipModel second = first == ChipModel::Mos8580 ? ChipModel::Mos6581 : ChipModel::Mos8580;
+    std::vector<PickerRow> rows;
+    for (const Engine engine : allEngines) {
+        for (const ChipModel model : {first, second}) {
+            bool header = false;
+            for (const Profile& saved : set.profiles()) {
+                // As it plays: a draft may have another engine, model or name.
+                const Profile& profile = *set.playable(saved.id);
+                if (profile.sound.engine() != engine || profile.model != model ||
+                    !containsIgnoringCase(profile.name, filter)) {
+                    continue;
+                }
+                if (!header) {
+                    rows.push_back({nullptr, engine, model, false, false});
+                    header = true;
+                }
+                rows.push_back({&profile, engine, model, set.modified(profile.id),
+                                profile.id == playingId});
+            }
+        }
     }
-    return compareEngines(profileEngine)[0];
+    return rows;
+}
+
+std::size_t movePickerCursor(std::span<const PickerRow> rows, std::size_t cursor, int delta)
+{
+    std::vector<std::size_t> entries;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (rows[i].profile != nullptr) {
+            entries.push_back(i);
+        }
+    }
+    if (entries.empty()) {
+        return rows.size();
+    }
+    const auto count = static_cast<long long>(entries.size());
+    long long position = 0;
+    if (cursor >= rows.size()) {
+        // No cursor yet: Down starts at the first, Up at the last.
+        position = delta > 0 ? -1 : count;
+    } else {
+        // A header stands just before its group's first entry.
+        const auto at = std::ranges::lower_bound(entries, cursor);
+        position = static_cast<long long>(at - entries.begin());
+        if (at == entries.end() || (*at != cursor && delta > 0)) {
+            --position;
+        }
+    }
+    position = std::clamp<long long>(position + delta, 0, count - 1);
+    return entries[static_cast<std::size_t>(position)];
+}
+
+std::size_t pickerRowOf(std::span<const PickerRow> rows, std::string_view id)
+{
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (rows[i].profile != nullptr && rows[i].profile->id == id) {
+            return i;
+        }
+    }
+    return rows.size();
+}
+
+std::optional<std::string> compareCandidate(const ProfileSet& set, std::string_view playingId,
+                                            std::string_view lastCompared)
+{
+    if (!lastCompared.empty() && lastCompared != playingId && set.find(lastCompared) != nullptr) {
+        return std::string(lastCompared);
+    }
+    const Profile* playing = set.playable(playingId);
+    const std::vector<PickerRow> rows =
+        profilePickerRows(set, playing != nullptr ? playing->model : ChipModel::Auto, playingId);
+    std::vector<const Profile*> entries;
+    for (const PickerRow& row : rows) {
+        if (row.profile != nullptr) {
+            entries.push_back(row.profile);
+        }
+    }
+    const auto at = std::ranges::find(entries, playingId, &Profile::id);
+    const std::size_t start = at == entries.end() ? 0 : static_cast<std::size_t>(at - entries.begin()) + 1;
+    // The playing profile's model first: its group's next, then any other.
+    for (const bool sameModel : {true, false}) {
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            const Profile* candidate = entries[(start + i) % entries.size()];
+            if (candidate->id == playingId) {
+                continue;
+            }
+            if (!sameModel || playing == nullptr || candidate->model == playing->model) {
+                return candidate->id;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 namespace {
@@ -104,8 +178,8 @@ constexpr LankilaField<Lankila8580> fields8580[] = {
 };
 
 template <typename Values>
-bool commit(EngineSettings& settings, Values values, const LankilaField<Values>& field,
-            double typed, void (*edit)(EngineSettings&, const Values&))
+bool commit(LankilaSettings& settings, Values values, const LankilaField<Values>& field,
+            double typed, void (*edit)(LankilaSettings&, const Values&))
 {
     if (std::isnan(typed)) {
         return false;
@@ -127,7 +201,7 @@ bool commit(EngineSettings& settings, Values values, const LankilaField<Values>&
         return false;
     }
     values.*field.value = std::clamp(typed, field.range.min, field.range.max);
-    const EngineSettings before = settings;
+    const LankilaSettings before = settings;
     edit(settings, values);
     return !(settings == before);
 }
@@ -144,16 +218,16 @@ std::span<const LankilaField<Lankila8580>> lankilaFields8580()
     return fields8580;
 }
 
-bool commitLankilaValue(EngineSettings& settings, const LankilaField<Lankila6581>& field,
+bool commitLankilaValue(LankilaSettings& settings, const LankilaField<Lankila6581>& field,
                         double typed)
 {
-    return commit(settings, settings.lankila6581, field, typed, &editLankila6581);
+    return commit(settings, settings.mos6581, field, typed, &editLankila6581);
 }
 
-bool commitLankilaValue(EngineSettings& settings, const LankilaField<Lankila8580>& field,
+bool commitLankilaValue(LankilaSettings& settings, const LankilaField<Lankila8580>& field,
                         double typed)
 {
-    return commit(settings, settings.lankila8580, field, typed, &editLankila8580);
+    return commit(settings, settings.mos8580, field, typed, &editLankila8580);
 }
 
 std::string_view lankilaContributor(std::string_view presetName)
@@ -165,16 +239,32 @@ std::string_view lankilaContributor(std::string_view presetName)
     return presetName.substr(open + 1, presetName.size() - open - 2);
 }
 
-bool applySliderValue(EngineSettings& settings, ChipModel model, double ChipValues::*field,
-                      float value)
+namespace {
+
+template <typename Settings, typename Chip>
+bool applySlider(Settings& settings, ChipModel model, double Chip::*field, float value)
 {
-    ChipValues values = chipValues(settings, model);
+    Chip values = chipValues(settings, model);
     if (value == static_cast<float>(values.*field)) {
         return false;
     }
     values.*field = value;
-    editChipValues(settings, model, values);
+    editChip(settings, model, values);
     return true;
+}
+
+} // namespace
+
+bool applySliderValue(ReSidFpSettings& settings, ChipModel model, double ReSidFpChip::*field,
+                      float value)
+{
+    return applySlider(settings, model, field, value);
+}
+
+bool applySliderValue(ReSidSettings& settings, ChipModel model, double ReSidChip::*field,
+                      float value)
+{
+    return applySlider(settings, model, field, value);
 }
 
 } // namespace flipsid::ui

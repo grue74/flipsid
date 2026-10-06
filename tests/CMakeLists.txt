@@ -18,6 +18,7 @@ add_executable(flipsid_tests
     engines_lankila_test.cpp
     engines_render_test.cpp
     engines_resid_rand_test.cpp
+    engines_sid_sound_test.cpp
     library_buglist_test.cpp
     library_hvsc_test.cpp
     library_index_test.cpp
@@ -45,6 +46,7 @@ add_executable(flipsid_tests
     player_song_end_test.cpp
     player_test.cpp
     profiles_test.cpp
+    profiles_store_test.cpp
     profiles_resolve_test.cpp
     liked_songs_test.cpp
     playlist_test.cpp

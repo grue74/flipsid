@@ -59,7 +59,7 @@ TEST_CASE("both engines play Commando" * doctest::test_suite("hvsc"))
         tune.selectSong(0);
 
         EngineSettings settings = test::monoSettings(variant.engine, variant.sampling);
-        settings.fastSampling = variant.fast;
+        test::setFastSampling(settings, variant.fast);
         const test::RenderResult result =
             test::renderTune(tune, settings, static_cast<std::size_t>(seconds * sampleRate));
 

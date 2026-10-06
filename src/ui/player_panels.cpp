@@ -8,6 +8,7 @@
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
+#include <flipsid/profiles/profile_store.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
@@ -26,6 +27,9 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
 
 namespace flipsid::ui {
 namespace {
@@ -75,50 +79,62 @@ bool releasedSlider(const char* id, float& value, float min, float max, const ch
     return ImGui::IsItemDeactivatedAfterEdit();
 }
 
-constexpr const char* notUsedNote = "(not used by this tune)";
-
-// A full-width combo that shows `preview`, and after it a dim "(not used by this tune)"
-// when the setting doesn't apply to what plays. items() draws the list and returns whether
-// the user picked something else; tooltip() the combo's own tooltip.
-bool notedCombo(const char* id, std::string_view preview, bool used,
-                const std::function<bool()>& items, const std::function<std::string()>& tooltip,
-                ImGuiComboFlags flags = ImGuiComboFlags_None)
+// A full-width combo that shows `preview`. items() draws the list and returns whether the
+// user picked something else; tooltip() the combo's own tooltip.
+bool previewCombo(const char* id, std::string_view preview, const std::function<bool()>& items,
+                  const std::function<std::string()>& tooltip,
+                  ImGuiComboFlags flags = ImGuiComboFlags_None)
 {
     ImGui::SetNextItemWidth(-FLT_MIN);
     bool picked = false;
-    if (ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview | flags)) {
+    if (ImGui::BeginCombo(id, std::string(preview).c_str(), flags)) {
         picked = items();
         ImGui::EndCombo();
     }
-    // Before the preview, which is drawn into the combo afterwards and becomes the last item.
-    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
-    if (ImGui::BeginComboPreview()) {
-        ImGui::TextUnformatted(preview.data(), preview.data() + preview.size());
-        if (!used) {
-            textDim(notUsedNote);
-        }
-        ImGui::EndComboPreview();
-    }
-    if (hovered) {
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
         ImGui::SetTooltip("%s", tooltip().c_str());
     }
     return picked;
 }
 
-// The values the engine uses from a preset or a model's settings, for tooltips.
-std::string valuesLine(const ChipValues& values, Engine engine)
+constexpr ChipModel modelOf(Preset6581)
 {
-    return std::string(engineName(engine)) + ": " + chipValuesText(values, engine);
+    return ChipModel::Mos6581;
 }
 
-// A chip model's preset: picking one sets its values for both engines. Custom can't be
-// picked; it's what a hand edit under "Advanced" makes.
-template <typename Preset, std::size_t N>
-bool presetCombo(const char* id, EngineSettings& settings, Preset current,
-                 const std::array<Preset, N>& presets, bool used)
+constexpr ChipModel modelOf(Preset8580)
 {
-    constexpr ChipModel model =
-        std::is_same_v<Preset, Preset6581> ? ChipModel::Mos6581 : ChipModel::Mos8580;
+    return ChipModel::Mos8580;
+}
+
+// What the engine (reSIDfp or reSID) takes from a SOASC preset, for tooltips.
+std::string valuesLine(const ReSidFpSettings&, const SoascValues& values)
+{
+    return "reSIDfp: " + chipValuesText(values.residFp);
+}
+
+std::string valuesLine(const ReSidSettings&, const SoascValues& values)
+{
+    return "reSID: " + chipValuesText(values.resid);
+}
+
+std::string currentValuesLine(const ReSidFpSettings& settings, ChipModel model)
+{
+    return "reSIDfp: " + chipValuesText(chipValues(settings, model));
+}
+
+std::string currentValuesLine(const ReSidSettings& settings, ChipModel model)
+{
+    return "reSID: " + chipValuesText(chipValues(settings, model));
+}
+
+// A chip model's SOASC preset for reSIDfp or reSID: picking one sets its values. Custom
+// can't be picked; it's what a hand edit under "Advanced" makes.
+template <typename Settings, typename Preset, std::size_t N>
+bool presetCombo(const char* id, Settings& settings, Preset current,
+                 const std::array<Preset, N>& presets)
+{
+    constexpr ChipModel model = modelOf(Preset{});
     const auto items = [&] {
         bool picked = false;
         for (const Preset preset : presets) {
@@ -131,8 +147,7 @@ bool presetCombo(const char* id, EngineSettings& settings, Preset current,
             if (preset == current) {
                 ImGui::SetItemDefaultFocus();
             }
-            ImGui::SetItemTooltip("%s\n%s", p.about.data(),
-                                  valuesLine(p.values, settings.engine).c_str());
+            ImGui::SetItemTooltip("%s\n%s", p.about.data(), valuesLine(settings, p.values).c_str());
         }
         ImGui::Selectable("Custom", current == Preset::Custom, ImGuiSelectableFlags_Disabled);
         ImGui::SetItemTooltip("Made by changing this chip's settings under Advanced");
@@ -142,27 +157,26 @@ bool presetCombo(const char* id, EngineSettings& settings, Preset current,
         const ChipPreset* p = chipPreset(current);
         const std::string about = p != nullptr ? std::string(p->about)
                                                : std::string("Changed by hand under Advanced");
-        return about + "\n" + valuesLine(chipValues(settings, model), settings.engine) +
+        return about + "\n" + currentValuesLine(settings, model) +
                "\n\nThe SOASC presets are fitted to the chips SOASC recorded HVSC with, one "
                "per revision.";
     };
-    return notedCombo(id, presetName(current), used, items, tooltip);
+    return previewCombo(id, presetName(current), items, tooltip);
 }
 
 // Lankila's presets for a model: each sets the model's values. Grouped by who measured the
 // chip, in the ini's order; Custom can't be picked, like the SOASC presets' (presetCombo()).
-bool lankilaPresetCombo(const char* id, EngineSettings& settings, ChipModel model)
+bool lankilaPresetCombo(const char* id, LankilaSettings& settings, ChipModel model)
 {
     const bool is6581 = model == ChipModel::Mos6581;
-    const LankilaPreset current = is6581 ? settings.lankilaPreset6581 : settings.lankilaPreset8580;
+    const LankilaPreset current = is6581 ? settings.preset6581 : settings.preset8580;
     const std::size_t count = is6581 ? lankilaPresets6581().size() : lankilaPresets8580().size();
     const auto info = [&](std::size_t i) -> const LankilaPresetInfo& {
         return is6581 ? lankilaPresets6581()[i].info : lankilaPresets8580()[i].info;
     };
     // A preset's values and where they put the cutoff, for its tooltip.
-    const auto valuesText = [&](const EngineSettings& values) {
-        return (is6581 ? lankilaValuesText(values.lankila6581)
-                       : lankilaValuesText(values.lankila8580)) +
+    const auto valuesText = [&](const LankilaSettings& values) {
+        return (is6581 ? lankilaValuesText(values.mos6581) : lankilaValuesText(values.mos8580)) +
                "\nCutoff at FC 0, 1024, 2047: " + lankilaCutoffsText(values, model);
     };
     const auto items = [&] {
@@ -186,7 +200,7 @@ bool lankilaPresetCombo(const char* id, EngineSettings& settings, ChipModel mode
                 ImGui::SetItemDefaultFocus();
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-                EngineSettings values = settings;
+                LankilaSettings values = settings;
                 applyLankilaPreset(values, model, preset);
                 ImGui::SetTooltip("%s\n%s%s%s", p.about.data(), valuesText(values).c_str(),
                                   p.section.empty() ? "" : "\nsidplay2.ini: ",
@@ -210,18 +224,18 @@ bool lankilaPresetCombo(const char* id, EngineSettings& settings, ChipModel mode
             p != nullptr ? std::string(p->about) : std::string("Changed by hand under Advanced");
         return about + "\n" + valuesText(settings) +
                "\n\nsidplay2-fp's community presets, each fitted to one real chip's measured "
-               "cutoff curve.";
+               "cutoff curve. Each is a ready-made profile too.";
     };
     // 23 presets in 9 groups: room for most of them without scrolling.
-    return notedCombo(id, lankilaPresetName(model, current), true, items, tooltip,
-                      ImGuiComboFlags_HeightLargest);
+    return previewCombo(id, lankilaPresetName(model, current), items, tooltip,
+                        ImGuiComboFlags_HeightLargest);
 }
 
 // One of Lankila's values, typed: applies when the field is left, clamped to its range.
 // The model's preset becomes Custom when the value changed. editingFrame: set to the frame
 // count while the field is active.
 template <typename Values>
-bool lankilaValueRow(const LankilaField<Values>& field, EngineSettings& settings,
+bool lankilaValueRow(const LankilaField<Values>& field, LankilaSettings& settings,
                      const Values& values, bool filter, int& editingFrame)
 {
     rowLabel(std::string(field.label).c_str(), true);
@@ -259,9 +273,9 @@ bool lankilaValueRow(const LankilaField<Values>& field, EngineSettings& settings
 }
 
 // reSIDfp's combined waveforms strength for a model.
-bool waveformsCombo(const char* id, EngineSettings& settings, ChipModel model, bool used)
+bool waveformsCombo(const char* id, ReSidFpSettings& settings, ChipModel model)
 {
-    ChipValues values = chipValues(settings, model);
+    ReSidFpChip values = chipValues(settings, model);
     static constexpr CombinedWaveforms strengths[] = {
         CombinedWaveforms::Weak, CombinedWaveforms::Average, CombinedWaveforms::Strong};
     static constexpr const char* names[] = {"Weak", "Average", "Strong"};
@@ -273,7 +287,7 @@ bool waveformsCombo(const char* id, EngineSettings& settings, ChipModel model, b
         for (std::size_t i = 0; i < std::size(strengths); ++i) {
             if (ImGui::Selectable(names[i], i == index) && i != index) {
                 values.combinedWaveforms = strengths[i];
-                editChipValues(settings, model, values);
+                editChip(settings, model, values);
                 picked = true;
             }
         }
@@ -284,7 +298,33 @@ bool waveformsCombo(const char* id, EngineSettings& settings, ChipModel model, b
                            "each other's bits down.\nEach strength is fitted to one sampled "
                            "chip. A tune with a 6581 gets the 6581's on all its chips.");
     };
-    return notedCombo(id, preview, used, items, tooltip);
+    return previewCombo(id, preview, items, tooltip);
+}
+
+int pickerHistory(ImGuiInputTextCallbackData* data)
+{
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
+        *static_cast<int*>(data->UserData) += data->EventKey == ImGuiKey_UpArrow ? -1 : 1;
+    }
+    return 0;
+}
+
+std::string groupName(const PickerRow& row)
+{
+    return std::string(engineName(row.engine)) + " \xC2\xB7 " + std::string(modelKey(row.model));
+}
+
+constexpr const char* playingMark = "  \xE2\x96\xB6"; // ▶
+
+// The tunes whose default a profile is: "6581 tunes", "6581 and 8580 tunes"; empty for none.
+std::string defaultFor(const ProfileSet& set, std::string_view id)
+{
+    const bool for6581 = set.defaults().for6581 == id;
+    const bool for8580 = set.defaults().for8580 == id;
+    if (for6581 && for8580) {
+        return "6581 and 8580 tunes";
+    }
+    return for6581 ? "6581 tunes" : for8580 ? "8580 tunes" : "";
 }
 
 } // namespace
@@ -354,6 +394,124 @@ void drawPlayingRows(const PlayerSnapshot& player, float labelWidth)
     ImGui::EndTable();
 }
 
+std::optional<std::string> MainWindow::profilePicker(const char* id, const ProfileSet& set,
+                                                     std::string_view currentId,
+                                                     ChipModel firstModel,
+                                                     std::string_view playingId,
+                                                     std::string_view preview)
+{
+    PickerState& state = pickers_[id];
+    std::optional<std::string> picked;
+    const Profile* current = set.playable(currentId);
+    if (ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview | ImGuiComboFlags_HeightLargest)) {
+        const bool appearing = ImGui::IsWindowAppearing();
+        if (appearing) {
+            state.filter[0] = '\0';
+            ImGui::SetKeyboardFocusHere();
+        }
+        // Typing filters by name; the list keys work while typing (memory rule: lists get
+        // the arrows, PageUp/PageDown and Home/End; Shift and Alt pick ranges and move
+        // rows, which a single choice hasn't got).
+        int move = 0;
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool entered = ImGui::InputTextWithHint(
+            "##filter", "Filter", state.filter.data(), state.filter.size(),
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory,
+            pickerHistory, &move);
+        const bool typing = ImGui::IsItemActive();
+        const bool edited = ImGui::IsItemEdited();
+        const std::vector<PickerRow> rows =
+            profilePickerRows(set, firstModel, playingId, state.filter.data());
+        if (appearing) {
+            state.cursor = pickerRowOf(rows, currentId);
+            state.scrollToCursor = true;
+        } else if (edited) {
+            state.cursor = movePickerCursor(rows, rows.size(), 1);
+            state.scrollToCursor = true;
+        }
+        if (typing) {
+            const int page = std::max(4, static_cast<int>(ImGui::GetContentRegionAvail().y /
+                                                          ImGui::GetFrameHeightWithSpacing()) -
+                                             1);
+            const int size = static_cast<int>(rows.size());
+            const std::pair<ImGuiKey, int> keys[] = {
+                {ImGuiKey_PageUp, -page}, {ImGuiKey_PageDown, page},
+                {ImGuiKey_Home, -size},   {ImGuiKey_End, size},
+            };
+            for (const auto& [key, delta] : keys) {
+                if (ImGui::IsKeyPressed(key)) {
+                    move += delta;
+                }
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        if (move != 0) {
+            state.cursor = movePickerCursor(rows, state.cursor, move);
+            state.scrollToCursor = true;
+        }
+        if (entered && state.cursor < rows.size() && rows[state.cursor].profile != nullptr) {
+            picked = rows[state.cursor].profile->id;
+            ImGui::CloseCurrentPopup();
+        }
+        if (rows.empty()) {
+            textDim("No profile has that in its name.");
+        }
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const PickerRow& row = rows[i];
+            if (row.profile == nullptr) {
+                ImGui::SeparatorText(groupName(row).c_str());
+                continue;
+            }
+            const Profile& p = *row.profile;
+            ImGui::PushID(p.id.c_str());
+            const std::string label = p.name + (row.playing ? playingMark : "");
+            const float left = ImGui::GetCursorPosX();
+            // Only the cursor is lit, so Enter's row is plain; the current one says so.
+            if (ImGui::Selectable(label.c_str(), i == state.cursor)) {
+                picked = p.id;
+            }
+            const bool isCurrent = p.id == currentId;
+            if (row.modified || isCurrent) {
+                ImGui::SameLine(left + ImGui::CalcTextSize(label.c_str()).x +
+                                ImGui::GetStyle().ItemSpacing.x);
+                textDim(row.modified && isCurrent ? "(modified, current)"
+                        : row.modified            ? "(modified)"
+                                                  : "(current)");
+            }
+            if (i == state.cursor && state.scrollToCursor) {
+                ImGui::SetScrollHereY();
+            }
+            ImGui::SetItemTooltip("%s %s profile%s%s", engineName(row.engine).data(),
+                                  modelKey(row.model).data(),
+                                  row.modified ? ", changed and not saved" : "",
+                                  row.playing ? ", playing" : "");
+            ImGui::PopID();
+        }
+        state.scrollToCursor = false;
+        ImGui::EndCombo();
+    }
+    // Drawn into the closed combo afterwards: the name, dim "(modified)" and the mark.
+    if (ImGui::BeginComboPreview()) {
+        if (!preview.empty()) {
+            ImGui::TextUnformatted(preview.data(), preview.data() + preview.size());
+        } else if (current != nullptr) {
+            ImGui::TextUnformatted(current->name.c_str());
+            if (set.modified(current->id)) {
+                ImGui::SameLine();
+                textDim("(modified)");
+            }
+            if (current->id == playingId) {
+                ImGui::SameLine(0.0f, 0.0f);
+                ImGui::TextUnformatted(playingMark);
+            }
+        }
+        ImGui::EndComboPreview();
+    }
+    return picked;
+}
+
 void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& view,
                             Commands& commands)
 {
@@ -369,99 +527,122 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     const ProfileSet& set = *view.profiles;
 
     // The panel follows what plays: a new tune (or a changed default) shows its profile,
-    // until another is picked here.
+    // until another is picked here. While comparing it stays on the profile compared
+    // from, so Back returns to the same place [PROPOSED].
     if (view.playing.id != followedProfile_) {
         followedProfile_ = view.playing.id;
         if (!followedProfile_.empty()) {
             editedProfile_ = followedProfile_;
-            profileDraft_.reset();
+            dragged_.reset();
         }
     }
-    const Profile* edited = set.find(editedProfile_);
-    if (edited == nullptr) {
-        edited = &set.builtIns()[0];
-        editedProfile_ = edited->id;
+    const Profile* shown = set.playable(editedProfile_);
+    if (shown == nullptr) {
+        // Deleted, or replaced by Restore default profiles.
+        shown = &set.defaultFor(ChipModel::Auto);
+        editedProfile_ = shown->id;
+        dragged_.reset();
     }
-    if (profileDraft_ && profileDraft_->id != edited->id) {
-        profileDraft_.reset();
+    if (dragged_ && dragged_->id != shown->id) {
+        dragged_.reset();
     }
-    Profile profile = profileDraft_.value_or(*edited);
-    const bool builtIn = isBuiltIn(profile.id);
+    // What's shown is what plays: the draft while there is one. Every change makes a new
+    // draft (Commands::profileDraft); nothing reaches the profile itself until Save.
+    Profile profile = dragged_.value_or(*shown);
+    const bool modified = set.modified(profile.id);
+    const Profile* saved = set.find(profile.id);
     bool changed = false;
     bool released = false;
     bool dragging = false;
 
-    // Which profile, and what can be done with it.
+    // Which profile, and Delete.
     {
-        const float buttons = ImGui::CalcTextSize("Duplicate").x + ImGui::CalcTextSize("Delete").x +
-                              ImGui::GetStyle().FramePadding.x * 4.0f +
-                              ImGui::GetStyle().ItemSpacing.x * 2.0f;
-        ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x - buttons, 80.0f));
-        const auto label = [&](const Profile& p) {
-            return p.id == view.playing.id ? p.name + "  \xE2\x96\xB6" : p.name; // ▶ playing
-        };
-        if (ImGui::BeginCombo("##profile", label(profile).c_str())) {
-            const auto item = [&](const Profile& p) {
-                ImGui::PushID(p.id.c_str());
-                if (ImGui::Selectable(label(p).c_str(), p.id == profile.id) && p.id != profile.id) {
-                    editedProfile_ = p.id;
-                    profileDraft_.reset();
-                }
-                ImGui::SetItemTooltip("%s profile%s", modelKey(p.model).data(),
-                                      p.id == view.playing.id ? ", playing" : "");
-                ImGui::PopID();
-            };
-            for (const Profile& p : set.builtIns()) {
-                item(p);
+        const float deleteWidth =
+            ImGui::CalcTextSize("Delete").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        ImGui::SetNextItemWidth(std::max(
+            ImGui::GetContentRegionAvail().x - deleteWidth - ImGui::GetStyle().ItemSpacing.x,
+            80.0f));
+        if (const auto picked =
+                profilePicker("##profile", set, profile.id, profile.model, view.playing.id)) {
+            if (*picked != profile.id) {
+                editedProfile_ = *picked;
+                dragged_.reset();
             }
-            if (!set.userProfiles().empty()) {
-                ImGui::Separator();
-            }
-            for (const Profile& p : set.userProfiles()) {
-                item(p);
-            }
-            ImGui::EndCombo();
         }
         ImGui::SetItemTooltip("The SID profile to show here: the playing one (\xE2\x96\xB6) "
                               "until another is picked");
         ImGui::SameLine();
-        if (ImGui::Button("Duplicate")) {
-            commands.duplicateProfile = profile.id;
-        }
-        ImGui::SetItemTooltip("Make a copy of this profile that you can change");
-        ImGui::SameLine();
-        ImGui::BeginDisabled(builtIn);
+        const bool last = set.lastOfModel(profile.id);
+        ImGui::BeginDisabled(last);
         if (ImGui::Button("Delete")) {
-            commands.removeProfile = profile.id;
+            askDelete_ = true;
         }
         ImGui::EndDisabled();
+        if (last) {
+            ImGui::SetItemTooltip("The last %s profile: tunes need one. Make another first "
+                                  "(Save as new\xE2\x80\xA6).",
+                                  modelKey(saved != nullptr ? saved->model : profile.model).data());
+        } else {
+            ImGui::SetItemTooltip("Delete this profile (it asks first)");
+        }
     }
-    if (builtIn) {
-        textDim("Built in: Duplicate it to make one you can change.");
-    } else {
-        // The profile's name, except while it's being typed.
-        if (profileNameOf_ != profile.id || !profileNameActive_) {
-            const std::size_t length = std::min(profile.name.size(), profileName_.size() - 1);
-            std::copy_n(profile.name.data(), length, profileName_.data());
-            profileName_[length] = '\0';
-            profileNameOf_ = profile.id;
+
+    // The profile's name, except while it's being typed. Per profile, as the Advanced
+    // table: a rename being typed when the panel follows another profile is dropped.
+    if (profileNameOf_ != profile.id || !profileNameActive_) {
+        const std::size_t length = std::min(profile.name.size(), profileName_.size() - 1);
+        std::copy_n(profile.name.data(), length, profileName_.data());
+        profileName_[length] = '\0';
+        profileNameOf_ = profile.id;
+    }
+    ImGui::PushID(profile.id.c_str());
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##name", "Name", profileName_.data(), profileName_.size());
+    profileNameActive_ = ImGui::IsItemActive();
+    const bool renamed = ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::PopID();
+    if (renamed && profileName_[0] != '\0' && profile.name != profileName_.data()) {
+        profile.name = profileName_.data();
+        changed = true;
+    }
+
+    // Save, Save as new and Revert: what to do with the changes.
+    if (modified) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Modified");
+        ImGui::SameLine();
+        // A model change mustn't leave its old model without a profile.
+        const bool keepsModel = saved == nullptr || saved->model == profile.model ||
+                                !set.lastOfModel(profile.id);
+        ImGui::BeginDisabled(!keepsModel);
+        if (ImGui::Button("Save")) {
+            commands.saveProfile = profile.id;
         }
-        // Per profile, as the Advanced table: a rename being typed when the panel follows
-        // another profile is dropped.
-        ImGui::PushID(profile.id.c_str());
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##name", "Name", profileName_.data(), profileName_.size());
-        profileNameActive_ = ImGui::IsItemActive();
-        const bool renamed = ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::PopID();
-        if (renamed && profileName_[0] != '\0') {
-            profile.name = profileName_.data();
-            changed = true;
+        ImGui::EndDisabled();
+        if (keepsModel) {
+            ImGui::SetItemTooltip("Keep the changes in this profile");
+        } else {
+            ImGui::SetItemTooltip("It's the last %s profile: Save as new\xE2\x80\xA6, or make "
+                                  "another %s profile first",
+                                  modelKey(saved->model).data(), modelKey(saved->model).data());
         }
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Save as new\xE2\x80\xA6")) {
+        askSaveAs_ = true;
+    }
+    ImGui::SetItemTooltip(modified ? "A new profile with the changes; this one goes back to "
+                                     "how it was saved"
+                                   : "A copy of this profile, to change without touching it");
+    if (modified) {
+        ImGui::SameLine();
+        if (ImGui::Button("Revert")) {
+            commands.revertProfile = profile.id;
+        }
+        ImGui::SetItemTooltip("Back to how the profile was saved");
     }
     ImGui::Spacing();
 
-    ImGui::BeginDisabled(builtIn);
     {
         ScopedFont heading(fonts().semiBold, headingFontSize);
         static constexpr const char* engines[] = {"reSIDfp", "reSID", "Lankila"};
@@ -471,142 +652,126 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             "Classic reSID 1.0, as in VICE",
             ("Antti Lankila's original resid-fp, sidplay2-fp's engine (from libsidplayfp "
              "0.1.1), with its community filter presets: Grue's, Trurl's and others'")};
-        int engine = static_cast<int>(std::ranges::find(allEngines, profile.engine.engine) -
+        int engine = static_cast<int>(std::ranges::find(allEngines, profile.sound.engine()) -
                                       allEngines.begin());
         if (widgets::segmented("engine", engine, engines, std::round(ImGui::GetFrameHeight() * 2.0f),
                                tooltips)) {
-            profile.engine.engine = allEngines[static_cast<std::size_t>(engine)];
+            // An edit of this profile: a SOASC preset carries over between reSIDfp and
+            // reSID, anything else starts from the engine's Default (switchEngine()).
+            switchEngine(profile.sound, allEngines[static_cast<std::size_t>(engine)]);
             changed = true;
         }
     }
-    ImGui::EndDisabled();
     if (player.switchingEngine) {
         textDim("Switching\xE2\x80\xA6 the new engine is catching up with the tune.");
-    } else if (view.playing.abEngine) {
-        const Engine comparing = *view.playing.abEngine;
-        const Engine base = view.playing.engine.value_or(profile.engine.engine);
+    } else if (!view.playing.comparingId.empty()) {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Comparing: playing with %s.",
-                           engineName(comparing).data());
+        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram),
+                           "Comparing: playing \"%.*s\".",
+                           static_cast<int>(view.playing.comparingName.size()),
+                           view.playing.comparingName.data());
         ImGui::SameLine();
         if (ImGui::SmallButton("Back")) {
             commands.endCompare = true;
         }
-        ImGui::SetItemTooltip("Play with the profile's engine again");
-        // The third engine, so all three can be heard without going back first.
-        for (const Engine other : compareEngines(base)) {
-            if (other == comparing) {
-                continue;
-            }
-            ImGui::SameLine();
-            ImGui::PushID(static_cast<int>(other));
-            if (ImGui::SmallButton(engineName(other).data())) {
-                commands.compareEngine = other;
-            }
-            ImGui::SetItemTooltip("Compare with %s instead", engineName(other).data());
-            ImGui::PopID();
+        ImGui::SetItemTooltip("Play the tune's own profile again");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Edit")) {
+            editProfile(std::string(view.playing.comparingId));
         }
-    } else if (player.tune && view.playing.engine) {
-        // A comparison, not an edit: the profile keeps its engine (DESIGN §4.2). It's of
-        // what plays, which may not be the profile shown.
+        ImGui::SetItemTooltip("Show the compared profile here");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (const auto other = profilePicker("##compareOther", set, view.playing.comparingId,
+                                             profile.model, view.playing.id, "Other\xE2\x80\xA6")) {
+            commands.compareProfile = *other;
+        }
+        ImGui::SetItemTooltip("Compare with another profile");
+    } else if (player.tune && !view.playing.id.empty()) {
+        // A comparison, not an edit: nothing changes (DESIGN §4.2). Of what plays, which may
+        // not be the profile shown.
         ImGui::AlignTextToFramePadding();
-        if (profile.id == view.playing.id) {
-            textDim("Compare with");
-        } else {
-            textDim("Compare \"" + std::string(view.playing.name) + "\" with");
-        }
-        for (const Engine other : compareEngines(*view.playing.engine)) {
-            ImGui::SameLine();
-            ImGui::PushID(static_cast<int>(other));
-            if (ImGui::SmallButton(engineName(other).data())) {
-                commands.compareEngine = other;
+        textDim("Compare with");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const Profile* playing = set.playable(view.playing.id);
+        if (const auto other = profilePicker(
+                "##compare", set, {}, playing != nullptr ? playing->model : ChipModel::Auto,
+                view.playing.id, "another profile\xE2\x80\xA6")) {
+            if (*other != view.playing.id) {
+                commands.compareProfile = *other;
             }
-            ImGui::SetItemTooltip("Plays the tune with %s for a moment, without changing the "
-                                  "profile",
-                                  engineName(other).data());
-            ImGui::PopID();
         }
+        ImGui::SetItemTooltip("Plays the tune with another profile for a moment, without "
+                              "changing anything; Back returns");
     }
     ImGui::Spacing();
 
-    // The profile decides the chip, so only its model's settings are shown.
+    // The profile decides the chip, so only its model's settings are shown, and only its
+    // engine's.
     const ChipModel model = profile.model;
     const bool is6581 = model == ChipModel::Mos6581;
-    const std::array<ChipModel, 1> chip{model};
-    const EngineControls controls = engineControls(profile.engine, chip);
+    const EngineControls controls = engineControls(profile.sound);
     // Lankila's long labels widen the column only when its rows are shown; both tables
     // take the same list, so their columns line up.
-    const auto baseLabels = {"Sampling", "Filter", "Chip",      "Preset", "Clock",
-                             "Digis",    "Curve",  "Waveforms", "Bias"};
-    const auto lankilaLabels = {"Sampling", "Filter", "Chip",      "Preset", "Clock",
-                                "Digis",    "Curve",  "Waveforms", "Bias",   "Voice nonlinearity",
-                                "Distortion point", "Base resistance", "Minimum FET", "Cutoff"};
+    const auto baseLabels = {"Sampling", "Filter", "Chip", "Preset", "Digis",
+                             "Curve",    "Waveforms", "Bias"};
+    const auto lankilaLabels = {"Sampling", "Filter", "Chip", "Preset", "Digis",
+                                "Voice nonlinearity", "Distortion point", "Base resistance",
+                                "Minimum FET", "Cutoff"};
     const std::initializer_list<const char*> labels =
         controls.lankilaFilter ? lankilaLabels : baseLabels;
+    auto* residFp = std::get_if<ReSidFpSettings>(&profile.sound.values);
+    auto* resid = std::get_if<ReSidSettings>(&profile.sound.values);
+    auto* lankila = std::get_if<LankilaSettings>(&profile.sound.values);
 
-    ImGui::BeginDisabled(builtIn);
     if (beginDetailsTable("engine", labels)) {
         rowLabel("Sampling", true);
         static constexpr const char* samplings[] = {"Interpolate", "Resample"};
-        int sampling = profile.engine.sampling == Sampling::Interpolate ? 0 : 1;
+        int sampling = profile.sound.sampling == Sampling::Interpolate ? 0 : 1;
         if (widgets::segmented("sampling", sampling, samplings)) {
-            profile.engine.sampling = sampling == 0 ? Sampling::Interpolate : Sampling::Resample;
+            profile.sound.sampling = sampling == 0 ? Sampling::Interpolate : Sampling::Resample;
             changed = true;
         }
-        if (controls.fastSampling) {
-            changed |= ImGui::Checkbox("Fast sampling", &profile.engine.fastSampling);
+        if (resid != nullptr) {
+            changed |= ImGui::Checkbox("Fast sampling", &resid->fastSampling);
             ImGui::SetItemTooltip("Interpolate: no per-cycle clocking, audible aliasing but "
                                   "about 3x faster.\nResample: a big lookup table (6 MB per chip).");
-        }
-        if (controls.dither) {
-            if (controls.fastSampling) {
-                ImGui::SameLine();
-            }
-            changed |= ImGui::Checkbox("Dither", &profile.engine.dither);
+            ImGui::SameLine();
+            changed |= ImGui::Checkbox("Dither", &resid->dither);
             ImGui::SetItemTooltip("Triangular dither of \xC2\xB1" "1 LSB where the output is "
                                   "rounded to 16 bits");
         }
 
         rowLabel("Filter", true);
-        changed |= ImGui::Checkbox("Emulate the filter", &profile.engine.filter);
+        changed |= ImGui::Checkbox("Emulate the filter", &profile.sound.filter);
 
         rowLabel("Chip", true);
         static constexpr const char* chips[] = {"6581", "8580"};
         int chipIndex = is6581 ? 0 : 1;
         if (widgets::segmented("chip", chipIndex, chips)) {
-            profile.model = chipIndex == 0 ? ChipModel::Mos6581 : ChipModel::Mos8580;
+            // [PROPOSED] the engine stays, and the new model's values start from its Default.
+            changeModel(profile, chipIndex == 0 ? ChipModel::Mos6581 : ChipModel::Mos8580);
             changed = true;
         }
         ImGui::SetItemTooltip("Every tune plays on this chip with this profile. The tune's "
                               "header picks the profile (Defaults below).");
 
-        // Every SOASC preset has values for reSIDfp and reSID, so both offer all of them;
-        // Lankila has its own.
         rowLabel("Preset", true);
-        if (controls.lankilaFilter) {
-            changed |= lankilaPresetCombo(is6581 ? "##lankila6581" : "##lankila8580",
-                                          profile.engine, model);
-        } else if (is6581) {
-            changed |= presetCombo("##preset6581", profile.engine, profile.engine.preset6581,
-                                   presets6581, true);
-        } else {
-            changed |= presetCombo("##preset8580", profile.engine, profile.engine.preset8580,
-                                   presets8580, true);
+        if (lankila != nullptr) {
+            changed |= lankilaPresetCombo(is6581 ? "##lankila6581" : "##lankila8580", *lankila,
+                                          model);
+        } else if (residFp != nullptr) {
+            changed |= is6581 ? presetCombo("##preset6581", *residFp, residFp->preset6581, presets6581)
+                              : presetCombo("##preset8580", *residFp, residFp->preset8580, presets8580);
+        } else if (resid != nullptr) {
+            changed |= is6581 ? presetCombo("##preset6581", *resid, resid->preset6581, presets6581)
+                              : presetCombo("##preset8580", *resid, resid->preset8580, presets8580);
         }
-
-        rowLabel("Clock", true);
-        static constexpr const char* clocks[] = {"Auto", "PAL", "NTSC"};
-        int clock = static_cast<int>(profile.engine.clock);
-        if (widgets::segmented("clock", clock, clocks)) {
-            profile.engine.clock = static_cast<ClockMode>(clock);
-            changed = true;
-        }
-        ImGui::SetItemTooltip("Auto follows the tune's header, and the clock under Defaults "
-                              "when it doesn't say");
 
         if (!is6581) {
             rowLabel("Digis", true);
-            changed |= ImGui::Checkbox("8580 digi boost", &profile.engine.digiBoost);
+            changed |= ImGui::Checkbox("8580 digi boost", &profile.sound.digiBoost);
             ImGui::SetItemTooltip("Makes volume-register samples audible on an 8580, like the "
                                   "common hardware mod");
         }
@@ -624,31 +789,35 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         // Per profile: a field being typed in when the panel follows another profile is
         // dropped, not applied to that one.
         ImGui::PushID(profile.id.c_str());
-        const auto chipSlider = [&](const char* label, const char* id, double ChipValues::*field,
-                                    float min, float max, const char* format) {
+        const auto slider = [&](const char* label, const char* id, float current, float min,
+                                float max, const char* format) {
             rowLabel(label, true);
-            float value = static_cast<float>(chipValues(profile.engine, model).*field);
+            float value = current;
             released |= releasedSlider(id, value, min, max, format, dragging);
-            applySliderValue(profile.engine, model, field, value);
+            return value;
         };
-        if (controls.filterCurves) {
+        if (residFp != nullptr) {
             ImGui::BeginDisabled(!controls.filterTuning);
-            chipSlider("Curve", "##curve", &ChipValues::filterCurve, 0.0f, 1.0f, "%.2f");
+            const float curve = slider("Curve", "##curve",
+                                       static_cast<float>(chipValues(*residFp, model).filterCurve),
+                                       0.0f, 1.0f, "%.2f");
+            applySliderValue(*residFp, model, &ReSidFpChip::filterCurve, curve);
             ImGui::SetItemTooltip("%s\n%s+click to type a value.",
                                   is6581 ? "Filter centre frequency: 0 dark, 1 bright"
                                          : "Filter centre frequency: 0 bright, 1 dark "
                                            "(the other way round from the 6581)",
                                   widgets::commandKeyName());
             ImGui::EndDisabled();
-        }
-        if (controls.combinedWaveforms) {
             rowLabel("Waveforms", true);
-            changed |= waveformsCombo("##waveforms", profile.engine, model, true);
+            changed |= waveformsCombo("##waveforms", *residFp, model);
         }
-        if (controls.filterBias) {
+        if (resid != nullptr) {
             ImGui::BeginDisabled(!controls.filterTuning);
             const float range = static_cast<float>(is6581 ? maxResidBias6581 : maxResidBias8580);
-            chipSlider("Bias", "##bias", &ChipValues::residBias, -range, range, "%.0f mV");
+            const float bias = slider("Bias", "##bias",
+                                      static_cast<float>(chipValues(*resid, model).bias), -range,
+                                      range, "%.0f mV");
+            applySliderValue(*resid, model, &ReSidChip::bias, bias);
             if (is6581) {
                 ImGui::SetItemTooltip("Filter DAC bias: positive raises the cutoff. VICE's "
                                       "SidResidFilterBias, default 500 there.\n"
@@ -660,23 +829,23 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             }
             ImGui::EndDisabled();
         }
-        if (controls.lankilaFilter) {
+        if (lankila != nullptr) {
             // Typed, not dragged: the values span decades, and the ini's users know them as
             // numbers. Each applies when its field is left (Enter, Tab or a click
             // elsewhere), so a half-typed number never restarts the engine.
             if (is6581) {
                 for (const LankilaField<Lankila6581>& field : lankilaFields6581()) {
-                    changed |= lankilaValueRow(field, profile.engine, profile.engine.lankila6581,
+                    changed |= lankilaValueRow(field, *lankila, lankila->mos6581,
                                                controls.filterTuning, lankilaEditingFrame_);
                 }
             } else {
                 for (const LankilaField<Lankila8580>& field : lankilaFields8580()) {
-                    changed |= lankilaValueRow(field, profile.engine, profile.engine.lankila8580,
+                    changed |= lankilaValueRow(field, *lankila, lankila->mos8580,
                                                controls.filterTuning, lankilaEditingFrame_);
                 }
             }
             rowLabel("Cutoff");
-            const std::string cutoffs = lankilaCutoffsText(profile.engine, model);
+            const std::string cutoffs = lankilaCutoffsText(*lankila, model);
             ImGui::BeginDisabled(!controls.filterTuning);
             textDim(cutoffs);
             ImGui::EndDisabled();
@@ -690,91 +859,231 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         ImGui::EndTable();
     }
 
-    ImGui::Spacing();
-    Profile defaults = builtInProfile(model);
-    defaults.id = profile.id;
-    defaults.name = profile.name;
-    defaults.extra = profile.extra;
-    normalize(profile);
-    ImGui::BeginDisabled(profile == defaults);
-    if (ImGui::Button("Reset to defaults")) {
-        profile = defaults;
-        changed = true;
-    }
-    ImGui::SetItemTooltip("This chip's default settings, every engine's values included; "
-                          "the name stays");
-    ImGui::EndDisabled();
-    ImGui::EndDisabled(); // builtIn
+    drawProfileDefaults(set, view, commands);
+    drawProfilePopups(set, profile, commands);
 
-    drawProfileDefaults(set, commands);
-
-    if ((changed || released) && !builtIn) {
+    if (changed || released) {
         normalize(profile);
-        commands.profile = profile;
-        profileDraft_.reset();
+        commands.profileDraft = profile;
+        dragged_.reset();
     } else if (dragging) {
-        profileDraft_ = profile;
+        dragged_ = profile;
     } else {
-        profileDraft_.reset();
+        dragged_.reset();
     }
     ImGui::End();
 }
 
-void MainWindow::drawProfileDefaults(const ProfileSet& set, Commands& commands)
+void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& view,
+                                     Commands& commands)
 {
     ImGui::Spacing();
     if (!ImGui::CollapsingHeader("Defaults")) {
         return;
     }
-    const auto labels = {"6581 tunes", "8580 tunes", "Unknown chip", "Unknown clock"};
-    if (!beginDetailsTable("defaults", labels)) {
-        return;
-    }
-    // A tune's header picks the profile: its chip's default, or for a header that says
-    // neither (or either), the default of the chip picked under "Unknown chip".
-    for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
-        const bool is6581 = model == ChipModel::Mos6581;
-        rowLabel(is6581 ? "6581 tunes" : "8580 tunes", true);
-        const Profile& current = set.defaultFor(model);
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::BeginCombo(is6581 ? "##default6581" : "##default8580", current.name.c_str())) {
-            const auto item = [&](const Profile& p) {
-                ImGui::PushID(p.id.c_str());
-                if (ImGui::Selectable(p.name.c_str(), p.id == current.id) && p.id != current.id) {
-                    commands.defaultProfile = DefaultProfile{model, p.id};
+    const auto labels = {"6581 tunes", "8580 tunes", "Unknown chip", "Clock", "Unknown clock"};
+    if (beginDetailsTable("defaults", labels)) {
+        // A tune's header picks the profile: its chip's default, or for a header that says
+        // neither (or either), the default of the chip picked under "Unknown chip". The
+        // row's model is listed first; the other's profiles may be picked too.
+        for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            const bool is6581 = model == ChipModel::Mos6581;
+            rowLabel(is6581 ? "6581 tunes" : "8580 tunes", true);
+            const Profile& current = set.defaultFor(model);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (const auto picked = profilePicker(is6581 ? "##default6581" : "##default8580",
+                                                  set, current.id, model, view.playing.id)) {
+                if (*picked != current.id) {
+                    commands.defaultProfile = DefaultProfile{model, *picked};
                 }
-                ImGui::PopID();
-            };
-            for (const Profile& p : set.builtIns()) {
-                item(p);
             }
-            for (const Profile& p : set.userProfiles()) {
-                item(p);
-            }
-            ImGui::EndCombo();
+            ImGui::SetItemTooltip("The profile for tunes whose header says %s",
+                                  is6581 ? "6581" : "8580");
         }
-        ImGui::SetItemTooltip("The profile for tunes whose header says %s",
-                              is6581 ? "6581" : "8580");
+
+        rowLabel("Unknown chip", true);
+        static constexpr const char* chips[] = {"6581", "8580"};
+        int chip = set.defaults().unknown == ChipModel::Mos8580 ? 1 : 0;
+        if (widgets::segmented("unknownChip", chip, chips)) {
+            commands.unknownChipDefault = chip == 0 ? ChipModel::Mos6581 : ChipModel::Mos8580;
+        }
+        ImGui::SetItemTooltip("Tunes whose header says neither chip, or either, get that chip's "
+                              "default profile");
+
+        // [PROPOSED placement] The clock is the tune's (a profile's before #241); a forced
+        // one applies to every tune until per-tune choices come (#158).
+        rowLabel("Clock", true);
+        static constexpr const char* clocks[] = {"Auto", "PAL", "NTSC"};
+        int forced = static_cast<int>(view.forcedClock);
+        if (widgets::segmented("clock", forced, clocks)) {
+            commands.forcedClock = static_cast<ClockMode>(forced);
+        }
+        ImGui::SetItemTooltip("Auto follows the tune's header; PAL or NTSC is forced on every "
+                              "tune. Per-tune choices come later.");
+
+        rowLabel("Unknown clock", true);
+        ImGui::BeginDisabled(view.forcedClock != ClockMode::Auto);
+        static constexpr const char* unknownClocks[] = {"PAL", "NTSC"};
+        int clock = set.defaults().clock == ClockMode::Ntsc ? 1 : 0;
+        if (widgets::segmented("unknownClock", clock, unknownClocks)) {
+            commands.preferredClock = clock == 0 ? ClockMode::Pal : ClockMode::Ntsc;
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("For tunes whose header says neither PAL nor NTSC, or both, while "
+                              "the clock is Auto");
+        ImGui::EndTable();
     }
 
-    rowLabel("Unknown chip", true);
-    static constexpr const char* chips[] = {"6581", "8580"};
-    int chip = set.defaults().unknown == ChipModel::Mos8580 ? 1 : 0;
-    if (widgets::segmented("unknownChip", chip, chips)) {
-        commands.unknownChipDefault = chip == 0 ? ChipModel::Mos6581 : ChipModel::Mos8580;
+    // [PROPOSED] Brings back the ready-made profiles that were deleted; a name clash asks.
+    const RestorePlan plan = planRestore(set);
+    ImGui::BeginDisabled(plan.empty());
+    if (ImGui::Button("Restore default profiles")) {
+        if (plan.clashes.empty()) {
+            commands.restoreProfiles = false;
+        } else {
+            askRestore_ = true;
+        }
     }
-    ImGui::SetItemTooltip("Tunes whose header says neither chip, or either, get that chip's "
-                          "default profile");
+    ImGui::EndDisabled();
+    if (plan.empty()) {
+        ImGui::SetItemTooltip("Every ready-made profile is there");
+    } else {
+        ImGui::SetItemTooltip("Adds the %zu ready-made profile%s that %s missing",
+                              plan.missing.size(), plan.missing.size() == 1 ? "" : "s",
+                              plan.missing.size() == 1 ? "is" : "are");
+    }
+}
 
-    rowLabel("Unknown clock", true);
-    static constexpr const char* clocks[] = {"PAL", "NTSC"};
-    int clock = set.defaults().clock == ClockMode::Ntsc ? 1 : 0;
-    if (widgets::segmented("unknownClock", clock, clocks)) {
-        commands.preferredClock = clock == 0 ? ClockMode::Pal : ClockMode::Ntsc;
+void MainWindow::drawProfilePopups(const ProfileSet& set, const Profile& profile,
+                                   Commands& commands)
+{
+    // The popups stay open across frames, while the panel may move to another profile
+    // (a playlist's next tune): they act on the profile they were opened for.
+    if (askSaveAs_) {
+        saveAsSourceId_ = profile.id;
+        std::snprintf(saveAsName_.data(), saveAsName_.size(), "%s copy", profile.name.c_str());
+        saveAsTakeDefaults_ = !defaultFor(set, profile.id).empty();
+        ImGui::OpenPopup("##saveProfileAs");
+        askSaveAs_ = false;
     }
-    ImGui::SetItemTooltip("For tunes whose header says neither PAL nor NTSC, or both, "
-                          "unless the profile picks one");
-    ImGui::EndTable();
+    if (ImGui::BeginPopup("##saveProfileAs")) {
+        if (const Profile* source = set.playable(saveAsSourceId_)) {
+            const std::string defaults = defaultFor(set, source->id);
+            textDim("A new profile from \"" + source->name + "\"" +
+                    (set.modified(source->id) ? " with its changes" : ""));
+            if (ImGui::IsWindowAppearing()) {
+                ImGui::SetKeyboardFocusHere();
+            }
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16.0f);
+            const bool entered =
+                ImGui::InputText("##name", saveAsName_.data(), saveAsName_.size(),
+                                 ImGuiInputTextFlags_EnterReturnsTrue |
+                                     ImGuiInputTextFlags_AutoSelectAll);
+            ImGui::SameLine();
+            const bool save = ImGui::Button("Save");
+            if (!defaults.empty()) {
+                // Saving what plays mustn't change what's heard: the new one takes its
+                // place [PROPOSED].
+                ImGui::Checkbox(("Use it for " + defaults).c_str(), &saveAsTakeDefaults_);
+                ImGui::SetItemTooltip("\"%s\" is the default for %s. Without this it plays as "
+                                      "it was saved again.",
+                                      source->name.c_str(), defaults.c_str());
+            }
+            if ((save || entered) && saveAsName_[0] != '\0') {
+                commands.saveProfileAs =
+                    Commands::SaveAs{source->id, saveAsName_.data(), saveAsTakeDefaults_};
+                ImGui::CloseCurrentPopup();
+            }
+        } else {
+            ImGui::CloseCurrentPopup(); // deleted meanwhile
+        }
+        ImGui::EndPopup();
+    }
+
+    if (askDelete_) {
+        deleteProfileId_ = profile.id;
+        ImGui::OpenPopup("##deleteProfile");
+        askDelete_ = false;
+    }
+    if (ImGui::BeginPopup("##deleteProfile")) {
+        if (const Profile* target = set.playable(deleteProfileId_)) {
+            const std::string defaults = defaultFor(set, target->id);
+            ImGui::Text("Delete \"%s\"%s?", target->name.c_str(),
+                        set.modified(target->id) ? " and its unsaved changes" : "");
+            if (!defaults.empty()) {
+                const Profile* saved = set.find(target->id);
+                const ChipModel model = saved != nullptr ? saved->model : target->model;
+                const auto next = std::ranges::find_if(set.profiles(), [&](const Profile& p) {
+                    return p.model == model && p.id != target->id;
+                });
+                if (next != set.profiles().end()) {
+                    textDim("It's the default for " + defaults + "; they'll get \"" +
+                            next->name + "\".");
+                }
+            }
+            const bool last = set.lastOfModel(target->id);
+            ImGui::BeginDisabled(last);
+            if (ImGui::Button("Delete")) {
+                commands.removeProfile = target->id;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                ImGui::CloseCurrentPopup();
+            }
+        } else {
+            ImGui::CloseCurrentPopup(); // deleted meanwhile
+        }
+        ImGui::EndPopup();
+    }
+
+    if (askRestore_) {
+        ImGui::OpenPopup("##restoreProfiles");
+        askRestore_ = false;
+    }
+    if (ImGui::BeginPopup("##restoreProfiles")) {
+        // Planned again every frame: the set may change while it's open.
+        const RestorePlan plan = planRestore(set);
+        if (plan.empty()) {
+            textDim("Every ready-made profile is there.");
+        } else {
+            ImGui::Text("%zu ready-made profile%s to add.", plan.missing.size(),
+                        plan.missing.size() == 1 ? "" : "s");
+        }
+        if (!plan.clashes.empty()) {
+            ImGui::TextUnformatted("These have the names of profiles you have:");
+            for (const RestorePlan::Clash& clash : plan.clashes) {
+                if (const Profile* existing = set.find(clash.existingId)) {
+                    ImGui::BulletText("%s", existing->name.c_str());
+                }
+            }
+        }
+        ImGui::BeginDisabled(plan.empty());
+        if (!plan.clashes.empty()) {
+            if (ImGui::Button("Replace")) {
+                commands.restoreProfiles = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SetItemTooltip("Your profiles with those names go; the defaults that named "
+                                  "them name the ready-made ones");
+            ImGui::SameLine();
+            if (ImGui::Button("Keep mine")) {
+                commands.restoreProfiles = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SetItemTooltip("Adds only the ready-made profiles whose names are free");
+        } else if (ImGui::Button("Add")) {
+            commands.restoreProfiles = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& output,
@@ -851,6 +1160,14 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         if (player.muted) {
             ImGui::PopStyleColor();
         }
+
+        rowLabel("Stereo", true);
+        bool stereo = output.stereo;
+        if (ImGui::Checkbox("Mix multi-SID tunes in stereo", &stereo)) {
+            commands.stereo = stereo;
+        }
+        ImGui::SetItemTooltip("SID 2 and 3 to the left and right; off, every chip in the middle. "
+                              "One-SID tunes and mono outputs are mono anyway.");
         ImGui::EndTable();
     }
 

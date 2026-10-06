@@ -3,8 +3,8 @@
 // Which profile and clock a tune plays with (DESIGN §4.2, "Resolution order"). The
 // profile decides the chip; the tune's header only decides which profile a tune gets
 // when nothing more specific (a playlist entry, an assignment) picks one. The clock is
-// resolved beside the profile: the profile's forced clock, else the header's, else the
-// user's preferred one.
+// resolved beside the profile: the app's forced clock, else the header's, else the user's
+// preferred one. A profile's draft plays instead of it (profile_store.h).
 
 #pragma once
 
@@ -32,8 +32,8 @@ struct HeaderModels {
 // of it.
 struct ProfileChoice {
     std::string profileId;
-    // A JSON object in a profile's own spellings, e.g. {"engine":{"clock":"ntsc"}}; empty
-    // for none.
+    // A JSON object in a profile's own spellings, e.g. {"engine":{"filter":false}};
+    // empty for none.
     std::string overrides;
 
     bool operator==(const ProfileChoice&) const = default;
@@ -49,13 +49,23 @@ enum class ProfileSource : std::uint8_t {
 };
 
 enum class ClockSource : std::uint8_t {
-    Profile,   // the profile forces it
+    Forced,    // the app's settings force it (Defaults' Clock)
     Tune,      // the header says PAL or NTSC
     Preferred, // the header says neither, or both: the user's preferred clock
 };
 
+// The app's settings that decide how a tune plays besides its profile (DESIGN §4.2): they
+// were a profile's before #241.
+struct PlaybackOptions {
+    ClockMode clock = ClockMode::Auto; // forced on every tune; Auto follows the header
+    bool stereo = true;                // multi-SID tunes mixed in stereo
+
+    bool operator==(const PlaybackOptions&) const = default;
+};
+
 struct ResolveRequest {
     HeaderModels header;
+    PlaybackOptions playback;
     // The more specific choices, null where there's none (assignments come with #158).
     const ProfileChoice* playlistEntry = nullptr;
     const ProfileChoice* subtune = nullptr;
@@ -63,18 +73,26 @@ struct ResolveRequest {
 };
 
 struct ResolvedProfile {
-    Profile profile; // with the choice's overrides applied
+    // What plays: the profile's draft when it has one, with the choice's overrides
+    // applied. Its hash keys the loudness cache (DESIGN §4.2, "Loudness").
+    Profile profile;
+    bool modified = false; // a draft plays
     bool overridden = false;
     ProfileSource source = ProfileSource::UnknownChip;
     ClockMode clock = ClockMode::Pal; // Pal or Ntsc
     ClockSource clockSource = ClockSource::Preferred;
-    // What the player plays with: the profile's settings, its chip, and the clock as
-    // resolved. A clock that is the header's stays Auto, so libsidplayfp follows the
-    // header itself and says so ("from the tune").
+    // What the player plays with: the profile's sound, its chip, the clock as resolved
+    // and the stereo mix. A clock that is the header's stays Auto, so libsidplayfp follows
+    // the header itself and says so ("from the tune").
     EngineSettings engine;
-    // Overrides that couldn't be used ("engine.clock: expected one of ...").
+    // Overrides that couldn't be used ("engine.sampling: expected one of ...").
     std::vector<std::string> notes;
 };
+
+// The clock a session gets for a header and the app's forced clock, and why (Pal or Ntsc
+// in `clock`); the returned mode is what EngineSettings::clock gets.
+ClockMode resolveClock(const HeaderModels& header, ClockMode forced, ClockMode preferred,
+                       ClockMode& clock, ClockSource& source);
 
 // A choice whose profile doesn't exist is passed over for the next step, as if it
 // weren't there.
@@ -82,7 +100,8 @@ ResolvedProfile resolveProfile(const ProfileSet& profiles, const ResolveRequest&
 
 // The profile with `overrides` (a JSON object in a profile's spellings) applied, read the
 // way a profile file is: what can't be used is noted and left as the profile has it. The
-// id and name stay the profile's.
+// id and name stay the profile's. A changed model or engine follows changeModel() and
+// switchEngine(), the Engine panel's rules, so an override and a hand edit sound the same.
 Profile withOverrides(const Profile& profile, std::string_view overrides,
                       std::vector<std::string>* notes = nullptr);
 

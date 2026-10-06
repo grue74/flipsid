@@ -39,21 +39,26 @@ std::string_view samplingName(Sampling sampling);  // "interpolate", "resample"
 std::string_view stateName(PlayState state);       // "Playing", ...
 
 // The settings in a line, for the log: "reSID resample, filter on, chip Auto, clock
-// Auto", plus whatever is switched on or differs from the defaults and applies to the
-// engine: "reSID interpolate fast, dither, filter on, 6581R3 (SOASC), 6581 bias 700 mV,
-// ...". A preset other than Default is named ("8580 custom" when edited by hand). Lankila
-// names its own presets, and spells out a custom model's values.
+// Auto", plus whatever is switched on or differs from the defaults: "reSID interpolate
+// fast, dither, filter on, 6581R3 (SOASC), 6581 bias 700 mV, chip 6581, clock PAL, mono".
+// For a forced chip only its model's presets and values; for Auto both. A preset other
+// than Default is named ("8580 custom" when edited by hand). Lankila names its own presets,
+// and spells out a custom model's values.
 std::string engineSummary(const EngineSettings& settings);
 
-// A chip model with its preset from the settings: "6581" for Default, "6581R3 (SOASC)",
-// "6581 custom"; with Lankila, its own preset: "6581R4AR 3488 (Grue)". model is Mos6581 or
-// Mos8580.
-std::string chipWithPreset(const EngineSettings& settings, ChipModel model);
+// A profile's sound in a line, as engineSummary() says it for the profile's model, without
+// the chip and clock: "reSIDfp resample, filter on, 6581R3 (SOASC)".
+std::string soundSummary(const SidSound& sound, ChipModel model);
 
-// The part of a model's settings that the engine uses: "curve 0.60, average combined
-// waveforms" (reSIDfp), "bias +700 mV" (reSID); empty for Lankila, whose values are its own
-// (lankilaValuesText()).
-std::string chipValuesText(const ChipValues& values, Engine engine);
+// A chip model with its preset from the sound's engine: "6581" for Default,
+// "6581R3 (SOASC)", "6581 custom"; with Lankila, its own preset: "6581R4AR 3488 (Grue)".
+// model is Mos6581 or Mos8580.
+std::string chipWithPreset(const SidSound& sound, ChipModel model);
+
+// The values of a model that the engine uses: "curve 0.60, average combined waveforms"
+// (reSIDfp), "bias +700 mV" (reSID). Lankila's: lankilaValuesText().
+std::string chipValuesText(const ReSidFpChip& values);
+std::string chipValuesText(const ReSidChip& values);
 
 // A number as short as it stays exact to six digits, exponents as sidplay2.ini writes
 // them: "0.5", "3.3e6", "1.0055", "1.2e10".
@@ -70,7 +75,7 @@ std::string cutoffText(double hz);
 // Where Lankila's filter cuts off for a model at the FC values the Engine panel shows
 // (lankilaCutoffHz()): "249 Hz, 1.06 kHz, 21.0 kHz". model is Mos6581 or Mos8580.
 inline constexpr unsigned lankilaCutoffFcs[] = {0, 1024, 2047};
-std::string lankilaCutoffsText(const EngineSettings& settings, ChipModel model);
+std::string lankilaCutoffsText(const LankilaSettings& settings, ChipModel model);
 
 // The chips a tune's header asks for, e.g. "6581", "8580 + 8580".
 std::string headerChips(const TuneInfo& tune);
@@ -87,21 +92,24 @@ std::string sampleRateText(std::uint32_t rate);
 std::string chipOriginText(ModelOrigin origin, std::uint32_t chip);
 std::string clockOriginText(ModelOrigin origin);
 
-// The SID profile what plays was resolved to (resolve.h), and the A/B comparison.
+// The SID profile what plays was resolved to (resolve.h), and the profile it's compared
+// with (the Engine panel's "Compare with", DESIGN §4.2), which is heard instead.
 struct PlayingProfile {
     std::string_view id; // empty: none known (nothing heard yet, or no profiles)
     std::string_view name;
     ProfileSource source = ProfileSource::UnknownChip;
     ClockSource clockSource = ClockSource::Preferred;
-    std::optional<Engine> abEngine; // A/B: this engine instead of the profile's
-    // The playing profile's own engine, which A/B compares with; nullopt: none known.
-    std::optional<Engine> engine;
+    bool modified = false; // its draft plays (not saved)
+    // While comparing, the profile heard instead; empty when not comparing.
+    std::string_view comparingId;
+    std::string_view comparingName;
+    bool comparingModified = false;
 };
 
 // Where a tune's profile came from: "the default for 6581 tunes", "the default for an
 // unknown chip", "the tune's"... The tune's header says which chip it was picked for.
 std::string profileSourceText(ProfileSource source, const TuneInfo* tune);
-// Where the clock came from: "the profile's", "from the tune", "default; the tune says
+// Where the clock came from: "forced (Defaults)", "from the tune", "default; the tune says
 // unknown" (or "PAL/NTSC").
 std::string clockSourceText(ClockSource source, const TuneInfo* tune);
 

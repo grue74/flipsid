@@ -27,6 +27,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 namespace flipsid {
@@ -125,7 +126,7 @@ void print(double t, const PlayerSnapshot& s)
                 "underruns %u (%llu frames)%s%s\n",
                 t, stateName(s.state), s.busy ? "busy " : "", s.switchingEngine ? "switching " : "",
                 static_cast<double>(s.positionFrames) / std::max(s.sampleRate, 1u), s.subtune,
-                std::string(engineName(s.engine.engine)).c_str(),
+                std::string(engineName(s.engine.sound.engine())).c_str(),
                 s.chips[0] == ChipModel::Mos8580 ? "8580" : "6581", s.bufferedFrames,
                 static_cast<double>(s.renderLoad), s.underrunEvents,
                 static_cast<unsigned long long>(s.underrunFrames), s.lastError.empty() ? "" : "  error: ",
@@ -178,14 +179,15 @@ int play(const Options& options)
         if (t >= nextSwitch) {
             engineIndex = (engineIndex + 1) % std::size(engines);
             EngineSettings settings;
-            settings.engine = engines[engineIndex];
-            std::printf("-- switch to %s\n", std::string(engineName(settings.engine)).c_str());
+            settings.sound = defaultSound(engines[engineIndex]);
+            std::printf("-- switch to %s\n",
+                        std::string(engineName(settings.sound.engine())).c_str());
             player.setEngineSettings(settings);
             switchAsked = Clock::now();
             switching = true;
             nextSwitch += options.switchEvery;
         }
-        if (switching && s.engine.engine == engines[engineIndex]) {
+        if (switching && s.engine.sound.engine() == engines[engineIndex]) {
             std::printf("-- heard the switch %.0f ms after asking\n",
                         std::chrono::duration<double, std::milli>(Clock::now() - switchAsked).count());
             switching = false;
@@ -235,9 +237,11 @@ int bench(const Options& options)
         for (const Variant& variant : variants) {
             SessionParams params;
             params.files = &files;
-            params.settings.engine = variant.engine;
-            params.settings.sampling = variant.sampling;
-            params.settings.fastSampling = variant.fast;
+            params.settings.sound = defaultSound(variant.engine);
+            params.settings.sound.sampling = variant.sampling;
+            if (auto* resid = std::get_if<ReSidSettings>(&params.settings.sound.values)) {
+                resid->fastSampling = variant.fast;
+            }
             params.powerOnDelay = powerOnDelayFor(md5);
             // The first session of each engine in the process builds shared tables; time a
             // warm one.

@@ -65,7 +65,7 @@ TEST_CASE("Player plays a tune from memory into the ring")
     CHECK(s.tune->chips[0] == TuneInfo::Chip::Mos6581);
     CHECK(s.tune->clock == TuneInfo::Clock::Pal);
     CHECK(s.subtune == 1);
-    CHECK(s.engine.engine == Engine::ReSid);
+    CHECK(s.engine.sound.engine() == Engine::ReSid);
     CHECK(s.chips[0] == ChipModel::Mos6581);
     CHECK(s.sampleRate == rate);
     CHECK(s.lastError.empty());
@@ -642,7 +642,7 @@ TEST_CASE("Player switches engines at the same position without a gap")
     }
     SUBCASE("another sampling method: an equal-power fade")
     {
-        after.sampling = Sampling::Interpolate;
+        after.sound.sampling = Sampling::Interpolate;
         equalPower = true;
     }
 
@@ -725,12 +725,12 @@ TEST_CASE("Player switches between reSIDfp and reSID")
 
     player.setEngineSettings(resid());
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
-        return s.engine.engine == Engine::ReSid && !s.busy;
+        return s.engine.sound.engine() == Engine::ReSid && !s.busy;
     }, 30s));
     REQUIRE(sink.waitForFrames(sink.framesRead() + switchLeadIn, 30s));
     player.setEngineSettings(fp);
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
-        return s.engine.engine == Engine::ReSidFp && !s.busy;
+        return s.engine.sound.engine() == Engine::ReSidFp && !s.busy;
     }, 30s));
     // Switching to what's already playing does nothing.
     player.setEngineSettings(fp);
@@ -818,7 +818,7 @@ TEST_CASE("Player asks the settings lookup for each tune and subtune")
     // reSIDfp for subtune 2, as a subtune assignment would; reSID otherwise. Switches go
     // towards reSID, which catches up with what plays even in a sanitizer build.
     EngineSettings fp;
-    fp.sampling = Sampling::Interpolate;
+    fp.sound.sampling = Sampling::Interpolate;
     player.setSettingsLookup([asked, fp](const SettingsQuery& query) {
         std::lock_guard lock(asked->mutex);
         asked->queries.push_back(query);
@@ -828,7 +828,7 @@ TEST_CASE("Player asks the settings lookup for each tune and subtune")
     player.load(data, "sweep.sid");
     REQUIRE(waitUntilIdle(player));
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.tuneHeard; }));
-    CHECK(player.snapshot().engine.engine == Engine::ReSid);
+    CHECK(player.snapshot().engine.sound.engine() == Engine::ReSid);
     {
         std::lock_guard lock(asked->mutex);
         REQUIRE_FALSE(asked->queries.empty());
@@ -841,33 +841,33 @@ TEST_CASE("Player asks the settings lookup for each tune and subtune")
     player.selectSubtune(2);
     REQUIRE(waitUntilIdle(player));
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
-        return s.subtune == 2 && s.engine.engine == Engine::ReSidFp;
+        return s.subtune == 2 && s.engine.sound.engine() == Engine::ReSidFp;
     }));
-    CHECK(player.snapshot().requestedEngine.engine == Engine::ReSidFp);
+    CHECK(player.snapshot().requestedEngine.sound.engine() == Engine::ReSidFp);
 
     // setEngineSettings() has no say while a lookup is set.
     player.setEngineSettings(resid());
     REQUIRE(waitUntilIdle(player));
-    CHECK(player.snapshot().requestedEngine.engine == Engine::ReSidFp);
+    CHECK(player.snapshot().requestedEngine.sound.engine() == Engine::ReSidFp);
 
     // A new answer for what plays: it switches over, playing on.
     player.setSettingsLookup([](const SettingsQuery&) { return resid(); });
     REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
-        return s.subtune == 2 && s.engine.engine == Engine::ReSid && !s.switchingEngine;
+        return s.subtune == 2 && s.engine.sound.engine() == Engine::ReSid && !s.switchingEngine;
     }));
     CHECK(player.snapshot().state == PlayState::Playing);
 
     // Without a lookup, setEngineSettings() decides again.
     player.setSettingsLookup({});
     EngineSettings unfiltered = resid();
-    unfiltered.filter = false;
+    unfiltered.sound.filter = false;
     player.setEngineSettings(unfiltered);
     const bool switched = waitForSnapshot(player, [](const PlayerSnapshot& s) {
-        return !s.engine.filter && !s.switchingEngine;
+        return !s.engine.sound.filter && !s.switchingEngine;
     });
     const PlayerSnapshot& last = player.snapshot();
-    INFO("engine " << int(last.engine.engine) << " filter " << last.engine.filter << ", requested "
-                   << int(last.requestedEngine.engine) << " filter " << last.requestedEngine.filter
+    INFO("engine " << int(last.engine.sound.engine()) << " filter " << last.engine.sound.filter << ", requested "
+                   << int(last.requestedEngine.sound.engine()) << " filter " << last.requestedEngine.sound.filter
                    << ", switching " << last.switchingEngine << ", state " << int(last.state)
                    << ", busy " << last.busy << ", subtune " << last.subtune);
     REQUIRE(switched);
@@ -956,8 +956,8 @@ TEST_CASE("Player transitions keep the device fed")
     // reSID's fast sampling sets up the quickest, so its flush often comes before the
     // device's next period: the case that ran dry.
     EngineSettings fast = resid();
-    fast.sampling = Sampling::Interpolate;
-    fast.fastSampling = true;
+    fast.sound.sampling = Sampling::Interpolate;
+    std::get<ReSidSettings>(fast.sound.values).fastSampling = true;
     player.setEngineSettings(fast);
     player.load(data);
     REQUIRE(waitUntilIdle(player));
@@ -1173,7 +1173,7 @@ TEST_CASE("Player survives a storm of commands while it renders")
     const auto other = makePsid(); // the one-subtune saw tone
     EngineSettings fp;
     EngineSettings fpInterpolate;
-    fpInterpolate.sampling = Sampling::Interpolate;
+    fpInterpolate.sound.sampling = Sampling::Interpolate;
     const EngineSettings engines[] = {fp, fpInterpolate, resid()};
 
     std::mt19937 random(12345);
@@ -1226,8 +1226,8 @@ TEST_CASE("Player survives a storm of commands while it renders")
     MESSAGE("settled in " << std::chrono::duration<double>(std::chrono::steady_clock::now() - settleStart).count() << " s");
     const PlayerSnapshot& s = player.snapshot();
     CHECK(s.state == PlayState::Playing);
-    CHECK(s.engine.engine == Engine::ReSidFp);
-    CHECK(s.engine.sampling == fp.sampling);
+    CHECK(s.engine.sound.engine() == Engine::ReSidFp);
+    CHECK(s.engine.sound.sampling == fp.sound.sampling);
     CHECK_FALSE(s.switchingEngine);
     CHECK(s.errorCount == 0);
     CHECK_FALSE(rig.output.held());

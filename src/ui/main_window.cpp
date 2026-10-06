@@ -116,7 +116,7 @@ void statusSeparator()
 void MainWindow::editProfile(std::string id)
 {
     editedProfile_ = std::move(id);
-    profileDraft_.reset();
+    dragged_.reset();
 }
 
 Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output,
@@ -594,7 +594,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         // in the tooltip. A click shows the profile in the Engine panel.
         statusSeparator();
         const PlayingStatus playing = playingStatus(player, profiles.playing);
-        const bool comparing = profiles.playing.abEngine.has_value() && player.tuneHeard;
+        const bool comparing = !profiles.playing.comparingId.empty() && player.tuneHeard;
         if (comparing) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram));
         }
@@ -602,7 +602,10 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                               ImGui::CalcTextSize(playing.line.c_str()))) {
             showEngine_ = true;
             ImGui::SetWindowFocus(enginePanelName);
-            if (!profiles.playing.id.empty()) {
+            // The profile heard: the compared one while comparing.
+            if (!profiles.playing.comparingId.empty()) {
+                editProfile(std::string(profiles.playing.comparingId));
+            } else if (!profiles.playing.id.empty()) {
                 editProfile(std::string(profiles.playing.id));
             }
         }

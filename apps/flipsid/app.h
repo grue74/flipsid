@@ -240,6 +240,9 @@ private:
     // What plays now resolves to, for the panel and the log.
     ui::ProfilesView profilesView(const PlayerSnapshot& snapshot);
     void applyProfileCommands(const ui::Commands& commands);
+    // The app's playback settings the lookup resolves with (the forced clock, the stereo
+    // mix): a profile's before #241.
+    PlaybackOptions playbackOptions() const { return {settings_.clock, settings_.stereo}; }
 
     // The library (app_library.cpp): the service that loads, checks and indexes the
     // collection on its own threads, fed from the settings' paths; the browser's filter;
@@ -339,10 +342,16 @@ private:
     LikedSongs savedLiked_; // what the file has
 
     std::unique_ptr<ProfileStore> profileStore_; // null without a settings directory
+    // Whether settings.json had playback.clock and output.stereo: a converted schema-1
+    // profiles.json brings its clock and stereo only when it hadn't.
+    bool settingsHadClock_ = false;
+    bool settingsHadStereo_ = false;
     // Immutable once made, so the player's lookup can hold it on its worker thread.
     std::shared_ptr<const ProfileSet> profiles_ = std::make_shared<const ProfileSet>();
     ProfileSet savedProfiles_; // what the file has
-    std::optional<Engine> abEngine_; // A/B: this engine instead of the profiles' (not saved)
+    // "Compare with" (not saved): this profile plays instead of the tunes' own.
+    std::optional<std::string> compareProfile_;
+    std::string lastCompared_; // the debug action "ab" goes back to it
     ResolvedProfile playingProfile_; // what plays resolves to (profilesView())
     std::string loggedProfile_;      // the last one the log named
 

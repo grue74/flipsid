@@ -2,8 +2,6 @@
 #include <flipsid/settings/settings.h>
 
 #include <flipsid/common/file_io.h>
-#include <flipsid/engines/chip_presets.h>
-#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/settings/json.h>
 #include <flipsid/settings/json_file.h>
 
@@ -22,23 +20,8 @@ namespace {
 constexpr std::uintmax_t maxFileBytes = 1024 * 1024;
 
 // JSON spellings, in enum order.
-constexpr std::array<std::string_view, 3> engineNames{"residfp", "resid", "lankila"};
-constexpr std::array<std::string_view, 2> samplingNames{"interpolate", "resample"};
-constexpr std::array<std::string_view, 3> chipNames{"auto", "6581", "8580"};
 constexpr std::array<std::string_view, 3> clockNames{"auto", "pal", "ntsc"};
-constexpr std::array<std::string_view, 3> waveformNames{"average", "weak", "strong"};
 constexpr std::array<std::string_view, 3> repeatNames{"off", "all", "one"};
-constexpr std::string_view customPresetKey = "custom";
-
-// Preset keys are matched ignoring case (lankilaPresetFromKey(), preset6581FromKey()), so
-// "custom" is too.
-bool isCustomKey(std::string_view key)
-{
-    return std::ranges::equal(key, customPresetKey, [](char a, char b) {
-        return std::tolower(static_cast<unsigned char>(a)) ==
-               std::tolower(static_cast<unsigned char>(b));
-    });
-}
 
 template <typename Enum, std::size_t N>
 std::string_view nameOf(const std::array<std::string_view, N>& names, Enum value)
@@ -56,111 +39,6 @@ void readEnum(const json::Reader& reader, std::string_view key,
     }
 }
 
-template <typename Preset>
-std::string_view presetKey(Preset preset)
-{
-    const ChipPreset* p = chipPreset(preset);
-    return p != nullptr ? p->key : customPresetKey;
-}
-
-// A preset's name only means something while the values are its values: a file edited by
-// hand (or by a version with other preset values) makes it Custom.
-template <typename Preset>
-void checkPreset(EngineSettings& settings, Preset& preset, ChipModel model,
-                 const json::Reader& reader, std::string_view key)
-{
-    const ChipPreset* p = chipPreset(preset);
-    if (p != nullptr && chipValues(settings, model) != p->values) {
-        reader.note(key, "the values aren't the preset's any more; it's Custom now");
-        preset = Preset::Custom;
-    }
-}
-
-void readPresets(const json::Reader& reader, EngineSettings& settings)
-{
-    if (const auto key = reader.string("preset6581")) {
-        if (isCustomKey(*key)) {
-            settings.preset6581 = Preset6581::Custom;
-        } else if (const auto preset = preset6581FromKey(*key)) {
-            settings.preset6581 = *preset;
-        } else {
-            reader.note("preset6581", "unknown preset \"" + *key + "\"");
-        }
-    }
-    if (const auto key = reader.string("preset8580")) {
-        if (isCustomKey(*key)) {
-            settings.preset8580 = Preset8580::Custom;
-        } else if (const auto preset = preset8580FromKey(*key)) {
-            settings.preset8580 = *preset;
-        } else {
-            reader.note("preset8580", "unknown preset \"" + *key + "\"");
-        }
-    }
-}
-
-// Lankila's presets, the same way: a preset named alone brings its values (applied by the
-// caller), and an unknown one is noted and becomes Default.
-void readLankilaPreset(const json::Reader& reader, std::string_view key, ChipModel model,
-                       LankilaPreset& preset)
-{
-    const auto name = reader.string(key);
-    if (!name) {
-        return;
-    }
-    if (isCustomKey(*name)) {
-        preset = LankilaPreset::Custom;
-    } else if (const auto found = lankilaPresetFromKey(model, *name)) {
-        preset = *found;
-    } else {
-        reader.note(key, "unknown preset \"" + *name + "\"; using Default");
-        preset = LankilaPreset::Default;
-    }
-}
-
-void readRanged(const json::Reader& reader, std::string_view key, const ValueRange& range,
-                double& value)
-{
-    if (const auto number = reader.number(key, range.min, range.max)) {
-        value = *number;
-    }
-}
-
-void readLankila(const json::Reader& reader, EngineSettings& settings)
-{
-    const LankilaRanges6581& r6581 = lankilaRanges6581;
-    Lankila6581& v6581 = settings.lankila6581;
-    const json::Reader mos6581 = reader.object("lankila6581");
-    readRanged(mos6581, "attenuation", r6581.attenuation, v6581.attenuation);
-    readRanged(mos6581, "distortionNonlinearity", r6581.distortionNonlinearity,
-               v6581.distortionNonlinearity);
-    readRanged(mos6581, "voiceNonlinearity", r6581.voiceNonlinearity, v6581.voiceNonlinearity);
-    readRanged(mos6581, "baseResistance", r6581.baseResistance, v6581.baseResistance);
-    readRanged(mos6581, "offset", r6581.offset, v6581.offset);
-    readRanged(mos6581, "steepness", r6581.steepness, v6581.steepness);
-    readRanged(mos6581, "minimumFetResistance", r6581.minimumFetResistance,
-               v6581.minimumFetResistance);
-
-    const json::Reader mos8580 = reader.object("lankila8580");
-    readRanged(mos8580, "k", lankilaRanges8580.k, settings.lankila8580.k);
-    readRanged(mos8580, "b", lankilaRanges8580.b, settings.lankila8580.b);
-}
-
-void checkLankilaPresets(EngineSettings& settings, const json::Reader& reader)
-{
-    const LankilaPreset6581Info* p6581 = lankilaPreset6581(settings.lankilaPreset6581);
-    if (p6581 != nullptr && settings.lankila6581 != p6581->values) {
-        reader.note("lankilaPreset6581",
-                    "the values aren't the preset's any more; it's Custom now");
-        settings.lankilaPreset6581 = LankilaPreset::Custom;
-    }
-    const LankilaPreset8580Info* p8580 = lankilaPreset8580(settings.lankilaPreset8580);
-    if (p8580 != nullptr && settings.lankila8580 != p8580->values) {
-        reader.note("lankilaPreset8580",
-                    "the values aren't the preset's any more; it's Custom now");
-        settings.lankilaPreset8580 = LankilaPreset::Custom;
-    }
-}
-
 std::uint32_t clampSeconds(std::uint32_t seconds)
 {
     return std::min(seconds, maxSilenceSeconds);
@@ -171,106 +49,7 @@ float finiteVolume(float volume)
     return std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
 }
 
-double finiteOr(double value, double fallback)
-{
-    return std::isfinite(value) ? value : fallback;
-}
-
 } // namespace
-
-void readEngineSettings(const json::Reader& reader, EngineSettings& settings)
-{
-    if (!reader.valid()) {
-        return;
-    }
-    readEnum(reader, "engine", engineNames, settings.engine);
-    readEnum(reader, "sampling", samplingNames, settings.sampling);
-    if (const auto value = reader.boolean("fastSampling")) {
-        settings.fastSampling = *value;
-    }
-    if (const auto value = reader.boolean("dither")) {
-        settings.dither = *value;
-    }
-    if (const auto value = reader.boolean("filter")) {
-        settings.filter = *value;
-    }
-    readEnum(reader, "chip", chipNames, settings.chip);
-    readEnum(reader, "clock", clockNames, settings.clock);
-    if (const auto value = reader.boolean("digiBoost")) {
-        settings.digiBoost = *value;
-    }
-    // A named preset brings its values, so a file may name it alone; values given
-    // explicitly then override them.
-    readPresets(reader, settings);
-    applyPreset(settings, settings.preset6581);
-    applyPreset(settings, settings.preset8580);
-    if (const auto value = reader.number("filter6581Curve", 0.0, 1.0)) {
-        settings.filter6581Curve = *value;
-    }
-    if (const auto value = reader.number("filter8580Curve", 0.0, 1.0)) {
-        settings.filter8580Curve = *value;
-    }
-    readEnum(reader, "combinedWaveforms6581", waveformNames, settings.combinedWaveforms6581);
-    readEnum(reader, "combinedWaveforms8580", waveformNames, settings.combinedWaveforms8580);
-    if (const auto value = reader.number("residBias6581", -maxResidBias6581, maxResidBias6581)) {
-        settings.residBias6581 = *value;
-    }
-    if (const auto value = reader.number("residBias8580", -maxResidBias8580, maxResidBias8580)) {
-        settings.residBias8580 = *value;
-    }
-    readLankilaPreset(reader, "lankilaPreset6581", ChipModel::Mos6581, settings.lankilaPreset6581);
-    readLankilaPreset(reader, "lankilaPreset8580", ChipModel::Mos8580, settings.lankilaPreset8580);
-    applyLankilaPreset(settings, ChipModel::Mos6581, settings.lankilaPreset6581);
-    applyLankilaPreset(settings, ChipModel::Mos8580, settings.lankilaPreset8580);
-    readLankila(reader, settings);
-    if (const auto value = reader.boolean("stereo")) {
-        settings.stereo = *value;
-    }
-    checkPreset(settings, settings.preset6581, ChipModel::Mos6581, reader, "preset6581");
-    checkPreset(settings, settings.preset8580, ChipModel::Mos8580, reader, "preset8580");
-    checkLankilaPresets(settings, reader);
-}
-
-void writeEngineSettings(json::Writer& writer, const EngineSettings& settings)
-{
-    const EngineSettings defaults;
-    writer.string("engine", nameOf(engineNames, settings.engine));
-    writer.string("sampling", nameOf(samplingNames, settings.sampling));
-    writer.boolean("fastSampling", settings.fastSampling);
-    writer.boolean("dither", settings.dither);
-    writer.boolean("filter", settings.filter);
-    writer.string("chip", nameOf(chipNames, settings.chip));
-    writer.string("clock", nameOf(clockNames, settings.clock));
-    writer.boolean("digiBoost", settings.digiBoost);
-    writer.string("preset6581", presetKey(settings.preset6581));
-    writer.string("preset8580", presetKey(settings.preset8580));
-    writer.number("filter6581Curve", finiteOr(settings.filter6581Curve, defaults.filter6581Curve));
-    writer.number("filter8580Curve", finiteOr(settings.filter8580Curve, defaults.filter8580Curve));
-    writer.string("combinedWaveforms6581", nameOf(waveformNames, settings.combinedWaveforms6581));
-    writer.string("combinedWaveforms8580", nameOf(waveformNames, settings.combinedWaveforms8580));
-    writer.number("residBias6581", finiteOr(settings.residBias6581, defaults.residBias6581));
-    writer.number("residBias8580", finiteOr(settings.residBias8580, defaults.residBias8580));
-    writer.string("lankilaPreset6581",
-                  lankilaPresetKey(ChipModel::Mos6581, settings.lankilaPreset6581));
-    writer.string("lankilaPreset8580",
-                  lankilaPresetKey(ChipModel::Mos8580, settings.lankilaPreset8580));
-    const Lankila6581& v6581 = settings.lankila6581;
-    const Lankila6581& d6581 = defaults.lankila6581;
-    json::Writer mos6581 = writer.object("lankila6581");
-    mos6581.number("attenuation", finiteOr(v6581.attenuation, d6581.attenuation));
-    mos6581.number("distortionNonlinearity",
-                   finiteOr(v6581.distortionNonlinearity, d6581.distortionNonlinearity));
-    mos6581.number("voiceNonlinearity", finiteOr(v6581.voiceNonlinearity, d6581.voiceNonlinearity));
-    mos6581.number("baseResistance", finiteOr(v6581.baseResistance, d6581.baseResistance));
-    mos6581.number("offset", finiteOr(v6581.offset, d6581.offset));
-    mos6581.number("steepness", finiteOr(v6581.steepness, d6581.steepness));
-    mos6581.number("minimumFetResistance",
-                   finiteOr(v6581.minimumFetResistance, d6581.minimumFetResistance));
-    json::Writer mos8580 = writer.object("lankila8580");
-    mos8580.number("k", finiteOr(settings.lankila8580.k, defaults.lankila8580.k));
-    mos8580.number("b", finiteOr(settings.lankila8580.b, defaults.lankila8580.b));
-    writer.boolean("stereo", settings.stereo);
-}
 
 bool parseSettings(std::string_view text, SettingsRead& read)
 {
@@ -325,6 +104,10 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = output.boolean("muted")) {
         s.muted = *value;
     }
+    read.hasStereo = output.get("stereo") != nullptr;
+    if (const auto value = output.boolean("stereo")) {
+        s.stereo = *value;
+    }
 
     const json::Reader playback = top.object("playback");
     if (const auto value = playback.integer("defaultSongLengthMs", minSongLengthMs, maxSongLengthMs)) {
@@ -352,6 +135,10 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = playback.boolean("playDropped")) {
         s.playDropped = *value;
     }
+    // Not the old "engine" group's clock: that was the defaults' before profiles, and is
+    // left in the file unread, like any member this version doesn't know.
+    read.hasClock = playback.get("clock") != nullptr;
+    readEnum(playback, "clock", clockNames, s.clock);
 
     const json::Reader ui = top.object("ui");
     if (const auto value = ui.string("lastDirectory")) {
@@ -456,6 +243,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     output.stringOrNull("device", s.outputDevice);
     output.floatNumber("volume", finiteVolume(s.volume));
     output.boolean("muted", s.muted);
+    output.boolean("stereo", s.stereo);
 
     json::Writer playback = top.object("playback");
     playback.integer("defaultSongLengthMs",
@@ -468,6 +256,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     playback.boolean("stopAfterCurrent", s.playModes.stopAfterCurrent);
     playback.boolean("allSubtunes", s.playModes.allSubtunes);
     playback.boolean("playDropped", s.playDropped);
+    playback.string("clock", nameOf(clockNames, s.clock));
 
     json::Writer ui = top.object("ui");
     ui.stringOrNull("lastDirectory", s.lastDirectory);

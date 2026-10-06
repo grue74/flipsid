@@ -85,7 +85,7 @@ std::string samplingName(Sampling sampling, bool fast = false)
 EngineSettings settingsFor(const Variant& variant)
 {
     EngineSettings settings = monoSettings(variant.engine, variant.sampling);
-    settings.fastSampling = variant.fast;
+    test::setFastSampling(settings, variant.fast);
     return settings;
 }
 
@@ -229,7 +229,7 @@ TEST_CASE("reSID plays at about reSIDfp's level on both chips")
         EngineSettings settings = monoSettings(Engine::ReSidFp);
         settings.chip = chip;
         const double residfp = acRms(steady(renderPsid(file, settings, halfSecond).samples));
-        settings.engine = Engine::ReSid;
+        settings.sound = defaultSound(Engine::ReSid);
         const double resid = acRms(steady(renderPsid(file, settings, halfSecond).samples));
         const double db = 20.0 * std::log10(resid / residfp);
         MESSAGE(chipName << ": reSID is " << db << " dB against reSIDfp");
@@ -245,13 +245,13 @@ TEST_CASE("reSID fast resampling plays the saw tone at 440 Hz")
         CAPTURE(chipName);
         EngineSettings settings = monoSettings(Engine::ReSid, Sampling::Resample);
         settings.chip = chip;
-        settings.fastSampling = true;
+        test::setFastSampling(settings, true);
         const RenderResult fast = renderPsid(makeSawTonePsid(), settings, halfSecond);
         checkTone(fast.samples);
 
         // The same filter as plain resampling, read from a finer table instead of
         // interpolated between two, and aligned one cycle apart: nearly the same output.
-        settings.fastSampling = false;
+        test::setFastSampling(settings, false);
         const RenderResult plain = renderPsid(makeSawTonePsid(), settings, halfSecond);
         const double difference = relativeDifference(steady(plain.samples), steady(fast.samples));
         const double dcShift = mean(steady(plain.samples)) - mean(steady(fast.samples));
@@ -338,7 +338,7 @@ TEST_CASE("turning the filter off lets the filtered tone through")
             EngineSettings settings = monoSettings(engine);
             settings.chip = chip;
             const RenderResult filtered = renderPsid(file, settings, halfSecond);
-            settings.filter = false;
+            settings.sound.filter = false;
             const RenderResult unfiltered = renderPsid(file, settings, halfSecond);
 
             const double filteredRms = acRms(steady(filtered.samples));
@@ -362,7 +362,7 @@ TEST_CASE("turning the filter off keeps a voice 3 that 3OFF mutes silent")
                 std::string(engineName(engine)) + (filter ? ", filter on" : ", filter off");
             CAPTURE(name);
             EngineSettings settings = monoSettings(engine);
-            settings.filter = filter;
+            settings.sound.filter = filter;
             const RenderResult result = renderPsid(file, settings, 2 * sampleRate);
             const auto tail = std::span<const short>(result.samples).subspan(sampleRate);
             const double rms = acRms(tail);
@@ -388,7 +388,7 @@ TEST_CASE("digi boost makes 8580 volume digis audible")
         const double on6581 = acRms(steady(renderPsid(file, settings, halfSecond).samples));
         settings.chip = ChipModel::Mos8580;
         const double on8580 = acRms(steady(renderPsid(file, settings, halfSecond).samples));
-        settings.digiBoost = true;
+        settings.sound.digiBoost = true;
         const double boosted8580 = acRms(steady(renderPsid(file, settings, halfSecond).samples));
         // Digi boost is 8580 only.
         settings.chip = ChipModel::Mos6581;
@@ -414,7 +414,7 @@ TEST_CASE("a 2SID tune gets two chips")
         const std::string name(engineName(engine));
         CAPTURE(name);
         EngineSettings settings = monoSettings(engine);
-        settings.dither = engineCaps(engine).dither; // each chip its own dither sequence
+        test::setDither(settings, engineCaps(engine).dither); // each chip its own dither sequence
         const RenderResult result = renderPsid(file, settings, halfSecond);
         CHECK(result.sids == 2);
         // The tone is on the first SID; the mixer scales two chips by 1/sqrt(2).
@@ -431,7 +431,7 @@ TEST_CASE("reSID renders the same every time")
             CAPTURE(dither);
             CAPTURE(name);
             EngineSettings settings = monoSettings(Engine::ReSid, sampling);
-            settings.dither = dither;
+            test::setDither(settings, dither);
             const RenderResult first = renderPsid(file, settings, halfSecond);
             const RenderResult second = renderPsid(file, settings, halfSecond);
             CHECK(first.samples == second.samples);
@@ -483,9 +483,9 @@ TEST_CASE("reSID dither changes the low bits, not the level")
             const std::string name = samplingName(sampling, fast);
             CAPTURE(name);
             EngineSettings settings = monoSettings(Engine::ReSid, sampling);
-            settings.fastSampling = fast;
+            test::setFastSampling(settings, fast);
             const RenderResult plain = renderPsid(file, settings, halfSecond);
-            settings.dither = true;
+            test::setDither(settings, true);
             const RenderResult dithered = renderPsid(file, settings, halfSecond);
 
             const std::span<const short> a = steady(plain.samples);
@@ -522,12 +522,15 @@ TEST_CASE("reSIDfp's combined waveforms change their own chip model only")
     const std::vector<std::uint8_t> file = makePsid(options);
     struct Knob {
         std::string_view name;
-        CombinedWaveforms EngineSettings::*strength;
         ChipModel chip;
     };
     const Knob knobs[] = {
-        {"6581 combined waveforms", &EngineSettings::combinedWaveforms6581, ChipModel::Mos6581},
-        {"8580 combined waveforms", &EngineSettings::combinedWaveforms8580, ChipModel::Mos8580},
+        {"6581 combined waveforms", ChipModel::Mos6581},
+        {"8580 combined waveforms", ChipModel::Mos8580},
+    };
+    const auto strength = [](EngineSettings& settings, ChipModel model) -> CombinedWaveforms& {
+        auto& values = std::get<ReSidFpSettings>(settings.sound.values);
+        return (model == ChipModel::Mos8580 ? values.mos8580 : values.mos6581).combinedWaveforms;
     };
     for (const Knob& knob : knobs) {
         for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
@@ -536,9 +539,9 @@ TEST_CASE("reSIDfp's combined waveforms change their own chip model only")
             EngineSettings settings = monoSettings(Engine::ReSidFp);
             settings.chip = chip;
             const RenderResult average = renderPsid(file, settings, halfSecond);
-            settings.*knob.strength = CombinedWaveforms::Weak;
+            strength(settings, knob.chip) = CombinedWaveforms::Weak;
             const RenderResult weak = renderPsid(file, settings, halfSecond);
-            settings.*knob.strength = CombinedWaveforms::Strong;
+            strength(settings, knob.chip) = CombinedWaveforms::Strong;
             const RenderResult strong = renderPsid(file, settings, halfSecond);
             const double toWeak = relativeDifference(steady(average.samples), steady(weak.samples));
             const double toStrong =
@@ -554,10 +557,8 @@ TEST_CASE("reSIDfp's combined waveforms change their own chip model only")
         }
     }
 
-    EngineSettings settings = monoSettings(Engine::ReSid);
-    const RenderResult plain = renderPsid(file, settings, halfSecond);
-    settings.combinedWaveforms6581 = CombinedWaveforms::Strong;
-    CHECK(renderPsid(file, settings, halfSecond).samples == plain.samples);
+    // reSID's sound has no such setting at all (a profile is one engine's settings).
+    CHECK_FALSE(engineCaps(Engine::ReSid).combinedWaveforms);
 }
 
 // filteredSawToneInit without resonance and with a lower cutoff register, $030, below the
@@ -568,24 +569,74 @@ constexpr PokeWrite filteredSawToneNoResonanceInit[] = {
     {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x21},
 };
 
+TEST_CASE("reSIDfp's filter curve moves the filter of its own chip model only")
+{
+    const auto curveOf = [](EngineSettings& s, ChipModel model) -> double& {
+        auto& values = std::get<ReSidFpSettings>(s.sound.values);
+        return (model == ChipModel::Mos8580 ? values.mos8580 : values.mos6581).filterCurve;
+    };
+    struct Knob {
+        std::string_view name;
+        ChipModel chip;
+        std::span<const PokeWrite> init;
+    };
+    const Knob knobs[] = {
+        {"6581 curve", ChipModel::Mos6581, filteredSawToneInit},
+        {"8580 curve", ChipModel::Mos8580, filteredSawToneNoResonanceInit},
+    };
+    for (const Knob& knob : knobs) {
+        PsidOptions options;
+        options.init = knob.init;
+        const std::vector<std::uint8_t> file = makePsid(options);
+        for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            const std::string name = std::string(knob.name) + " on a " + modelName(chip);
+            CAPTURE(name);
+            EngineSettings settings = monoSettings(Engine::ReSidFp);
+            settings.chip = chip;
+            curveOf(settings, knob.chip) = 0.2;
+            const RenderResult low = renderPsid(file, settings, halfSecond);
+            curveOf(settings, knob.chip) = 0.8;
+            const RenderResult high = renderPsid(file, settings, halfSecond);
+
+            const double lowRms = acRms(steady(low.samples));
+            const double highRms = acRms(steady(high.samples));
+            const double difference = relativeDifference(steady(low.samples), steady(high.samples));
+            MESSAGE(name << ": RMS at curve 0.2 / 0.8 " << lowRms << " / " << highRms
+                         << ", difference " << difference);
+            if (chip == knob.chip) {
+                // The 6581's curve brightens upwards, the 8580's darkens (engine_settings.h).
+                if (chip == ChipModel::Mos6581) {
+                    CHECK(highRms > 1.1 * lowRms);
+                } else {
+                    CHECK(lowRms > 1.1 * highRms);
+                }
+            } else {
+                // Up to reSIDfp's noise, as with the combined waveforms.
+                CHECK(difference < 0.01);
+            }
+        }
+    }
+}
+
 TEST_CASE("reSID's filter bias moves the filter of its own chip model only")
 {
     EngineSettings settings = monoSettings(Engine::ReSid);
+    const auto biasOf = [](EngineSettings& s, ChipModel model) -> double& {
+        auto& values = std::get<ReSidSettings>(s.sound.values);
+        return (model == ChipModel::Mos8580 ? values.mos8580 : values.mos6581).bias;
+    };
 
     // Each model's bias in turn, on both models: it moves the low-pass cutoff of its own
     // model (up lets more of the saw through, down less) and leaves the other alone.
     struct Knob {
         std::string_view name;
-        double EngineSettings::*bias;
         ChipModel chip;
         double step; // mV
         std::span<const PokeWrite> init;
     };
     const Knob knobs[] = {
-        {"6581 bias", &EngineSettings::residBias6581, ChipModel::Mos6581, 500.0,
-         filteredSawToneInit},
-        {"8580 bias", &EngineSettings::residBias8580, ChipModel::Mos8580, 1000.0,
-         filteredSawToneNoResonanceInit},
+        {"6581 bias", ChipModel::Mos6581, 500.0, filteredSawToneInit},
+        {"8580 bias", ChipModel::Mos8580, 1000.0, filteredSawToneNoResonanceInit},
     };
     for (const Knob& knob : knobs) {
         PsidOptions options;
@@ -597,9 +648,9 @@ TEST_CASE("reSID's filter bias moves the filter of its own chip model only")
             settings = monoSettings(Engine::ReSid);
             settings.chip = chip;
             const RenderResult neutral = renderPsid(file, settings, halfSecond);
-            settings.*knob.bias = -knob.step;
+            biasOf(settings, knob.chip) = -knob.step;
             const RenderResult lower = renderPsid(file, settings, halfSecond);
-            settings.*knob.bias = knob.step;
+            biasOf(settings, knob.chip) = knob.step;
             const RenderResult higher = renderPsid(file, settings, halfSecond);
 
             const double lowerRms = acRms(steady(lower.samples));
@@ -623,12 +674,11 @@ TEST_CASE("reSID's filter bias moves the filter of its own chip model only")
     options.init = filteredSawToneInit;
     const std::vector<std::uint8_t> file = makePsid(options);
     const struct {
-        double EngineSettings::*bias;
         ChipModel chip;
         double max;
     } ranges[] = {
-        {&EngineSettings::residBias6581, ChipModel::Mos6581, maxResidBias6581},
-        {&EngineSettings::residBias8580, ChipModel::Mos8580, maxResidBias8580},
+        {ChipModel::Mos6581, maxResidBias6581},
+        {ChipModel::Mos8580, maxResidBias8580},
     };
     for (const auto& range : ranges) {
         for (const double bias : {-range.max, range.max}) {
@@ -637,7 +687,7 @@ TEST_CASE("reSID's filter bias moves the filter of its own chip model only")
             CAPTURE(bias);
             settings = monoSettings(Engine::ReSid);
             settings.chip = range.chip;
-            settings.*range.bias = bias;
+            biasOf(settings, range.chip) = bias;
             const RenderResult extreme = renderPsid(file, settings, halfSecond);
             const double rms = acRms(steady(extreme.samples));
             MESSAGE(chipName << " bias " << bias << " mV: RMS " << rms);

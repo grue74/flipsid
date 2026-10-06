@@ -192,8 +192,8 @@ Commands press(HeadlessImGui& imgui, MainWindow& window, const PlayerSnapshot& p
     if (!commands.seekMs) {
         commands.seekMs = after.seekMs;
     }
-    if (!commands.compareEngine) {
-        commands.compareEngine = after.compareEngine;
+    if (!commands.compareProfile) {
+        commands.compareProfile = after.compareProfile;
     }
     commands.endCompare |= after.endCompare;
     return commands;
@@ -207,7 +207,7 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
         const Commands commands = imgui.frame(window);
         CHECK_FALSE(commands.openFile);
         CHECK_FALSE(commands.quit);
-        CHECK_FALSE(commands.compareEngine.has_value());
+        CHECK_FALSE(commands.compareProfile.has_value());
         CHECK_FALSE(commands.endCompare);
         CHECK_FALSE(commands.seekMs.has_value());
     }
@@ -215,13 +215,13 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
     PlayerSnapshot snapshot = playingSnapshot();
     for (int i = 0; i < 3; ++i) {
         const Commands commands = imgui.frame(window, snapshot, openOutput());
-        CHECK_FALSE(commands.profile.has_value());
+        CHECK_FALSE(commands.profileDraft.has_value());
         CHECK_FALSE(commands.volume.has_value());
     }
     // The other states, an engine switch, a seek, an error and a closed output draw too.
     snapshot.state = PlayState::Paused;
     snapshot.switchingEngine = true;
-    snapshot.requestedEngine.engine = Engine::ReSid;
+    snapshot.requestedEngine.sound = defaultSound(Engine::ReSid);
     imgui.frame(window, snapshot, openOutput());
     snapshot.activity = PlayerActivity::Seeking;
     snapshot.activityProgress = 0.5f;
@@ -247,8 +247,9 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
 
 bool anyProfileCommand(const Commands& c)
 {
-    return c.profile || c.duplicateProfile || c.removeProfile || c.defaultProfile ||
-           c.unknownChipDefault || c.preferredClock;
+    return c.profileDraft || c.saveProfile || c.saveProfileAs || c.revertProfile ||
+           c.removeProfile || c.restoreProfiles || c.defaultProfile || c.unknownChipDefault ||
+           c.preferredClock || c.forcedClock || c.compareProfile || c.endCompare || c.stereo;
 }
 
 TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
@@ -258,21 +259,20 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     PlayerSnapshot snapshot = playingSnapshot();
     snapshot.tuneHeard = true;
 
-    // A 6581 profile with a preset whose 0.37 isn't a float (the sliders mustn't turn it
-    // into an edit), and a custom 8580 one with the filter off.
+    // The ready-made profiles, a 6581 one with a preset whose 0.37 isn't a float (the
+    // sliders mustn't turn it into an edit), and a custom Lankila 8580 one with the filter
+    // off: its fields draw, greyed.
     ProfileSet set;
     Profile r2;
     r2.name = "R2";
-    applyPreset(r2.engine, Preset6581::R2Soasc);
+    applyPreset(std::get<ReSidFpSettings>(r2.sound.values), Preset6581::R2Soasc);
     const std::string r2Id = set.add(r2);
     Profile custom;
     custom.name = "Custom 8580";
     custom.model = ChipModel::Mos8580;
-    custom.engine.preset8580 = Preset8580::Custom;
-    custom.engine.filter = false;
-    // Lankila, with its 8580 values typed by hand: its fields draw, greyed without the filter.
-    custom.engine.engine = Engine::Lankila;
-    editLankila8580(custom.engine, Lankila8580{.k = 6.0, .b = 30.0});
+    custom.sound = defaultSound(Engine::Lankila);
+    custom.sound.filter = false;
+    editLankila8580(std::get<LankilaSettings>(custom.sound.values), Lankila8580{.k = 6.0, .b = 30.0});
     const std::string customId = set.add(custom);
     set.setDefault(ChipModel::Mos6581, r2Id);
 
@@ -294,32 +294,164 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     for (const Engine engine : allEngines) {
         const std::string name(engineName(engine));
         CAPTURE(name);
+        // As a draft: it's what the panel shows, marked Modified.
         Profile changed = *set.find(r2Id);
-        changed.engine.engine = engine;
-        applyLankilaPreset(changed.engine, ChipModel::Mos6581,
-                           *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
-        set.update(changed);
+        switchEngine(changed.sound, engine);
+        if (auto* lankila = std::get_if<LankilaSettings>(&changed.sound.values)) {
+            applyLankilaPreset(*lankila, ChipModel::Mos6581,
+                               *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
+        }
+        set.setDraft(changed);
+        view.playing.modified = set.modified(r2Id);
         for (int i = 0; i < 3; ++i) {
             CHECK_FALSE(anyProfileCommand(frame()));
         }
-        // The advanced rows and the four defaults at least.
+        // The advanced rows and the five defaults at least.
         CHECK(panel->ContentSize.y > closed + 5.0f * ImGui::GetFrameHeight());
     }
 
-    // Another tune's profile: the panel follows it. A built-in, an A/B comparison and an
+    // Another tune's profile: the panel follows it. A ready-made one, a comparison and an
     // engine switch draw too.
-    for (const std::string_view id : {std::string_view(customId), builtIn8580Id}) {
+    for (const std::string_view id : {std::string_view(customId), defaultProfile8580Id}) {
         view.playing.id = id;
-        view.playing.abEngine = Engine::ReSid;
-        snapshot.switchingEngine = id == builtIn8580Id;
+        view.playing.comparingId = r2Id;
+        view.playing.comparingName = "R2";
+        snapshot.switchingEngine = id == defaultProfile8580Id;
         for (int i = 0; i < 2; ++i) {
             CHECK_FALSE(anyProfileCommand(frame()));
         }
     }
 
+    // Its questions draw without answering themselves.
+    window.askSaveProfileAs();
+    window.askDeleteProfile();
+    for (int i = 0; i < 2; ++i) {
+        CHECK_FALSE(anyProfileCommand(frame()));
+    }
+    set.remove(defaultProfile6581Id);
+    window.askRestoreProfiles();
+    for (int i = 0; i < 2; ++i) {
+        CHECK_FALSE(anyProfileCommand(frame()));
+    }
+
     // Without profiles, it says so.
     view = ProfilesView{};
     CHECK_FALSE(anyProfileCommand(frame()));
+}
+
+TEST_CASE("ui: the profile picker groups by engine and model")
+{
+    ProfileSet set;
+    Profile mine;
+    mine.id = "mine";
+    mine.name = "Mine";
+    mine.model = ChipModel::Mos8580;
+    mine.sound = defaultSound(Engine::ReSid);
+    set.add(mine);
+    Profile draft = *set.find("3a3403c9-1a2a-47dc-a7a5-c9ded24f207f"); // reSIDfp SOASC 6581R3
+    draft.name = "R3, changed";
+    set.setDraft(draft);
+
+    const std::vector<PickerRow> rows = profilePickerRows(set, ChipModel::Mos6581, "mine");
+    // Headers: reSIDfp 6581, 8580; reSID 6581, 8580; Lankila 6581, 8580.
+    const auto headers = std::ranges::count_if(rows, [](const PickerRow& row) { return !row.profile; });
+    CHECK(headers == 6);
+    CHECK(rows.size() == 6 + 35);
+    REQUIRE(rows[0].profile == nullptr);
+    CHECK(rows[0].engine == Engine::ReSidFp);
+    CHECK(rows[0].model == ChipModel::Mos6581);
+    CHECK(rows[1].profile->id == defaultProfile6581Id);
+    // Each profile in its own engine's and model's group, in list order.
+    const std::size_t at = pickerRowOf(rows, "mine");
+    REQUIRE(at < rows.size());
+    CHECK(rows[at].playing);
+    CHECK(rows[at].engine == Engine::ReSid);
+    CHECK(rows[at].model == ChipModel::Mos8580);
+    CHECK(rows[at - 1].profile->id == "9ca6a140-db0b-4be7-b5b0-d8a6beb937ea"); // reSID Default 8580
+    const std::size_t r3 = pickerRowOf(rows, "3a3403c9-1a2a-47dc-a7a5-c9ded24f207f");
+    REQUIRE(r3 < rows.size());
+    CHECK(rows[r3].modified);
+    CHECK(rows[r3].profile->name == "R3, changed"); // as it plays
+    CHECK(pickerRowOf(rows, "nope") == rows.size());
+
+    // The 8580 groups first for an 8580.
+    const std::vector<PickerRow> for8580 = profilePickerRows(set, ChipModel::Mos8580, "");
+    CHECK(for8580[0].model == ChipModel::Mos8580);
+    CHECK(for8580[1].profile->id == defaultProfile8580Id);
+
+    // A filter keeps matching names, ignoring case, and only their groups' headers.
+    const std::vector<PickerRow> grue = profilePickerRows(set, ChipModel::Auto, "", "GRUE");
+    REQUIRE(grue.size() == 2);
+    CHECK(grue[0].profile == nullptr);
+    CHECK(grue[1].profile->name == "Lankila \xC2\xB7 6581R4AR 3488 (Grue)");
+    CHECK(profilePickerRows(set, ChipModel::Auto, "", "nothing like it").empty());
+}
+
+TEST_CASE("ui: the profile picker's keys skip the headers")
+{
+    ProfileSet set = ProfileSet::empty();
+    for (const char* id : {"a", "b", "c"}) {
+        Profile profile;
+        profile.id = id;
+        profile.name = id;
+        set.add(profile);
+    }
+    Profile r;
+    r.id = "r";
+    r.name = "r";
+    r.sound = defaultSound(Engine::ReSid);
+    set.add(r);
+    // [header reSIDfp 6581] a b c [header reSID 6581] r
+    const std::vector<PickerRow> rows = profilePickerRows(set, ChipModel::Auto, "");
+    REQUIRE(rows.size() == 6);
+    CHECK(movePickerCursor(rows, 1, 1) == 2);
+    CHECK(movePickerCursor(rows, 3, 1) == 5); // over the header
+    CHECK(movePickerCursor(rows, 5, -1) == 3);
+    CHECK(movePickerCursor(rows, 5, 1) == 5); // the last stays
+    CHECK(movePickerCursor(rows, 1, -1) == 1);
+    CHECK(movePickerCursor(rows, 2, 10) == 5);  // a page past the end: the last
+    CHECK(movePickerCursor(rows, 3, -10) == 1); // and back: the first
+    const int size = static_cast<int>(rows.size());
+    CHECK(movePickerCursor(rows, 3, -size) == 1); // Home
+    CHECK(movePickerCursor(rows, 1, size) == 5);  // End
+    // No cursor yet: Down starts at the first, Up at the last.
+    CHECK(movePickerCursor(rows, rows.size(), 1) == 1);
+    CHECK(movePickerCursor(rows, rows.size(), -1) == 5);
+    // On a header: Down to its group's first, Up to the one before.
+    CHECK(movePickerCursor(rows, 4, 1) == 5);
+    CHECK(movePickerCursor(rows, 4, -1) == 3);
+    CHECK(movePickerCursor(rows, 0, 1) == 1);
+
+    const std::vector<PickerRow> one = profilePickerRows(set, ChipModel::Auto, "", "r");
+    REQUIRE(one.size() == 2);
+    CHECK(movePickerCursor(one, 1, 1) == 1);
+    CHECK(movePickerCursor(one, 1, -1) == 1);
+    CHECK(movePickerCursor({}, 0, 1) == 0); // nothing to move to
+}
+
+TEST_CASE("ui: Compare with's shortcut: the last compared, else the next profile")
+{
+    ProfileSet set;
+    const std::string_view r3 = "3a3403c9-1a2a-47dc-a7a5-c9ded24f207f";
+    // The next one after the playing one in the picker, of its model.
+    CHECK(compareCandidate(set, defaultProfile6581Id, "") == "dfd74273-da4b-4a0f-8058-7ae86f547200");
+    CHECK(compareCandidate(set, defaultProfile6581Id, r3) == std::string(r3));
+    // The last compared is the playing one, or gone: the next one.
+    CHECK(compareCandidate(set, r3, r3) == "98e81ea4-19bb-4945-ae68-f1dfc143a15b");
+    CHECK(compareCandidate(set, r3, "gone") == "98e81ea4-19bb-4945-ae68-f1dfc143a15b");
+    // An 8580 one compares with the next 8580 one, wrapping round.
+    CHECK(compareCandidate(set, "85138aeb-da58-4313-b9d0-8704dc74f502", "") ==
+          std::string(defaultProfile8580Id));
+
+    const ProfileSet alone = [] {
+        ProfileSet only = ProfileSet::empty();
+        Profile profile;
+        profile.id = "only";
+        profile.name = "Only";
+        only.add(profile);
+        return only;
+    }();
+    CHECK_FALSE(compareCandidate(alone, "only", "").has_value());
 }
 
 TEST_CASE("ui: the engine buttons' tooltips leave ImGui's stacks balanced")
@@ -477,7 +609,7 @@ TEST_CASE("ui: the player's keys")
     CHECK(press(imgui, window, playing, ImGuiKey_RightArrow).nextSubtune);
 
     // Tab doesn't compare the engines any more: it goes round the lists (library panels test).
-    CHECK_FALSE(press(imgui, window, playing, ImGuiKey_Tab).compareEngine.has_value());
+    CHECK_FALSE(press(imgui, window, playing, ImGuiKey_Tab).compareProfile.has_value());
 
     // A seek makes the player busy at once (it holds the output) until the new position
     // is heard. Before that, a second press adds up.

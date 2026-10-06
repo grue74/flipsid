@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <flipsid/profiles/resolve.h>
 
+#include "sound_json.h"
+
 #include <flipsid/settings/json.h>
 
 #include <utility>
@@ -26,57 +28,86 @@ Profile withOverrides(const Profile& profile, std::string_view overrides,
     if (!doc) {
         return profile;
     }
+    yyjson_val* changesRoot = yyjson_doc_get_root(changes.get());
+    yyjson_val* changesEngine = yyjson_obj_get(changesRoot, "engine");
+    std::vector<std::string> ignored;
+    std::vector<std::string>& noteList = notes != nullptr ? *notes : ignored;
+
+    // The model and the engine first, by the Engine panel's rules: merged as JSON, the
+    // other model's or engine's members would only be dropped again.
+    Profile base = profile;
+    const json::Reader top(changesRoot, "overrides", &noteList);
+    if (const auto model = top.oneOf("model", modelKeys)) {
+        changeModel(base, modelFromKeyIndex(*model));
+    }
+    const json::Reader engineChanges = top.object("engine");
+    if (const auto engine = engineChanges.oneOf("engine", detail::engineKeys)) {
+        switchEngine(base.sound, static_cast<Engine>(*engine));
+    }
+
     yyjson_mut_val* root = yyjson_mut_obj(doc.get());
     yyjson_mut_doc_set_root(doc.get(), root);
     json::Writer writer(doc.get(), root);
-    writeProfile(writer, profile);
-    yyjson_val* changesRoot = yyjson_doc_get_root(changes.get());
-    // The engine's chip is only ever the model's copy: a changed model takes it along.
-    if (yyjson_obj_get(changesRoot, "model") != nullptr) {
-        yyjson_mut_obj_remove_key(yyjson_mut_obj_get(root, "engine"), "chip");
-    }
-    // A preset named in the overrides brings its own values (readEngineSettings()), so the
-    // base profile's values for that model mustn't be read over them; values given
-    // explicitly beside the preset still are.
-    yyjson_val* changesEngine = yyjson_obj_get(changesRoot, "engine");
+    writeProfile(writer, base);
+    // A preset named in the overrides brings its own values (readProfile()), so the base
+    // profile's values for that model mustn't be read over them; values given explicitly
+    // beside the preset still are.
     yyjson_mut_val* baseEngine = yyjson_mut_obj_get(root, "engine");
     if (yyjson_is_obj(changesEngine) && baseEngine != nullptr) {
         const auto named = [&](const char* key) {
             return yyjson_obj_get(changesEngine, key) != nullptr;
         };
-        if (named("lankilaPreset6581")) {
-            yyjson_mut_obj_remove_key(baseEngine, "lankila6581");
-        }
-        if (named("lankilaPreset8580")) {
-            yyjson_mut_obj_remove_key(baseEngine, "lankila8580");
-        }
-        // The values chipValues() covers for each model.
-        if (named("preset6581")) {
-            yyjson_mut_obj_remove_key(baseEngine, "filter6581Curve");
-            yyjson_mut_obj_remove_key(baseEngine, "combinedWaveforms6581");
-            yyjson_mut_obj_remove_key(baseEngine, "residBias6581");
-        }
-        if (named("preset8580")) {
-            yyjson_mut_obj_remove_key(baseEngine, "filter8580Curve");
-            yyjson_mut_obj_remove_key(baseEngine, "combinedWaveforms8580");
-            yyjson_mut_obj_remove_key(baseEngine, "residBias8580");
+        const char* values[][2] = {
+            {"lankilaPreset6581", "lankila6581"},  {"lankilaPreset8580", "lankila8580"},
+            {"preset6581", "filter6581Curve"},     {"preset6581", "combinedWaveforms6581"},
+            {"preset6581", "residBias6581"},       {"preset8580", "filter8580Curve"},
+            {"preset8580", "combinedWaveforms8580"}, {"preset8580", "residBias8580"},
+        };
+        for (const auto& [preset, value] : values) {
+            if (named(preset)) {
+                yyjson_mut_obj_remove_key(baseEngine, value);
+            }
         }
     }
     json::mergeOver(doc.get(), root, changesRoot);
+
+    // Done above, by the rules (and the base has the result).
+    yyjson_mut_obj_put(root, yyjson_mut_str(doc.get(), "model"),
+                       yyjson_mut_str(doc.get(), modelKey(base.model).data()));
+    yyjson_mut_obj_put(yyjson_mut_obj_get(root, "engine"), yyjson_mut_str(doc.get(), "engine"),
+                       yyjson_mut_str(doc.get(), detail::engineKeys[static_cast<std::size_t>(
+                                                     base.sound.engine())].data()));
 
     // readProfile() reads immutable values.
     const json::Doc merged(yyjson_mut_doc_imut_copy(doc.get(), nullptr));
     if (!merged) {
         return profile;
     }
-    std::vector<std::string> ignored;
-    const json::Reader reader(yyjson_doc_get_root(merged.get()), "overrides",
-                              notes != nullptr ? notes : &ignored);
+    const json::Reader reader(yyjson_doc_get_root(merged.get()), "overrides", &noteList);
     Profile result;
     readProfile(reader, result);
     result.id = profile.id;
     result.name = profile.name;
     return result;
+}
+
+ClockMode resolveClock(const HeaderModels& header, ClockMode forced, ClockMode preferred,
+                       ClockMode& clock, ClockSource& source)
+{
+    if (forced != ClockMode::Auto) {
+        clock = forced;
+        source = ClockSource::Forced;
+        return forced;
+    }
+    if (header.clock != ClockMode::Auto) {
+        clock = header.clock;
+        source = ClockSource::Tune;
+        return ClockMode::Auto;
+    }
+    clock = preferred == ClockMode::Ntsc ? ClockMode::Ntsc : ClockMode::Pal;
+    source = ClockSource::Preferred;
+    // libsidplayfp plays an unknown clock as PAL by itself; NTSC has to be forced.
+    return clock == ClockMode::Ntsc ? ClockMode::Ntsc : ClockMode::Auto;
 }
 
 ResolvedProfile resolveProfile(const ProfileSet& profiles, const ResolveRequest& request)
@@ -92,7 +123,7 @@ ResolvedProfile resolveProfile(const ProfileSet& profiles, const ResolveRequest&
         if (choice == nullptr) {
             continue;
         }
-        if (const Profile* profile = profiles.find(choice->profileId)) {
+        if (const Profile* profile = profiles.playable(choice->profileId)) {
             resolved.profile = withOverrides(*profile, choice->overrides, &resolved.notes);
             resolved.overridden = !choice->overrides.empty();
             resolved.source = source;
@@ -105,23 +136,12 @@ ResolvedProfile resolveProfile(const ProfileSet& profiles, const ResolveRequest&
         resolved.source = request.header.chip == ChipModel::Auto ? ProfileSource::UnknownChip
                                                                   : ProfileSource::TuneChip;
     }
+    resolved.modified = profiles.modified(resolved.profile.id);
 
-    resolved.engine = resolved.profile.engine;
-    resolved.engine.chip = resolved.profile.model;
-    if (resolved.profile.engine.clock != ClockMode::Auto) {
-        resolved.clock = resolved.profile.engine.clock;
-        resolved.clockSource = ClockSource::Profile;
-    } else if (request.header.clock != ClockMode::Auto) {
-        resolved.clock = request.header.clock;
-        resolved.clockSource = ClockSource::Tune;
-        resolved.engine.clock = ClockMode::Auto;
-    } else {
-        resolved.clock = profiles.defaults().clock;
-        resolved.clockSource = ClockSource::Preferred;
-        // libsidplayfp plays an unknown clock as PAL by itself; NTSC has to be forced.
-        resolved.engine.clock = resolved.clock == ClockMode::Ntsc ? ClockMode::Ntsc
-                                                                  : ClockMode::Auto;
-    }
+    const ClockMode engineClock =
+        resolveClock(request.header, request.playback.clock, profiles.defaults().clock,
+                     resolved.clock, resolved.clockSource);
+    resolved.engine = engineSettings(resolved.profile, engineClock, request.playback.stereo);
     return resolved;
 }
 

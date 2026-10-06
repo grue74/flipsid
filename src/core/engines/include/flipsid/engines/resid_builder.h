@@ -60,8 +60,8 @@ public:
     // both engines, which masks the filter routing bits in register writes.
     void filter(bool enable);
 
-    // Filter bias in millivolts for the 6581 and the 8580 chips; see
-    // EngineSettings::residBias6581 and residBias8580.
+    // Filter bias in millivolts for the 6581 and the 8580 chips; see ReSidChip::bias
+    // (ReSidSettings::mos6581 and mos8580) in engine_settings.h.
     void bias6581(double millivolts);
     void bias8580(double millivolts);
 

@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace flipsid::test {
@@ -69,12 +70,33 @@ inline RenderResult renderPsid(const std::vector<std::uint8_t>& file,
     return renderTune(tune, settings, frames);
 }
 
+// reSID's options, on a reSID sound; the other engines have none, and keep theirs.
+inline void setFastSampling(EngineSettings& settings, bool fast)
+{
+    if (auto* resid = std::get_if<ReSidSettings>(&settings.sound.values)) {
+        resid->fastSampling = fast;
+    }
+}
+
+inline void setDither(EngineSettings& settings, bool dither)
+{
+    if (auto* resid = std::get_if<ReSidSettings>(&settings.sound.values)) {
+        resid->dither = dither;
+    }
+}
+
+// The Lankila values of a Lankila sound.
+inline LankilaSettings& lankilaOf(EngineSettings& settings)
+{
+    return std::get<LankilaSettings>(settings.sound.values);
+}
+
 // Mono at 48 kHz, which the measurements in the tests assume.
 inline EngineSettings monoSettings(Engine engine, Sampling sampling = Sampling::Resample)
 {
     EngineSettings settings;
-    settings.engine = engine;
-    settings.sampling = sampling;
+    settings.sound = defaultSound(engine);
+    settings.sound.sampling = sampling;
     settings.sampleRate = 48000;
     settings.stereo = false;
     return settings;

@@ -46,7 +46,7 @@ std::unique_ptr<Session> makeSession(const TuneFiles& files, Engine engine, std:
     SessionParams params;
     params.files = &files;
     params.subtune = subtune;
-    params.settings.engine = engine;
+    params.settings.sound = defaultSound(engine);
     params.sampleRate = 48000;
     params.channels = channels;
     params.powerOnDelay = 100;
@@ -252,7 +252,7 @@ TEST_CASE("A session describes what it emulates")
         CHECK(info.sidCount == 1);
         CHECK(info.chips[0] == ChipModel::Mos6581);
         CHECK(info.clock == ClockMode::Pal);
-        CHECK(info.settings.engine == Engine::ReSid);
+        CHECK(info.settings.sound.engine() == Engine::ReSid);
     }
     SUBCASE("forced chip and clock")
     {
@@ -270,7 +270,7 @@ TEST_CASE("A session describes what it emulates")
     {
         SessionParams params;
         params.files = &files;
-        params.settings.filter6581Curve = 2.0;
+        std::get<ReSidFpSettings>(params.settings.sound.values).mos6581.filterCurve = 2.0;
         std::string error;
         CHECK(Session::create(params, error) == nullptr);
         CHECK_FALSE(error.empty());

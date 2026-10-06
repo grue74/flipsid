@@ -2,7 +2,7 @@
 //
 // The app's side of SID profiles (app.h, DESIGN §4.2): profiles.json in the settings
 // directory, the player's settings lookup, which resolves each tune's profile and clock on
-// the player's worker, and the Engine panel's edits.
+// the player's worker, and the Engine panel's edits, drafts and comparisons.
 
 #include "app.h"
 
@@ -15,6 +15,14 @@
 #include <utility>
 
 namespace flipsid {
+namespace {
+
+const char* clockText(ClockMode clock)
+{
+    return clock == ClockMode::Ntsc ? "NTSC" : clock == ClockMode::Pal ? "PAL" : "Auto";
+}
+
+} // namespace
 
 void App::loadProfiles(const std::string& prefDir)
 {
@@ -34,17 +42,17 @@ void App::loadProfiles(const std::string& prefDir)
     const std::string name = fileio::utf8FromPath(profileStore_->path());
     switch (status) {
     case ProfileStore::Status::Loaded:
-        logInfo("profiles: loaded %s, %zu of the user's", name.c_str(),
-                read.profiles.userProfiles().size());
+        logInfo("profiles: loaded %s, %zu profiles (%zu modified)", name.c_str(),
+                read.profiles.profiles().size(), read.profiles.drafts().size());
         break;
     case ProfileStore::Status::Missing:
-        logInfo("profiles: none yet (%s), only the built-in ones", name.c_str());
+        logInfo("profiles: none yet (%s), the ready-made ones", name.c_str());
         break;
     case ProfileStore::Status::Corrupt:
-        logWarn("profiles: %s isn't a profiles file; only the built-in ones", name.c_str());
+        logWarn("profiles: %s isn't a profiles file; the ready-made ones", name.c_str());
         break;
     case ProfileStore::Status::Unreadable:
-        logWarn("profiles: %s can't be read; only the built-in ones", name.c_str());
+        logWarn("profiles: %s can't be read; the ready-made ones", name.c_str());
         break;
     }
     for (const std::string& note : read.notes) {
@@ -52,6 +60,63 @@ void App::loadProfiles(const std::string& prefDir)
     }
     savedProfiles_ = read.profiles;
     profiles_ = std::make_shared<const ProfileSet>(std::move(read.profiles));
+    if (!read.converted) {
+        return;
+    }
+
+    // A file from before #241: its clock and stereo go to settings.json, unless that has
+    // its own already (an older flipSID may have written schema-1 profiles since), and both
+    // files are written now, so the conversion happens once.
+    bool settingsChange = false;
+    if (read.clock) {
+        if (!settingsHadClock_) {
+            settings_.clock = *read.clock;
+            settingsChange = true;
+            logInfo("profiles: the clock is a global setting now: %s", clockText(*read.clock));
+        } else if (*read.clock != settings_.clock) {
+            logInfo("profiles: the profiles' clock (%s) isn't used: the settings have %s",
+                    clockText(*read.clock), clockText(settings_.clock));
+        }
+    }
+    if (read.stereo) {
+        if (!settingsHadStereo_) {
+            settings_.stereo = *read.stereo;
+            settingsChange = true;
+            logInfo("profiles: multi-SID tunes are mixed in %s (a global setting now)",
+                    *read.stereo ? "stereo" : "mono");
+        } else if (*read.stereo != settings_.stereo) {
+            logInfo("profiles: the profiles' %s mix isn't used: the settings have %s",
+                    *read.stereo ? "stereo" : "mono", settings_.stereo ? "stereo" : "mono");
+        }
+    }
+    std::string error;
+    // settings.json first: once profiles.json is schema 2 its clock and stereo are gone, so
+    // they must be safe elsewhere before. If they can't be, profiles.json stays schema 1
+    // and is converted again next time.
+    if (settingsChange && settingsStore_) {
+        if (!settingsStore_->save(settings_, error)) {
+            logError("settings: couldn't save: %s; profiles.json isn't converted and profiles "
+                     "aren't saved this session",
+                     error.c_str());
+            profileStore_.reset();
+            return;
+        }
+        settingsHadClock_ = settingsHadClock_ || read.clock.has_value();
+        settingsHadStereo_ = settingsHadStereo_ || read.stereo.has_value();
+    }
+    if (!profileStore_->backupBeforeConvert(error)) {
+        // Without the copy the old file isn't replaced, this session: an older flipSID may
+        // still want it. The converted profiles work, unsaved.
+        logError("profiles: couldn't keep a copy of the old file (%s), so it isn't converted "
+                 "and profiles aren't saved this session: %s",
+                 fileio::utf8FromPath(profileStore_->backupPath()).c_str(), error.c_str());
+        profileStore_.reset();
+        return;
+    }
+    logInfo("profiles: converted to schema %d; the old file is %s", profilesSchemaVersion,
+            fileio::utf8FromPath(profileStore_->backupPath()).c_str());
+    savedProfiles_ = ProfileSet::empty(); // so saveProfiles() writes it
+    saveProfiles();
 }
 
 void App::saveProfiles()
@@ -77,15 +142,20 @@ void App::installProfiles()
     if (!player_) {
         return; // applyPlayerSettings() installs them
     }
-    // The set is immutable and the lambda keeps it alive: safe on the player's worker.
-    player_->setSettingsLookup([profiles = profiles_, ab = abEngine_](const SettingsQuery& query) {
+    // The set is immutable and the lambda keeps it alive, with copies of the rest: safe on
+    // the player's worker.
+    player_->setSettingsLookup([profiles = profiles_, compare = compareProfile_,
+                                playback = playbackOptions()](const SettingsQuery& query) {
         ResolveRequest request;
         request.header = {query.chip, query.clock};
-        EngineSettings settings = resolveProfile(*profiles, request).engine;
-        if (ab) {
-            settings.engine = *ab;
+        request.playback = playback;
+        const ResolvedProfile resolved = resolveProfile(*profiles, request);
+        // Compared: that profile's sound, with the tune's clock as resolved. A compared
+        // profile deleted since plays as the tune's own.
+        if (const Profile* other = compare ? profiles->playable(*compare) : nullptr) {
+            return engineSettings(*other, resolved.engine.clock, playback.stereo);
         }
-        return settings;
+        return resolved.engine;
     });
 }
 
@@ -105,7 +175,7 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
 {
     ui::ProfilesView view;
     view.profiles = profiles_.get();
-    view.playing.abEngine = abEngine_;
+    view.forcedClock = settings_.clock;
     if (!snapshot.tune || !snapshot.tuneHeard) {
         return view;
     }
@@ -113,23 +183,30 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
     const SettingsQuery query = settingsQuery(*snapshot.tune, snapshot.subtune);
     ResolveRequest request;
     request.header = {query.chip, query.clock};
+    request.playback = playbackOptions();
     playingProfile_ = resolveProfile(*profiles_, request);
-    // Comparing with the engine the profile plays anyway is no comparison (its engine was
-    // changed to the compared one, or the next tune's profile uses it): back to the profile's.
-    if (abEngine_ && *abEngine_ == playingProfile_.profile.engine.engine) {
-        abEngine_.reset();
-        logInfo("engine: back to the profile's");
+    // Comparing with the profile that plays anyway is no comparison (the next tune's
+    // default is it): back to the tune's own.
+    if (compareProfile_ && *compareProfile_ == playingProfile_.profile.id) {
+        compareProfile_.reset();
+        logInfo("profiles: comparing ended: \"%s\" plays anyway",
+                playingProfile_.profile.name.c_str());
         installProfiles();
-        view.playing.abEngine.reset();
     }
     view.playing.id = playingProfile_.profile.id;
-    view.playing.engine = playingProfile_.profile.engine.engine;
     view.playing.name = playingProfile_.profile.name;
     view.playing.source = playingProfile_.source;
     view.playing.clockSource = playingProfile_.clockSource;
+    view.playing.modified = playingProfile_.modified;
+    if (const Profile* compared = compareProfile_ ? profiles_->playable(*compareProfile_) : nullptr) {
+        view.playing.comparingId = compared->id;
+        view.playing.comparingName = compared->name;
+        view.playing.comparingModified = profiles_->modified(compared->id);
+    }
 
     // The clock and its reason are in the "emulated as" line (logPlayerChanges()).
-    std::string logged = "\"" + playingProfile_.profile.name + "\" (" +
+    std::string logged = "\"" + playingProfile_.profile.name + "\"" +
+                         (playingProfile_.modified ? " (modified)" : "") + " (" +
                          ui::profileSourceText(playingProfile_.source, snapshot.tune.get()) + ")";
     if (logged != loggedProfile_) {
         logInfo("profile: %s", logged.c_str());
@@ -140,60 +217,133 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
 
 void App::applyProfileCommands(const ui::Commands& c)
 {
-    const bool change = c.profile || c.duplicateProfile || c.removeProfile || c.defaultProfile ||
+    const bool change = c.profileDraft || c.saveProfile || c.saveProfileAs || c.revertProfile ||
+                        c.removeProfile || c.restoreProfiles || c.defaultProfile ||
                         c.unknownChipDefault || c.preferredClock;
     if (change) {
         ProfileSet set = *profiles_;
-        if (c.profile && set.update(*c.profile)) {
-            logInfo("profiles: \"%s\" changed: %s", c.profile->name.c_str(),
-                    ui::engineSummary(c.profile->engine).c_str());
+        const auto nameOf = [&set](const std::string& id) {
+            const Profile* profile = set.find(id);
+            return profile != nullptr ? profile->name : id;
+        };
+        if (c.profileDraft && set.setDraft(*c.profileDraft)) {
+            if (set.modified(c.profileDraft->id)) {
+                logInfo("profiles: \"%s\" changed (not saved): %s", c.profileDraft->name.c_str(),
+                        ui::soundSummary(c.profileDraft->sound, c.profileDraft->model).c_str());
+            } else {
+                logInfo("profiles: \"%s\" is as saved again", c.profileDraft->name.c_str());
+            }
         }
-        if (c.duplicateProfile) {
-            if (const Profile* original = set.find(*c.duplicateProfile)) {
-                Profile copy = *original;
-                copy.id.clear();
-                copy.name = original->name + " copy";
-                const std::string id = set.add(std::move(copy));
-                logInfo("profiles: made \"%s copy\" from \"%s\"", original->name.c_str(),
-                        original->name.c_str());
+        if (c.saveProfile) {
+            const Profile* draft = set.draftOf(*c.saveProfile);
+            const std::string name = draft != nullptr ? draft->name : nameOf(*c.saveProfile);
+            const Profile* before = set.find(*c.saveProfile);
+            const ChipModel oldModel = before != nullptr ? before->model : ChipModel::Auto;
+            if (set.saveDraft(*c.saveProfile)) {
+                const Profile& saved = *set.find(*c.saveProfile);
+                logInfo("profiles: saved \"%s\": %s", name.c_str(),
+                        ui::soundSummary(saved.sound, saved.model).c_str());
+                // Defaults may name a profile of either model [PROPOSED]: a changed model
+                // keeps them, which is worth a word.
+                const ProfileDefaults& d = set.defaults();
+                const std::string& oldDefault =
+                    oldModel == ChipModel::Mos8580 ? d.for8580 : d.for6581;
+                if (saved.model != oldModel && oldDefault == saved.id) {
+                    logInfo("profiles: \"%s\" plays on the %s now, and is still the default for "
+                            "%s tunes",
+                            name.c_str(), modelKey(saved.model).data(), modelKey(oldModel).data());
+                }
+            } else {
+                logWarn("profiles: \"%s\" not saved: %s", name.c_str(),
+                        draft == nullptr ? "it has no changes"
+                                         : "it's the last profile of its chip; Save as new");
+            }
+        }
+        if (c.saveProfileAs) {
+            const std::string from = nameOf(c.saveProfileAs->id);
+            const std::string id = set.saveDraftAs(c.saveProfileAs->id, c.saveProfileAs->name,
+                                                   c.saveProfileAs->takeDefaults);
+            if (!id.empty()) {
+                logInfo("profiles: saved \"%s\" as a new profile, from \"%s\"",
+                        c.saveProfileAs->name.c_str(), from.c_str());
                 mainWindow_.editProfile(id);
             }
         }
+        if (c.revertProfile && set.revert(*c.revertProfile)) {
+            logInfo("profiles: \"%s\" reverted to how it was saved",
+                    nameOf(*c.revertProfile).c_str());
+        }
         if (c.removeProfile) {
-            if (const Profile* gone = set.find(*c.removeProfile)) {
-                logInfo("profiles: deleted \"%s\"", gone->name.c_str());
+            const std::string name = nameOf(*c.removeProfile);
+            if (set.remove(*c.removeProfile)) {
+                logInfo("profiles: deleted \"%s\"", name.c_str());
+                if (compareProfile_ == *c.removeProfile) {
+                    compareProfile_.reset();
+                    logInfo("profiles: comparing ended: \"%s\" is gone", name.c_str());
+                }
+            } else {
+                logWarn("profiles: \"%s\" not deleted: tunes need a profile of its chip",
+                        name.c_str());
             }
-            set.remove(*c.removeProfile);
+        }
+        if (c.restoreProfiles) {
+            const RestorePlan plan = planRestore(set);
+            const std::size_t added = restore(set, plan, *c.restoreProfiles);
+            logInfo("profiles: restored %zu ready-made profile%s%s", added, added == 1 ? "" : "s",
+                    plan.clashes.empty() ? ""
+                    : *c.restoreProfiles ? ", replacing the ones with their names"
+                                         : ", not the ones whose names are taken");
         }
         if (c.defaultProfile && set.setDefault(c.defaultProfile->model, c.defaultProfile->id)) {
             logInfo("profiles: \"%s\" is the default for %s tunes",
-                    set.find(c.defaultProfile->id)->name.c_str(),
-                    modelKey(c.defaultProfile->model).data());
+                    nameOf(c.defaultProfile->id).c_str(), modelKey(c.defaultProfile->model).data());
         }
         if (c.unknownChipDefault && set.setUnknownDefault(*c.unknownChipDefault)) {
             logInfo("profiles: tunes with an unknown chip get the %s default",
                     modelKey(*c.unknownChipDefault).data());
         }
         if (c.preferredClock && set.setPreferredClock(*c.preferredClock)) {
-            logInfo("profiles: tunes with an unknown clock play %s",
-                    *c.preferredClock == ClockMode::Ntsc ? "NTSC" : "PAL");
+            logInfo("profiles: tunes with an unknown clock play %s", clockText(*c.preferredClock));
+        }
+        if (compareProfile_ && set.playable(*compareProfile_) == nullptr) {
+            compareProfile_.reset();
         }
         if (!(set == *profiles_)) {
             changeProfiles(std::move(set));
         }
     }
-    // The panel offers the engines other than the playing profile's; a stale frame's
-    // button for that engine itself ends the comparison.
-    const bool sameAsPlaying = c.compareEngine && !playingProfile_.profile.id.empty() &&
-                                *c.compareEngine == playingProfile_.profile.engine.engine;
-    if ((c.endCompare || sameAsPlaying) && abEngine_) {
-        abEngine_.reset();
-        logInfo("engine: back to the profile's");
+
+    // The app's own playback settings, a profile's before #241: the lookup captures them.
+    bool playback = false;
+    if (c.forcedClock && *c.forcedClock != settings_.clock) {
+        settings_.clock = *c.forcedClock;
+        logInfo("settings: clock %s%s", clockText(settings_.clock),
+                settings_.clock == ClockMode::Auto ? " (the tune's header)" : ", forced");
+        playback = true;
+    }
+    if (c.stereo && *c.stereo != settings_.stereo) {
+        settings_.stereo = *c.stereo;
+        logInfo("settings: multi-SID tunes mixed in %s", settings_.stereo ? "stereo" : "mono");
+        playback = true;
+    }
+    if (playback) {
         changeProfiles(*profiles_);
-    } else if (c.compareEngine && !sameAsPlaying && c.compareEngine != abEngine_) {
-        abEngine_ = c.compareEngine;
-        logInfo("engine: comparing with %s (not saved)", engineName(*abEngine_).data());
+    }
+
+    // Comparing with the profile that plays anyway ends the comparison.
+    const bool sameAsPlaying = c.compareProfile && !playingProfile_.profile.id.empty() &&
+                               *c.compareProfile == playingProfile_.profile.id;
+    if ((c.endCompare || sameAsPlaying) && compareProfile_) {
+        compareProfile_.reset();
+        logInfo("profiles: comparing ended: back to \"%s\"", playingProfile_.profile.name.c_str());
         changeProfiles(*profiles_);
+    } else if (c.compareProfile && !sameAsPlaying && c.compareProfile != compareProfile_) {
+        if (const Profile* other = profiles_->playable(*c.compareProfile)) {
+            compareProfile_ = c.compareProfile;
+            lastCompared_ = *c.compareProfile;
+            logInfo("profiles: comparing with \"%s\" (not saved)", other->name.c_str());
+            changeProfiles(*profiles_);
+        }
     }
 }
 

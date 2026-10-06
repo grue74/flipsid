@@ -67,6 +67,9 @@ struct Settings {
     std::string outputDevice; // AudioDeviceInfo::id; empty = the system default
     float volume = 1.0f;      // linear gain, 0..1 (the UI has no boost)
     bool muted = false;
+    // Multi-SID tunes with SID 2 and 3 left and right, or all in the middle (DESIGN §4.2:
+    // a profile's before #241).
+    bool stereo = true;
 
     // Song ends (DESIGN §4.3).
     std::uint32_t defaultSongLengthMs = 3 * 60 * 1000; // for tunes without a known length
@@ -74,6 +77,9 @@ struct Settings {
     std::uint32_t fadeOutMs = 0;                       // a fade-out over a tune's last ms; 0: none
     bool playForever = false;                          // neither of them ends a tune
     PlayModes playModes;                               // the playlist's (DESIGN §5.2)
+    // PAL or NTSC forced on every tune; Auto follows the header, with profiles.json's
+    // preferred clock when it doesn't say (DESIGN §4.2: a profile's before #241).
+    ClockMode clock = ClockMode::Auto;
     // Files dropped on the window go to the end of the playlist; this plays the first.
     bool playDropped = true;
 
@@ -113,6 +119,10 @@ struct SettingsRead {
     // Every member that couldn't be used ("output.volume: expected a number ..."), and other
     // things worth logging (a newer schema). Empty for a clean file.
     std::vector<std::string> notes;
+    // Whether the file has playback.clock and output.stereo: a converted schema-1
+    // profiles.json brings them only when it hasn't (ProfilesRead).
+    bool hasClock = false;
+    bool hasStereo = false;
 };
 
 // Reads a settings document. Returns false, with the defaults, when the text isn't a JSON
@@ -155,16 +165,5 @@ private:
     Settings base_;         // the settings as last read or written
     bool saveRefused_ = false;
 };
-
-// The engine settings as JSON members (DESIGN §4.2's names and spellings: "residfp",
-// "6581", "pal", the presets by their keys), for profiles (core/profiles). Before
-// profiles, settings.json had them as its "engine" group; that group is now left as the
-// file has it, like any member this version doesn't know.
-namespace json {
-class Reader;
-class Writer;
-} // namespace json
-void readEngineSettings(const json::Reader& reader, EngineSettings& settings);
-void writeEngineSettings(json::Writer& writer, const EngineSettings& settings);
 
 } // namespace flipsid

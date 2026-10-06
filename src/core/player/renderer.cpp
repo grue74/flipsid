@@ -540,8 +540,10 @@ void Renderer::beginCrossfade()
     // 1.6 dB, where equal power swells up to 2.9 dB.
     const EngineSettings& from = current_->info().settings;
     const EngineSettings& to = next_->info().settings;
-    equalPower_ = from.engine != to.engine || from.sampling != to.sampling ||
-                  from.fastSampling != to.fastSampling;
+    // A variant read, no allocation: fine on the render thread.
+    equalPower_ = from.sound.engine() != to.sound.engine() ||
+                  from.sound.sampling != to.sound.sampling ||
+                  fastSampling(from.sound) != fastSampling(to.sound);
     // The positions agree at the swap, so the new segment continues the old one's timeline.
     status_.map.add({ring_->writePosition(), next_->nextFrame(), false, next_->info()});
     publishStatus();

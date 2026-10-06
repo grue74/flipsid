@@ -26,6 +26,7 @@
 #include <imgui.h> // ImTextureID
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -51,14 +52,17 @@ struct OutputView {
     std::uint32_t latencyMs = 0;              // the device's own buffering
     std::uint32_t bufferMs = 0;               // the ring the player renders into
     std::string_view error;                   // why the output isn't open
+    bool stereo = true;                       // multi-SID tunes mixed in stereo (Settings)
 };
 
 // The SID profiles as the Engine panel shows them.
 struct ProfilesView {
     const ProfileSet* profiles = nullptr; // null: none to edit (the panel says so)
-    // The profile what plays was resolved to (no id when nothing plays), why, and the A/B
-    // comparison (the Engine panel's Compare button), for the panel and the status bar.
+    // The profile what plays was resolved to (no id when nothing plays), why, and the
+    // profile it's compared with, for the panel and the status bar.
     PlayingProfile playing;
+    // The clock forced on every tune (settings.json), for the Defaults' Clock row.
+    ClockMode forcedClock = ClockMode::Auto;
 };
 
 // A default profile picked for one chip's tunes.
@@ -81,16 +85,26 @@ struct Commands {
     std::optional<std::uint64_t> seekMs;  // from the start of the subtune
     std::optional<bool> playForever;      // turn play forever on or off
 
-    // The Engine panel: SID profiles (DESIGN §4.2).
-    std::optional<Profile> profile;               // save this user profile (by its id)
-    std::optional<std::string> duplicateProfile;  // copy this one as a new user profile
-    std::optional<std::string> removeProfile;     // a user profile's id
+    // The Engine panel: SID profiles (DESIGN §4.2). Every change to a profile is its draft
+    // (by its id), which plays at once; Save, Save as new and Revert decide what's kept.
+    std::optional<Profile> profileDraft;
+    std::optional<std::string> saveProfile;       // Save: the draft over its profile
+    struct SaveAs {
+        std::string id;   // the profile (its draft, if it has one) to save as a new one
+        std::string name;
+        bool takeDefaults = false; // the defaults that named it name the new one
+    };
+    std::optional<SaveAs> saveProfileAs;
+    std::optional<std::string> revertProfile;     // drop the draft
+    std::optional<std::string> removeProfile;     // after the confirmation
+    std::optional<bool> restoreProfiles;          // the missing ready-made ones; true: replace clashes
     std::optional<DefaultProfile> defaultProfile;
     std::optional<ChipModel> unknownChipDefault;  // whose default unknown chips get
     std::optional<ClockMode> preferredClock;      // for tunes whose header doesn't say
-    // A/B (not saved, DESIGN §4.2): what plays with this engine instead of the profiles',
-    // or back to theirs.
-    std::optional<Engine> compareEngine;
+    std::optional<ClockMode> forcedClock;         // on every tune; Auto: the header's
+    // "Compare with" (not saved, DESIGN §4.2): this profile plays instead of the tunes'
+    // own, or theirs again.
+    std::optional<std::string> compareProfile;
     bool endCompare = false;
 
     bool listDevices = false;          // the device list is about to be shown: refresh it
@@ -98,6 +112,7 @@ struct Commands {
     bool reopenOutput = false;         // try the selected device again
     std::optional<float> volume;       // linear gain
     std::optional<bool> muted;
+    std::optional<bool> stereo;        // multi-SID tunes mixed in stereo
 
     // The library's panels (library_panels.h, search_panel.h).
     std::optional<PlayRequest> playFile;        // open this tune from the library
@@ -179,8 +194,13 @@ public:
                   std::string_view notice = {}, const LibraryView& library = {},
                   const ProfilesView& profiles = {});
 
-    // Shows this profile in the Engine panel (one just made by Duplicate).
+    // Shows this profile in the Engine panel (one just made by Save as new).
     void editProfile(std::string id);
+    // The Engine panel's questions, as its buttons ask them (debug actions): the name for
+    // Save as new, Delete's confirmation and Restore default profiles' name clashes.
+    void askSaveProfileAs() { askSaveAs_ = true; }
+    void askDeleteProfile() { askDelete_ = true; }
+    void askRestoreProfiles() { askRestore_ = true; }
 
     // The library selection the panels share (selection.h).
     SelectionModel& selection() { return selection_; }
@@ -241,7 +261,17 @@ private:
 
     void drawEngine(const PlayerSnapshot& player, const ProfilesView& profiles,
                     Commands& commands);
-    void drawProfileDefaults(const ProfileSet& profiles, Commands& commands);
+    void drawProfileDefaults(const ProfileSet& profiles, const ProfilesView& view,
+                             Commands& commands);
+    // The Engine panel's popups: Save as new's name, Delete's and Restore's questions.
+    void drawProfilePopups(const ProfileSet& set, const Profile& profile, Commands& commands);
+    // A combo of every profile, grouped (profilePickerRows()), with a filter and the full
+    // set of list keys. Returns the id picked. `preview` replaces the current profile's
+    // name in the closed combo when not empty.
+    std::optional<std::string> profilePicker(const char* id, const ProfileSet& set,
+                                             std::string_view currentId, ChipModel firstModel,
+                                             std::string_view playingId,
+                                             std::string_view preview = {});
     void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
     void seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands);
     // Tab and Shift+Tab: the next or previous of the Browser's filter and list and the
@@ -279,11 +309,26 @@ private:
     std::string followedProfile_;
     // The edited profile while a slider is being dragged: sliders apply when released,
     // since every change makes the player bring up a new engine to the current position.
-    std::optional<Profile> profileDraft_;
+    std::optional<Profile> dragged_;
     std::array<char, 128> profileName_{};
     std::string profileNameOf_; // whose name profileName_ holds
     bool profileNameActive_ = false; // being typed in
     int lankilaEditingFrame_ = -10; // the last frame a Lankila value field was active
+    // Each profile picker's filter text and keyboard cursor, by its ImGui id.
+    struct PickerState {
+        std::array<char, 64> filter{};
+        std::size_t cursor = SIZE_MAX; // a row of profilePickerRows(); none yet
+        bool scrollToCursor = false;
+    };
+    std::map<std::string, PickerState> pickers_;
+    bool askSaveAs_ = false;
+    bool askDelete_ = false;
+    bool askRestore_ = false;
+    std::array<char, 128> saveAsName_{};
+    bool saveAsTakeDefaults_ = false;
+    // The profiles the open Save as new… and Delete popups are for.
+    std::string saveAsSourceId_;
+    std::string deleteProfileId_;
 
     bool deviceListOpen_ = false;
     // The error the user dismissed from the status bar (PlayerSnapshot::errorCount).

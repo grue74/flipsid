@@ -213,125 +213,123 @@ std::string_view stateName(PlayState state)
     return "?";
 }
 
-std::string engineSummary(const EngineSettings& settings)
+namespace {
+
+// The sound's engine, options, and presets and values for `model` (both for Auto) that
+// aren't the defaults: everything of engineSummary() but the chip, clock and digi boost.
+std::string soundPart(const SidSound& sound, ChipModel model)
 {
-    const EngineCaps caps = engineCaps(settings.engine);
-    const EngineSettings defaults;
-    std::string text(engineName(settings.engine));
+    std::string text(engineName(sound.engine()));
     text += ' ';
-    text += samplingName(settings.sampling);
-    if (caps.fastSampling && settings.fastSampling) {
+    text += samplingName(sound.sampling);
+    const auto* resid = std::get_if<ReSidSettings>(&sound.values);
+    if (resid != nullptr && resid->fastSampling) {
         text += " fast";
     }
-    if (caps.dither && settings.dither) {
+    if (resid != nullptr && resid->dither) {
         text += ", dither";
     }
-    text += settings.filter ? ", filter on" : ", filter off";
-    if (caps.lankilaFilter) {
-        // A preset names its values; hand-edited ones are spelled out, since no name does.
-        if (settings.lankilaPreset6581 != LankilaPreset::Default) {
-            text += ", " + chipWithPreset(settings, ChipModel::Mos6581);
-            if (settings.lankilaPreset6581 == LankilaPreset::Custom) {
-                text += " (" + lankilaValuesText(settings.lankila6581) + ")";
-            }
-        }
-        if (settings.lankilaPreset8580 != LankilaPreset::Default) {
-            text += ", " + chipWithPreset(settings, ChipModel::Mos8580);
-            if (settings.lankilaPreset8580 == LankilaPreset::Custom) {
-                text += " (" + lankilaValuesText(settings.lankila8580) + ")";
-            }
-        }
-    } else {
-        if (settings.preset6581 != Preset6581::Default) {
-            text += ", " + chipWithPreset(settings, ChipModel::Mos6581);
-        }
-        if (settings.preset8580 != Preset8580::Default) {
-            text += ", " + chipWithPreset(settings, ChipModel::Mos8580);
-        }
+    text += sound.filter ? ", filter on" : ", filter off";
+    std::vector<ChipModel> models;
+    if (model != ChipModel::Mos8580) {
+        models.push_back(ChipModel::Mos6581);
+    }
+    if (model != ChipModel::Mos6581) {
+        models.push_back(ChipModel::Mos8580);
     }
     char number[64];
-    if (caps.filterCurves && settings.filter6581Curve != defaults.filter6581Curve) {
-        std::snprintf(number, sizeof(number), ", 6581 curve %.2f", settings.filter6581Curve);
-        text += number;
+    for (const ChipModel half : models) {
+        const std::string_view name = chipName(half);
+        const bool is8580 = half == ChipModel::Mos8580;
+        // A preset names its values; hand-edited Lankila ones are spelled out, since no
+        // name does.
+        if (presetKey(sound, half) != "default") {
+            text += ", " + chipWithPreset(sound, half);
+        }
+        if (const auto* l = std::get_if<LankilaSettings>(&sound.values)) {
+            if ((is8580 ? l->preset8580 : l->preset6581) == LankilaPreset::Custom) {
+                text += " (" + (is8580 ? lankilaValuesText(l->mos8580) : lankilaValuesText(l->mos6581)) +
+                        ")";
+            }
+        } else if (const auto* v = std::get_if<ReSidFpSettings>(&sound.values)) {
+            const ReSidFpChip& chip = chipValues(*v, half);
+            if (chip.filterCurve != ReSidFpChip{}.filterCurve) {
+                std::snprintf(number, sizeof(number), ", %.*s curve %.2f",
+                              static_cast<int>(name.size()), name.data(), chip.filterCurve);
+                text += number;
+            }
+            if (chip.combinedWaveforms != ReSidFpChip{}.combinedWaveforms) {
+                text += ", " + std::string(name) + " combined waveforms ";
+                text += combinedWaveformsName(chip.combinedWaveforms);
+            }
+        } else if (resid != nullptr) {
+            const double bias = chipValues(*resid, half).bias;
+            if (bias != 0.0) {
+                std::snprintf(number, sizeof(number), ", %.*s bias %.0f mV",
+                              static_cast<int>(name.size()), name.data(), bias);
+                text += number;
+            }
+        }
     }
-    if (caps.filterCurves && settings.filter8580Curve != defaults.filter8580Curve) {
-        std::snprintf(number, sizeof(number), ", 8580 curve %.2f", settings.filter8580Curve);
-        text += number;
-    }
-    if (caps.combinedWaveforms && settings.combinedWaveforms6581 != defaults.combinedWaveforms6581) {
-        text += ", 6581 combined waveforms ";
-        text += combinedWaveformsName(settings.combinedWaveforms6581);
-    }
-    if (caps.combinedWaveforms && settings.combinedWaveforms8580 != defaults.combinedWaveforms8580) {
-        text += ", 8580 combined waveforms ";
-        text += combinedWaveformsName(settings.combinedWaveforms8580);
-    }
-    if (caps.bias && settings.residBias6581 != defaults.residBias6581) {
-        std::snprintf(number, sizeof(number), ", 6581 bias %.0f mV", settings.residBias6581);
-        text += number;
-    }
-    if (caps.bias && settings.residBias8580 != defaults.residBias8580) {
-        std::snprintf(number, sizeof(number), ", 8580 bias %.0f mV", settings.residBias8580);
-        text += number;
-    }
-    text += ", chip ";
-    text += chipName(settings.chip);
-    text += ", clock ";
-    text += clockName(settings.clock);
-    if (settings.digiBoost) {
+    return text;
+}
+
+} // namespace
+
+std::string soundSummary(const SidSound& sound, ChipModel model)
+{
+    std::string text = soundPart(sound, model);
+    if (model != ChipModel::Mos6581 && sound.digiBoost) {
         text += ", digi boost";
     }
     return text;
 }
 
-std::string chipWithPreset(const EngineSettings& settings, ChipModel model)
+std::string engineSummary(const EngineSettings& settings)
 {
-    const bool is8580 = model == ChipModel::Mos8580;
-    const std::string chip(chipName(is8580 ? ChipModel::Mos8580 : ChipModel::Mos6581));
-    if (engineCaps(settings.engine).lankilaFilter) {
-        // Lankila has presets of its own; the SOASC ones mean nothing to it.
-        const LankilaPreset preset =
-            is8580 ? settings.lankilaPreset8580 : settings.lankilaPreset6581;
-        if (preset == LankilaPreset::Default) {
-            return chip;
-        }
-        if (preset == LankilaPreset::Custom) {
-            return chip + " custom";
-        }
-        // Their names start with their model too.
-        return std::string(lankilaPresetName(is8580 ? ChipModel::Mos8580 : ChipModel::Mos6581,
-                                             preset));
+    std::string text = soundPart(settings.sound, settings.chip);
+    text += ", chip ";
+    text += chipName(settings.chip);
+    text += ", clock ";
+    text += clockName(settings.clock);
+    if (settings.sound.digiBoost && settings.chip != ChipModel::Mos6581) {
+        text += ", digi boost";
     }
-    const bool isDefault = is8580 ? settings.preset8580 == Preset8580::Default
-                                  : settings.preset6581 == Preset6581::Default;
-    const bool isCustom = is8580 ? settings.preset8580 == Preset8580::Custom
-                                 : settings.preset6581 == Preset6581::Custom;
-    if (isDefault) {
-        return chip;
+    if (!settings.stereo) {
+        text += ", mono";
     }
-    if (isCustom) {
-        return chip + " custom";
-    }
-    // The presets' names start with their model.
-    return std::string(is8580 ? presetName(settings.preset8580) : presetName(settings.preset6581));
+    return text;
 }
 
-std::string chipValuesText(const ChipValues& values, Engine engine)
+std::string chipWithPreset(const SidSound& sound, ChipModel model)
+{
+    const bool is8580 = model == ChipModel::Mos8580;
+    const ChipModel half = is8580 ? ChipModel::Mos8580 : ChipModel::Mos6581;
+    const std::string chip(chipName(half));
+    const std::string_view key = presetKey(sound, half);
+    if (key == "default") {
+        return chip;
+    }
+    if (key == "custom") {
+        return chip + " custom";
+    }
+    // The presets' names start with their model, Lankila's too.
+    return std::string(presetName(sound, half));
+}
+
+std::string chipValuesText(const ReSidFpChip& values)
 {
     char text[96];
-    switch (engine) {
-    case Engine::ReSidFp:
-        std::snprintf(text, sizeof(text), "curve %.2f, %s combined waveforms", values.filterCurve,
-                      combinedWaveformsName(values.combinedWaveforms).data());
-        return text;
-    case Engine::ReSid:
-        std::snprintf(text, sizeof(text), "bias %+.0f mV", values.residBias);
-        return text;
-    case Engine::Lankila:
-        // ChipValues holds none of Lankila's values: lankilaValuesText() has them.
-        return {};
-    }
-    return {};
+    std::snprintf(text, sizeof(text), "curve %.2f, %s combined waveforms", values.filterCurve,
+                  combinedWaveformsName(values.combinedWaveforms).data());
+    return text;
+}
+
+std::string chipValuesText(const ReSidChip& values)
+{
+    char text[64];
+    std::snprintf(text, sizeof(text), "bias %+.0f mV", values.bias);
+    return text;
 }
 
 std::string compactNumber(double value)
@@ -385,15 +383,15 @@ std::string cutoffText(double hz)
     return text;
 }
 
-std::string lankilaCutoffsText(const EngineSettings& settings, ChipModel model)
+std::string lankilaCutoffsText(const LankilaSettings& settings, ChipModel model)
 {
     std::string text;
     for (const unsigned fc : lankilaCutoffFcs) {
         if (!text.empty()) {
             text += ", ";
         }
-        const double hz = model == ChipModel::Mos8580 ? lankilaCutoffHz(settings.lankila8580, fc)
-                                                      : lankilaCutoffHz(settings.lankila6581, fc);
+        const double hz = model == ChipModel::Mos8580 ? lankilaCutoffHz(settings.mos8580, fc)
+                                                      : lankilaCutoffHz(settings.mos6581, fc);
         text += cutoffText(hz);
     }
     return text;
@@ -484,8 +482,8 @@ std::string profileSourceText(ProfileSource source, const TuneInfo* tune)
 std::string clockSourceText(ClockSource source, const TuneInfo* tune)
 {
     switch (source) {
-    case ClockSource::Profile:
-        return "the profile's";
+    case ClockSource::Forced:
+        return "forced (Defaults)";
     case ClockSource::Tune:
         return "from the tune";
     case ClockSource::Preferred:
@@ -501,19 +499,18 @@ namespace {
 // filter off, digi boost".
 std::string engineText(const PlayerSnapshot& snapshot, std::uint32_t count)
 {
-    const EngineSettings& engine = snapshot.engine;
-    const EngineCaps caps = engineCaps(engine.engine);
-    std::string text(engineName(engine.engine));
+    const SidSound& sound = snapshot.engine.sound;
+    std::string text(engineName(sound.engine()));
     text += ", ";
-    text += samplingName(engine.sampling);
-    if (caps.fastSampling && engine.fastSampling) {
+    text += samplingName(sound.sampling);
+    if (fastSampling(sound)) {
         text += " fast";
     }
-    if (!engine.filter) {
+    if (!sound.filter) {
         text += ", filter off";
     }
     const auto first = snapshot.chips.begin();
-    if (engine.digiBoost && std::find(first, first + count, ChipModel::Mos8580) != first + count) {
+    if (sound.digiBoost && std::find(first, first + count, ChipModel::Mos8580) != first + count) {
         text += ", digi boost";
     }
     return text;
@@ -534,7 +531,7 @@ std::string chipsText(const PlayerSnapshot& snapshot, std::uint32_t count, bool 
         if (i > 0) {
             text += " + ";
         }
-        text += chipWithPreset(snapshot.engine, snapshot.chips[i]);
+        text += chipWithPreset(snapshot.engine.sound, snapshot.chips[i]);
         if (!shared || i == count - 1) {
             text += " (" + (shared ? reasons[0] : reasons[i]) + ")";
         }
@@ -550,7 +547,7 @@ std::string chipsShort(const PlayerSnapshot& snapshot, std::uint32_t count)
         if (i > 0) {
             text += " + ";
         }
-        text += chipWithPreset(snapshot.engine, snapshot.chips[i]);
+        text += chipWithPreset(snapshot.engine.sound, snapshot.chips[i]);
     }
     return text;
 }
@@ -592,29 +589,39 @@ PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile
     const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
     if (count == 0 || !snapshot.tuneHeard) {
         // What will play: the engine of the settings new sessions get.
-        const EngineSettings& engine = snapshot.requestedEngine;
-        status.line = std::string(engineName(engine.engine)) + " " +
-                      std::string(samplingName(engine.sampling));
+        const SidSound& sound = snapshot.requestedEngine.sound;
+        status.line = std::string(engineName(sound.engine())) + " " +
+                      std::string(samplingName(sound.sampling));
         status.details = "The engine the next tune plays with";
         return status;
     }
 
+    // The profile heard: the compared one while comparing.
+    const bool comparing = !profile.comparingId.empty();
+    const std::string_view heard = comparing ? profile.comparingName : profile.name;
+    const bool modified = comparing ? profile.comparingModified : profile.modified;
     if (!profile.id.empty()) {
-        status.line += profile.name;
+        status.line += heard;
+        if (modified) {
+            status.line += " (modified)";
+        }
         status.line += separator;
     }
     status.line += chipsShort(snapshot, count);
     status.line += separator;
     status.line += clockName(snapshot.clock);
     status.line += separator;
-    status.line += engineName(snapshot.engine.engine);
+    status.line += engineName(snapshot.engine.sound.engine());
     status.line += " ";
-    status.line += samplingName(snapshot.engine.sampling);
+    status.line += samplingName(snapshot.engine.sound.sampling);
 
     const TuneInfo* tune = snapshot.tune.get();
     if (!profile.id.empty()) {
-        status.details += "Profile: " + std::string(profile.name) + ", " +
-                          profileSourceText(profile.source, tune) + "\n";
+        status.details += "Profile: " + std::string(heard) +
+                          (modified ? " (modified, not saved)" : "") + ", " +
+                          (comparing ? "compared with \"" + std::string(profile.name) + "\""
+                                     : profileSourceText(profile.source, tune)) +
+                          "\n";
     }
     status.details += "Chip: " + chipsText(snapshot, count, !profile.id.empty()) + "\n";
     status.details += "Clock: " + std::string(clockName(snapshot.clock)) + " (" +
@@ -624,10 +631,10 @@ PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile
                                           ? romsText(snapshot.romsInUse)
                                           : std::string("none; libsidplayfp's minimal KERNAL "
                                                         "stands in"));
-    if (profile.abEngine) {
-        status.details += "\n\nComparing: playing with " +
-                          std::string(engineName(*profile.abEngine)) +
-                          " instead of the profile's engine (the Engine panel's Back ends it)";
+    if (comparing) {
+        status.details += "\n\nComparing: playing \"" + std::string(profile.comparingName) +
+                          "\" instead of \"" + std::string(profile.name) +
+                          "\" (the Engine panel's Back ends it)";
     }
     return status;
 }
