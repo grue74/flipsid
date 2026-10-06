@@ -82,7 +82,8 @@ struct Settings {
     // on the display (DESIGN §5.1). Input draws more, as it always does.
     std::uint32_t playingFps = 15;
     bool tuneInfoFollowsPlayback = false; // Tune Info shows each tune that starts playing
-    std::string bannerPath; // a PNG or BMP shown in the top bar, UTF-8; empty = none
+    bool showBanner = true;  // the top bar's banner
+    std::string bannerPath;  // the user's PNG or BMP for it, UTF-8; empty: flipSID's own
     // Which panels are open, by panel name. A panel that isn't listed is open.
     std::map<std::string, bool> panels;
     WindowPlacement window;

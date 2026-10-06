@@ -86,4 +86,13 @@ else()
     target_compile_definitions(flipsid PRIVATE FLIPSID_WINDOW_ICON=1)
 endif()
 
+# The top bar's banner unless the user picks their own or turns it off (DESIGN §5);
+# 168 x 128 pixels, about 11 KB.
+flipsid_embed_files(flipsid
+    NAMESPACE flipsid::embedded
+    HEADER flipsid/default_banner.h
+    FILES
+        defaultBanner=${PROJECT_SOURCE_DIR}/assets/banner/flipsid-128.png
+)
+
 flipsid_configure_app(flipsid)

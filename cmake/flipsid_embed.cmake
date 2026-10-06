@@ -54,10 +54,12 @@ extern const std::span<const unsigned char> ${SYMBOL}{data, ${size}};
     return()
 endif()
 
-set(flipsidEmbedScript "${CMAKE_CURRENT_LIST_FILE}")
-
 function(flipsid_embed_files target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "NAMESPACE;HEADER" "FILES")
+    # This file, run as the script below. Not a variable set when it's included: those
+    # are per directory, and the function is called from directories that didn't include
+    # it (apps/flipsid).
+    set(flipsidEmbedScript "${CMAKE_CURRENT_FUNCTION_LIST_FILE}")
     if(NOT arg_NAMESPACE OR NOT arg_HEADER OR NOT arg_FILES)
         message(FATAL_ERROR "flipsid_embed_files(${target}): NAMESPACE, HEADER and FILES are required")
     endif()

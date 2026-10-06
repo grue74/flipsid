@@ -12,6 +12,7 @@
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/search_format.h>
+#include <flipsid/default_banner.h>
 #include <flipsid/ui/theme.h>
 #include <flipsid/version.h>
 
@@ -633,21 +634,34 @@ void App::loadBanner()
     mainWindow_.setBanner(ImTextureID_Invalid, 0, 0);
     bannerStatus_ = {};
     const std::string& path = settings_.bannerPath;
-    if (path.empty() || !imguiBackends_) {
+    if (!imguiBackends_) {
+        return;
+    }
+    if (!settings_.showBanner) {
+        logInfo("banner: off");
         return;
     }
     if (!gl.genTextures || !gl.bindTexture || !gl.texParameteri || !gl.texImage2D || !gl.pixelStorei) {
         bannerStatus_ = {"OpenGL can't show images here", true};
+        logWarn("banner: OpenGL has no texture functions here");
         return;
     }
-    // What SDL reads itself: PNG and BMP, no image library needed.
-    SDL_Surface* loaded = SDL_LoadPNG(path.c_str());
-    if (loaded == nullptr) {
-        loaded = SDL_LoadBMP(path.c_str());
+    // What SDL reads itself: PNG and BMP, no image library needed. Without a path of the
+    // user's, the one compiled in.
+    SDL_Surface* loaded = nullptr;
+    if (path.empty()) {
+        const auto& png = embedded::defaultBanner;
+        loaded = SDL_LoadPNG_IO(SDL_IOFromConstMem(png.data(), png.size()), true);
+    } else {
+        loaded = SDL_LoadPNG(path.c_str());
+        if (loaded == nullptr) {
+            loaded = SDL_LoadBMP(path.c_str());
+        }
     }
     if (loaded == nullptr) {
         bannerStatus_ = {"Can't read it: not a PNG or BMP image, or not there", true};
-        logWarn("banner: can't read %s: %s", path.c_str(), SDL_GetError());
+        logWarn("banner: can't read %s: %s", path.empty() ? "the built-in one" : path.c_str(),
+                SDL_GetError());
         return;
     }
     SDL_Surface* rgba = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
@@ -668,10 +682,11 @@ void App::loadBanner()
     gl.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rgba->w, rgba->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba->pixels);
     gl.pixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     char text[64];
-    std::snprintf(text, sizeof(text), "%d \xC3\x97 %d pixels", rgba->w, rgba->h);
+    std::snprintf(text, sizeof(text), "%s%d \xC3\x97 %d pixels", path.empty() ? "flipSID's own, " : "",
+                  rgba->w, rgba->h);
     bannerStatus_ = {text, false};
     mainWindow_.setBanner(static_cast<ImTextureID>(texture), rgba->w, rgba->h);
-    logInfo("banner: %s, %d x %d", path.c_str(), rgba->w, rgba->h);
+    logInfo("banner: %s, %d x %d", path.empty() ? "the built-in one" : path.c_str(), rgba->w, rgba->h);
     SDL_DestroySurface(rgba);
     bannerTexture_ = texture;
     scheduler_.requestFrame();

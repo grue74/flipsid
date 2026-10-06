@@ -1822,8 +1822,10 @@ search field. Left to right:
   say it).
 - **Volume**, right after the display: a mute button and a −40..0 dB slider (also in
   Output).
-- **A banner** (#230, the user's idea, 2026-10-06) **[PROPOSED]**: an image chosen in
-  Settings > Display (`ui.banner`), drawn after the volume, as high as the display with
+- **A banner** (#230, the user's idea, 2026-10-06) **[PROPOSED]**: flipSID's own
+  (`assets/banner/flipsid-128.png`, 168×128, about 11 KB compiled into the binary) unless
+  the user picks an image in Settings > Display (`ui.banner`) or turns it off
+  (`ui.showBanner`). Drawn after the volume, as high as the display with
   its aspect ratio kept, sampled nearest-neighbour so pixel art stays sharp-edged. When
   it fits it's aligned to the bar's right end; otherwise it starts right after the
   volume and is cut at the window's edge. PNG and BMP, which SDL3 reads itself

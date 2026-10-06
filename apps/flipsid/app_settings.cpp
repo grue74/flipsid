@@ -333,9 +333,15 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         logInfo("settings: %u frames a second while playing", changed.playingFps);
     }
     settings_.playingFps = changed.playingFps;
-    if (changed.bannerPath != settings_.bannerPath) {
-        logPath("banner", changed.bannerPath);
+    if (changed.bannerPath != settings_.bannerPath || changed.showBanner != settings_.showBanner) {
+        if (changed.bannerPath != settings_.bannerPath) {
+            logPath("banner", changed.bannerPath);
+        }
+        if (changed.showBanner != settings_.showBanner) {
+            logInfo("settings: banner %s", changed.showBanner ? "shown" : "hidden");
+        }
         settings_.bannerPath = changed.bannerPath;
+        settings_.showBanner = changed.showBanner;
         loadBanner();
     }
     settingsChanged();

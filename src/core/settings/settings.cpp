@@ -263,6 +263,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.boolean("tuneInfoFollowsPlayback")) {
         s.tuneInfoFollowsPlayback = *value;
     }
+    if (const auto value = ui.boolean("showBanner")) {
+        s.showBanner = *value;
+    }
     if (const auto value = ui.string("banner")) {
         s.bannerPath = *value;
     }
@@ -361,6 +364,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     ui.stringOrNull("lastDirectory", s.lastDirectory);
     ui.integer("playingFps", std::clamp(s.playingFps, minPlayingFps, maxPlayingFps));
     ui.boolean("tuneInfoFollowsPlayback", s.tuneInfoFollowsPlayback);
+    ui.boolean("showBanner", s.showBanner);
     ui.stringOrNull("banner", s.bannerPath);
     json::Writer panels = ui.object("panels");
     for (const auto& [name, open] : s.panels) {

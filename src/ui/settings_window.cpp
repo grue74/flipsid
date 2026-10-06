@@ -301,12 +301,18 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
     }
 
     ImGui::SeparatorText("Display");
+    if (ImGui::Checkbox("Show a banner in the top bar", &changed.showBanner)) {
+        any |= changed.showBanner != settings.showBanner;
+    }
+    ImGui::SetItemTooltip("After the volume: flipSID's own, or an image of yours");
+    ImGui::BeginDisabled(!changed.showBanner);
     if (beginTable("display")) {
         any |= pathRow("Banner", SettingsPath::Banner, settings.bannerPath,
-                       "A PNG or BMP image for the top bar", status.banner, changed.bannerPath,
-                       edits);
+                       "flipSID's own, or choose a PNG or BMP", status.banner,
+                       changed.bannerPath, edits);
         ImGui::EndTable();
     }
+    ImGui::EndDisabled();
     {
         int fps = static_cast<int>(settings.playingFps);
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("60").x + ImGui::GetStyle().FramePadding.x * 2.0f +
