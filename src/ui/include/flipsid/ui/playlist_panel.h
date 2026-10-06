@@ -36,10 +36,20 @@ struct Commands;
 bool playlistFilterMatches(const library::LibraryIndex* index, const PlaylistEntry& entry,
                            const std::vector<std::string>& terms);
 
+// The side buttons in the Playlist's tab bar: whether each side shows (in), and which
+// one the user toggled (out).
+struct PlaylistSides {
+    bool libraryShown = true;
+    bool infoShown = true;
+    bool toggleLibrary = false;
+    bool toggleInfo = false;
+};
+
 class PlaylistPanel {
 public:
-    void draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
-              SelectionModel& selection, Commands& commands);
+    // It can't be closed: it's what the sides are around.
+    void draw(const LibraryView& library, const PlayerSnapshot& player,
+              SelectionModel& selection, PlaylistSides& sides, Commands& commands);
 
     // The selected entries, in playlist order.
     std::vector<std::size_t> selectedRows() const;
@@ -62,6 +72,7 @@ private:
     void clickRow(std::size_t row, SelectionModel& selection);
     void selectRow(std::size_t row, SelectionModel& selection);
     void handleKeys(SelectionModel& selection, Commands& commands);
+    void drawTabBar(PlaylistSides& sides);
     void drawMenu(std::size_t row, Commands& commands);
     void drawHowToAdd(Commands& commands);
     // Asks to remove `rows`, and picks the row to select once they're gone: the one after

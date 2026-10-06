@@ -455,5 +455,34 @@ TEST_CASE("STIL: reflowing wrapped text")
     CHECK(reflowStilText("One line.") == "One line.");
 }
 
+TEST_CASE("STIL: a TITLE's time says when the covered tune plays")
+{
+    const auto open = stilTitleTime("Traz (3:27)");
+    REQUIRE(open);
+    CHECK(open->title == "Traz");
+    CHECK(open->startMs == 207'000);
+    CHECK_FALSE(open->endMs);
+
+    const auto stretch = stilTitleTime("Kaljinka (0:15-1:01) ");
+    REQUIRE(stretch);
+    CHECK(stretch->title == "Kaljinka");
+    CHECK(stretch->startMs == 15'000);
+    CHECK(stretch->endMs == std::optional<std::uint32_t>(61'000));
+
+    const auto hours = stilTitleTime("Ingame [from Bubble Bobble] (1:02:03)");
+    REQUIRE(hours);
+    CHECK(hours->title == "Ingame [from Bubble Bobble]");
+    CHECK(hours->startMs == 3'723'000);
+
+    // Not times: other parentheses, and a TITLE without any.
+    CHECK_FALSE(stilTitleTime("Commando"));
+    CHECK_FALSE(stilTitleTime("Theme (Remix)"));
+    CHECK_FALSE(stilTitleTime("Theme (1:5)"));
+    CHECK_FALSE(stilTitleTime("Theme (1:75)"));
+    CHECK_FALSE(stilTitleTime("Theme (:05)"));
+    CHECK_FALSE(stilTitleTime("Theme (1:05-)"));
+}
+
 } // namespace
+
 } // namespace flipsid::library

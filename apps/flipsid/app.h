@@ -265,6 +265,10 @@ private:
     std::optional<ui::FrameScheduler::TimePoint> settingsSaveAt_;
     ui::SettingsWindow settingsWindow_;
     ui::SettingsStatus pathStatus_; // checkSettingsPaths()
+    // The top bar's banner (Settings::bannerPath) as an OpenGL texture; 0 for none.
+    void loadBanner();
+    unsigned bannerTexture_ = 0;
+    ui::PathStatus bannerStatus_;
     std::string prefDir_; // UTF-8, ending in a separator; empty without one
     std::unique_ptr<library::LibraryService> library_;
     std::filesystem::path libraryCache_;

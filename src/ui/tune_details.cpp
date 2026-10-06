@@ -240,6 +240,26 @@ void addHeaderRows(TuneDetails& details, const library::TuneInfo& info)
     if (info.basic()) {
         addRow(rows, "BASIC", "yes: it needs the C64's BASIC and KERNAL ROMs");
     }
+    // Where a player that has to live in C64 memory beside the tune (a real C64's, the
+    // Ultimate's) may go: version 2 headers on say.
+    if (info.version >= 2) {
+        std::string free;
+        if (info.relocStartPage == 0) {
+            free = "anywhere outside the tune's own range (it uses no other memory)";
+        } else if (info.relocStartPage == 0xFF) {
+            free = "none: the tune uses all of it";
+        } else if (info.relocPages != 0) {
+            char text[64];
+            const unsigned first = info.relocStartPage;
+            const unsigned last = first + info.relocPages - 1u;
+            std::snprintf(text, sizeof(text), "$%02X00-$%02XFF (%u pages)", first, std::min(last, 0xFFu),
+                          static_cast<unsigned>(info.relocPages));
+            free = text;
+        }
+        if (!free.empty()) {
+            addRow(rows, "Free memory", free, info.relocStartPage != 0 && info.relocStartPage != 0xFF);
+        }
+    }
 }
 
 // The header rows from what the player read of the file.
@@ -373,8 +393,11 @@ TuneDetails tuneDetails(const LibraryIndex& index, std::uint32_t tune, std::uint
     addLengths(details, index.lengthsMs(t), t.songs, t.startSong,
                index.sources().songLengths != nullptr, defaultLengthMs, info ? &*info : nullptr);
 
-    if (const auto entry = index.stilEntry(t)) {
+    if (const auto entry = index.stilEntryOfAnyCopy(t)) {
         details.stil = stilSections(*entry);
+        if (entry->path() != t.path) {
+            details.stilFrom = "From the entry of the same tune at " + std::string(entry->path());
+        }
     }
     if (const auto& stil = index.sources().stil) {
         if (const auto entry = stil->findDirectory(t.path)) {

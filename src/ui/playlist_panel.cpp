@@ -425,6 +425,54 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     }
 }
 
+void PlaylistPanel::drawTabBar(PlaylistSides& sides)
+{
+    // At the panel's top edge, where the other panels have their dock tab bars, rather
+    // than under the window padding.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    ImGui::SetCursorPosY(std::max(0.0f, ImGui::GetCursorPosY() - style.WindowPadding.y));
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float height = ImGui::GetFrameHeight();
+    const ImVec2 size(std::round(height * 1.3f), height);
+    const float right = start.x + ImGui::GetContentRegionAvail().x;
+
+    // A side's button, coloured as a tab: the selected one's colour while the side shows.
+    const auto sideButton = [&](const char* id, ImVec2 at, widgets::Icon icon, bool shown,
+                                const char* tip) {
+        ImGui::SetCursorScreenPos(at);
+        ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[shown ? ImGuiCol_TabSelected : ImGuiCol_Tab]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_TabHovered]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_TabHovered]);
+        const bool clicked = widgets::iconButton(id, icon, size, tip);
+        ImGui::PopStyleColor(3);
+        return clicked;
+    };
+    // The library side's before the tabs, the info side's at the far right, where the
+    // other panels have their close buttons.
+    if (sideButton("##library", start, widgets::Icon::LeftSide, sides.libraryShown,
+                   sides.libraryShown ? "Hide the library side (Browser, Search)"
+                                      : "Show the library side (Browser, Search)")) {
+        sides.toggleLibrary = true;
+    }
+    if (sideButton("##info", ImVec2(right - size.x, start.y), widgets::Icon::RightSide, sides.infoShown,
+                   sides.infoShown ? "Hide the info side (Tune Info, Engine, Output)"
+                                   : "Show the info side (Tune Info, Engine, Output)")) {
+        sides.toggleInfo = true;
+    }
+
+    // The tabs between them. One playlist for now; several become more tabs here.
+    ImGui::SetCursorScreenPos(ImVec2(start.x + size.x + style.ItemInnerSpacing.x, start.y));
+    ImGui::PushClipRect(ImVec2(start.x, start.y), ImVec2(right - size.x - style.ItemInnerSpacing.x, start.y + height),
+                        true);
+    if (ImGui::BeginTabBar("##playlists", ImGuiTabBarFlags_None)) {
+        if (ImGui::BeginTabItem(playlist_->name.empty() ? "Playlist" : playlist_->name.c_str())) {
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+    ImGui::PopClipRect();
+}
+
 void PlaylistPanel::removeRows(std::vector<std::size_t> rows, Commands& commands)
 {
     if (rows.empty() || !playlist_) {
@@ -570,8 +618,8 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     }
 }
 
-void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
-                         SelectionModel& selection, Commands& commands)
+void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& player,
+                         SelectionModel& selection, PlaylistSides& sides, Commands& commands)
 {
     library_ = &library;
     if (library.playlist != playlist_) {
@@ -613,7 +661,14 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     playingMd5_ = player.tune ? library::Md5::fromHex(player.tune->md5) : std::nullopt;
 
     rowSpans_.clear();
-    if (!ImGui::Begin(playlistPanelName, open)) {
+    // Its node shows no dock tab bar: the panel draws its own, with the side buttons at
+    // its ends. Without a tab to drag, it stays docked, and nothing docks over it.
+    ImGuiWindowClass windowClass;
+    windowClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar |
+                                           ImGuiDockNodeFlags_NoDockingOverMe |
+                                           ImGuiDockNodeFlags_NoUndocking;
+    ImGui::SetNextWindowClass(&windowClass);
+    if (!ImGui::Begin(playlistPanelName, nullptr)) {
         right_ = left_;
         ImGui::End();
         return;
@@ -630,12 +685,15 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         ImGui::End();
         return;
     }
+    drawTabBar(sides);
     if (!playlist_->entries.empty()) {
         ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::SetNextItemAllowOverlap();
         ImGui::InputTextWithHint("##filter", "Filter by title, author or path", filterText_.data(),
                                  filterText_.size(), ImGuiInputTextFlags_EscapeClearsAll);
         ImGui::SetItemTooltip("Shows only the matching entries; what plays next stays the "
                               "playlist's order");
+        widgets::clearButton("##clearFilter", filterText_.data());
     }
     updateShown();
     // Not while the filter box takes the keys (its own arrows, Delete and Enter).

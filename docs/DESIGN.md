@@ -1773,10 +1773,14 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
   buttons never hide.
 - **Right, 30 %**: Tune Info (2/3) over Engine and Output (1/3), which share a node as
   tabs, Engine in front.
-- **Sides** (#219): two buttons at the top bar's right end, and View > Library Side /
-  Info Side, hide and show the Browser and Search, or Tune Info, Engine and Output, at
-  once; the Playlist takes the room. Shown again, a side brings back the panels that were
-  open when it was hidden (all of them after a restart). **[PROPOSED]**
+- **Sides** (#219, moved in #223): two buttons at the ends of the Playlist's tab bar (the
+  library side's before the tabs, the info side's where the close X was), and View >
+  Library Side / Info Side, hide and show the Browser and Search, or Tune Info, Engine
+  and Output, at once; the Playlist takes the room. Shown again, a side brings back the
+  panels that were open when it was hidden (all of them after a restart). The Playlist
+  itself can't be closed or undocked, and nothing docks over it: its node has no dock
+  tab bar, and the panel draws its own (ready for several playlists as tabs).
+  **[PROPOSED]**
 - A saved layout without the new panels is replaced by this one once, and so is one that
   still has the Transport panel (its node would stay as an empty hole). Other saved
   layouts stay; View > Reset Layout gives this one.
@@ -1790,7 +1794,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Search (left, behind Browser) | §5.4 |
 | Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
-| Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), or what plays when nothing is selected (#222: no caption row or Play / Show Playing / Show in Browser buttons since 2026-10-06; Show in Browser is in the lists' menus). For the tune that plays, also the heart after its title and a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
+| Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one (the Liked Songs folder selects nothing). A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Tab compares with the other engine, said under the toggle |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
@@ -1818,8 +1822,20 @@ search field. Left to right:
   say it).
 - **Volume**, right after the display: a mute button and a −40..0 dB slider (also in
   Output).
-- At the far right, the **side buttons** (above).
+- **A banner** (#230, the user's idea, 2026-10-06) **[PROPOSED]**: an image chosen in
+  Settings > Display (`ui.banner`), drawn after the volume, as high as the display with
+  its aspect ratio kept, sampled nearest-neighbour so pixel art stays sharp-edged, and
+  cut at the window's edge when it's too wide. PNG and BMP, which SDL3 reads itself
+  (`SDL_LoadPNG`, `SDL_LoadBMP`): no image library, so nothing added to the binary. It's
+  an OpenGL texture of the app's own (ImGui's textures filter linearly). Examples in
+  `gfx/`.
+- A title too long for the display **scrolls** while the tune plays (#224): to its end
+  and back at 2 em a second, resting 1.5 s at each end; paused or stopped it has an
+  ellipsis. A medley's title follows its STIL times (§5.3). The time opens "go to" on a
+  right click too.
 - In a narrow window the modes go first, then the volume; the display shrinks to 14 em.
+- The filter and search fields (Browser, Playlist, Search) have an X at their right end
+  while they have text, which clears them (#228).
 - It's a plain window placed above the dockspace, which has its own host window, rather
   than a viewport side bar: ImGui keeps every window, tooltips and popups too, inside
   the viewport's work area, which a side bar takes its room out of, so the bar's
@@ -1999,7 +2015,9 @@ underside has no label, so that's licence. **[PROPOSED]**
 ### 5.1 Rendering and power use
 
 - **The player UI renders only when something changes** (input, a playback state change,
-  the position display updating once per second, a file-system event). When idle, the
+  a file-system event), and while a tune plays at `ui.playingFps` frames a second
+  (Settings > Display; default 15, 1–60; was once a second until 2026-10-06, #224) for
+  the seek bar and a scrolling title, plus a frame just after each second turns. When idle, the
   app sleeps in `SDL_WaitEvent`; no busy loop.
 - **Animated elements** (a seek bar moving smoothly, visual bars) get a **configurable
   animation rate**. Default: 30 fps when on battery power (`SDL_GetPowerInfo`), and up to
@@ -2101,11 +2119,18 @@ The modes as built (#153, 2026-10-03) **[PROPOSED]**:
 A panel that shows everything known about the **selected** tune, whether it's playing or
 not (it follows the selection in the browser, search or playlist):
 
-- Header: format (PSID/RSID + version), title, author, released, load/init/play addresses,
-  data size, subtunes and start subtune, speed (VBI/CIA) per subtune, clock, chip
-  model(s), extra SID addresses, BASIC flag.
+- Header: format (PSID/RSID + version, with the PlaySID-specific and Compute!'s Sidplayer
+  flags), title, author, released, load/init/play addresses, data size, subtunes and
+  start subtune, speed (VBI/CIA) per subtune, clock, chip model(s), extra SID addresses,
+  BASIC flag, and since #229 the free memory a relocating player may use (version 2
+  headers on: a page range, "anywhere outside the tune's own range", or none).
 - HVSC: path, song lengths per subtune (and whether each comes from HVSC or the user
-  overlay), STIL entry (comments, covers, subtune names), BUGlist entry.
+  overlay), STIL entry (comments, covers, subtune names), BUGlist entry. A copy of a
+  tune kept outside HVSC's path (the same MD5) shows the HVSC copy's STIL entry, saying
+  whose (#226); the display and the playlist's subtune names find it the same way.
+- **Medleys** (#226): a subtune with several TITLEs ending in times ("(0:41)",
+  "(0:15-1:01)"; 3,735 timed TITLEs in HVSC #85) names the one playing on the display,
+  by position, and no single name in the lists; Tune Info lists them all.
 - Player routine (§5.4).
 - The resolved SID profile and why it was chosen (override / assignment / auto).
 

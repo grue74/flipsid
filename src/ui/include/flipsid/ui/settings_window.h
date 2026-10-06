@@ -22,7 +22,7 @@
 
 namespace flipsid::ui {
 
-enum class SettingsPath : std::uint8_t { Hvsc, Songlengths, Stil, Roms };
+enum class SettingsPath : std::uint8_t { Hvsc, Songlengths, Stil, Roms, Banner };
 
 // What the app found at a path, shown under it.
 struct PathStatus {
@@ -36,6 +36,7 @@ struct SettingsStatus {
     PathStatus stil;
     // The ROMs the player read (PlayerSnapshot::roms); null while it hasn't yet.
     const C64Roms* roms = nullptr;
+    PathStatus banner;
 };
 
 struct SettingsEdits {
@@ -58,7 +59,7 @@ private:
     bool open_ = false;
     bool focus_ = false;
     // What's typed into each field while it's being edited; the settings otherwise.
-    std::array<std::string, 4> pathDrafts_;
+    std::array<std::string, 5> pathDrafts_;
     std::array<char, 32> lengthText_{};
     bool lengthEditing_ = false;
     bool lengthInvalid_ = false;

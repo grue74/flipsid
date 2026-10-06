@@ -159,7 +159,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         }
         resetLayout_ = false;
         showEngine_ = showOutput_ = true;
-        showBrowser_ = showSearch_ = showTuneInfo_ = showPlaylist_ = true;
+        showBrowser_ = showSearch_ = showTuneInfo_ = true;
     }
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace)) {
         // The first time, the size the layout was saved (or built) at.
@@ -217,8 +217,15 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         commands.searchShown = std::move(search.shown);
     }
     // Last, so it shows what the Browser or Search selected in this frame.
-    if (showPlaylist_) {
-        playlist_.draw(&showPlaylist_, library, player, selection_, commands);
+    {
+        PlaylistSides sides{sideShown(Side::Library), sideShown(Side::Info)};
+        playlist_.draw(library, player, selection_, sides, commands);
+        if (sides.toggleLibrary) {
+            toggleSide(Side::Library);
+        }
+        if (sides.toggleInfo) {
+            toggleSide(Side::Info);
+        }
     }
     if (showTuneInfo_) {
         tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands);
@@ -306,8 +313,7 @@ std::map<std::string, bool> MainWindow::panelVisibility() const
             {outputPanelName, showOutput_},
             {browserPanelName, showBrowser_},
             {searchPanelName, showSearch_},
-            {tuneInfoPanelName, showTuneInfo_},
-            {playlistPanelName, showPlaylist_}};
+            {tuneInfoPanelName, showTuneInfo_}};
 }
 
 void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
@@ -316,8 +322,7 @@ void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
                                                    {outputPanelName, &showOutput_},
                                                    {browserPanelName, &showBrowser_},
                                                    {searchPanelName, &showSearch_},
-                                                   {tuneInfoPanelName, &showTuneInfo_},
-                                                   {playlistPanelName, &showPlaylist_}};
+                                                   {tuneInfoPanelName, &showTuneInfo_}};
     for (const auto& [name, show] : known) {
         if (const auto found = panels.find(name); found != panels.end()) {
             *show = found->second;
@@ -442,7 +447,6 @@ void MainWindow::drawMenuBar(Commands& commands)
         ImGui::MenuItem(browserPanelName, nullptr, &showBrowser_);
         ImGui::MenuItem(searchPanelName, nullptr, &showSearch_);
         ImGui::MenuItem(tuneInfoPanelName, nullptr, &showTuneInfo_);
-        ImGui::MenuItem(playlistPanelName, nullptr, &showPlaylist_);
         ImGui::Separator();
         if (ImGui::MenuItem("Library Side", nullptr, sideShown(Side::Library))) {
             toggleSide(Side::Library);

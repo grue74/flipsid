@@ -32,9 +32,13 @@ namespace flipsid::ui {
 struct Commands;
 
 // What STIL calls a subtune: its NAME, else the TITLE of the tune it covers; a tune with
-// one subtune: its file's. Empty when STIL doesn't say.
+// one subtune: its file's. A copy outside HVSC's path gets HVSC's entry. Empty when STIL
+// doesn't say. Several TITLEs (a medley) name it only at a position: the one whose time
+// "(1:09)" or "(0:15-1:01)" covers positionMs. Without one, a single TITLE names it as it
+// is, time and all.
 std::string subtuneName(const library::LibraryIndex* index, const library::Md5& md5,
-                        std::string_view hvscPath, std::uint32_t subtune);
+                        std::string_view hvscPath, std::uint32_t subtune,
+                        std::optional<std::uint64_t> positionMs = std::nullopt);
 
 // "#3", or "#3 In-game music" when STIL names the subtune (its NAME, else the TITLE of the
 // tune it covers; a tune with one subtune: its file's).
@@ -71,6 +75,9 @@ std::optional<PlaylistAdd> addToPlaylistMenu(const library::LibraryIndex& index,
 // (empty: unknown). Returns what was picked. For the Browser and Search.
 std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const library::LibraryIndex& index,
                                     const library::LibraryTune& tune, std::string_view file);
+// The per-subtune items of that submenu, checked when liked, each with its length.
+std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const library::LibraryIndex& index,
+                                            const library::LibraryTune& tune, std::string_view file);
 
 class BrowserPanel {
 public:
@@ -127,14 +134,20 @@ private:
 
 class TuneInfoPanel {
 public:
-    // Shows the selection (the Browser's, Search's or the playlist's), or what plays when
-    // nothing is selected.
+    // Shows the selection (the Browser's, Search's or the playlist's); with Follow
+    // playback, also each tune that starts playing, until the next selection.
     void draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
               const SelectionModel& selection, Commands& commands);
+
+    bool followPlayback() const { return followPlayback_; }
+    void setFollowPlayback(bool follow) { followPlayback_ = follow; }
 
 private:
     void update(const LibraryView& library, const PlayerSnapshot& player,
                 const SelectionModel& selection);
+    // The heart after the title: the liked state of what plays or what's selected.
+    void drawHeart(const LibraryView& library, const PlayerSnapshot& player,
+                   const SelectionModel& selection, Commands& commands);
 
     TuneDetails details_;
     // What details_ was made from.
@@ -144,6 +157,9 @@ private:
     std::uint32_t defaultLengthMs_ = 0;
     bool showsSelection_ = false;
     bool showsPlaying_ = false;
+    bool followPlayback_ = false;   // the toggle
+    bool followingPlayback_ = false; // showing what plays, until the next selection
+    bool shownFollowing_ = false;    // what details_ was made for
 };
 
 // The panel names, which also key their docking state in the ini file.

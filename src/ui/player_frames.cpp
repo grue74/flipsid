@@ -19,16 +19,23 @@ void PlayerFrames::schedule(FrameScheduler& scheduler, TimePoint now, const Play
         next = now + busyPollInterval;
     }
     if (player.state == PlayState::Playing && outputOpen) {
-        const TimePoint tick =
+        TimePoint tick =
             now + std::chrono::milliseconds(msUntilNextSecond(player.positionMs)) + secondTickSlack;
+        if (playingInterval_ > FrameScheduler::Duration::zero()) {
+            tick = std::min(tick, now + playingInterval_);
+        }
         next = next ? std::min(*next, tick) : tick;
     }
     if (!next) {
         return;
     }
     // Asked for about then already, and still pending: a request stays until a frame that
-    // started at or after it (FrameScheduler::frameRendered()).
-    if (requested_ && *requested_ > now && *requested_ <= *next + secondTickSlack) {
+    // started at or after it (FrameScheduler::frameRendered()). At a frame rate, "about"
+    // is less than a frame.
+    const auto slack = playingInterval_ > FrameScheduler::Duration::zero()
+                           ? std::min<FrameScheduler::Duration>(secondTickSlack, playingInterval_ / 2)
+                           : FrameScheduler::Duration(secondTickSlack);
+    if (requested_ && *requested_ > now && *requested_ <= *next + slack) {
         return;
     }
     scheduler.requestFrameAt(*next);

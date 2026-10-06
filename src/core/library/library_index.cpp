@@ -693,6 +693,19 @@ std::optional<StilEntry> LibraryIndex::stilEntry(const LibraryTune& tune) const
     return sources_.stil->find(tune.path);
 }
 
+std::optional<StilEntry> LibraryIndex::stilEntryOfAnyCopy(const LibraryTune& tune) const
+{
+    if (auto own = stilEntry(tune)) {
+        return own;
+    }
+    for (const std::uint32_t copy : findMd5(tune.md5)) {
+        if (auto entry = stilEntry(tunes_[copy])) {
+            return entry;
+        }
+    }
+    return std::nullopt;
+}
+
 std::vector<BugList::Report> LibraryIndex::bugReports(const LibraryTune& tune,
                                                       unsigned subtune) const
 {

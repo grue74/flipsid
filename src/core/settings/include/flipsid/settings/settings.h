@@ -78,6 +78,11 @@ struct Settings {
 
     // UI.
     std::string lastDirectory; // where the open dialog starts, UTF-8
+    // Frames a second while a tune plays: the seek bar, the time and a long title scrolling
+    // on the display (DESIGN §5.1). Input draws more, as it always does.
+    std::uint32_t playingFps = 15;
+    bool tuneInfoFollowsPlayback = false; // Tune Info shows each tune that starts playing
+    std::string bannerPath; // a PNG or BMP shown in the top bar, UTF-8; empty = none
     // Which panels are open, by panel name. A panel that isn't listed is open.
     std::map<std::string, bool> panels;
     WindowPlacement window;
@@ -89,6 +94,8 @@ inline constexpr std::uint32_t minSongLengthMs = 1000;
 inline constexpr std::uint32_t maxSongLengthMs = 24 * 60 * 60 * 1000;
 inline constexpr std::uint32_t maxSilenceSeconds = 600;
 inline constexpr std::uint32_t maxFadeOutMs = 30 * 1000;
+inline constexpr std::uint32_t minPlayingFps = 1;
+inline constexpr std::uint32_t maxPlayingFps = 60;
 
 // What parseSettings() and SettingsStore::load() found.
 struct SettingsRead {

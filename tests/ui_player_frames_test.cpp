@@ -39,6 +39,29 @@ TEST_CASE("PlayerFrames asks for the next whole second while playing")
     CHECK(scheduler.pendingDeadlines() == 1);
 }
 
+TEST_CASE("PlayerFrames draws at the playing rate, and still at the second")
+{
+    FrameScheduler scheduler;
+    PlayerFrames frames;
+    frames.setPlayingInterval(std::chrono::duration_cast<FrameScheduler::Duration>(1000ms / 15));
+    // Mid-second: a frame a fifteenth of a second on.
+    frames.schedule(scheduler, t0, playingAt(129'500), true);
+    REQUIRE(frames.requested());
+    CHECK(*frames.requested() == t0 + std::chrono::duration_cast<FrameScheduler::Duration>(1000ms / 15));
+    // Just before the second turns, the second's own frame comes sooner.
+    PlayerFrames late;
+    late.setPlayingInterval(std::chrono::duration_cast<FrameScheduler::Duration>(1000ms / 15));
+    late.schedule(scheduler, t0, playingAt(129'990), true);
+    CHECK(*late.requested() == t0 + 10ms + PlayerFrames::secondTickSlack);
+    // Paused: nothing.
+    PlayerFrames paused;
+    paused.setPlayingInterval(10ms);
+    PlayerSnapshot snapshot = playingAt(1'000);
+    snapshot.state = PlayState::Paused;
+    paused.schedule(scheduler, t0, snapshot, true);
+    CHECK_FALSE(paused.requested());
+}
+
 TEST_CASE("PlayerFrames never loses the next second to a slow frame")
 {
     // The freeze seen in the app: the tick frame started just before its deadline and its

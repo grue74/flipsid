@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The frames the UI draws for the player's sake (DESIGN §5.1), on top of the ones input
-// asks for: one when the position display reaches its next whole second while a tune
-// plays, and a poll every busyPollInterval while the player is busy with a transition,
+// asks for: while a tune plays, one when the position display reaches its next whole
+// second and one every playing interval (the seek bar and a scrolling title), and a poll
+// every busyPollInterval while the player is busy with a transition,
 // which its render thread finishes without telling anyone (it mustn't take locks). Pure
 // logic with the time passed in, so it's unit-tested without a window. UI thread only.
 
@@ -34,11 +35,16 @@ public:
     void schedule(FrameScheduler& scheduler, TimePoint now, const PlayerSnapshot& player,
                   bool outputOpen);
 
+    // The time between frames while a tune plays (1 / Settings::playingFps); zero: only
+    // the whole seconds.
+    void setPlayingInterval(FrameScheduler::Duration interval) { playingInterval_ = interval; }
+
     // The latest time asked for, for tests.
     std::optional<TimePoint> requested() const { return requested_; }
 
 private:
     std::optional<TimePoint> requested_;
+    FrameScheduler::Duration playingInterval_{};
 };
 
 } // namespace flipsid::ui

@@ -403,9 +403,11 @@ void SearchPanel::drawSearchRow(SelectionModel& selection, SearchCommands& comma
         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
         ImGuiInputTextFlags_EscapeClearsAll | ImGuiInputTextFlags_AutoSelectAll;
     int move = 0;
+    ImGui::SetNextItemAllowOverlap();
     const bool entered = ImGui::InputTextWithHint(
         "##search", "Search titles, authors, released, paths, STIL\xE2\x80\xA6", text_.data(),
         text_.size(), flags, historyCallback, &move);
+    widgets::clearButton("##clearSearch", text_.data());
     const bool typing = ImGui::IsItemActive();
     if (std::string_view(text_.data()) != query_.text) {
         query_.text = text_.data();

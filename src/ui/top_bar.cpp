@@ -142,15 +142,13 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     const float transportWidth = transportSize.x * 4.0f + tight * 3.0f;
     const float modesWidth = modeSize.x * 5.0f + tight * 4.0f;
     const float volumeWidth = modeSize.x + tight + sliderWidth;
-    const float sidesWidth = modeSize.x * 2.0f + tight;
     const float displayWidth = std::round(ImGui::GetFontSize() * 34.0f);
     const float minDisplay = std::round(ImGui::GetFontSize() * 14.0f);
     const float room = right - origin.x;
-    const bool showModes = room >= transportWidth + group + modesWidth + group + minDisplay + group + sidesWidth;
+    const bool showModes = room >= transportWidth + group + modesWidth + group + minDisplay;
     const float blockWidth = showModes ? transportWidth + group + modesWidth : transportWidth;
-    const bool showVolume = room >= blockWidth + group + minDisplay + group + volumeWidth + group + sidesWidth;
-    const float displayRoom = room - blockWidth - group - group - sidesWidth -
-                              (showVolume ? volumeWidth + group : 0.0f);
+    const bool showVolume = room >= blockWidth + group + minDisplay + group + volumeWidth;
+    const float displayRoom = room - blockWidth - group - (showVolume ? volumeWidth + group : 0.0f);
     const float display = std::max(1.0f, std::min(displayWidth, displayRoom));
 
     // The block's rows, centred on the bar's height.
@@ -276,24 +274,17 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         ImGui::SetItemTooltip("Volume (%s+click to type a value)", widgets::commandKeyName());
     }
 
-    // At the far end: the sides around the playlist, shown or hidden in one click.
-    x = right - sidesWidth;
-    place(modeSize, 0.0f, middle);
-    const bool libraryShown = sideShown(Side::Library);
-    if (widgets::iconButton("##libraryside", Icon::LeftSide, modeSize,
-                            libraryShown ? "Hide the library side (Browser, Search)"
-                                         : "Show the library side (Browser, Search)",
-                            libraryShown)) {
-        toggleSide(Side::Library);
+    // The user's banner after the volume, as high as the display, its aspect kept; cut at
+    // the window's edge when it's too wide. The texture samples nearest pixels.
+    if (banner_ != ImTextureID_Invalid && bannerHeight_ > 0) {
+        const float bannerWidth = std::round(height * static_cast<float>(bannerWidth_) /
+                                             static_cast<float>(bannerHeight_));
+        const ImVec2 at(x + group, origin.y);
+        if (at.x < right) {
+            ImGui::GetWindowDrawList()->AddImage(banner_, at, ImVec2(at.x + bannerWidth, at.y + height));
+        }
     }
-    place(modeSize, tight, middle);
-    const bool infoShown = sideShown(Side::Info);
-    if (widgets::iconButton("##infoside", Icon::RightSide, modeSize,
-                            infoShown ? "Hide the info side (Tune Info, Engine, Output)"
-                                      : "Show the info side (Tune Info, Engine, Output)",
-                            infoShown)) {
-        toggleSide(Side::Info);
-    }
+
     ImGui::End();
 }
 
@@ -351,7 +342,8 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
     {
         ImGui::SetCursorScreenPos(ImVec2(timeLeft, timeTop));
         ImGui::BeginDisabled(!loaded);
-        if (ImGui::InvisibleButton("##time", ImVec2(timeBlock, metrics.time + metrics.body))) {
+        if (ImGui::InvisibleButton("##time", ImVec2(timeBlock, metrics.time + metrics.body),
+                                   ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight)) {
             ImGui::OpenPopup("##goto");
         }
         ImGui::SetItemTooltip("Click to go to a time");
@@ -444,7 +436,8 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
     if (loaded && player.tuneHeard && player.subtune != 0) {
         if (const auto md5 = library::Md5::fromHex(tune->md5)) {
             // Copies of a tune share its STIL entry, so any of them will do.
-            const std::string name = subtuneName(library.index.get(), *md5, {}, player.subtune);
+            const std::string name =
+                subtuneName(library.index.get(), *md5, {}, player.subtune, player.positionMs);
             if (!name.empty() && name != tune->title) {
                 title += " - " + name;
             }
@@ -455,16 +448,43 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
     }
     {
         ScopedFont font(fonts().semiBold, headingFontSize);
-        // The number after the title, grey, unless the title has to be cut: then it goes.
+        // The number after the title, grey.
         const float numberWidth = ImGui::CalcTextSize(number.c_str()).x;
         const float titleWidth = ImGui::CalcTextSize(title.c_str()).x;
-        const bool numberFits = left + titleWidth + numberWidth <= textRight;
-        cut = displayLine(ImVec2(left, top), textRight, title, loaded ? textColor : dimColor) || cut;
-        if (numberFits && !number.empty()) {
-            draw->AddText(ImVec2(left + titleWidth, top), dimColor, number.c_str());
-        } else if (!number.empty()) {
-            cut = true;
-            title += number;
+        const float overflow = left + titleWidth + numberWidth - textRight;
+        if (overflow > 0.0f && player.state == PlayState::Playing) {
+            // Too long while it plays: it scrolls to its end and back, slowly, resting at
+            // each end, as hi-fi displays do. Paused or stopped, it keeps its ellipsis, so
+            // nothing draws frames for it then.
+            const std::string line = title + number;
+            if (line != scrollingTitle_) {
+                scrollingTitle_ = line;
+                scrollStart_ = ImGui::GetTime();
+            }
+            const double speed = ImGui::GetFontSize() * 2.0; // points a second
+            constexpr double rest = 1.5;                     // seconds at each end
+            const double travel = overflow / speed;
+            const double t = std::fmod(ImGui::GetTime() - scrollStart_, 2.0 * (rest + travel));
+            const double along = t < rest                  ? 0.0
+                                 : t < rest + travel       ? (t - rest) / travel
+                                 : t < 2.0 * rest + travel ? 1.0
+                                                           : 1.0 - (t - 2.0 * rest - travel) / travel;
+            const float x = std::round(left - overflow * static_cast<float>(along));
+            draw->PushClipRect(ImVec2(left, min.y), ImVec2(textRight, max.y), true);
+            draw->AddText(ImVec2(x, top), textColor, title.c_str());
+            draw->AddText(ImVec2(x + titleWidth, top), dimColor, number.c_str());
+            draw->PopClipRect();
+            title = line;
+        } else {
+            scrollingTitle_.clear();
+            const bool numberFits = overflow <= 0.0f;
+            cut = displayLine(ImVec2(left, top), textRight, title, loaded ? textColor : dimColor) || cut;
+            if (numberFits && !number.empty()) {
+                draw->AddText(ImVec2(left + titleWidth, top), dimColor, number.c_str());
+            } else if (!number.empty()) {
+                cut = true;
+                title += number;
+            }
         }
     }
     if (loaded) {

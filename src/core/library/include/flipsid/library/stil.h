@@ -282,6 +282,16 @@ private:
 // indented further (lists, verse) and blank lines keep their breaks.
 std::string reflowStilText(std::string_view text);
 
+// When a covered tune plays in the file, as a TITLE ends: "Traz (3:27)" from 3:27 on (to
+// the next one, in a medley), "Kaljinka (0:15-1:01)" for that stretch.
+struct StilTitleTime {
+    std::string_view title; // without the time: "Traz"
+    std::uint32_t startMs = 0;
+    std::optional<std::uint32_t> endMs;
+};
+// nullopt when the text doesn't end in "(m:ss)" or "(m:ss-m:ss)".
+std::optional<StilTitleTime> stilTitleTime(std::string_view text);
+
 template <typename View>
 View StilIterator<View>::operator*() const
 {

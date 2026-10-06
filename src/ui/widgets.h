@@ -27,6 +27,8 @@ enum class Icon {
 // A button with a drawn icon (the UI fonts have no media symbols) and a tooltip. `on`
 // shows it pressed, for a toggle.
 bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, bool on = false);
+// The icon alone, centred in [min, max].
+void drawIcon(Icon icon, ImVec2 min, ImVec2 max, ImU32 color);
 
 // A seek bar over [0, lengthMs], `width` wide (0 = the space left) and `height` high (0 = a
 // frame height), showing positionMs, or shownTargetMs (a seek on its way) when there is one.
@@ -36,6 +38,13 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs,
                                      std::uint64_t lengthMs,
                                      std::optional<std::uint64_t> shownTargetMs, bool enabled,
                                      float height = 0.0f, float width = 0.0f);
+
+// An X at the right end of the text field just drawn, while it has text; a click empties
+// `text` and returns true. Call it right after the field, which needs
+// ImGui::SetNextItemAllowOverlap() before it so the X gets the mouse. The field stays the
+// last item (IsItemActive() and the like still ask about it), and the layout carries on
+// after it, SameLine() too.
+bool clearButton(const char* id, char* text);
 
 // Text in the theme's secondary colour.
 void textDim(std::string_view text);

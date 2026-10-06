@@ -257,6 +257,15 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.string("lastDirectory")) {
         s.lastDirectory = *value;
     }
+    if (const auto value = ui.integer("playingFps", minPlayingFps, maxPlayingFps)) {
+        s.playingFps = static_cast<std::uint32_t>(*value);
+    }
+    if (const auto value = ui.boolean("tuneInfoFollowsPlayback")) {
+        s.tuneInfoFollowsPlayback = *value;
+    }
+    if (const auto value = ui.string("banner")) {
+        s.bannerPath = *value;
+    }
     const json::Reader panels = ui.object("panels");
     if (panels.valid()) {
         yyjson_obj_iter iter = yyjson_obj_iter_with(panels.value());
@@ -350,6 +359,9 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
 
     json::Writer ui = top.object("ui");
     ui.stringOrNull("lastDirectory", s.lastDirectory);
+    ui.integer("playingFps", std::clamp(s.playingFps, minPlayingFps, maxPlayingFps));
+    ui.boolean("tuneInfoFollowsPlayback", s.tuneInfoFollowsPlayback);
+    ui.stringOrNull("banner", s.bannerPath);
     json::Writer panels = ui.object("panels");
     for (const auto& [name, open] : s.panels) {
         panels.boolean(name, open);

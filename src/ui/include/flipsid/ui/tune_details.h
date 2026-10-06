@@ -62,6 +62,7 @@ struct TuneDetails {
     std::vector<SubtuneLengthRow> lengths;
     std::string lengthsNote; // where the lengths come from
     std::vector<StilSection> stil;
+    std::string stilFrom; // whose entry, when it's another copy's
     std::string folderStilPath; // the folder's STIL entry: "/MUSICIANS/H/Hubbard_Rob/"
     std::vector<StilSection> folderStil;
     std::vector<std::string> bugs; // "Subtune 5: Falls out of sync (reported by Wilfred)"

@@ -23,6 +23,8 @@
 #include <flipsid/ui/search_panel.h>
 #include <flipsid/ui/selection.h>
 
+#include <imgui.h> // ImTextureID
+
 #include <array>
 #include <cstdint>
 #include <map>
@@ -32,8 +34,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-struct ImVec2;
 
 namespace flipsid::ui {
 
@@ -164,6 +164,19 @@ public:
     bool sideShown(Side side) const;
     void toggleSide(Side side);
 
+    // The banner the top bar shows after the volume (Settings::bannerPath): a texture of
+    // width x height pixels; ImTextureID_Invalid for none.
+    void setBanner(ImTextureID texture, int width, int height)
+    {
+        banner_ = texture;
+        bannerWidth_ = width;
+        bannerHeight_ = height;
+    }
+
+    // Tune Info's Follow playback toggle, for the settings file.
+    bool tuneInfoFollowsPlayback() const { return tuneInfo_.followPlayback(); }
+    void setTuneInfoFollowsPlayback(bool follow) { tuneInfo_.setFollowPlayback(follow); }
+
     // The Search panel, for what the user would otherwise type or click (debug actions).
     SearchPanel& searchPanel() { return search_; }
 
@@ -193,7 +206,6 @@ private:
     bool showBrowser_ = true;
     bool showTuneInfo_ = true;
     bool showSearch_ = true;
-    bool showPlaylist_ = true;
     bool resetLayout_ = false;
     // Which of a side's panels were open when it was hidden, to bring back the same ones.
     std::map<Side, std::vector<bool>> hiddenSides_;
@@ -205,6 +217,12 @@ private:
     // bar shows where it's going.
     std::optional<std::uint64_t> pendingSeekMs_;
     std::array<char, 32> goToText_{};
+    ImTextureID banner_ = ImTextureID_Invalid;
+    int bannerWidth_ = 0;
+    int bannerHeight_ = 0;
+    // The display's title line while it scrolls, and when it started (ImGui's time).
+    std::string scrollingTitle_;
+    double scrollStart_ = 0.0;
     bool goToInvalid_ = false;
 
     // The profile the Engine panel edits: the playing one, until another is picked; and

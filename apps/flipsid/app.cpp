@@ -82,6 +82,14 @@ struct GlFunctions {
     void(APIENTRY* viewport)(GLint, GLint, GLsizei, GLsizei) = nullptr;
     const GLubyte*(APIENTRY* getString)(GLenum) = nullptr;
     void(APIENTRY* readPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*) = nullptr;
+    // The banner's texture (App::loadBanner()).
+    void(APIENTRY* genTextures)(GLsizei, GLuint*) = nullptr;
+    void(APIENTRY* deleteTextures)(GLsizei, const GLuint*) = nullptr;
+    void(APIENTRY* bindTexture)(GLenum, GLuint) = nullptr;
+    void(APIENTRY* texParameteri)(GLenum, GLenum, GLint) = nullptr;
+    void(APIENTRY* pixelStorei)(GLenum, GLint) = nullptr;
+    void(APIENTRY* texImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
+                               const void*) = nullptr;
 
     bool load()
     {
@@ -90,6 +98,12 @@ struct GlFunctions {
         clear = reinterpret_cast<decltype(clear)>(SDL_GL_GetProcAddress("glClear"));
         viewport = reinterpret_cast<decltype(viewport)>(SDL_GL_GetProcAddress("glViewport"));
         getString = reinterpret_cast<decltype(getString)>(SDL_GL_GetProcAddress("glGetString"));
+        genTextures = reinterpret_cast<decltype(genTextures)>(SDL_GL_GetProcAddress("glGenTextures"));
+        deleteTextures = reinterpret_cast<decltype(deleteTextures)>(SDL_GL_GetProcAddress("glDeleteTextures"));
+        bindTexture = reinterpret_cast<decltype(bindTexture)>(SDL_GL_GetProcAddress("glBindTexture"));
+        texParameteri = reinterpret_cast<decltype(texParameteri)>(SDL_GL_GetProcAddress("glTexParameteri"));
+        pixelStorei = reinterpret_cast<decltype(pixelStorei)>(SDL_GL_GetProcAddress("glPixelStorei"));
+        texImage2D = reinterpret_cast<decltype(texImage2D)>(SDL_GL_GetProcAddress("glTexImage2D"));
         return clearColor && clear && viewport && getString;
     }
 
@@ -589,6 +603,7 @@ bool App::initVideo(bool visible, const char* iniPath)
         return false;
     }
     imguiBackends_ = true;
+    loadBanner();
 
     logInfo("video: %s, OpenGL %s on %s, content scale %.2f, pixel density %.2f",
             SDL_GetCurrentVideoDriver(), gl.string(GL_VERSION), gl.string(GL_RENDERER),
@@ -609,8 +624,65 @@ bool App::initVideo(bool visible, const char* iniPath)
     return true;
 }
 
+void App::loadBanner()
+{
+    if (bannerTexture_ != 0 && gl.deleteTextures) {
+        gl.deleteTextures(1, &bannerTexture_);
+        bannerTexture_ = 0;
+    }
+    mainWindow_.setBanner(ImTextureID_Invalid, 0, 0);
+    bannerStatus_ = {};
+    const std::string& path = settings_.bannerPath;
+    if (path.empty() || !imguiBackends_) {
+        return;
+    }
+    if (!gl.genTextures || !gl.bindTexture || !gl.texParameteri || !gl.texImage2D || !gl.pixelStorei) {
+        bannerStatus_ = {"OpenGL can't show images here", true};
+        return;
+    }
+    // What SDL reads itself: PNG and BMP, no image library needed.
+    SDL_Surface* loaded = SDL_LoadPNG(path.c_str());
+    if (loaded == nullptr) {
+        loaded = SDL_LoadBMP(path.c_str());
+    }
+    if (loaded == nullptr) {
+        bannerStatus_ = {"Can't read it: not a PNG or BMP image, or not there", true};
+        logWarn("banner: can't read %s: %s", path.c_str(), SDL_GetError());
+        return;
+    }
+    SDL_Surface* rgba = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(loaded);
+    if (rgba == nullptr) {
+        bannerStatus_ = {"Can't convert it to RGBA", true};
+        return;
+    }
+    GLuint texture = 0;
+    gl.genTextures(1, &texture);
+    gl.bindTexture(GL_TEXTURE_2D, texture);
+    // Nearest: pixel graphics stay sharp-edged when scaled to the bar's height.
+    gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.pixelStorei(GL_UNPACK_ROW_LENGTH, rgba->pitch / 4);
+    gl.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rgba->w, rgba->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba->pixels);
+    gl.pixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    char text[64];
+    std::snprintf(text, sizeof(text), "%d \xC3\x97 %d pixels", rgba->w, rgba->h);
+    bannerStatus_ = {text, false};
+    mainWindow_.setBanner(static_cast<ImTextureID>(texture), rgba->w, rgba->h);
+    logInfo("banner: %s, %d x %d", path.c_str(), rgba->w, rgba->h);
+    SDL_DestroySurface(rgba);
+    bannerTexture_ = texture;
+    scheduler_.requestFrame();
+}
+
 void App::shutdownVideo()
 {
+    if (bannerTexture_ != 0 && gl.deleteTextures && gl_) {
+        gl.deleteTextures(1, &bannerTexture_);
+        bannerTexture_ = 0;
+    }
     if (ImGui::GetCurrentContext()) {
         if (imguiBackends_) {
             ImGui_ImplOpenGL3_Shutdown();
@@ -1086,6 +1158,8 @@ void App::updatePlayer()
     pollOutputEvents();
     logPlayerChanges(snapshot);
     updatePlaylist(snapshot);
+    playerFrames_.setPlayingInterval(std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / std::max(settings_.playingFps, minPlayingFps))));
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);
     updateDeviceIdle(snapshot);
 }

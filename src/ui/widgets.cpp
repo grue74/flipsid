@@ -74,13 +74,15 @@ bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, boo
     if (tooltip != nullptr) {
         ImGui::SetItemTooltip("%s", tooltip);
     }
+    drawIcon(icon, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetColorU32(ImGuiCol_Text));
+    return pressed;
+}
 
-    const ImVec2 min = ImGui::GetItemRectMin();
-    const ImVec2 max = ImGui::GetItemRectMax();
+void drawIcon(Icon icon, ImVec2 min, ImVec2 max, ImU32 color)
+{
     const ImVec2 c((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
     // Snap to whole pixels so the shapes' edges stay crisp at 1x.
     const float s = std::round(std::min(max.x - min.x, max.y - min.y) * 0.2f);
-    const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
     ImDrawList* draw = ImGui::GetWindowDrawList();
 
     const auto triangle = [&](float x, float direction) {
@@ -214,7 +216,6 @@ bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, boo
         break;
     }
     }
-    return pressed;
 }
 
 std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, std::uint64_t lengthMs,
@@ -283,6 +284,50 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, s
     }
     ImGui::PopID();
     return seek;
+}
+
+bool clearButton(const char* id, char* text)
+{
+    if (text == nullptr || text[0] == '\0') {
+        return false;
+    }
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    // Put back after the button, so it's as if only the field was drawn.
+    const ImGuiLastItemData field = g.LastItemData;
+    const ImVec2 cursor = window->DC.CursorPos;
+    const ImVec2 prevLine = window->DC.CursorPosPrevLine;
+    const ImVec2 prevSize = window->DC.PrevLineSize;
+    const float prevBaseline = window->DC.PrevLineTextBaseOffset;
+    const bool sameLine = window->DC.IsSameLine;
+    const ImVec2 maxPos = window->DC.CursorMaxPos;
+
+    const ImVec2 min = field.Rect.Min;
+    const ImVec2 max = field.Rect.Max;
+    const float size = max.y - min.y;
+    ImGui::SetCursorScreenPos(ImVec2(max.x - size, min.y));
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
+    const bool hovered = ImGui::IsItemHovered();
+    ImGui::SetItemTooltip("Clear");
+    const ImVec2 c(std::round(max.x - size * 0.5f), std::round(min.y + size * 0.5f));
+    const float r = std::round(size * 0.18f);
+    const ImU32 color = ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const float line = std::max(1.0f, std::round(size * 0.07f));
+    draw->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), color, line);
+    draw->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), color, line);
+
+    g.LastItemData = field;
+    window->DC.CursorPos = cursor;
+    window->DC.CursorPosPrevLine = prevLine;
+    window->DC.PrevLineSize = prevSize;
+    window->DC.PrevLineTextBaseOffset = prevBaseline;
+    window->DC.IsSameLine = sameLine;
+    window->DC.CursorMaxPos = maxPos;
+    if (clicked) {
+        text[0] = '\0';
+    }
+    return clicked;
 }
 
 void textDim(std::string_view text)

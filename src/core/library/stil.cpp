@@ -770,6 +770,73 @@ std::string_view StilEntry::searchText() const
     return std::string_view(db_->text_).substr(entry.text, entry.textEnd - entry.text);
 }
 
+namespace {
+
+// "m:ss" (also "mm:ss" or "h:mm:ss") as milliseconds.
+std::optional<std::uint32_t> parseClock(std::string_view text)
+{
+    std::uint32_t total = 0;
+    std::uint32_t part = 0;
+    int digits = 0;
+    int colons = 0;
+    for (const char c : text) {
+        if (c >= '0' && c <= '9') {
+            part = part * 10 + static_cast<std::uint32_t>(c - '0');
+            if (++digits > 3) {
+                return std::nullopt;
+            }
+        } else if (c == ':' && digits > 0) {
+            total = total * 60 + part;
+            part = 0;
+            digits = 0;
+            ++colons;
+        } else {
+            return std::nullopt;
+        }
+    }
+    // Seconds come in two digits after a colon.
+    if (colons == 0 || colons > 2 || digits != 2 || part >= 60) {
+        return std::nullopt;
+    }
+    return (total * 60 + part) * 1000;
+}
+
+} // namespace
+
+std::optional<StilTitleTime> stilTitleTime(std::string_view text)
+{
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\n')) {
+        text.remove_suffix(1);
+    }
+    if (text.empty() || text.back() != ')') {
+        return std::nullopt;
+    }
+    const std::size_t open = text.rfind('(');
+    if (open == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::string_view inside = text.substr(open + 1, text.size() - open - 2);
+    StilTitleTime time;
+    const std::size_t dash = inside.find('-');
+    const auto start = parseClock(inside.substr(0, dash));
+    if (!start) {
+        return std::nullopt;
+    }
+    time.startMs = *start;
+    if (dash != std::string_view::npos) {
+        const auto end = parseClock(inside.substr(dash + 1));
+        if (!end) {
+            return std::nullopt;
+        }
+        time.endMs = *end;
+    }
+    time.title = text.substr(0, open);
+    while (!time.title.empty() && (time.title.back() == ' ' || time.title.back() == '\n')) {
+        time.title.remove_suffix(1);
+    }
+    return time;
+}
+
 std::string reflowStilText(std::string_view text)
 {
     std::vector<std::string_view> lines;

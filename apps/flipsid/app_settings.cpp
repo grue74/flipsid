@@ -105,6 +105,7 @@ void App::loadSettings(const std::string& prefDir)
 
     lastDirectory_ = settings_.lastDirectory;
     mainWindow_.setPanelVisibility(settings_.panels);
+    mainWindow_.setTuneInfoFollowsPlayback(settings_.tuneInfoFollowsPlayback);
     for (const auto& [name, open] : mainWindow_.panelVisibility()) {
         settings_.panels[name] = open;
     }
@@ -253,6 +254,10 @@ void App::notePanels()
             changed = true;
         }
     }
+    if (const bool follow = mainWindow_.tuneInfoFollowsPlayback(); follow != settings_.tuneInfoFollowsPlayback) {
+        settings_.tuneInfoFollowsPlayback = follow;
+        changed = true;
+    }
     if (changed) {
         settingsChanged();
     }
@@ -283,6 +288,7 @@ ui::SettingsStatus App::settingsStatus(const PlayerSnapshot& snapshot) const
 {
     ui::SettingsStatus status = pathStatus_;
     status.roms = snapshot.roms.get();
+    status.banner = bannerStatus_;
     return status;
 }
 
@@ -323,6 +329,15 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         logInfo("settings: dropped files %s", changed.playDropped ? "play at once" : "are only added");
     }
     settings_.playDropped = changed.playDropped;
+    if (changed.playingFps != settings_.playingFps) {
+        logInfo("settings: %u frames a second while playing", changed.playingFps);
+    }
+    settings_.playingFps = changed.playingFps;
+    if (changed.bannerPath != settings_.bannerPath) {
+        logPath("banner", changed.bannerPath);
+        settings_.bannerPath = changed.bannerPath;
+        loadBanner();
+    }
     settingsChanged();
     checkSettingsPaths();
     applySongEnd();
@@ -363,6 +378,12 @@ void App::showSettingsPicker(ui::SettingsPath which)
         showFileDialog(which, false, lengths ? md5 : txt, 2, dialogFolder(start));
         break;
     }
+    case ui::SettingsPath::Banner: {
+        static const SDL_DialogFileFilter images[] = {{"Images (PNG, BMP)", "png;bmp"},
+                                                      {"All files", "*"}};
+        showFileDialog(which, false, images, 2, dialogFolder(startFolder(settings_.bannerPath, false)));
+        break;
+    }
     }
 }
 
@@ -382,6 +403,9 @@ void App::onSettingsPicked(ui::SettingsPath which, const std::string& path)
         break;
     case ui::SettingsPath::Roms:
         edits.settings->romDirectory = path;
+        break;
+    case ui::SettingsPath::Banner:
+        edits.settings->bannerPath = path;
         break;
     }
     applySettingsEdits(edits, player_ ? player_->snapshot() : snapshotBeforePlayer());

@@ -173,6 +173,9 @@ public:
     // Where the tune's file is; empty without a collection.
     std::filesystem::path filePath(const LibraryTune& tune) const;
     std::optional<StilEntry> stilEntry(const LibraryTune& tune) const;
+    // Its own entry, else that of another copy of it (the same MD5), HVSC's first: a copy
+    // kept elsewhere in the collection has none of its own. StilEntry::path() says whose.
+    std::optional<StilEntry> stilEntryOfAnyCopy(const LibraryTune& tune) const;
     std::vector<BugList::Report> bugReports(const LibraryTune& tune, unsigned subtune = 0) const;
 
     // Heap bytes held by the index itself, and by its sources.

@@ -300,6 +300,29 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         ImGui::EndTable();
     }
 
+    ImGui::SeparatorText("Display");
+    if (beginTable("display")) {
+        any |= pathRow("Banner", SettingsPath::Banner, settings.bannerPath,
+                       "A PNG or BMP image for the top bar", status.banner, changed.bannerPath,
+                       edits);
+        ImGui::EndTable();
+    }
+    {
+        int fps = static_cast<int>(settings.playingFps);
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("60").x + ImGui::GetStyle().FramePadding.x * 2.0f +
+                                (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x) * 2.0f);
+        if (ImGui::InputInt("##playingFps", &fps, 1, 5)) {
+            changed.playingFps = static_cast<std::uint32_t>(
+                std::clamp(fps, static_cast<int>(minPlayingFps), static_cast<int>(maxPlayingFps)));
+            any |= changed.playingFps != settings.playingFps;
+        }
+        ImGui::SetItemTooltip("How often the window draws while a tune plays: the seek bar, the "
+                              "time and a long title scrolling on the display. Fewer use less "
+                              "power; moving the mouse draws more anyway.");
+        ImGui::SameLine();
+        widgets::textDim("frames a second while playing");
+    }
+
     ImGui::SeparatorText("Dropped files");
     if (ImGui::Checkbox("Play dropped files at once", &changed.playDropped)) {
         any |= changed.playDropped != settings.playDropped;

@@ -14,6 +14,8 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
@@ -164,6 +166,12 @@ void drawLengths(const TuneDetails& details)
     dimWrapped(details.lengthsNote);
 }
 
+std::string utf8(const std::filesystem::path& path)
+{
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
 float labelWidth(const TuneDetails& details)
 {
     float width = ImGui::CalcTextSize("Comment").x;
@@ -180,14 +188,25 @@ float labelWidth(const TuneDetails& details)
 void TuneInfoPanel::update(const LibraryView& library, const PlayerSnapshot& player,
                            const SelectionModel& selection)
 {
-    if (library.index == index_ && selection.generation() == selectionGeneration_ &&
-        player.tune == playing_ && library.defaultSongLengthMs == defaultLengthMs_) {
+    // What to show: the selection, which every new one brings back; with Follow playback,
+    // each new tune that plays, until the next selection.
+    const bool newSelection = selection.generation() != selectionGeneration_;
+    const bool newTune = player.tune != playing_;
+    if (newSelection) {
+        followingPlayback_ = false;
+    }
+    if (followPlayback_ && newTune && player.tune) {
+        followingPlayback_ = true;
+    }
+    if (library.index == index_ && !newSelection && !newTune &&
+        library.defaultSongLengthMs == defaultLengthMs_ && followingPlayback_ == shownFollowing_) {
         return;
     }
     index_ = library.index;
     selectionGeneration_ = selection.generation();
     playing_ = player.tune;
     defaultLengthMs_ = library.defaultSongLengthMs;
+    shownFollowing_ = followingPlayback_;
     details_ = {};
     showsSelection_ = false;
     showsPlaying_ = false;
@@ -195,7 +214,9 @@ void TuneInfoPanel::update(const LibraryView& library, const PlayerSnapshot& pla
     const std::optional<library::Md5> playingMd5 =
         playing_ ? library::Md5::fromHex(playing_->md5) : std::nullopt;
     const auto& selected = selection.selected();
-    if (selected && index_ != nullptr) {
+    if (followingPlayback_ && playing_) {
+        // As below, for the tune that plays.
+    } else if (selected && index_ != nullptr) {
         if (selected->isFolder()) {
             if (const auto folder = index_->findFolder(selected->path)) {
                 details_ = folderDetails(*index_, *folder);
@@ -208,13 +229,74 @@ void TuneInfoPanel::update(const LibraryView& library, const PlayerSnapshot& pla
                                    showsPlaying_ ? playing_.get() : nullptr);
         }
     }
-    if (!showsSelection_ && playing_) {
+    if (followingPlayback_ && playing_) {
         const auto inIndex = index_ != nullptr && playingMd5 ? index_->findMd5(*playingMd5)
                                                               : std::span<const std::uint32_t>();
         details_ = !inIndex.empty()
                        ? tuneDetails(*index_, inIndex.front(), defaultLengthMs_, playing_.get())
                        : playingDetails(*playing_, index_.get(), defaultLengthMs_);
         showsPlaying_ = true;
+    }
+}
+
+void TuneInfoPanel::drawHeart(const LibraryView& library, const PlayerSnapshot& player,
+                              const SelectionModel& selection, Commands& commands)
+{
+    const LikedSongs* liked = library.liked.get();
+    if (liked == nullptr) {
+        return;
+    }
+    // The subtune the selection names (a playlist entry, a liked song), if any.
+    const auto& selected = selection.selected();
+    const std::uint32_t selectedSubtune = showsSelection_ && selected ? selected->subtune : 0;
+    const bool inIndex = details_.tune != TuneDetails::noTune && index_ != nullptr;
+    const library::LibraryTune* tune = inIndex ? &index_->tune(details_.tune) : nullptr;
+
+    // After the title: what plays, as L likes it, unless the selection names another
+    // subtune of it.
+    if (showsPlaying_ && (selectedSubtune == 0 || selectedSubtune == player.subtune)) {
+        if (const auto like = toggledLike(player, liked)) {
+            ImGui::SameLine();
+            if (widgets::heartToggle("like", !like->liked,
+                                     like->liked ? "Like this subtune (L)"
+                                                 : "Liked: click to remove it from Liked Songs (L)")) {
+                commands.like = like;
+            }
+            return;
+        }
+    }
+    if (tune == nullptr || details_.folder) {
+        return;
+    }
+    const std::string file = utf8(index_->filePath(*tune));
+    // One subtune: the selection's, or the tune's only one.
+    if (selectedSubtune != 0 || tune->songs <= 1) {
+        const std::uint32_t subtune = selectedSubtune != 0 ? selectedSubtune : 1;
+        const bool on = liked->contains(tune->md5, subtune);
+        ImGui::SameLine();
+        char tip[80];
+        std::snprintf(tip, sizeof(tip), on ? "Liked: click to remove subtune %u from Liked Songs"
+                                           : "Like subtune %u", subtune);
+        if (widgets::heartToggle("like", on, tip)) {
+            commands.like = LikeRequest{tune->md5, subtune, !on, file};
+        }
+        return;
+    }
+    // A whole tune with several: filled when any is liked, and a click lists them.
+    const std::size_t count = liked->likedCount(tune->md5);
+    ImGui::SameLine();
+    char tip[80];
+    std::snprintf(tip, sizeof(tip), count == 0 ? "Like a subtune" : "%zu of its subtunes liked: click for which",
+                  count);
+    if (widgets::heartToggle("like", count > 0, tip)) {
+        ImGui::OpenPopup("##likeSubtunes");
+    }
+    if (ImGui::BeginPopup("##likeSubtunes")) {
+        ScopedFont body(fonts().regular, bodyFontSize);
+        if (auto like = likeSubtuneItems(*liked, *index_, *tune, file)) {
+            commands.like = std::move(like);
+        }
+        ImGui::EndPopup();
     }
 }
 
@@ -227,11 +309,26 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     }
     update(library, player, selection);
 
+    // Follow playback: a toggle in the panel's top right corner.
+    {
+        const char* label = "Follow playback";
+        const float width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+                            ImGui::CalcTextSize(label).x;
+        const float x = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - width;
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), x));
+        if (ImGui::Checkbox(label, &followPlayback_)) {
+            followingPlayback_ = followPlayback_ && player.tune != nullptr;
+        }
+        ImGui::SetItemTooltip("Show each tune that starts playing, until something else is "
+                              "selected");
+    }
+
     if (details_.empty) {
         ImGui::Spacing();
-        dimWrapped("Play a tune, or select one in the Browser, Search or the playlist, to see "
-                   "what's known about it: its header, song lengths, STIL entry and known "
-                   "bugs. A SID file dropped on the window plays.");
+        ImGui::NewLine();
+        dimWrapped("Select a tune in the Browser, Search or the playlist to see what's known "
+                   "about it: its header, song lengths, STIL entry and known bugs. With "
+                   "Follow playback, each tune that starts playing shows here.");
         ImGui::End();
         return;
     }
@@ -243,19 +340,7 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         } else {
             wrappedText(details_.title);
         }
-        // After the title, the heart likes the subtune that's heard, as L does (Liked
-        // Songs). Only for what plays: liking another tune takes a subtune, which its menu
-        // picks.
-        if (showsPlaying_) {
-            if (const auto like = toggledLike(player, library.liked.get())) {
-                ImGui::SameLine();
-                if (widgets::heartToggle("like", !like->liked,
-                                         like->liked ? "Like this subtune (L)"
-                                                     : "Liked: click to remove it from Liked Songs (L)")) {
-                    commands.like = like;
-                }
-            }
-        }
+        drawHeart(library, player, selection, commands);
     }
     if (isUnknownText(details_.author)) {
         dimWrapped(details_.author);
@@ -289,6 +374,9 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     }
     if (!details_.stil.empty()) {
         ImGui::SeparatorText("STIL");
+        if (!details_.stilFrom.empty()) {
+            dimWrapped(details_.stilFrom);
+        }
         drawStil("stil", details_.stil, labels);
     }
     if (!details_.folderStil.empty()) {

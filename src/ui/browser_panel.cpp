@@ -133,7 +133,8 @@ PlaylistEntry playlistEntry(const LikedSong& song, const LibraryIndex* index)
 }
 
 std::string subtuneName(const LibraryIndex* index, const library::Md5& md5,
-                        std::string_view hvscPath, std::uint32_t subtune)
+                        std::string_view hvscPath, std::uint32_t subtune,
+                        std::optional<std::uint64_t> positionMs)
 {
     if (index == nullptr) {
         return {};
@@ -149,28 +150,51 @@ std::string subtuneName(const LibraryIndex* index, const library::Md5& md5,
         }
     }
     const LibraryTune& t = index->tune(found);
-    const auto entry = index->stilEntry(t);
+    const auto entry = index->stilEntryOfAnyCopy(t);
     if (!entry) {
         return {};
     }
-    const auto nameOf = [](const library::StilBlock& block) {
-        std::string_view name = block.first(library::StilFieldKind::Name);
-        if (name.empty()) {
-            name = block.first(library::StilFieldKind::Title);
-        }
-        // A wrapped field: one line is enough here.
-        return std::string(name.substr(0, name.find('\n')));
-    };
-    std::string name;
-    if (const auto block = entry->subtune(subtune)) {
-        name = nameOf(*block);
+    std::optional<library::StilBlock> block = entry->subtune(subtune);
+    if (!block && t.songs <= 1) {
+        block = entry->fileBlock();
     }
-    if (name.empty() && t.songs <= 1) {
-        if (const auto block = entry->fileBlock()) {
-            name = nameOf(*block);
+    if (!block) {
+        return {};
+    }
+    // A wrapped field: one line is enough here.
+    const auto line = [](std::string_view text) { return std::string(text.substr(0, text.find('\n'))); };
+    if (const std::string_view name = block->first(library::StilFieldKind::Name); !name.empty()) {
+        return line(name);
+    }
+    // The covered tunes. Their times say when each plays: a medley has several, and only
+    // the one playing names the song; without a position (a list) none does.
+    std::vector<std::string_view> titles;
+    for (const library::StilField field : *block) {
+        if (field.kind == library::StilFieldKind::Title) {
+            titles.push_back(field.text);
         }
     }
-    return name;
+    if (titles.empty()) {
+        return {};
+    }
+    if (!positionMs) {
+        return titles.size() == 1 ? line(titles.front()) : std::string();
+    }
+    std::string current;
+    for (std::size_t i = 0; i < titles.size(); ++i) {
+        const auto time = library::stilTitleTime(titles[i]);
+        if (!time) {
+            // Untimed: it's the song's when it's the only one.
+            if (titles.size() == 1) {
+                current = line(titles[i]);
+            }
+            continue;
+        }
+        if (*positionMs >= time->startMs && (!time->endMs || *positionMs < *time->endMs)) {
+            current = line(time->title);
+        }
+    }
+    return current;
 }
 
 std::string subtuneLabel(const LibraryIndex* index, const library::Md5& md5,
@@ -272,19 +296,27 @@ std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryIndex&
         return picked;
     }
     if (ImGui::BeginMenu("Like")) {
-        for (std::uint32_t s = 1; s <= tune.songs; ++s) {
-            char label[48];
-            std::snprintf(label, sizeof(label), "Subtune %u%s", s, s == tune.startSong ? "  (start)" : "");
-            std::string length;
-            if (const auto ms = index.lengthMs(tune, s)) {
-                length = formatSongLength(*ms);
-            }
-            const bool on = liked->contains(tune.md5, s);
-            if (ImGui::MenuItem(label, length.c_str(), on)) {
-                request(s, !on);
-            }
-        }
+        picked = likeSubtuneItems(*liked, index, tune, file);
         ImGui::EndMenu();
+    }
+    return picked;
+}
+
+std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const LibraryIndex& index,
+                                            const LibraryTune& tune, std::string_view file)
+{
+    std::optional<LikeRequest> picked;
+    for (std::uint32_t s = 1; s <= tune.songs; ++s) {
+        char label[48];
+        std::snprintf(label, sizeof(label), "Subtune %u%s", s, s == tune.startSong ? "  (start)" : "");
+        std::string length;
+        if (const auto ms = index.lengthMs(tune, s)) {
+            length = formatSongLength(*ms);
+        }
+        const bool on = liked.contains(tune.md5, s);
+        if (ImGui::MenuItem(label, length.c_str(), on)) {
+            picked = LikeRequest{tune.md5, s, !on, std::string(file)};
+        }
     }
     return picked;
 }
@@ -617,6 +649,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     }
     const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float columnRight = start.x + ImGui::GetContentRegionAvail().x;
     const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
     ImGui::TreeNodeEx("##liked", flags, "%s", name.c_str());
     if (dim && !playing) {
@@ -632,10 +665,19 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
         const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
                         std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) +
                         ImGui::GetStyle().ItemSpacing.x;
+        // The background channel spans the row (the node spans all columns): clipped to
+        // the name's column, or a long STIL name runs over the Author.
         ImGui::TablePushBackgroundChannel();
-        ImGui::GetWindowDrawList()->AddText(ImVec2(x, start.y),
-                                            ImGui::GetColorU32(ImGuiCol_TextDisabled), number);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->PushClipRect(ImVec2(x, start.y), ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()),
+                           true);
+        draw->AddText(ImVec2(x, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), number);
+        draw->PopClipRect();
         ImGui::TablePopBackgroundChannel();
+        if (x + ImGui::CalcTextSize(number).x > columnRight &&
+            ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()))) {
+            ImGui::SetTooltip("%s %s", name.c_str(), number);
+        }
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         clicked = r;
@@ -1113,8 +1155,13 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
     const char* refreshLabel = "Refresh";
     const float refreshWidth = ImGui::CalcTextSize(refreshLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - refreshWidth - ImGui::GetStyle().ItemSpacing.x);
-    if (ImGui::InputTextWithHint("##filter", "Filter by title, author or path", filterText_.data(),
-                                 filterText_.size(), ImGuiInputTextFlags_EscapeClearsAll)) {
+    ImGui::SetNextItemAllowOverlap();
+    bool filterEdited = ImGui::InputTextWithHint("##filter", "Filter by title, author or path",
+                                                 filterText_.data(), filterText_.size(),
+                                                 ImGuiInputTextFlags_EscapeClearsAll);
+    // After the box, which stays the last item for the checks below.
+    filterEdited = widgets::clearButton("##clearFilter", filterText_.data()) || filterEdited;
+    if (filterEdited) {
         commands.browserFilter = std::string(filterText_.data());
     }
     const bool filterActive = ImGui::IsItemActive();
