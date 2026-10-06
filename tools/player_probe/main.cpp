@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
@@ -53,7 +54,8 @@ void printUsage()
         "       player_probe --bench [--seconds S] tune.sid...\n"
         "Plays the tune (default 5 s at volume 0.1) and prints the player's snapshot every\n"
         "0.5 s. --seek jumps there after 1 s, and to each further position 1 s after the\n"
-        "last seek is done; --switch toggles reSIDfp/reSID every S seconds.\n"
+        "last seek is done; --switch moves on to the next engine (reSIDfp, reSID, Lankila)\n"
+        "every S seconds.\n"
         "--bench measures session setup and fast-forward speed for each engine instead\n"
         "(--seconds is then how far to fast-forward, default 60).");
 }
@@ -154,7 +156,8 @@ int play(const Options& options)
     double nextSeek = 1.0;
     bool seeking = false;
     auto seekAsked = Clock::now();
-    bool resid = false;
+    constexpr Engine engines[] = {Engine::ReSidFp, Engine::ReSid, Engine::Lankila};
+    std::size_t engineIndex = 0;
     auto switchAsked = Clock::now();
     bool switching = false;
     while (seconds() < options.seconds) {
@@ -173,16 +176,16 @@ int play(const Options& options)
             seeking = true;
         }
         if (t >= nextSwitch) {
-            resid = !resid;
+            engineIndex = (engineIndex + 1) % std::size(engines);
             EngineSettings settings;
-            settings.engine = resid ? Engine::ReSid : Engine::ReSidFp;
+            settings.engine = engines[engineIndex];
             std::printf("-- switch to %s\n", std::string(engineName(settings.engine)).c_str());
             player.setEngineSettings(settings);
             switchAsked = Clock::now();
             switching = true;
             nextSwitch += options.switchEvery;
         }
-        if (switching && s.engine.engine == (resid ? Engine::ReSid : Engine::ReSidFp)) {
+        if (switching && s.engine.engine == engines[engineIndex]) {
             std::printf("-- heard the switch %.0f ms after asking\n",
                         std::chrono::duration<double, std::milli>(Clock::now() - switchAsked).count());
             switching = false;
@@ -211,6 +214,8 @@ int bench(const Options& options)
         {"reSID resample", Engine::ReSid, Sampling::Resample, false},
         {"reSID interpolate", Engine::ReSid, Sampling::Interpolate, false},
         {"reSID fast interpolate", Engine::ReSid, Sampling::Interpolate, true},
+        {"Lankila resample", Engine::Lankila, Sampling::Resample, false},
+        {"Lankila interpolate", Engine::Lankila, Sampling::Interpolate, false},
     };
     for (const std::string& path : options.files) {
         TuneFiles files;

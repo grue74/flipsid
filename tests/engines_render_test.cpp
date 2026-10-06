@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// core/engines: both engines, set up by the factory, render the hand-made PSIDs in
-// tests/fixtures/psid_fixture.h, and each setting audibly does what it says.
+// core/engines: every engine, set up by the factory, renders the hand-made PSIDs in
+// tests/fixtures/psid_fixture.h, and each setting audibly does what it says. The Lankila
+// engine's own tests are in engines_lankila_test.cpp.
 //
 // reSIDfp's output isn't reproducible: it dithers with noise from a table all reSIDfp chips
 // in the process share (tests/sanitizers/tsan.supp), so two identical renders differ by
@@ -58,7 +59,7 @@ struct Variant {
     bool fast;
 };
 
-// Every sampling path both engines have. Fast Resample (reSID's SAMPLE_RESAMPLE_FASTMEM)
+// Every sampling path the engines have. Fast Resample (reSID's SAMPLE_RESAMPLE_FASTMEM)
 // builds a 6.4 MB table per chip at 48 kHz, so it gets a test of its own below.
 constexpr Variant variants[] = {
     {"reSIDfp resample", Engine::ReSidFp, Sampling::Resample, false},
@@ -66,6 +67,8 @@ constexpr Variant variants[] = {
     {"reSID resample", Engine::ReSid, Sampling::Resample, false},
     {"reSID interpolate", Engine::ReSid, Sampling::Interpolate, false},
     {"reSID fast interpolate", Engine::ReSid, Sampling::Interpolate, true},
+    {"Lankila resample", Engine::Lankila, Sampling::Resample, false},
+    {"Lankila interpolate", Engine::Lankila, Sampling::Interpolate, false},
 };
 
 std::string modelName(ChipModel chip)
@@ -95,7 +98,7 @@ void checkTone(const std::vector<short>& samples)
           doctest::Approx(sawToneFrequency).epsilon(0.01));
 }
 
-TEST_CASE("both engines play the saw tone at 440 Hz")
+TEST_CASE("every engine plays the saw tone at 440 Hz")
 {
     const std::vector<std::uint8_t> file = makeSawTonePsid();
     for (const Variant& variant : variants) {
@@ -186,6 +189,35 @@ TEST_CASE("cyclesPerSample says how the engines step through emulated time")
     }
 }
 
+TEST_CASE("cyclesPerSample holds for Lankila at every sample rate")
+{
+    // resid-fp's step is the float quotient of clock and rate, and its phase (in double,
+    // lib/cmake/residfp-2011) adds it exactly, which the period of the saw tone shows at
+    // every rate, including those whose step is just below a power of two (32 kHz NTSC,
+    // 64 kHz PAL, 128 kHz NTSC). From 32 kHz: below
+    // that, sawPeriod() itself is up to 1 % off, on reSID too, as the saw's reset spreads
+    // over few samples.
+    const double periodCycles = 16777216.0 / 0x1D45;
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const std::uint32_t rate : {32000u, 44100u, 64000u, 96000u, 128000u, 192000u}) {
+        for (const ClockMode clock : {ClockMode::Pal, ClockMode::Ntsc}) {
+            const std::string name =
+                std::to_string(rate) + (clock == ClockMode::Pal ? " Hz PAL" : " Hz NTSC");
+            CAPTURE(name);
+            EngineSettings settings = monoSettings(Engine::Lankila, Sampling::Interpolate);
+            settings.clock = clock;
+            settings.sampleRate = rate;
+            const RenderResult result = renderPsid(file, settings, rate * 3 / 2);
+            const auto tail = std::span<const short>(result.samples).subspan(rate / 10);
+            const double measured = periodCycles / sawPeriod(tail);
+            const double computed = cyclesPerSample(settings, clock, rate);
+            MESSAGE(name << ": " << measured << " cycles per sample, computed " << computed
+                         << ", off by " << (measured / computed - 1.0));
+            CHECK(measured == doctest::Approx(computed).epsilon(5e-6));
+        }
+    }
+}
+
 TEST_CASE("reSID plays at about reSIDfp's level on both chips")
 {
     // VICE's output gain (x1.5 on the 6581, x2.5 on the 8580) with filter8580new.cc; at unity
@@ -250,7 +282,7 @@ TEST_CASE("forcing the chip model overrides the tune")
     PsidOptions options;
     options.init = combinedWaveInit;
     const std::vector<std::uint8_t> file = makePsid(options);
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid, Engine::Lankila}) {
         const std::string name(engineName(engine));
         CAPTURE(name);
         EngineSettings settings = monoSettings(engine);
@@ -276,7 +308,7 @@ TEST_CASE("an 8580 tune plays on an 8580 unless a 6581 is forced")
     options.flags = palMos8580;
     options.init = combinedWaveInit;
     const std::vector<std::uint8_t> file = makePsid(options);
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid, Engine::Lankila}) {
         const std::string name(engineName(engine));
         CAPTURE(name);
         EngineSettings settings = monoSettings(engine);
@@ -299,7 +331,7 @@ TEST_CASE("turning the filter off lets the filtered tone through")
     PsidOptions options;
     options.init = filteredSawToneInit;
     const std::vector<std::uint8_t> file = makePsid(options);
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid, Engine::Lankila}) {
         for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
             const std::string name = std::string(engineName(engine)) + " " + modelName(chip);
             CAPTURE(name);
@@ -324,7 +356,7 @@ TEST_CASE("turning the filter off keeps a voice 3 that 3OFF mutes silent")
     PsidOptions options;
     options.init = voice3OffInit;
     const std::vector<std::uint8_t> file = makePsid(options);
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid, Engine::Lankila}) {
         for (const bool filter : {true, false}) {
             const std::string name =
                 std::string(engineName(engine)) + (filter ? ", filter on" : ", filter off");
@@ -348,7 +380,7 @@ TEST_CASE("digi boost makes 8580 volume digis audible")
     options.init = volumeDigiInit;
     options.play = volumeDigiPlay;
     const std::vector<std::uint8_t> file = makePsid(options);
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid, Engine::Lankila}) {
         const std::string name(engineName(engine));
         CAPTURE(name);
         EngineSettings settings = monoSettings(engine);
@@ -378,7 +410,7 @@ TEST_CASE("a 2SID tune gets two chips")
     PsidOptions options;
     options.secondSid = 0x42; // $D420
     const std::vector<std::uint8_t> file = makePsid(options);
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid, Engine::Lankila}) {
         const std::string name(engineName(engine));
         CAPTURE(name);
         EngineSettings settings = monoSettings(engine);

@@ -4,14 +4,21 @@
 // relative seeks, and which engine settings the Engine panel offers.
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/format.h>
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
+#include <span>
+#include <string>
+#include <vector>
 
 namespace flipsid::ui {
 namespace {
@@ -514,23 +521,294 @@ TEST_CASE("ui engine controls: a slider that moved makes its chip Custom, drawin
     CHECK(settings.preset8580 == Preset8580::Custom);
 }
 
-TEST_CASE("ui engine controls: the A/B toggle swaps the engine and keeps the rest")
+TEST_CASE("ui engine controls: A/B offers the other two engines, and the shortcut toggles")
+{
+    CHECK(compareEngines(Engine::ReSidFp) == std::array{Engine::ReSid, Engine::Lankila});
+    CHECK(compareEngines(Engine::ReSid) == std::array{Engine::ReSidFp, Engine::Lankila});
+    CHECK(compareEngines(Engine::Lankila) == std::array{Engine::ReSidFp, Engine::ReSid});
+    for (const Engine engine : allEngines) {
+        const std::string name(engineName(engine));
+        CAPTURE(name);
+        const auto others = compareEngines(engine);
+        CHECK(std::ranges::find(others, engine) == others.end());
+        CHECK(others[0] != others[1]);
+        // The shortcut: the first other engine, then back.
+        CHECK(toggledCompare(engine, std::nullopt) == others[0]);
+        CHECK_FALSE(toggledCompare(engine, others[1]).has_value());
+    }
+    // reSIDfp and reSID stay each other's first choice, as before Lankila.
+    CHECK(toggledCompare(Engine::ReSidFp, std::nullopt) == Engine::ReSid);
+    CHECK(toggledCompare(Engine::ReSid, std::nullopt) == Engine::ReSidFp);
+}
+
+TEST_CASE("ui engine controls: Lankila offers its own filter values and presets")
 {
     EngineSettings settings;
-    settings.sampling = Sampling::Interpolate;
-    settings.dither = true;
-    settings.residBias6581 = -300.0;
-    settings.residBias8580 = 400.0;
-    settings.filter6581Curve = 0.3;
-    settings.chip = ChipModel::Mos8580;
-    applyPreset(settings, Preset8580::R5Soasc); // presets are for both engines
+    for (const Engine engine : allEngines) {
+        settings.engine = engine;
+        CHECK(engineControls(settings, {}).lankilaFilter == engineCaps(engine).lankilaFilter);
+    }
+    settings.engine = Engine::Lankila;
+    const EngineControls controls = engineControls(settings, {});
+    CHECK(controls.lankilaFilter);
+    CHECK_FALSE(controls.filterCurves);
+    CHECK_FALSE(controls.combinedWaveforms);
+    CHECK_FALSE(controls.filterBias);
+    CHECK_FALSE(controls.dither);
+    CHECK_FALSE(controls.fastSampling);
+}
 
-    const EngineSettings b = toggledEngine(settings);
-    CHECK(b.engine == Engine::ReSid);
-    EngineSettings expected = settings;
-    expected.engine = Engine::ReSid;
-    CHECK(b == expected);
-    CHECK(toggledEngine(b) == settings); // a round trip loses nothing
+template <typename Values>
+void checkFields(std::span<const LankilaField<Values>> fields, const Values& defaults,
+                 std::size_t expected)
+{
+    CHECK(fields.size() == expected);
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+        const LankilaField<Values>& field = fields[i];
+        CAPTURE(field.label);
+        CHECK(!field.label.empty());
+        CHECK(!field.iniName.empty());
+        CHECK(!field.help.empty());
+        CHECK(field.id[0] == '#');
+        CHECK(field.range.min < field.range.max);
+        // A field per value, none twice.
+        for (std::size_t j = 0; j < i; ++j) {
+            CHECK(fields[j].value != field.value);
+            CHECK(fields[j].iniName != field.iniName);
+        }
+        const double value = defaults.*field.value;
+        CHECK(value >= field.range.min);
+        CHECK(value <= field.range.max);
+    }
+}
+
+TEST_CASE("ui engine controls: every Lankila value has a field, with its range")
+{
+    checkFields(lankilaFields6581(), Lankila6581{}, 7);
+    checkFields(lankilaFields8580(), Lankila8580{}, 2);
+    CHECK(lankilaFields6581()[0].range.min == lankilaRanges6581.attenuation.min);
+    CHECK(lankilaFields8580()[1].range.max == lankilaRanges8580.b.max);
+}
+
+// What the field shows, read back as ImGui reads it.
+template <typename Values>
+double shown(const LankilaField<Values>& field, double value)
+{
+    char text[64];
+    // The fields' formats are literals in a table, as ImGui gets them.
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
+    std::snprintf(text, sizeof(text), field.format, value);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+    return std::strtod(text, nullptr);
+}
+
+TEST_CASE("ui engine controls: the fields show every preset's values to 0.01 %")
+{
+    for (const LankilaPreset6581Info& preset : lankilaPresets6581()) {
+        for (const LankilaField<Lankila6581>& field : lankilaFields6581()) {
+            CAPTURE(preset.info.name);
+            CAPTURE(field.label);
+            const double value = preset.values.*field.value;
+            CHECK(std::abs(shown(field, value) - value) <= 1e-4 * std::abs(value));
+        }
+    }
+    for (const LankilaPreset8580Info& preset : lankilaPresets8580()) {
+        for (const LankilaField<Lankila8580>& field : lankilaFields8580()) {
+            CAPTURE(preset.info.name);
+            CAPTURE(field.label);
+            const double value = preset.values.*field.value;
+            CHECK(std::abs(shown(field, value) - value) <= 1e-4 * std::abs(value));
+        }
+    }
+}
+
+TEST_CASE("ui engine controls: a typed Lankila value is clamped, and makes its model Custom")
+{
+    EngineSettings settings;
+    const auto grue = lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488");
+    const auto trurl = lankilaPresetFromKey(ChipModel::Mos8580, "trurl-8580r5-1489");
+    REQUIRE(grue);
+    REQUIRE(trurl);
+    applyLankilaPreset(settings, ChipModel::Mos6581, *grue);
+    applyLankilaPreset(settings, ChipModel::Mos8580, *trurl);
+    const EngineSettings preset = settings;
+
+    const auto field6581 = [](std::string_view ini) {
+        const auto fields = lankilaFields6581();
+        return *std::ranges::find(fields, ini, &LankilaField<Lankila6581>::iniName);
+    };
+    const auto field8580 = [](std::string_view ini) {
+        const auto fields = lankilaFields8580();
+        return *std::ranges::find(fields, ini, &LankilaField<Lankila8580>::iniName);
+    };
+
+    // The value it had, typed again: no edit.
+    CHECK_FALSE(commitLankilaValue(settings, field6581("Type3Offset"), settings.lankila6581.offset));
+    CHECK_FALSE(commitLankilaValue(settings, field8580("Type4K"), settings.lankila8580.k));
+    // Not a number: ignored.
+    CHECK_FALSE(commitLankilaValue(settings, field6581("Type3Steepness"), std::nan("")));
+    CHECK(settings == preset);
+
+    // A new value: that model is Custom, the other keeps its preset.
+    CHECK(commitLankilaValue(settings, field6581("Type3Offset"), 2.0e8));
+    CHECK(settings.lankila6581.offset == 2.0e8);
+    CHECK(settings.lankilaPreset6581 == LankilaPreset::Custom);
+    CHECK(settings.lankilaPreset8580 == *trurl);
+    CHECK(settings.lankila6581.baseResistance == preset.lankila6581.baseResistance);
+
+    // Out of range: clamped to its end, whichever way.
+    CHECK(commitLankilaValue(settings, field6581("VoiceNonlinearity"), 0.5));
+    CHECK(settings.lankila6581.voiceNonlinearity == lankilaRanges6581.voiceNonlinearity.min);
+    CHECK(commitLankilaValue(settings, field6581("Type3BaseResistance"), 1e30));
+    CHECK(settings.lankila6581.baseResistance == lankilaRanges6581.baseResistance.max);
+    CHECK(commitLankilaValue(settings, field8580("Type4B"), -12.5)); // unstable below 0
+    CHECK(settings.lankila8580.b == 0.0);
+    CHECK(settings.lankilaPreset8580 == LankilaPreset::Custom);
+    CHECK(commitLankilaValue(settings, field8580("Type4K"), INFINITY));
+    CHECK(settings.lankila8580.k == lankilaRanges8580.k.max);
+    std::string why;
+    CHECK(isValid(settings, &why));
+
+    // Clamped to what it already was: no edit.
+    CHECK_FALSE(commitLankilaValue(settings, field8580("Type4B"), -1.0));
+
+    // The preset again brings its values back.
+    applyLankilaPreset(settings, ChipModel::Mos6581, *grue);
+    applyLankilaPreset(settings, ChipModel::Mos8580, *trurl);
+    CHECK(settings == preset);
+}
+
+TEST_CASE("ui engine controls: a Lankila field left untouched isn't an edit")
+{
+    // ImGui re-parses the shown, rounded text whenever a field is left (a click in and out,
+    // Tab, Escape): that must keep the exact value and the preset.
+    for (std::size_t i = 0; i < lankilaPresets6581().size(); ++i) {
+        CAPTURE(lankilaPresets6581()[i].info.name);
+        EngineSettings settings;
+        applyLankilaPreset(settings, ChipModel::Mos6581, static_cast<LankilaPreset>(i));
+        const EngineSettings before = settings;
+        for (const LankilaField<Lankila6581>& field : lankilaFields6581()) {
+            CAPTURE(field.label);
+            const double value = settings.lankila6581.*field.value;
+            CHECK_FALSE(commitLankilaValue(settings, field, shown(field, value)));
+        }
+        CHECK(settings == before);
+    }
+    for (std::size_t i = 0; i < lankilaPresets8580().size(); ++i) {
+        CAPTURE(lankilaPresets8580()[i].info.name);
+        EngineSettings settings;
+        applyLankilaPreset(settings, ChipModel::Mos8580, static_cast<LankilaPreset>(i));
+        const EngineSettings before = settings;
+        for (const LankilaField<Lankila8580>& field : lankilaFields8580()) {
+            CAPTURE(field.label);
+            const double value = settings.lankila8580.*field.value;
+            CHECK_FALSE(commitLankilaValue(settings, field, shown(field, value)));
+        }
+        CHECK(settings == before);
+    }
+
+    // A typed value the format rounds is kept as typed when its field is left again.
+    EngineSettings settings;
+    const auto fields = lankilaFields6581();
+    const LankilaField<Lankila6581>& attenuation =
+        *std::ranges::find(fields, "DistortionRate", &LankilaField<Lankila6581>::iniName);
+    CHECK(commitLankilaValue(settings, attenuation, 0.555));
+    CHECK(settings.lankila6581.attenuation == 0.555);
+    CHECK_FALSE(commitLankilaValue(settings, attenuation, shown(attenuation, 0.555)));
+    CHECK(settings.lankila6581.attenuation == 0.555);
+}
+
+TEST_CASE("ui engine controls: Lankila's presets group by who measured the chip")
+{
+    CHECK(lankilaContributor("6581R4AR 3488 (Grue)") == "Grue");
+    CHECK(lankilaContributor("6581R3 3984-1 (Alankila)") == "Alankila");
+    CHECK(lankilaContributor("6581 (KruLLo)") == "KruLLo");
+    CHECK(lankilaContributor("Default").empty());
+    CHECK(lankilaContributor("").empty());
+    CHECK(lankilaContributor("(x").empty());
+
+    // The ini's order keeps each contributor's presets together, so each group shows once.
+    std::vector<std::string_view> groups;
+    for (const LankilaPreset6581Info& preset : lankilaPresets6581()) {
+        const std::string_view group = lankilaContributor(preset.info.name);
+        if (groups.empty() || groups.back() != group) {
+            CHECK(std::ranges::find(groups, group) == groups.end());
+            groups.push_back(group);
+        }
+    }
+    CHECK(groups.front().empty()); // Default, on its own
+    CHECK(std::ranges::find(groups, "Grue") != groups.end());
+    CHECK(groups.size() == 9);
+}
+
+TEST_CASE("ui format: Lankila's presets, values and cutoffs")
+{
+    EngineSettings settings;
+    settings.engine = Engine::Lankila;
+    // The SOASC presets mean nothing to Lankila.
+    applyPreset(settings, Preset6581::R4Soasc);
+    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581");
+    CHECK(engineSummary(settings) == "Lankila resample, filter on, chip Auto, clock Auto");
+
+    const auto grue = lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488");
+    REQUIRE(grue);
+    applyLankilaPreset(settings, ChipModel::Mos6581, *grue);
+    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581R4AR 3488 (Grue)");
+    CHECK(chipWithPreset(settings, ChipModel::Mos8580) == "8580");
+    CHECK(lankilaValuesText(settings.lankila6581) ==
+          "distortion 0.5 / 3.3e6, voice nonlinearity 0.96, Type3 1.45e6 / 1.75e8 / 1.0055 / "
+          "10000");
+    CHECK(lankilaValuesText(Lankila8580{}) == "Type4 k 5.5, b 20");
+    CHECK(engineSummary(settings) ==
+          "Lankila resample, filter on, 6581R4AR 3488 (Grue), chip Auto, clock Auto");
+
+    // Hand-edited values are spelled out, since no name says what they are.
+    Lankila8580 values;
+    values.k = 6.0;
+    editLankila8580(settings, values);
+    CHECK(chipWithPreset(settings, ChipModel::Mos8580) == "8580 custom");
+    CHECK(engineSummary(settings) ==
+          "Lankila resample, filter on, 6581R4AR 3488 (Grue), 8580 custom (Type4 k 6, b 20), "
+          "chip Auto, clock Auto");
+
+    // Back on reSIDfp, the SOASC preset is what counts again.
+    settings.engine = Engine::ReSidFp;
+    CHECK(chipWithPreset(settings, ChipModel::Mos6581) == "6581R4 (SOASC)");
+    CHECK(engineSummary(settings).find("Grue") == std::string::npos);
+
+    // Every engine has text for every chip.
+    for (const Engine engine : allEngines) {
+        settings.engine = engine;
+        CHECK(!engineSummary(settings).empty());
+        CHECK(!chipWithPreset(settings, ChipModel::Mos8580).empty());
+    }
+}
+
+TEST_CASE("ui format: compact numbers and cutoffs")
+{
+    CHECK(compactNumber(0.5) == "0.5");
+    CHECK(compactNumber(3.3e6) == "3.3e6");
+    CHECK(compactNumber(1.2e10) == "1.2e10");
+    CHECK(compactNumber(1.0055) == "1.0055");
+    CHECK(compactNumber(10000.0) == "10000");
+    CHECK(compactNumber(1e-5) == "1e-5");
+    CHECK(compactNumber(0.0) == "0");
+
+    CHECK(cutoffText(249.4) == "249 Hz");
+    CHECK(cutoffText(2842.0) == "2.84 kHz");
+    CHECK(cutoffText(21'040.0) == "21.0 kHz");
+    CHECK(cutoffText(std::nan("")) == "?");
+
+    EngineSettings settings;
+    // The 8580's line: 5.5 x FC + 20 Hz.
+    CHECK(lankilaCutoffsText(settings, ChipModel::Mos8580) == "20 Hz, 5.65 kHz, 11.3 kHz");
+    const std::string cutoffs = lankilaCutoffsText(settings, ChipModel::Mos6581);
+    CHECK(std::count(cutoffs.begin(), cutoffs.end(), ',') == 2);
 }
 
 } // namespace

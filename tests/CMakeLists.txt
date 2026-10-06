@@ -14,6 +14,8 @@ add_executable(flipsid_tests
     engines_dither_test.cpp
     engines_factory_test.cpp
     engines_hvsc_test.cpp
+    engines_lankila_presets_test.cpp
+    engines_lankila_test.cpp
     engines_render_test.cpp
     engines_resid_rand_test.cpp
     library_buglist_test.cpp
@@ -65,6 +67,7 @@ target_link_libraries(flipsid_tests PRIVATE
     ext::ebur128
     ext::sidplayfp
     ext::resid # for resid/resid_rand.h
+    ext::residfp2011 # for residfp2011/sid.h
     flipsid::common
     flipsid::output
     flipsid::engines

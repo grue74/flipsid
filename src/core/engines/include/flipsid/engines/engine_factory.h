@@ -18,8 +18,8 @@ class sidplayfp;
 
 namespace flipsid {
 
-// A ReSIDfpBuilder or a ReSIDBuilder, with the settings that belong to the builder
-// applied. On invalid settings returns null and puts the reason in error.
+// A ReSIDfpBuilder, a ReSIDBuilder or a LankilaBuilder, with the settings that belong to
+// the builder applied. On invalid settings returns null and puts the reason in error.
 //
 // The builder must outlive every sidplayfp engine configured with it, and a builder
 // serves one engine: libsidplayfp creates the chips (up to three, for 3SID tunes) in the
@@ -37,17 +37,19 @@ double cpuClockHz(ClockMode clock);
 // How many emulated CPU cycles one output sample stands for, exactly, with these settings
 // at the given clock (Pal or Ntsc) and sample rate. It's not simply the clock over the
 // rate: the engines step through cycles in fixed point, reSID in 1/65536ths and reSIDfp in
-// 1/1024ths, rounded (reSIDfp's two-pass resampler, the Resample default, even twice).
+// 1/1024ths, rounded (reSIDfp's two-pass resampler, the Resample default, even twice), and
+// Lankila's resid-fp in floats.
 // At 48 kHz reSIDfp Resample makes about 48011 samples per emulated second, so two
 // engines' sample counts drift apart by 0.022 % (13 ms a minute), and the player lines up
-// sessions by emulated time with this. Mirrors libresidfp 1.2.2's and reSID's arithmetic
-// (tested against the engines in engines_render_test.cpp).
+// sessions by emulated time with this. Mirrors libresidfp 1.2.2's, reSID's and resid-fp
+// 0.1.1's arithmetic (tested against the engines in engines_render_test.cpp).
 double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uint32_t sampleRate);
 
 // Call after every successful sidplayfp::load() or config(): both recreate the chips,
 // which drops per-chip state. `builder` is the one the engine was configured with. Sets up
 // the mixer (initMixer(settings.stereo)), the filter switch, which the 3.x reSIDfp builder
-// doesn't offer, and reSIDfp's combined waveforms, which depend on the chips' models
+// doesn't offer (libsidplayfp's register masking, for every engine), and reSIDfp's
+// combined waveforms, which depend on the chips' models
 // (combinedWaveformsFor()). Does nothing while no tune is loaded.
 void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings& settings);
 

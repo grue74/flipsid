@@ -342,7 +342,7 @@ private:
     // Immutable once made, so the player's lookup can hold it on its worker thread.
     std::shared_ptr<const ProfileSet> profiles_ = std::make_shared<const ProfileSet>();
     ProfileSet savedProfiles_; // what the file has
-    std::optional<Engine> abEngine_; // Tab's comparison: this engine instead of the profile's
+    std::optional<Engine> abEngine_; // A/B: this engine instead of the profiles' (not saved)
     ResolvedProfile playingProfile_; // what plays resolves to (profilesView())
     std::string loggedProfile_;      // the last one the log named
 

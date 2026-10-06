@@ -1061,7 +1061,12 @@ void App::runDebugAction()
     // The same commands the UI would give.
     ui::Commands commands;
     if (action == "ab") {
-        commands.toggleEngine = true;
+        // The profile's engine, then the first other one, as the Engine panel offers them.
+        if (const auto engine = ui::toggledCompare(playingProfile_.profile.engine.engine, abEngine_)) {
+            commands.compareEngine = engine;
+        } else {
+            commands.endCompare = true;
+        }
     } else if (action == "play" || action == "pause") {
         if ((player_->snapshot().state == PlayState::Playing) == (action == "pause")) {
             commands.playPause = true;

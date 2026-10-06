@@ -3,9 +3,12 @@
 #include "render_options.h"
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/lankila_presets.h>
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <string_view>
 #include <vector>
 
@@ -44,6 +47,101 @@ struct ChipOverrides {
     }
 };
 
+// Lankila's values by the names settings files give them, so a value from a profile can be
+// pasted onto the command line as it is.
+struct LankilaField6581 {
+    std::string_view name;
+    double Lankila6581::*member;
+};
+constexpr LankilaField6581 lankilaFields6581[] = {
+    {"attenuation", &Lankila6581::attenuation},
+    {"distortionNonlinearity", &Lankila6581::distortionNonlinearity},
+    {"voiceNonlinearity", &Lankila6581::voiceNonlinearity},
+    {"baseResistance", &Lankila6581::baseResistance},
+    {"offset", &Lankila6581::offset},
+    {"steepness", &Lankila6581::steepness},
+    {"minimumFetResistance", &Lankila6581::minimumFetResistance},
+};
+
+struct LankilaField8580 {
+    std::string_view name;
+    double Lankila8580::*member;
+};
+constexpr LankilaField8580 lankilaFields8580[] = {
+    {"k", &Lankila8580::k},
+    {"b", &Lankila8580::b},
+};
+
+// One model's Lankila values as given by name, applied after its Lankila preset. Indexed
+// like that model's field table.
+template <std::size_t N>
+using LankilaOverrides = std::array<std::optional<double>, N>;
+
+// Parses "name=value[,name=value...]" into overrides, later names winning. On failure
+// returns false and says why.
+template <typename Field, std::size_t N>
+bool parseLankilaValues(std::string_view option, std::string_view text,
+                        const Field (&fields)[N], LankilaOverrides<N>& overrides,
+                        std::string& error)
+{
+    while (true) {
+        const std::size_t comma = text.find(',');
+        const std::string_view item = text.substr(0, comma);
+        const std::size_t equals = item.find('=');
+        if (equals == std::string_view::npos) {
+            error = std::string(option) + ": '" + std::string(item) + "' isn't name=value";
+            return false;
+        }
+        const std::string_view name = item.substr(0, equals);
+        const std::string value(item.substr(equals + 1));
+        std::size_t index = 0;
+        while (index < N && fields[index].name != name) {
+            ++index;
+        }
+        if (index == N) {
+            std::string names;
+            for (const Field& field : fields) {
+                names += (names.empty() ? "" : ", ") + std::string(field.name);
+            }
+            error = std::string(option) + ": unknown value '" + std::string(name) + "' (" +
+                    names + ")";
+            return false;
+        }
+        double number = 0.0;
+        if (!parseNumber(value.c_str(), number)) {
+            error = std::string(option) + ": " + std::string(name) + ": '" + value +
+                    "' isn't a number";
+            return false;
+        }
+        overrides[index] = number;
+        if (comma == std::string_view::npos) {
+            return true;
+        }
+        text.remove_prefix(comma + 1);
+    }
+}
+
+// Applies a model's Lankila preset and then its values given by name, as a hand edit.
+void applyLankila(EngineSettings& settings, LankilaPreset preset6581, LankilaPreset preset8580,
+                  const LankilaOverrides<std::size(lankilaFields6581)>& values6581,
+                  const LankilaOverrides<std::size(lankilaFields8580)>& values8580)
+{
+    applyLankilaPreset(settings, ChipModel::Mos6581, preset6581);
+    applyLankilaPreset(settings, ChipModel::Mos8580, preset8580);
+    Lankila6581 v6581 = settings.lankila6581;
+    for (std::size_t i = 0; i < values6581.size(); ++i) {
+        v6581.*lankilaFields6581[i].member =
+            values6581[i].value_or(v6581.*lankilaFields6581[i].member);
+    }
+    editLankila6581(settings, v6581);
+    Lankila8580 v8580 = settings.lankila8580;
+    for (std::size_t i = 0; i < values8580.size(); ++i) {
+        v8580.*lankilaFields8580[i].member =
+            values8580[i].value_or(v8580.*lankilaFields8580[i].member);
+    }
+    editLankila8580(settings, v8580);
+}
+
 // Applies a model's overrides after its preset, as a hand edit.
 template <typename Preset>
 void applyChip(EngineSettings& settings, ChipModel model, Preset preset,
@@ -55,6 +153,21 @@ void applyChip(EngineSettings& settings, ChipModel model, Preset preset,
     editChipValues(settings, model, values);
 }
 
+// The shortest of %.15g and %.17g that reads back as the same double: the ini's own 0.96
+// rather than 0.95999999999999996, yet a value pasted back is exactly the preset's. (Not
+// std::to_chars: macOS's libc++ has it for doubles only from 13.3, and we support 11.)
+std::string exactText(double value)
+{
+    std::array<char, 32> text{};
+    for (const int digits : {15, 16, 17}) {
+        std::snprintf(text.data(), text.size(), "%.*g", digits, value);
+        if (std::strtod(text.data(), nullptr) == value) {
+            break;
+        }
+    }
+    return text.data();
+}
+
 } // namespace
 
 void printUsage(std::FILE* stream)
@@ -63,7 +176,8 @@ void printUsage(std::FILE* stream)
         "Usage: flipsid-render [options] in.sid out.wav\n"
         "Renders a tune offline through flipSID's engines and prints its EBU R128 loudness.\n"
         "\n"
-        "  --engine residfp|resid          emulation (default residfp)\n"
+        "  --engine residfp|resid|lankila  emulation (default residfp); lankila is Antti\n"
+        "                                  Lankila's original resid-fp (2011)\n"
         "  --sampling interpolate|resample (default resample)\n"
         "  --fast                          reSID fast sampling\n"
         "  --dither                        reSID dither where the output is rounded\n"
@@ -77,6 +191,17 @@ void printUsage(std::FILE* stream)
         "                                  reSIDfp combined waveforms: average (default),\n"
         "                                  weak or strong\n"
         "  --bias6581 MV, --bias8580 MV    reSID filter bias in millivolts (default 0)\n"
+        "  --lankila-preset6581 KEY, --lankila-preset8580 KEY\n"
+        "                                  Lankila: resid-fp's community filter preset for\n"
+        "                                  the model, e.g. grue-6581r4ar-3488 (default:\n"
+        "                                  the builder's own values; see --list-presets)\n"
+        "  --lankila6581 NAME=V[,NAME=V...]\n"
+        "                                  Lankila 6581 values: attenuation,\n"
+        "                                  distortionNonlinearity, voiceNonlinearity,\n"
+        "                                  baseResistance, offset, steepness,\n"
+        "                                  minimumFetResistance\n"
+        "  --lankila8580 k=V,b=V           Lankila 8580 cutoff line: k x FC + b Hz\n"
+        "  --list-presets                  print every preset's key and values, and exit\n"
         "  --digi-boost                    8580 digi boost\n"
         "  --subtune N                     (default: the tune's start subtune)\n"
         "  --seconds S                     length (default 60)\n"
@@ -89,10 +214,50 @@ void printUsage(std::FILE* stream)
         "\n"
         "A preset sets both engines' values for its chip model; the curve, waveforms and\n"
         "bias options then change them, wherever they are on the line (the preset is then\n"
-        "Custom). 16-bit output that's scaled is rounded with triangular dither. The last\n"
-        "line is machine-readable: loudness (LUFS) before scaling, gain (dB), true peak\n"
-        "after scaling (dBTP) and clipped samples.\n",
+        "Custom). Lankila's presets and values work the same way, apart from the others;\n"
+        "the names are those of settings files, and the values must be in their ranges.\n"
+        "16-bit output that's scaled is rounded with triangular dither. The last line is\n"
+        "machine-readable: loudness (LUFS) before scaling, gain (dB), true peak after\n"
+        "scaling (dBTP) and clipped samples.\n",
         stream);
+}
+
+void printPresets(std::FILE* stream)
+{
+    // Keys first: they're what the options take.
+    std::fputs("reSIDfp and reSID chip presets (--preset6581, --preset8580):\n", stream);
+    const auto printChipPreset = [stream](const char* model, const ChipPreset* preset) {
+        std::fprintf(stream, "  %s %-8s %.*s\n", model, std::string(preset->key).c_str(),
+                     static_cast<int>(preset->name.size()), preset->name.data());
+    };
+    for (const Preset6581 preset : presets6581) {
+        printChipPreset("6581", chipPreset(preset));
+    }
+    for (const Preset8580 preset : presets8580) {
+        printChipPreset("8580", chipPreset(preset));
+    }
+    std::fputs("\nLankila 6581 presets (--lankila-preset6581):\n", stream);
+    for (const LankilaPreset6581Info& preset : lankilaPresets6581()) {
+        const std::string key(preset.info.key);
+        const std::string name(preset.info.name);
+        std::fprintf(stream, "  %-30s %s\n   ", key.c_str(), name.c_str());
+        for (const LankilaField6581& field : lankilaFields6581) {
+            std::fprintf(stream, " %.*s=%s", static_cast<int>(field.name.size()),
+                         field.name.data(), exactText(preset.values.*field.member).c_str());
+        }
+        std::fputc('\n', stream);
+    }
+    std::fputs("\nLankila 8580 presets (--lankila-preset8580):\n", stream);
+    for (const LankilaPreset8580Info& preset : lankilaPresets8580()) {
+        const std::string key(preset.info.key);
+        const std::string name(preset.info.name);
+        std::fprintf(stream, "  %-30s %s\n   ", key.c_str(), name.c_str());
+        for (const LankilaField8580& field : lankilaFields8580) {
+            std::fprintf(stream, " %.*s=%s", static_cast<int>(field.name.size()),
+                         field.name.data(), exactText(preset.values.*field.member).c_str());
+        }
+        std::fputc('\n', stream);
+    }
 }
 
 Parsed parseOptions(std::span<const char* const> args, Options& options, std::string& error)
@@ -106,6 +271,10 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     Preset8580 preset8580 = Preset8580::Default;
     ChipOverrides chip6581;
     ChipOverrides chip8580;
+    LankilaPreset lankilaPreset6581 = LankilaPreset::Default;
+    LankilaPreset lankilaPreset8580 = LankilaPreset::Default;
+    LankilaOverrides<std::size(lankilaFields6581)> lankila6581;
+    LankilaOverrides<std::size(lankilaFields8580)> lankila8580;
     EngineSettings& s = options.settings;
 
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -166,6 +335,8 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
                 s.engine = Engine::ReSidFp;
             } else if (v == "resid") {
                 s.engine = Engine::ReSid;
+            } else if (v == "lankila") {
+                s.engine = Engine::Lankila;
             } else {
                 return fail("unknown engine '" + std::string(v) + "'");
             }
@@ -236,6 +407,28 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
                 return fail("unknown 8580 preset '" + std::string(text) + "' (default or r5)");
             }
             preset8580 = *preset;
+        } else if (arg == "--lankila-preset6581" || arg == "--lankila-preset8580") {
+            if (!take(text)) {
+                return Parsed::Error;
+            }
+            const bool is6581 = arg == "--lankila-preset6581";
+            const auto preset = lankilaPresetFromKey(
+                is6581 ? ChipModel::Mos6581 : ChipModel::Mos8580, text);
+            if (!preset) {
+                return fail("unknown Lankila " + std::string(is6581 ? "6581" : "8580") +
+                            " preset '" + std::string(text) + "' (see --list-presets)");
+            }
+            (is6581 ? lankilaPreset6581 : lankilaPreset8580) = *preset;
+        } else if (arg == "--lankila6581") {
+            if (!take(text) || !parseLankilaValues(arg, text, lankilaFields6581, lankila6581, error)) {
+                return Parsed::Error;
+            }
+        } else if (arg == "--lankila8580") {
+            if (!take(text) || !parseLankilaValues(arg, text, lankilaFields8580, lankila8580, error)) {
+                return Parsed::Error;
+            }
+        } else if (arg == "--list-presets") {
+            return Parsed::ListPresets;
         } else if (arg == "--bias6581" || arg == "--bias") { // --bias: the old name
             if (!takeOptionalNumber(chip6581.bias)) {
                 return Parsed::Error;
@@ -308,6 +501,7 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
 
     applyChip(s, ChipModel::Mos6581, preset6581, chip6581);
     applyChip(s, ChipModel::Mos8580, preset8580, chip8580);
+    applyLankila(s, lankilaPreset6581, lankilaPreset8580, lankila6581, lankila8580);
     if (std::string why; !isValid(s, &why)) {
         return fail(why);
     }

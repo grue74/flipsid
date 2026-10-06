@@ -28,15 +28,19 @@ struct Options {
     std::string output;
 };
 
-enum class Parsed { Ok, Help, Error };
+enum class Parsed { Ok, Help, ListPresets, Error };
 
 // args: the arguments after the program name. On Error, `error` says why.
 //
 // A chip preset (--preset6581, --preset8580) applies before the settings given one by
 // one, wherever it is on the line; a model whose settings then differ from its preset's
-// becomes Custom, as a hand edit in the app does.
+// becomes Custom, as a hand edit in the app does. Lankila's presets and values
+// (--lankila-preset6581/8580, --lankila6581/8580) work the same way.
 Parsed parseOptions(std::span<const char* const> args, Options& options, std::string& error);
 
 void printUsage(std::FILE* stream);
+
+// Every preset's key and name, and the Lankila presets' values.
+void printPresets(std::FILE* stream);
 
 } // namespace flipsid::render

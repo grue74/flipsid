@@ -283,7 +283,9 @@ recording feature (§8) will need.
     float WAV. It prints EBU R128 loudness, scales to a target with `--lufs`, and warns
     about full-scale samples inside the engine. Chip presets come with `--preset6581
     default|r2|r3|r4` and `--preset8580 default|r5`; `--curve…`, `--waveforms…` and
-    `--bias…` then override them wherever they are on the line (§2.4). Its command line
+    `--bias…` then override them wherever they are on the line (§2.4); the Lankila engine
+    has `--lankila-preset6581/8580`, `--lankila6581/8580 name=value,…` and
+    `--list-presets` (§2.4, "The Lankila engine"). Its command line
     is a small library (`render_options.cpp`) so the tests parse it. `render_ab.sh`
     renders the A/B set (§2.4) into `out/ab/` (git-ignored).
   - `tools/player_probe` (play, seek and A/B on a real device; `--bench` for speeds;
@@ -388,8 +390,9 @@ Findings from looking at DeepSID's source (2026-09):
   separator (a classic Mac OS leftover).
 - JSIDPlay2's own reSIDfp is Antti Lankila's original model with presets such as
   `FilterAlankila6581R4AR_3789`. libsidplayfp's reSIDfp has since moved to a newer model
-  (Leandro Nini), so those presets can't be copied over as numbers; they could be fitted
-  instead (§2.4, "Chip presets", and #239).
+  (Leandro Nini), so those presets can't be copied over as numbers. flipSID plays them on
+  that old model, the **Lankila engine** (#240, below); fitting them onto reSIDfp and
+  reSID is #239.
 
 Plan and status:
 
@@ -411,10 +414,13 @@ Plan and status:
   Ninja, Laxity's Close to You and Jammer's Advanced Chemistry on the 8580, LMan's Blade
   Runner on two 8580s), 60 s each with both engines (resample, default filter settings),
   matched to −21 LUFS, into `out/ab/`, with a blind X/Y copy and `KEY.txt`. In the app,
-  The Engine panel's Compare button switches engines (§5; Tab until 2026-10-06).
+  the Engine panel's "Compare with" buttons switch engines (§4.2, §5; Tab until
+  2026-10-06). `render_ab.sh` still renders only reSIDfp and reSID.
 - **Default engine: reSIDfp** (user decision, 2026-10-05, §10). In the A/B set it was
   clearly better on a couple of tunes, and classic reSID's default filter settings are
   off. Classic reSID stays as the second engine, selectable per profile.
+- A **third engine, Lankila** (Antti Lankila's original resid-fp with its community
+  presets), since 2026-10-06 (below). **[PROPOSED]**
 
 #### Classic reSID as built
 
@@ -663,20 +669,13 @@ MOS6581R3, MOS6581R4 and CSG8580R5 (no R1, R4AR or 6582). Chips of one revision 
 about as much as revisions do, so each preset is **named after the chip it was fitted
 to**, and "6581R3 (SOASC)" means SOASC's R3, not every R3.
 
-**resid-fp's community presets (#239, researched 2026-10-06, not built) [OPEN]**: Antti
-Lankila's resid-fp (sidplay2-fp, 2007–2009) had 22 6581 presets and 2 8580 ones by Grue,
-Trurl, LordNightmare, ZrX, Nata, KruLLo, Enigma and Alankila, each fitted to one real
-chip's measured cutoff sweep (the chips' date codes in their names, e.g. Grue's
-6581R4AR 3488).
+**resid-fp's community presets on reSIDfp and reSID (#239, researched 2026-10-06, not
+built) [OPEN]**: Antti Lankila's resid-fp (sidplay2-fp, 2007–2009) had 22 6581 presets
+and 2 8580 ones by Grue, Trurl, LordNightmare, ZrX, Nata, KruLLo, Enigma and Alankila,
+each fitted to one real chip's measured cutoff sweep. Since 2026-10-06 they play as they
+are on the **Lankila engine** (#240, below). Fitting them onto the other two engines too is
+still an option:
 
-- The data: `sidplay2.ini` and the raw measurements (`fc-curves/`, FC → Hz every 8 steps,
-  one folder per contributor, with `chips.txt` and the fitting scripts) in
-  github.com/martinpiper/C64Public, `MusicStudio2/RESID-FP/trunk/`; JSIDPlay2 still ships
-  the presets (`jsidplay2.ini`) with a Java port of the old model.
-- The old model: the 6581's cutoff from four values ("Type3": 1 / (2π · 470 pF ·
-  (BaseResistance ∥ (MinimumFETResistance + Offset / Steepness^dac(FC))))), plus
-  distortion values that are nearly the same in every preset; the 8580's a line,
-  f = K · FC + B. So each preset is in effect one cutoff curve.
 - They can't be mapped onto today's reSIDfp: its 6581 filter is a transistor-level model
   with one usable knob per chip (the curve; the range is process-wide, see above).
 - What's feasible (about 1–1.5 days): **fit** reSIDfp's curve and reSID's bias to each
@@ -685,19 +684,8 @@ chip's measured cutoff sweep (the chips' date codes in their names, e.g. Grue's
   their own. One knob can't follow a curve's shape: the extreme presets (ZrX 3684, Trurl
   R4AR 3789 and R3 4885, Enigma 4885) will likely fit badly and stay out, and the old
   model's distortion doesn't carry over. Each fit's error goes in the notes.
-- The other way (#240, the user's idea): the old model itself as a third engine, which
-  takes the presets as they are. No Java conversion is needed: **libsidplayfp 0.1.1**
-  (git tag `0.1.1`, 2011-07-10) is the last version with Lankila's original resid-fp, in
-  `builders/residfp-builder/residfp/` (class `SIDFP`; `FilterFP::set_type3_properties()`,
-  `set_type4_properties()`, `set_distortion_properties()`), about 3,000 lines of C++, GPL-2.0-
-  or-later. Its builder takes a filter definition with exactly the presets' fields.
-  Commit `997e64f6` ("Port jsiplay2's residfp", in 0.2.0) replaced it. It would come in as
-  a pinned clone at that tag with a sidbuilder of ours, as classic reSID did (M1):
-  about 2–4 days; risks are 2011 code on today's compilers, the upstream fixes it lacks,
-  and its size (guessed 60–100 KB a build) against §2.5's budget.
-- Which (fitting, the old engine, or both) is **[OPEN]**: fitting is cheaper and shows how
-  close today's reSIDfp gets; the old engine gives those chips' sidplay2-fp sound exactly.
-- Found by reading the sources (both histories); nothing was built or run.
+- It would show how close today's reSIDfp gets to those chips; the Lankila engine already
+  gives their sidplay2-fp sound exactly. Whether to do it is **[OPEN]**.
 
 | Preset | The chip | reSIDfp | reSID (`filter8580new.cc`) |
 |---|---|---|---|
@@ -801,6 +789,195 @@ chip's measured cutoff sweep (the chips' date codes in their names, e.g. Grue's
 - Whether the defaults should move (reSID's 6581 bias to +500 mV, its 8580 bias to
   −2200 mV, reSIDfp's 8580 curve to 0.55) is in the Open questions (#205). **[OPEN]**
 
+#### The Lankila engine (#240, 2026-10-06)
+
+flipSID's third engine is **Antti Lankila's original resid-fp** (sidplay2-fp's, 2007–2011)
+with resid-fp's 24 community filter presets and direct editing of every filter value.
+The user decided to build it on 2026-10-06, after Grue (who measured the 6581R4AR 3488
+chip) approved the spike's render of Jeff's *Anal'ogue* with that preset. It's shown as
+**"Lankila"** (`Engine::Lankila`, `"lankila"` in files). The details below are
+**[PROPOSED]**.
+
+- **Source**: **libsidplayfp 0.1.1** (git tag `0.1.1`, 2011-07-10) is the last version
+  with the original resid-fp, in `builders/residfp-builder/residfp/` (class `SIDFP`,
+  about 3,000 lines, GPL-2.0-or-later). Commit `997e64f6` ("Port jsiplay2's residfp", in
+  0.2.0) replaced it. No Java conversion was needed.
+- **Pin**: `lib/residfp-2011/` is a second clone of our libsidplayfp mirror at tag
+  `0.1.1`, in both fetch scripts and `lib/info.txt`. The clone is never edited.
+- **Wrapper** `lib/cmake/residfp-2011/CMakeLists.txt` (target `ext::residfp2011`):
+  - It builds `Makefile.am`'s source list (checked at configure time) minus
+    `convolve-sse.cc`. `generated/siddefs-fp.h` is what configure would write, refreshed by
+    `update_generated.sh`; configuring stops if the template's hash changes. Inlining is
+    on, `RESID_USE_SSE` 0 (which also compiles out `host_cpu_features()`'s lazy statics, a
+    race between threads), `HAVE_LOGF`/`HAVE_EXPF` set, and no `config.h`. The old
+    configure's `-ffast-math`, `-msse` and `-fno-exceptions` aren't used.
+  - **Namespace**: each source is compiled inside `namespace residfp2011` through a small
+    generated `.cc` that includes `<math.h>` first. `nm -g` on the library shows nothing
+    outside the namespace, so `resid_version_string` (also a classic reSID symbol),
+    `convolve` and the `SIDFP`/`FilterFP` classes can't collide.
+  - **Patches**: at configure time the sources are copied into the build tree and the
+    copies patched. Each patch must match an exact number of times, and a final check
+    fails if any use of the old global tables is left, or configuring stops. Everything
+    read from the clone is normalised to LF first (and the template hashed as LF text):
+    the clone has no `.gitattributes`, and Git for Windows checks out CRLF by default. The
+    fetch scripts also clone with `core.autocrlf=false`.
+
+  | Patch | Why | Effect on the sound |
+  |---|---|---|
+  | **Per-chip tables**: each `SIDFP` owns a `TablesFP` (waveform and DAC tables) and its voices point to it (about 15 patches) | `sid.cc` kept `dac`, `env_dac` and `wftable` in globals that every chip read each cycle and that `set_chip_model()` / `set_voice_nonlinearity()` rebuilt. A mixed 6581+8580 2SID tune, an A/B switch or a second session on another thread changed the first chip's sound and raced. Chosen over a `thread_local` "current tables" pointer: no TLS in the per-cycle path, nothing to forget to set | None for one chip |
+  | **`fastexp()` clamped** at −87 | Below about −88 the float was built from a negative int, became NaN, and the chip stayed silent for good. Reached only at a corner of the ranges below (every resistance lowest, steepness 1.05), by no preset | None where the original was right (e^−87 is 1.6e−38) |
+  | **`convolve()` with 8 running sums** in a fixed order | The resampler's FIR was one serial sum: Lankila Resample ran 11.7× real time at 48 kHz, 7.9× at 44.1 kHz, slower than reSIDfp | 2.4× faster (28× on *Anal'ogue*). 1,664 of 2,880,000 samples (0.06 %, 60 s at 48 kHz) differ by 1 LSB |
+  | **Output gain**: `SIDFP::output()` multiplies by a per-chip `output_gain` (1 unless set) | Matches reSIDfp's loudness (below). It has to be inside resid-fp: `clock_*()` truncate and clamp to 16 bits right after `output()`, so a gain after the emu couldn't undo the clipping | ×0.7455 on the 6581, ×0.7055 on the 8580 |
+  | **Sample phase in `double`**: `sample_offset` and `clock_*()`'s `next_sample_offset` | In float, `phase + cycles_per_sample` was rounded where it reached the next power of two, and how often depended on how the chip was clocked (one chunk, or pieces split by register accesses). The chips of a 2SID/3SID tune drifted apart and returned different sample counts from the same cycles (NTSC 32, 64, 128 kHz: about 1 call in 7), while libsidplayfp's `Player::play()` takes the count from the last chip only and mixes that many from every chip: a sample dropped or a stale one read. In double every step is exact on the float step's grid | Timing within 2e−7 of a sample at those rates; elsewhere none. Not re-measured against the spike (unverified) |
+
+- **Builder**: `LankilaBuilder` and `LankilaEmu` (`src/core/engines/lankila_*.cpp`, an
+  object library of their own) follow the reSID builder. Beyond the patches:
+  - `clock()` only clocks as many cycles as the buffer has room for: resid-fp's loop kept
+    clocking past a full buffer and dropped samples. The buffer holds 50 ms, as reSID's.
+    If it ever filled, register writes would reach the chip late (as with reSID); that
+    can't happen at libsidplayfp's 20,000 events per `play()`.
+  - The waveform tables are rebuilt only when the model or the voice nonlinearity
+    changes. Each chip allocates them at setup: 181 KB, plus the FIR (72 KB at 44.1 kHz)
+    and a 32 KB ring.
+  - An 8580 with digi boost gets `input(-32768)` on EXT IN, as the reSID builder does.
+  - `cyclesPerSample()` is `float(cpu) / float(rate)` in float, since resid-fp's step is
+    a float; the sample phase is patched to double, so the step is added exactly. It
+    matches the measured saw period at 32–192 kHz, PAL and NTSC.
+  - Interpolate and Resample, no dither and no fast sampling (`EngineCaps`).
+  - **Resample falls back to Interpolate below about 15 kHz** (15.5 kHz NTSC): there
+    resid-fp's FIR doesn't fit its 4,096-sample ring and `set_sampling_parameters()`
+    fails. In practice that's 8 and 11.025 kHz. The UI doesn't say so yet.
+- **Bit-identical to the spike** (verified): *Anal'ogue*, 60 s, 48 kHz mono, Resample,
+  Grue's 6581R4AR 3488. The spike never set a power-on delay, so libsidplayfp picked a
+  random one and two spike runs differ; rebuilt with flipSID's fixed delay (5,950 cycles
+  for that tune):
+
+  | Spike variant | Samples differing from `flipsid-render` (of 2,880,000) |
+  |---|---|
+  | The original resid-fp | 1,722, each by 1 LSB |
+  | + the 8-sum `convolve()` | 17, each by 1 LSB |
+  | + libm's `logf`/`expf` (the original's fallback goes through `double`) | **0** |
+
+  The per-chip tables, the clamp (not reached here), the buffer limit and the session's
+  chunk size change nothing. The output gain and the double sample phase came after this
+  comparison.
+
+**Ranges** (`lankilaRanges6581`/`8580`, checked by `isValid()` and the settings reader;
+every preset fits, and the tests render every corner finite and audible):
+
+| Value (sidplay2.ini key) | Range | Default | Why |
+|---|---|---|---|
+| attenuation (`DistortionRate`) | 0.1–1 | 0.5 | |
+| distortion nonlinearity (`DistortionPoint`) | 1e5–1e8 | 3.3e6 | |
+| voice nonlinearity (`VoiceNonlinearity`) | 0.9–1 | 1.0 | The DACs' bit-weight ratio over 2: 1 is linear (the 8580's), 0.96 the measured 6581; below 0.9 no chip |
+| base resistance (`Type3BaseResistance`), Ω | 1e5–1e7 | 1.37e6 | Presets from 840,577 |
+| offset (`Type3Offset`), Ω | 1e5–1e11 | 1.70e8 | ZrX's 6581R3 3684 has 1.2e10 (1e10 was the first maximum) |
+| steepness (`Type3Steepness`) | 1.001–1.05 | 1.006 | 1 would make FC do nothing; presets 1.005–1.0145 |
+| minimum FET resistance (`Type3MinimumFETResistance`), Ω | 5e3–1e5 | 1.55e4 | Presets from 8,581.8 |
+| 8580 k (`Type4K`), Hz per FC step | 0.5–20 | 5.5 | |
+| 8580 b (`Type4B`), Hz | **0–1000** | 20 | Any negative step is unstable: b = −12.5 at FC 0 reached 1e30 within 1.2–3 s. k 20 and b 1000 reach 42 kHz at FC 2047; unstable above 92 kHz |
+
+- The 6581's loop simulates as unstable above a step of 0.76 per cycle (any attenuation
+  up to 1.5, any resonance); at the lower bounds the worst step is 2160 × (1/1e5 + 1/5e3)
+  = 0.45 (PAL).
+- The 6581 cutoff is 1 / (2π · 470 pF · (base ∥ (minimum FET + offset / steepness^dac(FC)))),
+  with the DAC kinked by the voice nonlinearity, so with 0.96 FC 1023 can cut higher than
+  1024 (Grue's: 894 vs 653 Hz). That's the small-signal cutoff; louder signals lower the
+  FET's resistance and raise it. The 8580's is k · FC + b. The builder's defaults cut at
+  249 Hz, 1.12 kHz and 21.0 kHz at FC 0, 1024 and 2047.
+
+**Measurements** (Release, AppleClang, arm64, 2026-10-06; the machine had a load average of
+5–10 from parallel builds, so compare the engines with each other):
+
+| Times real time, 48 kHz, best of 3 × 60 s | reSIDfp res. / int. | reSID res. / int. | Lankila res. / int. |
+|---|---|---|---|
+| Jeff, *Anal'ogue* (6581, Grue's preset) | 16.3 / 16.4× | 26.6 / 27.7× | 25.7 / 33.6× |
+| Trident, *Transgression* (8580) | 23.4 / 24.8× | 26.8 / 31.6× | 31.7 / 43.9× |
+| Jammer, *Boileroom 2SID* (2 × 8580) | 12.7 / 13.0× | 15.3 / 17.6× | 18.5 / 29.8× |
+
+- The preset doesn't change the speed (Default 26.2 / 34.2× on *Anal'ogue*). Setup
+  (config and load) 3.4–12.2 ms, against reSIDfp's 4.9–11.4 and reSID's 3.4–8.5 ms.
+- **Loudness** before the gain, EBU R128 over 60 s, 29 tunes (14 random 6581 and 14
+  random 8580 single-SID PSIDs from HVSC #85, seed 85, plus *Anal'ogue*), against
+  reSIDfp's default: 6581 **+2.55 LU** (SD 1.01, +0.94…+5.11), 8580 **+3.03 LU** (SD 0.25).
+  Presets move it by 0.1 LU at most, so the gain is one per model whatever the preset
+  or edited values. The 6581's spread is the model itself; no fixed gain removes it.
+- **Clipping** before the gain (180 s, samples at full scale inside the engine): DRAX's
+  *Expand Side 2* (8580) 34 (Default) / 47 (Trurl 8580R5 1489), Jammer's *Drum Fool*
+  (6581) 57 / 66 (Grue); reSIDfp 0 on both, reSID 80 and 23.
+- **With the gain** (scratch-patched build, same values): 6581 +0.00 LU (Default) and
+  −0.03 LU (Grue), 8580 −0.00 / −0.01 LU against reSIDfp; no full-scale samples on those
+  tunes, the highest true peak −2.10 dBTP. The library as committed wasn't re-measured over
+  HVSC (not verified); its test measures the saw tone at −1.40 dB (6581) and +0.28 dB
+  (8580) against reSIDfp, against +1.2 / +3.3 dB without the gain.
+- **Brightness** (energy-weighted spectral centroid, a rough guide): on the 6581 Lankila is
+  darker than reSIDfp (median of 15 tunes 3,652 vs 3,768 Hz; *Anal'ogue* 2,733 vs 3,259),
+  on the 8580 brighter, near reSID (3,798 vs 3,652 and 3,776). Grue's preset and Default
+  are within 15 Hz at the median.
+- **Size**: +50 KB on the arm64 app with the UI (§2.5).
+
+**The presets** (`lankila_presets.cpp`): 23 for the 6581 (Default plus 22) and 3 for the
+8580 (Default plus 2).
+
+- **Data**: sidplay2.ini's `[Filter…]` sections, copied as they are; JSIDPlay2's
+  `jsidplay2.ini` has the same numbers in all 24 (it adds only `ResonanceFactor=1.0`,
+  and `VoiceNonlinearity=1.0` on the 8580s). The chips' markings in the tooltips come
+  from the raw measurements: github.com/martinpiper/C64Public,
+  `MusicStudio2/RESID-FP/trunk/fc-curves/` (FC → Hz every 8 steps, one folder per
+  contributor, fetched 2026-10-06).
+- **Names** "6581R4AR 3488 (Grue)" (revision, date code, who measured it), the ini's
+  revision even where a curve file says otherwise (ZrX's 0384, 1984 and 3684, Alankila's
+  3984 and Nata's are "R2" there). Trurl's "8580R5 3691" is marked R4 on the chip. **Keys**
+  in files and on the command line: `grue-6581r4ar-3488`, `alankila-6581r3-3984-1`,
+  `lordnightmare-6581r4-1986s`, `krullo-6581`.
+- **Order**: the ini's, Default first: Alankila, LordNightmare, ZrX, Trurl, Nata, Grue,
+  KruLLo, Enigma. It's the order sidplay2-fp and JSIDPlay2 users know, and files store
+  keys, so it can change later.
+- **Default** is the 0.1.1 builder's own values (above), not sidplay2.ini's shipped
+  choice (Alankila 6581R4AR 3789 and Trurl 8580R5 1489, which their tooltips mention).
+- **Key mapping**: `DistortionRate` → attenuation, `DistortionPoint` → distortion
+  nonlinearity (confirmed by JSIDPlay2's names, `Attenuation` and `Nonlinearity`).
+  libsidplayfp 0.1.1 itself reads `DistortionAttenuation` and `DistortionNonlinearity`
+  (`utils/SidFilter.cpp`), so it **never read the ini's distortion keys** and kept its
+  defaults 0.5 / 3.3e6, which are exactly the ini's values: the same sound either way.
+  `DistortionCFThreshold` is read nowhere in 0.1.1 and is left out.
+- **8580**: the builder resets everything to its defaults before a section and overrides
+  only the groups it has, so an 8580 preset is Type4 k and b plus the defaults (voice
+  nonlinearity 1.0).
+- Not verified: how the sidplay2-fp console app chose the 6581 or 8580 section per chip
+  (its source isn't in libsidplayfp's tree); that Alankila's 3984-1 and -2 are two chips
+  (from a file named `6581R2_3984_1_or_2_cwmk4.txt`); the week/year reading of "1986 S"
+  and "0486 S". Enigma's chips have no curve files.
+
+**Settings and profiles**: `EngineSettings` has `lankilaPreset6581`/`8580` and the values
+`lankila6581` (`attenuation`, `distortionNonlinearity`, `voiceNonlinearity`,
+`baseResistance`, `offset`, `steepness`, `minimumFetResistance`) and `lankila8580` (`k`,
+`b`), as JSON objects of those names in the engine group (§4.2). They work like the SOASC
+presets: a preset named alone brings its values, explicit values override them and make
+it Custom (noted), an unknown key is noted and becomes Default, and a file without them
+reads as the defaults with no note. A hand edit makes that model's preset Custom
+(`editLankila6581/8580`).
+
+- **Hash** (§4.2): the Lankila preset names never count, and the value objects count only
+  when they differ from the defaults. So every profile that doesn't use Lankila values
+  keeps the hash it had (pinned by a test: the built-in 6581 `fnv1a64:17113bac35303e7c`,
+  8580 `fnv1a64:445129c732f98862`), and the planned loudness cache (keyed by the hash,
+  §4.2) won't be invalidated. Choosing Lankila still changes the hash through `engine`. The
+  cost: an older flipSID hashes the new members as unknown extras, but only hashes from
+  one version are ever compared. A newer version's unknown members inside those objects
+  still count, defaults or not. An older flipSID turns a Lankila profile into reSIDfp on
+  save (§4.2, "Profiles grow").
+- **flipsid-render**: `--engine lankila`, `--lankila-preset6581/8580 KEY`, and
+  `--lankila6581 name=value,…` / `--lankila8580 k=V,b=V` with the settings file's names,
+  applied after the preset wherever they are on the line. `--list-presets` prints every
+  preset's key, name and a value line that pastes back exactly. `player_probe --bench`
+  and `--switch` cover Lankila.
+
+**Not verified**: TSan (it crashes before `main()` on this Mac, even a hello-world, Apple
+clang 17, macOS 26.6.2; the thread test should run under TSan on Linux CI), and GCC 10,
+MinGW and MSVC builds (no compiler here; the portability rests on reading the code). The
+Engine panel's Lankila rows are tested headless only.
+
 ### 2.5 Binary size
 
 Release, stripped, in bytes:
@@ -825,6 +1002,22 @@ Release, stripped, in bytes:
   - Not taken: yyjson without its fast float conversion (writes 0.6 as
     `0.59999999999999998`) or without non-standard JSON (loses comments in hand-edited
     settings).
+- **What the Lankila engine added** (#240, 2026-10-06; AppleClang Release, stripped,
+  against `54017a1`):
+
+  | Build | Before | Engine, presets, settings | + Engine panel UI (now) |
+  |---|---|---|---|
+  | macOS arm64 | 3,666,904 | 3,700,216 (+33,312) | **3,716,856 (+49,952)** |
+  | macOS x86_64 slice | 4,052,664 | 4,085,696 (+33,032) | not measured (about +50 KB expected) |
+  | macOS universal | 7,730,144 | 7,796,216 (+66,072) | not measured |
+
+  - From the arm64 linker map, before the UI: resid-fp 13.7 KB (`sid.cc` 5.2, `wave.cc`
+    4.8, `filter.cc` 2.2), our Lankila files 11.7 KB (the preset table 7.8, the emu 2.8,
+    the builder 1.0), and about 8 KB more in the settings, profile and factory code. The
+    UI (preset combo, value fields, text) is the other 16.6 KB. No static tables: each
+    chip allocates about 285 KB at setup at 44.1 kHz (§2.4).
+  - arm64 is now 3.72 MB, 74 % of the 5 MB budget; x86_64 about 4.1 MB (82 %). Linux and
+    Windows weren't measured; the guess of 60–100 KB before the work was high.
 - **Optimisation level** (MinGW, same sources): `-O3` 5,454,336 B, `-O2` 4,367,360 B,
   `-Os` 3,436,032 B. Most of what `-O2` saves is in SDL (1.95 → 1.48 MB of code in its
   archive), Dear ImGui (1.24 → 1.07 MB) and miniaudio; the emulators barely change
@@ -900,7 +1093,8 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
   libsidplayfp's types so profiles and the UI don't need its headers; the factory that
   turns them into a builder and a `SidConfig`; `ReSIDBuilder` (§2.4); `TpdfDither`;
   `cyclesPerSample()`, each engine's exact rate; and `sameSound()`, whether two settings
-  sound the same (the sample rate doesn't count, stereo does). Only the reSID builder sees
+  sound the same (the sample rate doesn't count, stereo does, and members only another
+  engine uses don't, so editing them while A/B plays this engine doesn't restart it). Only the reSID builder sees
   libsidplayfp's private headers.
 - **core/sidstate**: the per-voice SID state (oscillator, envelope, registers) that feeds
   visuals. It's fed by the player's SID writes, whatever the output.
@@ -1243,10 +1437,11 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 
 | Group | Setting | v1 | Notes |
 |---|---|---|---|
-| Engine | Emulation: reSIDfp / classic reSID 1.0 | ✅ | §2.4 |
+| Engine | Emulation: reSIDfp / classic reSID 1.0 / Lankila (resid-fp 2011) | ✅ | §2.4; Lankila since 2026-10-06 (#240) |
 | Chip | Model 6581 / 8580: the profile always plays it | ✅ | Decided 2026-09-29: the header picks the profile, the profile decides the chip |
 | Chip | Chip preset, one per model: 6581R2, 6581R3, 6581R4 (SOASC); 8580R5 (SOASC); Default; Custom | ✅ | Built 2026-09 (#202): named after the real chip it was fitted to, sets that model's settings in both engines (§2.4) |
 | Filter | Filter on/off | ✅ | |
+| Filter | Lankila's filter values per model (6581: 7, 8580: k and b) and its community preset per model (22 + 2, Default, Custom) | ✅ | Lankila only; built 2026-10-06, typed under Advanced (§2.4, §5) |
 | Filter | reSIDfp 6581 filter curve | ✅ | "Filter character" slider |
 | Filter | reSIDfp 6581 filter range | | Shared by every reSIDfp chip in the process (libresidfp 1.2.2), so not per profile as it stands (§2.4) |
 | Filter | reSIDfp 8580 filter curve | ✅ | |
@@ -1301,6 +1496,10 @@ player plays every tune with its resolved profile, and the Engine panel edits th
     `{"engine":{"newKnob":0.25}}`). So it survives a round trip through an older version,
     goes into playlists with the profile, and counts in the hash. "Every setting in the
     schema from the start" is dropped.
+  - A new *value* of a known member doesn't survive that: an older version notes it,
+    keeps its default and saves that. So a Lankila profile (#240) comes back from a
+    flipSID before #240 as reSIDfp, with its `lankila6581`/`lankila8580` values kept as
+    extras; choosing Lankila again restores it.
   - The gain is stored, but the player doesn't apply it yet.
 - **Ids**: random version 4 UUIDs. The built-ins have fixed ones
   (`6bf9a649-…` for 6581, `d8817ef9-…` for 8580), come from code, and can't be edited or
@@ -1378,9 +1577,15 @@ emulates them) but headers only say PAL or NTSC, so they'd be advanced choices l
   `Settings::engine` is gone, an old file's `engine` group is kept unused like any
   unknown member, and nothing is migrated: tunes play with the built-ins until the user
   makes profiles.
-- **A/B (the Engine panel's Compare button; Tab until 2026-10-06)** is a comparison, not an edit: what plays uses the other engine than its
-  profile's, for every tune, until Tab again. Not saved. A first piece of #211's live
-  overrides. **[PROPOSED]**
+- **A/B (the Engine panel's "Compare with" buttons; Tab until 2026-10-06)** is a
+  comparison, not an edit: what plays uses the chosen engine instead of the profile's,
+  for every tune, until "Back". Not saved. With a tune loaded, the panel offers the
+  profile's other two engines ("Compare with reSID Lankila" for a reSIDfp profile);
+  while comparing it shows "Comparing: playing with X." with Back and the third engine,
+  which switches straight to it, so all three can be heard without going back. The debug
+  action `ab` toggles: the first of the other two (reSIDfp and reSID are each other's
+  first, Lankila's is reSIDfp), or back. A first piece of #211's live overrides.
+  **[PROPOSED]**
 - **The Engine panel is the profile editor** (decided with the user, 2026-10-03; §5).
   The full editor (#156) adds the A/B preview and the gain; live and playlist overrides
   (#211, #158) get their own view, which shows what's changed against the profile.
@@ -1908,10 +2113,52 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
-| Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Under the toggle, "Compare with reSID" (or reSIDfp) plays the tune with the other engine without changing the profile, and "Back" ends it (Tab did until 2026-10-06, removed at the user's request) |
+| Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip), sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Under the engine control, "Compare with" and the other two engines' buttons play the tune with that engine without changing the profile; while comparing, "Back" ends it and the third engine's button switches to it (§4.2; Tab did until 2026-10-06, removed at the user's request) |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
+
+**Lankila in the Engine panel** (#240, 2026-10-06; the user asked for the community
+presets and direct value editing) **[PROPOSED]**:
+
+- **Preset row**: with Lankila, a combo of the community presets for the profile's model
+  instead of the SOASC ones. Default first, then the entries under a separator heading per
+  contributor (Alankila, LordNightmare, ZrX, Trurl, Nata, Grue, KruLLo, Enigma; the 8580
+  has Trurl's two). Each entry's tooltip has the chip and who measured it, its values, its
+  cutoffs at FC 0, 1024 and 2047, and its sidplay2.ini section. Custom shows but can't be
+  picked. The list opens at full height on the current preset.
+- **Advanced** with Lankila: one typed field per value, 7 for the 6581 and k and b for the
+  8580, units ("ohm", Hz; the bundled fonts have no Greek, so not Ω) after the field, and a tooltip with what the value does, its
+  sidplay2.ini key, its range and how typing works.
+  - **Commit**: a typed number applies on Enter, Tab or leaving the field, so a
+    half-typed number never restarts the engine; Escape reverts it. That is ImGui
+    1.92.9's `InputDouble` without `ImGuiItemFlags_LiveEditOnInputScalar`. "3.3e6" works.
+    ImGui applies it in the frame the field is left or the next, so when a click on the
+    Advanced arrow collapses the section on that mouse-down, the table is still drawn for
+    those frames (a brief flash) and the number isn't lost. The fields' ids include the
+    profile's (so does the name field's): when the panel follows another profile while a
+    value is typed, the edit is dropped rather than applied to that profile.
+  - **Clamped** to the ranges (§2.4); NaN and infinity are refused, an unchanged value
+    isn't an edit, and an edit makes that model's preset Custom.
+  - **Formats** within 1e−4 of every preset's value: `%.2f`
+    attenuation, `%.0f` distortion point, base resistance and offset, `%.6f` voice
+    nonlinearity and steepness, `%.1f` minimum FET, `%.2f` / `%.1f` 8580 k and b. ImGui
+    re-parses the shown text whenever a field is left, edited or not (Escape and Tab too),
+    so a typed value equal to the current one as the format shows it isn't an edit
+    (`commitLankilaValue()`): the hidden digits of e.g. 1147036.4394268463 aren't lost,
+    and the preset stays.
+  - Without the filter every value is greyed except the 6581's voice nonlinearity, which
+    also shapes the waveform and envelope DACs.
+  - **Cutoff read-out**: a "Cutoff" row shows where the filter cuts at FC 0, 1024 and 2047
+    (`lankilaCutoffHz()`, resid-fp's small-signal formula, §2.4), so an edit has a number
+    to go by. With a kinked DAC it honestly shows FC 1023 above 1024.
+- With Lankila the label column also measures the Lankila labels, in both tables, so the
+  two line up; for reSIDfp and reSID it stays as narrow as before, so their controls keep
+  their room in narrow layouts. "Reset to defaults" covers every
+  engine's values. Each chip shown with its preset names the Lankila one ("6581R4AR
+  3488 (Grue)"), and the log's engine line spells out a Custom model's values.
+- Tested headless only (the panel draws every engine without stray commands, and the
+  commit logic has unit tests); typing hasn't been tried in the running app.
 
 **Top bar** (#190, 2026-10-05; refined in #219, 2026-10-06) **[PROPOSED]**: fixed under
 the menu bar, not a dockable panel, since a layout without it couldn't play. Inspired by
@@ -2029,8 +2276,8 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
     an unknown chip", later "the playlist entry's");
   - each chip with its preset ("the profile's");
   - the clock ("from the tune", "the profile's", "default; the tune says unknown");
-  - the engine with its options, the C64 ROMs, and an A/B comparison when Tab has one
-    on (the item is then in the accent colour).
+  - the engine with its options, the C64 ROMs, and an A/B comparison when one is on
+    (the item is then in the accent colour).
 
   A click shows the profile in the Engine panel. Before a tune is heard, it shows the
   engine that will play. The "Emulated as" line below is what the log says, with the
@@ -2506,10 +2753,10 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
 - **Export to WAV/FLAC**: render tunes or whole playlists to files.
 - **HVSC download and update**: fetch HVSC and apply `#NN` update packages in the app.
 - **Chip heuristic** for tunes whose header says unknown/either (§4.2).
-- **Community chip presets** (#239): resid-fp's measured chips by Grue, Trurl and others,
-  fitted to reSIDfp's curve and reSID's bias (§2.4, "Chip presets").
-- **Lankila's original reSID-fp as a third engine** (#240): libsidplayfp 0.1.1's
-  resid-fp, which takes those presets as they are (§2.4, "Chip presets").
+- **Community chip presets on reSIDfp and reSID** (#239): resid-fp's measured chips by
+  Grue, Trurl and others, fitted to reSIDfp's curve and reSID's bias (§2.4, "Chip
+  presets"). They already play as they are on the Lankila engine (#240, built
+  2026-10-06).
 - **Selectable reSID filter model** (#204): `filter.cc` (the JSIDPlay2/DeepSID sound, with
   the Light/Average/Dark 8580 option) next to `filter8580new.cc` as a per-profile
   setting. Needs reSID built twice in separate namespaces (~+180 KB per architecture) or
@@ -2698,6 +2945,43 @@ alternatives:
   before the window (50–80 ms later first frame, Debug).
 - **Binary size**: yyjson without fast float conversion or non-standard JSON (§2.5).
 
+**The Lankila engine** (#240): building it with resid-fp's community presets and direct
+value editing is the user's decision (2026-10-06, after Grue approved the spike's
+render). The details are **[PROPOSED]** (§2.4, "The Lankila engine"; §5):
+
+- **The name "Lankila"** (`"lankila"` in files), after the model's author: "resid-fp"
+  would be hard to tell from reSIDfp, which grew out of it.
+- **How it comes in**: a second clone of the libsidplayfp mirror at tag `0.1.1`, patched
+  copies made at configure time with pattern-checked patches, in its own namespace.
+  Rejected: a `thread_local` "current tables" pointer instead of per-chip tables (TLS in
+  the per-cycle path, and easy to forget to set); converting JSIDPlay2's Java port (not
+  needed, the C++ original is in libsidplayfp's history).
+- **Default = the 0.1.1 builder's own values**, not sidplay2.ini's shipped Alankila
+  6581R4AR 3789 / Trurl 8580R5 1489: the builder's values are what resid-fp did with no
+  ini, and the two shipped presets are one pick away.
+- **Output gain** ×0.7455 (6581) / ×0.7055 (8580), inside resid-fp before its 16-bit
+  clamp, one per model whatever the preset. Rejected: unity (+2.55 / +3.03 LU against
+  reSIDfp, and the only engine besides reSID that clips: 34–66 samples on two loud
+  tunes); a gain after the emu (can't undo the clamp); the rounded ×0.75 / ×0.71 (within
+  the noise, but only the measured values were checked to remove all clipping).
+- **`convolve()` with 8 running sums**: 2.4× faster Resample at the cost of 1 LSB on
+  0.06 % of samples against the original. Rejected: the original serial sum (11.7× real
+  time at 48 kHz, slower than reSIDfp). The SSE path stays off: its lazy CPU detection
+  races between threads.
+- **Ranges**, notably the 8580's **b ≥ 0** (a negative b blows the filter up within
+  seconds at low FC; sidplay2-fp accepted anything), voice nonlinearity ≥ 0.9 and offset
+  up to 1e11 (for ZrX's 6581R3 3684).
+- **Preset order** as in sidplay2.ini, grouped by contributor, Default first: the order
+  sidplay2-fp and JSIDPlay2 users know. Files store keys, so it can change.
+- **Profile hash** unchanged for profiles that don't use Lankila values: the Lankila
+  preset names never count and the value objects only when they differ from the
+  defaults. Rejected: hashing every member, which would have changed every existing
+  profile's hash.
+- **flipsid-render options**: separate `--lankila-preset6581/8580` and one
+  `--lankila6581/8580 name=value,…` option with the settings file's names. Rejected:
+  Lankila keys in `--preset6581` (the SOASC and Lankila presets are independent fields),
+  nine separate flags.
+
 ## Open questions
 
 The review list after M1 and M2: every **[OPEN]** item, and the **[PROPOSED]** decisions
@@ -2727,6 +3011,22 @@ most worth a look. Each names the section with the details.
   affect Interpolate only (§2.4). **[PROPOSED]**
 - Multi-SID chips mixed in float by flipSID, not by libsidplayfp's mixer (§2.4).
   **[PROPOSED]**
+- The Lankila engine (#240, built 2026-10-06 by the user's decision; §2.4, §5, §10). For
+  review **[PROPOSED]**:
+  - the name "Lankila";
+  - its Default preset = the 0.1.1 builder's values, not sidplay2.ini's shipped Alankila
+    6581R4AR 3789 and Trurl 8580R5 1489;
+  - its output gain ×0.7455 / ×0.7055 (−2.55 / −3.03 dB), reSIDfp's level within 0.03 LU
+    over 29 tunes, no clipping (measured on a scratch build; the committed one only on a
+    saw tone);
+  - the faster `convolve()`, which changes 0.06 % of samples by 1 LSB against the
+    original resid-fp;
+  - the ranges, notably the 8580's b ≥ 0, which refuses values sidplay2-fp accepted;
+  - the presets in sidplay2.ini's order, grouped by contributor;
+  - Resample silently becoming Interpolate below about 15 kHz: say so in the UI?
+- Fit the community presets onto reSIDfp and reSID too (#239), now that the Lankila engine
+  plays them as they are (§2.4)? **[OPEN]**
+- Add Lankila to the A/B listening set (`render_ab.sh`)? **[OPEN]**
 - Power-on delay fixed per tune from its MD5 (§3, §10). **[PROPOSED]**
 - Engine switch costs: 10 ms crossfade, 100 ms lead, and a fast-forward from the subtune's
   start, so a switch late in a tune is heard seconds later (§3). **[PROPOSED]**
@@ -2742,8 +3042,9 @@ most worth a look. Each names the section with the details.
 
 **Build, size and platforms**
 
-- Size budget per architecture or per shipped file: the universal macOS binary is 5.50 MB
-  (§2.5). **[OPEN]**
+- Size budget per architecture or per shipped file: the universal macOS binary was 5.50 MB
+  in M1 and 7.80 MB on 2026-10-06 before the Lankila UI (arm64 now 3.72 MB, x86_64 about
+  4.1 MB) (§2.5). **[OPEN]**
 - Since M2 the MinGW exe is 5.45 MB: build Release at `-O2`, keeping `-O3` for
   libsidplayfp, libresidfp and reSID (all-`-O2`: 4.37 MB)? (§2.5). **[OPEN]**
 - `-Wrestrict` off for MinGW GCC 12 only, for libstdc++'s false positives (§2.2).
@@ -2781,8 +3082,8 @@ most worth a look. Each names the section with the details.
   first or last subtune do nothing (§3). **[PROPOSED]**
 - With no audio device the player stays busy and shows "Playing 0:00"; show "no output"
   instead (§3). **[OPEN]**
-- The M1 keys (Space, Tab for A/B, arrows, Shift+arrows, Esc) over ImGui's keyboard
-  navigation (§5). **[PROPOSED]**
+- The M1 keys (Space, arrows, Shift+arrows, Esc; Tab for A/B until 2026-10-06) over
+  ImGui's keyboard navigation (§5). **[PROPOSED]**
 - The audio device stops 5 s after playback stops (§2.1). **[PROPOSED]**
 - The display may sleep while flipSID is open (§5.1). **[PROPOSED]**
 - The macOS display-link pause reads a private SDL field: keep it, drop it, or get a fix
@@ -2822,7 +3123,8 @@ most worth a look. Each names the section with the details.
   writes the whole list, and the last save wins (§4.2, §4.5). **[PROPOSED]**
 - Built-ins can't be edited, only duplicated (§4.2). **[PROPOSED]**
 - Resolution in the player's worker through a settings lookup; the preferred clock in
-  `profiles.json`; Tab's A/B as a session-only comparison for every tune (§4.2, #150).
+  `profiles.json`; A/B (the Engine panel's "Compare with" buttons, Tab until 2026-10-06)
+  as a session-only comparison for every tune (§4.2, #150).
   **[PROPOSED]**
 - Two profiles (per chip), with the clock resolved beside them (the profile's forced
   clock, the header, then a preferred clock), decided with the user 2026-09-29 (§4.2).

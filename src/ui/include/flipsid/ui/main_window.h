@@ -88,7 +88,10 @@ struct Commands {
     std::optional<DefaultProfile> defaultProfile;
     std::optional<ChipModel> unknownChipDefault;  // whose default unknown chips get
     std::optional<ClockMode> preferredClock;      // for tunes whose header doesn't say
-    bool toggleEngine = false; // A/B: what plays with the other engine, or back (not saved)
+    // A/B (not saved, DESIGN §4.2): what plays with this engine instead of the profiles',
+    // or back to theirs.
+    std::optional<Engine> compareEngine;
+    bool endCompare = false;
 
     bool listDevices = false;          // the device list is about to be shown: refresh it
     std::optional<std::string> device; // open this device (empty id = system default)
@@ -280,6 +283,7 @@ private:
     std::array<char, 128> profileName_{};
     std::string profileNameOf_; // whose name profileName_ holds
     bool profileNameActive_ = false; // being typed in
+    int lankilaEditingFrame_ = -10; // the last frame a Lankila value field was active
 
     bool deviceListOpen_ = false;
     // The error the user dismissed from the status bar (PlayerSnapshot::errorCount).

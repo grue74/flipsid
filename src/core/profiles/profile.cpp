@@ -51,6 +51,27 @@ yyjson_mut_val* knownMembers(yyjson_mut_doc* doc)
     return object;
 }
 
+// Removes the members of engine[key] that this version knows (as writeEngineSettings()
+// writes them), and the object itself when nothing else is left in it: an unknown member
+// a newer version put there still counts in the hash.
+void removeKnownObject(yyjson_mut_doc* doc, yyjson_mut_val* engine, const char* key)
+{
+    yyjson_mut_val* object = yyjson_mut_obj_get(engine, key);
+    if (!yyjson_mut_is_obj(object)) {
+        return;
+    }
+    yyjson_mut_val* known = yyjson_mut_obj(doc);
+    json::Writer writer(doc, known);
+    writeEngineSettings(writer, EngineSettings{});
+    yyjson_mut_obj_iter iter = yyjson_mut_obj_iter_with(yyjson_mut_obj_get(known, key));
+    while (yyjson_mut_val* name = yyjson_mut_obj_iter_next(&iter)) {
+        yyjson_mut_obj_remove_keyn(object, yyjson_mut_get_str(name), yyjson_mut_get_len(name));
+    }
+    if (yyjson_mut_obj_size(object) == 0) {
+        yyjson_mut_obj_remove_key(engine, key);
+    }
+}
+
 } // namespace
 
 bool isBuiltIn(std::string_view id)
@@ -129,6 +150,19 @@ std::string profileHash(const Profile& original)
     yyjson_mut_val* engine = yyjson_mut_obj_get(root, "engine");
     yyjson_mut_obj_remove_key(engine, "preset6581");
     yyjson_mut_obj_remove_key(engine, "preset8580");
+    yyjson_mut_obj_remove_key(engine, "lankilaPreset6581");
+    yyjson_mut_obj_remove_key(engine, "lankilaPreset8580");
+    // Lankila's values came after the hash did: at their defaults they're left out, so a
+    // profile from before them keeps its hash (and whatever is keyed by it). An older
+    // version reading a newer profile hashes them as unknown members, but only hashes made
+    // by the same version are ever compared. Unknown members inside them stay.
+    const EngineSettings defaults;
+    if (profile.engine.lankila6581 == defaults.lankila6581) {
+        removeKnownObject(doc.get(), engine, "lankila6581");
+    }
+    if (profile.engine.lankila8580 == defaults.lankila8580) {
+        removeKnownObject(doc.get(), engine, "lankila8580");
+    }
 
     // Canonical: the known members' order is fixed, but the extra ones are as a file had
     // them, and another program may write the known ones in any order too.

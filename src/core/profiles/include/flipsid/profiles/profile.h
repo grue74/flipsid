@@ -86,7 +86,8 @@ void normalize(Profile& profile);
 // normalized settings and its extra members as canonical JSON: compact, with every
 // object's keys in byte order, so the order a file has them in doesn't matter. The id,
 // name and preset names don't count (a preset only names values), so a renamed profile
-// keeps its hash.
+// keeps its hash. Lankila's values count only when they aren't the defaults, so profiles
+// from before them keep their hashes.
 std::string profileHash(const Profile& profile);
 
 // A profile as a JSON object's members, always in this order: id, name, schema, hash,

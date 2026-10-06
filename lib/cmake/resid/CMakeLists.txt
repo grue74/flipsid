@@ -74,7 +74,10 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${residWatched})
 
 # generated/siddefs.h has to come from the clone's siddefs.h.in. reSID has no version
 # number to compare, so the script records the template's hash.
-file(SHA256 "${residDir}/siddefs.h.in" residTemplateHash)
+# Hashed as LF text: Git for Windows may check the clone out with CRLF.
+file(READ "${residDir}/siddefs.h.in" residTemplate)
+string(REPLACE "\r\n" "\n" residTemplate "${residTemplate}")
+string(SHA256 residTemplateHash "${residTemplate}")
 file(READ "${residGenerated}/siddefs.h" residSiddefs)
 if(NOT residSiddefs MATCHES "sha256 ${residTemplateHash}")
     message(FATAL_ERROR

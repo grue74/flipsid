@@ -34,11 +34,14 @@ REPOS=(
 	# Classic reSID 1.0 (VICE's, as used by libsidplayfp 2.16.1). No tags upstream, so pin
 	# the commit.
 	"resid|git@gitlab.com:dahliazone/pc/extlib/vice-redit.git|3bf8eff22bc81743d2d5fa089eaf2414bf3ed6e4"
+	# Antti Lankila's original resid-fp (Engine::Lankila), from libsidplayfp's 0.1.1 tag:
+	# a second clone of the same mirror, at an old tag.
+	"residfp-2011|git@gitlab.com:dahliazone/pc/extlib/libsidplayfp.git|0.1.1"
 	"doctest|git@gitlab.com:dahliazone/pc/extlib/doctest.git|v2.5.2"
 	"trompeloeil|git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git|v49"
 )
 
-EXPECTED_DIRS=(SDL3 ocornut-imgui miniaudio yyjson libebur128 libsidplayfp libresidfp resid doctest trompeloeil)
+EXPECTED_DIRS=(SDL3 ocornut-imgui miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 doctest trompeloeil)
 
 usage() { sed -n '/^#!/d; /^set /q; s/^# \{0,1\}//p' "$SELF"; }
 
@@ -102,7 +105,9 @@ fetch_one() {
 			rmdir "$dir"   # left empty by an interrupted clone
 		fi
 		echo "cloning $dir @ $ref"
-		git_retry git clone --quiet "$url" "$dir"
+		# LF whatever the user's git config: lib/cmake's patches and hashes match LF text
+		# (the CMake wrappers also normalise; this keeps the clones clean).
+		git_retry git clone --quiet -c core.autocrlf=false "$url" "$dir"
 	fi
 	git -C "$dir" -c advice.detachedHead=false checkout --quiet "$ref"
 	echo "$dir: $(git -C "$dir" describe --tags --always)"

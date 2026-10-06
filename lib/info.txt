@@ -1,2 +1,5 @@
 External libraries, fetched by fetch_externals.sh / .cmd (git-ignored).
 Our CMake wrappers for them live in cmake/<lib>/ (tracked in git).
+
+residfp-2011 is a second clone of the libsidplayfp mirror, at tag 0.1.1: Antti Lankila's
+original resid-fp, the Lankila engine (cmake/residfp-2011/).

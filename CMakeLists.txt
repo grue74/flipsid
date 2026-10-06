@@ -60,6 +60,7 @@ set(flipsidExternals
     libresidfp/configure.ac
     libsidplayfp/configure.ac
     resid/siddefs.h.in
+    residfp-2011/builders/residfp-builder/residfp/siddefs-fp.h.in
 )
 if(FLIPSID_BUILD_TESTS)
     list(APPEND flipsidExternals
@@ -79,6 +80,7 @@ add_subdirectory(lib/cmake/libebur128)
 add_subdirectory(lib/cmake/libresidfp)
 add_subdirectory(lib/cmake/libsidplayfp)
 add_subdirectory(lib/cmake/resid)
+add_subdirectory(lib/cmake/residfp-2011)
 if(FLIPSID_BUILD_TESTS)
     add_subdirectory(lib/cmake/doctest)
     add_subdirectory(lib/cmake/trompeloeil)

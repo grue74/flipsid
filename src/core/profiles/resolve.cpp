@@ -35,6 +35,33 @@ Profile withOverrides(const Profile& profile, std::string_view overrides,
     if (yyjson_obj_get(changesRoot, "model") != nullptr) {
         yyjson_mut_obj_remove_key(yyjson_mut_obj_get(root, "engine"), "chip");
     }
+    // A preset named in the overrides brings its own values (readEngineSettings()), so the
+    // base profile's values for that model mustn't be read over them; values given
+    // explicitly beside the preset still are.
+    yyjson_val* changesEngine = yyjson_obj_get(changesRoot, "engine");
+    yyjson_mut_val* baseEngine = yyjson_mut_obj_get(root, "engine");
+    if (yyjson_is_obj(changesEngine) && baseEngine != nullptr) {
+        const auto named = [&](const char* key) {
+            return yyjson_obj_get(changesEngine, key) != nullptr;
+        };
+        if (named("lankilaPreset6581")) {
+            yyjson_mut_obj_remove_key(baseEngine, "lankila6581");
+        }
+        if (named("lankilaPreset8580")) {
+            yyjson_mut_obj_remove_key(baseEngine, "lankila8580");
+        }
+        // The values chipValues() covers for each model.
+        if (named("preset6581")) {
+            yyjson_mut_obj_remove_key(baseEngine, "filter6581Curve");
+            yyjson_mut_obj_remove_key(baseEngine, "combinedWaveforms6581");
+            yyjson_mut_obj_remove_key(baseEngine, "residBias6581");
+        }
+        if (named("preset8580")) {
+            yyjson_mut_obj_remove_key(baseEngine, "filter8580Curve");
+            yyjson_mut_obj_remove_key(baseEngine, "combinedWaveforms8580");
+            yyjson_mut_obj_remove_key(baseEngine, "residBias8580");
+        }
+    }
     json::mergeOver(doc.get(), root, changesRoot);
 
     // readProfile() reads immutable values.

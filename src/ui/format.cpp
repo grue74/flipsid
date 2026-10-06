@@ -2,6 +2,8 @@
 
 #include <flipsid/ui/format.h>
 
+#include <flipsid/engines/lankila_presets.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -225,11 +227,27 @@ std::string engineSummary(const EngineSettings& settings)
         text += ", dither";
     }
     text += settings.filter ? ", filter on" : ", filter off";
-    if (settings.preset6581 != Preset6581::Default) {
-        text += ", " + chipWithPreset(settings, ChipModel::Mos6581);
-    }
-    if (settings.preset8580 != Preset8580::Default) {
-        text += ", " + chipWithPreset(settings, ChipModel::Mos8580);
+    if (caps.lankilaFilter) {
+        // A preset names its values; hand-edited ones are spelled out, since no name does.
+        if (settings.lankilaPreset6581 != LankilaPreset::Default) {
+            text += ", " + chipWithPreset(settings, ChipModel::Mos6581);
+            if (settings.lankilaPreset6581 == LankilaPreset::Custom) {
+                text += " (" + lankilaValuesText(settings.lankila6581) + ")";
+            }
+        }
+        if (settings.lankilaPreset8580 != LankilaPreset::Default) {
+            text += ", " + chipWithPreset(settings, ChipModel::Mos8580);
+            if (settings.lankilaPreset8580 == LankilaPreset::Custom) {
+                text += " (" + lankilaValuesText(settings.lankila8580) + ")";
+            }
+        }
+    } else {
+        if (settings.preset6581 != Preset6581::Default) {
+            text += ", " + chipWithPreset(settings, ChipModel::Mos6581);
+        }
+        if (settings.preset8580 != Preset8580::Default) {
+            text += ", " + chipWithPreset(settings, ChipModel::Mos8580);
+        }
     }
     char number[64];
     if (caps.filterCurves && settings.filter6581Curve != defaults.filter6581Curve) {
@@ -269,11 +287,25 @@ std::string engineSummary(const EngineSettings& settings)
 std::string chipWithPreset(const EngineSettings& settings, ChipModel model)
 {
     const bool is8580 = model == ChipModel::Mos8580;
+    const std::string chip(chipName(is8580 ? ChipModel::Mos8580 : ChipModel::Mos6581));
+    if (engineCaps(settings.engine).lankilaFilter) {
+        // Lankila has presets of its own; the SOASC ones mean nothing to it.
+        const LankilaPreset preset =
+            is8580 ? settings.lankilaPreset8580 : settings.lankilaPreset6581;
+        if (preset == LankilaPreset::Default) {
+            return chip;
+        }
+        if (preset == LankilaPreset::Custom) {
+            return chip + " custom";
+        }
+        // Their names start with their model too.
+        return std::string(lankilaPresetName(is8580 ? ChipModel::Mos8580 : ChipModel::Mos6581,
+                                             preset));
+    }
     const bool isDefault = is8580 ? settings.preset8580 == Preset8580::Default
                                   : settings.preset6581 == Preset6581::Default;
     const bool isCustom = is8580 ? settings.preset8580 == Preset8580::Custom
                                  : settings.preset6581 == Preset6581::Custom;
-    const std::string chip(chipName(is8580 ? ChipModel::Mos8580 : ChipModel::Mos6581));
     if (isDefault) {
         return chip;
     }
@@ -295,8 +327,76 @@ std::string chipValuesText(const ChipValues& values, Engine engine)
     case Engine::ReSid:
         std::snprintf(text, sizeof(text), "bias %+.0f mV", values.residBias);
         return text;
+    case Engine::Lankila:
+        // ChipValues holds none of Lankila's values: lankilaValuesText() has them.
+        return {};
     }
     return {};
+}
+
+std::string compactNumber(double value)
+{
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.6g", value);
+    std::string result(text);
+    // printf's "3.3e+06" as the ini writes it: "3.3e6".
+    if (const auto e = result.find('e'); e != std::string::npos) {
+        std::size_t digits = e + 1;
+        const bool negative = digits < result.size() && result[digits] == '-';
+        if (digits < result.size() && (result[digits] == '+' || negative)) {
+            ++digits;
+        }
+        std::size_t zeros = digits;
+        while (zeros + 1 < result.size() && result[zeros] == '0') {
+            ++zeros;
+        }
+        result = result.substr(0, e + 1) + (negative ? "-" : "") + result.substr(zeros);
+    }
+    return result;
+}
+
+std::string lankilaValuesText(const Lankila6581& values)
+{
+    return "distortion " + compactNumber(values.attenuation) + " / " +
+           compactNumber(values.distortionNonlinearity) + ", voice nonlinearity " +
+           compactNumber(values.voiceNonlinearity) + ", Type3 " +
+           compactNumber(values.baseResistance) + " / " + compactNumber(values.offset) + " / " +
+           compactNumber(values.steepness) + " / " + compactNumber(values.minimumFetResistance);
+}
+
+std::string lankilaValuesText(const Lankila8580& values)
+{
+    return "Type4 k " + compactNumber(values.k) + ", b " + compactNumber(values.b);
+}
+
+std::string cutoffText(double hz)
+{
+    char text[32];
+    if (!std::isfinite(hz)) {
+        return "?";
+    }
+    if (hz < 999.5) {
+        std::snprintf(text, sizeof(text), "%.0f Hz", hz);
+    } else if (hz < 9995.0) {
+        std::snprintf(text, sizeof(text), "%.2f kHz", hz / 1000.0);
+    } else {
+        std::snprintf(text, sizeof(text), "%.1f kHz", hz / 1000.0);
+    }
+    return text;
+}
+
+std::string lankilaCutoffsText(const EngineSettings& settings, ChipModel model)
+{
+    std::string text;
+    for (const unsigned fc : lankilaCutoffFcs) {
+        if (!text.empty()) {
+            text += ", ";
+        }
+        const double hz = model == ChipModel::Mos8580 ? lankilaCutoffHz(settings.lankila8580, fc)
+                                                      : lankilaCutoffHz(settings.lankila6581, fc);
+        text += cutoffText(hz);
+    }
+    return text;
 }
 
 std::string headerChips(const TuneInfo& tune)

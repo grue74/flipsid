@@ -29,6 +29,8 @@ call :clone libebur128    git@gitlab.com:dahliazone/pc/extlib/jiixyj-libebur128.
 call :clone libsidplayfp  git@gitlab.com:dahliazone/pc/extlib/libsidplayfp.git         v3.1.1
 call :clone libresidfp    git@gitlab.com:dahliazone/pc/extlib/libresidfp.git           v1.2.2
 call :clone resid         git@gitlab.com:dahliazone/pc/extlib/vice-redit.git           3bf8eff22bc81743d2d5fa089eaf2414bf3ed6e4
+REM Lankila's original resid-fp: a second clone of the libsidplayfp mirror, at an old tag.
+call :clone residfp-2011  git@gitlab.com:dahliazone/pc/extlib/libsidplayfp.git         0.1.1
 call :clone doctest       git@gitlab.com:dahliazone/pc/extlib/doctest.git              v2.5.2
 call :clone trompeloeil   git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git          v49
 
@@ -52,7 +54,8 @@ IF EXIST "%~1\" (
 	)
 )
 echo --- cloning %~1 @ %~3 ---
-git clone --quiet "%~2" "%~1" || ( set /a failed+=1 & exit /b 0 )
+REM LF whatever the user's git config: lib\cmake's patches and hashes match LF text.
+git clone --quiet -c core.autocrlf=false "%~2" "%~1" || ( set /a failed+=1 & exit /b 0 )
 goto :clone_checkout
 
 :clone_update
@@ -66,7 +69,7 @@ exit /b 0
 
 :check
 set missing=0
-for %%D in (SDL3 ocornut-imgui miniaudio yyjson libebur128 libsidplayfp libresidfp resid doctest trompeloeil) do (
+for %%D in (SDL3 ocornut-imgui miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 doctest trompeloeil) do (
 	IF NOT EXIST "%%D\.git" (
 		echo missing: lib/%%D 1>&2
 		set /a missing+=1

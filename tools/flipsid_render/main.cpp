@@ -13,6 +13,7 @@
 
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/engines/tpdf_dither.h>
 #include <flipsid/player/session.h>
 #include <flipsid/player/tune_files.h>
@@ -285,8 +286,25 @@ int run(const Options& options)
                         static_cast<int>(preset.size()), preset.data(), values.filterCurve,
                         combinedWaveformsName(values.combinedWaveforms).data(), values.residBias);
         };
-        printChip(ChipModel::Mos6581, presetName(s.settings.preset6581));
-        printChip(ChipModel::Mos8580, presetName(s.settings.preset8580));
+        if (s.settings.engine == Engine::Lankila) {
+            // Lankila takes none of the values above: its own instead.
+            const Lankila6581& v = s.settings.lankila6581;
+            const std::string_view p6581 =
+                lankilaPresetName(ChipModel::Mos6581, s.settings.lankilaPreset6581);
+            std::printf("6581:     %.*s: attenuation %g, distortion nonlinearity %g, voice "
+                        "nonlinearity %g,\n          base resistance %g, offset %g, steepness "
+                        "%g, minimum FET resistance %g\n",
+                        static_cast<int>(p6581.size()), p6581.data(), v.attenuation,
+                        v.distortionNonlinearity, v.voiceNonlinearity, v.baseResistance,
+                        v.offset, v.steepness, v.minimumFetResistance);
+            const std::string_view p8580 =
+                lankilaPresetName(ChipModel::Mos8580, s.settings.lankilaPreset8580);
+            std::printf("8580:     %.*s: k %g, b %g\n", static_cast<int>(p8580.size()),
+                        p8580.data(), s.settings.lankila8580.k, s.settings.lankila8580.b);
+        } else {
+            printChip(ChipModel::Mos6581, presetName(s.settings.preset6581));
+            printChip(ChipModel::Mos8580, presetName(s.settings.preset8580));
+        }
         const double seconds = static_cast<double>(samples.size() / channels) / options.rate;
         std::printf("rendered: %.1f s in %.2f s (%.0fx real time) to %s (%s)\n", seconds,
                     renderSeconds, renderSeconds > 0.0 ? seconds / renderSeconds : 0.0,
@@ -323,6 +341,9 @@ int main(int argc, char* argv[])
     switch (parseOptions(arguments, options, error)) {
     case Parsed::Help:
         printUsage(stdout);
+        return 0;
+    case Parsed::ListPresets:
+        printPresets(stdout);
         return 0;
     case Parsed::Error:
         std::fprintf(stderr, "flipsid-render: %s\n\n", error.c_str());

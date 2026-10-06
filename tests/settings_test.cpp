@@ -7,6 +7,7 @@
 
 #include <flipsid/common/file_io.h>
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/settings/json.h>
 #include <flipsid/settings/settings.h>
 
@@ -105,6 +106,9 @@ EngineSettings unusualEngine()
     custom.residBias = -1234.5;
     custom.combinedWaveforms = CombinedWaveforms::Weak;
     editChipValues(e, ChipModel::Mos8580, custom);
+    applyLankilaPreset(e, ChipModel::Mos6581,
+                       *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
+    editLankila8580(e, {.k = 6.125, .b = 12.5});
     e.stereo = false;
     return e;
 }
@@ -191,6 +195,141 @@ TEST_CASE("engine settings: every member survives a round trip, with the documen
     CHECK(contains(text, "\"clock\": \"auto\""));
     CHECK(contains(text, "\"preset6581\": \"r4\""));
     CHECK(contains(text, "\"combinedWaveforms6581\": \"strong\""));
+}
+
+TEST_CASE("engine settings: Lankila's presets and values, with the documented names")
+{
+    EngineSettings settings;
+    settings.engine = Engine::Lankila;
+    applyLankilaPreset(settings, ChipModel::Mos6581,
+                       *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
+    const std::string text = writeEngine(settings);
+    CHECK(contains(text, "\"engine\": \"lankila\""));
+    CHECK(contains(text, "\"lankilaPreset6581\": \"grue-6581r4ar-3488\""));
+    CHECK(contains(text, "\"lankilaPreset8580\": \"default\""));
+    CHECK(contains(text, "\"lankila6581\": {"));
+    CHECK(contains(text, "\"voiceNonlinearity\": 0.96"));
+    CHECK(contains(text, "\"baseResistance\": 1450000"));
+    CHECK(contains(text, "\"minimumFetResistance\": 10000"));
+    CHECK(contains(text, "\"lankila8580\": {"));
+    CHECK(contains(text, "\"k\": 5.5"));
+    const EngineRead read = readEngine(text);
+    CHECK(read.notes.empty());
+    CHECK(read.settings == settings);
+
+    // Custom values with a Custom name survive as they are.
+    editLankila6581(settings, {.attenuation = 0.25,
+                               .distortionNonlinearity = 2.0e6,
+                               .voiceNonlinearity = 0.9,
+                               .baseResistance = 1.2e6,
+                               .offset = 3.0e8,
+                               .steepness = 1.007,
+                               .minimumFetResistance = 1.3e4});
+    REQUIRE(settings.lankilaPreset6581 == LankilaPreset::Custom);
+    const EngineRead custom = readEngine(writeEngine(settings));
+    CHECK(custom.notes.empty());
+    CHECK(custom.settings == settings);
+}
+
+TEST_CASE("engine settings: a Lankila preset named alone brings its values; changed values make "
+          "it Custom")
+{
+    const EngineRead named = readEngine(
+        R"({"lankilaPreset6581": "Grue-6581R4AR-3488", "lankilaPreset8580": "trurl-8580r5-1489"})");
+    CHECK(named.notes.empty());
+    CHECK(lankilaPresetKey(ChipModel::Mos6581, named.settings.lankilaPreset6581) ==
+          "grue-6581r4ar-3488");
+    CHECK(lankilaPresetKey(ChipModel::Mos8580, named.settings.lankilaPreset8580) ==
+          "trurl-8580r5-1489");
+    CHECK(named.settings.lankila6581.baseResistance == 1.45e6);
+    CHECK(named.settings.lankila6581.offset == 1.75e8);
+    CHECK(named.settings.lankila8580.k == 5.7);
+
+    // A value given next to the preset overrides it, the rest stays the preset's.
+    const EngineRead edited = readEngine(
+        R"({"lankilaPreset6581": "grue-6581r4ar-3488", "lankila6581": {"steepness": 1.006}})");
+    CHECK(edited.settings.lankilaPreset6581 == LankilaPreset::Custom);
+    CHECK(edited.settings.lankila6581.steepness == 1.006);
+    CHECK(edited.settings.lankila6581.baseResistance == 1.45e6);
+    CHECK(anyNoteMentions(edited.notes, "engine.lankilaPreset6581"));
+
+    // The preset's own values next to its name: still the preset, nothing noted.
+    const EngineRead same = readEngine(
+        R"({"lankilaPreset8580": "trurl-8580r5-3691", "lankila8580": {"k": 6.55, "b": 20}})");
+    CHECK(same.notes.empty());
+    CHECK(lankilaPresetKey(ChipModel::Mos8580, same.settings.lankilaPreset8580) ==
+          "trurl-8580r5-3691");
+
+    // Values alone, with no preset named: the Default preset's name doesn't fit them.
+    const EngineRead valuesOnly = readEngine(R"({"lankila8580": {"k": 7}})");
+    CHECK(valuesOnly.settings.lankilaPreset8580 == LankilaPreset::Custom);
+    CHECK(valuesOnly.settings.lankila8580.k == 7.0);
+    CHECK(valuesOnly.settings.lankila8580.b == 20.0);
+
+    const EngineRead customNamed = readEngine(R"({"lankilaPreset6581": "custom"})");
+    CHECK(customNamed.notes.empty());
+    CHECK(customNamed.settings.lankilaPreset6581 == LankilaPreset::Custom);
+    CHECK(customNamed.settings.lankila6581 == Lankila6581{});
+    // Ignoring case, like every preset key.
+    const EngineRead customCased =
+        readEngine(R"({"lankilaPreset6581": "Custom", "preset8580": "CUSTOM"})");
+    CHECK(customCased.notes.empty());
+    CHECK(customCased.settings.lankilaPreset6581 == LankilaPreset::Custom);
+    CHECK(customCased.settings.preset8580 == Preset8580::Custom);
+
+    // An 8580 preset's key isn't a 6581 preset.
+    const EngineRead unknown = readEngine(
+        R"({"lankilaPreset6581": "trurl-8580r5-1489", "lankilaPreset8580": "nobody"})");
+    CHECK(unknown.settings.lankilaPreset6581 == LankilaPreset::Default);
+    CHECK(unknown.settings.lankilaPreset8580 == LankilaPreset::Default);
+    CHECK(unknown.settings.lankila6581 == Lankila6581{});
+    CHECK(anyNoteMentions(unknown.notes, "engine.lankilaPreset6581: unknown preset"));
+    CHECK(anyNoteMentions(unknown.notes, "engine.lankilaPreset8580: unknown preset"));
+}
+
+TEST_CASE("engine settings: Lankila values out of range keep the preset's and are noted")
+{
+    const EngineRead read = readEngine(R"({"lankilaPreset6581": "grue-6581r4ar-3488",
+        "lankila6581": {"attenuation": 1.5, "voiceNonlinearity": 0.2, "offset": -1,
+                        "steepness": 1.0, "minimumFetResistance": "big",
+                        "baseResistance": 1.3e6},
+        "lankila8580": {"k": 100, "b": -5000}, "engine": "lankila"})");
+    const LankilaPreset6581Info* grue =
+        lankilaPreset6581(*lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
+    REQUIRE(grue != nullptr);
+    const Lankila6581& v = read.settings.lankila6581;
+    CHECK(read.settings.engine == Engine::Lankila);
+    CHECK(v.attenuation == grue->values.attenuation);
+    CHECK(v.voiceNonlinearity == grue->values.voiceNonlinearity);
+    CHECK(v.offset == grue->values.offset);
+    CHECK(v.steepness == grue->values.steepness);
+    CHECK(v.minimumFetResistance == grue->values.minimumFetResistance);
+    CHECK(v.baseResistance == 1.3e6); // the one good value is read
+    CHECK(read.settings.lankila8580 == Lankila8580{});
+    for (const char* key :
+         {"engine.lankila6581.attenuation:", "engine.lankila6581.voiceNonlinearity:",
+          "engine.lankila6581.offset:", "engine.lankila6581.steepness:",
+          "engine.lankila6581.minimumFetResistance:", "engine.lankila8580.k:",
+          "engine.lankila8580.b:"}) {
+        CAPTURE(key);
+        CHECK(anyNoteMentions(read.notes, key));
+    }
+    CHECK(read.settings.lankilaPreset6581 == LankilaPreset::Custom);
+    CHECK(read.settings.lankilaPreset8580 == LankilaPreset::Default);
+
+    const EngineRead wrongType = readEngine(R"({"lankila6581": 3})");
+    CHECK(wrongType.settings.lankila6581 == Lankila6581{});
+    CHECK(anyNoteMentions(wrongType.notes, "engine.lankila6581:"));
+}
+
+TEST_CASE("engine settings: a file from before Lankila's engine reads it as the defaults")
+{
+    const EngineRead read = readEngine(R"({"engine": "resid", "preset6581": "r3"})");
+    CHECK(read.notes.empty());
+    CHECK(read.settings.lankilaPreset6581 == LankilaPreset::Default);
+    CHECK(read.settings.lankilaPreset8580 == LankilaPreset::Default);
+    CHECK(read.settings.lankila6581 == Lankila6581{});
+    CHECK(read.settings.lankila8580 == Lankila8580{});
 }
 
 TEST_CASE("engine settings: a bad member keeps its default and is noted")

@@ -93,6 +93,7 @@ variables:
       - lib/libsidplayfp/
       - lib/libresidfp/
       - lib/resid/
+      - lib/residfp-2011/
       - lib/doctest/
       - lib/trompeloeil/
 

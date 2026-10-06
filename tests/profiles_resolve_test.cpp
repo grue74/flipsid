@@ -2,6 +2,8 @@
 //
 // core/profiles: which profile and clock a tune plays with (DESIGN §4.2).
 
+#include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
@@ -186,6 +188,49 @@ TEST_CASE("resolve: overrides that can't be used are noted and skipped")
     const Profile extra = withOverrides(base, R"({"ciaModel": "8521"})");
     CHECK(extra.extra == R"({"ciaModel":"8521"})");
     CHECK(profileHash(extra) != profileHash(base));
+}
+
+TEST_CASE("resolve: a preset named in the overrides brings its values")
+{
+    Profile base = builtInProfile(ChipModel::Mos6581);
+    applyLankilaPreset(base.engine, ChipModel::Mos6581,
+                       *lankilaPresetFromKey(ChipModel::Mos6581, "trurl-6581r4ar-3789"));
+    editChipValues(base.engine, ChipModel::Mos6581,
+                   {.filterCurve = 0.9,
+                    .combinedWaveforms = CombinedWaveforms::Weak,
+                    .residBias = 300.0});
+    const LankilaPreset grue = *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488");
+    const Lankila6581& grueValues = lankilaPreset6581(grue)->values;
+    std::vector<std::string> notes;
+
+    SUBCASE("Lankila's")
+    {
+        const Profile p = withOverrides(
+            base, R"({"engine": {"lankilaPreset6581": "grue-6581r4ar-3488"}})", &notes);
+        CHECK(notes.empty());
+        CHECK(p.engine.lankilaPreset6581 == grue);
+        CHECK(p.engine.lankila6581 == grueValues);
+        CHECK(p.engine.filter6581Curve == 0.9); // another engine's values stay
+    }
+    SUBCASE("Lankila's, with a value beside it")
+    {
+        const Profile p = withOverrides(
+            base,
+            R"({"engine": {"lankilaPreset6581": "grue-6581r4ar-3488", "lankila6581": {"offset": 2e8}}})",
+            &notes);
+        Lankila6581 expected = grueValues;
+        expected.offset = 2e8;
+        CHECK(p.engine.lankila6581 == expected);
+        CHECK(p.engine.lankilaPreset6581 == LankilaPreset::Custom);
+    }
+    SUBCASE("reSIDfp's and reSID's")
+    {
+        const Profile p = withOverrides(base, R"({"engine": {"preset6581": "r4"}})", &notes);
+        CHECK(notes.empty());
+        CHECK(p.engine.preset6581 == Preset6581::R4Soasc);
+        CHECK(chipValues(p.engine, ChipModel::Mos6581) == chipPreset(Preset6581::R4Soasc)->values);
+        CHECK(p.engine.lankila6581 == base.engine.lankila6581);
+    }
 }
 
 TEST_CASE("profiles file: the preferred clock")

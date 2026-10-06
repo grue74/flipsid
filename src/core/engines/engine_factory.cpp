@@ -3,6 +3,8 @@
 #include <flipsid/engines/engine_factory.h>
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/lankila_builder.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/engines/resid_builder.h>
 
 #include <sidplayfp/SidInfo.h>
@@ -13,8 +15,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace flipsid {
@@ -80,7 +84,43 @@ bool isValid(const EngineSettings& settings, std::string* why)
     if (chipPreset(settings.preset8580) == nullptr && settings.preset8580 != Preset8580::Custom) {
         return fail("unknown 8580 preset");
     }
-    return true;
+    if (lankilaPreset6581(settings.lankilaPreset6581) == nullptr &&
+        settings.lankilaPreset6581 != LankilaPreset::Custom) {
+        return fail("unknown Lankila 6581 preset");
+    }
+    if (lankilaPreset8580(settings.lankilaPreset8580) == nullptr &&
+        settings.lankilaPreset8580 != LankilaPreset::Custom) {
+        return fail("unknown Lankila 8580 preset");
+    }
+    // Every engine's settings are checked, not just the chosen engine's: they're all
+    // stored, and switching engines must not bring out a bad value.
+    const auto checkRange = [&](double value, const ValueRange& range, std::string_view name) {
+        if (inRange(value, range.min, range.max)) {
+            return true;
+        }
+        const auto number = [](double x) {
+            std::array<char, 32> text{};
+            std::snprintf(text.data(), text.size(), "%g", x);
+            return std::string(text.data());
+        };
+        return fail("Lankila " + std::string(name) + " must be " + number(range.min) + ".." +
+                    number(range.max));
+    };
+    const Lankila6581& l6581 = settings.lankila6581;
+    const LankilaRanges6581& r6581 = lankilaRanges6581;
+    const Lankila8580& l8580 = settings.lankila8580;
+    const LankilaRanges8580& r8580 = lankilaRanges8580;
+    return checkRange(l6581.attenuation, r6581.attenuation, "6581 attenuation") &&
+           checkRange(l6581.distortionNonlinearity, r6581.distortionNonlinearity,
+                      "6581 distortion nonlinearity") &&
+           checkRange(l6581.voiceNonlinearity, r6581.voiceNonlinearity,
+                      "6581 voice nonlinearity") &&
+           checkRange(l6581.baseResistance, r6581.baseResistance, "6581 base resistance") &&
+           checkRange(l6581.offset, r6581.offset, "6581 offset") &&
+           checkRange(l6581.steepness, r6581.steepness, "6581 steepness") &&
+           checkRange(l6581.minimumFetResistance, r6581.minimumFetResistance,
+                      "6581 minimum FET resistance") &&
+           checkRange(l8580.k, r8580.k, "8580 k") && checkRange(l8580.b, r8580.b, "8580 b");
 }
 
 CombinedWaveforms combinedWaveformsFor(const EngineSettings& settings,
@@ -112,6 +152,12 @@ std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::str
         builder->bias8580(settings.residBias8580);
         builder->fastSampling(settings.fastSampling);
         builder->dither(settings.dither);
+        return builder;
+    }
+    case Engine::Lankila: {
+        auto builder = std::make_unique<LankilaBuilder>(name);
+        builder->filter6581(settings.lankila6581);
+        builder->filter8580(settings.lankila8580);
         return builder;
     }
     }
@@ -156,6 +202,12 @@ double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uin
         // reSID's cycles_per_sample, rounded to 16 fraction bits: the same for every sampling
         // method, fast ones included (SID::set_sampling_parameters()).
         return std::floor(cpu / rate * 65536.0 + 0.5) / 65536.0;
+    case Engine::Lankila:
+        // resid-fp keeps cycles_per_sample in a float, for both sampling methods
+        // (SIDFP::clock_interpolate() and clock_resample_interpolate()), and the sample
+        // phase in a double (lib/cmake/residfp-2011 patches it), so every step is exact:
+        // the average step is the float quotient itself.
+        return static_cast<float>(static_cast<float>(cpu) / static_cast<float>(rate));
     case Engine::ReSidFp:
         break;
     }

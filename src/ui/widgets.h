@@ -15,9 +15,9 @@ namespace flipsid::ui::widgets {
 
 // A row of adjacent buttons with one selected, filling the available width. Returns
 // true when the user picks another one; `selected` then holds its index. height 0 = a
-// normal frame height.
+// normal frame height. tooltips: one per segment (null for none), or empty.
 bool segmented(const char* id, int& selected, std::span<const char* const> labels,
-               float height = 0.0f);
+               float height = 0.0f, std::span<const char* const> tooltips = {});
 
 enum class Icon {
     Play, Pause, Stop, Previous, Next, Forever, Shuffle, Repeat, RepeatOne, StopAfter,

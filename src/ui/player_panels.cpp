@@ -6,6 +6,7 @@
 #include "widgets.h"
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/fonts.h>
@@ -80,11 +81,12 @@ constexpr const char* notUsedNote = "(not used by this tune)";
 // when the setting doesn't apply to what plays. items() draws the list and returns whether
 // the user picked something else; tooltip() the combo's own tooltip.
 bool notedCombo(const char* id, std::string_view preview, bool used,
-                const std::function<bool()>& items, const std::function<std::string()>& tooltip)
+                const std::function<bool()>& items, const std::function<std::string()>& tooltip,
+                ImGuiComboFlags flags = ImGuiComboFlags_None)
 {
     ImGui::SetNextItemWidth(-FLT_MIN);
     bool picked = false;
-    if (ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview)) {
+    if (ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview | flags)) {
         picked = items();
         ImGui::EndCombo();
     }
@@ -145,6 +147,115 @@ bool presetCombo(const char* id, EngineSettings& settings, Preset current,
                "per revision.";
     };
     return notedCombo(id, presetName(current), used, items, tooltip);
+}
+
+// Lankila's presets for a model: each sets the model's values. Grouped by who measured the
+// chip, in the ini's order; Custom can't be picked, like the SOASC presets' (presetCombo()).
+bool lankilaPresetCombo(const char* id, EngineSettings& settings, ChipModel model)
+{
+    const bool is6581 = model == ChipModel::Mos6581;
+    const LankilaPreset current = is6581 ? settings.lankilaPreset6581 : settings.lankilaPreset8580;
+    const std::size_t count = is6581 ? lankilaPresets6581().size() : lankilaPresets8580().size();
+    const auto info = [&](std::size_t i) -> const LankilaPresetInfo& {
+        return is6581 ? lankilaPresets6581()[i].info : lankilaPresets8580()[i].info;
+    };
+    // A preset's values and where they put the cutoff, for its tooltip.
+    const auto valuesText = [&](const EngineSettings& values) {
+        return (is6581 ? lankilaValuesText(values.lankila6581)
+                       : lankilaValuesText(values.lankila8580)) +
+               "\nCutoff at FC 0, 1024, 2047: " + lankilaCutoffsText(values, model);
+    };
+    const auto items = [&] {
+        bool picked = false;
+        std::string_view group;
+        for (std::size_t i = 0; i < count; ++i) {
+            const LankilaPresetInfo& p = info(i);
+            const std::string_view contributor = lankilaContributor(p.name);
+            if (contributor != group) {
+                group = contributor;
+                ImGui::SeparatorText(std::string(contributor).c_str());
+            }
+            const auto preset = static_cast<LankilaPreset>(i);
+            ImGui::PushID(static_cast<int>(i));
+            // The names are literals, so data() is null-terminated.
+            if (ImGui::Selectable(p.name.data(), preset == current) && preset != current) {
+                applyLankilaPreset(settings, model, preset);
+                picked = true;
+            }
+            if (preset == current) {
+                ImGui::SetItemDefaultFocus();
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                EngineSettings values = settings;
+                applyLankilaPreset(values, model, preset);
+                ImGui::SetTooltip("%s\n%s%s%s", p.about.data(), valuesText(values).c_str(),
+                                  p.section.empty() ? "" : "\nsidplay2.ini: ",
+                                  p.section.data());
+            }
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        ImGui::Selectable("Custom", current == LankilaPreset::Custom, ImGuiSelectableFlags_Disabled);
+        ImGui::SetItemTooltip("Made by changing this chip's values under Advanced");
+        return picked;
+    };
+    const auto tooltip = [&] {
+        const LankilaPresetInfo* p = nullptr;
+        if (is6581 && lankilaPreset6581(current) != nullptr) {
+            p = &lankilaPreset6581(current)->info;
+        } else if (!is6581 && lankilaPreset8580(current) != nullptr) {
+            p = &lankilaPreset8580(current)->info;
+        }
+        const std::string about =
+            p != nullptr ? std::string(p->about) : std::string("Changed by hand under Advanced");
+        return about + "\n" + valuesText(settings) +
+               "\n\nsidplay2-fp's community presets, each fitted to one real chip's measured "
+               "cutoff curve.";
+    };
+    // 23 presets in 9 groups: room for most of them without scrolling.
+    return notedCombo(id, lankilaPresetName(model, current), true, items, tooltip,
+                      ImGuiComboFlags_HeightLargest);
+}
+
+// One of Lankila's values, typed: applies when the field is left, clamped to its range.
+// The model's preset becomes Custom when the value changed. editingFrame: set to the frame
+// count while the field is active.
+template <typename Values>
+bool lankilaValueRow(const LankilaField<Values>& field, EngineSettings& settings,
+                     const Values& values, bool filter, int& editingFrame)
+{
+    rowLabel(std::string(field.label).c_str(), true);
+    // Without the filter only the voice nonlinearity still does something (the DACs).
+    bool filterOnly = true;
+    if constexpr (std::is_same_v<Values, Lankila6581>) {
+        filterOnly = field.value != &Lankila6581::voiceNonlinearity;
+    }
+    ImGui::BeginDisabled(filterOnly && !filter);
+    // Room for a unit on every row, so the fields line up.
+    const float unitWidth = ImGui::CalcTextSize("Hz").x + ImGui::GetStyle().ItemInnerSpacing.x;
+    ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 4.0f,
+                                     ImGui::GetContentRegionAvail().x - unitWidth));
+    double value = values.*field.value;
+    // ImGui applies a typed number when the field is left (LiveEditOnInputScalar is off),
+    // and only then returns true.
+    const bool typed = ImGui::InputDouble(field.id, &value, 0.0, 0.0, field.format,
+                                          ImGuiInputTextFlags_CharsScientific);
+    if (ImGui::IsItemActive()) {
+        editingFrame = ImGui::GetFrameCount();
+    }
+    char range[96];
+    std::snprintf(range, sizeof(range), "%s to %s", compactNumber(field.range.min).c_str(),
+                  compactNumber(field.range.max).c_str());
+    ImGui::SetItemTooltip("%s\nsidplay2.ini's %s, from %s%s%s.\nType a value (3.3e6 works too); it "
+                          "applies when you press Enter or leave the field.",
+                          std::string(field.help).c_str(), std::string(field.iniName).c_str(),
+                          range, field.unit.empty() ? "" : " ", std::string(field.unit).c_str());
+    if (!field.unit.empty()) {
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        textDim(field.unit);
+    }
+    ImGui::EndDisabled();
+    return typed && commitLankilaValue(settings, field, value);
 }
 
 // reSIDfp's combined waveforms strength for a model.
@@ -335,10 +446,15 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             profileName_[length] = '\0';
             profileNameOf_ = profile.id;
         }
+        // Per profile, as the Advanced table: a rename being typed when the panel follows
+        // another profile is dropped.
+        ImGui::PushID(profile.id.c_str());
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##name", "Name", profileName_.data(), profileName_.size());
         profileNameActive_ = ImGui::IsItemActive();
-        if (ImGui::IsItemDeactivatedAfterEdit() && profileName_[0] != '\0') {
+        const bool renamed = ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::PopID();
+        if (renamed && profileName_[0] != '\0') {
             profile.name = profileName_.data();
             changed = true;
         }
@@ -348,10 +464,18 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     ImGui::BeginDisabled(builtIn);
     {
         ScopedFont heading(fonts().semiBold, headingFontSize);
-        static constexpr const char* engines[] = {"reSIDfp", "reSID"};
-        int engine = profile.engine.engine == Engine::ReSidFp ? 0 : 1;
-        if (widgets::segmented("engine", engine, engines, std::round(ImGui::GetFrameHeight() * 2.0f))) {
-            profile.engine.engine = engine == 0 ? Engine::ReSidFp : Engine::ReSid;
+        static constexpr const char* engines[] = {"reSIDfp", "reSID", "Lankila"};
+        static_assert(std::size(engines) == allEngines.size());
+        static constexpr const char* tooltips[] = {
+            "libsidplayfp's reSIDfp: today's model, fitted to sampled chips",
+            "Classic reSID 1.0, as in VICE",
+            ("Antti Lankila's original resid-fp, sidplay2-fp's engine (from libsidplayfp "
+             "0.1.1), with its community filter presets: Grue's, Trurl's and others'")};
+        int engine = static_cast<int>(std::ranges::find(allEngines, profile.engine.engine) -
+                                      allEngines.begin());
+        if (widgets::segmented("engine", engine, engines, std::round(ImGui::GetFrameHeight() * 2.0f),
+                               tooltips)) {
+            profile.engine.engine = allEngines[static_cast<std::size_t>(engine)];
             changed = true;
         }
     }
@@ -359,24 +483,49 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     if (player.switchingEngine) {
         textDim("Switching\xE2\x80\xA6 the new engine is catching up with the tune.");
     } else if (view.playing.abEngine) {
+        const Engine comparing = *view.playing.abEngine;
+        const Engine base = view.playing.engine.value_or(profile.engine.engine);
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Comparing: playing with %s.",
-                           engineName(*view.playing.abEngine).data());
+                           engineName(comparing).data());
         ImGui::SameLine();
         if (ImGui::SmallButton("Back")) {
-            commands.toggleEngine = true;
+            commands.endCompare = true;
         }
         ImGui::SetItemTooltip("Play with the profile's engine again");
-    } else if (player.tune) {
-        // A comparison, not an edit: the profile keeps its engine (DESIGN §4.2).
-        const Engine other = profile.engine.engine == Engine::ReSidFp ? Engine::ReSid : Engine::ReSidFp;
-        char label[48];
-        std::snprintf(label, sizeof(label), "Compare with %s", engineName(other).data());
-        if (ImGui::SmallButton(label)) {
-            commands.toggleEngine = true;
+        // The third engine, so all three can be heard without going back first.
+        for (const Engine other : compareEngines(base)) {
+            if (other == comparing) {
+                continue;
+            }
+            ImGui::SameLine();
+            ImGui::PushID(static_cast<int>(other));
+            if (ImGui::SmallButton(engineName(other).data())) {
+                commands.compareEngine = other;
+            }
+            ImGui::SetItemTooltip("Compare with %s instead", engineName(other).data());
+            ImGui::PopID();
         }
-        ImGui::SetItemTooltip("Plays the tune with the other engine for a moment, without changing "
-                              "the profile");
+    } else if (player.tune && view.playing.engine) {
+        // A comparison, not an edit: the profile keeps its engine (DESIGN §4.2). It's of
+        // what plays, which may not be the profile shown.
+        ImGui::AlignTextToFramePadding();
+        if (profile.id == view.playing.id) {
+            textDim("Compare with");
+        } else {
+            textDim("Compare \"" + std::string(view.playing.name) + "\" with");
+        }
+        for (const Engine other : compareEngines(*view.playing.engine)) {
+            ImGui::SameLine();
+            ImGui::PushID(static_cast<int>(other));
+            if (ImGui::SmallButton(engineName(other).data())) {
+                commands.compareEngine = other;
+            }
+            ImGui::SetItemTooltip("Plays the tune with %s for a moment, without changing the "
+                                  "profile",
+                                  engineName(other).data());
+            ImGui::PopID();
+        }
     }
     ImGui::Spacing();
 
@@ -385,8 +534,15 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     const bool is6581 = model == ChipModel::Mos6581;
     const std::array<ChipModel, 1> chip{model};
     const EngineControls controls = engineControls(profile.engine, chip);
-    const auto labels = {"Sampling", "Filter", "Chip", "Preset", "Clock",
-                         "Digis",    "Curve",  "Waveforms", "Bias"};
+    // Lankila's long labels widen the column only when its rows are shown; both tables
+    // take the same list, so their columns line up.
+    const auto baseLabels = {"Sampling", "Filter", "Chip",      "Preset", "Clock",
+                             "Digis",    "Curve",  "Waveforms", "Bias"};
+    const auto lankilaLabels = {"Sampling", "Filter", "Chip",      "Preset", "Clock",
+                                "Digis",    "Curve",  "Waveforms", "Bias",   "Voice nonlinearity",
+                                "Distortion point", "Base resistance", "Minimum FET", "Cutoff"};
+    const std::initializer_list<const char*> labels =
+        controls.lankilaFilter ? lankilaLabels : baseLabels;
 
     ImGui::BeginDisabled(builtIn);
     if (beginDetailsTable("engine", labels)) {
@@ -424,9 +580,13 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         ImGui::SetItemTooltip("Every tune plays on this chip with this profile. The tune's "
                               "header picks the profile (Defaults below).");
 
-        // Every preset has values for both engines, so both offer all of them.
+        // Every SOASC preset has values for reSIDfp and reSID, so both offer all of them;
+        // Lankila has its own.
         rowLabel("Preset", true);
-        if (is6581) {
+        if (controls.lankilaFilter) {
+            changed |= lankilaPresetCombo(is6581 ? "##lankila6581" : "##lankila8580",
+                                          profile.engine, model);
+        } else if (is6581) {
             changed |= presetCombo("##preset6581", profile.engine, profile.engine.preset6581,
                                    presets6581, true);
         } else {
@@ -455,7 +615,15 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
 
     // What the presets are made of. Changing one makes the preset Custom.
     ImGui::Spacing();
-    if (ImGui::CollapsingHeader("Advanced") && beginDetailsTable("advanced", labels)) {
+    // A Lankila value applies in the frame its field is left or the next; a click on the
+    // header's arrow collapses it on that same mouse-down, so the table stays for those
+    // frames (a flash) rather than dropping the typed number.
+    const bool advancedOpen = ImGui::CollapsingHeader("Advanced");
+    const bool committing = ImGui::GetFrameCount() - lankilaEditingFrame_ <= 2;
+    if ((advancedOpen || committing) && beginDetailsTable("advanced", labels)) {
+        // Per profile: a field being typed in when the panel follows another profile is
+        // dropped, not applied to that one.
+        ImGui::PushID(profile.id.c_str());
         const auto chipSlider = [&](const char* label, const char* id, double ChipValues::*field,
                                     float min, float max, const char* format) {
             rowLabel(label, true);
@@ -466,9 +634,11 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         if (controls.filterCurves) {
             ImGui::BeginDisabled(!controls.filterTuning);
             chipSlider("Curve", "##curve", &ChipValues::filterCurve, 0.0f, 1.0f, "%.2f");
-            ImGui::SetItemTooltip(is6581 ? "Filter centre frequency: 0 dark, 1 bright"
+            ImGui::SetItemTooltip("%s\n%s+click to type a value.",
+                                  is6581 ? "Filter centre frequency: 0 dark, 1 bright"
                                          : "Filter centre frequency: 0 bright, 1 dark "
-                                           "(the other way round from the 6581)");
+                                           "(the other way round from the 6581)",
+                                  widgets::commandKeyName());
             ImGui::EndDisabled();
         }
         if (controls.combinedWaveforms) {
@@ -490,6 +660,33 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             }
             ImGui::EndDisabled();
         }
+        if (controls.lankilaFilter) {
+            // Typed, not dragged: the values span decades, and the ini's users know them as
+            // numbers. Each applies when its field is left (Enter, Tab or a click
+            // elsewhere), so a half-typed number never restarts the engine.
+            if (is6581) {
+                for (const LankilaField<Lankila6581>& field : lankilaFields6581()) {
+                    changed |= lankilaValueRow(field, profile.engine, profile.engine.lankila6581,
+                                               controls.filterTuning, lankilaEditingFrame_);
+                }
+            } else {
+                for (const LankilaField<Lankila8580>& field : lankilaFields8580()) {
+                    changed |= lankilaValueRow(field, profile.engine, profile.engine.lankila8580,
+                                               controls.filterTuning, lankilaEditingFrame_);
+                }
+            }
+            rowLabel("Cutoff");
+            const std::string cutoffs = lankilaCutoffsText(profile.engine, model);
+            ImGui::BeginDisabled(!controls.filterTuning);
+            textDim(cutoffs);
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip("Where the filter cuts off at FC 0, 1024 and 2047, from these "
+                                  "values%s",
+                                  is6581 ? ", for quiet signals: louder ones through the filter "
+                                           "raise it, as on the real 6581"
+                                         : "");
+        }
+        ImGui::PopID();
         ImGui::EndTable();
     }
 
@@ -504,7 +701,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         profile = defaults;
         changed = true;
     }
-    ImGui::SetItemTooltip("This chip's default settings; the name stays");
+    ImGui::SetItemTooltip("This chip's default settings, every engine's values included; "
+                          "the name stays");
     ImGui::EndDisabled();
     ImGui::EndDisabled(); // builtIn
 

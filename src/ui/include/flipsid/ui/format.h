@@ -41,16 +41,36 @@ std::string_view stateName(PlayState state);       // "Playing", ...
 // The settings in a line, for the log: "reSID resample, filter on, chip Auto, clock
 // Auto", plus whatever is switched on or differs from the defaults and applies to the
 // engine: "reSID interpolate fast, dither, filter on, 6581R3 (SOASC), 6581 bias 700 mV,
-// ...". A preset other than Default is named ("8580 custom" when edited by hand).
+// ...". A preset other than Default is named ("8580 custom" when edited by hand). Lankila
+// names its own presets, and spells out a custom model's values.
 std::string engineSummary(const EngineSettings& settings);
 
 // A chip model with its preset from the settings: "6581" for Default, "6581R3 (SOASC)",
-// "6581 custom". model is Mos6581 or Mos8580.
+// "6581 custom"; with Lankila, its own preset: "6581R4AR 3488 (Grue)". model is Mos6581 or
+// Mos8580.
 std::string chipWithPreset(const EngineSettings& settings, ChipModel model);
 
 // The part of a model's settings that the engine uses: "curve 0.60, average combined
-// waveforms" (reSIDfp), "bias +700 mV" (reSID).
+// waveforms" (reSIDfp), "bias +700 mV" (reSID); empty for Lankila, whose values are its own
+// (lankilaValuesText()).
 std::string chipValuesText(const ChipValues& values, Engine engine);
+
+// A number as short as it stays exact to six digits, exponents as sidplay2.ini writes
+// them: "0.5", "3.3e6", "1.0055", "1.2e10".
+std::string compactNumber(double value);
+
+// Lankila's values for a model, in sidplay2.ini's order and groups: "distortion 0.5 / 3.3e6,
+// voice nonlinearity 0.96, Type3 1.45e6 / 1.75e8 / 1.0055 / 10000"; "Type4 k 5.5, b 20".
+std::string lankilaValuesText(const Lankila6581& values);
+std::string lankilaValuesText(const Lankila8580& values);
+
+// A frequency, three digits: "249 Hz", "2.84 kHz", "21.0 kHz".
+std::string cutoffText(double hz);
+
+// Where Lankila's filter cuts off for a model at the FC values the Engine panel shows
+// (lankilaCutoffHz()): "249 Hz, 1.06 kHz, 21.0 kHz". model is Mos6581 or Mos8580.
+inline constexpr unsigned lankilaCutoffFcs[] = {0, 1024, 2047};
+std::string lankilaCutoffsText(const EngineSettings& settings, ChipModel model);
 
 // The chips a tune's header asks for, e.g. "6581", "8580 + 8580".
 std::string headerChips(const TuneInfo& tune);
@@ -73,7 +93,9 @@ struct PlayingProfile {
     std::string_view name;
     ProfileSource source = ProfileSource::UnknownChip;
     ClockSource clockSource = ClockSource::Preferred;
-    std::optional<Engine> abEngine; // Tab: this engine instead of the profile's
+    std::optional<Engine> abEngine; // A/B: this engine instead of the profile's
+    // The playing profile's own engine, which A/B compares with; nullopt: none known.
+    std::optional<Engine> engine;
 };
 
 // Where a tune's profile came from: "the default for 6581 tunes", "the default for an

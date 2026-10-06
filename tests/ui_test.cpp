@@ -4,9 +4,11 @@
 // window drawn by ImGui with a stand-in renderer.
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/ui/context.h>
+#include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/theme.h>
@@ -190,7 +192,10 @@ Commands press(HeadlessImGui& imgui, MainWindow& window, const PlayerSnapshot& p
     if (!commands.seekMs) {
         commands.seekMs = after.seekMs;
     }
-    commands.toggleEngine |= after.toggleEngine;
+    if (!commands.compareEngine) {
+        commands.compareEngine = after.compareEngine;
+    }
+    commands.endCompare |= after.endCompare;
     return commands;
 }
 
@@ -202,7 +207,8 @@ TEST_CASE("ui: the main window draws with and without a tune, and docks every pa
         const Commands commands = imgui.frame(window);
         CHECK_FALSE(commands.openFile);
         CHECK_FALSE(commands.quit);
-        CHECK_FALSE(commands.toggleEngine);
+        CHECK_FALSE(commands.compareEngine.has_value());
+        CHECK_FALSE(commands.endCompare);
         CHECK_FALSE(commands.seekMs.has_value());
     }
 
@@ -264,6 +270,9 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     custom.model = ChipModel::Mos8580;
     custom.engine.preset8580 = Preset8580::Custom;
     custom.engine.filter = false;
+    // Lankila, with its 8580 values typed by hand: its fields draw, greyed without the filter.
+    custom.engine.engine = Engine::Lankila;
+    editLankila8580(custom.engine, Lankila8580{.k = 6.0, .b = 30.0});
     const std::string customId = set.add(custom);
     set.setDefault(ChipModel::Mos6581, r2Id);
 
@@ -282,11 +291,13 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     // Open "Advanced" and "Defaults", as clicks would.
     panel->StateStorage.SetInt(panel->GetID("Advanced"), 1);
     panel->StateStorage.SetInt(panel->GetID("Defaults"), 1);
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid}) {
+    for (const Engine engine : allEngines) {
         const std::string name(engineName(engine));
         CAPTURE(name);
         Profile changed = *set.find(r2Id);
         changed.engine.engine = engine;
+        applyLankilaPreset(changed.engine, ChipModel::Mos6581,
+                           *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
         set.update(changed);
         for (int i = 0; i < 3; ++i) {
             CHECK_FALSE(anyProfileCommand(frame()));
@@ -309,6 +320,59 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     // Without profiles, it says so.
     view = ProfilesView{};
     CHECK_FALSE(anyProfileCommand(frame()));
+}
+
+TEST_CASE("ui: the engine buttons' tooltips leave ImGui's stacks balanced")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    // Count ImGui's recoverable errors (a font pushed in a window and popped after it
+    // ended was one) rather than asserting on them. Only its error tooltip counts them.
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    PlayerSnapshot snapshot = playingSnapshot();
+    ProfileSet set;
+    Profile profile;
+    profile.name = "Mine";
+    const std::string id = set.add(profile);
+    ProfilesView view;
+    view.profiles = &set;
+    view.playing.id = id;
+    view.playing.name = profile.name;
+    const auto frame = [&] {
+        imgui.frame(window, snapshot, openOutput(), view);
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
+    REQUIRE(panel != nullptr);
+
+    // The Lankila segment (widgets::segmented() pushes the control's id, then the index).
+    const int index = 2;
+    const ImGuiID segments = ImHashStr("engine", 0, panel->ID);
+    const ImGuiID lankila = ImHashStr("Lankila", 0, ImHashData(&index, sizeof(index), segments));
+    const float x = panel->InnerRect.Max.x - 20.0f;
+    std::optional<float> over;
+    for (float y = panel->InnerRect.Min.y; y < panel->InnerRect.Max.y && !over; y += 4.0f) {
+        io.AddMousePosEvent(x, y);
+        CHECK(frame() == 0);
+        if (ImGui::GetCurrentContext()->HoveredId == lankila) {
+            over = y;
+        }
+    }
+    REQUIRE(over);
+    // Rest there until the tooltip shows, and a while after.
+    for (int i = 0; i < 90; ++i) {
+        CHECK(frame() == 0);
+    }
+    ImGuiWindow* tooltip = ImGui::FindWindowByName("##Tooltip_00");
+    REQUIRE(tooltip != nullptr);
+    CHECK(tooltip->Active);
+    // Wrapped, not one line across the window.
+    CHECK(tooltip->Size.x < 0.5f * io.DisplaySize.x);
 }
 
 TEST_CASE("ui: closing panels gives their room to the others, not a hole")
@@ -413,7 +477,7 @@ TEST_CASE("ui: the player's keys")
     CHECK(press(imgui, window, playing, ImGuiKey_RightArrow).nextSubtune);
 
     // Tab doesn't compare the engines any more: it goes round the lists (library panels test).
-    CHECK_FALSE(press(imgui, window, playing, ImGuiKey_Tab).toggleEngine);
+    CHECK_FALSE(press(imgui, window, playing, ImGuiKey_Tab).compareEngine.has_value());
 
     // A seek makes the player busy at once (it holds the output) until the new position
     // is heard. Before that, a second press adds up.

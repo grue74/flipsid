@@ -39,7 +39,8 @@ if [[ "$found" != "$known" ]]; then
 	exit 1
 fi
 
-templateHash="$(shasum -a 256 "$SRC/siddefs.h.in" | cut -d' ' -f1)"
+# As LF text, like configure hashes it (a Windows clone may have CRLF).
+templateHash="$(tr -d '\r' < "$SRC/siddefs.h.in" | shasum -a 256 | cut -d' ' -f1)"
 # The pin, not the clone's HEAD: configure checks that the clone is at the pin.
 pin="$(sed -n 's/^[[:space:]]*"resid|[^|]*|\([0-9a-f]*\)".*/\1/p' \
 	"$HERE/../../fetch_externals.sh")"

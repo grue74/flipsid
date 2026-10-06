@@ -4,6 +4,8 @@
 
 #include <flipsid/engines/engine_factory.h>
 #include <flipsid/engines/engine_settings.h>
+#include <flipsid/engines/lankila_builder.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/engines/resid_builder.h>
 
 #include <doctest/doctest.h>
@@ -11,9 +13,11 @@
 #include <sidplayfp/sidplayfp.h>
 
 #include <array>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace flipsid {
 namespace {
@@ -36,6 +40,16 @@ TEST_CASE("engines have names and say what they support")
     CHECK(classic.bias);
     CHECK_FALSE(classic.filterCurves);
     CHECK_FALSE(classic.combinedWaveforms);
+    CHECK_FALSE(classic.lankilaFilter);
+
+    CHECK(engineName(Engine::Lankila) == "Lankila");
+    constexpr EngineCaps lankila = engineCaps(Engine::Lankila);
+    CHECK(lankila.lankilaFilter);
+    CHECK_FALSE(lankila.dither);
+    CHECK_FALSE(lankila.fastSampling);
+    CHECK_FALSE(lankila.bias);
+    CHECK_FALSE(lankila.filterCurves);
+    CHECK_FALSE(lankila.combinedWaveforms);
 }
 
 TEST_CASE("EngineSettings compare by value")
@@ -47,7 +61,7 @@ TEST_CASE("EngineSettings compare by value")
     CHECK_FALSE(a == b);
 }
 
-TEST_CASE("sameSound ignores only the sample rate")
+TEST_CASE("sameSound ignores the sample rate and what the engine doesn't use")
 {
     EngineSettings a;
     EngineSettings b;
@@ -62,22 +76,58 @@ TEST_CASE("sameSound ignores only the sample rate")
     b.filter6581Curve = 0.25;
     CHECK_FALSE(sameSound(a, b));
     b = a;
-    b.residBias8580 = -500.0;
-    CHECK_FALSE(sameSound(a, b));
-    b = a;
     b.combinedWaveforms6581 = CombinedWaveforms::Strong;
     CHECK_FALSE(sameSound(a, b));
     b = a;
     b.combinedWaveforms8580 = CombinedWaveforms::Weak;
     CHECK_FALSE(sameSound(a, b));
     // A preset's name alone changes nothing audible, but the UI shows what the playing
-    // session was made with, so it counts.
+    // session was made with, so it counts. reSIDfp and reSID share these.
     b = a;
     b.preset6581 = Preset6581::Custom;
     CHECK_FALSE(sameSound(a, b));
     b = a;
     b.preset8580 = Preset8580::Custom;
     CHECK_FALSE(sameSound(a, b));
+
+    // Another engine's members don't count (a profile carries them while A/B plays this
+    // engine), but they do on the engine that uses them.
+    SUBCASE("reSIDfp ignores reSID's and Lankila's")
+    {
+        b = a;
+        b.residBias8580 = -500.0;
+        b.dither = true;
+        b.fastSampling = true;
+        b.lankilaPreset6581 = LankilaPreset::Custom;
+        b.lankila6581.offset *= 2.0;
+        b.lankila8580.k = 5.0;
+        CHECK(sameSound(a, b));
+    }
+    SUBCASE("reSID uses its bias, not the curves or Lankila's")
+    {
+        a.engine = Engine::ReSid;
+        b = a;
+        b.residBias8580 = -500.0;
+        CHECK_FALSE(sameSound(a, b));
+        b = a;
+        b.filter6581Curve = 0.25;
+        b.lankilaPreset8580 = LankilaPreset::Custom;
+        CHECK(sameSound(a, b));
+    }
+    SUBCASE("Lankila uses its own")
+    {
+        a.engine = Engine::Lankila;
+        b = a;
+        b.lankila6581.offset *= 2.0;
+        CHECK_FALSE(sameSound(a, b));
+        b = a;
+        b.lankilaPreset6581 = LankilaPreset::Custom;
+        CHECK_FALSE(sameSound(a, b));
+        b = a;
+        b.filter6581Curve = 0.25;
+        b.residBias6581 = 500.0;
+        CHECK(sameSound(a, b));
+    }
 }
 
 TEST_CASE("isValid checks the numeric ranges")
@@ -133,6 +183,78 @@ TEST_CASE("isValid checks the numeric ranges")
         CHECK(why.find("8580 filter bias") != std::string::npos);
         settings.residBias8580 = nan;
         CHECK_FALSE(isValid(settings));
+    }
+    SUBCASE("Lankila values")
+    {
+        // Every value at both ends passes, and just outside them and NaN fail, naming it.
+        struct Value6581 {
+            double Lankila6581::*value;
+            ValueRange range;
+            std::string_view name;
+        };
+        const LankilaRanges6581& r = lankilaRanges6581;
+        const Value6581 values6581[] = {
+            {&Lankila6581::attenuation, r.attenuation, "attenuation"},
+            {&Lankila6581::distortionNonlinearity, r.distortionNonlinearity, "distortion"},
+            {&Lankila6581::voiceNonlinearity, r.voiceNonlinearity, "voice nonlinearity"},
+            {&Lankila6581::baseResistance, r.baseResistance, "base resistance"},
+            {&Lankila6581::offset, r.offset, "offset"},
+            {&Lankila6581::steepness, r.steepness, "steepness"},
+            {&Lankila6581::minimumFetResistance, r.minimumFetResistance, "FET"},
+        };
+        for (const Value6581& value : values6581) {
+            CAPTURE(value.name);
+            const Lankila6581 defaults;
+            CHECK(defaults.*value.value >= value.range.min);
+            CHECK(defaults.*value.value <= value.range.max);
+            for (const double ok : {value.range.min, value.range.max}) {
+                settings.lankila6581 = defaults;
+                settings.lankila6581.*value.value = ok;
+                CHECK(isValid(settings));
+            }
+            const double outside[] = {value.range.min - std::abs(value.range.min) * 0.01 - 1e-9,
+                                      value.range.max + std::abs(value.range.max) * 0.01, nan};
+            for (const double bad : outside) {
+                settings.lankila6581 = defaults;
+                settings.lankila6581.*value.value = bad;
+                CHECK_FALSE(isValid(settings, &why));
+                CHECK(why.find("Lankila 6581") != std::string::npos);
+                CHECK(why.find(value.name) != std::string::npos);
+            }
+            settings.lankila6581 = defaults;
+        }
+        const LankilaRanges8580& r8580 = lankilaRanges8580;
+        settings.lankila8580 = {.k = r8580.k.max, .b = r8580.b.min};
+        CHECK(isValid(settings));
+        settings.lankila8580 = {.k = r8580.k.min, .b = r8580.b.max};
+        CHECK(isValid(settings));
+        settings.lankila8580.b = -1.0; // a negative cutoff makes the 8580 filter unstable
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("Lankila 8580 b") != std::string::npos);
+        settings.lankila8580 = {.k = nan, .b = 20.0};
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("Lankila 8580 k") != std::string::npos);
+        // The range text is readable: "100000..1e+08", not 100000000.000000.
+        settings.lankila8580 = {};
+        settings.lankila6581.distortionNonlinearity = 0.0;
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("100000..1e+08") != std::string::npos);
+    }
+    SUBCASE("Lankila presets")
+    {
+        settings.lankilaPreset6581 = LankilaPreset::Custom;
+        settings.lankilaPreset8580 = LankilaPreset::Custom;
+        CHECK(isValid(settings));
+        settings.lankilaPreset6581 = static_cast<LankilaPreset>(lankilaPresets6581().size() - 1);
+        settings.lankilaPreset8580 = static_cast<LankilaPreset>(lankilaPresets8580().size() - 1);
+        CHECK(isValid(settings));
+        settings.lankilaPreset6581 = static_cast<LankilaPreset>(lankilaPresets6581().size());
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("Lankila 6581 preset") != std::string::npos);
+        settings.lankilaPreset6581 = LankilaPreset::Default;
+        settings.lankilaPreset8580 = static_cast<LankilaPreset>(lankilaPresets8580().size());
+        CHECK_FALSE(isValid(settings, &why));
+        CHECK(why.find("Lankila 8580 preset") != std::string::npos);
     }
     SUBCASE("enums")
     {
@@ -247,6 +369,18 @@ TEST_CASE("makeBuilder makes the engine's builder")
         CHECK(credits.find("Dag Lem") != std::string::npos);
         CHECK(credits.find("1.0-pre2") != std::string::npos);
         CHECK(builder->usedDevices() == 0); // chips come with the tune
+    }
+    SUBCASE("Lankila")
+    {
+        settings.engine = Engine::Lankila;
+        const std::unique_ptr<sidbuilder> builder = makeBuilder(settings, error);
+        REQUIRE(builder != nullptr);
+        CHECK(dynamic_cast<LankilaBuilder*>(builder.get()) != nullptr);
+        CHECK(std::string(builder->name()) == "Lankila");
+        const std::string credits = builder->credits();
+        CHECK(credits.find("Lankila") != std::string::npos);
+        CHECK(credits.find("0.16vice") != std::string::npos);
+        CHECK(builder->usedDevices() == 0);
     }
     SUBCASE("invalid settings")
     {

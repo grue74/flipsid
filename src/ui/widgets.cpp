@@ -2,6 +2,7 @@
 
 #include "widgets.h"
 
+#include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
 
 #include <imgui_internal.h> // ImFormatString
@@ -12,7 +13,8 @@
 
 namespace flipsid::ui::widgets {
 
-bool segmented(const char* id, int& selected, std::span<const char* const> labels, float height)
+bool segmented(const char* id, int& selected, std::span<const char* const> labels, float height,
+               std::span<const char* const> tooltips)
 {
     const auto count = static_cast<int>(labels.size());
     if (count == 0) {
@@ -48,6 +50,21 @@ bool segmented(const char* id, int& selected, std::span<const char* const> label
         if (ImGui::Button(labels[static_cast<std::size_t>(i)], ImVec2(w, height)) && !isSelected) {
             selected = i;
             changed = true;
+        }
+        if (static_cast<std::size_t>(i) < tooltips.size() &&
+            tooltips[static_cast<std::size_t>(i)] != nullptr) {
+            if (ImGui::BeginItemTooltip()) {
+                {
+                    // The caller may have pushed a heading font for the labels; tooltips
+                    // are body text. Its own scope: the font has to be popped before the
+                    // tooltip window ends.
+                    ScopedFont body(fonts().regular, bodyFontSize);
+                    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+                    ImGui::TextUnformatted(tooltips[static_cast<std::size_t>(i)]);
+                    ImGui::PopTextWrapPos();
+                }
+                ImGui::EndTooltip();
+            }
         }
         ImGui::PopID();
         if (isSelected) {

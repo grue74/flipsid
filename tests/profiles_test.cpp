@@ -5,6 +5,7 @@
 #include "fixtures/temp_dir.h"
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
 #include <flipsid/profiles/profile_store.h>
 
@@ -502,6 +503,83 @@ TEST_CASE("profile store: a save keeps what another flipSID added to the file si
     const std::string saved = readText(file);
     CHECK(contains(saved, "\"ciaModel\": \"8521\""));
     CHECK(contains(saved, "\"gainDb\": 1.5"));
+}
+
+TEST_CASE("profiles: Lankila's engine leaves the hashes of profiles from before it alone")
+{
+    // Taken before Lankila's members were added (2026-10-06): a change here changes the
+    // hash of every profile a user has, and everything keyed by it.
+    CHECK(profileHash(builtInProfile(ChipModel::Mos6581)) == "fnv1a64:17113bac35303e7c");
+    CHECK(profileHash(builtInProfile(ChipModel::Mos8580)) == "fnv1a64:445129c732f98862");
+    CHECK(profileHash(unusualProfile()) == "fnv1a64:1d0de8489a9f5163");
+
+    const Profile base = unusualProfile();
+    const std::string hash = profileHash(base);
+    SUBCASE("the preset names don't count")
+    {
+        Profile other = base;
+        other.engine.lankilaPreset6581 = LankilaPreset::Custom;
+        other.engine.lankilaPreset8580 = LankilaPreset::Custom;
+        CHECK(profileHash(other) == hash);
+    }
+    SUBCASE("the values do, and so does the engine")
+    {
+        Profile other = base;
+        applyLankilaPreset(other.engine, ChipModel::Mos6581,
+                           *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
+        const std::string grue = profileHash(other);
+        CHECK(grue != hash);
+        other.engine.lankila6581.steepness = 1.0056;
+        CHECK(profileHash(other) != grue);
+        other = base;
+        editLankila8580(other.engine, {.k = 5.7, .b = 20.0});
+        CHECK(profileHash(other) != hash);
+        other = base;
+        other.engine.engine = Engine::Lankila;
+        CHECK(profileHash(other) != hash);
+    }
+    SUBCASE("a newer version's member inside the default values counts")
+    {
+        const Profile builtIn = builtInProfile(ChipModel::Mos6581);
+        Profile other = builtIn;
+        other.extra = R"({"engine":{"lankila6581":{"newKnob":1}}})";
+        CHECK(profileHash(other) != profileHash(builtIn));
+        other.extra = R"({"engine":{"lankila8580":{"newKnob":1}}})";
+        CHECK(profileHash(other) != profileHash(builtIn));
+    }
+}
+
+TEST_CASE("profiles: Lankila's members round trip, and a file without them reads as defaults")
+{
+    Profile profile = unusualProfile();
+    profile.engine.engine = Engine::Lankila;
+    applyLankilaPreset(profile.engine, ChipModel::Mos6581,
+                       *lankilaPresetFromKey(ChipModel::Mos6581, "trurl-6581r4ar-3789"));
+    editLankila8580(profile.engine, {.k = 6.0, .b = 30.0});
+    ProfileSet set;
+    set.add(profile);
+    const std::string saved = serializeProfiles(set);
+    CHECK(contains(saved, "\"lankilaPreset6581\": \"trurl-6581r4ar-3789\""));
+    CHECK(contains(saved, "\"lankilaPreset8580\": \"custom\""));
+    const ProfilesRead read = parse(saved);
+    CHECK(read.notes.empty());
+    REQUIRE(read.profiles.userProfiles().size() == 1);
+    CHECK(read.profiles == set);
+    CHECK(read.profiles.userProfiles()[0].extra.empty());
+
+    // As a profile from before them was written: no Lankila members at all.
+    const ProfilesRead old = parse(R"({ "schema": 1, "profiles": [
+        { "id": "a", "name": "A", "schema": 1, "model": "6581", "gainDb": 0,
+          "engine": { "engine": "resid", "preset6581": "r4" } }
+    ] })");
+    CHECK(old.notes.empty());
+    REQUIRE(old.profiles.userProfiles().size() == 1);
+    const Profile& oldProfile = old.profiles.userProfiles()[0];
+    CHECK(oldProfile.engine.lankilaPreset6581 == LankilaPreset::Default);
+    CHECK(oldProfile.engine.lankilaPreset8580 == LankilaPreset::Default);
+    CHECK(oldProfile.engine.lankila6581 == Lankila6581{});
+    CHECK(oldProfile.engine.lankila8580 == Lankila8580{});
+    CHECK(oldProfile.extra.empty());
 }
 
 } // namespace flipsid

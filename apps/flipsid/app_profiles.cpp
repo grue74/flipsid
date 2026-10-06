@@ -114,7 +114,16 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
     ResolveRequest request;
     request.header = {query.chip, query.clock};
     playingProfile_ = resolveProfile(*profiles_, request);
+    // Comparing with the engine the profile plays anyway is no comparison (its engine was
+    // changed to the compared one, or the next tune's profile uses it): back to the profile's.
+    if (abEngine_ && *abEngine_ == playingProfile_.profile.engine.engine) {
+        abEngine_.reset();
+        logInfo("engine: back to the profile's");
+        installProfiles();
+        view.playing.abEngine.reset();
+    }
     view.playing.id = playingProfile_.profile.id;
+    view.playing.engine = playingProfile_.profile.engine.engine;
     view.playing.name = playingProfile_.profile.name;
     view.playing.source = playingProfile_.source;
     view.playing.clockSource = playingProfile_.clockSource;
@@ -173,15 +182,17 @@ void App::applyProfileCommands(const ui::Commands& c)
             changeProfiles(std::move(set));
         }
     }
-    if (c.toggleEngine) {
-        if (abEngine_) {
-            abEngine_.reset();
-            logInfo("engine: back to the profile's");
-        } else {
-            const Engine profiles = playingProfile_.profile.engine.engine;
-            abEngine_ = profiles == Engine::ReSidFp ? Engine::ReSid : Engine::ReSidFp;
-            logInfo("engine: comparing with %s (not saved)", engineName(*abEngine_).data());
-        }
+    // The panel offers the engines other than the playing profile's; a stale frame's
+    // button for that engine itself ends the comparison.
+    const bool sameAsPlaying = c.compareEngine && !playingProfile_.profile.id.empty() &&
+                                *c.compareEngine == playingProfile_.profile.engine.engine;
+    if ((c.endCompare || sameAsPlaying) && abEngine_) {
+        abEngine_.reset();
+        logInfo("engine: back to the profile's");
+        changeProfiles(*profiles_);
+    } else if (c.compareEngine && !sameAsPlaying && c.compareEngine != abEngine_) {
+        abEngine_ = c.compareEngine;
+        logInfo("engine: comparing with %s (not saved)", engineName(*abEngine_).data());
         changeProfiles(*profiles_);
     }
 }
