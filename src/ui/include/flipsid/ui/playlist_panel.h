@@ -97,7 +97,7 @@ private:
     void selectRow(std::size_t row, SelectionModel& selection);
     void handleKeys(SelectionModel& selection, Commands& commands);
     void drawTabBar(PlaylistSides& sides, Commands& commands);
-    void drawTabMenu(const PlaylistItem& item, Commands& commands);
+    void drawTabMenu(const PlaylistItem& item);
     void drawRenameAndDelete(Commands& commands);
     // Tunes or rows dropped on another playlist (its tab): added, or copied (moved with
     // Shift).

@@ -1584,8 +1584,9 @@ Asked for by the user; the details below are **[PROPOSED]**.
 - **Tabs**: the Playlist panel has one tab per open playlist, closable, between the side
   buttons. Each keeps its selection, cursor, filter text and scroll (the table has the
   playlist's id). The open tabs and the one in front are saved in `settings.json`
-  (`ui.openPlaylists`, ids comma-separated, and `ui.activePlaylist`); before a version
-  with tabs, the first playlist opens. With none open, the panel says to open one from the
+  (`ui.openPlaylists`, ids comma-separated in tab order, and `ui.activePlaylist`) and
+  come back at the next start; before a version with tabs, the first playlist opens. Tabs
+  can be dragged into another order, which is kept too. With none open, the panel says to open one from the
   Browser and has a **New Playlist** button. **New Playlist** (wherever it is) asks for
   the name first, a free one offered and selected, the field focused; Enter makes it.
   The playlist that plays, or played last, shows ▶ on its tab while playing and ❚❚ while

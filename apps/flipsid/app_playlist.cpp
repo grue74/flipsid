@@ -118,7 +118,8 @@ void App::loadPlaylists(const std::string& prefDir)
     }
     // The tabs that were open, and the one in front; the first playlist on the first run.
     std::vector<std::string> open;
-    for (std::string_view rest = settings_.openPlaylists.value_or(""); !rest.empty();) {
+    const std::string saved = settings_.openPlaylists.value_or("");
+    for (std::string_view rest = saved; !rest.empty();) {
         const std::size_t comma = rest.find(',');
         open.emplace_back(rest.substr(0, comma));
         rest = comma == std::string_view::npos ? std::string_view() : rest.substr(comma + 1);
@@ -721,7 +722,7 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
     } else if (!tunes.empty()) {
         // One subtune each: all of them, in order.
         ui::Commands commands;
-        commands.addToPlaylist = ui::PlaylistAdd{{}, before, play};
+        commands.addToPlaylist = ui::PlaylistAdd{{}, before, play, {}};
         for (const ui::WholeTune& tune : tunes) {
             if (tune.named != 0) {
                 PlaylistEntry entry = tune.entry;

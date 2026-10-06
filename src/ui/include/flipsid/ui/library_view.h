@@ -61,7 +61,7 @@ struct PlaylistAdd {
     std::vector<PlaylistEntry> entries;
     std::optional<std::size_t> before;
     bool play = false; // and play the first of them (dropped files, "Play dropped files at once")
-    std::string playlist; // its id; empty: the Playlist panel's open one (a new one if none is)
+    std::string playlist{}; // its id; empty: the Playlist panel's open one (a new one if none is)
     bool newPlaylist = false; // into a new playlist instead, opened in a tab
 };
 

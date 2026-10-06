@@ -484,7 +484,7 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
     ImGui::SetCursorScreenPos(ImVec2(start.x + size.x + style.ItemInnerSpacing.x, start.y));
     ImGui::PushClipRect(ImVec2(start.x, start.y), ImVec2(right - size.x - style.ItemInnerSpacing.x, start.y + height),
                         true);
-    if (ImGui::BeginTabBar("##playlists", ImGuiTabBarFlags_FittingPolicyScroll)) {
+    if (ImGui::BeginTabBar("##playlists", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_Reorderable)) {
         // A copy: a closed tab leaves open_.
         const std::vector<std::string> tabs = open_;
         for (const std::string& id : tabs) {
@@ -509,7 +509,7 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
                                   ImGui::GetColorU32(widgets::playingColor()));
             }
             if (ImGui::BeginPopupContextItem("##tabMenu")) {
-                drawTabMenu(*item, commands);
+                drawTabMenu(*item);
                 ImGui::EndPopup();
             }
             if (id != active_) {
@@ -530,6 +530,22 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
         }
         if (std::ranges::find(open_, front_) == open_.end()) {
             front_.clear();
+        }
+        // Tabs dragged into another order: the bar keeps its tabs in the order shown, which
+        // open_ (and so the settings) follows.
+        if (const ImGuiTabBar* bar = ImGui::GetCurrentTabBar();
+            bar != nullptr && bar->Tabs.Size == static_cast<int>(open_.size())) {
+            std::vector<std::string> order;
+            for (const ImGuiTabItem& tab : bar->Tabs) {
+                for (const std::string& id : open_) {
+                    if (ImGui::GetID(("###" + id).c_str()) == tab.ID) {
+                        order.push_back(id);
+                    }
+                }
+            }
+            if (order.size() == open_.size()) {
+                open_ = std::move(order);
+            }
         }
         ImGui::EndTabBar();
     }
@@ -611,7 +627,7 @@ void PlaylistPanel::askDelete(std::string_view id)
     openDelete_ = true;
 }
 
-void PlaylistPanel::drawTabMenu(const PlaylistItem& item, Commands& commands)
+void PlaylistPanel::drawTabMenu(const PlaylistItem& item)
 {
     const bool liked = item.liked();
     if (ImGui::MenuItem("Rename\xE2\x80\xA6", nullptr, false, !liked)) {
