@@ -729,7 +729,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         constexpr ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
                                           ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable |
                                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoPadOuterX;
-        const float footer = ImGui::GetFrameHeightWithSpacing();
+        const float footer = widgets::statusLineHeight();
         const ImVec2 size(0.0f, std::max(ImGui::GetContentRegionAvail().y - footer, footer));
         // Not "playlist": tables keep their column widths in the ini file, and the Title
         // column got more room (2026-10-06) than the widths saved before.
@@ -875,6 +875,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
             pageRows_ = rowSpans_.size();
             ImGui::EndTable();
         }
+        widgets::statusLineStart();
         char status[64];
         if (filtering()) {
             std::snprintf(status, sizeof(status), "%zu of %zu entries", shown_.size(), entries.size());
@@ -883,6 +884,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                           entries.size());
         }
         widgets::textDim(status);
+        widgets::statusLineEnd();
     }
 
     // Files dragged from the file manager: the line where they'd go.

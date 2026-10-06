@@ -330,6 +330,34 @@ bool clearButton(const char* id, char* text)
     return clicked;
 }
 
+namespace {
+
+float statusGap()
+{
+    return std::round(ImGui::GetStyle().ItemSpacing.y * 0.5f);
+}
+
+} // namespace
+
+float statusLineHeight(bool frame)
+{
+    const float line = frame ? ImGui::GetFrameHeight() : ImGui::GetTextLineHeight();
+    const float intoPadding = std::round(ImGui::GetStyle().WindowPadding.y * 0.6f);
+    return std::max(1.0f, line + statusGap() - intoPadding);
+}
+
+void statusLineStart()
+{
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + statusGap());
+}
+
+void statusLineEnd()
+{
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const float contentBottom = window->Pos.y + window->Size.y - window->WindowPadding.y;
+    window->DC.CursorMaxPos.y = std::min(window->DC.CursorMaxPos.y, contentBottom);
+}
+
 void textDim(std::string_view text)
 {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));

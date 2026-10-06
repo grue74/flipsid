@@ -1207,7 +1207,10 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         handleKeys(selection, commands);
     }
 
-    const float footer = ImGui::GetFrameHeightWithSpacing();
+    // The status line is a progress bar while tunes are read, else a line of text.
+    const bool progressBar = library.status != nullptr &&
+                             library.status->activity == library::LibraryActivity::Reading;
+    const float footer = widgets::statusLineHeight(progressBar);
     if (empty) {
         // The first scan, or nothing found: the status says which.
         ImGui::Spacing();
@@ -1247,8 +1250,10 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
             drawRows(selection, commands);
             ImGui::EndTable();
         }
+        widgets::statusLineStart();
     }
     drawStatus(library);
+    widgets::statusLineEnd();
     ImGui::End();
 }
 

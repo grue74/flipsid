@@ -46,6 +46,16 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs,
 // after it, SameLine() too.
 bool clearButton(const char* id, char* text);
 
+// A list's status line under it ("62,277 tunes", "305 entries"): the height to leave under
+// the list for it (a line of text, or a progress bar's frame), and the move to its place,
+// to call right after the list. The line sits a little closer to the list than items
+// usually do, and reaches into the window's bottom padding, so the list gets that room.
+float statusLineHeight(bool frame = false);
+void statusLineStart();
+// After the line: what reaches into the padding doesn't count as content, or the window
+// would get a scrollbar for it.
+void statusLineEnd();
+
 // Text in the theme's secondary colour.
 void textDim(std::string_view text);
 
