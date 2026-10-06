@@ -60,6 +60,9 @@ public:
     // Asks for a new name, or whether to delete it (popups over the panel).
     void askRename(std::string_view id);
     void askDelete(std::string_view id);
+    // New Playlist: asks for its name (a free one offered, selected), then makes it with
+    // `entries` and opens it.
+    void askNewPlaylist(std::vector<PlaylistEntry> entries);
 
     // It can't be closed: it's what the sides are around.
     void draw(const LibraryView& library, const PlayerSnapshot& player,
@@ -143,6 +146,7 @@ private:
     std::size_t pageRows_ = 10; // rows in view last frame
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
     std::optional<library::Md5> playingMd5_;
+    PlayState playState_ = PlayState::Empty;
 
     std::array<char, 256> filterText_{};
     bool focusFilter_ = false;
@@ -164,6 +168,9 @@ private:
     bool openRename_ = false;
     std::string deleting_;
     bool openDelete_ = false;
+    std::array<char, 128> newName_{};
+    std::vector<PlaylistEntry> newEntries_;
+    bool openNew_ = false;
     std::vector<std::size_t> shown_;
     std::shared_ptr<const Playlist> shownFor_;
     std::shared_ptr<const library::LibraryIndex> shownIndex_;

@@ -227,6 +227,15 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     if (commands.askDeletePlaylist) {
         playlist_.askDelete(*commands.askDeletePlaylist);
     }
+    // "Add to > New Playlist" too: the name first.
+    if (commands.addToPlaylist && commands.addToPlaylist->newPlaylist) {
+        commands.askNewPlaylist = std::move(commands.addToPlaylist->entries);
+        commands.addToPlaylist.reset();
+    }
+    if (commands.askNewPlaylist) {
+        playlist_.askNewPlaylist(std::move(*commands.askNewPlaylist));
+        commands.askNewPlaylist.reset();
+    }
     {
         PlaylistSides sides{sideShown(Side::Library), sideShown(Side::Info)};
         playlist_.draw(library, player, selection_, sides, commands);

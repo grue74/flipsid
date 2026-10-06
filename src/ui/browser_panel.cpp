@@ -719,7 +719,7 @@ void BrowserPanel::drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, 
     ImGui::SetItemTooltip("Liked Songs and your playlists. Double click one to open it in a tab.");
     if (ImGui::BeginPopupContextItem("menu")) {
         if (ImGui::MenuItem("New Playlist")) {
-            commands.newPlaylist = Commands::NewPlaylist{};
+            commands.askNewPlaylist = std::vector<PlaylistEntry>{};
         }
         ImGui::EndPopup();
     }
@@ -776,7 +776,7 @@ void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool se
         }
         ImGui::Separator();
         if (ImGui::MenuItem("New Playlist")) {
-            commands.newPlaylist = Commands::NewPlaylist{};
+            commands.askNewPlaylist = std::vector<PlaylistEntry>{};
         }
         ImGui::EndPopup();
     }

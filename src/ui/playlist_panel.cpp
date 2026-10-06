@@ -492,10 +492,22 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
             if (item == nullptr) {
                 continue;
             }
-            const std::string label = playlistName(*item) + "###" + id;
+            // The playlist what plays (or played last) is from: room for its icon before
+            // the name, ▶ while it plays, ❚❚ while paused or stopped.
+            const bool playsHere = library_->playingList == PlayList::Playlist && library_->playingPlaylist == id;
+            const std::string label = (playsHere ? "     " : "") + playlistName(*item) + "###" + id;
             bool keep = true;
             const ImGuiTabItemFlags flags = front_ == id ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
             const bool visible = ImGui::BeginTabItem(label.c_str(), &keep, flags);
+            if (playsHere) {
+                const ImVec2 min = ImGui::GetItemRectMin();
+                const float box = ImGui::GetTextLineHeight();
+                const float x = min.x + ImGui::GetStyle().FramePadding.x;
+                const float y = min.y + (ImGui::GetItemRectSize().y - box) * 0.5f;
+                widgets::drawIcon(playState_ == PlayState::Playing ? widgets::Icon::Play : widgets::Icon::Pause,
+                                  ImVec2(x, y), ImVec2(x + box * 1.3f, y + box),
+                                  ImGui::GetColorU32(widgets::playingColor()));
+            }
             if (ImGui::BeginPopupContextItem("##tabMenu")) {
                 drawTabMenu(*item, commands);
                 ImGui::EndPopup();
@@ -578,13 +590,19 @@ void PlaylistPanel::showTab(const std::string& id)
     shownId_ = id;
 }
 
+// The asks only note what's asked: they come between frames too (from the Browser, a
+// debug action), when library_ points at last frame's view, which is gone. The names are
+// filled in when the popups open, in draw().
 void PlaylistPanel::askRename(std::string_view id)
 {
     renaming_ = std::string(id);
-    const PlaylistItem* item = library_ != nullptr ? library_->findPlaylist(id) : nullptr;
-    const std::string name = item != nullptr ? playlistName(*item) : std::string();
-    std::snprintf(renameText_.data(), renameText_.size(), "%s", name.c_str());
     openRename_ = true;
+}
+
+void PlaylistPanel::askNewPlaylist(std::vector<PlaylistEntry> entries)
+{
+    newEntries_ = std::move(entries);
+    openNew_ = true;
 }
 
 void PlaylistPanel::askDelete(std::string_view id)
@@ -610,13 +628,16 @@ void PlaylistPanel::drawTabMenu(const PlaylistItem& item, Commands& commands)
     }
     ImGui::Separator();
     if (ImGui::MenuItem("New Playlist")) {
-        commands.newPlaylist = Commands::NewPlaylist{};
+        askNewPlaylist({});
     }
 }
 
 void PlaylistPanel::drawRenameAndDelete(Commands& commands)
 {
     if (openRename_) {
+        const PlaylistItem* item = library_->findPlaylist(renaming_);
+        const std::string name = item != nullptr ? playlistName(*item) : std::string();
+        std::snprintf(renameText_.data(), renameText_.size(), "%s", name.c_str());
         ImGui::OpenPopup("##renamePlaylist");
         openRename_ = false;
     }
@@ -630,6 +651,39 @@ void PlaylistPanel::drawRenameAndDelete(Commands& commands)
         ImGui::SameLine();
         if ((ImGui::Button("Rename") || entered) && renameText_[0] != '\0') {
             commands.renamePlaylist = Commands::RenamePlaylist{renaming_, renameText_.data()};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    if (openNew_) {
+        // A name that's free, selected, so typing replaces it.
+        std::vector<std::string> names;
+        for (const PlaylistItem& item : library_->playlists) {
+            if (!item.liked() && item.playlist) {
+                names.push_back(item.playlist->name);
+            }
+        }
+        const std::string name = uniquePlaylistName("New Playlist", names);
+        std::snprintf(newName_.data(), newName_.size(), "%s", name.c_str());
+        ImGui::OpenPopup("##newPlaylist");
+        openNew_ = false;
+    }
+    if (ImGui::BeginPopup("##newPlaylist")) {
+        const std::string what = newEntries_.empty()
+                                     ? std::string("A new playlist")
+                                     : "A new playlist with " + std::to_string(newEntries_.size()) +
+                                           (newEntries_.size() == 1 ? " entry" : " entries");
+        widgets::textDim(what);
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16.0f);
+        const bool entered = ImGui::InputText("##name", newName_.data(), newName_.size(),
+                                              ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        ImGui::SameLine();
+        if ((ImGui::Button("Create") || entered) && newName_[0] != '\0') {
+            commands.newPlaylist = Commands::NewPlaylist{newName_.data(), std::move(newEntries_)};
+            newEntries_.clear();
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -884,6 +938,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         selectionGeneration_ = selection.generation();
     }
     playingMd5_ = player.tune ? library::Md5::fromHex(player.tune->md5) : std::nullopt;
+    playState_ = player.state;
 
     rowSpans_.clear();
     // Its node shows no dock tab bar: the panel draws its own, with the side buttons at
@@ -924,7 +979,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         ImGui::PopTextWrapPos();
         ImGui::Spacing();
         if (ImGui::Button("New Playlist")) {
-            commands.newPlaylist = Commands::NewPlaylist{};
+            askNewPlaylist({});
         }
         drawHowToAdd(commands);
         ImGui::End();

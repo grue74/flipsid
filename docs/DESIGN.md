@@ -1586,7 +1586,10 @@ Asked for by the user; the details below are **[PROPOSED]**.
   playlist's id). The open tabs and the one in front are saved in `settings.json`
   (`ui.openPlaylists`, ids comma-separated, and `ui.activePlaylist`); before a version
   with tabs, the first playlist opens. With none open, the panel says to open one from the
-  Browser and has a **New Playlist** button. A tab's menu: Rename, Close Tab, Delete
+  Browser and has a **New Playlist** button. **New Playlist** (wherever it is) asks for
+  the name first, a free one offered and selected, the field focused; Enter makes it.
+  The playlist that plays, or played last, shows ▶ on its tab while playing and ❚❚ while
+  paused or stopped. A tab's menu: Rename, Close Tab, Delete
   Playlist (asked first), New Playlist. Files dropped on the window go to the tab in
   front, or a new playlist when none is open.
 - **The Browser's Playlists folder** is its first row, open by default: Liked Songs (its
@@ -1604,7 +1607,8 @@ Asked for by the user; the details below are **[PROPOSED]**.
   with Shift** (taken out of the first); within one playlist they're reordered, as before.
 - **Playing** follows the playlist an entry was started from, whatever tab is in front;
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
-- Debug builds: `openplaylist:<id or name>` and `newplaylist:<name>` debug actions.
+- Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
+  debug actions.
 
 #### Liked Songs (#214, 2026-10-03)
 

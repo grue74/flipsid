@@ -151,6 +151,9 @@ struct Commands {
     std::optional<std::string> openPlaylist;
     std::optional<std::string> askRenamePlaylist;
     std::optional<std::string> askDeletePlaylist;
+    // New Playlist from a menu: the Playlist panel asks for its name, then makes it with
+    // these entries (newPlaylist).
+    std::optional<std::vector<PlaylistEntry>> askNewPlaylist;
     std::optional<PlayModes> playModes; // new modes
     // The transport's previous and next while the playlist plays: its entries, not the
     // tune's subtunes (Left and Right stay the subtunes').

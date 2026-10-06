@@ -1111,6 +1111,10 @@ void App::runDebugAction()
         }
         mainWindow_.playlistPanel().openPlaylist(id);
         scheduler_.requestFrame();
+    } else if (action == "asknewplaylist") {
+        // What New Playlist in a menu does: the name first.
+        mainWindow_.playlistPanel().askNewPlaylist({});
+        scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
     } else if (action.starts_with("playentry:")) {
