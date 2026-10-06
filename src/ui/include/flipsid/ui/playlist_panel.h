@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,6 +38,17 @@ struct Commands;
 // subtune name, author, HVSC path or file. No terms: true.
 bool playlistFilterMatches(const library::LibraryIndex* index, const PlaylistEntry& entry,
                            const std::vector<std::string>& terms);
+
+// A tab in the playlists' tab strip: where it starts in the strip and how wide it is.
+struct TabExtent {
+    float offset = 0.0f;
+    float width = 0.0f;
+};
+
+// The strip's scroll position after one click on its left (dir < 0) or right arrow: the
+// next tab that isn't wholly shown on that side lines up with that edge. `tabs` are in
+// strip order, `visible` is how much of the strip shows. Not clamped at the right end.
+float tabStripStep(std::span<const TabExtent> tabs, float scroll, float visible, int dir);
 
 // The side buttons in the Playlist's tab bar: whether each side shows (in), and which
 // one the user toggled (out).

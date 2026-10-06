@@ -13,13 +13,14 @@
 #include <flipsid/ui/search_format.h>
 
 #include <imgui.h>
-#include <imgui_internal.h> // ImGui::BeginDragDropTargetCustom()
+#include <imgui_internal.h> // BeginDragDropTargetCustom(), BeginTabBarEx(), ImGuiTabBar
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace flipsid::ui {
 namespace {
@@ -50,7 +51,92 @@ std::string utf8(const std::filesystem::path& path)
     return std::string(text.begin(), text.end());
 }
 
+// Scrolls the playlists' tab strip when its tabs don't fit: arrows at both ends (a click
+// moves one tab, holding one scrolls steadily) and the mouse wheel or a touchpad over it.
+// ImGui's own scroll buttons sit together at the window's right edge, under the info side's
+// button, select the next tab rather than scroll, and only take a horizontal wheel.
+// `tabs` is the strip's visible part, `whole` that and the arrows.
+void scrollTabStrip(ImGuiTabBar& bar, const ImRect& tabs, const ImRect& whole, float arrowWidth)
+{
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const float visible = tabs.GetWidth();
+    const float maxScroll = std::max(0.0f, bar.WidthAllTabs - visible);
+    const float before = std::clamp(bar.ScrollingTarget, 0.0f, maxScroll);
+    float scroll = before;
+
+    std::vector<TabExtent> extents;
+    extents.reserve(static_cast<std::size_t>(bar.Tabs.Size));
+    for (const ImGuiTabItem& tab : bar.Tabs) {
+        extents.push_back({tab.Offset, tab.Width});
+    }
+
+    // Held this long, an arrow scrolls this fast (font sizes per second).
+    constexpr float holdDelay = 0.35f;
+    constexpr float holdSpeed = 30.0f;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const auto arrow = [&](const char* id, float x, ImGuiDir dir, bool enabled) {
+        ImGui::SetCursorScreenPos(ImVec2(x, whole.Min.y));
+        ImGui::BeginDisabled(!enabled);
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_TabHovered]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_TabHovered]);
+        const int sign = dir == ImGuiDir_Left ? -1 : 1;
+        if (ImGui::ArrowButtonEx(id, dir, ImVec2(arrowWidth, whole.GetHeight()),
+                                 ImGuiButtonFlags_PressedOnClick)) {
+            scroll = tabStripStep(extents, scroll, visible, sign);
+        } else if (ImGui::IsItemActive() && g.ActiveIdTimer > holdDelay) {
+            // Frames come every 33 ms or so while a button is down (scheduleImGuiFrames()),
+            // and the first after a pause could be long.
+            scroll += static_cast<float>(sign) * holdSpeed * g.FontSize * std::min(g.IO.DeltaTime, 0.1f);
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip(sign < 0 ? "Scroll the tabs left" : "Scroll the tabs right");
+    };
+    arrow("##tabsLeft", whole.Min.x, ImGuiDir_Left, before > 0.0f);
+    arrow("##tabsRight", whole.Max.x - arrowWidth, ImGuiDir_Right, before < maxScroll);
+
+    // A vertical wheel scrolls the strip too: most mice have no other, and a touchpad
+    // gives both. Up and left go towards the first tab.
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(whole.Min, whole.Max)) {
+        scroll -= (g.IO.MouseWheel + g.IO.MouseWheelH) * 4.0f * g.FontSize;
+        // So that nothing else scrolls with it, as ImGui's own tab bar does.
+        ImGui::SetKeyOwner(ImGuiKey_MouseWheelX, bar.ID);
+        ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, bar.ID);
+    }
+
+    scroll = std::clamp(scroll, 0.0f, maxScroll);
+    if (scroll != before) {
+        // At once rather than ImGui's animation: frames stop a few after the input, which
+        // would leave it halfway.
+        bar.ScrollingTarget = scroll;
+        bar.ScrollingAnim = scroll;
+        bar.ScrollingTargetDistToVisibility = 0.0f;
+    }
+}
+
 } // namespace
+
+float tabStripStep(std::span<const TabExtent> tabs, float scroll, float visible, int dir)
+{
+    // Half a pixel either way counts as lined up already.
+    constexpr float slack = 0.5f;
+    if (dir < 0) {
+        float target = 0.0f;
+        for (const TabExtent& tab : tabs) {
+            if (tab.offset < scroll - slack) {
+                target = tab.offset;
+            }
+        }
+        return target;
+    }
+    for (const TabExtent& tab : tabs) {
+        if (tab.offset + tab.width > scroll + visible + slack) {
+            return tab.offset + tab.width - visible;
+        }
+    }
+    return scroll;
+}
 
 bool playlistFilterMatches(const LibraryIndex* index, const PlaylistEntry& entry,
                            const std::vector<std::string>& terms)
@@ -491,10 +577,27 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
 
     // The tabs between them: the open playlists, each with its close button and its menu,
     // and each a drop target for tunes and for another playlist's rows.
-    ImGui::SetCursorScreenPos(ImVec2(start.x + size.x + style.ItemInnerSpacing.x, start.y));
-    ImGui::PushClipRect(ImVec2(start.x, start.y), ImVec2(right - size.x - style.ItemInnerSpacing.x, start.y + height),
-                        true);
-    if (ImGui::BeginTabBar("##playlists", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_Reorderable)) {
+    const ImRect whole(start.x + size.x + style.ItemInnerSpacing.x, start.y,
+                       right - size.x - style.ItemInnerSpacing.x, start.y + height);
+    const ImGuiID barId = ImGui::GetID("##playlists");
+    ImGuiTabBar* bar = ImGui::GetCurrentContext()->TabBars.GetOrAddByKey(barId);
+    // Tabs that didn't fit last frame get scroll arrows at both ends.
+    const bool overflow = bar->Tabs.Size > 1 && bar->WidthAllTabs > whole.GetWidth();
+    const float arrowWidth = overflow ? std::round(height * 0.8f) : 0.0f;
+    const ImRect strip(whole.Min.x + arrowWidth, whole.Min.y, whole.Max.x - arrowWidth, whole.Max.y);
+    if (overflow) {
+        scrollTabStrip(*bar, strip, whole, arrowWidth);
+    }
+    ImGui::SetCursorScreenPos(strip.Min);
+    ImGui::PushClipRect(ImVec2(overflow ? strip.Min.x : start.x, start.y), strip.Max, true);
+    // BeginTabBar() with our own rectangle: it would reach the window's right edge, under
+    // the info side's button.
+    bar->ID = barId;
+    bar->SeparatorMinX = strip.Min.x;
+    bar->SeparatorMaxX = strip.Max.x;
+    if (ImGui::BeginTabBarEx(bar, strip,
+                             ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_Reorderable |
+                                 ImGuiTabBarFlags_NoTabListScrollingButtons | ImGuiTabBarFlags_IsFocused)) {
         // A copy: a closed tab leaves open_.
         const std::vector<std::string> tabs = open_;
         for (const std::string& id : tabs) {
@@ -544,8 +647,7 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
         }
         // Tabs dragged into another order: the bar keeps its tabs in the order shown, which
         // open_ (and so the settings) follows.
-        if (const ImGuiTabBar* bar = ImGui::GetCurrentTabBar();
-            bar != nullptr && bar->Tabs.Size == static_cast<int>(open_.size())) {
+        if (bar->Tabs.Size == static_cast<int>(open_.size())) {
             std::vector<std::string> order;
             for (const ImGuiTabItem& tab : bar->Tabs) {
                 for (const std::string& id : open_) {

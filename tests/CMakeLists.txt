@@ -36,6 +36,7 @@ add_executable(flipsid_tests
     log_test.cpp
     ui_format_test.cpp
     ui_player_frames_test.cpp
+    ui_tab_strip_test.cpp
     ui_test.cpp
     player_file_name_subtune_test.cpp
     player_session_test.cpp
