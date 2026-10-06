@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +61,10 @@ public:
     bool like(LikedSong song);
     // Returns whether it was liked.
     bool unlike(const library::Md5& md5, std::uint32_t subtune);
+    // Moves the songs at `rows` (any order, no duplicates) in front of song `before`
+    // (songs().size(): to the end), as moveEntries() does a playlist's: the order is the
+    // user's, and a new like still goes first.
+    void move(std::span<const std::size_t> rows, std::size_t before);
 
     bool operator==(const LikedSongs&) const = default;
 

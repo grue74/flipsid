@@ -1579,8 +1579,9 @@ Asked for by the user; the details below are **[PROPOSED]**.
   `playlist.json` of before moves into the folder on the first start (logged). Without any
   playlist, one called "Playlist" is made. Names are kept unique ("Party 2").
 - **Liked Songs is a playlist too** (`liked`): `liked.json` stays as it is, and the
-  playlist is made from it, newest first. Adding to it likes (a whole tune: its start
-  subtune), removing unlikes; it can't be reordered, renamed, cleared or deleted.
+  playlist is made from it, in its order. Adding to it likes (a whole tune: its start
+  subtune), removing unlikes; a new like goes to the top. Since #238 it can be reordered
+  (the order is kept in `liked.json`); it can't be renamed, cleared or deleted.
 - **Tabs**: the Playlist panel has one tab per open playlist, closable, between the side
   buttons. Each keeps its selection, cursor, filter text and scroll (the table has the
   playlist's id). The open tabs and the one in front are saved in `settings.json`
@@ -1595,8 +1596,14 @@ Asked for by the user; the details below are **[PROPOSED]**.
   front, or a new playlist when none is open.
 - **The Browser's Playlists folder** is its first row, open by default: Liked Songs (its
   songs still open inside it with the arrow), then the playlists by name, each with its
-  count. A double click, Enter or "Open Playlist" opens one in a tab; a playlist's menu
-  also has Rename, Delete Playlist and New Playlist, the folder's New Playlist. With a
+  count. A click (#238; a double click before) brings a playlist's tab to the front,
+  opening it when it isn't open; Enter and "Open Playlist" too. A playlist's menu (its
+  row's and its tab's) has Rename Playlist, Delete Playlist, "Add to" another playlist
+  (all its entries), Remove Duplicates and New Playlist; the folder's, New Playlist.
+- **Duplicates** (#238): entries for a song (tune and subtune) that's in the playlist
+  already. The status line counts them ("452 entries · 3 duplicates"), and Remove
+  Duplicates takes them out, the first of each staying. **Cmd/Ctrl+A** selects every
+  shown row. With a
   filter only Liked Songs' matching songs show there.
 - **Add to**: every tune, folder, liked song and search result menu has an "Add to"
   submenu with each playlist (Liked Songs aside: that's Like) and New Playlist (a new one

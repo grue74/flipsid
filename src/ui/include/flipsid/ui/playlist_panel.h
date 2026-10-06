@@ -97,7 +97,7 @@ private:
     void selectRow(std::size_t row, SelectionModel& selection);
     void handleKeys(SelectionModel& selection, Commands& commands);
     void drawTabBar(PlaylistSides& sides, Commands& commands);
-    void drawTabMenu(const PlaylistItem& item);
+    void drawTabMenu(const PlaylistItem& item, Commands& commands);
     void drawRenameAndDelete(Commands& commands);
     // Tunes or rows dropped on another playlist (its tab): added, or copied (moved with
     // Shift).
@@ -146,6 +146,8 @@ private:
     std::size_t pageRows_ = 10; // rows in view last frame
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
     std::optional<library::Md5> playingMd5_;
+    std::shared_ptr<const Playlist> duplicatesFor_;
+    std::size_t duplicates_ = 0;
     PlayState playState_ = PlayState::Empty;
 
     std::array<char, 256> filterText_{};

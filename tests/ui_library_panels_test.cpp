@@ -71,6 +71,7 @@ struct Fixture {
         const auto focusIt = [focus] { ImGui::SetWindowFocus(focus); };
         const bool shift = (chord & ImGuiMod_Shift) != 0;
         const bool alt = (chord & ImGuiMod_Alt) != 0;
+        const bool ctrl = (chord & ImGuiMod_Ctrl) != 0;
         const auto key = static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_);
         imgui.frame(window, player, {}, library, focusIt);
         ImGuiIO& io = ImGui::GetIO();
@@ -80,6 +81,11 @@ struct Fixture {
         if (alt) {
             io.AddKeyEvent(ImGuiMod_Alt, true);
         }
+        // ImGui's Ctrl is Cmd on macOS (ConfigMacOSXBehaviors swaps the keys it's given).
+        const ImGuiKey command = io.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
+        if (ctrl) {
+            io.AddKeyEvent(command, true);
+        }
         io.AddKeyEvent(key, true);
         Commands commands = imgui.frame(window, player, {}, library, focusIt);
         io.AddKeyEvent(key, false);
@@ -88,6 +94,9 @@ struct Fixture {
         }
         if (alt) {
             io.AddKeyEvent(ImGuiMod_Alt, false);
+        }
+        if (ctrl) {
+            io.AddKeyEvent(command, false);
         }
         const Commands after = imgui.frame(window, player, {}, library, focusIt);
         if (!commands.playFile) {
@@ -420,6 +429,12 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     const Commands remove = f.press(ImGuiKey_Delete, view, {}, playlistPanelName);
     REQUIRE(remove.removeFromPlaylist);
     CHECK(remove.removeFromPlaylist->rows == std::vector<std::size_t>{1});
+
+    // Cmd/Ctrl+A: all of them.
+    f.press(static_cast<ImGuiKey>(ImGuiMod_Ctrl | ImGuiKey_A), view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0, 1, 2});
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName); // one row again, row 2...
+    f.press(ImGuiKey_UpArrow, view, {}, playlistPanelName);   // ...and back to row 1
 
     // Shift+Up from row 1: rows 0 and 1, and Delete takes both; Up without Shift is one
     // again.

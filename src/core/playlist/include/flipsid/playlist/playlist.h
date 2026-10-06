@@ -73,6 +73,10 @@ std::vector<std::size_t> movedOrder(std::size_t size, std::span<const std::size_
 // Where entry `row` is after removing `rows`; nullopt when it was one of them.
 std::optional<std::size_t> rowAfterRemoving(std::size_t row, std::span<const std::size_t> rows);
 
+// The entries that repeat an earlier one (the same tune and subtune), in order: what
+// "Remove Duplicates" takes out, the first of each staying.
+std::vector<std::size_t> duplicateRows(const Playlist& playlist);
+
 // Removes the entries at `rows` (any order).
 void removeEntries(Playlist& playlist, std::span<const std::size_t> rows);
 

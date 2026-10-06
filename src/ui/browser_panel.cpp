@@ -313,6 +313,31 @@ std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
     return picked;
 }
 
+void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Commands& commands)
+{
+    const std::size_t size = item.playlist ? item.playlist->entries.size() : 0;
+    if (size > 0) {
+        if (auto add = addToPlaylistsMenu(library, [&] { return item.playlist->entries; }, item.id)) {
+            commands.addToPlaylist = std::move(add);
+        }
+    }
+    if (item.liked()) {
+        return;
+    }
+    const std::vector<std::size_t> duplicates = item.playlist ? duplicateRows(*item.playlist) : std::vector<std::size_t>{};
+    char label[48];
+    if (duplicates.empty()) {
+        std::snprintf(label, sizeof(label), "Remove Duplicates");
+    } else {
+        std::snprintf(label, sizeof(label), "Remove %zu Duplicate%s", duplicates.size(), duplicates.size() == 1 ? "" : "s");
+    }
+    if (ImGui::MenuItem(label, nullptr, false, !duplicates.empty())) {
+        commands.removeFromPlaylist = Commands::PlaylistRows{item.id, duplicates};
+    }
+    ImGui::SetItemTooltip("Takes out the entries for a song that's in the playlist already, the first "
+                          "of each staying");
+}
+
 std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryIndex& index, std::uint32_t tune)
 {
     std::optional<PlaylistAdd> picked;
@@ -716,7 +741,7 @@ void BrowserPanel::drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, 
         ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         clicked = r;
     }
-    ImGui::SetItemTooltip("Liked Songs and your playlists. Double click one to open it in a tab.");
+    ImGui::SetItemTooltip("Liked Songs and your playlists. Click one to show it in a tab.");
     if (ImGui::BeginPopupContextItem("menu")) {
         if (ImGui::MenuItem("New Playlist")) {
             commands.askNewPlaylist = std::vector<PlaylistEntry>{};
@@ -756,10 +781,11 @@ void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool se
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         clicked = r;
     }
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+    // A click brings its tab to the front, opening it if it isn't open.
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
         commands.openPlaylist = id;
     }
-    ImGui::SetItemTooltip("Double click to open it in a tab; drop tunes on it to add them");
+    ImGui::SetItemTooltip("Click to show it in a tab; drop tunes on it to add them");
     if (ImGui::BeginDragDropTarget()) {
         acceptPlaylistDrop(id, tree_.index().get(), commands);
         ImGui::EndDragDropTarget();
@@ -768,12 +794,14 @@ void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool se
         if (ImGui::MenuItem("Open Playlist", "Enter")) {
             commands.openPlaylist = id;
         }
-        if (ImGui::MenuItem("Rename\xE2\x80\xA6")) {
+        if (ImGui::MenuItem("Rename Playlist")) {
             commands.askRenamePlaylist = id;
         }
         if (ImGui::MenuItem("Delete Playlist\xE2\x80\xA6")) {
             commands.askDeletePlaylist = id;
         }
+        ImGui::Separator();
+        playlistMenuItems(*library_, *item, commands);
         ImGui::Separator();
         if (ImGui::MenuItem("New Playlist")) {
             commands.askNewPlaylist = std::vector<PlaylistEntry>{};
@@ -1051,13 +1079,13 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
                     clicked = r;
                 }
-                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
-                    !ImGui::IsItemToggledOpen()) {
+                // A click (not on the arrow) brings its tab to the front, opening it.
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
                     commands.openPlaylist = std::string(likedPlaylistId);
                 }
-                ImGui::SetItemTooltip("The songs you've liked, newest first. Double click to open "
-                                      "them as a playlist; like the playing one with L, or others "
-                                      "from their menus.");
+                ImGui::SetItemTooltip("The songs you've liked, newest first (drag them into another "
+                                      "order in their tab). Click to show them in a tab; like the "
+                                      "playing one with L, or others from their menus.");
                 dragTunes([this] { return likedEntries(); }, "Liked Songs");
                 if (ImGui::BeginDragDropTarget()) {
                     acceptPlaylistDrop(std::string(likedPlaylistId), tree_.index().get(), commands);

@@ -577,7 +577,16 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         removeEntries(c.removeFromPlaylist->playlist, c.removeFromPlaylist->rows);
     }
     if (c.moveInPlaylist && !c.moveInPlaylist->rows.empty() &&
-        c.moveInPlaylist->playlist != ui::likedPlaylistId) {
+        c.moveInPlaylist->playlist == ui::likedPlaylistId) {
+        // Liked Songs' order is the user's too (a new like still goes first).
+        LikedSongs liked = *liked_;
+        liked.move(c.moveInPlaylist->rows, c.moveInPlaylist->before);
+        const auto was = likedPlaylist();
+        liked_ = std::make_shared<const LikedSongs>(std::move(liked));
+        likedChanged(was);
+        settingsChanged();
+        scheduler_.requestFrame();
+    } else if (c.moveInPlaylist && !c.moveInPlaylist->rows.empty()) {
         if (const auto current = playlistOf(c.moveInPlaylist->playlist)) {
             Playlist playlist = *current;
             const std::vector<std::size_t> order =

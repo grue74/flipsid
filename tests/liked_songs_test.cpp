@@ -98,6 +98,22 @@ TEST_CASE("liked songs: like, unlike, newest first, one entry per subtune")
     CHECK(liked.songs().size() == 2);
 }
 
+TEST_CASE("liked songs: reordered by hand, and a new like still goes first")
+{
+    LikedSongs liked;
+    liked.like(song('a', 1, 100));
+    liked.like(song('b', 1, 200));
+    liked.like(song('c', 1, 300)); // c, b, a
+    const std::vector<std::size_t> rows{0};
+    liked.move(rows, 3); // b, a, c
+    REQUIRE(liked.songs().size() == 3);
+    CHECK(liked.songs()[0].md5 == md5Of('b'));
+    CHECK(liked.songs()[2].md5 == md5Of('c'));
+    liked.like(song('d', 1, 400));
+    CHECK(liked.songs()[0].md5 == md5Of('d'));
+    CHECK(liked.songs()[3].md5 == md5Of('c'));
+}
+
 TEST_CASE("liked.json: round trip, in the documented form")
 {
     LikedSongs liked;

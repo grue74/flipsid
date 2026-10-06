@@ -435,6 +435,16 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
         scrollToCursor_ = true;
         return;
     }
+    // Cmd/Ctrl+A: every row shown.
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_A)) {
+        selected_.clear();
+        selected_.insert(shown_.begin(), shown_.end());
+        if (!cursor_) {
+            cursor_ = shown_.front();
+        }
+        anchor_ = shown_.front();
+        return;
+    }
     const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
     const bool remove = ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace);
     if (enter && cursor_) {
@@ -510,7 +520,7 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
                                   ImGui::GetColorU32(widgets::playingColor()));
             }
             if (ImGui::BeginPopupContextItem("##tabMenu")) {
-                drawTabMenu(*item);
+                drawTabMenu(*item, commands);
                 ImGui::EndPopup();
             }
             if (id != active_) {
@@ -628,10 +638,10 @@ void PlaylistPanel::askDelete(std::string_view id)
     openDelete_ = true;
 }
 
-void PlaylistPanel::drawTabMenu(const PlaylistItem& item)
+void PlaylistPanel::drawTabMenu(const PlaylistItem& item, Commands& commands)
 {
     const bool liked = item.liked();
-    if (ImGui::MenuItem("Rename\xE2\x80\xA6", nullptr, false, !liked)) {
+    if (ImGui::MenuItem("Rename Playlist", nullptr, false, !liked)) {
         askRename(item.id);
     }
     if (ImGui::MenuItem("Close Tab")) {
@@ -643,6 +653,8 @@ void PlaylistPanel::drawTabMenu(const PlaylistItem& item)
     if (liked) {
         ImGui::SetItemTooltip("Liked Songs can't be renamed or deleted");
     }
+    ImGui::Separator();
+    playlistMenuItems(*library_, item, commands);
     ImGui::Separator();
     if (ImGui::MenuItem("New Playlist")) {
         askNewPlaylist({});
@@ -759,8 +771,7 @@ void PlaylistPanel::removeRows(std::vector<std::size_t> rows, Commands& commands
 
 void PlaylistPanel::moveRows(std::vector<std::size_t> rows, std::size_t before, Commands& commands)
 {
-    // Liked Songs keeps its own order, newest first.
-    if (rows.empty() || !playlist_ || showsLiked()) {
+    if (rows.empty() || !playlist_) {
         return;
     }
     // Where each of them lands: the same move on numbers (movedOrder() gives each new
@@ -1218,14 +1229,26 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         }
         ImGui::PopID();
         widgets::statusLineStart();
-        char status[64];
+        char status[96];
         if (filtering()) {
             std::snprintf(status, sizeof(status), "%zu of %zu entries", shown_.size(), entries.size());
         } else {
             std::snprintf(status, sizeof(status), entries.size() == 1 ? "%zu entry" : "%zu entries",
                           entries.size());
         }
-        widgets::textDim(status);
+        std::string line = status;
+        if (duplicatesFor_ != playlist_) {
+            duplicatesFor_ = playlist_;
+            duplicates_ = duplicateRows(*playlist_).size();
+        }
+        if (duplicates_ > 0) {
+            line += " \xC2\xB7 " + std::to_string(duplicates_) + (duplicates_ == 1 ? " duplicate" : " duplicates");
+        }
+        widgets::textDim(line);
+        if (duplicates_ > 0) {
+            ImGui::SetItemTooltip("Entries for a song that's in the playlist already. The tab's menu "
+                                  "removes them (Remove Duplicates).");
+        }
         widgets::statusLineEnd();
     }
 

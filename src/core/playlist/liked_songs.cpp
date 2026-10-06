@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <flipsid/playlist/liked_songs.h>
 
+#include <flipsid/playlist/playlist.h>
+
 #include <flipsid/common/file_io.h>
 #include <flipsid/settings/json.h>
 
@@ -134,6 +136,17 @@ bool LikedSongs::like(LikedSong song)
     }
     songs_.insert(songs_.begin(), std::move(song));
     return true;
+}
+
+void LikedSongs::move(std::span<const std::size_t> rows, std::size_t before)
+{
+    const std::vector<std::size_t> order = movedOrder(songs_.size(), rows, before);
+    std::vector<LikedSong> moved;
+    moved.reserve(songs_.size());
+    for (const std::size_t old : order) {
+        moved.push_back(std::move(songs_[old]));
+    }
+    songs_ = std::move(moved);
 }
 
 bool LikedSongs::unlike(const library::Md5& md5, std::uint32_t subtune)

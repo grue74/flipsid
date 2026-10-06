@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <limits>
 #include <random>
+#include <set>
 #include <system_error>
 #include <numeric>
 #include <utility>
@@ -392,6 +393,19 @@ std::optional<std::size_t> PlayOrder::skip(std::size_t current, int step, Repeat
         return order_.front();
     }
     return order_.back();
+}
+
+std::vector<std::size_t> duplicateRows(const Playlist& playlist)
+{
+    std::vector<std::size_t> rows;
+    std::set<std::pair<std::string, std::uint32_t>> seen;
+    for (std::size_t i = 0; i < playlist.entries.size(); ++i) {
+        const PlaylistEntry& entry = playlist.entries[i];
+        if (!seen.emplace(entry.md5.hex(), entry.subtune).second) {
+            rows.push_back(i);
+        }
+    }
+    return rows;
 }
 
 std::string newPlaylistId(std::span<const std::string> taken)

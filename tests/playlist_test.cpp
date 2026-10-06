@@ -76,6 +76,20 @@ TEST_CASE("playlists: ids, the folder's files and names that don't clash")
     CHECK(uniquePlaylistName("Party", names) == "Party 3");
 }
 
+TEST_CASE("playlist: duplicates are the entries that repeat an earlier one")
+{
+    Playlist playlist;
+    const auto entry = [](char digit, std::uint32_t subtune) {
+        PlaylistEntry e;
+        e.md5 = *library::Md5::fromHex(std::string(32, digit));
+        e.subtune = subtune;
+        return e;
+    };
+    CHECK(duplicateRows(playlist).empty());
+    playlist.entries = {entry('a', 1), entry('b', 1), entry('a', 2), entry('a', 1), entry('b', 1), entry('a', 1)};
+    CHECK(duplicateRows(playlist) == std::vector<std::size_t>{3, 4, 5});
+}
+
 } // namespace
 
 TEST_CASE("playlist: moving and removing entries")
