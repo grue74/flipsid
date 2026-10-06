@@ -495,17 +495,18 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
             // The playlist what plays (or played last) is from: room for its icon before
             // the name, ▶ while it plays, ❚❚ while paused or stopped.
             const bool playsHere = library_->playingList == PlayList::Playlist && library_->playingPlaylist == id;
-            const std::string label = (playsHere ? "     " : "") + playlistName(*item) + "###" + id;
+            const std::string label = (playsHere ? "      " : "") + playlistName(*item) + "###" + id;
             bool keep = true;
             const ImGuiTabItemFlags flags = front_ == id ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
             const bool visible = ImGui::BeginTabItem(label.c_str(), &keep, flags);
             if (playsHere) {
+                // As big as the transport's icons would be in a tab-high button.
                 const ImVec2 min = ImGui::GetItemRectMin();
-                const float box = ImGui::GetTextLineHeight();
-                const float x = min.x + ImGui::GetStyle().FramePadding.x;
+                const float box = ImGui::GetItemRectSize().y * 1.3f;
+                const float x = min.x + ImGui::GetStyle().FramePadding.x * 0.5f;
                 const float y = min.y + (ImGui::GetItemRectSize().y - box) * 0.5f;
                 widgets::drawIcon(playState_ == PlayState::Playing ? widgets::Icon::Play : widgets::Icon::Pause,
-                                  ImVec2(x, y), ImVec2(x + box * 1.3f, y + box),
+                                  ImVec2(x, y), ImVec2(x + box, y + box),
                                   ImGui::GetColorU32(widgets::playingColor()));
             }
             if (ImGui::BeginPopupContextItem("##tabMenu")) {
