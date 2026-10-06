@@ -1828,7 +1828,9 @@ search field. Left to right:
   (`ui.showBanner`). Drawn after the volume, as high as the display with
   its aspect ratio kept, sampled nearest-neighbour so pixel art stays sharp-edged. When
   it fits it's aligned to the bar's right end; otherwise it starts right after the
-  volume and is cut at the window's edge. PNG and BMP, which SDL3 reads itself
+  volume and is cut at the window's edge. **Edge to edge** (`ui.bannerEdgeToEdge`, off by
+  default, only for the user's own image) draws it over the bar's margins: the bar's
+  whole height, up to its right edge. PNG and BMP, which SDL3 reads itself
   (`SDL_LoadPNG`, `SDL_LoadBMP`): no image library, so nothing added to the binary. It's
   an OpenGL texture of the app's own (ImGui's textures filter linearly). Examples in
   `gfx/`.

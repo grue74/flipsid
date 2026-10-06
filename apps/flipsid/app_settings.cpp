@@ -333,7 +333,8 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         logInfo("settings: %u frames a second while playing", changed.playingFps);
     }
     settings_.playingFps = changed.playingFps;
-    if (changed.bannerPath != settings_.bannerPath || changed.showBanner != settings_.showBanner) {
+    if (changed.bannerPath != settings_.bannerPath || changed.showBanner != settings_.showBanner ||
+        changed.bannerEdgeToEdge != settings_.bannerEdgeToEdge) {
         if (changed.bannerPath != settings_.bannerPath) {
             logPath("banner", changed.bannerPath);
         }
@@ -342,6 +343,7 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         }
         settings_.bannerPath = changed.bannerPath;
         settings_.showBanner = changed.showBanner;
+        settings_.bannerEdgeToEdge = changed.bannerEdgeToEdge;
         loadBanner();
     }
     settingsChanged();

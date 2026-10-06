@@ -165,12 +165,14 @@ public:
     void toggleSide(Side side);
 
     // The banner the top bar shows after the volume (Settings::bannerPath): a texture of
-    // width x height pixels; ImTextureID_Invalid for none.
-    void setBanner(ImTextureID texture, int width, int height)
+    // width x height pixels; ImTextureID_Invalid for none. Edge to edge, it fills the
+    // bar's height and reaches its right edge, without the margins.
+    void setBanner(ImTextureID texture, int width, int height, bool edgeToEdge = false)
     {
         banner_ = texture;
         bannerWidth_ = width;
         bannerHeight_ = height;
+        bannerEdgeToEdge_ = edgeToEdge;
     }
 
     // Tune Info's Follow playback toggle, for the settings file.
@@ -220,6 +222,7 @@ private:
     ImTextureID banner_ = ImTextureID_Invalid;
     int bannerWidth_ = 0;
     int bannerHeight_ = 0;
+    bool bannerEdgeToEdge_ = false;
     // The display's title line while it scrolls, and when it started (ImGui's time).
     std::string scrollingTitle_;
     double scrollStart_ = 0.0;

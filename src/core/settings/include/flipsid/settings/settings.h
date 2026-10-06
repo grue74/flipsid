@@ -84,6 +84,9 @@ struct Settings {
     bool tuneInfoFollowsPlayback = false; // Tune Info shows each tune that starts playing
     bool showBanner = true;  // the top bar's banner
     std::string bannerPath;  // the user's PNG or BMP for it, UTF-8; empty: flipSID's own
+    // The user's banner fills the bar's whole height and reaches its right edge, without
+    // the bar's margins. flipSID's own keeps them.
+    bool bannerEdgeToEdge = false;
     // Which panels are open, by panel name. A panel that isn't listed is open.
     std::map<std::string, bool> panels;
     WindowPlacement window;

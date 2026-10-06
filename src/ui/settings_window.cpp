@@ -312,6 +312,14 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                        changed.bannerPath, edits);
         ImGui::EndTable();
     }
+    // Only for an image of the user's: flipSID's own is made for the margins.
+    ImGui::BeginDisabled(settings.bannerPath.empty());
+    if (ImGui::Checkbox("Edge to edge", &changed.bannerEdgeToEdge)) {
+        any |= changed.bannerEdgeToEdge != settings.bannerEdgeToEdge;
+    }
+    ImGui::SetItemTooltip("Your banner fills the top bar's whole height and reaches its right "
+                          "edge, without its margins");
+    ImGui::EndDisabled();
     ImGui::EndDisabled();
     {
         int fps = static_cast<int>(settings.playingFps);

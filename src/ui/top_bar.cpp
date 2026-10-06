@@ -278,12 +278,21 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     // bar's right end when it fits, else right after the volume and cut at the window's
     // edge. The texture samples nearest pixels.
     if (banner_ != ImTextureID_Invalid && bannerHeight_ > 0) {
-        const float bannerWidth = std::round(height * static_cast<float>(bannerWidth_) /
+        // Edge to edge: the window's whole height, up to its right edge, over the padding.
+        const ImVec2 window = ImGui::GetWindowPos();
+        const ImVec2 windowSize = ImGui::GetWindowSize();
+        const float top = bannerEdgeToEdge_ ? window.y : origin.y;
+        const float tall = bannerEdgeToEdge_ ? windowSize.y : height;
+        const float end = bannerEdgeToEdge_ ? window.x + windowSize.x : right;
+        const float bannerWidth = std::round(tall * static_cast<float>(bannerWidth_) /
                                              static_cast<float>(bannerHeight_));
         const float after = x + group;
-        const ImVec2 at(after + bannerWidth <= right ? right - bannerWidth : after, origin.y);
-        if (at.x < right) {
-            ImGui::GetWindowDrawList()->AddImage(banner_, at, ImVec2(at.x + bannerWidth, at.y + height));
+        const ImVec2 at(after + bannerWidth <= end ? end - bannerWidth : after, top);
+        if (at.x < end) {
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            draw->PushClipRect(ImVec2(after, window.y), ImVec2(end, window.y + windowSize.y), false);
+            draw->AddImage(banner_, at, ImVec2(at.x + bannerWidth, at.y + tall));
+            draw->PopClipRect();
         }
     }
 

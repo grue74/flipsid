@@ -685,7 +685,8 @@ void App::loadBanner()
     std::snprintf(text, sizeof(text), "%s%d \xC3\x97 %d pixels", path.empty() ? "flipSID's own, " : "",
                   rgba->w, rgba->h);
     bannerStatus_ = {text, false};
-    mainWindow_.setBanner(static_cast<ImTextureID>(texture), rgba->w, rgba->h);
+    mainWindow_.setBanner(static_cast<ImTextureID>(texture), rgba->w, rgba->h,
+                          settings_.bannerEdgeToEdge && !path.empty());
     logInfo("banner: %s, %d x %d", path.empty() ? "the built-in one" : path.c_str(), rgba->w, rgba->h);
     SDL_DestroySurface(rgba);
     bannerTexture_ = texture;

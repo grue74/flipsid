@@ -269,6 +269,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.string("banner")) {
         s.bannerPath = *value;
     }
+    if (const auto value = ui.boolean("bannerEdgeToEdge")) {
+        s.bannerEdgeToEdge = *value;
+    }
     const json::Reader panels = ui.object("panels");
     if (panels.valid()) {
         yyjson_obj_iter iter = yyjson_obj_iter_with(panels.value());
@@ -366,6 +369,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     ui.boolean("tuneInfoFollowsPlayback", s.tuneInfoFollowsPlayback);
     ui.boolean("showBanner", s.showBanner);
     ui.stringOrNull("banner", s.bannerPath);
+    ui.boolean("bannerEdgeToEdge", s.bannerEdgeToEdge);
     json::Writer panels = ui.object("panels");
     for (const auto& [name, open] : s.panels) {
         panels.boolean(name, open);
