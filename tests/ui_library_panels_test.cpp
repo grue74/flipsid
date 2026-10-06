@@ -9,6 +9,7 @@
 #include "fixtures/headless_imgui.h"
 
 #include <flipsid/library/library_service.h>
+#include <flipsid/library/search.h>
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/main_window.h>
@@ -268,7 +269,7 @@ TEST_CASE("library panels: Search is a tab behind the Browser, which a reveal br
     CHECK(search->DockTabIsVisible);
     CHECK_FALSE(browser->DockTabIsVisible);
 
-    // Show in Browser (Tune Info's button): the Browser comes back, with the tune selected.
+    // Show in Browser (the playlist's and Search's menus): the Browser comes back, with the tune selected.
     f.window.showInBrowser(test::tuneAt(*f.index, "/GAMES/A-F/Ace.sid"));
     for (int i = 0; i < 2; ++i) {
         f.imgui.frame(f.window, {}, {}, view);
@@ -487,6 +488,76 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     for (int i = 0; i < 2; ++i) {
         f.imgui.frame(f.window, heard, {}, view);
     }
+}
+
+TEST_CASE("library panels: the playlist's filter shows matching entries, and the keys stay in them")
+{
+    Fixture f;
+    auto playlist = std::make_shared<Playlist>();
+    for (const char* path : {"/MUSICIANS/H/Hubbard_Rob/Commando.sid",
+                             "/MUSICIANS/G/Galway_Martin/Wizball.sid",
+                             "/MUSICIANS/H/Hubbard_Rob/Commando.sid"}) {
+        if (const auto tune = f.index->findPath(path)) {
+            playlist->entries.push_back(playlistEntry(*f.index, *tune, 0));
+        }
+    }
+    PlaylistEntry outside;
+    outside.md5 = *library::Md5::fromHex(std::string(32, 'e'));
+    outside.file = "/elsewhere/Gone.sid";
+    outside.title = "Gone";
+    playlist->entries.push_back(outside);
+    REQUIRE(playlist->entries.size() == 4);
+
+    // The matching: every term, in any of the fields, case and accents aside.
+    const auto matches = [&](const PlaylistEntry& entry, std::string_view text) {
+        return playlistFilterMatches(f.index.get(), entry, library::searchTerms(text));
+    };
+    CHECK(matches(playlist->entries[0], ""));
+    CHECK(matches(playlist->entries[0], "commando"));
+    CHECK(matches(playlist->entries[0], "HUBBARD comm"));
+    CHECK(matches(playlist->entries[0], "musicians/h/"));
+    CHECK_FALSE(matches(playlist->entries[0], "commando wizball"));
+    CHECK(matches(playlist->entries[1], "wizball"));
+    CHECK(matches(outside, "gone"));
+    CHECK(matches(outside, "elsewhere"));
+    CHECK_FALSE(playlistFilterMatches(nullptr, outside, library::searchTerms("hubbard")));
+
+    LibraryView view = f.view();
+    view.playlist = playlist;
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    ImGuiWindow* panel = ImGui::FindWindowByName(playlistPanelName);
+    REQUIRE(panel != nullptr);
+    const ImGuiID filterBox = panel->GetID("##filter");
+    f.imgui.frame(f.window, {}, {}, view, [&] { ImGui::ActivateItemByID(filterBox); });
+    f.imgui.frame(f.window, {}, {}, view);
+    REQUIRE(ImGui::GetActiveID() == filterBox);
+    ImGui::GetIO().AddInputCharactersUTF8("commando");
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    // Typed into the box, the playlist's keys leave it alone.
+    f.imgui.frame(f.window, {}, {}, view, [] { ImGui::ClearActiveID(); });
+
+    // Rows 0 and 2 are shown: Down, Down and Up walk them; End is the last shown.
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0});
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{2});
+    f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{2});
+    f.press(ImGuiKey_Home, view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0});
+    // Shift+End selects the shown rows, not Wizball between them.
+    f.press(static_cast<ImGuiKey>(ImGuiMod_Shift | ImGuiKey_End), view, {}, playlistPanelName);
+    CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0, 2});
+    // Moving with Alt would pass Wizball unseen: it does nothing while filtered.
+    CHECK_FALSE(f.press(static_cast<ImGuiKey>(ImGuiMod_Alt | ImGuiKey_UpArrow), view, {},
+                        playlistPanelName).moveInPlaylist);
+    // Enter plays the entry: the playlist's own, whatever is shown.
+    f.press(ImGuiKey_Home, view, {}, playlistPanelName);
+    CHECK(f.press(ImGuiKey_Enter, view, {}, playlistPanelName).playEntry == std::size_t{0});
 }
 
 TEST_CASE("library panels: where files dropped from the file manager go in the playlist")

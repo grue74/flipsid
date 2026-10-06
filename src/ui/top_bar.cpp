@@ -7,6 +7,7 @@
 #include "widgets.h"
 
 #include <flipsid/ui/fonts.h>
+#include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/main_window.h>
 
@@ -75,75 +76,113 @@ DisplayMetrics displayMetrics()
     return m;
 }
 
+// The left block's rows: the transport and mode buttons, and the seek bar under them.
+struct BlockMetrics {
+    float button = 0.0f; // the transport buttons' height
+    float seek = 0.0f;
+
+    float height() const { return button + ImGui::GetStyle().ItemSpacing.y + seek; }
+};
+
+BlockMetrics blockMetrics()
+{
+    BlockMetrics m;
+    m.button = std::round(ImGui::GetFrameHeight() * 1.3f);
+    m.seek = std::round(ImGui::GetFrameHeight() * 1.1f);
+    return m;
+}
+
+float contentHeight()
+{
+    return std::max(displayMetrics().height(), blockMetrics().height());
+}
+
 } // namespace
 
+float MainWindow::topBarHeight() const
+{
+    return std::round(ImGui::GetStyle().WindowPadding.y * 2.0f + contentHeight());
+}
+
 void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& library,
-                            Commands& commands)
+                            const ImVec2& pos, const ImVec2& size, Commands& commands)
 {
     const ImGuiStyle& style = ImGui::GetStyle();
-    const DisplayMetrics metrics = displayMetrics();
-    const float displayHeight = metrics.height();
-    const float seekHeight = std::round(ImGui::GetFrameHeight() * 1.4f);
-    const float barHeight =
-        std::round(style.WindowPadding.y * 2.0f + displayHeight + style.ItemSpacing.y + seekHeight);
-    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar |
+    // A plain window rather than a viewport side bar: a side bar takes its room out of
+    // the viewport's work area, and ImGui keeps tooltips and popups inside that area, so
+    // the bar's own came up below it.
+    ImGui::SetNextWindowPos(pos);
+    ImGui::SetNextWindowSize(size);
+    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                       ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
                                        ImGuiWindowFlags_NoScrollWithMouse |
-                                       ImGuiWindowFlags_NoSavedSettings;
-    if (!ImGui::BeginViewportSideBar(topBarName, ImGui::GetMainViewport(), ImGuiDir_Up, barHeight,
-                                     flags)) {
+                                       ImGuiWindowFlags_NoBringToFrontOnFocus;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    const bool open = ImGui::Begin(topBarName, nullptr, flags);
+    ImGui::PopStyleVar(2);
+    if (!open) {
         ImGui::End();
         return;
     }
 
     const bool loaded = player.tune != nullptr;
+    const BlockMetrics block = blockMetrics();
+    const float height = contentHeight();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const float right = origin.x + ImGui::GetContentRegionAvail().x;
-    const float middle = origin.y + displayHeight * 0.5f;
     const float tight = std::round(style.ItemSpacing.x * 0.5f);
     const float group = std::round(style.ItemSpacing.x * 2.0f);
-    const float button = std::round(ImGui::GetFrameHeight() * 1.6f);
-    const ImVec2 transportSize(std::round(button * 1.25f), button);
+    const ImVec2 transportSize(std::round(block.button * 1.25f), block.button);
     const ImVec2 modeSize(std::round(ImGui::GetFrameHeight() * 1.4f), ImGui::GetFrameHeight());
     const float sliderWidth = std::round(ImGui::GetFontSize() * 5.5f);
 
-    // What fits, the display first: in a narrow window the volume goes (it's in Output
-    // too), then the modes.
+    // What fits: the display gets its own width, up to a point; in a narrow window the
+    // volume goes first (it's in Output too), then the modes, and the display shrinks.
     const float transportWidth = transportSize.x * 4.0f + tight * 3.0f;
     const float modesWidth = modeSize.x * 5.0f + tight * 4.0f;
     const float volumeWidth = modeSize.x + tight + sliderWidth;
-    const float minDisplay = ImGui::GetFontSize() * 18.0f;
+    const float sidesWidth = modeSize.x * 2.0f + tight;
+    const float displayWidth = std::round(ImGui::GetFontSize() * 34.0f);
+    const float minDisplay = std::round(ImGui::GetFontSize() * 14.0f);
     const float room = right - origin.x;
-    const bool showVolume = room >= transportWidth + modesWidth + volumeWidth + group * 3.0f + minDisplay;
-    const bool showModes = room >= transportWidth + modesWidth + group * 2.0f + minDisplay * 0.6f;
+    const bool showModes = room >= transportWidth + group + modesWidth + group + minDisplay + group + sidesWidth;
+    const float blockWidth = showModes ? transportWidth + group + modesWidth : transportWidth;
+    const bool showVolume = room >= blockWidth + group + minDisplay + group + volumeWidth + group + sidesWidth;
+    const float displayRoom = room - blockWidth - group - group - sidesWidth -
+                              (showVolume ? volumeWidth + group : 0.0f);
+    const float display = std::max(1.0f, std::min(displayWidth, displayRoom));
 
+    // The block's rows, centred on the bar's height.
+    const float blockTop = std::round(origin.y + (height - block.height()) * 0.5f);
+    const float buttonRow = blockTop + block.button * 0.5f;
     float x = origin.x;
-    // Moves to the next control of `size`, centred on the display's height.
-    const auto place = [&](ImVec2 size, float before) {
+    const auto place = [&](ImVec2 itemSize, float before, float middle) {
         x += before;
-        ImGui::SetCursorScreenPos(ImVec2(x, std::round(middle - size.y * 0.5f)));
-        x += size.x;
+        ImGui::SetCursorScreenPos(ImVec2(x, std::round(middle - itemSize.y * 0.5f)));
+        x += itemSize.x;
     };
 
     ImGui::BeginDisabled(!loaded);
     // Playing the playlist, they step through it; the subtunes stay Left and Right's.
     const bool inPlaylist = library.playingList == PlayList::Playlist;
-    place(transportSize, 0.0f);
+    place(transportSize, 0.0f, buttonRow);
     if (widgets::iconButton("##previous", Icon::Previous, transportSize,
                             inPlaylist ? "Previous in the playlist" : "Previous subtune (Left)")) {
         (inPlaylist ? commands.previousEntry : commands.previousSubtune) = true;
     }
     const bool playing = player.state == PlayState::Playing;
-    place(transportSize, tight);
+    place(transportSize, tight, buttonRow);
     if (widgets::iconButton("##playpause", playing ? Icon::Pause : Icon::Play, transportSize,
                             playing ? "Pause (Space)" : "Play (Space)")) {
         commands.playPause = true;
     }
-    place(transportSize, tight);
+    place(transportSize, tight, buttonRow);
     if (widgets::iconButton("##stop", Icon::Stop, transportSize, "Stop (Esc)") &&
         player.state != PlayState::Stopped) {
         commands.stop = true;
     }
-    place(transportSize, tight);
+    place(transportSize, tight, buttonRow);
     if (widgets::iconButton("##next", Icon::Next, transportSize,
                             inPlaylist ? "Next in the playlist" : "Next subtune (Right)")) {
         (inPlaylist ? commands.nextEntry : commands.nextSubtune) = true;
@@ -153,7 +192,7 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     // How tunes and the playlist play: modes, so they work without a tune too.
     if (showModes) {
         PlayModes modes = library.playModes;
-        place(modeSize, group);
+        place(modeSize, group, buttonRow);
         if (widgets::iconButton("##shuffle", Icon::Shuffle, modeSize,
                                 modes.shuffle ? "Shuffle is on" : "Shuffle the playlist",
                                 modes.shuffle)) {
@@ -162,21 +201,21 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         const char* repeatTip = modes.repeat == RepeatMode::Off ? "Repeat: off (click for all)"
                                 : modes.repeat == RepeatMode::All ? "Repeat: all (click for one)"
                                                                   : "Repeat: this one (click for off)";
-        place(modeSize, tight);
+        place(modeSize, tight, buttonRow);
         if (widgets::iconButton("##repeat", modes.repeat == RepeatMode::One ? Icon::RepeatOne : Icon::Repeat,
                                 modeSize, repeatTip, modes.repeat != RepeatMode::Off)) {
             modes.repeat = modes.repeat == RepeatMode::Off ? RepeatMode::All
                            : modes.repeat == RepeatMode::All ? RepeatMode::One
                                                              : RepeatMode::Off;
         }
-        place(modeSize, tight);
+        place(modeSize, tight, buttonRow);
         if (widgets::iconButton("##stopafter", Icon::StopAfter, modeSize,
                                 modes.stopAfterCurrent ? "Stops after this entry"
                                                        : "Stop after this entry",
                                 modes.stopAfterCurrent)) {
             modes.stopAfterCurrent = !modes.stopAfterCurrent;
         }
-        place(modeSize, tight);
+        place(modeSize, tight, buttonRow);
         if (widgets::iconButton("##allsubtunes", Icon::AllSubtunes, modeSize,
                                 modes.allSubtunes
                                     ? "All subtunes: a whole tune plays all its subtunes in turn"
@@ -189,7 +228,7 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
             commands.playModes = modes;
         }
         const bool forever = player.songEnd.playForever;
-        place(modeSize, tight);
+        place(modeSize, tight, buttonRow);
         if (widgets::iconButton("##forever", Icon::Forever, modeSize,
                                 forever ? "Play forever is on: tunes don't end (F)"
                                         : "Play forever (F): tunes don't end at their length or "
@@ -199,18 +238,34 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         }
     }
 
-    const float displayRight = showVolume ? right - volumeWidth - group : right;
-    drawDisplay(player, ImVec2(x + group, origin.y), ImVec2(displayRight, origin.y + displayHeight),
-                commands);
+    // Under the buttons, as wide as they are.
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, blockTop + block.button + style.ItemSpacing.y));
+    // Where a seek is going (sent and not heard yet, or being worked on) shows at once.
+    std::optional<std::uint64_t> target = pendingSeekMs_;
+    if (!target && player.activity == PlayerActivity::Seeking) {
+        target = player.seekTargetMs;
+    }
+    // Played on past its length (play forever): full.
+    const std::uint64_t range = std::max<std::uint64_t>(player.lengthMs, player.positionMs);
+    if (const auto seek = widgets::seekBar("seekbar", player.positionMs, range, target, loaded,
+                                           block.seek, blockWidth)) {
+        commands.seekMs = *seek;
+        pendingSeekMs_ = *seek;
+    }
 
+    const float displayLeft = origin.x + blockWidth + group;
+    drawDisplay(player, library, ImVec2(displayLeft, origin.y),
+                ImVec2(displayLeft + display, origin.y + height), commands);
+    x = displayLeft + display;
+
+    const float middle = origin.y + height * 0.5f;
     if (showVolume) {
-        x = displayRight;
-        place(modeSize, group);
+        place(modeSize, group, middle);
         if (widgets::iconButton("##mute", player.muted ? Icon::SpeakerMuted : Icon::Speaker, modeSize,
                                 player.muted ? "Unmute" : "Mute", player.muted)) {
             commands.muted = !player.muted;
         }
-        place(ImVec2(sliderWidth, ImGui::GetFrameHeight()), tight);
+        place(ImVec2(sliderWidth, ImGui::GetFrameHeight()), tight, middle);
         float db = dbFromGain(player.volume);
         ImGui::SetNextItemWidth(sliderWidth);
         // Volume is cheap to change, so it applies while dragging.
@@ -221,26 +276,29 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         ImGui::SetItemTooltip("Volume (%s+click to type a value)", widgets::commandKeyName());
     }
 
-    // Under it all, as wide as the window: the control aimed at most, and the more points
-    // it has, the finer the seeks.
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + displayHeight + style.ItemSpacing.y));
-    // Where a seek is going (sent and not heard yet, or being worked on) shows at once.
-    std::optional<std::uint64_t> target = pendingSeekMs_;
-    if (!target && player.activity == PlayerActivity::Seeking) {
-        target = player.seekTargetMs;
+    // At the far end: the sides around the playlist, shown or hidden in one click.
+    x = right - sidesWidth;
+    place(modeSize, 0.0f, middle);
+    const bool libraryShown = sideShown(Side::Library);
+    if (widgets::iconButton("##libraryside", Icon::LeftSide, modeSize,
+                            libraryShown ? "Hide the library side (Browser, Search)"
+                                         : "Show the library side (Browser, Search)",
+                            libraryShown)) {
+        toggleSide(Side::Library);
     }
-    // Played on past its length (play forever): full.
-    const std::uint64_t range = std::max<std::uint64_t>(player.lengthMs, player.positionMs);
-    if (const auto seek = widgets::seekBar("seekbar", player.positionMs, range, target, loaded,
-                                           seekHeight)) {
-        commands.seekMs = *seek;
-        pendingSeekMs_ = *seek;
+    place(modeSize, tight, middle);
+    const bool infoShown = sideShown(Side::Info);
+    if (widgets::iconButton("##infoside", Icon::RightSide, modeSize,
+                            infoShown ? "Hide the info side (Tune Info, Engine, Output)"
+                                      : "Show the info side (Tune Info, Engine, Output)",
+                            infoShown)) {
+        toggleSide(Side::Info);
     }
     ImGui::End();
 }
 
-void MainWindow::drawDisplay(const PlayerSnapshot& player, const ImVec2& min, const ImVec2& max,
-                             Commands& commands)
+void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& library,
+                             const ImVec2& min, const ImVec2& max, Commands& commands)
 {
     if (max.x - min.x < 1.0f) {
         return;
@@ -319,14 +377,13 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const ImVec2& min, co
         std::snprintf(widest, sizeof(widest), "#%u", count);
         std::string note;
         std::string noteTip;
-        // Until the tune is heard, player.subtune may still be the last tune's.
+        // Until the tune is heard, player.subtune may still be the last tune's. Which one
+        // is the start subtune is in the list and Tune Info, so it isn't said here.
         if (const SubtuneNote named = player.tuneHeard ? fileNameSubtuneNote(*tune, player.subtune)
                                                        : SubtuneNote{};
             !named.note.empty()) {
             note = named.note;
             noteTip = "\n" + named.tooltip;
-        } else if (count > 1 && tune->startSubtune != player.subtune) {
-            note = "start #" + std::to_string(tune->startSubtune);
         }
         float numberWidth = 0.0f;
         float ofWidth = 0.0f;
@@ -348,17 +405,19 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const ImVec2& min, co
             ImGui::SetCursorScreenPos(ImVec2(at.x - pad.x * 0.5f, at.y - pad.y * 0.5f));
             const ImVec2 size(blockWidth + pad.x, blockHeight + pad.y);
             ImGui::BeginDisabled(count < 2);
-            if (ImGui::InvisibleButton("##subtune", size)) {
+            // Either button: a right click is where people look for a list like this.
+            if (ImGui::InvisibleButton("##subtune", size,
+                                       ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight)) {
                 ImGui::OpenPopup("##subtunes");
             }
             ImGui::EndDisabled();
             if (count > 1 && ImGui::IsItemHovered()) {
-                draw->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                                    ImGui::GetColorU32(ImGuiCol_FrameBgHovered), style.FrameRounding);
+                // An outline, drawn like the display's own lines rather than a button.
+                draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                              ImGui::GetColorU32(displayDigits), style.FrameRounding);
             }
             ImGui::SetItemTooltip("Subtune %u of %u%s%s", player.subtune, count,
-                                  count > 1 ? ". Click to pick another (Left, Right)" : "",
-                                  noteTip.c_str());
+                                  count > 1 ? ". Click to pick another" : "", noteTip.c_str());
             {
                 ScopedFont font(fonts().semiBold, headingFontSize);
                 draw->AddText(at, textColor, number);
@@ -376,14 +435,37 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const ImVec2& min, co
         }
     }
 
-    // Left: the title, author and release.
+    // Left: the title (with the subtune's STIL name and number), author and release.
     const float left = min.x + pad.x;
     const float top = std::round(min.y + (height - metrics.heading - metrics.body * 2.0f) * 0.5f);
     bool cut = false;
+    std::string title = loaded ? tune->title : std::string("Nothing playing");
+    std::string number;
+    if (loaded && player.tuneHeard && player.subtune != 0) {
+        if (const auto md5 = library::Md5::fromHex(tune->md5)) {
+            // Copies of a tune share its STIL entry, so any of them will do.
+            const std::string name = subtuneName(library.index.get(), *md5, {}, player.subtune);
+            if (!name.empty() && name != tune->title) {
+                title += " - " + name;
+            }
+        }
+        if (tune->subtunes > 1) {
+            number = " #" + std::to_string(player.subtune);
+        }
+    }
     {
         ScopedFont font(fonts().semiBold, headingFontSize);
-        cut = displayLine(ImVec2(left, top), textRight, loaded ? tune->title : "Nothing playing",
-                          loaded ? textColor : dimColor) || cut;
+        // The number after the title, grey, unless the title has to be cut: then it goes.
+        const float numberWidth = ImGui::CalcTextSize(number.c_str()).x;
+        const float titleWidth = ImGui::CalcTextSize(title.c_str()).x;
+        const bool numberFits = left + titleWidth + numberWidth <= textRight;
+        cut = displayLine(ImVec2(left, top), textRight, title, loaded ? textColor : dimColor) || cut;
+        if (numberFits && !number.empty()) {
+            draw->AddText(ImVec2(left + titleWidth, top), dimColor, number.c_str());
+        } else if (!number.empty()) {
+            cut = true;
+            title += number;
+        }
     }
     if (loaded) {
         cut = displayLine(ImVec2(left, top + metrics.heading), textRight, tune->author, textColor) || cut;
@@ -391,7 +473,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const ImVec2& min, co
                           tune->released, dimColor) || cut;
         if (cut && ImGui::IsMouseHoveringRect(ImVec2(left, min.y), ImVec2(textRight, max.y)) &&
             ImGui::IsWindowHovered()) {
-            ImGui::SetTooltip("%s\n%s\n%s", tune->title.c_str(), tune->author.c_str(),
+            ImGui::SetTooltip("%s\n%s\n%s", title.c_str(), tune->author.c_str(),
                               tune->released.c_str());
         }
     } else {

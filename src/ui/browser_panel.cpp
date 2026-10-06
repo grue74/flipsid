@@ -132,16 +132,15 @@ PlaylistEntry playlistEntry(const LikedSong& song, const LibraryIndex* index)
     return entry;
 }
 
-std::string subtuneLabel(const LibraryIndex* index, const library::Md5& md5,
-                         std::string_view hvscPath, std::uint32_t subtune)
+std::string subtuneName(const LibraryIndex* index, const library::Md5& md5,
+                        std::string_view hvscPath, std::uint32_t subtune)
 {
-    std::string label = "#" + std::to_string(subtune);
     if (index == nullptr) {
-        return label;
+        return {};
     }
     const auto tunes = index->findMd5(md5);
     if (tunes.empty()) {
-        return label;
+        return {};
     }
     std::uint32_t found = tunes.front();
     for (const std::uint32_t tune : tunes) {
@@ -152,7 +151,7 @@ std::string subtuneLabel(const LibraryIndex* index, const library::Md5& md5,
     const LibraryTune& t = index->tune(found);
     const auto entry = index->stilEntry(t);
     if (!entry) {
-        return label;
+        return {};
     }
     const auto nameOf = [](const library::StilBlock& block) {
         std::string_view name = block.first(library::StilFieldKind::Name);
@@ -171,6 +170,14 @@ std::string subtuneLabel(const LibraryIndex* index, const library::Md5& md5,
             name = nameOf(*block);
         }
     }
+    return name;
+}
+
+std::string subtuneLabel(const LibraryIndex* index, const library::Md5& md5,
+                         std::string_view hvscPath, std::uint32_t subtune)
+{
+    const std::string label = "#" + std::to_string(subtune);
+    const std::string name = subtuneName(index, md5, hvscPath, subtune);
     return name.empty() ? label : label + " " + name;
 }
 
@@ -760,9 +767,9 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 const bool open = tree_.isOpen(row);
                 ImGui::SetNextItemOpen(open, ImGuiCond_Always);
                 const ImVec2 start = ImGui::GetCursorScreenPos();
-                // Room for the heart before the name.
+                // The heart after the name, then the count.
                 const float heart = ImGui::GetTextLineHeight();
-                constexpr const char* likedLabel = "     Liked Songs";
+                constexpr const char* likedLabel = "Liked Songs";
                 if (ImGui::TreeNodeEx("##likedFolder", flags, "%s", likedLabel) != open) {
                     likedToggled = true;
                 }
@@ -770,11 +777,12 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     const float x = start.x + ImGui::GetTreeNodeToLabelSpacing();
                     ImDrawList* draw = ImGui::GetWindowDrawList();
                     ImGui::TablePushBackgroundChannel();
-                    widgets::drawHeart(draw, ImVec2(x + heart * 0.45f, start.y + heart * 0.5f),
+                    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+                    const float name = x + ImGui::CalcTextSize(likedLabel).x + spacing;
+                    widgets::drawHeart(draw, ImVec2(name + heart * 0.4f, start.y + heart * 0.5f),
                                        heart * 0.75f, widgets::likedColor(), true);
                     const std::string count = grouped(tree_.likedCount());
-                    const float after = x + ImGui::CalcTextSize(likedLabel).x +
-                                        ImGui::GetStyle().ItemSpacing.x;
+                    const float after = name + heart * 0.8f + spacing;
                     draw->AddText(ImVec2(after, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled),
                                   count.c_str());
                     ImGui::TablePopBackgroundChannel();

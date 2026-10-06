@@ -218,16 +218,14 @@ void TuneInfoPanel::update(const LibraryView& library, const PlayerSnapshot& pla
     }
 }
 
-std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& library,
-                                                 const PlayerSnapshot& player,
-                                                 SelectionModel& selection, Commands& commands)
+void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
+                         const SelectionModel& selection, Commands& commands)
 {
     if (!ImGui::Begin(tuneInfoPanelName, open)) {
         ImGui::End();
-        return std::nullopt;
+        return;
     }
     update(library, player, selection);
-    std::optional<std::uint32_t> reveal;
 
     if (details_.empty) {
         ImGui::Spacing();
@@ -235,56 +233,28 @@ std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& 
                    "what's known about it: its header, song lengths, STIL entry and known "
                    "bugs. A SID file dropped on the window plays.");
         ImGui::End();
-        return reveal;
-    }
-
-    // Which tune this is, and the ways to the others.
-    const char* caption = showsSelection_ && showsPlaying_ ? "Selected, playing"
-                          : showsSelection_                ? (details_.folder ? "Selected folder" : "Selected")
-                                                           : "Playing";
-    widgets::textDim(caption);
-    const bool inIndex = details_.tune != TuneDetails::noTune && index_ != nullptr;
-    if (showsSelection_ && inIndex && !showsPlaying_) {
-        const std::filesystem::path file = index_->filePath(index_->tune(details_.tune));
-        if (!file.empty()) {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Play")) {
-                const std::u8string text = file.u8string();
-                commands.playFile = PlayRequest{std::string(text.begin(), text.end()), 0};
-            }
-        }
-    }
-    if (showsSelection_ && player.tune && !showsPlaying_) {
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Show Playing")) {
-            selection.clear();
-        }
-        ImGui::SetItemTooltip("Show the playing tune here instead");
-    }
-    if (!showsSelection_ && inIndex) {
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Show in Browser")) {
-            reveal = details_.tune;
-        }
+        return;
     }
 
     {
         ScopedFont title(fonts().semiBold, titleFontSize);
-        // The heart likes the subtune that's heard, as L does (Liked Songs).
+        if (isUnknownText(details_.title)) {
+            dimWrapped(details_.title);
+        } else {
+            wrappedText(details_.title);
+        }
+        // After the title, the heart likes the subtune that's heard, as L does (Liked
+        // Songs). Only for what plays: liking another tune takes a subtune, which its menu
+        // picks.
         if (showsPlaying_) {
             if (const auto like = toggledLike(player, library.liked.get())) {
+                ImGui::SameLine();
                 if (widgets::heartToggle("like", !like->liked,
                                          like->liked ? "Like this subtune (L)"
                                                      : "Liked: click to remove it from Liked Songs (L)")) {
                     commands.like = like;
                 }
-                ImGui::SameLine();
             }
-        }
-        if (isUnknownText(details_.title)) {
-            dimWrapped(details_.title);
-        } else {
-            wrappedText(details_.title);
         }
     }
     if (isUnknownText(details_.author)) {
@@ -335,7 +305,6 @@ std::optional<std::uint32_t> TuneInfoPanel::draw(bool* open, const LibraryView& 
         }
     }
     ImGui::End();
-    return reveal;
 }
 
 } // namespace flipsid::ui

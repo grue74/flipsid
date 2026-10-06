@@ -31,6 +31,11 @@ namespace flipsid::ui {
 
 struct Commands;
 
+// What STIL calls a subtune: its NAME, else the TITLE of the tune it covers; a tune with
+// one subtune: its file's. Empty when STIL doesn't say.
+std::string subtuneName(const library::LibraryIndex* index, const library::Md5& md5,
+                        std::string_view hvscPath, std::uint32_t subtune);
+
 // "#3", or "#3 In-game music" when STIL names the subtune (its NAME, else the TITLE of the
 // tune it covers; a tune with one subtune: its file's).
 std::string subtuneLabel(const library::LibraryIndex* index, const library::Md5& md5,
@@ -122,10 +127,10 @@ private:
 
 class TuneInfoPanel {
 public:
-    // Returns a tune the user asked to see in the browser.
-    std::optional<std::uint32_t> draw(bool* open, const LibraryView& library,
-                                      const PlayerSnapshot& player, SelectionModel& selection,
-                                      Commands& commands);
+    // Shows the selection (the Browser's, Search's or the playlist's), or what plays when
+    // nothing is selected.
+    void draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
+              const SelectionModel& selection, Commands& commands);
 
 private:
     void update(const LibraryView& library, const PlayerSnapshot& player,

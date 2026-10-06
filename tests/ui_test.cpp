@@ -311,7 +311,7 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     CHECK_FALSE(anyProfileCommand(frame()));
 }
 
-TEST_CASE("ui: closing Engine and Output gives their column to the others, not a hole")
+TEST_CASE("ui: closing panels gives their room to the others, not a hole")
 {
     HeadlessImGui imgui;
     MainWindow window;
@@ -319,18 +319,41 @@ TEST_CASE("ui: closing Engine and Output gives their column to the others, not a
         imgui.frame(window, playingSnapshot(), openOutput());
     }
     const ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    const ImGuiWindow* playlist = ImGui::FindWindowByName(playlistPanelName);
     REQUIRE(tuneInfo != nullptr);
-    const float before = tuneInfo->Size.x;
+    REQUIRE(playlist != nullptr);
+    REQUIRE(playlist->DockNode != nullptr);
+    // The one panel no side button hides.
+    CHECK(playlist->DockNode->IsCentralNode());
+    const float tall = tuneInfo->Size.y;
     window.setPanelVisibility({{enginePanelName, false}, {outputPanelName, false}});
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playingSnapshot(), openOutput());
     }
-    // The right column's room goes to the middle one (Tune Info).
-    CHECK(tuneInfo->Size.x > before * 1.5f);
-    const ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
-    REQUIRE(browser != nullptr);
-    REQUIRE(browser->DockNode != nullptr);
-    CHECK(browser->DockNode->IsCentralNode());
+    // Engine and Output's room goes to Tune Info over them.
+    CHECK(tuneInfo->Size.y > tall * 1.3f);
+
+    // The sides hidden: the playlist gets the window's width; shown, they come back.
+    const float narrow = playlist->Size.x;
+    window.toggleSide(MainWindow::Side::Library);
+    window.toggleSide(MainWindow::Side::Info);
+    CHECK_FALSE(window.sideShown(MainWindow::Side::Library));
+    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playingSnapshot(), openOutput());
+    }
+    CHECK(playlist->Size.x > ImGui::GetIO().DisplaySize.x * 0.95f);
+    window.toggleSide(MainWindow::Side::Info);
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playingSnapshot(), openOutput());
+    }
+    // Tune Info alone, as it was when hidden.
+    const auto shown = window.panelVisibility();
+    CHECK(shown.at(tuneInfoPanelName));
+    CHECK_FALSE(shown.at(enginePanelName));
+    CHECK_FALSE(shown.at(browserPanelName));
+    CHECK(playlist->Size.x < ImGui::GetIO().DisplaySize.x * 0.8f);
+    CHECK(playlist->Size.x > narrow);
 }
 
 TEST_CASE("ui: the panels keep their proportions when the window is resized")
@@ -364,7 +387,8 @@ TEST_CASE("ui: the panels keep their proportions when the window is resized")
         for (const char* name : {tuneInfoPanelName, enginePanelName, outputPanelName}) {
             CAPTURE(name);
             CHECK(widthOf(name) > size.x / 4.0f);
-            CHECK(heightOf(name) > size.y / 5.0f);
+            // Engine and Output have a third of the info column.
+            CHECK(heightOf(name) > size.y / 6.0f);
         }
     }
 }
@@ -435,12 +459,13 @@ TEST_CASE("ui: the seek bar seeks where it's let go")
     REQUIRE(transport != nullptr);
     const ImGuiID bar = ImHashStr("##bar", 0, ImHashStr("seekbar", 0, transport->ID));
 
-    // Find it: down the middle of the panel until the mouse is over it.
+    // Find it: down the bar, under the buttons, until the mouse is over it.
     ImGuiIO& io = ImGui::GetIO();
     const ImRect inner = transport->InnerRect;
+    const float barX = inner.Min.x + 100.0f;
     std::optional<float> barY;
     for (float y = inner.Min.y; y < inner.Max.y && !barY; y += 2.0f) {
-        io.AddMousePosEvent(inner.GetCenter().x, y);
+        io.AddMousePosEvent(barX, y);
         imgui.frame(window, playing, openOutput());
         if (ImGui::GetCurrentContext()->HoveredId == bar) {
             barY = y;
@@ -448,7 +473,20 @@ TEST_CASE("ui: the seek bar seeks where it's let go")
     }
     REQUIRE(barY);
 
+    // Its far end: it's as wide as the buttons above it, not the window.
+    float barRight = barX;
+    for (float x = barX; x < inner.Max.x; x += 4.0f) {
+        io.AddMousePosEvent(x, *barY);
+        imgui.frame(window, playing, openOutput());
+        if (ImGui::GetCurrentContext()->HoveredId == bar) {
+            barRight = x;
+        }
+    }
+    CHECK(barRight < inner.Min.x + inner.GetWidth() * 0.5f);
+
     // A click in the middle: about half the length. Nothing until it's let go.
+    io.AddMousePosEvent((inner.Min.x + barRight) * 0.5f, *barY);
+    imgui.frame(window, playing, openOutput());
     io.AddMouseButtonEvent(0, true);
     CHECK_FALSE(imgui.frame(window, playing, openOutput()).seekMs);
     io.AddMouseButtonEvent(0, false);
@@ -468,7 +506,7 @@ TEST_CASE("ui: the seek bar seeks where it's let go")
     CHECK(*dragged.seekMs == 0);
 
     // Without a tune there's nothing to seek.
-    io.AddMousePosEvent(inner.GetCenter().x, *barY);
+    io.AddMousePosEvent(barX, *barY);
     imgui.frame(window, PlayerSnapshot{}, openOutput());
     io.AddMouseButtonEvent(0, true);
     imgui.frame(window, PlayerSnapshot{}, openOutput());
@@ -515,12 +553,15 @@ TEST_CASE("ui: a layout with the old Transport panel gets the default layout onc
         imgui.frame(window, playingSnapshot(), openOutput());
     }
     CHECK(ImGui::FindWindowSettingsByID(ImHashStr("Transport")) == nullptr);
+    // The default layout: Tune Info over Engine in the right column, taller.
     const ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    const ImGuiWindow* engine = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(tuneInfo != nullptr);
+    REQUIRE(engine != nullptr);
     CHECK(tuneInfo->DockIsActive);
-    // The middle column's whole height, between the top bar and the status bar.
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    CHECK(tuneInfo->Size.y == doctest::Approx(viewport->WorkSize.y).epsilon(0.02));
+    CHECK(tuneInfo->Pos.x == doctest::Approx(engine->Pos.x));
+    CHECK(tuneInfo->Pos.y < engine->Pos.y);
+    CHECK(tuneInfo->Size.y > engine->Size.y * 1.5f);
 
     // Saved and loaded again, the layout stays the user's.
     const std::string saved = ImGui::SaveIniSettingsToMemory();
@@ -564,6 +605,48 @@ TEST_CASE("ui: the top bar draws in every state, and drawing it asks for nothing
     const ImGuiWindow* bar = ImGui::FindWindowByName(topBarName);
     REQUIRE(bar != nullptr);
     CHECK(bar->Active);
+}
+
+TEST_CASE("ui: the top bar's buttons are hovered where they're drawn")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    const PlayerSnapshot playing = playingSnapshot();
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(window, playing, openOutput());
+    }
+    ImGuiWindow* bar = ImGui::FindWindowByName(topBarName);
+    REQUIRE(bar != nullptr);
+    const ImGuiID previous = ImHashStr("##previous", 0, bar->ID);
+    ImGuiIO& io = ImGui::GetIO();
+    const float x = bar->InnerRect.Min.x + 10.0f;
+    std::optional<float> first;
+    std::optional<float> last;
+    for (float y = 0.0f; y < 300.0f; y += 1.0f) {
+        io.AddMousePosEvent(x, y);
+        imgui.frame(window, playing, openOutput());
+        if (ImGui::GetCurrentContext()->HoveredId == previous) {
+            first = first.value_or(y);
+            last = y;
+        }
+    }
+    REQUIRE(first);
+    CHECK(*first >= bar->Pos.y);
+    CHECK(*last <= bar->Pos.y + bar->Size.y);
+
+    // Its tooltip comes up by the mouse, not under the bar: ImGui keeps windows inside
+    // the viewport's work area, so a bar that took its room out of it had them pushed
+    // below it.
+    const float y = *first + 3.0f;
+    io.AddMousePosEvent(x, y);
+    for (int i = 0; i < 90; ++i) {
+        imgui.frame(window, playing, openOutput());
+    }
+    ImGuiWindow* tooltip = ImGui::FindWindowByName("##Tooltip_00");
+    REQUIRE(tooltip != nullptr);
+    CHECK(tooltip->Active);
+    CHECK(tooltip->Pos.y > y);
+    CHECK(tooltip->Pos.y < y + 30.0f);
 }
 
 TEST_CASE("ui: idle frames ask for no follow-up frames")

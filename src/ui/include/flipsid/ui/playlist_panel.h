@@ -7,7 +7,8 @@
 // window (the app adds those). Rows are selected as in a file manager (click, Cmd/Ctrl,
 // Shift; the arrows, Page Up/Down, Home and End, with Shift to extend), moved by dragging
 // or with Alt and those keys (the selection follows them),
-// played with Enter or a double click, and removed with Delete.
+// played with Enter or a double click, and removed with Delete. A filter box shows only
+// the matching entries; it changes what's shown, never what plays next.
 
 #pragma once
 
@@ -15,9 +16,12 @@
 #include <flipsid/ui/library_view.h>
 #include <flipsid/ui/selection.h>
 
+#include <array>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,6 +30,11 @@ struct ImVec2;
 namespace flipsid::ui {
 
 struct Commands;
+
+// Whether an entry has every filter term (library::searchTerms(), folded) in its title,
+// subtune name, author, HVSC path or file. No terms: true.
+bool playlistFilterMatches(const library::LibraryIndex* index, const PlaylistEntry& entry,
+                           const std::vector<std::string>& terms);
 
 class PlaylistPanel {
 public:
@@ -67,6 +76,12 @@ private:
     // A tune's subtune count and start subtune, from the index (1 and 1 when it doesn't
     // have the tune).
     std::pair<std::uint32_t, std::uint32_t> songsOf(const PlaylistEntry& entry) const;
+    // The entries shown (all of them without a filter), in playlist order, made again when
+    // the playlist, the index or the filter changes.
+    void updateShown();
+    bool filtering() const { return filterText_[0] != '\0'; }
+    // Where a row is among the shown ones, or the next shown one's when it's hidden.
+    std::size_t shownPosition(std::size_t row) const;
     // The index's tune an entry is (the one at its HVSC path when there are two).
     std::optional<std::uint32_t> tuneOf(const PlaylistEntry& entry) const;
     // Where it plays from: the collection's file, else the one it was added from.
@@ -88,6 +103,12 @@ private:
     std::size_t pageRows_ = 10; // rows in view last frame
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
     std::optional<library::Md5> playingMd5_;
+
+    std::array<char, 256> filterText_{};
+    std::vector<std::size_t> shown_;
+    std::shared_ptr<const Playlist> shownFor_;
+    std::shared_ptr<const library::LibraryIndex> shownIndex_;
+    std::string shownFilter_;
 
     struct HowToAdd {
         std::vector<WholeTune> tunes;

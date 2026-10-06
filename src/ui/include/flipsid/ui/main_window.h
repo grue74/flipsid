@@ -31,6 +31,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct ImVec2;
 
@@ -157,6 +158,12 @@ public:
     std::map<std::string, bool> panelVisibility() const;
     void setPanelVisibility(const std::map<std::string, bool>& panels);
 
+    // The two sides around the playlist, hidden and shown together (the top bar's
+    // buttons): the library's panels on the left, the info panels on the right.
+    enum class Side { Library, Info };
+    bool sideShown(Side side) const;
+    void toggleSide(Side side);
+
     // The Search panel, for what the user would otherwise type or click (debug actions).
     SearchPanel& searchPanel() { return search_; }
 
@@ -167,11 +174,14 @@ private:
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                        std::string_view notice, const ProfilesView& profiles,
                        Commands& commands);
-    void drawTopBar(const PlayerSnapshot& player, const LibraryView& library,
-                    Commands& commands);
+    // The top bar, at `pos`, `size` big; its height is topBarHeight().
+    float topBarHeight() const;
+    void drawTopBar(const PlayerSnapshot& player, const LibraryView& library, const ImVec2& pos,
+                    const ImVec2& size, Commands& commands);
     // The top bar's display of what plays, in [min, max].
-    void drawDisplay(const PlayerSnapshot& player, const ImVec2& min, const ImVec2& max,
-                     Commands& commands);
+    void drawDisplay(const PlayerSnapshot& player, const LibraryView& library,
+                     const ImVec2& min, const ImVec2& max, Commands& commands);
+
     void drawEngine(const PlayerSnapshot& player, const ProfilesView& profiles,
                     Commands& commands);
     void drawProfileDefaults(const ProfileSet& profiles, Commands& commands);
@@ -185,6 +195,8 @@ private:
     bool showSearch_ = true;
     bool showPlaylist_ = true;
     bool resetLayout_ = false;
+    // Which of a side's panels were open when it was hidden, to bring back the same ones.
+    std::map<Side, std::vector<bool>> hiddenSides_;
     // The dockspace's size last frame, to keep the panels' proportions when it changes.
     float dockWidth_ = 0.0f;
     float dockHeight_ = 0.0f;

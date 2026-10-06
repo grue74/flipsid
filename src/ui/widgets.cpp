@@ -174,6 +174,21 @@ bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, boo
         }
         break;
     }
+    case Icon::LeftSide:
+    case Icon::RightSide: {
+        // A window with one side filled, as macOS and editors draw their sidebar toggles.
+        const float line = std::max(1.0f, std::round(s * 0.25f));
+        const ImVec2 a(c.x - s * 1.4f, c.y - s * 1.0f);
+        const ImVec2 b(c.x + s * 1.4f, c.y + s * 1.0f);
+        draw->AddRect(a, b, color, s * 0.3f, line);
+        const float side = s * 0.95f;
+        if (icon == Icon::LeftSide) {
+            draw->AddRectFilled(a, ImVec2(a.x + side, b.y), color, s * 0.3f, ImDrawFlags_RoundCornersLeft);
+        } else {
+            draw->AddRectFilled(ImVec2(b.x - side, a.y), b, color, s * 0.3f, ImDrawFlags_RoundCornersRight);
+        }
+        break;
+    }
     case Icon::Speaker:
     case Icon::SpeakerMuted: {
         // A speaker, then sound waves, or a cross when muted.
@@ -204,10 +219,12 @@ bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, boo
 
 std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, std::uint64_t lengthMs,
                                      std::optional<std::uint64_t> shownTargetMs, bool enabled,
-                                     float height)
+                                     float height, float width)
 {
     ImGui::PushID(id);
-    const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    if (width <= 0.0f) {
+        width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    }
     if (height <= 0.0f) {
         height = ImGui::GetFrameHeight();
     }
@@ -317,23 +334,24 @@ ImVec4 errorColor()
 
 void drawHeart(ImDrawList* draw, ImVec2 center, float size, ImU32 color, bool filled)
 {
-    // The classic heart curve, x = 16 sin^3 t, y = 13 cos t - 5 cos 2t - 2 cos 3t - cos 4t,
-    // 32 wide and about 30 high, scaled to size.
-    constexpr int count = 40;
-    const float scale = size / 34.0f;
-    ImVec2 points[count];
-    for (int i = 0; i < count; ++i) {
-        const float t = static_cast<float>(i) * 2.0f * IM_PI / count;
-        const float sine = std::sin(t);
-        const float x = 16.0f * sine * sine * sine;
-        const float y = 13.0f * std::cos(t) - 5.0f * std::cos(2.0f * t) -
-                        2.0f * std::cos(3.0f * t) - std::cos(4.0f * t);
-        points[i] = ImVec2(center.x + x * scale, center.y - (y + 2.5f) * scale);
-    }
+    // A square on its corner with a half circle on each upper side, and its bottom corner
+    // rounded: a softer heart than the classic curve's sharp point. d is half the
+    // square's diagonal; the shape is (1 + sqrt 2) d wide.
+    const float d = size / 2.4142f;
+    const float r = d * 0.70711f; // the lobes' radius: half the square's side
+    const float k = d * 0.4f;     // the bottom corner's radius
+    // From the lobes' tops (-1.207 d) to the rounded bottom (d - 0.414 k), centred.
+    const float y = center.y + (1.2071f * d - (d - 0.4142f * k)) * 0.5f;
+    const float x = center.x;
+    constexpr float pi = IM_PI;
+    draw->PathClear();
+    draw->PathArcTo(ImVec2(x + d * 0.5f, y - d * 0.5f), r, pi * 0.25f, -pi * 0.75f, 16);
+    draw->PathArcTo(ImVec2(x - d * 0.5f, y - d * 0.5f), r, -pi * 0.25f, -pi * 1.25f, 16);
+    draw->PathArcTo(ImVec2(x, y + d - k * 1.41421f), k, pi * 0.75f, pi * 0.25f, 8);
     if (filled) {
-        draw->AddConcavePolyFilled(points, count, color);
+        draw->PathFillConcave(color);
     } else {
-        draw->AddPolyline(points, count, color, std::max(1.0f, size / 10.0f), ImDrawFlags_Closed);
+        draw->PathStroke(color, std::max(1.0f, size / 10.0f), ImDrawFlags_Closed);
     }
 }
 

@@ -3,6 +3,8 @@
 
 #include "widgets.h"
 
+#include <flipsid/library/search.h>
+#include <flipsid/library/text_fold.h>
 #include <flipsid/ui/browser_tree.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/library_panels.h>
@@ -50,6 +52,66 @@ std::string utf8(const std::filesystem::path& path)
 }
 
 } // namespace
+
+bool playlistFilterMatches(const LibraryIndex* index, const PlaylistEntry& entry,
+                           const std::vector<std::string>& terms)
+{
+    if (terms.empty()) {
+        return true;
+    }
+    const LibraryTune* tune = nullptr;
+    if (index != nullptr) {
+        const auto tunes = index->findMd5(entry.md5);
+        for (const std::uint32_t t : tunes) {
+            if (tune == nullptr || index->tune(t).path == entry.hvscPath) {
+                tune = &index->tune(t);
+            }
+        }
+    }
+    // The fields apart, so a term can't match across two of them.
+    std::string text;
+    const auto add = [&text](std::string_view field) {
+        library::appendFolded(text, field);
+        text += '\x01';
+    };
+    add(tune != nullptr ? tuneTitle(*tune) : entry.title.empty() ? fileNameOf(entry.file) : entry.title);
+    add(tune != nullptr ? std::string_view(tune->author) : std::string_view(entry.author));
+    if (entry.subtune != 0) {
+        add(subtuneName(index, entry.md5, entry.hvscPath, entry.subtune));
+    }
+    add(tune != nullptr ? std::string_view(tune->path) : std::string_view(entry.hvscPath));
+    add(entry.file);
+    return std::ranges::all_of(terms, [&text](const std::string& term) {
+        return text.find(term) != std::string::npos;
+    });
+}
+
+void PlaylistPanel::updateShown()
+{
+    const std::string filter(filterText_.data());
+    if (shownFor_ == playlist_ && shownIndex_ == library_->index && shownFilter_ == filter) {
+        return;
+    }
+    shownFor_ = playlist_;
+    shownIndex_ = library_->index;
+    shownFilter_ = filter;
+    shown_.clear();
+    const std::vector<std::string> terms = library::searchTerms(filter);
+    const auto& entries = playlist_->entries;
+    for (std::size_t row = 0; row < entries.size(); ++row) {
+        if (playlistFilterMatches(shownIndex_.get(), entries[row], terms)) {
+            shown_.push_back(row);
+        }
+    }
+    // A hidden row stays out of the selection, so Delete can't remove what isn't seen.
+    std::erase_if(selected_, [this](std::size_t row) { return !std::ranges::binary_search(shown_, row); });
+}
+
+std::size_t PlaylistPanel::shownPosition(std::size_t row) const
+{
+    const auto at = std::ranges::lower_bound(shown_, row);
+    return std::min(static_cast<std::size_t>(at - shown_.begin()), shown_.empty() ? 0 : shown_.size() - 1);
+}
 
 std::vector<std::size_t> PlaylistPanel::selectedRows() const
 {
@@ -256,12 +318,15 @@ void PlaylistPanel::clickRow(std::size_t row, SelectionModel& selection)
 {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.KeyShift && anchor_) {
-        // A range from the anchor, in place of the selection (Cmd/Ctrl too: added to it).
+        // A range from the anchor, in place of the selection (Cmd/Ctrl too: added to it);
+        // of the shown rows only.
         if (!io.KeyCtrl) {
             selected_.clear();
         }
-        for (std::size_t r = std::min(*anchor_, row); r <= std::max(*anchor_, row); ++r) {
-            selected_.insert(r);
+        const std::size_t from = shownPosition(*anchor_);
+        const std::size_t to = shownPosition(row);
+        for (std::size_t p = std::min(from, to); p <= std::max(from, to); ++p) {
+            selected_.insert(shown_[p]);
         }
     } else if (io.KeyCtrl) {
         // Cmd on macOS (ImGui swaps it with Ctrl there).
@@ -278,10 +343,12 @@ void PlaylistPanel::clickRow(std::size_t row, SelectionModel& selection)
 
 void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
 {
-    if (playlist_->entries.empty()) {
+    if (shown_.empty()) {
         return;
     }
-    const auto size = static_cast<std::ptrdiff_t>(playlist_->entries.size());
+    // The keys move among the shown rows; size is how many there are.
+    const auto size = static_cast<std::ptrdiff_t>(shown_.size());
+    const auto entries = static_cast<std::ptrdiff_t>(playlist_->entries.size());
     // How far each key goes: a row, a page (the rows in view, less one so a row stays in
     // sight), or to the end.
     const std::ptrdiff_t page = std::max<std::ptrdiff_t>(1, static_cast<std::ptrdiff_t>(pageRows_) - 1);
@@ -306,7 +373,8 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     }
 
     if (step != 0 && move) {
-        if (selected_.empty()) {
+        // Filtered, a move would pass rows that aren't shown, unseen.
+        if (selected_.empty() || filtering()) {
             return;
         }
         // In front of the row `step` above the first, or after the one `step` below the
@@ -316,26 +384,29 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
         const auto last = static_cast<std::ptrdiff_t>(rows.back());
         if (step < 0 && first > 0) {
             moveRows(rows, static_cast<std::size_t>(std::max<std::ptrdiff_t>(0, first + step)), commands);
-        } else if (step > 0 && last + 1 < size) {
-            moveRows(rows, static_cast<std::size_t>(std::min(size, last + 1 + step)), commands);
+        } else if (step > 0 && last + 1 < entries) {
+            moveRows(rows, static_cast<std::size_t>(std::min(entries, last + 1 + step)), commands);
         }
         return;
     }
     if (step != 0) {
-        std::size_t row = 0;
+        std::ptrdiff_t position = 0;
         if (cursor_) {
-            row = static_cast<std::size_t>(
-                std::clamp<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(*cursor_) + step, 0, size - 1));
+            position = std::clamp<std::ptrdiff_t>(
+                static_cast<std::ptrdiff_t>(shownPosition(*cursor_)) + step, 0, size - 1);
         } else if (step < 0) {
-            row = static_cast<std::size_t>(size - 1);
+            position = size - 1;
         }
+        const std::size_t row = shown_[static_cast<std::size_t>(position)];
         if (extend) {
             if (!anchor_) {
                 anchor_ = cursor_.value_or(row);
             }
             selected_.clear();
-            for (std::size_t r = std::min(*anchor_, row); r <= std::max(*anchor_, row); ++r) {
-                selected_.insert(r);
+            const std::size_t from = shownPosition(*anchor_);
+            const auto to = static_cast<std::size_t>(position);
+            for (std::size_t p = std::min(from, to); p <= std::max(from, to); ++p) {
+                selected_.insert(shown_[p]);
             }
         } else {
             selected_ = {row};
@@ -559,7 +630,16 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         ImGui::End();
         return;
     }
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) {
+    if (!playlist_->entries.empty()) {
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##filter", "Filter by title, author or path", filterText_.data(),
+                                 filterText_.size(), ImGuiInputTextFlags_EscapeClearsAll);
+        ImGui::SetItemTooltip("Shows only the matching entries; what plays next stays the "
+                              "playlist's order");
+    }
+    updateShown();
+    // Not while the filter box takes the keys (its own arrows, Delete and Enter).
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput) {
         handleKeys(selection, commands);
     }
 
@@ -593,12 +673,16 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoPadOuterX;
         const float footer = ImGui::GetFrameHeightWithSpacing();
         const ImVec2 size(0.0f, std::max(ImGui::GetContentRegionAvail().y - footer, footer));
-        if (ImGui::BeginTable("playlist", 4, flags, size)) {
+        // Not "playlist": tables keep their column widths in the ini file, and the Title
+        // column got more room (2026-10-06) than the widths saved before.
+        if (ImGui::BeginTable("entries", 4, flags, size)) {
             const float digit = ImGui::CalcTextSize("0").x;
             ImGui::TableSetupScrollFreeze(0, 1);
+            // More room for the title than the Browser gives its names: it carries the
+            // subtune's STIL name too ("Last Ninja 2  #4 The Street (in-game)").
             ImGui::TableSetupColumn("Title", ImGuiTableColumnFlags_WidthStretch |
-                                                 ImGuiTableColumnFlags_NoHide, 3.0f);
-            ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.4f);
+                                                 ImGuiTableColumnFlags_NoHide, 4.0f);
+            ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.2f);
             ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed,
                                     std::max(ImGui::CalcTextSize("Length").x, digit * 5.5f));
             ImGui::TableSetupColumn("Chip", ImGuiTableColumnFlags_WidthFixed,
@@ -607,20 +691,26 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
             const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
 
             ImGuiListClipper clipper;
-            clipper.Begin(static_cast<int>(entries.size()));
+            clipper.Begin(static_cast<int>(shown_.size()));
             if (scrollToCursor_ && cursor_) {
-                clipper.IncludeItemByIndex(static_cast<int>(*cursor_));
+                clipper.IncludeItemByIndex(static_cast<int>(shownPosition(*cursor_)));
             }
             while (clipper.Step()) {
-                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
-                    const auto row = static_cast<std::size_t>(i);
+                for (int position = clipper.DisplayStart; position < clipper.DisplayEnd; ++position) {
+                    const std::size_t row = shown_[static_cast<std::size_t>(position)];
+                    // By entry, so a row keeps its id (its menu, a drag) as the filter changes.
+                    const int i = static_cast<int>(row);
                     const PlaylistEntry& entry = entries[row];
                     const auto tune = tuneOf(entry);
                     const LibraryTune* t = tune ? &index->tune(*tune) : nullptr;
                     std::string title = t != nullptr ? tuneTitle(*t)
                                         : !entry.title.empty() ? entry.title
                                                                : fileNameOf(entry.file);
-                    const bool playing = playlistPlays && library.playingEntry == row;
+                    // Another subtune picked in the top bar plays on from this entry, but
+                    // the song is no longer this entry's: no mark then.
+                    const bool playing = playlistPlays && library.playingEntry == row &&
+                                         (entry.subtune == 0 || !player.tuneHeard ||
+                                          player.subtune == entry.subtune);
 
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn();
@@ -728,8 +818,12 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
             ImGui::EndTable();
         }
         char status[64];
-        std::snprintf(status, sizeof(status), entries.size() == 1 ? "%zu entry" : "%zu entries",
-                      entries.size());
+        if (filtering()) {
+            std::snprintf(status, sizeof(status), "%zu of %zu entries", shown_.size(), entries.size());
+        } else {
+            std::snprintf(status, sizeof(status), entries.size() == 1 ? "%zu entry" : "%zu entries",
+                          entries.size());
+        }
         widgets::textDim(status);
     }
 

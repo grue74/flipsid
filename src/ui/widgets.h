@@ -21,21 +21,21 @@ bool segmented(const char* id, int& selected, std::span<const char* const> label
 
 enum class Icon {
     Play, Pause, Stop, Previous, Next, Forever, Shuffle, Repeat, RepeatOne, StopAfter,
-    AllSubtunes, Speaker, SpeakerMuted
+    AllSubtunes, Speaker, SpeakerMuted, LeftSide, RightSide
 };
 
 // A button with a drawn icon (the UI fonts have no media symbols) and a tooltip. `on`
 // shows it pressed, for a toggle.
 bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, bool on = false);
 
-// A seek bar over [0, lengthMs] as wide as the space left and `height` high (0 = a frame
-// height), showing positionMs, or shownTargetMs (a seek on its way) when there is one.
+// A seek bar over [0, lengthMs], `width` wide (0 = the space left) and `height` high (0 = a
+// frame height), showing positionMs, or shownTargetMs (a seek on its way) when there is one.
 // Dragged, it follows the mouse and shows the time there; returns where to seek when the
 // mouse is let go (a click too). Hovered, a tooltip says the time under the mouse.
 std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs,
                                      std::uint64_t lengthMs,
                                      std::optional<std::uint64_t> shownTargetMs, bool enabled,
-                                     float height = 0.0f);
+                                     float height = 0.0f, float width = 0.0f);
 
 // Text in the theme's secondary colour.
 void textDim(std::string_view text);

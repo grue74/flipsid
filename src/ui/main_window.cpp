@@ -54,33 +54,28 @@ bool layoutKnowsAllPanels(ImGuiID dockspace)
     return true;
 }
 
-// The Browser down the left, tall, as file managers have their trees, with Search as a
-// tab behind it: both are where playing starts, and Cmd/Ctrl+F brings Search to the front.
-// The Playlist under the Browser, which fills it, as foobar2000 has them. Tune Info (what
-// plays, or what's selected) in the middle, where the eye settles; Engine and Output on
-// the right, sharing a node as tabs, since both are set once and then left.
-void buildDefaultLayout(ImGuiID dockspace, const ImGuiViewport* viewport)
+// Three columns (decided with the user, 2026-10-06): the Browser down the left, tall, as
+// file managers have their trees, with Search as a tab behind it (Cmd/Ctrl+F brings it
+// forward); the Playlist in the middle, as wide; and a narrower info column, Tune Info
+// over Engine and Output, which share a node as tabs since both are set once and left.
+void buildDefaultLayout(ImGuiID dockspace, ImVec2 size)
 {
     ImGui::DockBuilderRemoveNode(dockspace);
     ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
-    ImGui::DockBuilderSetNodeSize(dockspace, viewport->WorkSize);
-    // 36 %, 28 %, 36 %: even in a 1100-point window the Engine panel gets the 390 points
-    // its rows need.
-    // A split's far side keeps the dockspace's central node, which stays in place as an
-    // empty hole when its panels are closed; other nodes give their room to their
-    // neighbours. So the splits leave it to the Browser and Search's node, which is
-    // closed least.
-    ImGuiID others = 0;
+    ImGui::DockBuilderSetNodeSize(dockspace, size);
+    // 35 %, 35 %, 30 %. A split's far side keeps the dockspace's central node, which
+    // stays in place as an empty hole when its panels are closed; other nodes give their
+    // room to their neighbours. So the splits leave it to the Playlist, which is never
+    // hidden with a side (the top bar's side buttons).
     ImGuiID browser = 0;
-    ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Right, 0.64f, &others, &browser);
+    ImGuiID others = 0;
+    ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, 0.35f, &browser, &others);
     ImGuiID right = 0;
-    ImGuiID middle = 0;
-    ImGui::DockBuilderSplitNode(others, ImGuiDir_Right, 0.36f / 0.64f, &right, &middle);
-    const ImGuiID tuneInfo = middle;
-    // The split's far side, the Browser's, keeps the central node.
     ImGuiID playlist = 0;
-    ImGui::DockBuilderSplitNode(browser, ImGuiDir_Down, 0.42f, &playlist, &browser);
-    const ImGuiID settings = right;
+    ImGui::DockBuilderSplitNode(others, ImGuiDir_Right, 0.30f / 0.65f, &right, &playlist);
+    ImGuiID settings = 0;
+    ImGuiID tuneInfo = 0;
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 1.0f / 3.0f, &settings, &tuneInfo);
     // Docked in this order, the Browser is the tab in front.
     ImGui::DockBuilderDockWindow(searchPanelName, browser);
     ImGui::DockBuilderDockWindow(browserPanelName, browser);
@@ -144,17 +139,21 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     }
 
     handleShortcuts(player, library.liked.get(), commands);
-    // The bars take their room from the viewport's edges in this order: the menu bar, the
-    // top bar under it, the status bar at the bottom. The dockspace gets what's left.
+    // The menu bar and the status bar take their room from the viewport's edges; the top
+    // bar and the dockspace share what's left.
     drawMenuBar(commands);
-    drawTopBar(player, library, commands);
     drawStatusBar(player, output, notice, profiles, commands);
+    auto* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
+    const ImRect work = viewport->GetBuildWorkRect();
+    const float barHeight = std::min(topBarHeight(), work.GetHeight());
+    drawTopBar(player, library, work.Min, ImVec2(work.GetWidth(), barHeight), commands);
+    const ImVec2 dockPos(work.Min.x, work.Min.y + barHeight);
+    const ImVec2 dockSize(work.GetWidth(), std::max(1.0f, work.GetHeight() - barHeight));
 
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
     const ImGuiID dockspace = ImGui::GetID("MainDockSpace");
     const bool oldTransport = ImGui::FindWindowSettingsByID(ImHashStr(oldTransportName)) != nullptr;
     if (resetLayout_ || oldTransport || !layoutKnowsAllPanels(dockspace)) {
-        buildDefaultLayout(dockspace, viewport);
+        buildDefaultLayout(dockspace, dockSize);
         if (oldTransport) {
             ImGui::ClearWindowSettings(oldTransportName);
         }
@@ -165,7 +164,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace)) {
         // The first time, the size the layout was saved (or built) at.
         const ImVec2 from = dockWidth_ > 0.0f ? ImVec2(dockWidth_, dockHeight_) : root->Size;
-        const ImVec2 to = viewport->WorkSize;
+        const ImVec2 to = dockSize;
         if (from.x > 0.0f && from.y > 0.0f && to.x > 0.0f && to.y > 0.0f &&
             (from.x != to.x || from.y != to.y)) {
             scaleDockSizes(root, ImVec2(to.x / from.x, to.y / from.y));
@@ -173,7 +172,24 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         dockWidth_ = to.x;
         dockHeight_ = to.y;
     }
-    ImGui::DockSpaceOverViewport(dockspace, viewport);
+    // As DockSpaceOverViewport() does, under the top bar.
+    {
+        ImGui::SetNextWindowPos(dockPos);
+        ImGui::SetNextWindowSize(dockSize);
+        ImGui::SetNextWindowViewport(viewport->ID);
+        constexpr ImGuiWindowFlags flags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
+            ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
+            ImGuiWindowFlags_NoSavedSettings;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::Begin("##DockHost", nullptr, flags);
+        ImGui::PopStyleVar(3);
+        ImGui::DockSpace(dockspace, ImVec2(0.0f, 0.0f));
+        ImGui::End();
+    }
 
     if (showEngine_) {
         drawEngine(player, profiles, commands);
@@ -205,10 +221,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         playlist_.draw(&showPlaylist_, library, player, selection_, commands);
     }
     if (showTuneInfo_) {
-        if (const auto tune = tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands)) {
-            showBrowser_ = true;
-            browser_.reveal(*tune);
-        }
+        tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands);
     }
 
 #ifndef NDEBUG
@@ -226,6 +239,54 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
 #endif
 
     return commands;
+}
+
+namespace {
+
+// A side's panels, in a fixed order.
+std::vector<bool*> sidePanels(MainWindow::Side side, bool& browser, bool& search, bool& tuneInfo,
+                              bool& engine, bool& output)
+{
+    if (side == MainWindow::Side::Library) {
+        return {&browser, &search};
+    }
+    return {&tuneInfo, &engine, &output};
+}
+
+} // namespace
+
+bool MainWindow::sideShown(Side side) const
+{
+    auto* self = const_cast<MainWindow*>(this);
+    for (const bool* shown : sidePanels(side, self->showBrowser_, self->showSearch_,
+                                        self->showTuneInfo_, self->showEngine_, self->showOutput_)) {
+        if (*shown) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void MainWindow::toggleSide(Side side)
+{
+    const std::vector<bool*> panels =
+        sidePanels(side, showBrowser_, showSearch_, showTuneInfo_, showEngine_, showOutput_);
+    if (sideShown(side)) {
+        std::vector<bool> was;
+        for (bool* shown : panels) {
+            was.push_back(*shown);
+            *shown = false;
+        }
+        hiddenSides_[side] = std::move(was);
+        return;
+    }
+    // Back as they were; all of them when nothing was hidden here (closed one by one, or
+    // hidden in an earlier run).
+    const auto found = hiddenSides_.find(side);
+    for (std::size_t i = 0; i < panels.size(); ++i) {
+        *panels[i] = found == hiddenSides_.end() || found->second[i];
+    }
+    hiddenSides_.erase(side);
 }
 
 void MainWindow::showInBrowser(std::uint32_t tune)
@@ -382,6 +443,13 @@ void MainWindow::drawMenuBar(Commands& commands)
         ImGui::MenuItem(searchPanelName, nullptr, &showSearch_);
         ImGui::MenuItem(tuneInfoPanelName, nullptr, &showTuneInfo_);
         ImGui::MenuItem(playlistPanelName, nullptr, &showPlaylist_);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Library Side", nullptr, sideShown(Side::Library))) {
+            toggleSide(Side::Library);
+        }
+        if (ImGui::MenuItem("Info Side", nullptr, sideShown(Side::Info))) {
+            toggleSide(Side::Info);
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout")) {
             resetLayout_ = true;
