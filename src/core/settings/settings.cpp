@@ -266,6 +266,12 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.boolean("showBanner")) {
         s.showBanner = *value;
     }
+    if (const auto value = ui.string("openPlaylists")) {
+        s.openPlaylists = *value;
+    }
+    if (const auto value = ui.string("activePlaylist")) {
+        s.activePlaylist = *value;
+    }
     if (const auto value = ui.string("banner")) {
         s.bannerPath = *value;
     }
@@ -369,6 +375,10 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     ui.boolean("tuneInfoFollowsPlayback", s.tuneInfoFollowsPlayback);
     ui.boolean("showBanner", s.showBanner);
     ui.stringOrNull("banner", s.bannerPath);
+    if (s.openPlaylists) {
+        ui.string("openPlaylists", *s.openPlaylists);
+        ui.string("activePlaylist", s.activePlaylist);
+    }
     ui.boolean("bannerEdgeToEdge", s.bannerEdgeToEdge);
     json::Writer panels = ui.object("panels");
     for (const auto& [name, open] : s.panels) {

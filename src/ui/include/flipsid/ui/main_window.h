@@ -100,21 +100,57 @@ struct Commands {
     std::optional<PlayRequest> playFile;        // open this tune from the library
     std::optional<LikeRequest> like;            // Liked Songs: like or unlike a song
     std::vector<LikeRequest> likes;             // several at once (the playlist's menu)
-    // The playlist (DESIGN §4.4).
+    // Playlists (DESIGN §4.4), each command naming its playlist by id.
     std::optional<PlaylistAdd> addToPlaylist;
-    std::optional<std::vector<std::size_t>> removeFromPlaylist; // entries
+    struct PlaylistRows {
+        std::string playlist;
+        std::vector<std::size_t> rows;
+    };
+    std::optional<PlaylistRows> removeFromPlaylist;
     struct PlaylistMove {
+        std::string playlist;
         std::vector<std::size_t> rows;
         std::size_t before = 0; // moveEntries()
     };
     std::optional<PlaylistMove> moveInPlaylist;
-    std::optional<std::size_t> playEntry;
-    bool clearPlaylist = false;
+    struct EntryRef {
+        std::string playlist;
+        std::size_t row = 0;
+    };
+    std::optional<EntryRef> playEntry;
+    std::optional<std::string> clearPlaylist;
     struct SubtuneChange {
+        std::string playlist;
         std::size_t row = 0;
         std::uint32_t subtune = 1;
     };
     std::optional<SubtuneChange> changeEntrySubtune;
+    // A new playlist (a unique name made from `name`), with these entries, opened in a tab.
+    struct NewPlaylist {
+        std::string name;
+        std::vector<PlaylistEntry> entries;
+    };
+    std::optional<NewPlaylist> newPlaylist;
+    struct RenamePlaylist {
+        std::string playlist;
+        std::string name;
+    };
+    std::optional<RenamePlaylist> renamePlaylist;
+    std::optional<std::string> deletePlaylist;
+    // Rows of one playlist copied to the end of another, or moved there (taken out of the
+    // first).
+    struct PlaylistTransfer {
+        std::string from;
+        std::vector<std::size_t> rows;
+        std::string to;
+        bool move = false;
+    };
+    std::optional<PlaylistTransfer> transferEntries;
+    // For the Playlist panel, from the Browser (MainWindow passes them on): a tab for the
+    // playlist, and its rename and delete questions.
+    std::optional<std::string> openPlaylist;
+    std::optional<std::string> askRenamePlaylist;
+    std::optional<std::string> askDeletePlaylist;
     std::optional<PlayModes> playModes; // new modes
     // The transport's previous and next while the playlist plays: its entries, not the
     // tune's subtunes (Left and Right stay the subtunes').

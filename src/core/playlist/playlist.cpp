@@ -5,7 +5,11 @@
 #include <flipsid/settings/json.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstdio>
 #include <limits>
+#include <random>
+#include <system_error>
 #include <numeric>
 #include <utility>
 
@@ -388,6 +392,61 @@ std::optional<std::size_t> PlayOrder::skip(std::size_t current, int step, Repeat
         return order_.front();
     }
     return order_.back();
+}
+
+std::string newPlaylistId(std::span<const std::string> taken)
+{
+    static std::mt19937 random{std::random_device{}()};
+    for (;;) {
+        char id[9];
+        std::snprintf(id, sizeof(id), "%08x", static_cast<unsigned>(random()));
+        if (std::ranges::find(taken, std::string_view(id)) == taken.end()) {
+            return id;
+        }
+    }
+}
+
+bool isPlaylistId(std::string_view id)
+{
+    return !id.empty() && id.size() <= 64 && std::ranges::all_of(id, [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+    });
+}
+
+std::vector<std::string> playlistIdsIn(const std::filesystem::path& folder)
+{
+    std::vector<std::string> ids;
+    std::error_code error;
+    for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end;
+         it.increment(error)) {
+        const std::filesystem::path& path = it->path();
+        if (path.extension() != ".json" || !it->is_regular_file(error)) {
+            continue;
+        }
+        const std::string id = fileio::utf8FromPath(path.stem());
+        if (isPlaylistId(id)) {
+            ids.push_back(id);
+        }
+    }
+    std::ranges::sort(ids);
+    return ids;
+}
+
+std::string uniquePlaylistName(std::string_view wanted, std::span<const std::string> taken)
+{
+    const std::string base = wanted.empty() ? std::string("Playlist") : std::string(wanted);
+    const auto lower = [](std::string text) {
+        std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    };
+    const auto isTaken = [&](const std::string& name) {
+        return std::ranges::any_of(taken, [&](const std::string& t) { return lower(t) == lower(name); });
+    };
+    std::string name = base;
+    for (int n = 2; isTaken(name); ++n) {
+        name = base + " " + std::to_string(n);
+    }
+    return name;
 }
 
 } // namespace flipsid

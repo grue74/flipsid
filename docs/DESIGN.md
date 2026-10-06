@@ -1569,6 +1569,43 @@ subtune**. **[PROPOSED]**
   the transport's next and previous move on even with Repeat One, and stop at the ends
   unless Repeat All.
 
+#### Several playlists (#235, #236, #237, 2026-10-06)
+
+Asked for by the user; the details below are **[PROPOSED]**.
+
+- **Files**: one per playlist, `playlists/<id>.json` in the settings folder, in the
+  format above. The id (8 random hex digits) is the file's name, made once and never
+  changed: a rename changes the `name` inside, so tabs and settings keep the id. The one
+  `playlist.json` of before moves into the folder on the first start (logged). Without any
+  playlist, one called "Playlist" is made. Names are kept unique ("Party 2").
+- **Liked Songs is a playlist too** (`liked`): `liked.json` stays as it is, and the
+  playlist is made from it, newest first. Adding to it likes (a whole tune: its start
+  subtune), removing unlikes; it can't be reordered, renamed, cleared or deleted.
+- **Tabs**: the Playlist panel has one tab per open playlist, closable, between the side
+  buttons. Each keeps its selection, cursor, filter text and scroll (the table has the
+  playlist's id). The open tabs and the one in front are saved in `settings.json`
+  (`ui.openPlaylists`, ids comma-separated, and `ui.activePlaylist`); before a version
+  with tabs, the first playlist opens. With none open, the panel says to open one from the
+  Browser and has a **New Playlist** button. A tab's menu: Rename, Close Tab, Delete
+  Playlist (asked first), New Playlist. Files dropped on the window go to the tab in
+  front, or a new playlist when none is open.
+- **The Browser's Playlists folder** is its first row, open by default: Liked Songs (its
+  songs still open inside it with the arrow), then the playlists by name, each with its
+  count. A double click, Enter or "Open Playlist" opens one in a tab; a playlist's menu
+  also has Rename, Delete Playlist and New Playlist, the folder's New Playlist. With a
+  filter only Liked Songs' matching songs show there.
+- **Add to**: every tune, folder, liked song and search result menu has an "Add to"
+  submenu with each playlist (Liked Songs aside: that's Like) and New Playlist (a new one
+  with them, opened); the playlist rows' menu has it too (copies). The older "Add to
+  Playlist" items add to the tab in front.
+- **Drag and drop**: tunes dragged onto a playlist's Browser row, Liked Songs' row or a
+  tab are added (a whole tune as all its subtunes; on Liked Songs, liked). Rows dragged
+  from one playlist onto another (its tab or its Browser row) are **copied**, or **moved
+  with Shift** (taken out of the first); within one playlist they're reordered, as before.
+- **Playing** follows the playlist an entry was started from, whatever tab is in front;
+  its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
+- Debug builds: `openplaylist:<id or name>` and `newplaylist:<name>` debug actions.
+
 #### Liked Songs (#214, 2026-10-03)
 
 Like Spotify's Liked Songs: the songs the user has liked, newest first, in a virtual
@@ -2329,8 +2366,11 @@ M2 built "play now" from the Browser and Search; adding to a playlist is M3.
      what plays and a seek bar replace the Transport panel. Refined after the hand test
      (#219, 2026-10-06), with the three-column layout and the side buttons; the playlist
      filter (#220), its playing mark (#221), and Tune Info following the selection (#222).
-   - Not built: several playlists (tabs), M3U import and export (#155), "Add Files…" in
-     a file dialog; folders dropped from outside the collection are read on the UI thread.
+   - Several playlists (#235-#237, 2026-10-06, §4.4): files in playlists/, tabs, the
+     Browser's Playlists folder, Liked Songs as a playlist, Add to menus, copying and
+     moving between playlists.
+   - Not built: M3U import and export (#155), "Add Files…" in a file dialog; folders
+     dropped from outside the collection are read on the UI thread.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
    - Built: the profile model and `profiles.json` (#144, 2026-09-29), and the resolution
      with the Engine panel as the profile editor (#150, 2026-10-03), §4.2; what plays in

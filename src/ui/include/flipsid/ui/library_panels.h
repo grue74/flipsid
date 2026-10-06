@@ -55,6 +55,20 @@ PlaylistEntry playlistEntry(const library::LibraryIndex& index, std::uint32_t tu
                             std::uint32_t subtune);
 PlaylistEntry playlistEntry(const LikedSong& song, const library::LibraryIndex* index);
 
+// What a playlist is called in tabs and the Browser: "Liked Songs", its name, or
+// "Playlist" when it has none.
+std::string playlistName(const PlaylistItem& item);
+
+// Rows dragged out of a playlist tab: which playlist and which of its entries. Dropped in
+// the same playlist they move; on another one (its tab or its Browser row) they're copied,
+// or moved with Shift.
+inline constexpr const char* rowsPayload = "FLIPSID_PLAYLIST_ROWS";
+struct DraggedRows {
+    std::string playlist;
+    std::vector<std::size_t> rows;
+};
+DraggedRows& draggedRows();
+
 // Dragging tunes between the panels (ImGui's payloads are plain bytes): the source puts
 // what it drags here and sends dragPayload; the playlist takes them when dropped.
 inline constexpr const char* dragPayload = "FLIPSID_TUNES";
@@ -64,9 +78,20 @@ std::vector<PlaylistEntry>& draggedTunes();
 // (a folder's thousands of tunes are made once, at the start of a drag).
 void dragTunes(const std::function<std::vector<PlaylistEntry>()>& entries, const char* label);
 
+// In a drop target over a playlist (a tab, its Browser row): dragged tunes are added to
+// it, whole ones as all their subtunes (the index says how many; without it, one); rows of
+// another playlist are copied, or moved with Shift.
+void acceptPlaylistDrop(const std::string& id, const library::LibraryIndex* index, Commands& commands);
+
+// The "Add to" submenu: every playlist but Liked Songs (its item is Like) and `except`,
+// then New Playlist, each taking what `entries` gives. Returns what was picked.
+std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
+                                              const std::function<std::vector<PlaylistEntry>()>& entries,
+                                              std::string_view except = {});
+
 // The "Add to Playlist" items of a tune's menu: one item for a tune with one subtune; for
 // more, all its subtunes, its start one, or one picked from a submenu. Returns what was
-// picked.
+// picked: for the playlist in front (PlaylistAdd::playlist empty).
 std::optional<PlaylistAdd> addToPlaylistMenu(const library::LibraryIndex& index,
                                              std::uint32_t tune);
 
@@ -108,6 +133,10 @@ private:
     void drawLikedRow(std::size_t row, std::uint32_t song, bool selected, Commands& commands,
                       std::optional<std::size_t>& clicked, std::optional<std::size_t>& activated);
     void drawLikedMenu(std::uint32_t song, Commands& commands);
+    void drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
+                                std::optional<std::size_t>& clicked);
+    void drawPlaylistRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
+                         std::optional<std::size_t>& clicked);
     // Every tune below a folder (with a filter, the matching ones), whole (subtune 0, for
     // the playlist to ask about), or as entries: all their subtunes, or each one's start
     // subtune; and every liked song shown.
@@ -120,6 +149,7 @@ private:
     const TuneRowText& rowText(std::uint32_t tune);
 
     BrowserTree tree_;
+    const LibraryView* library_ = nullptr; // this frame's
     std::array<char, 256> filterText_{};
     // The selected row, as the tree's rows have it (not a row number: rows move).
     std::optional<BrowserRow> cursor_;
@@ -131,6 +161,7 @@ private:
     std::string shownFilter_; // the text of the filter the rows are for
     bool focusList_ = false;
     bool focusFilter_ = false;
+    bool playlistsToggled_ = false; // the Playlists folder's arrow, this frame
     bool restoreOwnRow_ = false;
     std::optional<BrowserRow> ownRow_; // the row the Browser itself selected last
     int pageRows_ = 10; // rows in view, for Page Up/Down

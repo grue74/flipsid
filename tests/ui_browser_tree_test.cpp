@@ -283,7 +283,7 @@ std::shared_ptr<const LikedSongs> likedOf(const LibraryIndex& index,
 
 } // namespace
 
-TEST_CASE("browser tree: Liked Songs at the top, newest first, and filtered")
+TEST_CASE("browser tree: Liked Songs first in the Playlists folder, newest first, and filtered")
 {
     const FakeCollection collection(tunesWithIntro());
     const auto index = test::buildFakeIndex(collection);
@@ -293,21 +293,34 @@ TEST_CASE("browser tree: Liked Songs at the top, newest first, and filtered")
     // Without liked songs given (the unit tests' views), no folder.
     CHECK(tree.rows().front().kind == Kind::Folder);
 
-    // Liked last is listed first.
+    // Liked last is listed first. The Playlists folder is open; Liked Songs isn't.
     tree.setLiked(likedOf(*index, {{"/MUSICIANS/H/Hubbard_Rob/Commando.sid", 3},
                                    {"/DEMOS/Intro.sid", 1},
                                    {"/elsewhere/Gone.sid", 2}}));
-    const BrowserRow folder{Kind::LikedFolder, 0, 0};
-    REQUIRE(tree.rows().size() == 5);
-    CHECK(tree.rows()[0] == folder);
+    const BrowserRow playlists{Kind::PlaylistsFolder, 0, 0};
+    const BrowserRow folder{Kind::LikedFolder, 1, 0};
+    REQUIRE(tree.rows().size() == 6);
+    CHECK(tree.rows()[0] == playlists);
+    CHECK(tree.rows()[1] == folder);
     CHECK(tree.likedCount() == 3);
     CHECK_FALSE(tree.isOpen(folder));
     tree.setOpen(folder, true);
-    REQUIRE(tree.rows().size() == 8);
-    CHECK(tree.rows()[1] == BrowserRow{Kind::Liked, 1, 0});
-    CHECK(tree.rows()[3] == BrowserRow{Kind::Liked, 1, 2});
-    CHECK(tree.rows()[4].kind == Kind::Folder);
-    CHECK(tree.parentRow(2) == std::size_t{0});
+    REQUIRE(tree.rows().size() == 9);
+    CHECK(tree.rows()[2] == BrowserRow{Kind::Liked, 2, 0});
+    CHECK(tree.rows()[4] == BrowserRow{Kind::Liked, 2, 2});
+    CHECK(tree.rows()[5].kind == Kind::Folder);
+    CHECK(tree.parentRow(3) == std::size_t{1});
+    CHECK(tree.parentRow(1) == std::size_t{0});
+
+    // The playlists after Liked Songs, in the order given; a closed folder hides them all.
+    tree.setPlaylists({"b2", "a1"});
+    REQUIRE(tree.rows().size() == 11);
+    CHECK(tree.rows()[5] == BrowserRow{Kind::Playlist, 1, 0});
+    CHECK(tree.rows()[6] == BrowserRow{Kind::Playlist, 1, 1});
+    tree.setOpen(playlists, false);
+    CHECK(tree.rows().size() == 5); // it and the collection's four top folders
+    tree.setOpen(playlists, true);
+    tree.setPlaylists({});
 
     // By MD5: the song liked last is Gone.sid, which the collection doesn't have.
     CHECK_FALSE(tree.likedTune(0));
@@ -317,16 +330,16 @@ TEST_CASE("browser tree: Liked Songs at the top, newest first, and filtered")
     // A filter shows the songs whose tunes match, open; none: no folder.
     tree.setFilter(std::make_shared<const library::TreeFilterResult>(library::filterTree(index, "intro")));
     CHECK(tree.likedCount() == 1);
-    REQUIRE(tree.rows().size() >= 2);
-    CHECK(tree.rows()[0] == folder);
-    CHECK(tree.rows()[1] == BrowserRow{Kind::Liked, 1, 1});
+    REQUIRE(tree.rows().size() >= 3);
+    CHECK(tree.rows()[1] == folder);
+    CHECK(tree.rows()[2] == BrowserRow{Kind::Liked, 2, 1});
     tree.setFilter(std::make_shared<const library::TreeFilterResult>(library::filterTree(index, "delta")));
     CHECK(tree.rows().front().kind == Kind::Folder);
 
     // Back without a filter: open as it was.
     tree.setFilter(nullptr);
     CHECK(tree.isOpen(folder));
-    CHECK(tree.rows().size() == 8);
+    CHECK(tree.rows().size() == 9);
 }
 
 } // namespace flipsid::ui

@@ -99,6 +99,9 @@ void BrowserTree::setFilter(std::shared_ptr<const library::TreeFilterResult> fil
 
 bool BrowserTree::isOpen(const BrowserRow& row) const
 {
+    if (row.kind == BrowserRow::Kind::PlaylistsFolder) {
+        return filter_ != nullptr ? !playlistsClosedWhileFiltering_ : playlistsOpen_;
+    }
     if (row.kind == BrowserRow::Kind::LikedFolder) {
         return filter_ != nullptr ? !likedClosedWhileFiltering_ : likedOpen_;
     }
@@ -107,7 +110,16 @@ bool BrowserTree::isOpen(const BrowserRow& row) const
 
 void BrowserTree::setOpen(const BrowserRow& row, bool open)
 {
-    if (row.kind == BrowserRow::Kind::LikedFolder) {
+    if (row.kind == BrowserRow::Kind::PlaylistsFolder) {
+        if (isOpen(row) != open) {
+            if (filter_ != nullptr) {
+                playlistsClosedWhileFiltering_ = !open;
+            } else {
+                playlistsOpen_ = open;
+            }
+            stale_ = true;
+        }
+    } else if (row.kind == BrowserRow::Kind::LikedFolder) {
         if (isOpen(row) != open) {
             if (filter_ != nullptr) {
                 likedClosedWhileFiltering_ = !open;
@@ -169,24 +181,48 @@ std::uint32_t BrowserTree::likedCount() const
     return count;
 }
 
-void BrowserTree::addLiked()
+void BrowserTree::setPlaylists(std::vector<std::string> ids)
 {
-    if (liked_ == nullptr) {
+    if (ids != playlists_) {
+        playlists_ = std::move(ids);
+        stale_ = true;
+    }
+}
+
+void BrowserTree::addPlaylists()
+{
+    // With a filter, only for Liked Songs' matching songs; the playlists' names aren't
+    // what it looks for. Without one, always there (Liked Songs can be found before
+    // anything's liked).
+    const bool liked = liked_ != nullptr && (filter_ == nullptr || likedCount() > 0);
+    if (!liked && (filter_ != nullptr || playlists_.empty())) {
         return;
     }
-    const std::uint32_t count = likedCount();
-    // Always there without a filter, so it can be found before anything's liked.
-    if (filter_ != nullptr && count == 0) {
+    const BrowserRow folder{BrowserRow::Kind::PlaylistsFolder, 0, 0};
+    rows_.push_back(folder);
+    if (!isOpen(folder)) {
         return;
     }
-    const BrowserRow folder{BrowserRow::Kind::LikedFolder, 0, 0};
+    if (liked) {
+        addLiked(1);
+    }
+    if (filter_ == nullptr) {
+        for (std::uint32_t i = 0; i < playlists_.size(); ++i) {
+            rows_.push_back({BrowserRow::Kind::Playlist, 1, i});
+        }
+    }
+}
+
+void BrowserTree::addLiked(std::uint16_t depth)
+{
+    const BrowserRow folder{BrowserRow::Kind::LikedFolder, depth, 0};
     rows_.push_back(folder);
     if (!isOpen(folder)) {
         return;
     }
     for (std::uint32_t i = 0; i < liked_->songs().size(); ++i) {
         if (likedShown(i)) {
-            rows_.push_back({BrowserRow::Kind::Liked, 1, i});
+            rows_.push_back({BrowserRow::Kind::Liked, static_cast<std::uint16_t>(depth + 1), i});
         }
     }
 }
@@ -342,7 +378,7 @@ void BrowserTree::rebuild()
     if (index_ == nullptr || index_->folders().empty()) {
         return;
     }
-    addLiked();
+    addPlaylists();
     addChildren(0, 0);
 }
 

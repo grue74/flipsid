@@ -44,12 +44,25 @@ struct LikeRequest {
     std::string file; // UTF-8
 };
 
-// Entries for the playlist, from the Browser, Search, Liked Songs or files, put in front
+// Liked Songs as a playlist (DESIGN §4.4): its id. It's liked.json, not a file in
+// playlists/; adding to it likes, removing unlikes, and its order is newest first.
+inline constexpr std::string_view likedPlaylistId = "liked";
+
+// A playlist as the panels see it.
+struct PlaylistItem {
+    std::string id;
+    std::shared_ptr<const Playlist> playlist;
+    bool liked() const { return id == likedPlaylistId; }
+};
+
+// Entries for a playlist, from the Browser, Search, Liked Songs or files, put in front
 // of entry `before` (nullopt: at the end).
 struct PlaylistAdd {
     std::vector<PlaylistEntry> entries;
     std::optional<std::size_t> before;
     bool play = false; // and play the first of them (dropped files, "Play dropped files at once")
+    std::string playlist; // its id; empty: the Playlist panel's open one (a new one if none is)
+    bool newPlaylist = false; // into a new playlist instead, opened in a tab
 };
 
 // A tune added whole: when it has several subtunes, the playlist asks which of them to add
@@ -78,10 +91,21 @@ struct LibraryView {
     bool filterBusy = false;
     // The list what plays was started from (PlayList).
     PlayList playingList = PlayList::Library;
-    // The playlist, and the entry that plays when playingList is Playlist. Null in the unit
-    // tests that don't show one.
-    std::shared_ptr<const Playlist> playlist;
+    // Every playlist: Liked Songs first (when there's a LikedSongs), then the user's by
+    // name. Empty in the unit tests that don't show any.
+    std::vector<PlaylistItem> playlists;
+    // The playlist and entry that plays when playingList is Playlist.
+    std::string playingPlaylist;
     std::optional<std::size_t> playingEntry;
+    const PlaylistItem* findPlaylist(std::string_view id) const
+    {
+        for (const PlaylistItem& item : playlists) {
+            if (item.id == id) {
+                return &item;
+            }
+        }
+        return nullptr;
+    }
     PlayModes playModes; // how it plays (the top bar's mode buttons)
     // Liked Songs; null when there are none to show (the unit tests).
     std::shared_ptr<const LikedSongs> liked;

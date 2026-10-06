@@ -165,7 +165,25 @@ ui::LibraryView App::libraryView()
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
     view.liked = liked_;
     view.playingList = playingList_;
-    view.playlist = playlist_;
+    // Liked Songs first, then the user's by name.
+    if (liked_) {
+        view.playlists.push_back(ui::PlaylistItem{std::string(ui::likedPlaylistId), likedPlaylist()});
+    }
+    std::vector<const PlaylistSlot*> sorted;
+    for (const PlaylistSlot& slot : playlists_) {
+        sorted.push_back(&slot);
+    }
+    const auto lower = [](std::string text) {
+        std::ranges::transform(text, text.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        return text;
+    };
+    std::ranges::stable_sort(sorted, [&](const PlaylistSlot* a, const PlaylistSlot* b) {
+        return lower(a->playlist->name) < lower(b->playlist->name);
+    });
+    for (const PlaylistSlot* slot : sorted) {
+        view.playlists.push_back(ui::PlaylistItem{slot->id, slot->playlist});
+    }
+    view.playingPlaylist = playingPlaylist_;
     view.playingEntry = playingEntry_;
     view.playModes = settings_.playModes;
     if (library_) {

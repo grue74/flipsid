@@ -216,6 +216,21 @@ std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t 
     return entries;
 }
 
+std::string playlistName(const PlaylistItem& item)
+{
+    if (item.liked()) {
+        return "Liked Songs";
+    }
+    return item.playlist == nullptr || item.playlist->name.empty() ? std::string("Playlist")
+                                                                     : item.playlist->name;
+}
+
+DraggedRows& draggedRows()
+{
+    static DraggedRows dragged;
+    return dragged;
+}
+
 std::vector<PlaylistEntry>& draggedTunes()
 {
     static std::vector<PlaylistEntry> dragged;
@@ -239,6 +254,63 @@ void dragTunes(const std::function<std::vector<PlaylistEntry>()>& entries, const
                          ? std::string("Drop it on the playlist")
                          : grouped(draggedTunes().size()) + " tunes: drop them on the playlist");
     ImGui::EndDragDropSource();
+}
+
+void acceptPlaylistDrop(const std::string& id, const LibraryIndex* index, Commands& commands)
+{
+    if (ImGui::AcceptDragDropPayload(dragPayload) != nullptr) {
+        PlaylistAdd add{{}, std::nullopt, false, id};
+        for (PlaylistEntry& entry : draggedTunes()) {
+            if (entry.subtune != 0) {
+                add.entries.push_back(std::move(entry));
+                continue;
+            }
+            std::uint32_t songs = 1;
+            if (index != nullptr) {
+                if (const auto tunes = index->findMd5(entry.md5); !tunes.empty()) {
+                    songs = std::max<std::uint32_t>(index->tune(tunes.front()).songs, 1);
+                }
+            }
+            for (PlaylistEntry& one : allSubtunes(entry, songs)) {
+                add.entries.push_back(std::move(one));
+            }
+        }
+        commands.addToPlaylist = std::move(add);
+    }
+    if (ImGui::AcceptDragDropPayload(rowsPayload) != nullptr && draggedRows().playlist != id) {
+        commands.transferEntries = Commands::PlaylistTransfer{draggedRows().playlist, draggedRows().rows, id,
+                                                              ImGui::GetIO().KeyShift};
+    }
+}
+
+std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
+                                              const std::function<std::vector<PlaylistEntry>()>& entries,
+                                              std::string_view except)
+{
+    std::optional<PlaylistAdd> picked;
+    if (!ImGui::BeginMenu("Add to")) {
+        return picked;
+    }
+    bool any = false;
+    for (const PlaylistItem& item : library.playlists) {
+        if (item.liked() || item.id == except) {
+            continue;
+        }
+        any = true;
+        ImGui::PushID(item.id.c_str());
+        if (ImGui::MenuItem(playlistName(item).c_str())) {
+            picked = PlaylistAdd{entries(), std::nullopt, false, item.id};
+        }
+        ImGui::PopID();
+    }
+    if (any) {
+        ImGui::Separator();
+    }
+    if (ImGui::MenuItem("New Playlist")) {
+        picked = PlaylistAdd{entries(), std::nullopt, false, {}, true};
+    }
+    ImGui::EndMenu();
+    return picked;
 }
 
 std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryIndex& index, std::uint32_t tune)
@@ -354,7 +426,7 @@ void BrowserPanel::syncSelection(const SelectionModel& selection)
         return;
     }
     if (selected->likedSongs) {
-        cursor_ = BrowserRow{BrowserRow::Kind::LikedFolder, 0, 0};
+        cursor_ = BrowserRow{BrowserRow::Kind::LikedFolder, 1, 0};
     } else if (selected->isFolder()) {
         if (const auto folder = index->findFolder(selected->path); folder && *folder != 0) {
             cursor_ = BrowserRow{BrowserRow::Kind::Folder, 0, *folder};
@@ -377,6 +449,9 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
         LibrarySelection liked;
         liked.likedSongs = true;
         selection.select(std::move(liked), SelectionModel::Source::Browser);
+    } else if (cursor_->kind == BrowserRow::Kind::PlaylistsFolder ||
+               cursor_->kind == BrowserRow::Kind::Playlist) {
+        selection.clear(); // not something of the library's
     } else if (cursor_->kind == BrowserRow::Kind::Liked) {
         // The song's tune, at its subtune; one the collection doesn't have by its MD5 alone.
         const LikedSong& song = tree_.liked()->songs()[cursor_->item];
@@ -401,6 +476,17 @@ void BrowserPanel::activate(std::size_t row, Commands& commands)
         return;
     }
     const BrowserRow r = rows[row];
+    // Liked Songs and the playlists open in a tab.
+    if (r.kind == BrowserRow::Kind::LikedFolder) {
+        commands.openPlaylist = std::string(likedPlaylistId);
+        return;
+    }
+    if (r.kind == BrowserRow::Kind::Playlist) {
+        if (r.item < tree_.playlists().size()) {
+            commands.openPlaylist = tree_.playlists()[r.item];
+        }
+        return;
+    }
     if (r.isFolder()) {
         tree_.setOpen(r, !tree_.isOpen(r));
         return;
@@ -517,6 +603,11 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
     if (auto add = addToPlaylistMenu(index, tune)) {
         commands.addToPlaylist = std::move(add);
     }
+    if (auto add = addToPlaylistsMenu(*library_, [&] {
+            return allSubtunes(playlistEntry(index, tune, 0), std::max<std::uint32_t>(t.songs, 1));
+        })) {
+        commands.addToPlaylist = std::move(add);
+    }
     ImGui::Separator();
     if (ImGui::MenuItem(revealLabel, nullptr, false, playable)) {
         commands.reveal = file;
@@ -595,6 +686,102 @@ std::vector<PlaylistEntry> BrowserPanel::likedEntries() const
     return entries;
 }
 
+void BrowserPanel::drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, bool selected,
+                                          Commands& commands, std::optional<std::size_t>& clicked)
+{
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                               ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
+                               ImGuiTreeNodeFlags_LabelSpanAllColumns;
+    if (selected) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    const bool open = tree_.isOpen(row);
+    ImGui::SetNextItemOpen(open, ImGuiCond_Always);
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    constexpr const char* label = "Playlists";
+    if (ImGui::TreeNodeEx("##playlistsFolder", flags, "%s", label) != open) {
+        playlistsToggled_ = true;
+    }
+    {
+        // How many, dim after the name, as folders show their counts.
+        const std::string count = grouped(tree_.playlists().size() + (tree_.liked() != nullptr ? 1 : 0));
+        const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() + ImGui::CalcTextSize(label).x +
+                        ImGui::GetStyle().ItemSpacing.x;
+        ImGui::TablePushBackgroundChannel();
+        ImGui::GetWindowDrawList()->AddText(ImVec2(x, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                            count.c_str());
+        ImGui::TablePopBackgroundChannel();
+    }
+    if ((ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) ||
+        ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        clicked = r;
+    }
+    ImGui::SetItemTooltip("Liked Songs and your playlists. Double click one to open it in a tab.");
+    if (ImGui::BeginPopupContextItem("menu")) {
+        if (ImGui::MenuItem("New Playlist")) {
+            commands.newPlaylist = Commands::NewPlaylist{};
+        }
+        ImGui::EndPopup();
+    }
+}
+
+void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
+                                   std::optional<std::size_t>& clicked)
+{
+    if (row.item >= tree_.playlists().size()) {
+        return;
+    }
+    const std::string& id = tree_.playlists()[row.item];
+    const PlaylistItem* item = library_->findPlaylist(id);
+    if (item == nullptr) {
+        return;
+    }
+    const std::string name = playlistName(*item);
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                               ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_LabelSpanAllColumns;
+    if (selected) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    ImGui::TreeNodeEx("##playlist", flags, "%s", name.c_str());
+    {
+        const std::string count = grouped(item->playlist ? item->playlist->entries.size() : 0);
+        const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() + ImGui::CalcTextSize(name.c_str()).x +
+                        ImGui::GetStyle().ItemSpacing.x;
+        ImGui::TablePushBackgroundChannel();
+        ImGui::GetWindowDrawList()->AddText(ImVec2(x, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                            count.c_str());
+        ImGui::TablePopBackgroundChannel();
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        clicked = r;
+    }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        commands.openPlaylist = id;
+    }
+    ImGui::SetItemTooltip("Double click to open it in a tab; drop tunes on it to add them");
+    if (ImGui::BeginDragDropTarget()) {
+        acceptPlaylistDrop(id, tree_.index().get(), commands);
+        ImGui::EndDragDropTarget();
+    }
+    if (ImGui::BeginPopupContextItem("menu")) {
+        if (ImGui::MenuItem("Open Playlist", "Enter")) {
+            commands.openPlaylist = id;
+        }
+        if (ImGui::MenuItem("Rename\xE2\x80\xA6")) {
+            commands.askRenamePlaylist = id;
+        }
+        if (ImGui::MenuItem("Delete Playlist\xE2\x80\xA6")) {
+            commands.askDeletePlaylist = id;
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("New Playlist")) {
+            commands.newPlaylist = Commands::NewPlaylist{};
+        }
+        ImGui::EndPopup();
+    }
+}
+
 void BrowserPanel::drawLikedMenu(std::uint32_t song, Commands& commands)
 {
     const LikedSong& s = tree_.liked()->songs()[song];
@@ -605,6 +792,11 @@ void BrowserPanel::drawLikedMenu(std::uint32_t song, Commands& commands)
     }
     if (ImGui::MenuItem("Add to Playlist")) {
         commands.addToPlaylist = PlaylistAdd{{playlistEntry(s, tree_.index().get())}, std::nullopt};
+    }
+    if (auto add = addToPlaylistsMenu(*library_, [&] {
+            return std::vector<PlaylistEntry>{playlistEntry(s, tree_.index().get())};
+        })) {
+        commands.addToPlaylist = std::move(add);
     }
     if (ImGui::MenuItem("Remove from Liked Songs", "L")) {
         commands.like = LikeRequest{s.md5, s.subtune, false, {}};
@@ -736,6 +928,11 @@ void BrowserPanel::drawFolderMenu(std::uint32_t folder, Commands& commands)
     if (ImGui::MenuItem(add, nullptr, false, tree_.tuneCount(folder) > 0)) {
         commands.addToPlaylist = PlaylistAdd{folderEntries(folder, false), std::nullopt};
     }
+    if (tree_.tuneCount(folder) > 0) {
+        if (auto pick = addToPlaylistsMenu(*library_, [&] { return folderEntries(folder, true); })) {
+            commands.addToPlaylist = std::move(pick);
+        }
+    }
     ImGui::Separator();
     const bool onDisk = index.mode() == library::IndexMode::Collection;
     if (ImGui::MenuItem(revealLabel, nullptr, false, onDisk)) {
@@ -792,7 +989,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
             const bool selected = cursor_ && cursor_->kind == row.kind && cursor_->item == row.item;
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::PushID(static_cast<int>(row.item * 4 + static_cast<std::uint32_t>(row.kind)));
+            ImGui::PushID(static_cast<int>(row.item * 8 + static_cast<std::uint32_t>(row.kind)));
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent * row.depth);
             if (row.kind == BrowserRow::Kind::Liked) {
                 drawLikedRow(r, row.item, selected, commands, clicked, activated);
@@ -802,11 +999,27 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 ImGui::PopID();
                 continue;
             }
+            if (row.kind == BrowserRow::Kind::PlaylistsFolder) {
+                drawPlaylistsFolderRow(r, row, selected, commands, clicked);
+                if (scrollRow == r) {
+                    ImGui::ScrollToItem(scrollFlags);
+                }
+                ImGui::PopID();
+                continue;
+            }
+            if (row.kind == BrowserRow::Kind::Playlist) {
+                drawPlaylistRow(r, row, selected, commands, clicked);
+                if (scrollRow == r) {
+                    ImGui::ScrollToItem(scrollFlags);
+                }
+                ImGui::PopID();
+                continue;
+            }
             if (row.kind == BrowserRow::Kind::LikedFolder) {
+                // The arrow opens it here; a double click opens it in a tab, as playlists do.
                 ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns |
                                            ImGuiTreeNodeFlags_NoTreePushOnOpen |
                                            ImGuiTreeNodeFlags_OpenOnArrow |
-                                           ImGuiTreeNodeFlags_OpenOnDoubleClick |
                                            ImGuiTreeNodeFlags_LabelSpanAllColumns;
                 if (selected) {
                     flags |= ImGuiTreeNodeFlags_Selected;
@@ -838,12 +1051,29 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
                     clicked = r;
                 }
-                ImGui::SetItemTooltip("The songs you've liked, newest first. Like the playing "
-                                      "one with L, or others from their menus.");
+                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+                    !ImGui::IsItemToggledOpen()) {
+                    commands.openPlaylist = std::string(likedPlaylistId);
+                }
+                ImGui::SetItemTooltip("The songs you've liked, newest first. Double click to open "
+                                      "them as a playlist; like the playing one with L, or others "
+                                      "from their menus.");
                 dragTunes([this] { return likedEntries(); }, "Liked Songs");
+                if (ImGui::BeginDragDropTarget()) {
+                    acceptPlaylistDrop(std::string(likedPlaylistId), tree_.index().get(), commands);
+                    ImGui::EndDragDropTarget();
+                }
                 if (ImGui::BeginPopupContextItem("menu")) {
+                    if (ImGui::MenuItem("Open Playlist", "Enter")) {
+                        commands.openPlaylist = std::string(likedPlaylistId);
+                    }
                     if (ImGui::MenuItem("Add All to Playlist", nullptr, false, tree_.likedCount() > 0)) {
                         commands.addToPlaylist = PlaylistAdd{likedEntries(), std::nullopt};
+                    }
+                    if (tree_.likedCount() > 0) {
+                        if (auto add = addToPlaylistsMenu(*library_, [this] { return likedEntries(); })) {
+                            commands.addToPlaylist = std::move(add);
+                        }
                     }
                     ImGui::EndPopup();
                 }
@@ -998,8 +1228,13 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     if (toggled) {
         tree_.setOpen(*toggled, !tree_.isOpen(*toggled));
     }
+    if (playlistsToggled_) {
+        playlistsToggled_ = false;
+        const BrowserRow folder{BrowserRow::Kind::PlaylistsFolder, 0, 0};
+        tree_.setOpen(folder, !tree_.isOpen(folder));
+    }
     if (likedToggled) {
-        const BrowserRow folder{BrowserRow::Kind::LikedFolder, 0, 0};
+        const BrowserRow folder{BrowserRow::Kind::LikedFolder, 1, 0};
         tree_.setOpen(folder, !tree_.isOpen(folder));
     }
     if (clicked) {
@@ -1104,6 +1339,17 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
     if (!ImGui::Begin(browserPanelName, open)) {
         ImGui::End();
         return;
+    }
+    library_ = &library;
+    {
+        // The Playlists folder's playlists (Liked Songs has its own row), by name.
+        std::vector<std::string> ids;
+        for (const PlaylistItem& item : library.playlists) {
+            if (!item.liked()) {
+                ids.push_back(item.id);
+            }
+        }
+        tree_.setPlaylists(std::move(ids));
     }
 
     if (library.index != tree_.index()) {

@@ -272,6 +272,7 @@ void SearchPanel::openFilters()
 SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
                                  SelectionModel& selection)
 {
+    library_ = &library;
     SearchCommands commands;
     const double now = ImGui::GetTime();
     liked_ = library.liked;
@@ -922,6 +923,12 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                     play(r, commands);
                 }
                 if (auto add = addToPlaylistMenu(index, shown_->hits[r].tune)) {
+                    commands.addToPlaylist = std::move(add);
+                }
+                if (auto add = addToPlaylistsMenu(*library_, [&] {
+                        return allSubtunes(playlistEntry(index, shown_->hits[r].tune, 0),
+                                           std::max<std::uint32_t>(tune.songs, 1));
+                    })) {
                     commands.addToPlaylist = std::move(add);
                 }
                 ImGui::Separator();

@@ -183,22 +183,44 @@ private:
     void saveLiked();
     void applyLike(const ui::LikeRequest& request);
 
-    // The playlist (app_playlist.cpp, DESIGN §4.4): playlist.json, loaded with the
-    // settings and saved with them; the panel's edits; playing it.
-    void loadPlaylist(const std::string& prefDir);
-    void savePlaylist();
-    // `oldOf`: each new entry's old number (nullopt: added), so the play order keeps its
-    // place (PlayOrder::update()).
-    void changePlaylist(Playlist playlist, std::optional<std::size_t> playingEntry,
+    // Playlists (app_playlist.cpp, DESIGN §4.4): playlists/<id>.json, loaded with the
+    // settings and saved with them; the panel's edits; playing them. Liked Songs is one
+    // too, made from liked_ (its id is ui::likedPlaylistId).
+    struct PlaylistSlot {
+        std::string id;
+        std::unique_ptr<PlaylistStore> store; // null without a settings directory
+        std::shared_ptr<const Playlist> playlist = std::make_shared<const Playlist>();
+        Playlist saved; // what the file has
+    };
+    void loadPlaylists(const std::string& prefDir);
+    void savePlaylists();
+    PlaylistSlot* slotOf(std::string_view id);
+    // Null for an id that isn't there.
+    std::shared_ptr<const Playlist> playlistOf(std::string_view id);
+    std::shared_ptr<const Playlist> likedPlaylist();
+    // Liked Songs changed from `was`: what plays from it is followed.
+    void likedChanged(const std::shared_ptr<const Playlist>& was);
+    // A new playlist with a name made unique; opened in a tab when `open`. Returns its id.
+    std::string createPlaylist(std::string name, std::vector<PlaylistEntry> entries, bool open);
+    // `oldOf`: each new entry's old number (nullopt: added), so the playing entry and the
+    // play order keep their place (PlayOrder::update()).
+    void changePlaylist(const std::string& id, Playlist playlist,
                         const std::vector<std::optional<std::size_t>>& oldOf);
+    void followPlaying(const std::vector<std::optional<std::size_t>>& oldOf);
+    // An empty id: the tab in front, or a new playlist when none is open.
+    std::string targetPlaylist(const std::string& id);
+    void addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
+                    std::optional<std::size_t> before, bool play);
+    void removeEntries(const std::string& id, const std::vector<std::size_t>& rows);
     void applyPlaylistCommands(const ui::Commands& commands);
     // Where an entry plays from: the collection's file, else the one it was added from.
     std::string entryFile(const PlaylistEntry& entry) const;
-    void playEntry(std::size_t row);
+    void playEntry(const std::string& id, std::size_t row);
     void playNextEntry(); // after playingEntry_, by the play order
     // Whole-tune entries (an older version's) into their subtunes, once the index can say
-    // how many each has (DESIGN §4.4: the playlist holds subtunes only).
+    // how many each has (DESIGN §4.4: playlists hold subtunes only).
     void expandWholeEntries();
+    void expandWholeEntries(const std::string& id);
     // Moves on when what the playlist plays has ended.
     void updatePlaylist(const PlayerSnapshot& snapshot);
     // Files and folders dropped on the window, in front of entry `before` (nullopt: at the
@@ -298,11 +320,14 @@ private:
     // The list the last tune was opened from, for the lists' playing marks.
     ui::PlayList playingList_ = ui::PlayList::Library;
 
-    std::unique_ptr<PlaylistStore> playlistStore_; // null without a settings directory
-    std::shared_ptr<const Playlist> playlist_ = std::make_shared<const Playlist>();
-    Playlist savedPlaylist_; // what the file has
+    std::vector<PlaylistSlot> playlists_;
+    std::filesystem::path playlistsFolder_; // empty without a settings directory
+    std::string playingPlaylist_;             // the id of the one playingEntry_ is in
     std::optional<std::size_t> playingEntry_; // when playingList_ is Playlist
-    PlayOrder playOrder_;
+    PlayOrder playOrder_;                     // of the playing playlist
+    std::shared_ptr<const Playlist> likedPlaylist_;
+    std::shared_ptr<const LikedSongs> likedPlaylistFor_;
+    std::shared_ptr<const library::LibraryIndex> likedPlaylistIndex_;
     std::uint32_t endStopsSeen_ = 0; // PlayerSnapshot::endStops
     // A playlist entry that didn't play: how long its error shows before the next one.
     static constexpr auto playlistErrorPause = std::chrono::seconds(5);

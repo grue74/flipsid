@@ -105,7 +105,9 @@ void App::applyLike(const ui::LikeRequest& request)
         }
         logInfo("liked songs: removed %s", what.c_str());
     }
+    const auto was = likedPlaylist();
     liked_ = std::make_shared<const LikedSongs>(std::move(liked));
+    likedChanged(was);
     settingsChanged();
     scheduler_.requestFrame();
 }

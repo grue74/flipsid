@@ -36,47 +36,189 @@ bool isTuneFile(const std::filesystem::path& path)
 
 } // namespace
 
-void App::loadPlaylist(const std::string& prefDir)
+namespace {
+
+// For each entry of `now`, its place in `was` (the first not taken yet, by tune and
+// subtune): how Liked Songs' entries are followed through a like or an unlike.
+std::vector<std::optional<std::size_t>> matchEntries(const Playlist& was, const Playlist& now)
+{
+    std::vector<std::optional<std::size_t>> oldOf(now.entries.size());
+    std::vector<bool> taken(was.entries.size(), false);
+    for (std::size_t i = 0; i < now.entries.size(); ++i) {
+        for (std::size_t j = 0; j < was.entries.size(); ++j) {
+            if (!taken[j] && was.entries[j].md5 == now.entries[i].md5 &&
+                was.entries[j].subtune == now.entries[i].subtune) {
+                oldOf[i] = j;
+                taken[j] = true;
+                break;
+            }
+        }
+    }
+    return oldOf;
+}
+
+} // namespace
+
+void App::loadPlaylists(const std::string& prefDir)
 {
     if (prefDir.empty()) {
-        return; // loadSettings() said nothing is saved
-    }
-    std::filesystem::path file;
-    try {
-        file = fileio::pathFromUtf8(prefDir) / "playlist.json";
-    } catch (const std::exception&) {
-        logWarn("playlist: the settings directory's name isn't UTF-8; not saving it");
+        // Nothing is saved: one playlist, in memory only.
+        PlaylistSlot slot;
+        slot.id = newPlaylistId();
+        playlists_.push_back(std::move(slot));
         return;
     }
-    playlistStore_ = std::make_unique<PlaylistStore>(std::move(file));
-    PlaylistStore::Status status{};
-    PlaylistRead read = playlistStore_->load(&status);
-    const std::string name = fileio::utf8FromPath(playlistStore_->path());
-    switch (status) {
-    case PlaylistStore::Status::Loaded:
-        logInfo("playlist: %zu entries, from %s", read.playlist.entries.size(), name.c_str());
-        break;
-    case PlaylistStore::Status::Missing:
-        break;
-    case PlaylistStore::Status::Corrupt:
-        logWarn("playlist: %s isn't a playlist; starting empty", name.c_str());
-        break;
-    case PlaylistStore::Status::Unreadable:
-        logWarn("playlist: %s can't be read; not saving it this session", name.c_str());
-        break;
+    std::filesystem::path pref;
+    try {
+        pref = fileio::pathFromUtf8(prefDir);
+    } catch (const std::exception&) {
+        logWarn("playlists: the settings directory's name isn't UTF-8; not saving them");
+        return;
     }
-    for (const std::string& note : read.notes) {
-        logWarn("playlist: %s", note.c_str());
+    playlistsFolder_ = pref / "playlists";
+    std::error_code error;
+    // The one playlist of before (playlist.json) becomes the first in the folder.
+    if (const std::filesystem::path old = pref / "playlist.json";
+        playlistIdsIn(playlistsFolder_).empty() && std::filesystem::is_regular_file(old, error)) {
+        std::filesystem::create_directories(playlistsFolder_, error);
+        const std::filesystem::path moved = playlistsFolder_ / (newPlaylistId() + ".json");
+        std::filesystem::rename(old, moved, error);
+        if (error) {
+            logWarn("playlists: couldn't move playlist.json into playlists/: %s", error.message().c_str());
+        } else {
+            logInfo("playlists: playlist.json moved to %s", fileio::utf8FromPath(moved).c_str());
+        }
     }
-    savedPlaylist_ = read.playlist;
-    playlist_ = std::make_shared<const Playlist>(std::move(read.playlist));
-    playOrder_.reset(playlist_->entries.size(), std::nullopt, settings_.playModes.shuffle);
+    for (const std::string& id : playlistIdsIn(playlistsFolder_)) {
+        if (id == ui::likedPlaylistId) {
+            continue; // Liked Songs' id is its own
+        }
+        PlaylistSlot slot;
+        slot.id = id;
+        slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / (id + ".json"));
+        PlaylistStore::Status status{};
+        PlaylistRead read = slot.store->load(&status);
+        const std::string name = fileio::utf8FromPath(slot.store->path());
+        if (status == PlaylistStore::Status::Corrupt) {
+            logWarn("playlists: %s isn't a playlist; it's kept as an empty one", name.c_str());
+        } else if (status == PlaylistStore::Status::Unreadable) {
+            logWarn("playlists: %s can't be read; not saving it this session", name.c_str());
+        }
+        for (const std::string& note : read.notes) {
+            logWarn("playlists: %s: %s", id.c_str(), note.c_str());
+        }
+        slot.saved = read.playlist;
+        slot.playlist = std::make_shared<const Playlist>(std::move(read.playlist));
+        playlists_.push_back(std::move(slot));
+    }
+    logInfo("playlists: %zu in %s", playlists_.size(), fileio::utf8FromPath(playlistsFolder_).c_str());
+    if (playlists_.empty()) {
+        // The first run: one to start with, saved once it has something.
+        createPlaylist("Playlist", {}, false);
+    }
+    // The tabs that were open, and the one in front; the first playlist on the first run.
+    std::vector<std::string> open;
+    for (std::string_view rest = settings_.openPlaylists.value_or(""); !rest.empty();) {
+        const std::size_t comma = rest.find(',');
+        open.emplace_back(rest.substr(0, comma));
+        rest = comma == std::string_view::npos ? std::string_view() : rest.substr(comma + 1);
+    }
+    if (!settings_.openPlaylists) {
+        open.push_back(playlists_.front().id);
+    }
+    mainWindow_.playlistPanel().setOpenPlaylists(std::move(open), settings_.activePlaylist);
     expandWholeEntries();
+}
+
+App::PlaylistSlot* App::slotOf(std::string_view id)
+{
+    for (PlaylistSlot& slot : playlists_) {
+        if (slot.id == id) {
+            return &slot;
+        }
+    }
+    return nullptr;
+}
+
+std::shared_ptr<const Playlist> App::playlistOf(std::string_view id)
+{
+    if (id == ui::likedPlaylistId) {
+        return likedPlaylist();
+    }
+    PlaylistSlot* slot = slotOf(id);
+    return slot != nullptr ? slot->playlist : nullptr;
+}
+
+std::shared_ptr<const Playlist> App::likedPlaylist()
+{
+    const auto index = library_ ? library_->index() : nullptr;
+    if (!likedPlaylist_ || likedPlaylistFor_ != liked_ || likedPlaylistIndex_ != index) {
+        Playlist playlist;
+        playlist.name = "Liked Songs";
+        for (const LikedSong& song : liked_->songs()) {
+            playlist.entries.push_back(ui::playlistEntry(song, index.get()));
+        }
+        likedPlaylist_ = std::make_shared<const Playlist>(std::move(playlist));
+        likedPlaylistFor_ = liked_;
+        likedPlaylistIndex_ = index;
+    }
+    return likedPlaylist_;
+}
+
+void App::likedChanged(const std::shared_ptr<const Playlist>& was)
+{
+    // Playing from Liked Songs: its entries moved (a new like goes first).
+    if (playingPlaylist_ == ui::likedPlaylistId && was) {
+        const auto now = likedPlaylist();
+        const auto oldOf = matchEntries(*was, *now);
+        followPlaying(oldOf);
+        playOrder_.update(oldOf, playingEntry_);
+    }
+}
+
+std::string App::createPlaylist(std::string name, std::vector<PlaylistEntry> entries, bool open)
+{
+    std::vector<std::string> ids;
+    std::vector<std::string> names;
+    for (const PlaylistSlot& slot : playlists_) {
+        ids.push_back(slot.id);
+        names.push_back(slot.playlist->name);
+    }
+    PlaylistSlot slot;
+    slot.id = newPlaylistId(ids);
+    if (!playlistsFolder_.empty()) {
+        slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / (slot.id + ".json"));
+    }
+    Playlist playlist;
+    playlist.name = uniquePlaylistName(name, names);
+    playlist.entries = std::move(entries);
+    // Saved even when empty, so it's there next time.
+    slot.saved.name = "\x01"; // never a name: makes the first save happen
+    slot.playlist = std::make_shared<const Playlist>(std::move(playlist));
+    logInfo("playlists: \"%s\" made (%s), %zu entries", slot.playlist->name.c_str(), slot.id.c_str(),
+            slot.playlist->entries.size());
+    const std::string id = slot.id;
+    playlists_.push_back(std::move(slot));
+    if (open) {
+        mainWindow_.playlistPanel().openPlaylist(id);
+    }
+    settingsChanged();
+    scheduler_.requestFrame();
+    return id;
 }
 
 void App::expandWholeEntries()
 {
-    if (std::ranges::none_of(playlist_->entries, [](const PlaylistEntry& e) { return e.subtune == 0; })) {
+    for (PlaylistSlot& slot : playlists_) {
+        expandWholeEntries(slot.id);
+    }
+}
+
+void App::expandWholeEntries(const std::string& id)
+{
+    const auto current = playlistOf(id);
+    if (!current ||
+        std::ranges::none_of(current->entries, [](const PlaylistEntry& e) { return e.subtune == 0; })) {
         return;
     }
     const auto index = library_ ? library_->index() : nullptr;
@@ -85,12 +227,11 @@ void App::expandWholeEntries()
         return; // the index is on its way: it knows how many subtunes they have
     }
     Playlist playlist;
-    playlist.name = playlist_->name;
+    playlist.name = current->name;
     std::vector<std::optional<std::size_t>> oldOf;
-    std::optional<std::size_t> playing;
     std::size_t expanded = 0;
-    for (std::size_t i = 0; i < playlist_->entries.size(); ++i) {
-        const PlaylistEntry& entry = playlist_->entries[i];
+    for (std::size_t i = 0; i < current->entries.size(); ++i) {
+        const PlaylistEntry& entry = current->entries[i];
         std::uint32_t songs = 1;
         if (entry.subtune == 0) {
             ++expanded;
@@ -107,9 +248,6 @@ void App::expandWholeEntries()
             }
         }
         for (std::uint32_t s = 1; s <= std::max<std::uint32_t>(songs, 1); ++s) {
-            if (playingEntry_ == i && s == 1) {
-                playing = playlist.entries.size();
-            }
             PlaylistEntry one = entry;
             one.subtune = entry.subtune != 0 ? entry.subtune : s;
             playlist.entries.push_back(std::move(one));
@@ -119,30 +257,52 @@ void App::expandWholeEntries()
             }
         }
     }
-    logInfo("playlist: %zu whole-tune entries made into their subtunes", expanded);
-    changePlaylist(std::move(playlist), playing, oldOf);
+    logInfo("playlists: %s: %zu whole-tune entries made into their subtunes", id.c_str(), expanded);
+    changePlaylist(id, std::move(playlist), oldOf);
 }
 
-void App::savePlaylist()
+void App::savePlaylists()
 {
-    if (!playlistStore_ || *playlist_ == savedPlaylist_) {
+    for (PlaylistSlot& slot : playlists_) {
+        if (!slot.store || *slot.playlist == slot.saved) {
+            continue;
+        }
+        std::string error;
+        std::error_code made;
+        std::filesystem::create_directories(playlistsFolder_, made);
+        if (slot.store->save(*slot.playlist, error)) {
+            slot.saved = *slot.playlist;
+            logInfo("playlists: saved \"%s\", %zu entries", slot.playlist->name.c_str(),
+                    slot.playlist->entries.size());
+        } else {
+            logError("playlists: couldn't save \"%s\": %s", slot.playlist->name.c_str(), error.c_str());
+        }
+    }
+}
+
+void App::followPlaying(const std::vector<std::optional<std::size_t>>& oldOf)
+{
+    if (!playingEntry_) {
         return;
     }
-    std::string error;
-    if (playlistStore_->save(*playlist_, error)) {
-        savedPlaylist_ = *playlist_;
-        logInfo("playlist: saved, %zu entries", playlist_->entries.size());
-    } else {
-        logError("playlist: couldn't save: %s", error.c_str());
-    }
+    const auto it = std::ranges::find(oldOf, std::optional<std::size_t>(*playingEntry_));
+    // The playing entry, gone: what plays goes on, but nothing follows it.
+    playingEntry_ = it != oldOf.end() ? std::optional<std::size_t>(static_cast<std::size_t>(it - oldOf.begin()))
+                                      : std::nullopt;
 }
 
-void App::changePlaylist(Playlist playlist, std::optional<std::size_t> playingEntry,
+void App::changePlaylist(const std::string& id, Playlist playlist,
                          const std::vector<std::optional<std::size_t>>& oldOf)
 {
-    playlist_ = std::make_shared<const Playlist>(std::move(playlist));
-    playingEntry_ = playingEntry;
-    playOrder_.update(oldOf, playingEntry_);
+    PlaylistSlot* slot = slotOf(id);
+    if (slot == nullptr) {
+        return; // Liked Songs changes through likes
+    }
+    slot->playlist = std::make_shared<const Playlist>(std::move(playlist));
+    if (playingPlaylist_ == id) {
+        followPlaying(oldOf);
+        playOrder_.update(oldOf, playingEntry_);
+    }
     settingsChanged();
     scheduler_.requestFrame();
 }
@@ -169,33 +329,38 @@ std::string App::entryFile(const PlaylistEntry& entry) const
     return entry.file;
 }
 
-void App::playEntry(std::size_t row)
+void App::playEntry(const std::string& id, std::size_t row)
 {
     skipAt_.reset(); // whatever plays now, it isn't the skip's business any more
-    if (row >= playlist_->entries.size()) {
+    const auto playlist = playlistOf(id);
+    if (!playlist || row >= playlist->entries.size()) {
         return;
     }
-    const PlaylistEntry& entry = playlist_->entries[row];
+    const PlaylistEntry& entry = playlist->entries[row];
     const std::string file = entryFile(entry);
     if (file.empty()) {
         notice_ = "That playlist entry isn't in the collection, and its file isn't known.";
-        logWarn("playlist: entry %zu (%s) has no file to play", row + 1, entry.md5.hex().c_str());
+        logWarn("playlists: %s entry %zu (%s) has no file to play", id.c_str(), row + 1,
+                entry.md5.hex().c_str());
         scheduler_.requestFrame();
         return;
     }
-    logInfo("playlist: playing entry %zu of %zu", row + 1, playlist_->entries.size());
+    logInfo("playlists: playing \"%s\" entry %zu of %zu", playlist->name.c_str(), row + 1,
+            playlist->entries.size());
     openFile(file, "playlist", static_cast<int>(entry.subtune), false);
     // After openFile(), which says the library.
+    const bool samePlaylist = playingPlaylist_ == id;
     playingList_ = ui::PlayList::Playlist;
+    playingPlaylist_ = id;
     playingEntry_ = row;
     // A subtune entry plays just that subtune; a whole tune all of them, or only its start
     // one.
     advanceSubtunes_ = entry.subtune == 0 && settings_.playModes.allSubtunes;
     applySongEnd();
-    if (std::ranges::find(playOrder_.order(), row) == playOrder_.order().end() ||
+    if (!samePlaylist || std::ranges::find(playOrder_.order(), row) == playOrder_.order().end() ||
         settings_.playModes.shuffle) {
-        // Picked by hand: a shuffled order starts again from it.
-        playOrder_.reset(playlist_->entries.size(), row, settings_.playModes.shuffle);
+        // Another playlist, or picked by hand: a shuffled order starts again from it.
+        playOrder_.reset(playlist->entries.size(), row, settings_.playModes.shuffle);
     }
 }
 
@@ -239,82 +404,196 @@ void App::updatePlaylist(const PlayerSnapshot& s)
 void App::playNextEntry()
 {
     if (const auto next = playOrder_.next(*playingEntry_, settings_.playModes.repeat)) {
-        playEntry(*next);
+        playEntry(playingPlaylist_, *next);
     } else {
-        logInfo("playlist: played to its end");
+        logInfo("playlists: played to the end of it");
     }
+}
+
+std::string App::targetPlaylist(const std::string& id)
+{
+    if (!id.empty()) {
+        return id;
+    }
+    // The tab in front, or a new playlist when no tab is open.
+    if (const std::string& active = mainWindow_.playlistPanel().activePlaylist(); !active.empty()) {
+        return active;
+    }
+    return createPlaylist("Playlist", {}, true);
+}
+
+void App::addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
+                     std::optional<std::size_t> before, bool play)
+{
+    if (entries.empty()) {
+        return;
+    }
+    if (id == ui::likedPlaylistId) {
+        // Liked Songs: liking them. A whole tune gives its start subtune.
+        for (const PlaylistEntry& entry : entries) {
+            const std::uint32_t subtune = entry.subtune != 0 ? entry.subtune : 1;
+            applyLike(ui::LikeRequest{entry.md5, subtune, true, entry.file});
+        }
+        return;
+    }
+    const auto current = playlistOf(id);
+    if (!current) {
+        return;
+    }
+    Playlist playlist = *current;
+    const std::size_t size = playlist.entries.size();
+    const std::size_t at = std::min(before.value_or(size), size);
+    const std::size_t count = entries.size();
+    playlist.entries.insert(playlist.entries.begin() + static_cast<std::ptrdiff_t>(at),
+                            std::make_move_iterator(entries.begin()), std::make_move_iterator(entries.end()));
+    std::vector<std::optional<std::size_t>> oldOf(playlist.entries.size());
+    for (std::size_t i = 0; i < oldOf.size(); ++i) {
+        if (i < at) {
+            oldOf[i] = i;
+        } else if (i >= at + count) {
+            oldOf[i] = i - count;
+        }
+    }
+    logInfo("playlists: \"%s\": added %zu entries at %zu", playlist.name.c_str(), count, at + 1);
+    changePlaylist(id, std::move(playlist), oldOf);
+    if (play) {
+        playEntry(id, at);
+    }
+}
+
+void App::removeEntries(const std::string& id, const std::vector<std::size_t>& rows)
+{
+    const auto current = playlistOf(id);
+    if (!current || rows.empty()) {
+        return;
+    }
+    if (id == ui::likedPlaylistId) {
+        // Liked Songs: unliking them.
+        for (const std::size_t row : rows) {
+            if (row < current->entries.size()) {
+                const PlaylistEntry& entry = current->entries[row];
+                applyLike(ui::LikeRequest{entry.md5, entry.subtune, false, entry.file});
+            }
+        }
+        return;
+    }
+    Playlist playlist = *current;
+    std::vector<std::optional<std::size_t>> oldOf;
+    for (std::size_t i = 0; i < playlist.entries.size(); ++i) {
+        if (rowAfterRemoving(i, rows)) {
+            oldOf.push_back(i);
+        }
+    }
+    flipsid::removeEntries(playlist, rows);
+    logInfo("playlists: \"%s\": removed %zu entries", playlist.name.c_str(),
+            current->entries.size() - playlist.entries.size());
+    changePlaylist(id, std::move(playlist), oldOf);
 }
 
 void App::applyPlaylistCommands(const ui::Commands& c)
 {
+    if (c.newPlaylist) {
+        createPlaylist(c.newPlaylist->name, c.newPlaylist->entries, true);
+    }
     if (c.addToPlaylist && !c.addToPlaylist->entries.empty()) {
-        Playlist playlist = *playlist_;
-        const std::size_t size = playlist.entries.size();
-        const std::size_t before = std::min(c.addToPlaylist->before.value_or(size), size);
-        playlist.entries.insert(playlist.entries.begin() + static_cast<std::ptrdiff_t>(before),
-                                c.addToPlaylist->entries.begin(), c.addToPlaylist->entries.end());
-        const std::size_t count = c.addToPlaylist->entries.size();
-        std::optional<std::size_t> playing = playingEntry_;
-        if (playing && *playing >= before) {
-            *playing += count;
+        if (c.addToPlaylist->newPlaylist) {
+            const std::string id = createPlaylist("", c.addToPlaylist->entries, true);
+            if (c.addToPlaylist->play) {
+                playEntry(id, 0);
+            }
+        } else {
+            addEntries(targetPlaylist(c.addToPlaylist->playlist), c.addToPlaylist->entries,
+                       c.addToPlaylist->before, c.addToPlaylist->play);
         }
-        std::vector<std::optional<std::size_t>> oldOf(playlist.entries.size());
-        for (std::size_t i = 0; i < oldOf.size(); ++i) {
-            if (i < before) {
-                oldOf[i] = i;
-            } else if (i >= before + count) {
-                oldOf[i] = i - count;
+    }
+    if (c.transferEntries && c.transferEntries->from != c.transferEntries->to) {
+        const ui::Commands::PlaylistTransfer& t = *c.transferEntries;
+        if (const auto from = playlistOf(t.from)) {
+            std::vector<PlaylistEntry> entries;
+            for (const std::size_t row : t.rows) {
+                if (row < from->entries.size()) {
+                    entries.push_back(from->entries[row]);
+                }
+            }
+            logInfo("playlists: %zu entries %s from %s to %s", entries.size(), t.move ? "moved" : "copied",
+                    t.from.c_str(), t.to.c_str());
+            addEntries(t.to, std::move(entries), std::nullopt, false);
+            if (t.move) {
+                removeEntries(t.from, t.rows);
             }
         }
-        logInfo("playlist: added %zu entries at %zu", count, before + 1);
-        changePlaylist(std::move(playlist), playing, oldOf);
-        if (c.addToPlaylist->play) {
-            playEntry(before);
-        }
     }
-    if (c.changeEntrySubtune && c.changeEntrySubtune->row < playlist_->entries.size()) {
-        Playlist playlist = *playlist_;
-        playlist.entries[c.changeEntrySubtune->row].subtune = c.changeEntrySubtune->subtune;
-        std::vector<std::optional<std::size_t>> same(playlist.entries.size());
-        for (std::size_t i = 0; i < same.size(); ++i) {
-            same[i] = i;
-        }
-        changePlaylist(std::move(playlist), playingEntry_, same);
-    }
-    if (c.removeFromPlaylist && !c.removeFromPlaylist->empty()) {
-        Playlist playlist = *playlist_;
-        std::vector<std::optional<std::size_t>> oldOf;
-        for (std::size_t i = 0; i < playlist.entries.size(); ++i) {
-            if (rowAfterRemoving(i, *c.removeFromPlaylist)) {
-                oldOf.push_back(i);
+    if (c.renamePlaylist) {
+        if (PlaylistSlot* slot = slotOf(c.renamePlaylist->playlist)) {
+            std::vector<std::string> names;
+            for (const PlaylistSlot& other : playlists_) {
+                if (&other != slot) {
+                    names.push_back(other.playlist->name);
+                }
             }
+            Playlist playlist = *slot->playlist;
+            playlist.name = uniquePlaylistName(c.renamePlaylist->name, names);
+            logInfo("playlists: \"%s\" renamed \"%s\"", slot->playlist->name.c_str(), playlist.name.c_str());
+            slot->playlist = std::make_shared<const Playlist>(std::move(playlist));
+            settingsChanged();
+            scheduler_.requestFrame();
         }
-        removeEntries(playlist, *c.removeFromPlaylist);
-        // The playing entry, gone: what plays goes on, but nothing follows it.
-        const std::optional<std::size_t> playing =
-            playingEntry_ ? rowAfterRemoving(*playingEntry_, *c.removeFromPlaylist) : std::nullopt;
-        logInfo("playlist: removed %zu entries", playlist_->entries.size() - playlist.entries.size());
-        changePlaylist(std::move(playlist), playing, oldOf);
     }
-    if (c.moveInPlaylist && !c.moveInPlaylist->rows.empty()) {
-        Playlist playlist = *playlist_;
-        const std::vector<std::size_t> order =
-            movedOrder(playlist.entries.size(), c.moveInPlaylist->rows, c.moveInPlaylist->before);
-        moveEntries(playlist, c.moveInPlaylist->rows, c.moveInPlaylist->before);
-        std::optional<std::size_t> playing;
-        if (playingEntry_) {
-            const auto it = std::ranges::find(order, *playingEntry_);
-            playing = static_cast<std::size_t>(it - order.begin());
+    if (c.deletePlaylist) {
+        const auto it = std::ranges::find_if(playlists_, [&](const PlaylistSlot& slot) {
+            return slot.id == *c.deletePlaylist;
+        });
+        if (it != playlists_.end()) {
+            logInfo("playlists: \"%s\" deleted (%s)", it->playlist->name.c_str(), it->id.c_str());
+            if (it->store) {
+                std::error_code error;
+                std::filesystem::remove(it->store->path(), error);
+            }
+            if (playingPlaylist_ == it->id) {
+                // What plays goes on, but nothing follows it.
+                playingEntry_.reset();
+                playingPlaylist_.clear();
+            }
+            mainWindow_.playlistPanel().closePlaylist(it->id);
+            playlists_.erase(it);
+            settingsChanged();
+            scheduler_.requestFrame();
         }
-        changePlaylist(std::move(playlist), playing,
-                       std::vector<std::optional<std::size_t>>(order.begin(), order.end()));
     }
-    if (c.clearPlaylist && !playlist_->entries.empty()) {
-        logInfo("playlist: cleared (%zu entries)", playlist_->entries.size());
-        changePlaylist(Playlist{playlist_->name, {}}, std::nullopt, {});
+    if (c.changeEntrySubtune && c.changeEntrySubtune->playlist != ui::likedPlaylistId) {
+        const auto current = playlistOf(c.changeEntrySubtune->playlist);
+        if (current && c.changeEntrySubtune->row < current->entries.size()) {
+            Playlist playlist = *current;
+            playlist.entries[c.changeEntrySubtune->row].subtune = c.changeEntrySubtune->subtune;
+            std::vector<std::optional<std::size_t>> same(playlist.entries.size());
+            for (std::size_t i = 0; i < same.size(); ++i) {
+                same[i] = i;
+            }
+            changePlaylist(c.changeEntrySubtune->playlist, std::move(playlist), same);
+        }
+    }
+    if (c.removeFromPlaylist) {
+        removeEntries(c.removeFromPlaylist->playlist, c.removeFromPlaylist->rows);
+    }
+    if (c.moveInPlaylist && !c.moveInPlaylist->rows.empty() &&
+        c.moveInPlaylist->playlist != ui::likedPlaylistId) {
+        if (const auto current = playlistOf(c.moveInPlaylist->playlist)) {
+            Playlist playlist = *current;
+            const std::vector<std::size_t> order =
+                movedOrder(playlist.entries.size(), c.moveInPlaylist->rows, c.moveInPlaylist->before);
+            moveEntries(playlist, c.moveInPlaylist->rows, c.moveInPlaylist->before);
+            changePlaylist(c.moveInPlaylist->playlist, std::move(playlist),
+                           std::vector<std::optional<std::size_t>>(order.begin(), order.end()));
+        }
+    }
+    if (c.clearPlaylist && *c.clearPlaylist != ui::likedPlaylistId) {
+        if (const auto current = playlistOf(*c.clearPlaylist); current && !current->entries.empty()) {
+            logInfo("playlists: \"%s\" cleared (%zu entries)", current->name.c_str(), current->entries.size());
+            changePlaylist(*c.clearPlaylist, Playlist{current->name, {}}, {});
+        }
     }
     if (c.playEntry) {
-        playEntry(*c.playEntry);
+        playEntry(c.playEntry->playlist, c.playEntry->row);
     }
     if (c.playModes && *c.playModes != settings_.playModes) {
         const PlayModes was = settings_.playModes;
@@ -326,17 +605,18 @@ void App::applyPlaylistCommands(const ui::Commands& c)
                 : c.playModes->repeat == RepeatMode::One ? "one"
                                                          : "off",
                 c.playModes->stopAfterCurrent ? "on" : "off", c.playModes->allSubtunes ? "on" : "off");
-        if (was.shuffle != settings_.playModes.shuffle) {
+        const auto playing = playlistOf(playingPlaylist_);
+        if (was.shuffle != settings_.playModes.shuffle && playing) {
             // A new order from what plays.
-            playOrder_.reset(playlist_->entries.size(),
+            playOrder_.reset(playing->entries.size(),
                              playingList_ == ui::PlayList::Playlist ? playingEntry_ : std::nullopt,
                              settings_.playModes.shuffle);
         }
         if (was.allSubtunes != settings_.playModes.allSubtunes) {
-            // What plays now: a whole tune from the playlist or the library.
-            const bool subtuneEntry = playingList_ == ui::PlayList::Playlist && playingEntry_ &&
-                                      *playingEntry_ < playlist_->entries.size() &&
-                                      playlist_->entries[*playingEntry_].subtune != 0;
+            // What plays now: a whole tune from a playlist or the library.
+            const bool subtuneEntry = playingList_ == ui::PlayList::Playlist && playingEntry_ && playing &&
+                                      *playingEntry_ < playing->entries.size() &&
+                                      playing->entries[*playingEntry_].subtune != 0;
             advanceSubtunes_ = !subtuneEntry && settings_.playModes.allSubtunes;
             applySongEnd();
         }
@@ -345,7 +625,7 @@ void App::applyPlaylistCommands(const ui::Commands& c)
     if ((c.nextEntry || c.previousEntry) && playingEntry_) {
         if (const auto to = playOrder_.skip(*playingEntry_, c.nextEntry ? 1 : -1,
                                             settings_.playModes.repeat)) {
-            playEntry(*to);
+            playEntry(playingPlaylist_, *to);
         }
     }
 }

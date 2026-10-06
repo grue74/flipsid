@@ -117,6 +117,13 @@ struct Fixture {
     }
 };
 
+// One playlist, "p1", in the view and open in the Playlist panel's tab.
+void showPlaylist(Fixture& f, LibraryView& view, std::shared_ptr<const Playlist> playlist)
+{
+    view.playlists = {{"p1", std::move(playlist)}};
+    f.window.playlistPanel().openPlaylist("p1");
+}
+
 TEST_CASE("library panels: they draw in every state of the library and dock by default")
 {
     Fixture f;
@@ -330,9 +337,12 @@ TEST_CASE("library panels: Liked Songs in the Browser, and liking what plays")
         f.imgui.frame(f.window, {}, {}, view);
     }
 
-    // The first row is Liked Songs; in it, the song: its tune at subtune 2.
+    // The first row is the Playlists folder, and Liked Songs the first in it; in that, the
+    // song: its tune at subtune 2.
     f.press(ImGuiKey_DownArrow, view);
-    // The folder itself: Tune Info sums it up.
+    CHECK_FALSE(f.window.selection().selected().has_value()); // the Playlists folder
+    f.press(ImGuiKey_DownArrow, view);
+    // Liked Songs itself: Tune Info sums it up.
     REQUIRE(f.window.selection().selected().has_value());
     CHECK(f.window.selection().selected()->likedSongs);
     f.press(ImGuiKey_RightArrow, view); // opens it
@@ -394,7 +404,7 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     REQUIRE(playlist->entries.size() == 3);
 
     LibraryView view = f.view();
-    view.playlist = playlist;
+    showPlaylist(f, view, playlist);
     for (int i = 0; i < 3; ++i) {
         f.imgui.frame(f.window, {}, {}, view);
     }
@@ -405,11 +415,11 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     CHECK(f.window.selection().source() == SelectionModel::Source::Playlist);
     CHECK(f.selectedPath() == playlist->entries[0].hvscPath);
     const Commands play = f.press(ImGuiKey_Enter, view, {}, playlistPanelName);
-    CHECK(play.playEntry == std::size_t{0});
+    CHECK((play.playEntry && play.playEntry->playlist == "p1" && play.playEntry->row == 0));
     f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
     const Commands remove = f.press(ImGuiKey_Delete, view, {}, playlistPanelName);
     REQUIRE(remove.removeFromPlaylist);
-    CHECK(*remove.removeFromPlaylist == std::vector<std::size_t>{1});
+    CHECK(remove.removeFromPlaylist->rows == std::vector<std::size_t>{1});
 
     // Shift+Up from row 1: rows 0 and 1, and Delete takes both; Up without Shift is one
     // again.
@@ -417,16 +427,16 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{0, 1});
     const Commands both = f.press(ImGuiKey_Delete, view, {}, playlistPanelName);
     REQUIRE(both.removeFromPlaylist);
-    CHECK(*both.removeFromPlaylist == std::vector<std::size_t>{0, 1});
+    CHECK(both.removeFromPlaylist->rows == std::vector<std::size_t>{0, 1});
     f.press(ImGuiKey_DownArrow, view, {}, playlistPanelName);
     CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{1});
 
     // Removed, the selection becomes one row: the one after the removed ones...
     auto shorter = [&](std::vector<std::size_t> gone) {
-        auto p = std::make_shared<Playlist>(*view.playlist);
+        auto p = std::make_shared<Playlist>(*view.playlists.front().playlist);
         removeEntries(*p, gone);
         LibraryView v = view;
-        v.playlist = p;
+        v.playlists = {{"p1", p}};
         return v;
     };
     f.press(static_cast<ImGuiKey>(ImGuiMod_Shift | ImGuiKey_UpArrow), view, {}, playlistPanelName);
@@ -463,10 +473,10 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     CHECK(move.moveInPlaylist->rows == std::vector<std::size_t>{0, 1});
     CHECK(move.moveInPlaylist->before == 3);
     {
-        auto moved = std::make_shared<Playlist>(*view.playlist);
+        auto moved = std::make_shared<Playlist>(*view.playlists.front().playlist);
         moveEntries(*moved, move.moveInPlaylist->rows, move.moveInPlaylist->before);
         LibraryView v = view;
-        v.playlist = moved;
+        v.playlists = {{"p1", moved}};
         f.imgui.frame(f.window, {}, {}, v);
         CHECK(f.window.playlistPanel().selectedRows() == std::vector<std::size_t>{1, 2});
     }
@@ -476,11 +486,11 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     f.press(ImGuiKey_UpArrow, one, {}, playlistPanelName);
     f.press(ImGuiKey_Delete, one, {}, playlistPanelName);
     LibraryView empty = one;
-    empty.playlist = std::make_shared<Playlist>();
+    empty.playlists = {{"p1", std::make_shared<Playlist>()}};
     f.imgui.frame(f.window, {}, {}, empty);
     CHECK(f.window.playlistPanel().selectedRows().empty());
     view = f.view();
-    view.playlist = playlist;
+    showPlaylist(f, view, playlist);
 
     // Playing from the playlist, and an entry outside the collection, draw.
     PlayerSnapshot heard = playingTune(playlist->entries[0].md5.hex());
@@ -525,7 +535,7 @@ TEST_CASE("library panels: the playlist's filter shows matching entries, and the
     CHECK_FALSE(playlistFilterMatches(nullptr, outside, library::searchTerms("hubbard")));
 
     LibraryView view = f.view();
-    view.playlist = playlist;
+    showPlaylist(f, view, playlist);
     for (int i = 0; i < 3; ++i) {
         f.imgui.frame(f.window, {}, {}, view);
     }
@@ -559,7 +569,7 @@ TEST_CASE("library panels: the playlist's filter shows matching entries, and the
                         playlistPanelName).moveInPlaylist);
     // Enter plays the entry: the playlist's own, whatever is shown.
     f.press(ImGuiKey_Home, view, {}, playlistPanelName);
-    CHECK(f.press(ImGuiKey_Enter, view, {}, playlistPanelName).playEntry == std::size_t{0});
+    CHECK(f.press(ImGuiKey_Enter, view, {}, playlistPanelName).playEntry->row == 0);
 }
 
 TEST_CASE("library panels: Tab goes round the Browser's and the Playlist's filters and lists")
@@ -570,7 +580,7 @@ TEST_CASE("library panels: Tab goes round the Browser's and the Playlist's filte
         playlist->entries.push_back(playlistEntry(*f.index, *tune, 0));
     }
     LibraryView view = f.view();
-    view.playlist = playlist;
+    showPlaylist(f, view, playlist);
     for (int i = 0; i < 3; ++i) {
         f.imgui.frame(f.window, {}, {}, view);
     }
@@ -608,10 +618,9 @@ TEST_CASE("library panels: Tab goes round the Browser's and the Playlist's filte
     CHECK(at() == "browser filter");
     tab(false);
     CHECK(at() == "browser list");
-    // Nothing was selected there: its first row is.
-    REQUIRE(f.window.selection().selected().has_value());
-    CHECK(f.window.selection().source() == SelectionModel::Source::Browser);
-    const LibrarySelection browserRow = *f.window.selection().selected();
+    // Nothing was selected there: its first row is, the Playlists folder, which isn't a
+    // selection of the library's.
+    CHECK_FALSE(f.window.selection().selected().has_value());
     tab(false);
     CHECK(at() == "playlist filter");
     tab(false);
@@ -623,9 +632,8 @@ TEST_CASE("library panels: Tab goes round the Browser's and the Playlist's filte
     CHECK(at() == "browser filter");
     tab(false);
     CHECK(at() == "browser list");
-    // The Browser's own row again, not the playlist's tune.
-    CHECK(f.window.selection().source() == SelectionModel::Source::Browser);
-    CHECK(*f.window.selection().selected() == browserRow);
+    // The Browser's own row again, the Playlists folder, not the playlist's tune.
+    CHECK_FALSE(f.window.selection().selected().has_value());
     tab(true);
     CHECK(at() == "browser filter");
     tab(true);
@@ -657,7 +665,7 @@ TEST_CASE("library panels: where files dropped from the file manager go in the p
     }
     REQUIRE(playlist->entries.size() == 3);
     LibraryView view = f.view();
-    view.playlist = playlist;
+    showPlaylist(f, view, playlist);
     for (int i = 0; i < 3; ++i) {
         f.imgui.frame(f.window, {}, {}, view);
     }

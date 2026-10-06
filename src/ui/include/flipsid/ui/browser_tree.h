@@ -4,7 +4,8 @@
 // the rows the panel draws, so a list clipper can show 61k tunes by drawing only the rows
 // in view. Plain logic without ImGui, so it's unit-tested.
 //
-// Order: Liked Songs first (a virtual folder, DESIGN §4.4), then HVSC's top folders as
+// Order: the Playlists folder first (DESIGN §4.4: Liked Songs, its songs inside, then the
+// playlists, each a row that opens in a tab), then HVSC's top folders as
 // its users know them (MUSICIANS, GAMES, DEMOS), then the collection's other folders; inside a folder, its subfolders before its tunes, each
 // in the index's order (names ignoring case). With a filter (tree_filter.h) only the
 // folders with matching tunes are shown, open unless the user closes them, and in them
@@ -31,14 +32,19 @@
 namespace flipsid::ui {
 
 struct BrowserRow {
-    // LikedFolder is Liked Songs' row, and Liked one of its songs.
-    enum class Kind : std::uint8_t { Folder, Tune, LikedFolder, Liked };
+    // LikedFolder is Liked Songs' row, and Liked one of its songs; PlaylistsFolder is the
+    // Playlists folder, and Playlist one of the playlists in it.
+    enum class Kind : std::uint8_t { Folder, Tune, LikedFolder, Liked, PlaylistsFolder, Playlist };
     Kind kind = Kind::Tune;
     std::uint16_t depth = 0; // 0 for the top folders
-    // A folder or tune number in the index; for Liked, the song's place in Liked Songs.
+    // A folder or tune number in the index; for Liked, the song's place in Liked Songs; for
+    // Playlist, its place in setPlaylists()'s list.
     std::uint32_t item = 0;
 
-    bool isFolder() const { return kind == Kind::Folder || kind == Kind::LikedFolder; }
+    bool isFolder() const
+    {
+        return kind == Kind::Folder || kind == Kind::LikedFolder || kind == Kind::PlaylistsFolder;
+    }
 
     bool operator==(const BrowserRow&) const = default;
 };
@@ -70,6 +76,10 @@ public:
     std::optional<std::uint32_t> likedTune(std::uint32_t song) const;
     // How many liked songs the folder row stands for (with a filter, the matching ones).
     std::uint32_t likedCount() const;
+    // The playlists, by id, as the Playlists folder lists them (Liked Songs aside), open
+    // until closed. With a filter they aren't listed.
+    void setPlaylists(std::vector<std::string> ids);
+    const std::vector<std::string>& playlists() const { return playlists_; }
 
     // The rows, rebuilt first if they're stale.
     std::span<const BrowserRow> rows();
@@ -94,7 +104,8 @@ private:
     std::vector<std::uint32_t> orderedChildren(std::uint32_t folder) const;
     bool shown(std::uint32_t folder) const; // with the filter: it has matching tunes
     bool likedShown(std::uint32_t song) const;
-    void addLiked();
+    void addPlaylists();
+    void addLiked(std::uint16_t depth);
 
     std::shared_ptr<const library::LibraryIndex> index_;
     std::shared_ptr<const library::TreeFilterResult> filter_;
@@ -104,6 +115,9 @@ private:
     std::shared_ptr<const LikedSongs> liked_;
     bool likedOpen_ = false;
     bool likedClosedWhileFiltering_ = false;
+    std::vector<std::string> playlists_;
+    bool playlistsOpen_ = true;
+    bool playlistsClosedWhileFiltering_ = false;
     std::vector<BrowserRow> rows_;
     bool stale_ = true;
 };

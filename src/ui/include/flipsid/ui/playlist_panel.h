@@ -18,10 +18,12 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -47,6 +49,18 @@ struct PlaylistSides {
 
 class PlaylistPanel {
 public:
+    // Tabs (DESIGN §4.4): the open playlists by id, in tab order, and the one in front.
+    // Saved with the settings.
+    const std::vector<std::string>& openPlaylists() const { return open_; }
+    const std::string& activePlaylist() const { return active_; }
+    void setOpenPlaylists(std::vector<std::string> open, std::string active);
+    // A tab for the playlist (when it hasn't one), brought to the front.
+    void openPlaylist(std::string_view id);
+    void closePlaylist(std::string_view id);
+    // Asks for a new name, or whether to delete it (popups over the panel).
+    void askRename(std::string_view id);
+    void askDelete(std::string_view id);
+
     // It can't be closed: it's what the sides are around.
     void draw(const LibraryView& library, const PlayerSnapshot& player,
               SelectionModel& selection, PlaylistSides& sides, Commands& commands);
@@ -79,7 +93,15 @@ private:
     void clickRow(std::size_t row, SelectionModel& selection);
     void selectRow(std::size_t row, SelectionModel& selection);
     void handleKeys(SelectionModel& selection, Commands& commands);
-    void drawTabBar(PlaylistSides& sides);
+    void drawTabBar(PlaylistSides& sides, Commands& commands);
+    void drawTabMenu(const PlaylistItem& item, Commands& commands);
+    void drawRenameAndDelete(Commands& commands);
+    // Tunes or rows dropped on another playlist (its tab): added, or copied (moved with
+    // Shift).
+    void acceptOnPlaylist(const std::string& id, Commands& commands);
+    bool showsLiked() const { return active_ == likedPlaylistId; }
+    // The state below belongs to the tab in front; the others' wait here.
+    void showTab(const std::string& id);
     void drawMenu(std::size_t row, Commands& commands);
     void drawHowToAdd(Commands& commands);
     // Asks to remove `rows`, and picks the row to select once they're gone: the one after
@@ -125,12 +147,30 @@ private:
     std::array<char, 256> filterText_{};
     bool focusFilter_ = false;
     bool focusList_ = false;
+
+    std::vector<std::string> open_;
+    std::string active_;
+    std::string front_;   // brought to the front next frame
+    std::string shownId_; // whose state the members hold
+    struct TabState {
+        std::set<std::size_t> selected;
+        std::optional<std::size_t> anchor;
+        std::optional<std::size_t> cursor;
+        std::array<char, 256> filterText{};
+    };
+    std::map<std::string, TabState> stash_;
+    std::string renaming_;
+    std::array<char, 128> renameText_{};
+    bool openRename_ = false;
+    std::string deleting_;
+    bool openDelete_ = false;
     std::vector<std::size_t> shown_;
     std::shared_ptr<const Playlist> shownFor_;
     std::shared_ptr<const library::LibraryIndex> shownIndex_;
     std::string shownFilter_;
 
     struct HowToAdd {
+        std::string playlist; // where they go
         std::vector<WholeTune> tunes;
         std::optional<std::size_t> before;
         bool play = false;

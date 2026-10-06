@@ -101,7 +101,7 @@ void App::loadSettings(const std::string& prefDir)
     }
     loadProfiles(prefDir);
     loadLiked(prefDir);
-    loadPlaylist(prefDir);
+    loadPlaylists(prefDir);
 
     lastDirectory_ = settings_.lastDirectory;
     bundledRoms_ = bundledRomDirectory();
@@ -185,7 +185,7 @@ void App::applyPlayerSettings()
 
 void App::settingsChanged()
 {
-    if (settingsStore_ || profileStore_ || likedStore_ || playlistStore_) {
+    if (settingsStore_ || profileStore_ || likedStore_ || !playlistsFolder_.empty()) {
         settingsSaveAt_ = Clock::now() + settingsSaveDelay;
     }
 }
@@ -210,7 +210,7 @@ void App::saveSettings()
     settingsSaveAt_.reset();
     saveProfiles();
     saveLiked();
-    savePlaylist();
+    savePlaylists();
     if (!settingsStore_ || settings_ == savedSettings_) {
         return;
     }
@@ -258,6 +258,17 @@ void App::notePanels()
     }
     if (const bool follow = mainWindow_.tuneInfoFollowsPlayback(); follow != settings_.tuneInfoFollowsPlayback) {
         settings_.tuneInfoFollowsPlayback = follow;
+        changed = true;
+    }
+    // The playlist tabs.
+    std::string open;
+    for (const std::string& id : mainWindow_.playlistPanel().openPlaylists()) {
+        open += (open.empty() ? "" : ",") + id;
+    }
+    const std::string& active = mainWindow_.playlistPanel().activePlaylist();
+    if (open != settings_.openPlaylists || active != settings_.activePlaylist) {
+        settings_.openPlaylists = open;
+        settings_.activePlaylist = active;
         changed = true;
     }
     if (changed) {

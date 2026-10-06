@@ -217,6 +217,16 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         commands.searchShown = std::move(search.shown);
     }
     // Last, so it shows what the Browser or Search selected in this frame.
+    // The Browser's (and Search's) requests for the Playlist panel.
+    if (commands.openPlaylist) {
+        playlist_.openPlaylist(*commands.openPlaylist);
+    }
+    if (commands.askRenamePlaylist) {
+        playlist_.askRename(*commands.askRenamePlaylist);
+    }
+    if (commands.askDeletePlaylist) {
+        playlist_.askDelete(*commands.askDeletePlaylist);
+    }
     {
         PlaylistSides sides{sideShown(Side::Library), sideShown(Side::Info)};
         playlist_.draw(library, player, selection_, sides, commands);

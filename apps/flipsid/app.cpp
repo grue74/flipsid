@@ -1100,8 +1100,24 @@ void App::runDebugAction()
         } else {
             logWarn("debug action: the library has no %s", path.c_str());
         }
+    } else if (action.starts_with("openplaylist:")) {
+        // A playlist in a tab, by id ("liked" for Liked Songs) or name.
+        const std::string wanted = action.substr(13);
+        std::string id = wanted;
+        for (const PlaylistSlot& slot : playlists_) {
+            if (slot.playlist->name == wanted) {
+                id = slot.id;
+            }
+        }
+        mainWindow_.playlistPanel().openPlaylist(id);
+        scheduler_.requestFrame();
+    } else if (action.starts_with("newplaylist:")) {
+        commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
     } else if (action.starts_with("playentry:")) {
-        commands.playEntry = static_cast<std::size_t>(std::max(std::atoi(action.c_str() + 10) - 1, 0));
+        // In the tab in front.
+        commands.playEntry = ui::Commands::EntryRef{
+            mainWindow_.playlistPanel().activePlaylist(),
+            static_cast<std::size_t>(std::max(std::atoi(action.c_str() + 10) - 1, 0))};
     } else if (action.starts_with("reveal:") || action.starts_with("play:")) {
         // A tune by HVSC path: shown in the Browser, or played.
         const bool play = action.starts_with("play:");

@@ -27,8 +27,6 @@ namespace {
 using library::LibraryIndex;
 using library::LibraryTune;
 
-// Reordering the playlist's own rows (the rows are the selection, or the row dragged).
-constexpr const char* rowsPayload = "FLIPSID_PLAYLIST_ROWS";
 
 std::string fileNameOf(std::string_view path)
 {
@@ -183,7 +181,7 @@ std::optional<std::size_t> PlaylistPanel::dropPlace(float x, float y) const
 void PlaylistPanel::askHowToAdd(std::vector<WholeTune> tunes, std::optional<std::size_t> before,
                                 bool play, std::optional<std::pair<float, float>> at)
 {
-    howToAdd_ = HowToAdd{std::move(tunes), before, play, at};
+    howToAdd_ = HowToAdd{active_, std::move(tunes), before, play, at};
     openHowToAdd_ = true;
 }
 
@@ -246,7 +244,7 @@ void PlaylistPanel::drawHowToAdd(Commands& commands)
     }
     const HowToAdd& how = *howToAdd_;
     const auto pick = [&](std::vector<PlaylistEntry> entries) {
-        commands.addToPlaylist = PlaylistAdd{std::move(entries), how.before, how.play};
+        commands.addToPlaylist = PlaylistAdd{std::move(entries), how.before, how.play, how.playlist};
         ImGui::CloseCurrentPopup();
     };
     if (how.tunes.size() > 1) {
@@ -440,13 +438,13 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
     const bool remove = ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace);
     if (enter && cursor_) {
-        commands.playEntry = *cursor_;
+        commands.playEntry = Commands::EntryRef{active_, *cursor_};
     } else if (remove && !selected_.empty()) {
         removeRows(selectedRows(), commands);
     }
 }
 
-void PlaylistPanel::drawTabBar(PlaylistSides& sides)
+void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
 {
     // At the panel's top edge, where the other panels have their dock tab bars, rather
     // than under the window padding.
@@ -481,17 +479,191 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides)
         sides.toggleInfo = true;
     }
 
-    // The tabs between them. One playlist for now; several become more tabs here.
+    // The tabs between them: the open playlists, each with its close button and its menu,
+    // and each a drop target for tunes and for another playlist's rows.
     ImGui::SetCursorScreenPos(ImVec2(start.x + size.x + style.ItemInnerSpacing.x, start.y));
     ImGui::PushClipRect(ImVec2(start.x, start.y), ImVec2(right - size.x - style.ItemInnerSpacing.x, start.y + height),
                         true);
-    if (ImGui::BeginTabBar("##playlists", ImGuiTabBarFlags_None)) {
-        if (ImGui::BeginTabItem(playlist_->name.empty() ? "Playlist" : playlist_->name.c_str())) {
-            ImGui::EndTabItem();
+    if (ImGui::BeginTabBar("##playlists", ImGuiTabBarFlags_FittingPolicyScroll)) {
+        // A copy: a closed tab leaves open_.
+        const std::vector<std::string> tabs = open_;
+        for (const std::string& id : tabs) {
+            const PlaylistItem* item = library_->findPlaylist(id);
+            if (item == nullptr) {
+                continue;
+            }
+            const std::string label = playlistName(*item) + "###" + id;
+            bool keep = true;
+            const ImGuiTabItemFlags flags = front_ == id ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+            const bool visible = ImGui::BeginTabItem(label.c_str(), &keep, flags);
+            if (ImGui::BeginPopupContextItem("##tabMenu")) {
+                drawTabMenu(*item, commands);
+                ImGui::EndPopup();
+            }
+            if (id != active_) {
+                acceptOnPlaylist(id, commands);
+            }
+            if (visible) {
+                // A tab asked to the front (openPlaylist()) gets there a frame later: until
+                // then it's the one in front for the panel, not what ImGui still shows.
+                if (front_.empty() || front_ == id) {
+                    active_ = id;
+                    front_.clear();
+                }
+                ImGui::EndTabItem();
+            }
+            if (!keep) {
+                closePlaylist(id);
+            }
+        }
+        if (std::ranges::find(open_, front_) == open_.end()) {
+            front_.clear();
         }
         ImGui::EndTabBar();
     }
     ImGui::PopClipRect();
+}
+
+void PlaylistPanel::setOpenPlaylists(std::vector<std::string> open, std::string active)
+{
+    open_ = std::move(open);
+    active_ = std::move(active);
+    front_ = active_;
+}
+
+void PlaylistPanel::openPlaylist(std::string_view id)
+{
+    if (id.empty()) {
+        return;
+    }
+    if (std::ranges::find(open_, id) == open_.end()) {
+        open_.emplace_back(id);
+    }
+    active_ = std::string(id);
+    front_ = active_;
+}
+
+void PlaylistPanel::closePlaylist(std::string_view id)
+{
+    const auto it = std::ranges::find(open_, id);
+    if (it == open_.end()) {
+        return;
+    }
+    const auto at = static_cast<std::size_t>(it - open_.begin());
+    open_.erase(it);
+    stash_.erase(std::string(id));
+    if (active_ == id) {
+        // The tab beside it comes to the front, the one after it first.
+        active_ = open_.empty() ? std::string() : open_[std::min(at, open_.size() - 1)];
+        front_ = active_;
+    }
+}
+
+void PlaylistPanel::showTab(const std::string& id)
+{
+    if (id == shownId_) {
+        return;
+    }
+    if (!shownId_.empty()) {
+        stash_[shownId_] = TabState{std::move(selected_), anchor_, cursor_, filterText_};
+    }
+    TabState state = std::move(stash_[id]);
+    stash_.erase(id);
+    selected_ = std::move(state.selected);
+    anchor_ = state.anchor;
+    cursor_ = state.cursor;
+    filterText_ = state.filterText;
+    selectAfterChange_.reset();
+    shownFor_.reset(); // the shown rows are made again for it
+    shownId_ = id;
+}
+
+void PlaylistPanel::askRename(std::string_view id)
+{
+    renaming_ = std::string(id);
+    const PlaylistItem* item = library_ != nullptr ? library_->findPlaylist(id) : nullptr;
+    const std::string name = item != nullptr ? playlistName(*item) : std::string();
+    std::snprintf(renameText_.data(), renameText_.size(), "%s", name.c_str());
+    openRename_ = true;
+}
+
+void PlaylistPanel::askDelete(std::string_view id)
+{
+    deleting_ = std::string(id);
+    openDelete_ = true;
+}
+
+void PlaylistPanel::drawTabMenu(const PlaylistItem& item, Commands& commands)
+{
+    const bool liked = item.liked();
+    if (ImGui::MenuItem("Rename\xE2\x80\xA6", nullptr, false, !liked)) {
+        askRename(item.id);
+    }
+    if (ImGui::MenuItem("Close Tab")) {
+        closePlaylist(item.id);
+    }
+    if (ImGui::MenuItem("Delete Playlist\xE2\x80\xA6", nullptr, false, !liked)) {
+        askDelete(item.id);
+    }
+    if (liked) {
+        ImGui::SetItemTooltip("Liked Songs can't be renamed or deleted");
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("New Playlist")) {
+        commands.newPlaylist = Commands::NewPlaylist{};
+    }
+}
+
+void PlaylistPanel::drawRenameAndDelete(Commands& commands)
+{
+    if (openRename_) {
+        ImGui::OpenPopup("##renamePlaylist");
+        openRename_ = false;
+    }
+    if (ImGui::BeginPopup("##renamePlaylist")) {
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16.0f);
+        const bool entered = ImGui::InputText("##name", renameText_.data(), renameText_.size(),
+                                              ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        ImGui::SameLine();
+        if ((ImGui::Button("Rename") || entered) && renameText_[0] != '\0') {
+            commands.renamePlaylist = Commands::RenamePlaylist{renaming_, renameText_.data()};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    if (openDelete_) {
+        ImGui::OpenPopup("##deletePlaylist");
+        openDelete_ = false;
+    }
+    if (ImGui::BeginPopup("##deletePlaylist")) {
+        const PlaylistItem* item = library_->findPlaylist(deleting_);
+        if (item == nullptr) {
+            ImGui::CloseCurrentPopup();
+        } else {
+            ImGui::Text("Delete \"%s\" and its %zu entries?", playlistName(*item).c_str(),
+                        item->playlist ? item->playlist->entries.size() : std::size_t{0});
+            if (ImGui::Button("Delete")) {
+                commands.deletePlaylist = deleting_;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
+    }
+}
+
+void PlaylistPanel::acceptOnPlaylist(const std::string& id, Commands& commands)
+{
+    if (ImGui::BeginDragDropTarget()) {
+        acceptPlaylistDrop(id, library_->index.get(), commands);
+        ImGui::EndDragDropTarget();
+    }
 }
 
 void PlaylistPanel::removeRows(std::vector<std::size_t> rows, Commands& commands)
@@ -511,12 +683,13 @@ void PlaylistPanel::removeRows(std::vector<std::size_t> rows, Commands& commands
         next = rows.front() - 1;
     }
     selectAfterChange_ = next ? PendingSelection{{*next}, next} : PendingSelection{};
-    commands.removeFromPlaylist = std::move(rows);
+    commands.removeFromPlaylist = Commands::PlaylistRows{active_, std::move(rows)};
 }
 
 void PlaylistPanel::moveRows(std::vector<std::size_t> rows, std::size_t before, Commands& commands)
 {
-    if (rows.empty() || !playlist_) {
+    // Liked Songs keeps its own order, newest first.
+    if (rows.empty() || !playlist_ || showsLiked()) {
         return;
     }
     // Where each of them lands: the same move on numbers (movedOrder() gives each new
@@ -535,7 +708,7 @@ void PlaylistPanel::moveRows(std::vector<std::size_t> rows, std::size_t before, 
         pending.cursor = pending.rows.front();
     }
     selectAfterChange_ = std::move(pending);
-    commands.moveInPlaylist = Commands::PlaylistMove{std::move(rows), before};
+    commands.moveInPlaylist = Commands::PlaylistMove{active_, std::move(rows), before};
 }
 
 void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
@@ -553,7 +726,7 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
         ImGui::Separator();
     }
     if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
-        commands.playEntry = row;
+        commands.playEntry = Commands::EntryRef{active_, row};
     }
     if (many) {
         ImGui::SetItemTooltip("This one, the one right-clicked");
@@ -581,7 +754,7 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
                 length = formatTime(*ms);
             }
             if (ImGui::MenuItem(label, length.c_str(), s == entry.subtune) && s != entry.subtune) {
-                commands.changeEntrySubtune = Commands::SubtuneChange{row, s};
+                commands.changeEntrySubtune = Commands::SubtuneChange{active_, row, s};
             }
         }
         ImGui::EndMenu();
@@ -633,9 +806,30 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     if (ImGui::MenuItem(many ? "Copy MD5s" : "Copy MD5")) {
         copy([](const PlaylistEntry& e) { return e.md5.hex(); });
     }
+    // Copies of them in another playlist.
+    if (auto add = addToPlaylistsMenu(*library_, [&] {
+            std::vector<PlaylistEntry> entries;
+            for (const std::size_t r : rows) {
+                entries.push_back(playlist_->entries[r]);
+            }
+            return entries;
+        }, active_)) {
+        commands.addToPlaylist = std::move(add);
+    }
+    ImGui::Separator();
+    if (showsLiked()) {
+        // Liked Songs: removing is unliking, and there's no clearing all of it by mistake.
+        if (ImGui::MenuItem(many ? "Remove from Liked Songs" : "Remove from Liked Songs", "Delete")) {
+            removeRows(rows, commands);
+        }
+        return;
+    }
+    if (ImGui::MenuItem(many ? "Remove Entries" : "Remove Entry", "Delete")) {
+        removeRows(rows, commands);
+    }
     ImGui::Separator();
     if (ImGui::MenuItem("Clear Playlist")) {
-        commands.clearPlaylist = true;
+        commands.clearPlaylist = active_;
     }
 }
 
@@ -643,8 +837,18 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                          SelectionModel& selection, PlaylistSides& sides, Commands& commands)
 {
     library_ = &library;
-    if (library.playlist != playlist_) {
-        playlist_ = library.playlist;
+    // Tabs of playlists that are gone (deleted, or missing after a restart) close.
+    if (!library.playlists.empty()) {
+        std::erase_if(open_, [&](const std::string& id) { return library.findPlaylist(id) == nullptr; });
+    }
+    if (std::ranges::find(open_, active_) == open_.end()) {
+        active_ = open_.empty() ? std::string() : open_.front();
+    }
+    showTab(active_);
+    const PlaylistItem* activeItem = library.findPlaylist(active_);
+    const std::shared_ptr<const Playlist> current = activeItem != nullptr ? activeItem->playlist : nullptr;
+    if (current != playlist_) {
+        playlist_ = current;
         // Rows that are gone aren't selected any more.
         const std::size_t size = playlist_ ? playlist_->entries.size() : 0;
         std::erase_if(selected_, [size](std::size_t row) { return row >= size; });
@@ -702,11 +906,30 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         right_ = min.x + size.x;
         bottom_ = min.y + size.y;
     }
+    drawTabBar(sides, commands);
+    // A tab clicked to the front: its playlist and its state from now on.
+    if (activeItem == nullptr || activeItem->id != active_) {
+        showTab(active_);
+        const PlaylistItem* now = library.findPlaylist(active_);
+        playlist_ = now != nullptr ? now->playlist : nullptr;
+    }
+    drawRenameAndDelete(commands);
     if (!playlist_) {
+        // No playlist open: what to do about it.
+        ImGui::Spacing();
+        widgets::textDim("No playlist is open.");
+        ImGui::PushTextWrapPos(0.0f);
+        widgets::textDim("Open one from the Playlists folder at the top of the Browser (double "
+                         "click it), or make a new one.");
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        if (ImGui::Button("New Playlist")) {
+            commands.newPlaylist = Commands::NewPlaylist{};
+        }
+        drawHowToAdd(commands);
         ImGui::End();
         return;
     }
-    drawTabBar(sides);
     if (!playlist_->entries.empty()) {
         ImGui::SetNextItemWidth(-FLT_MIN);
         if (focusFilter_) {
@@ -737,7 +960,8 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                 commands.addToPlaylist = std::move(add);
             }
         }
-        if (ImGui::AcceptDragDropPayload(rowsPayload, flags) != nullptr) {
+        if (ImGui::AcceptDragDropPayload(rowsPayload, flags) != nullptr &&
+            draggedRows().playlist == active_) {
             moveRows(selectedRows(), before.value_or(entries.size()), commands);
         }
     };
@@ -757,7 +981,9 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         const float footer = widgets::statusLineHeight();
         const ImVec2 size(0.0f, std::max(ImGui::GetContentRegionAvail().y - footer, footer));
         // Not "playlist": tables keep their column widths in the ini file, and the Title
-        // column got more room (2026-10-06) than the widths saved before.
+        // column got more room (2026-10-06) than the widths saved before. Each playlist's
+        // table under its own id keeps its own scroll.
+        ImGui::PushID(active_.c_str());
         if (ImGui::BeginTable("entries", 4, flags, size)) {
             if (focusList_) {
                 // The table's own scrolling window, where the keys are handled.
@@ -825,7 +1051,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     if (ImGui::Selectable("##row", selected_.contains(row), rowFlags)) {
                         clickRow(row, selection);
                         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                            commands.playEntry = row;
+                            commands.playEntry = Commands::EntryRef{active_, row};
                         }
                     }
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !selected_.contains(row)) {
@@ -841,6 +1067,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                             selected_ = {row};
                             anchor_ = row;
                         }
+                        draggedRows() = DraggedRows{active_, selectedRows()};
                         const char marker = 1;
                         ImGui::SetDragDropPayload(rowsPayload, &marker, sizeof(marker));
                         ImGui::TextUnformatted(selected_.size() == 1
@@ -917,6 +1144,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
             pageRows_ = rowSpans_.size();
             ImGui::EndTable();
         }
+        ImGui::PopID();
         widgets::statusLineStart();
         char status[64];
         if (filtering()) {

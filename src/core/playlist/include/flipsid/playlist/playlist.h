@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The playlist (DESIGN §4.4): one for now, kept in playlist.json in the settings
-// directory, in the format more playlists will use later (playlists/<name>.json).
+// Playlists (DESIGN §4.4): each in its own file in the settings directory's playlists/
+// folder, playlists/<id>.json. The id is the file's name, made when the playlist is and
+// never changed (a rename changes the name inside), so tabs and settings can keep it.
+// Until 2026-10-06 there was one, playlist.json; the app moves it there.
 //
 // An entry is a tune or one subtune of it. A whole tune plays its subtunes in turn (or only
 // its start subtune, PlayModes::allSubtunes), then the playlist moves on; a subtune entry
@@ -73,6 +75,18 @@ std::optional<std::size_t> rowAfterRemoving(std::size_t row, std::span<const std
 
 // Removes the entries at `rows` (any order).
 void removeEntries(Playlist& playlist, std::span<const std::size_t> rows);
+
+// A new playlist id: 8 random lowercase hex digits ("3f09a1c2"), not among `taken`.
+std::string newPlaylistId(std::span<const std::string> taken = {});
+// Whether `id` could be one (what newPlaylistId() makes, or any lowercase letters, digits,
+// '-' and '_'): a file name that's safe on every platform.
+bool isPlaylistId(std::string_view id);
+// The ids of the playlists in `folder`: its <id>.json files, sorted. Empty when it isn't
+// there.
+std::vector<std::string> playlistIdsIn(const std::filesystem::path& folder);
+// `wanted`, or "wanted 2", "wanted 3"... the first that isn't among `taken` (ignoring
+// case). An empty `wanted` is "Playlist".
+std::string uniquePlaylistName(std::string_view wanted, std::span<const std::string> taken);
 
 inline constexpr int playlistSchemaVersion = 1;
 

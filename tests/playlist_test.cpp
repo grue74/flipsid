@@ -9,6 +9,8 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <vector>
@@ -46,6 +48,32 @@ std::string titles(const Playlist& p)
 bool contains(const std::string& text, const std::string& part)
 {
     return text.find(part) != std::string::npos;
+}
+
+TEST_CASE("playlists: ids, the folder's files and names that don't clash")
+{
+    const std::string id = newPlaylistId();
+    CHECK(id.size() == 8);
+    CHECK(isPlaylistId(id));
+    const std::vector<std::string> taken{id};
+    CHECK(newPlaylistId(taken) != id);
+    CHECK(isPlaylistId("liked-songs_2"));
+    CHECK_FALSE(isPlaylistId(""));
+    CHECK_FALSE(isPlaylistId("../x"));
+    CHECK_FALSE(isPlaylistId("Upper"));
+
+    test::TempDir dir;
+    CHECK(playlistIdsIn(dir / "missing").empty());
+    std::filesystem::create_directories(dir / "playlists");
+    for (const char* name : {"b2.json", "a1.json", "notes.txt", "Bad Name.json"}) {
+        std::ofstream(dir / "playlists" / name) << "{}";
+    }
+    CHECK(playlistIdsIn(dir / "playlists") == std::vector<std::string>{"a1", "b2"});
+
+    const std::vector<std::string> names{"Playlist", "party", "Party 2"};
+    CHECK(uniquePlaylistName("Chill", names) == "Chill");
+    CHECK(uniquePlaylistName("", names) == "Playlist 2");
+    CHECK(uniquePlaylistName("Party", names) == "Party 3");
 }
 
 } // namespace

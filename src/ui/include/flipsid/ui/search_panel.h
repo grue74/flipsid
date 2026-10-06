@@ -105,6 +105,7 @@ public:
     std::optional<std::size_t> selectedRow() const { return selectedRow_; }
 
 private:
+    const LibraryView* library_ = nullptr; // this frame's
     struct Selected {
         std::shared_ptr<const library::LibraryIndex> index;
         std::uint32_t tune = 0;

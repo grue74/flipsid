@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,6 +83,10 @@ struct Settings {
     // on the display (DESIGN §5.1). Input draws more, as it always does.
     std::uint32_t playingFps = 15;
     bool tuneInfoFollowsPlayback = false; // Tune Info shows each tune that starts playing
+    // The playlists open in tabs, by id, comma-separated in tab order ("" is none open),
+    // and the one in front. Unset before a version with tabs: the first playlist opens.
+    std::optional<std::string> openPlaylists;
+    std::string activePlaylist;
     bool showBanner = true;  // the top bar's banner
     std::string bannerPath;  // the user's PNG or BMP for it, UTF-8; empty: flipSID's own
     // The user's banner fills the bar's whole height and reaches its right edge, without
