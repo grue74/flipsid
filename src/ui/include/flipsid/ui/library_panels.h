@@ -87,6 +87,9 @@ public:
     void reveal(std::uint32_t tune) { pendingReveal_ = tune; }
     // What the filter box shows; the caller runs the filter.
     void setFilterText(std::string_view text);
+    // Tab's stops (MainWindow): the keys go to the filter box, or to the list, next frame.
+    void focusFilter() { focusFilter_ = true; }
+    void focusList() { focusList_ = true; }
 
 private:
     void syncSelection(const SelectionModel& selection);
@@ -121,6 +124,7 @@ private:
     bool scrollToTop_ = false;
     std::string shownFilter_; // the text of the filter the rows are for
     bool focusList_ = false;
+    bool focusFilter_ = false;
     int pageRows_ = 10; // rows in view, for Page Up/Down
     // Formatted rows of the tree's index; cleared with a new one, or when it grows too big.
     std::unordered_map<std::uint32_t, TuneRowText> rowTexts_;

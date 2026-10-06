@@ -709,6 +709,10 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
     drawTabBar(sides);
     if (!playlist_->entries.empty()) {
         ImGui::SetNextItemWidth(-FLT_MIN);
+        if (focusFilter_) {
+            ImGui::SetKeyboardFocusHere();
+            focusFilter_ = false;
+        }
         ImGui::SetNextItemAllowOverlap();
         ImGui::InputTextWithHint("##filter", "Filter by title, author or path", filterText_.data(),
                                  filterText_.size(), ImGuiInputTextFlags_EscapeClearsAll);
@@ -755,6 +759,11 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         // Not "playlist": tables keep their column widths in the ini file, and the Title
         // column got more room (2026-10-06) than the widths saved before.
         if (ImGui::BeginTable("entries", 4, flags, size)) {
+            if (focusList_) {
+                // The table's own scrolling window, where the keys are handled.
+                ImGui::SetWindowFocus();
+                focusList_ = false;
+            }
             const float digit = ImGui::CalcTextSize("0").x;
             ImGui::TableSetupScrollFreeze(0, 1);
             // More room for the title than the Browser gives its names: it carries the

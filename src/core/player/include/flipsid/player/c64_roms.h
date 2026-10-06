@@ -2,8 +2,9 @@
 //
 // The C64's KERNAL, BASIC and character ROMs (DESIGN §4.6). libsidplayfp plays most tunes
 // without them, with a minimal KERNAL of its own, but BASIC tunes need the real BASIC and
-// KERNAL, and a few RSIDs call into the KERNAL. They're copyrighted, so flipSID never ships
-// them: the user points it at a folder, usually VICE's.
+// KERNAL, and a few RSIDs call into the KERNAL. flipSID ships them as files beside the app
+// (a distributor may leave them out), and the user can point it at a folder of their own,
+// usually VICE's.
 
 #pragma once
 
@@ -59,6 +60,11 @@ inline constexpr std::size_t chargenRomSize = 4096;
 // the wrong size is skipped for the next candidate. Reads files, so call it on a worker
 // thread; allocates.
 C64Roms loadC64Roms(std::string_view directory);
+
+// Where flipSID's own ROMs are: the first of `candidates` (UTF-8 folders) with a C64/
+// folder in it, in VICE's layout; empty when none has (they were left out). Looks at the
+// file system.
+std::string findBundledRoms(const std::vector<std::string>& candidates);
 
 // "KERNAL, BASIC and CHARGEN", "KERNAL and BASIC", "none": for the log and the UI.
 std::string romsText(const RomsInUse& roms);

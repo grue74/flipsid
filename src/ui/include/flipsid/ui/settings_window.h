@@ -36,6 +36,7 @@ struct SettingsStatus {
     PathStatus stil;
     // The ROMs the player read (PlayerSnapshot::roms); null while it hasn't yet.
     const C64Roms* roms = nullptr;
+    std::string bundledRoms; // flipSID's own ROMs' folder; empty when left out
     PathStatus banner;
 };
 
@@ -69,7 +70,10 @@ inline constexpr const char* settingsWindowName = "Settings";
 
 // The ROMs as the Settings window describes them: each one found with libsidplayfp's name
 // for it, and what's wrong with the rest; or why there are none.
-std::string romStatusText(const C64Roms* roms, std::string_view directory);
+// Without a directory, flipSID's own ROMs in `bundled` (empty: left out of this
+// installation) are what's used.
+std::string romStatusText(const C64Roms* roms, std::string_view directory,
+                          std::string_view bundled = {});
 
 // A path typed or pasted into a field: without the spaces around it, or the quotes that
 // Windows' "Copy as path" adds.

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Finds the optional local C64 ROM set (VICE's layout) for the tests that need the real
-// ROMs. They're copyrighted, so they're never in the repository: a test that can't find
-// them skips itself like the HVSC tests do (fixtures/skip.h), in the "hvsc" suite of tests
-// that need local data.
+// Finds a C64 ROM set (VICE's layout) for the tests that need the real ROMs: since
+// 2026-10-06 the repository has flipSID's own in assets/roms (DESIGN §4.6).
 //
-// The ROMs are looked up in $FLIPSID_ROM_DIR, else as roms/ in the source tree or any
-// directory above it.
+// The ROMs are looked up in $FLIPSID_ROM_DIR, else in assets/roms, else as roms/ in the
+// source tree or any directory above it.
 
 #pragma once
 
@@ -45,6 +43,10 @@ inline std::filesystem::path findRomDirectory(std::string& whyNot)
         }
         whyNot = std::string("FLIPSID_ROM_DIR=") + fromEnvironment + " has no C64/ ROMs";
         return {};
+    }
+    if (const std::filesystem::path own = std::filesystem::path(FLIPSID_SOURCE_DIR) / "assets" / "roms";
+        isRomDirectory(own)) {
+        return own;
     }
     for (std::filesystem::path dir = FLIPSID_SOURCE_DIR;; dir = dir.parent_path()) {
         if (isRomDirectory(dir / "roms")) {

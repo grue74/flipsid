@@ -192,6 +192,10 @@ TEST_CASE("ui settings: which panels are open goes to and from the settings")
 TEST_CASE("ui settings: what the ROM folder row says")
 {
     CHECK(romStatusText(nullptr, "").find("Not set") == 0);
+    // Not set: flipSID's own, or none when they were left out of the installation.
+    CHECK(romStatusText(nullptr, "", "/app/roms").find("flipSID's own") != std::string::npos);
+    CHECK(romStatusText(nullptr, "", "/app/roms").find("/app/roms") != std::string::npos);
+    CHECK(romStatusText(nullptr, "").find("left out") != std::string::npos);
     CHECK(romStatusText(nullptr, "/roms").find("Looking") == 0);
 
     C64Roms other;

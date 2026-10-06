@@ -349,15 +349,27 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
         search_.focus();
     }
 
-    // The player's single keys. While text is being typed they edit the text instead, and
-    // the Settings window, a form, keeps them: Tab between fields, Space on a button,
-    // Escape to close it.
-    if (ImGui::GetIO().WantTextInput) {
+    // The Settings window, a form, keeps its keys: Tab between fields, Space on a button,
+    // Escape to close it. So do popups (go to a time).
+    const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
+    const bool form = (focused != nullptr && focused->RootWindow != nullptr &&
+                       std::strcmp(focused->RootWindow->Name, settingsWindowName) == 0) ||
+                      ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+    // Tab goes round the lists and their filter boxes, from a filter box being typed in too.
+    // The key itself is claimed (not a shortcut's route), or ImGui's navigation would take
+    // Shift+Tab, which it reads from the key alone; a form gets it back.
+    const ImGuiID tabOwner = ImGui::GetID("##tabStops");
+    ImGui::SetKeyOwner(ImGuiKey_Tab, form ? ImGuiKeyOwner_NoOwner : tabOwner);
+    if (form) {
         return;
     }
-    if (const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
-        focused != nullptr && focused->RootWindow != nullptr &&
-        std::strcmp(focused->RootWindow->Name, settingsWindowName) == 0) {
+    // Read past any owner: a filter box being typed in claims every key while it's active.
+    if (ImGui::IsKeyPressed(ImGuiKey_Tab, ImGuiInputFlags_Repeat, ImGuiKeyOwner_Any) && !ImGui::GetIO().KeyCtrl &&
+        !ImGui::GetIO().KeyAlt && !ImGui::GetIO().KeySuper) {
+        cycleFocus(ImGui::GetIO().KeyShift ? -1 : 1);
+    }
+    // The player's single keys. While text is being typed they edit the text instead.
+    if (ImGui::GetIO().WantTextInput) {
         return;
     }
     // Over ImGui's keyboard navigation, which would otherwise take Space to press the
@@ -399,6 +411,53 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
     if (escapeFree && ImGui::Shortcut(ImGuiKey_Escape, keys) && loaded &&
         player.state != PlayState::Stopped) {
         commands.stop = true;
+    }
+}
+
+void MainWindow::cycleFocus(int step)
+{
+    // 0 the Browser's filter, 1 its list, 2 the Playlist's filter, 3 its list.
+    constexpr int stops = 4;
+    const auto shown = [this](int stop) {
+        return stop < 2 ? showBrowser_ : stop == 3 || playlist_.hasFilter();
+    };
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    int current = -1;
+    const ImGuiWindow* focused = g.NavWindow != nullptr ? g.NavWindow->RootWindow : nullptr;
+    for (const auto& [name, first] : {std::pair{browserPanelName, 0}, std::pair{playlistPanelName, 2}}) {
+        if (focused != nullptr && std::strcmp(focused->Name, name) == 0) {
+            ImGuiWindow* window = ImGui::FindWindowByName(name);
+            const bool inFilter = g.ActiveId != 0 && window != nullptr && g.ActiveId == window->GetID("##filter");
+            current = inFilter ? first : first + 1;
+        }
+    }
+    int next = current < 0 ? (step > 0 ? -1 : 0) : current;
+    for (int i = 0; i < stops; ++i) {
+        next = (next + step + stops) % stops;
+        if (shown(next)) {
+            break;
+        }
+    }
+    if (!shown(next)) {
+        return;
+    }
+    // A filter box being typed in lets go: focusing a window doesn't end the edit of a box
+    // in the same panel.
+    ImGui::ClearActiveID();
+    if (next < 2) {
+        ImGui::SetWindowFocus(browserPanelName); // in front of Search, if it was behind it
+        if (next == 0) {
+            browser_.focusFilter();
+        } else {
+            browser_.focusList();
+        }
+    } else {
+        ImGui::SetWindowFocus(playlistPanelName);
+        if (next == 2) {
+            playlist_.focusFilter();
+        } else {
+            playlist_.focusList();
+        }
     }
 }
 

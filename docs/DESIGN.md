@@ -1712,9 +1712,24 @@ RSIDs and a few other tunes need them. Until 2026-10-06 they were **never bundle
 they're copyrighted. **Changed (user decision, 2026-10-06, #233)**: flipSID ships them,
 as VICE does, as **separate files beside the app**, not compiled in, so a distributor
 (e.g. Debian) can leave them out: `Contents/Resources/roms/C64/` on macOS, `roms\C64\`
-beside the exe on Windows, `share/flipsid/roms/C64/` on Linux. They're used when
-Settings has no ROM folder; a folder of the user's wins. Where the build gets the files
-(committed, or fetched from VICE's repository) is **[OPEN]**. Not built yet.
+beside the exe on Windows (and in a build tree), `share/flipsid/roms/C64/` in a Linux
+installation. They're used when Settings has no ROM folder; a folder of the user's wins.
+Built (#233) **[PROPOSED]**:
+- The three images (VICE's `kernal-901227-03.bin`, `basic-901226-01.bin`,
+  `chargen-901225-01.bin`, 20 KB) are committed in `assets/roms/C64/` (user decision; the
+  rest of a VICE set stays out). The build copies them into the bundle's Resources, or
+  next to the executable.
+- At startup the app looks in `SDL_GetBasePath()`'s `roms/`, then `../share/flipsid/roms`
+  (`findBundledRoms()`, unit-tested), and logs what it found. Settings' ROM row says
+  "Not set: flipSID's own … are used (path)", or, when they were left out, that BASIC
+  tunes won't play, in red. Debug builds: `FLIPSID_BUNDLED_ROMS=<dir>` looks there
+  instead, and an empty value tests an installation without them.
+- **A BASIC tune without the BASIC and KERNAL ROMs doesn't start** (the user's call: it
+  ran into libsidplayfp's empty BASIC area, "Illegal instruction $12 at $A872", or played
+  silence). The status bar shows the error until a new tune loads. **In the playlist**, an
+  entry that doesn't play (this, a missing file, an emulation error) leaves its error up
+  for 5 s, then the next entry plays (`playlistErrorPause`), unless Stop after this
+  entry is on.
 - Hand test (2026-10-06): with no ROM folder the log says "C64 ROMs: none", so nothing was
   bundled. The tunes in `custom/tests/sids-require-system-roms/` are RSIDs without the
   BASIC flag, which run on libsidplayfp's stub KERNAL (a jump table, not a ROM image);
@@ -1870,8 +1885,13 @@ Keys **[PROPOSED]**:
 | Cmd+, / Ctrl+, | Settings (M2) |
 | Cmd+Q / Ctrl+Q | Quit |
 
-- The single keys take over from ImGui's keyboard navigation (Up/Down and Tab still
-  navigate) and are ignored while text is typed. Without a tune only F and L work; Esc does nothing while a popup or drag is active, or when already stopped.
+- **Tab** (user request, 2026-10-06) goes round the Browser's filter box, the Browser's
+  list, the Playlist's filter box and the Playlist's list, Shift+Tab backwards, from a
+  filter box being typed in too; hidden panels (a side, an empty playlist's filter) are
+  passed over. The Settings window and popups keep Tab for their fields. The app owns
+  the Tab key for it, since ImGui's navigation reads Shift+Tab from the key alone.
+- The single keys take over from ImGui's keyboard navigation (Up/Down still navigate)
+  and are ignored while text is typed. Without a tune only F and L work; Esc does nothing while a popup or drag is active, or when already stopped.
 - **Browser keys**: arrows, Page Up/Down and Home/End move; Left and Right close and open
   folders instead of changing subtunes (elsewhere they still change subtunes;
   Shift+arrows and Space are unchanged); Enter plays; Down or Enter in the filter box

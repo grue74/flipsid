@@ -171,6 +171,7 @@ std::string App::entryFile(const PlaylistEntry& entry) const
 
 void App::playEntry(std::size_t row)
 {
+    skipAt_.reset(); // whatever plays now, it isn't the skip's business any more
     if (row >= playlist_->entries.size()) {
         return;
     }
@@ -200,17 +201,43 @@ void App::playEntry(std::size_t row)
 
 void App::updatePlaylist(const PlayerSnapshot& s)
 {
+    const bool fromPlaylist = playingList_ == ui::PlayList::Playlist && playingEntry_.has_value();
+    // An entry that couldn't play (a BASIC tune without ROMs, a file that's gone) or that
+    // stopped on an error: its error stays up in the status bar for a while, then the
+    // playlist goes on.
+    if (s.errorCount != errorsSeen_) {
+        errorsSeen_ = s.errorCount;
+        if (fromPlaylist && s.state != PlayState::Playing && !settings_.playModes.stopAfterCurrent) {
+            skipAt_ = std::chrono::steady_clock::now() + playlistErrorPause;
+            scheduler_.requestFrameAt(*skipAt_);
+            logInfo("playlist: entry %zu didn't play; going on in %lld s", *playingEntry_ + 1,
+                    static_cast<long long>(
+                        std::chrono::duration_cast<std::chrono::seconds>(playlistErrorPause).count()));
+        }
+    }
+    if (skipAt_ && std::chrono::steady_clock::now() >= *skipAt_) {
+        skipAt_.reset();
+        if (fromPlaylist && s.state != PlayState::Playing) {
+            playNextEntry();
+        }
+    }
+
     if (s.endStops == endStopsSeen_) {
         return;
     }
     endStopsSeen_ = s.endStops;
-    if (playingList_ != ui::PlayList::Playlist || !playingEntry_) {
+    if (!fromPlaylist) {
         return; // played from the library: the player has stopped after the tune, as before
     }
     if (settings_.playModes.stopAfterCurrent) {
         logInfo("playlist: stopped after the entry, as asked");
         return;
     }
+    playNextEntry();
+}
+
+void App::playNextEntry()
+{
     if (const auto next = playOrder_.next(*playingEntry_, settings_.playModes.repeat)) {
         playEntry(*next);
     } else {

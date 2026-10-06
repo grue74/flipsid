@@ -39,6 +39,7 @@
 #include <SDL3/SDL.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -138,6 +139,14 @@ private:
     // applied to what they're for; saved on the UI thread a second after the last change,
     // and on quit.
     void loadSettings(const std::string& prefDir);
+    // flipSID's own ROMs beside the app (findBundledRoms()); empty when left out.
+    static std::string bundledRomDirectory();
+    // The settings' ROM folder, or flipSID's own without one.
+    std::string romDirectoryInUse() const
+    {
+        return settings_.romDirectory.empty() ? bundledRoms_ : settings_.romDirectory;
+    }
+    std::string bundledRoms_;
     // The window's saved size (when there is one), within the display's usable area.
     void savedWindowSize(int& width, int& height, SDL_DisplayID display) const;
     bool savedWindowMaximized() const;
@@ -186,6 +195,7 @@ private:
     // Where an entry plays from: the collection's file, else the one it was added from.
     std::string entryFile(const PlaylistEntry& entry) const;
     void playEntry(std::size_t row);
+    void playNextEntry(); // after playingEntry_, by the play order
     // Whole-tune entries (an older version's) into their subtunes, once the index can say
     // how many each has (DESIGN §4.4: the playlist holds subtunes only).
     void expandWholeEntries();
@@ -294,6 +304,10 @@ private:
     std::optional<std::size_t> playingEntry_; // when playingList_ is Playlist
     PlayOrder playOrder_;
     std::uint32_t endStopsSeen_ = 0; // PlayerSnapshot::endStops
+    // A playlist entry that didn't play: how long its error shows before the next one.
+    static constexpr auto playlistErrorPause = std::chrono::seconds(5);
+    std::uint32_t errorsSeen_ = 0;   // PlayerSnapshot::errorCount
+    std::optional<std::chrono::steady_clock::time_point> skipAt_;
     // SongEndOptions::advanceSubtunes: off while a playlist plays one subtune of a tune.
     bool advanceSubtunes_ = true;
     std::vector<std::string> droppedFiles_; // a drop's files, until it's complete

@@ -1159,6 +1159,10 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
     const char* refreshLabel = "Refresh";
     const float refreshWidth = ImGui::CalcTextSize(refreshLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - refreshWidth - ImGui::GetStyle().ItemSpacing.x);
+    if (focusFilter_) {
+        ImGui::SetKeyboardFocusHere();
+        focusFilter_ = false;
+    }
     ImGui::SetNextItemAllowOverlap();
     bool filterEdited = ImGui::InputTextWithHint("##filter", "Filter by title, author or path",
                                                  filterText_.data(), filterText_.size(),

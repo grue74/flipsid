@@ -412,7 +412,7 @@ TEST_CASE("ui: the player's keys")
     CHECK(press(imgui, window, playing, ImGuiKey_LeftArrow).previousSubtune);
     CHECK(press(imgui, window, playing, ImGuiKey_RightArrow).nextSubtune);
 
-    // Tab is ImGui's navigation's: it doesn't compare the engines any more.
+    // Tab doesn't compare the engines any more: it goes round the lists (library panels test).
     CHECK_FALSE(press(imgui, window, playing, ImGuiKey_Tab).toggleEngine);
 
     // A seek makes the player busy at once (it holds the output) until the new position

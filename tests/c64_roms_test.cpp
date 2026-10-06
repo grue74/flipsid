@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -256,6 +257,68 @@ TEST_CASE("C64 ROMs: the player reads them on its worker and says what it uses")
         CHECK_FALSE(player.snapshot().roms->any());
     }
     log::setStderrEcho(true);
+}
+
+// A BASIC RSID: an empty BASIC program at $0801, RUN by the player (no init or play).
+std::vector<std::uint8_t> makeBasicRsid()
+{
+    std::vector<std::uint8_t> file = test::makePsid();
+    file.resize(0x7C);
+    std::memcpy(file.data(), "RSID", 4);
+    const auto put16 = [&file](std::size_t offset, unsigned value) {
+        file[offset] = static_cast<std::uint8_t>(value >> 8);
+        file[offset + 1] = static_cast<std::uint8_t>(value & 0xFF);
+    };
+    put16(0x08, 0);      // load address in the data
+    put16(0x0A, 0);      // init: none, it's RUN
+    put16(0x0C, 0);      // play: none
+    put16(0x12, 0);
+    put16(0x14, 0);      // speed: RSIDs have none
+    put16(0x76, 0x0016); // BASIC, PAL, 6581
+    // $0801: a program whose first line link is 0, its end.
+    for (const std::uint8_t byte : {0x01, 0x08, 0x00, 0x00, 0x00}) {
+        file.push_back(byte);
+    }
+    return file;
+}
+
+TEST_CASE("C64 ROMs: a BASIC tune doesn't start without them")
+{
+    log::setStderrEcho(false);
+    {
+        AudioOutput output(AudioOutput::Backend::Null);
+        AudioOutput::OpenParams params;
+        params.sampleRate = 48000;
+        REQUIRE(output.open(params));
+        REQUIRE(output.start());
+        Player player(output);
+        player.load(makeBasicRsid(), "basic.sid");
+        REQUIRE(test::waitForSnapshot(player, [](const PlayerSnapshot& s) {
+            return s.errorCount > 0 && !s.busy;
+        }));
+        const PlayerSnapshot& s = player.snapshot();
+        CHECK(s.lastError.find("BASIC") != std::string::npos);
+        CHECK(s.lastError.find("ROMs") != std::string::npos);
+        CHECK(s.tune == nullptr);
+        CHECK(s.state != PlayState::Playing);
+    }
+    log::setStderrEcho(true);
+}
+
+TEST_CASE("C64 ROMs: flipSID's own are found beside the app, or not at all")
+{
+    test::TempDir dir;
+    const std::string empty = utf8(dir / "empty");
+    fs::create_directories(utf8Path(empty));
+    const std::string own = utf8(dir / "Resources" / "roms");
+    fs::create_directories(utf8Path(own) / "C64");
+    CHECK(findBundledRoms({}).empty());
+    CHECK(findBundledRoms({"", empty, utf8(dir / "missing")}).empty());
+    CHECK(findBundledRoms({empty, own}) == own);
+    // The repository's own set, which the build copies beside the app.
+    CHECK(findBundledRoms({std::string(FLIPSID_SOURCE_DIR) + "/assets/roms"}) ==
+          std::string(FLIPSID_SOURCE_DIR) + "/assets/roms");
+    CHECK(loadC64Roms(std::string(FLIPSID_SOURCE_DIR) + "/assets/roms").problems.empty());
 }
 
 TEST_CASE("C64 ROMs: VICE's C64 ROMs are found and recognised" * doctest::test_suite("hvsc"))

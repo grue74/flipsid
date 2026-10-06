@@ -104,6 +104,8 @@ void App::loadSettings(const std::string& prefDir)
     loadPlaylist(prefDir);
 
     lastDirectory_ = settings_.lastDirectory;
+    bundledRoms_ = bundledRomDirectory();
+    logInfo("C64 ROMs of flipSID's own: %s", bundledRoms_.empty() ? "not there (left out)" : bundledRoms_.c_str());
     mainWindow_.setPanelVisibility(settings_.panels);
     mainWindow_.setTuneInfoFollowsPlayback(settings_.tuneInfoFollowsPlayback);
     for (const auto& [name, open] : mainWindow_.panelVisibility()) {
@@ -174,8 +176,8 @@ void App::applyPlayerSettings()
     installProfiles();
     player_->setVolume(settings_.volume);
     player_->setMuted(settings_.muted);
-    if (!settings_.romDirectory.empty()) {
-        player_->setRomDirectory(settings_.romDirectory);
+    if (const std::string roms = romDirectoryInUse(); !roms.empty()) {
+        player_->setRomDirectory(roms);
     }
     player_->setSongEnd(songEndOptions());
     installSongLengths();
@@ -288,6 +290,7 @@ ui::SettingsStatus App::settingsStatus(const PlayerSnapshot& snapshot) const
 {
     ui::SettingsStatus status = pathStatus_;
     status.roms = snapshot.roms.get();
+    status.bundledRoms = bundledRoms_;
     status.banner = bannerStatus_;
     return status;
 }
@@ -352,7 +355,7 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     applyLibrarySources(); // Songlengths.md5 too: the player gets it with the new index
 
     if (romsChanged && player_) {
-        player_->setRomDirectory(settings_.romDirectory);
+        player_->setRomDirectory(romDirectoryInUse());
         // A BASIC tune only does something with the ROMs: start it again with them. Other
         // tunes get them from their next session on, without an interruption now.
         if (snapshot.tune && snapshot.tune->basic && snapshot.subtune > 0) {

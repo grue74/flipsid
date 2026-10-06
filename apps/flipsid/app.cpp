@@ -140,6 +140,29 @@ constexpr Sint32 debugScreenshot = 1;
 constexpr Sint32 debugAction = 2;
 #endif
 
+} // namespace
+
+std::string App::bundledRomDirectory()
+{
+#ifndef NDEBUG
+    // Debug builds: FLIPSID_BUNDLED_ROMS=<dir> looks there instead, and an empty value
+    // tests an installation they were left out of.
+    if (const char* forced = SDL_getenv("FLIPSID_BUNDLED_ROMS"); forced != nullptr) {
+        return findBundledRoms({forced});
+    }
+#endif
+    // macOS: the bundle's Contents/Resources/. Windows and a build tree: the executable's
+    // folder. A Linux installation: <prefix>/bin/../share/flipsid/.
+    const char* base = SDL_GetBasePath();
+    if (base == nullptr) {
+        return {};
+    }
+    const std::string folder(base);
+    return findBundledRoms({folder + "roms", folder + "../share/flipsid/roms"});
+}
+
+namespace {
+
 std::string prefDir()
 {
 #ifndef NDEBUG

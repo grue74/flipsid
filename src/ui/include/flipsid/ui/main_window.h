@@ -202,6 +202,9 @@ private:
     void drawProfileDefaults(const ProfileSet& profiles, Commands& commands);
     void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
     void seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands);
+    // Tab and Shift+Tab: the next or previous of the Browser's filter and list and the
+    // Playlist's filter and list, skipping what isn't shown.
+    void cycleFocus(int step);
 
     bool showEngine_ = true;
     bool showOutput_ = true;

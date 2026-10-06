@@ -60,8 +60,10 @@ DESIGN section before starting a task.
 
 - `C64Music/` is a local HVSC copy (#85). It's git-ignored: **never commit it**, never
   copy HVSC files into the repo (test fixtures are small, hand-made files).
-- `roms/` holds the user's VICE ROM set (C64 KERNAL/BASIC/CHARGEN etc.). It's copyrighted
-  and git-ignored: never commit it or bundle it.
+- `roms/` holds the user's full VICE ROM set. It's git-ignored: never commit it.
+  flipSID's own ROMs are just the C64's KERNAL, BASIC and CHARGEN in `assets/roms/C64/`
+  (user decision, 2026-10-06), shipped as files beside the app, never compiled in, so a
+  distributor can leave them out (DESIGN §4.6).
 - Remote: `git@gitlab.com:dahliazone/c64/flipsid.git`, branch `main`.
 - Commits: short imperative subject, a body explaining why when it isn't obvious.
 

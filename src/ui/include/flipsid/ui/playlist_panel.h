@@ -51,6 +51,12 @@ public:
     void draw(const LibraryView& library, const PlayerSnapshot& player,
               SelectionModel& selection, PlaylistSides& sides, Commands& commands);
 
+    // Tab's stops (MainWindow): the keys go to the filter box (when there is one: the
+    // playlist isn't empty), or to the list, next frame.
+    void focusFilter() { focusFilter_ = true; }
+    void focusList() { focusList_ = true; }
+    bool hasFilter() const { return playlist_ && !playlist_->entries.empty(); }
+
     // The selected entries, in playlist order.
     std::vector<std::size_t> selectedRows() const;
 
@@ -116,6 +122,8 @@ private:
     std::optional<library::Md5> playingMd5_;
 
     std::array<char, 256> filterText_{};
+    bool focusFilter_ = false;
+    bool focusList_ = false;
     std::vector<std::size_t> shown_;
     std::shared_ptr<const Playlist> shownFor_;
     std::shared_ptr<const library::LibraryIndex> shownIndex_;

@@ -162,6 +162,25 @@ C64Roms loadC64Roms(std::string_view directory)
     return roms;
 }
 
+std::string findBundledRoms(const std::vector<std::string>& candidates)
+{
+    for (const std::string& candidate : candidates) {
+        if (candidate.empty()) {
+            continue;
+        }
+        std::error_code error;
+        try {
+            const std::filesystem::path folder(std::u8string(candidate.begin(), candidate.end()));
+            if (std::filesystem::is_directory(folder / "C64", error)) {
+                return candidate;
+            }
+        } catch (const std::exception&) {
+            // Not a path this platform can have: not this one.
+        }
+    }
+    return {};
+}
+
 std::string romsText(const RomsInUse& roms)
 {
     std::vector<const char*> names;

@@ -562,6 +562,76 @@ TEST_CASE("library panels: the playlist's filter shows matching entries, and the
     CHECK(f.press(ImGuiKey_Enter, view, {}, playlistPanelName).playEntry == std::size_t{0});
 }
 
+TEST_CASE("library panels: Tab goes round the Browser's and the Playlist's filters and lists")
+{
+    Fixture f;
+    auto playlist = std::make_shared<Playlist>();
+    if (const auto tune = f.index->findPath("/MUSICIANS/H/Hubbard_Rob/Commando.sid")) {
+        playlist->entries.push_back(playlistEntry(*f.index, *tune, 0));
+    }
+    LibraryView view = f.view();
+    view.playlist = playlist;
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    ImGuiWindow* list = ImGui::FindWindowByName(playlistPanelName);
+    REQUIRE(browser != nullptr);
+    REQUIRE(list != nullptr);
+    ImGuiIO& io = ImGui::GetIO();
+    const auto tab = [&](bool shift) {
+        if (shift) {
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+        }
+        io.AddKeyEvent(ImGuiKey_Tab, true);
+        f.imgui.frame(f.window, {}, {}, view);
+        io.AddKeyEvent(ImGuiKey_Tab, false);
+        if (shift) {
+            io.AddKeyEvent(ImGuiMod_Shift, false);
+        }
+        for (int i = 0; i < 2; ++i) {
+            f.imgui.frame(f.window, {}, {}, view);
+        }
+    };
+    const auto at = [&]() -> std::string {
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        if (g.ActiveId == browser->GetID("##filter")) {
+            return "browser filter";
+        }
+        if (g.ActiveId == list->GetID("##filter")) {
+            return "playlist filter";
+        }
+        const ImGuiWindow* root = g.NavWindow != nullptr ? g.NavWindow->RootWindow : nullptr;
+        return root == browser ? "browser list" : root == list ? "playlist list" : "elsewhere";
+    };
+    tab(false);
+    CHECK(at() == "browser filter");
+    tab(false);
+    CHECK(at() == "browser list");
+    tab(false);
+    CHECK(at() == "playlist filter");
+    tab(false);
+    CHECK(at() == "playlist list");
+    tab(false);
+    CHECK(at() == "browser filter");
+    tab(true);
+    CHECK(at() == "playlist list");
+    tab(true);
+    CHECK(at() == "playlist filter");
+
+    // The library side hidden: only the Playlist's two.
+    f.window.toggleSide(MainWindow::Side::Library);
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    tab(false);
+    CHECK(at() == "playlist list");
+    tab(false);
+    CHECK(at() == "playlist filter");
+    tab(false);
+    CHECK(at() == "playlist list");
+}
+
 TEST_CASE("library panels: where files dropped from the file manager go in the playlist")
 {
     Fixture f;

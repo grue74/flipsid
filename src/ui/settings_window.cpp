@@ -76,11 +76,17 @@ bool beginTable(const char* id)
 
 } // namespace
 
-std::string romStatusText(const C64Roms* roms, std::string_view directory)
+std::string romStatusText(const C64Roms* roms, std::string_view directory,
+                          std::string_view bundled)
 {
+    if (directory.empty() && bundled.empty()) {
+        return "Not set, and flipSID's own ROMs were left out of this installation. "
+               "libsidplayfp's minimal KERNAL stands in, which plays nearly everything, but "
+               "BASIC tunes need the real ROMs and won't play.";
+    }
     if (directory.empty()) {
-        return "Not set. libsidplayfp's minimal KERNAL stands in, which plays nearly "
-               "everything, but BASIC tunes need the real ROMs.";
+        return "Not set: flipSID's own KERNAL, BASIC and CHARGEN are used (" +
+               std::string(bundled) + ").";
     }
     if (roms == nullptr || roms->directory != directory) {
         return "Looking\xE2\x80\xA6";
@@ -229,11 +235,12 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
     ImGui::SeparatorText("C64 ROMs");
     if (beginTable("roms")) {
         const bool read = status.roms != nullptr && status.roms->directory == settings.romDirectory;
-        const PathStatus roms{romStatusText(status.roms, settings.romDirectory),
-                              !settings.romDirectory.empty() && read && !status.roms->any()};
+        const bool noneAtAll = settings.romDirectory.empty() && status.bundledRoms.empty();
+        const PathStatus roms{romStatusText(status.roms, settings.romDirectory, status.bundledRoms),
+                              noneAtAll || (!settings.romDirectory.empty() && read && !status.roms->any())};
         any |= pathRow("ROM folder", SettingsPath::Roms, settings.romDirectory,
-                       "KERNAL, BASIC and CHARGEN, e.g. VICE's", roms, changed.romDirectory,
-                       edits);
+                       "flipSID's own, or a folder of yours, e.g. VICE's", roms,
+                       changed.romDirectory, edits);
         ImGui::EndTable();
     }
 

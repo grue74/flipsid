@@ -43,6 +43,23 @@ target_link_libraries(flipsid PRIVATE
     ext::imgui
 )
 
+# The C64 ROMs (DESIGN §4.6): KERNAL, BASIC and CHARGEN, 20 KB, as files beside the app
+# rather than compiled in, so a distributor can leave them out. Used when Settings has no
+# ROM folder. macOS: in the bundle's Resources; elsewhere next to the executable.
+set(romFiles
+    "${PROJECT_SOURCE_DIR}/assets/roms/C64/kernal-901227-03.bin"
+    "${PROJECT_SOURCE_DIR}/assets/roms/C64/basic-901226-01.bin"
+    "${PROJECT_SOURCE_DIR}/assets/roms/C64/chargen-901225-01.bin")
+if(APPLE)
+    target_sources(flipsid PRIVATE ${romFiles})
+    set_source_files_properties(${romFiles} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/roms/C64)
+else()
+    add_custom_command(TARGET flipsid POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:flipsid>/roms/C64"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${romFiles} "$<TARGET_FILE_DIR:flipsid>/roms/C64"
+        VERBATIM)
+endif()
+
 # The app icon (DESIGN §5, "App icon"): rendered by tools/icon/ into assets/icon/.
 set(iconDir "${PROJECT_SOURCE_DIR}/assets/icon")
 

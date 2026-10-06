@@ -452,6 +452,15 @@ void Worker::load(Command& command)
         tune->createMD5New(md5);
         delay = powerOnDelayFor(md5);
         info = makeTuneInfo(*tune, *files, command.name, md5, delay, subtuneRequest(command));
+        // A BASIC program without the BASIC and KERNAL ROMs runs into libsidplayfp's empty
+        // BASIC area ("Illegal instruction $12 at $A872") or plays silence: don't start it.
+        if (info->basic && (!roms_ || !roms_->basic.present() || !roms_->kernal.present())) {
+            ok = false;
+            error = "it's a BASIC program, which needs the C64's BASIC and KERNAL ROMs. Choose "
+                    "their folder in Settings.";
+        }
+    }
+    if (ok) {
         const std::uint32_t subtune =
             info->requestInRange() ? info->request.subtune : info->startSubtune;
         const OutputFormat out = format();
