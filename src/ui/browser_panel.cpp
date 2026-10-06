@@ -353,7 +353,9 @@ void BrowserPanel::syncSelection(const SelectionModel& selection)
     if (index == nullptr || !selected) {
         return;
     }
-    if (selected->isFolder()) {
+    if (selected->likedSongs) {
+        cursor_ = BrowserRow{BrowserRow::Kind::LikedFolder, 0, 0};
+    } else if (selected->isFolder()) {
         if (const auto folder = index->findFolder(selected->path); folder && *folder != 0) {
             cursor_ = BrowserRow{BrowserRow::Kind::Folder, 0, *folder};
         }
@@ -371,7 +373,9 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
     cursor_ = rows[row];
     const LibraryIndex& index = *tree_.index();
     if (cursor_->kind == BrowserRow::Kind::LikedFolder) {
-        selection.clear();
+        LibrarySelection liked;
+        liked.likedSongs = true;
+        selection.select(std::move(liked), SelectionModel::Source::Browser);
     } else if (cursor_->kind == BrowserRow::Kind::Liked) {
         // The song's tune, at its subtune; one the collection doesn't have by its MD5 alone.
         const LikedSong& song = tree_.liked()->songs()[cursor_->item];

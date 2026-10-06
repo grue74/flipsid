@@ -274,12 +274,14 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         ImGui::SetItemTooltip("Volume (%s+click to type a value)", widgets::commandKeyName());
     }
 
-    // The user's banner after the volume, as high as the display, its aspect kept; cut at
-    // the window's edge when it's too wide. The texture samples nearest pixels.
+    // The user's banner after the volume, as high as the display, its aspect kept: at the
+    // bar's right end when it fits, else right after the volume and cut at the window's
+    // edge. The texture samples nearest pixels.
     if (banner_ != ImTextureID_Invalid && bannerHeight_ > 0) {
         const float bannerWidth = std::round(height * static_cast<float>(bannerWidth_) /
                                              static_cast<float>(bannerHeight_));
-        const ImVec2 at(x + group, origin.y);
+        const float after = x + group;
+        const ImVec2 at(after + bannerWidth <= right ? right - bannerWidth : after, origin.y);
         if (at.x < right) {
             ImGui::GetWindowDrawList()->AddImage(banner_, at, ImVec2(at.x + bannerWidth, at.y + height));
         }

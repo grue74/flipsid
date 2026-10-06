@@ -199,9 +199,11 @@ void TuneInfoPanel::update(const LibraryView& library, const PlayerSnapshot& pla
         followingPlayback_ = true;
     }
     if (library.index == index_ && !newSelection && !newTune &&
-        library.defaultSongLengthMs == defaultLengthMs_ && followingPlayback_ == shownFollowing_) {
+        library.defaultSongLengthMs == defaultLengthMs_ && followingPlayback_ == shownFollowing_ &&
+        library.liked == liked_) {
         return;
     }
+    liked_ = library.liked;
     index_ = library.index;
     selectionGeneration_ = selection.generation();
     playing_ = player.tune;
@@ -216,6 +218,11 @@ void TuneInfoPanel::update(const LibraryView& library, const PlayerSnapshot& pla
     const auto& selected = selection.selected();
     if (followingPlayback_ && playing_) {
         // As below, for the tune that plays.
+    } else if (selected && selected->likedSongs) {
+        if (liked_) {
+            details_ = likedSongsDetails(index_.get(), *liked_);
+            showsSelection_ = true;
+        }
     } else if (selected && index_ != nullptr) {
         if (selected->isFolder()) {
             if (const auto folder = index_->findFolder(selected->path)) {

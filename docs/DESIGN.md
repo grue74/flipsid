@@ -1794,7 +1794,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Search (left, behind Browser) | §5.4 |
 | Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
-| Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one (the Liked Songs folder selects nothing). A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
+| Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Tab compares with the other engine, said under the toggle |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
@@ -1824,8 +1824,9 @@ search field. Left to right:
   Output).
 - **A banner** (#230, the user's idea, 2026-10-06) **[PROPOSED]**: an image chosen in
   Settings > Display (`ui.banner`), drawn after the volume, as high as the display with
-  its aspect ratio kept, sampled nearest-neighbour so pixel art stays sharp-edged, and
-  cut at the window's edge when it's too wide. PNG and BMP, which SDL3 reads itself
+  its aspect ratio kept, sampled nearest-neighbour so pixel art stays sharp-edged. When
+  it fits it's aligned to the bar's right end; otherwise it starts right after the
+  volume and is cut at the window's edge. PNG and BMP, which SDL3 reads itself
   (`SDL_LoadPNG`, `SDL_LoadBMP`): no image library, so nothing added to the binary. It's
   an OpenGL texture of the app's own (ImGui's textures filter linearly). Examples in
   `gfx/`.
@@ -1988,6 +1989,8 @@ A SID chip lying on its back with its legs in the air: a "flipped" SID. Designed
 user from three variants (on its back in 3/4 view, side view, label upside down); the
 pick was the 3/4 view, with a readable "MOS 6581" label on its face. A real chip's
 underside has no label, so that's licence. **[PROPOSED]**
+`assets/icon/flipsid-chip-full-cropped.svg` is the chip without the empty space around it
+(viewBox 60 144 904 688 of the 1024 square), for places that size it themselves.
 
 - **macOS**: on Apple's grid (an 824 px rounded square in a 1024 canvas, with a soft
   shadow, which macOS 26 expects or it puts the icon in a grey tile), filled with the

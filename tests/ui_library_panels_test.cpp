@@ -332,7 +332,9 @@ TEST_CASE("library panels: Liked Songs in the Browser, and liking what plays")
 
     // The first row is Liked Songs; in it, the song: its tune at subtune 2.
     f.press(ImGuiKey_DownArrow, view);
-    CHECK_FALSE(f.window.selection().selected().has_value());
+    // The folder itself: Tune Info sums it up.
+    REQUIRE(f.window.selection().selected().has_value());
+    CHECK(f.window.selection().selected()->likedSongs);
     f.press(ImGuiKey_RightArrow, view); // opens it
     f.press(ImGuiKey_RightArrow, view); // into it
     REQUIRE(f.window.selection().selected().has_value());

@@ -23,6 +23,7 @@ struct LibrarySelection {
     // HVSC path: "/MUSICIANS/H/Hubbard_Rob/Commando.sid", or a folder's ending in '/'.
     std::string path;
     std::uint32_t subtune = 0; // a tune's, 1-based; 0: the tune as a whole (its start song)
+    bool likedSongs = false;   // the Browser's Liked Songs folder (no md5, no path)
 
     bool isFolder() const { return !md5.has_value(); }
     bool operator==(const LibrarySelection&) const = default;

@@ -301,5 +301,39 @@ TEST_CASE("tune details: from Songlengths.md5 alone")
     CHECK(merged.stil.size() == 1);
 }
 
+TEST_CASE("tune details: the Liked Songs folder")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection);
+    LikedSongs liked;
+    const TuneDetails empty = likedSongsDetails(index.get(), liked);
+    CHECK(empty.folder);
+    CHECK(empty.title == "Liked Songs");
+    CHECK(rowMap(empty.header).at("Songs") == "0");
+    CHECK(rowMap(empty.header).count("Length") == 0);
+
+    const library::LibraryTune& commando =
+        index->tune(test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid"));
+    for (const std::uint32_t subtune : {1u, 2u}) {
+        LikedSong song;
+        song.md5 = commando.md5;
+        song.subtune = subtune;
+        song.likedAt = subtune == 1 ? 1'700'000'000 : 1'760'000'000;
+        liked.like(song);
+    }
+    LikedSong gone;
+    gone.md5 = *library::Md5::fromHex(std::string(32, 'e'));
+    gone.likedAt = 1'770'000'000;
+    liked.like(gone);
+    const auto rows = rowMap(likedSongsDetails(index.get(), liked).header);
+    CHECK(rows.at("Songs") == "3");
+    CHECK(rows.at("Tunes") == "2");
+    CHECK(rows.at("Not in the collection") == "1");
+    CHECK(rows.at("Length").find("1 of unknown length") != std::string::npos);
+    // Newest first in the list: the last liked is the one outside the collection.
+    CHECK(rows.at("Last liked") == "2026-02-02");
+    CHECK(rows.at("First liked") == "2023-11-14");
+}
+
 } // namespace
 } // namespace flipsid::ui

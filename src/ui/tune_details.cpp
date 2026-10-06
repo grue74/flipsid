@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -434,6 +435,56 @@ TuneDetails folderDetails(const LibraryIndex& index, std::uint32_t folder)
         if (const auto entry = stil->findDirectory(f.path)) {
             details.stil = stilSections(*entry);
         }
+    }
+    return details;
+}
+
+TuneDetails likedSongsDetails(const LibraryIndex* index, const LikedSongs& liked)
+{
+    TuneDetails details;
+    details.empty = false;
+    details.folder = true;
+    details.title = "Liked Songs";
+    const auto& songs = liked.songs();
+    addRow(details.header, "Songs", groupedNumber(songs.size()));
+    std::vector<library::Md5> tunes;
+    std::uint64_t totalMs = 0;
+    std::size_t unknownLengths = 0;
+    std::size_t outside = 0;
+    for (const LikedSong& song : songs) {
+        tunes.push_back(song.md5);
+        const auto found = index != nullptr ? index->findMd5(song.md5) : std::span<const std::uint32_t>();
+        if (found.empty()) {
+            ++outside;
+            ++unknownLengths;
+            continue;
+        }
+        if (const auto ms = index->lengthMs(index->tune(found.front()), song.subtune)) {
+            totalMs += *ms;
+        } else {
+            ++unknownLengths;
+        }
+    }
+    std::ranges::sort(tunes, [](const library::Md5& a, const library::Md5& b) { return a.hex() < b.hex(); });
+    const auto distinct = static_cast<std::size_t>(std::ranges::distance(tunes.begin(), std::unique(tunes.begin(), tunes.end())));
+    if (distinct != songs.size()) {
+        addRow(details.header, "Tunes", groupedNumber(distinct));
+    }
+    if (!songs.empty()) {
+        std::string length = formatSongLength(static_cast<std::uint32_t>(
+            std::min<std::uint64_t>(totalMs, std::numeric_limits<std::uint32_t>::max())));
+        if (unknownLengths > 0) {
+            length += " and " + groupedNumber(unknownLengths) + " of unknown length";
+        }
+        addRow(details.header, "Length", length);
+    }
+    if (outside > 0) {
+        addRow(details.header, "Not in the collection", groupedNumber(outside), false, false, true);
+    }
+    if (!songs.empty()) {
+        // Newest first; the dates as ISO 8601 has them, without the time.
+        addRow(details.header, "Last liked", isoUtc(songs.front().likedAt).substr(0, 10));
+        addRow(details.header, "First liked", isoUtc(songs.back().likedAt).substr(0, 10));
     }
     return details;
 }

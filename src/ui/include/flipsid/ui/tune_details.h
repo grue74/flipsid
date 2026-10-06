@@ -14,6 +14,7 @@
 #include <flipsid/library/library_index.h>
 #include <flipsid/library/tune_info.h>
 #include <flipsid/player/player.h>
+#include <flipsid/playlist/liked_songs.h>
 
 #include <cstdint>
 #include <span>
@@ -79,6 +80,9 @@ TuneDetails tuneDetails(const library::LibraryIndex& index, std::uint32_t tune,
 // A folder from the index: its path, how many tunes it has, and its STIL entry (usually
 // about the composer).
 TuneDetails folderDetails(const library::LibraryIndex& index, std::uint32_t folder);
+// The Liked Songs folder's summary, as a folder's: how many songs and tunes, their
+// length, how many the collection doesn't have, and when the first and last were liked.
+TuneDetails likedSongsDetails(const library::LibraryIndex* index, const LikedSongs& liked);
 // The tune the player has loaded, when the index doesn't have it (index may be null).
 TuneDetails playingDetails(const TuneInfo& tune, const library::LibraryIndex* index,
                            std::uint32_t defaultLengthMs);

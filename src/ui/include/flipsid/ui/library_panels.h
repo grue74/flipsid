@@ -157,6 +157,7 @@ private:
     std::uint32_t defaultLengthMs_ = 0;
     bool showsSelection_ = false;
     bool showsPlaying_ = false;
+    std::shared_ptr<const LikedSongs> liked_;
     bool followPlayback_ = false;   // the toggle
     bool followingPlayback_ = false; // showing what plays, until the next selection
     bool shownFollowing_ = false;    // what details_ was made for
