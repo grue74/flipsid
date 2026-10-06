@@ -388,7 +388,8 @@ Findings from looking at DeepSID's source (2026-09):
   separator (a classic Mac OS leftover).
 - JSIDPlay2's own reSIDfp is Antti Lankila's original model with presets such as
   `FilterAlankila6581R4AR_3789`. libsidplayfp's reSIDfp has since moved to a newer model
-  (Leandro Nini), so those presets can't be copied over as numbers.
+  (Leandro Nini), so those presets can't be copied over as numbers; they could be fitted
+  instead (§2.4, "Chip presets", and #239).
 
 Plan and status:
 
@@ -661,6 +662,33 @@ No R1/R2/R3/R4/R4AR presets exist for libsidplayfp's reSIDfp or for classic reSI
 MOS6581R3, MOS6581R4 and CSG8580R5 (no R1, R4AR or 6582). Chips of one revision differ
 about as much as revisions do, so each preset is **named after the chip it was fitted
 to**, and "6581R3 (SOASC)" means SOASC's R3, not every R3.
+
+**resid-fp's community presets (#239, researched 2026-10-06, not built) [OPEN]**: Antti
+Lankila's resid-fp (sidplay2-fp, 2007–2009) had 22 6581 presets and 2 8580 ones by Grue,
+Trurl, LordNightmare, ZrX, Nata, KruLLo, Enigma and Alankila, each fitted to one real
+chip's measured cutoff sweep (the chips' date codes in their names, e.g. Grue's
+6581R4AR 3488).
+
+- The data: `sidplay2.ini` and the raw measurements (`fc-curves/`, FC → Hz every 8 steps,
+  one folder per contributor, with `chips.txt` and the fitting scripts) in
+  github.com/martinpiper/C64Public, `MusicStudio2/RESID-FP/trunk/`; JSIDPlay2 still ships
+  the presets (`jsidplay2.ini`) with a Java port of the old model.
+- The old model: the 6581's cutoff from four values ("Type3": 1 / (2π · 470 pF ·
+  (BaseResistance ∥ (MinimumFETResistance + Offset / Steepness^dac(FC))))), plus
+  distortion values that are nearly the same in every preset; the 8580's a line,
+  f = K · FC + B. So each preset is in effect one cutoff curve.
+- They can't be mapped onto today's reSIDfp: its 6581 filter is a transistor-level model
+  with one usable knob per chip (the curve; the range is process-wide, see above).
+- What's feasible (about 1–1.5 days): **fit** reSIDfp's curve and reSID's bias to each
+  preset's measured curve, with the tooling the SOASC presets were fitted with, and offer
+  the ones that fit well as more chip presets ("6581R4AR 3488 (Grue)"), in a group of
+  their own. One knob can't follow a curve's shape: the extreme presets (ZrX 3684, Trurl
+  R4AR 3789 and R3 4885, Enigma 4885) will likely fit badly and stay out, and the old
+  model's distortion doesn't carry over. Each fit's error goes in the notes.
+- Not chosen: bringing the old model back as a third engine (3–6 days, about +100 KB a
+  build; GPL-2.0-or-later, so the licence allows it), since libsidplayfp replaced it for
+  accuracy.
+- Found by reading the sources; nothing was run.
 
 | Preset | The chip | reSIDfp | reSID (`filter8580new.cc`) |
 |---|---|---|---|
@@ -2466,6 +2494,8 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
 - **Export to WAV/FLAC**: render tunes or whole playlists to files.
 - **HVSC download and update**: fetch HVSC and apply `#NN` update packages in the app.
 - **Chip heuristic** for tunes whose header says unknown/either (§4.2).
+- **Community chip presets** (#239): resid-fp's measured chips by Grue, Trurl and others,
+  fitted to reSIDfp's curve and reSID's bias (§2.4, "Chip presets").
 - **Selectable reSID filter model** (#204): `filter.cc` (the JSIDPlay2/DeepSID sound, with
   the Light/Average/Dark 8580 option) next to `filter8580new.cc` as a per-profile
   setting. Needs reSID built twice in separate namespaces (~+180 KB per architecture) or
