@@ -1888,7 +1888,9 @@ Keys **[PROPOSED]**:
 - **Tab** (user request, 2026-10-06) goes round the Browser's filter box, the Browser's
   list, the Playlist's filter box and the Playlist's list, Shift+Tab backwards, from a
   filter box being typed in too; hidden panels (a side, an empty playlist's filter) are
-  passed over. The Settings window and popups keep Tab for their fields. The app owns
+  passed over. Entering a list selects the row it last had itself (the Browser's even
+  after another panel moved its cursor), or its first row. The Settings window and popups
+  keep Tab for their fields. The app owns
   the Tab key for it, since ImGui's navigation reads Shift+Tab from the key alone.
 - The single keys take over from ImGui's keyboard navigation (Up/Down still navigate)
   and are ignored while text is typed. Without a tune only F and L work; Esc does nothing while a popup or drag is active, or when already stopped.

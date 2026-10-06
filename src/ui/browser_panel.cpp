@@ -371,6 +371,7 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
         return;
     }
     cursor_ = rows[row];
+    ownRow_ = cursor_;
     const LibraryIndex& index = *tree_.index();
     if (cursor_->kind == BrowserRow::Kind::LikedFolder) {
         LibrarySelection liked;
@@ -1246,6 +1247,17 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
             if (focusList_) {
                 ImGui::SetWindowFocus();
                 focusList_ = false;
+            }
+            if (restoreOwnRow_) {
+                restoreOwnRow_ = false;
+                std::optional<std::size_t> row = ownRow_ ? tree_.findRow(*ownRow_) : std::nullopt;
+                if (!row && !tree_.rows().empty()) {
+                    row = 0;
+                }
+                if (row) {
+                    select(*row, selection);
+                    scrollToCursor_ = true;
+                }
             }
             if (scrollToTop_) {
                 ImGui::SetScrollY(0.0f);

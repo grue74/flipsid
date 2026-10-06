@@ -608,11 +608,25 @@ TEST_CASE("library panels: Tab goes round the Browser's and the Playlist's filte
     CHECK(at() == "browser filter");
     tab(false);
     CHECK(at() == "browser list");
+    // Nothing was selected there: its first row is.
+    REQUIRE(f.window.selection().selected().has_value());
+    CHECK(f.window.selection().source() == SelectionModel::Source::Browser);
+    const LibrarySelection browserRow = *f.window.selection().selected();
     tab(false);
     CHECK(at() == "playlist filter");
     tab(false);
     CHECK(at() == "playlist list");
+    // The playlist's first entry, as it had none.
+    CHECK(f.window.selection().source() == SelectionModel::Source::Playlist);
+    CHECK(f.selectedPath() == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
     tab(false);
+    CHECK(at() == "browser filter");
+    tab(false);
+    CHECK(at() == "browser list");
+    // The Browser's own row again, not the playlist's tune.
+    CHECK(f.window.selection().source() == SelectionModel::Source::Browser);
+    CHECK(*f.window.selection().selected() == browserRow);
+    tab(true);
     CHECK(at() == "browser filter");
     tab(true);
     CHECK(at() == "playlist list");

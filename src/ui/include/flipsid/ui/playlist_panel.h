@@ -52,7 +52,8 @@ public:
               SelectionModel& selection, PlaylistSides& sides, Commands& commands);
 
     // Tab's stops (MainWindow): the keys go to the filter box (when there is one: the
-    // playlist isn't empty), or to the list, next frame.
+    // playlist isn't empty), or to the list, next frame, which selects the row it had last
+    // (or its first shown row).
     void focusFilter() { focusFilter_ = true; }
     void focusList() { focusList_ = true; }
     bool hasFilter() const { return playlist_ && !playlist_->entries.empty(); }

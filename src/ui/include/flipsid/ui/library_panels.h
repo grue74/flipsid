@@ -88,8 +88,14 @@ public:
     // What the filter box shows; the caller runs the filter.
     void setFilterText(std::string_view text);
     // Tab's stops (MainWindow): the keys go to the filter box, or to the list, next frame.
+    // The list goes back to the row it last selected (another panel's selection may have
+    // moved its cursor since), or selects its first row.
     void focusFilter() { focusFilter_ = true; }
-    void focusList() { focusList_ = true; }
+    void focusList()
+    {
+        focusList_ = true;
+        restoreOwnRow_ = true;
+    }
 
 private:
     void syncSelection(const SelectionModel& selection);
@@ -125,6 +131,8 @@ private:
     std::string shownFilter_; // the text of the filter the rows are for
     bool focusList_ = false;
     bool focusFilter_ = false;
+    bool restoreOwnRow_ = false;
+    std::optional<BrowserRow> ownRow_; // the row the Browser itself selected last
     int pageRows_ = 10; // rows in view, for Page Up/Down
     // Formatted rows of the tree's index; cleared with a new one, or when it grows too big.
     std::unordered_map<std::uint32_t, TuneRowText> rowTexts_;

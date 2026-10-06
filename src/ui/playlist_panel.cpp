@@ -763,6 +763,18 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                 // The table's own scrolling window, where the keys are handled.
                 ImGui::SetWindowFocus();
                 focusList_ = false;
+                std::optional<std::size_t> row;
+                if (cursor_ && std::ranges::binary_search(shown_, *cursor_)) {
+                    row = cursor_;
+                } else if (!shown_.empty()) {
+                    row = shown_.front();
+                }
+                if (row) {
+                    selected_ = {*row};
+                    anchor_ = *row;
+                    selectRow(*row, selection);
+                    scrollToCursor_ = true;
+                }
             }
             const float digit = ImGui::CalcTextSize("0").x;
             ImGui::TableSetupScrollFreeze(0, 1);
