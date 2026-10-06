@@ -4,6 +4,9 @@
 # C64 KERNAL/BASIC/CHARGEN ROM images (copyrighted, user-supplied)
 /roms/
 
+# User banners
+/gfx/
+
 # External libraries: clones fetched by lib/fetch_externals.sh are ignored; the scripts and
 # our CMake wrappers (lib/cmake/<lib>/) are tracked
 /lib/*
