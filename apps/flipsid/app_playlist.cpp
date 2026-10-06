@@ -10,6 +10,7 @@
 #include <flipsid/library/md5.h>
 #include <flipsid/library/tune_info.h>
 #include <flipsid/log/log.h>
+#include <flipsid/player/file_name_subtune.h>
 #include <flipsid/ui/library_panels.h>
 
 #include <algorithm>
@@ -396,7 +397,16 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
     logInfo("playlist: %zu dropped files in %.0f ms%s", tunes.size(),
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
             skipped != 0 ? (", " + std::to_string(skipped) + " skipped (not SID tunes)").c_str() : "");
-    const bool several = std::ranges::any_of(tunes, [](const ui::WholeTune& t) { return t.songs > 1; });
+    // "Tune.10.sid": the file's name already says which subtune (#208).
+    for (ui::WholeTune& tune : tunes) {
+        const std::string& file = tune.entry.file.empty() ? tune.entry.hvscPath : tune.entry.file;
+        if (const auto named = subtuneFromFileName(file); named && *named >= 1 && *named <= tune.songs) {
+            tune.named = *named;
+        }
+    }
+    const bool several = std::ranges::any_of(tunes, [](const ui::WholeTune& t) {
+        return t.songs > 1 && t.named == 0;
+    });
     if (several) {
         // Tunes with several subtunes: which of them is the user's to say.
         mainWindow_.playlistPanel().askHowToAdd(std::move(tunes), before, play, at);
@@ -406,6 +416,12 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
         ui::Commands commands;
         commands.addToPlaylist = ui::PlaylistAdd{{}, before, play};
         for (const ui::WholeTune& tune : tunes) {
+            if (tune.named != 0) {
+                PlaylistEntry entry = tune.entry;
+                entry.subtune = tune.named;
+                commands.addToPlaylist->entries.push_back(std::move(entry));
+                continue;
+            }
             for (PlaylistEntry& entry : ui::allSubtunes(tune.entry, tune.songs)) {
                 commands.addToPlaylist->entries.push_back(std::move(entry));
             }

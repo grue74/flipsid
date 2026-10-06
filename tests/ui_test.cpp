@@ -412,7 +412,8 @@ TEST_CASE("ui: the player's keys")
     CHECK(press(imgui, window, playing, ImGuiKey_LeftArrow).previousSubtune);
     CHECK(press(imgui, window, playing, ImGuiKey_RightArrow).nextSubtune);
 
-    CHECK(press(imgui, window, playing, ImGuiKey_Tab).toggleEngine);
+    // Tab is ImGui's navigation's: it doesn't compare the engines any more.
+    CHECK_FALSE(press(imgui, window, playing, ImGuiKey_Tab).toggleEngine);
 
     // A seek makes the player busy at once (it holds the output) until the new position
     // is heard. Before that, a second press adds up.
@@ -431,7 +432,7 @@ TEST_CASE("ui: the player's keys")
     CHECK(*back10.seekMs == 73'500u);
 }
 
-TEST_CASE("ui: without a tune, only the engine toggle works")
+TEST_CASE("ui: without a tune, only the modes work")
 {
     HeadlessImGui imgui;
     MainWindow window;
@@ -442,7 +443,6 @@ TEST_CASE("ui: without a tune, only the engine toggle works")
     CHECK_FALSE(press(imgui, window, empty, ImGuiKey_Space).playPause);
     CHECK_FALSE(press(imgui, window, empty, ImGuiKey_Escape).stop);
     CHECK_FALSE(press(imgui, window, empty, ImGuiMod_Shift | ImGuiKey_RightArrow).seekMs);
-    CHECK(press(imgui, window, empty, ImGuiKey_Tab).toggleEngine);
     // A mode, like the engine.
     CHECK(press(imgui, window, empty, ImGuiKey_F).playForever.has_value());
 }

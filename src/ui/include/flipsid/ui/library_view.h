@@ -58,6 +58,9 @@ struct WholeTune {
     PlaylistEntry entry; // subtune 0
     std::uint32_t songs = 1;
     std::uint32_t startSong = 1;
+    // The subtune its file's name asks for ("Tune.10.sid", #208), within songs: that one
+    // is added as it is, never asked about. 0: none.
+    std::uint32_t named = 0;
 };
 
 struct LibraryView {

@@ -410,7 +410,7 @@ Plan and status:
   Ninja, Laxity's Close to You and Jammer's Advanced Chemistry on the 8580, LMan's Blade
   Runner on two 8580s), 60 s each with both engines (resample, default filter settings),
   matched to −21 LUFS, into `out/ab/`, with a blind X/Y copy and `KEY.txt`. In the app,
-  Tab switches engines (§5).
+  The Engine panel's Compare button switches engines (§5; Tab until 2026-10-06).
 - **Default engine: reSIDfp** (user decision, 2026-10-05, §10). In the A/B set it was
   clearly better on a couple of tunes, and classic reSID's default filter settings are
   off. Classic reSID stays as the second engine, selectable per profile.
@@ -1341,7 +1341,7 @@ emulates them) but headers only say PAL or NTSC, so they'd be advanced choices l
   `Settings::engine` is gone, an old file's `engine` group is kept unused like any
   unknown member, and nothing is migrated: tunes play with the built-ins until the user
   makes profiles.
-- **A/B (Tab)** is a comparison, not an edit: what plays uses the other engine than its
+- **A/B (the Engine panel's Compare button; Tab until 2026-10-06)** is a comparison, not an edit: what plays uses the other engine than its
   profile's, for every tune, until Tab again. Not saved. A first piece of #211's live
   overrides. **[PROPOSED]**
 - **The Engine panel is the profile editor** (decided with the user, 2026-10-03; §5).
@@ -1708,8 +1708,17 @@ One binary file for the configured collection root **[PROPOSED]**:
 ### 4.6 C64 ROMs
 
 libsidplayfp plays most tunes without the C64 KERNAL, BASIC and CHARGEN ROMs, but BASIC
-RSIDs and a few other tunes need them. The ROMs are copyrighted, so they're **never
-bundled**. The user can point the app at a ROM directory in the VICE layout (e.g.
+RSIDs and a few other tunes need them. Until 2026-10-06 they were **never bundled**, as
+they're copyrighted. **Changed (user decision, 2026-10-06, #233)**: flipSID ships them,
+as VICE does, as **separate files beside the app**, not compiled in, so a distributor
+(e.g. Debian) can leave them out: `Contents/Resources/roms/C64/` on macOS, `roms\C64\`
+beside the exe on Windows, `share/flipsid/roms/C64/` on Linux. They're used when
+Settings has no ROM folder; a folder of the user's wins. Where the build gets the files
+(committed, or fetched from VICE's repository) is **[OPEN]**. Not built yet.
+- Hand test (2026-10-06): with no ROM folder the log says "C64 ROMs: none", so nothing was
+  bundled. The tunes in `custom/tests/sids-require-system-roms/` are RSIDs without the
+  BASIC flag, which run on libsidplayfp's stub KERNAL (a jump table, not a ROM image);
+  `/DEMOS/Commodore/Commodore_Users_Guide_PAL_BASIC.sid` is silent without ROMs. The user can point the app at a ROM directory in the VICE layout (e.g.
 `C64/kernal-901227-03.bin`, `C64/basic-901226-01.bin`, `C64/chargen-901225-01.bin`). A
 local `roms/` directory in the repo is git-ignored for development.
 
@@ -1795,7 +1804,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
-| Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Tab compares with the other engine, said under the toggle |
+| Engine (right, bottom) | Since #150 the profile editor (§4.2): the profile (the playing one, marked ▶, until another is picked), Duplicate, Delete and its name; built-ins are read-only ("Duplicate it to make one you can change"). Then the reSIDfp / reSID toggle, sampling and only what the engine supports: fast sampling and dither (reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited), clock (Auto / PAL / NTSC), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, or reSID's bias; changing one makes the preset Custom. "Reset to defaults" (the chip's, keeping the name). A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the clock for unknown clocks. Sliders apply on release, the rest at once. Under the toggle, "Compare with reSID" (or reSIDfp) plays the tune with the other engine without changing the profile, and "Back" ends it (Tab did until 2026-10-06, removed at the user's request) |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute. Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
@@ -1852,7 +1861,6 @@ Keys **[PROPOSED]**:
 | Key | Action |
 |---|---|
 | Space | Play / pause |
-| Tab | Switch engine (the A/B toggle) |
 | Left / Right | Previous / next subtune (in the Browser: close / open a folder) |
 | Shift+Left / Shift+Right | Seek −10 s / +10 s; they repeat when held and add up |
 | F | Play forever on / off (M2) |
@@ -1862,9 +1870,8 @@ Keys **[PROPOSED]**:
 | Cmd+, / Ctrl+, | Settings (M2) |
 | Cmd+Q / Ctrl+Q | Quit |
 
-- The single keys take over from ImGui's keyboard navigation (Up/Down still navigate; Tab
-  no longer moves the focus) and are ignored while text is typed. Without a tune only Tab
-  and F work; Esc does nothing while a popup or drag is active, or when already stopped.
+- The single keys take over from ImGui's keyboard navigation (Up/Down and Tab still
+  navigate) and are ignored while text is typed. Without a tune only F and L work; Esc does nothing while a popup or drag is active, or when already stopped.
 - **Browser keys**: arrows, Page Up/Down and Home/End move; Left and Right close and open
   folders instead of changing subtunes (elsewhere they still change subtunes;
   Shift+arrows and Space are unchanged); Enter plays; Down or Enter in the filter box

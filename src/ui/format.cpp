@@ -527,7 +527,7 @@ PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile
     if (profile.abEngine) {
         status.details += "\n\nComparing: playing with " +
                           std::string(engineName(*profile.abEngine)) +
-                          " instead of the profile's engine (Tab switches back)";
+                          " instead of the profile's engine (the Engine panel's Back ends it)";
     }
     return status;
 }

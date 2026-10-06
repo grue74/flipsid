@@ -359,11 +359,24 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     if (player.switchingEngine) {
         textDim("Switching\xE2\x80\xA6 the new engine is catching up with the tune.");
     } else if (view.playing.abEngine) {
-        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram),
-                           "Comparing: playing with %s (Tab switches back).",
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Comparing: playing with %s.",
                            engineName(*view.playing.abEngine).data());
-    } else {
-        textDim("Tab plays the tune with the other engine, to compare.");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Back")) {
+            commands.toggleEngine = true;
+        }
+        ImGui::SetItemTooltip("Play with the profile's engine again");
+    } else if (player.tune) {
+        // A comparison, not an edit: the profile keeps its engine (DESIGN §4.2).
+        const Engine other = profile.engine.engine == Engine::ReSidFp ? Engine::ReSid : Engine::ReSidFp;
+        char label[48];
+        std::snprintf(label, sizeof(label), "Compare with %s", engineName(other).data());
+        if (ImGui::SmallButton(label)) {
+            commands.toggleEngine = true;
+        }
+        ImGui::SetItemTooltip("Plays the tune with the other engine for a moment, without changing "
+                              "the profile");
     }
     ImGui::Spacing();
 

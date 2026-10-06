@@ -361,12 +361,10 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
         return;
     }
     // Over ImGui's keyboard navigation, which would otherwise take Space to press the
-    // focused button, Tab to move the focus and the arrows to move between widgets: these
-    // routes make the player the keys' owner, and navigation only reads unowned keys.
+    // focused button and the arrows to move between widgets: these routes make the player
+    // the keys' owner, and navigation only reads unowned keys. Tab is navigation's again
+    // (it compared the engines until 2026-10-06; the Engine panel has a button for that).
     constexpr ImGuiInputFlags keys = ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_RouteOverFocused;
-    if (ImGui::Shortcut(ImGuiKey_Tab, keys)) {
-        commands.toggleEngine = true;
-    }
     // A mode, like the engine: it works without a tune too.
     if (ImGui::Shortcut(ImGuiKey_F, keys)) {
         commands.playForever = !player.songEnd.playForever;

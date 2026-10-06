@@ -57,7 +57,7 @@ struct OutputView {
 struct ProfilesView {
     const ProfileSet* profiles = nullptr; // null: none to edit (the panel says so)
     // The profile what plays was resolved to (no id when nothing plays), why, and the A/B
-    // comparison (Tab), for the panel and the status bar.
+    // comparison (the Engine panel's Compare button), for the panel and the status bar.
     PlayingProfile playing;
 };
 

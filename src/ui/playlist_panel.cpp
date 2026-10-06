@@ -3,6 +3,7 @@
 
 #include "widgets.h"
 
+#include <flipsid/player/file_name_subtune.h>
 #include <flipsid/library/search.h>
 #include <flipsid/library/text_fold.h>
 #include <flipsid/ui/browser_tree.h>
@@ -189,6 +190,18 @@ void PlaylistPanel::askHowToAdd(std::vector<WholeTune> tunes, std::optional<std:
 std::optional<PlaylistAdd> PlaylistPanel::resolveDrop(std::vector<PlaylistEntry> entries,
                                                       std::optional<std::size_t> before)
 {
+    // A whole tune whose file's name names a subtune ("Tune.10.sid", #208) is that one.
+    for (PlaylistEntry& entry : entries) {
+        if (entry.subtune != 0) {
+            continue;
+        }
+        const std::string& name = entry.file.empty() ? entry.hvscPath : entry.file;
+        if (const auto named = subtuneFromFileName(name); named && *named >= 1) {
+            if (*named <= songsOf(entry).first) {
+                entry.subtune = *named;
+            }
+        }
+    }
     // Whole tunes with several subtunes in them: the user says which.
     std::vector<WholeTune> whole;
     bool several = false;
@@ -241,6 +254,14 @@ void PlaylistPanel::drawHowToAdd(Commands& commands)
         std::vector<PlaylistEntry> all;
         std::vector<PlaylistEntry> starts;
         for (const WholeTune& tune : how.tunes) {
+            if (tune.named != 0) {
+                // Its file's name picked it: the same either way.
+                PlaylistEntry named = tune.entry;
+                named.subtune = tune.named;
+                all.push_back(named);
+                starts.push_back(std::move(named));
+                continue;
+            }
             for (PlaylistEntry& entry : allSubtunes(tune.entry, tune.songs)) {
                 all.push_back(std::move(entry));
             }

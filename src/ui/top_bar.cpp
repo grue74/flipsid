@@ -291,7 +291,17 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         if (at.x < end) {
             ImDrawList* draw = ImGui::GetWindowDrawList();
             draw->PushClipRect(ImVec2(after, window.y), ImVec2(end, window.y + windowSize.y), false);
+            // Nearest-pixel sampling for the image alone. The OpenGL backend binds a sampler
+            // object of its own (linear), which overrides the texture's own filter, so it's
+            // asked through ImGui's sampler callbacks, and back to linear after.
+            const ImGuiPlatformIO& io = ImGui::GetPlatformIO();
+            if (io.DrawCallback_SetSamplerNearest != nullptr) {
+                draw->AddCallback(io.DrawCallback_SetSamplerNearest, nullptr);
+            }
             draw->AddImage(banner_, at, ImVec2(at.x + bannerWidth, at.y + tall));
+            if (io.DrawCallback_SetSamplerLinear != nullptr) {
+                draw->AddCallback(io.DrawCallback_SetSamplerLinear, nullptr);
+            }
             draw->PopClipRect();
         }
     }
