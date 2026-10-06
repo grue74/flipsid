@@ -685,10 +685,19 @@ chip's measured cutoff sweep (the chips' date codes in their names, e.g. Grue's
   their own. One knob can't follow a curve's shape: the extreme presets (ZrX 3684, Trurl
   R4AR 3789 and R3 4885, Enigma 4885) will likely fit badly and stay out, and the old
   model's distortion doesn't carry over. Each fit's error goes in the notes.
-- Not chosen: bringing the old model back as a third engine (3–6 days, about +100 KB a
-  build; GPL-2.0-or-later, so the licence allows it), since libsidplayfp replaced it for
-  accuracy.
-- Found by reading the sources; nothing was run.
+- The other way (#240, the user's idea): the old model itself as a third engine, which
+  takes the presets as they are. No Java conversion is needed: **libsidplayfp 0.1.1**
+  (git tag `0.1.1`, 2011-07-10) is the last version with Lankila's original resid-fp, in
+  `builders/residfp-builder/residfp/` (class `SIDFP`; `FilterFP::set_type3_properties()`,
+  `set_type4_properties()`, `set_distortion_properties()`), about 3,000 lines of C++, GPL-2.0-
+  or-later. Its builder takes a filter definition with exactly the presets' fields.
+  Commit `997e64f6` ("Port jsiplay2's residfp", in 0.2.0) replaced it. It would come in as
+  a pinned clone at that tag with a sidbuilder of ours, as classic reSID did (M1):
+  about 2–4 days; risks are 2011 code on today's compilers, the upstream fixes it lacks,
+  and its size (guessed 60–100 KB a build) against §2.5's budget.
+- Which (fitting, the old engine, or both) is **[OPEN]**: fitting is cheaper and shows how
+  close today's reSIDfp gets; the old engine gives those chips' sidplay2-fp sound exactly.
+- Found by reading the sources (both histories); nothing was built or run.
 
 | Preset | The chip | reSIDfp | reSID (`filter8580new.cc`) |
 |---|---|---|---|
@@ -2496,6 +2505,8 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
 - **Chip heuristic** for tunes whose header says unknown/either (§4.2).
 - **Community chip presets** (#239): resid-fp's measured chips by Grue, Trurl and others,
   fitted to reSIDfp's curve and reSID's bias (§2.4, "Chip presets").
+- **Lankila's original reSID-fp as a third engine** (#240): libsidplayfp 0.1.1's
+  resid-fp, which takes those presets as they are (§2.4, "Chip presets").
 - **Selectable reSID filter model** (#204): `filter.cc` (the JSIDPlay2/DeepSID sound, with
   the Light/Average/Dark 8580 option) next to `filter8580new.cc` as a per-profile
   setting. Needs reSID built twice in separate namespaces (~+180 KB per architecture) or
