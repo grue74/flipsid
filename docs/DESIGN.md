@@ -3247,6 +3247,13 @@ most worth a look. Each names the section with the details.
 - Fit the community presets onto reSIDfp and reSID too (#239), now that the Lankila engine
   plays them as they are (§2.4)? **[OPEN]**
 - Add Lankila to the A/B listening set (`render_ab.sh`)? **[OPEN]**
+- More editable Lankila values and JSIDPlay2's later resid-fp changes (#245, future):
+  every value sidplay2.ini's presets set is editable; not yet the 8580's voice
+  nonlinearity (fixed at 1.0, as sidplay2-fp had it), DistortionCFThreshold (in every 6581
+  section, unread by 0.1.1), the model's built-in constants (470 pF caps, resonance curve,
+  combined-waveform tables, output RC filter), or JSIDPlay2's ResonanceFactor and any
+  fixes since 2011. Fixes would come as more checked configure-time patches, new values
+  with today's sound as their default. **[OPEN]**
 - Power-on delay fixed per tune from its MD5 (§3, §10). **[PROPOSED]**
 - Engine switch costs: 10 ms crossfade, 100 ms lead, and a fast-forward from the subtune's
   start, so a switch late in a tune is heard seconds later (§3). **[PROPOSED]**
