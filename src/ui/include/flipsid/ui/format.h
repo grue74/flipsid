@@ -43,8 +43,9 @@ std::string_view stateName(PlayState state);       // "Playing", ...
 // fast, dither, filter on, 6581R3 (SOASC), 6581 bias 700 mV, chip 6581, clock PAL, mono".
 // For a forced chip only its model's presets and values; for Auto both. A preset other
 // than Default is named ("8580 custom" when edited by hand). Lankila names its own presets,
-// and spells out a custom model's values. reSID's passband and resampler gain and reSIDfp's
-// experimental values appear only when changed ("passband 15000 Hz", "DAC leakage 0.50").
+// and spells out a custom model's values. reSID's passband, resampler gain and external
+// filter and reSIDfp's experimental values appear only when changed ("passband 15000 Hz",
+// "no external filter", "DAC leakage 0.50").
 std::string engineSummary(const EngineSettings& settings);
 
 // A profile's sound in a line, as engineSummary() says it for the profile's model, without
@@ -74,7 +75,7 @@ std::string lankilaValuesText(const Lankila8580& values);
 std::string cutoffText(double hz);
 
 // Where Lankila's filter cuts off for a model at the FC values the Engine panel shows
-// (lankilaCutoffHz()): "249 Hz, 1.06 kHz, 21.0 kHz". model is Mos6581 or Mos8580.
+// (lankilaCutoffHz()): "176 Hz, 793 Hz, 14.8 kHz". model is Mos6581 or Mos8580.
 inline constexpr unsigned lankilaCutoffFcs[] = {0, 1024, 2047};
 std::string lankilaCutoffsText(const LankilaSettings& settings, ChipModel model);
 

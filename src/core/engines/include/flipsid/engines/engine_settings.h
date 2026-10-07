@@ -203,6 +203,11 @@ struct ReSidSettings {
     // The resampler's passband (Hz) and gain (%), residPassbandRange and residGainRange.
     double passband = 20000.0;
     double resamplerGain = 97.0;
+    // reSID's model of the C64's output stage (extfilt.h: a ~16 kHz low-pass, then a
+    // ~16 Hz high-pass), SID::enable_external_filter(). Off passes the chip's raw output,
+    // its DC offset included, so starts, stops and seeks click and loud tunes clip sooner.
+    // On is reSID's own default and how a C64 sounds.
+    bool externalFilter = true;
     // The SOASC presets carry values for reSIDfp and reSID alike (chip_presets.h).
     Preset6581 preset6581 = Preset6581::Default;
     Preset8580 preset8580 = Preset8580::Default;
@@ -259,8 +264,8 @@ struct EngineSettings {
     // Auto follows the tune's header (PAL when it doesn't say); the app's global setting
     // or its preferred clock for unknown headers forces one.
     ClockMode clock = ClockMode::Auto;
-    // How multi-SID tunes are mixed: SID 2 and 3 left and right (the Output panel's
-    // setting), or all in the middle.
+    // How multi-SID tunes are mixed: SID 1 leaning left and the last SID right (the Output
+    // panel's setting, ChipMix::make()), or all in the middle.
     bool stereo = true;
     // libsidplayfp accepts 8000..192000 Hz.
     std::uint32_t sampleRate = 48000;
@@ -291,8 +296,11 @@ struct EngineCaps {
     bool filterCurves;
     bool combinedWaveforms;
     bool lankilaFilter; // Lankila's per-model filter values and presets
-    bool experimental;  // reSIDfp's ReSidFpExperimental
-    bool resampler;     // reSID's resampler passband and gain
+    // Values for experimenting, which the Engine panel keeps in a section of their own:
+    // reSIDfp's ReSidFpExperimental; reSID's resampler and external filter.
+    bool experimental;
+    bool resampler;      // reSID's resampler passband and gain
+    bool externalFilter; // reSID's external filter switch
 };
 
 constexpr std::string_view engineName(Engine engine)
@@ -322,7 +330,8 @@ constexpr EngineCaps engineCaps(Engine engine)
                 .combinedWaveforms = true,
                 .lankilaFilter = false,
                 .experimental = true,
-                .resampler = false};
+                .resampler = false,
+                .externalFilter = false};
     case Engine::ReSid:
         return {.dither = true,
                 .fastSampling = true,
@@ -330,8 +339,9 @@ constexpr EngineCaps engineCaps(Engine engine)
                 .filterCurves = false,
                 .combinedWaveforms = false,
                 .lankilaFilter = false,
-                .experimental = false,
-                .resampler = true};
+                .experimental = true,
+                .resampler = true,
+                .externalFilter = true};
     case Engine::Lankila:
         return {.dither = false,
                 .fastSampling = false,
@@ -340,7 +350,8 @@ constexpr EngineCaps engineCaps(Engine engine)
                 .combinedWaveforms = false,
                 .lankilaFilter = true,
                 .experimental = false,
-                .resampler = false};
+                .resampler = false,
+                .externalFilter = false};
     }
     return {};
 }

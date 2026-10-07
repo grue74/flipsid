@@ -351,6 +351,11 @@ void ReSIDEmu::dither(bool enable)
     m_sid->setDither(enable);
 }
 
+void ReSIDEmu::externalFilter(bool enable)
+{
+    m_sid->enable_external_filter(enable);
+}
+
 void ReSIDEmu::applyBias()
 {
     // One call for both models, in volts: the 6581 adds it to its cutoff DAC's output, the

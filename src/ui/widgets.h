@@ -15,9 +15,20 @@ namespace flipsid::ui::widgets {
 
 // A row of adjacent buttons with one selected, filling the available width. Returns
 // true when the user picks another one; `selected` then holds its index. height 0 = a
-// normal frame height. tooltips: one per segment (null for none), or empty.
+// normal frame height. tooltips: one per segment (null for none), or empty; technical: a
+// second, dim part for each, as tooltipText() draws it (null or empty for none).
 bool segmented(const char* id, int& selected, std::span<const char* const> labels,
-               float height = 0.0f, std::span<const char* const> tooltips = {});
+               float height = 0.0f, std::span<const char* const> tooltips = {},
+               std::span<const char* const> technical = {});
+
+// A tooltip's text, in a tooltip already begun: `text`, then `technical` (if not empty) in
+// the theme's secondary colour after a gap, both wrapped at about 30 font sizes. The
+// Engine panel's tooltips say what a control does to the sound first, and leave the names
+// other players and the libraries use (VICE's settings, sidplay2.ini's keys, setters) to
+// the dim part, for those who know them.
+void tooltipText(std::string_view text, std::string_view technical = {});
+// The last item's tooltip in that layout, when it's hovered (as SetItemTooltip()).
+void itemTooltip(std::string_view text, std::string_view technical = {});
 
 enum class Icon {
     Play, Pause, Stop, Previous, Next, Forever, Shuffle, Repeat, RepeatOne, StopAfter,

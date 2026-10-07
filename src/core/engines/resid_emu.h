@@ -67,6 +67,8 @@ public:
     void passband(double hz) { m_passband = hz; }
     void resamplerGain(double percent) { m_resamplerGain = percent; }
     void dither(bool enable);
+    // reSID's output stage model (extfilt.h); off passes the raw output, DC included.
+    void externalFilter(bool enable);
 
 private:
     class Sid;

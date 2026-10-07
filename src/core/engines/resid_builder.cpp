@@ -55,6 +55,7 @@ libsidplayfp::sidemu* ReSIDBuilder::create()
         chip->dither(m_dither);
         chip->passband(m_passband);
         chip->resamplerGain(m_resamplerGain);
+        chip->externalFilter(m_externalFilter);
         return chip;
     } catch (const std::bad_alloc&) {
         m_errorBuffer.assign(name()).append(" ERROR: Unable to create ReSID object");
@@ -107,6 +108,12 @@ void ReSIDBuilder::dither(bool enable)
 {
     m_dither = enable;
     forEachChip([enable](ReSIDEmu& chip) { chip.dither(enable); });
+}
+
+void ReSIDBuilder::externalFilter(bool enable)
+{
+    m_externalFilter = enable;
+    forEachChip([enable](ReSIDEmu& chip) { chip.externalFilter(enable); });
 }
 
 } // namespace flipsid

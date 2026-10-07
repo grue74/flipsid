@@ -321,6 +321,10 @@ void readMembers(const json::Reader& reader, ChipModel model, SidSound& sound)
         }
         readRanged(reader, "residPassband", residPassbandRange, resid->passband);
         readRanged(reader, "residGain", residGainRange, resid->resamplerGain);
+        // Missing (an older file): on, as reSID always had it.
+        if (const auto value = reader.boolean("residExternalFilter")) {
+            resid->externalFilter = *value;
+        }
     }
     for (const ChipModel half : modelsOf(model)) {
         std::visit([&](auto& values) { readHalf(reader, values, half); }, sound.values);
@@ -428,6 +432,7 @@ void writeSoundMembers(json::Writer& writer, const SidSound& sound, ChipModel mo
         writer.boolean("dither", resid->dither);
         writer.number("residPassband", finiteOr(resid->passband, d.passband));
         writer.number("residGain", finiteOr(resid->resamplerGain, d.resamplerGain));
+        writer.boolean("residExternalFilter", resid->externalFilter);
     }
     writer.boolean("filter", sound.filter);
     if (model != ChipModel::Mos6581) {

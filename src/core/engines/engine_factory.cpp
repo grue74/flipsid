@@ -72,6 +72,7 @@ std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::str
         builder->dither(v->dither);
         builder->passband(v->passband);
         builder->resamplerGain(v->resamplerGain);
+        builder->externalFilter(v->externalFilter);
         return builder;
     }
     if (const auto* v = std::get_if<LankilaSettings>(&settings.sound.values)) {

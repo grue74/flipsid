@@ -238,6 +238,9 @@ std::string soundPart(const SidSound& sound, ChipModel model)
         std::snprintf(number, sizeof(number), ", resampler gain %g%%", resid->resamplerGain);
         text += number;
     }
+    if (resid != nullptr && !resid->externalFilter) {
+        text += ", no external filter";
+    }
     text += sound.filter ? ", filter on" : ", filter off";
     std::vector<ChipModel> models;
     if (model != ChipModel::Mos8580) {

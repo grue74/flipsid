@@ -311,6 +311,9 @@ int run(const Options& options)
                         effectiveResidPassband(resid->passband, options.rate),
                         resid->resamplerGain);
         }
+        if (resid != nullptr && !resid->externalFilter) {
+            std::printf("reSID:    external filter off (the chip's raw output, DC included)\n");
+        }
         if (const auto* v = std::get_if<ReSidFpSettings>(&sound.values);
             v != nullptr && v->experimental != ReSidFpExperimental{}) {
             std::printf("reSIDfp:  DAC leakage %g, 6581 offset %g, DC blocker %g\n",

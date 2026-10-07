@@ -67,8 +67,8 @@ struct Settings {
     std::string outputDevice; // AudioDeviceInfo::id; empty = the system default
     float volume = 1.0f;      // linear gain, 0..1 (the UI has no boost)
     bool muted = false;
-    // Multi-SID tunes with SID 2 and 3 left and right, or all in the middle (DESIGN §4.2:
-    // a profile's before #241).
+    // Multi-SID tunes with SID 1 leaning left and the last SID right (SID 2 of three in the
+    // middle), or all in the middle (DESIGN §4.2: a profile's before #241).
     bool stereo = true;
 
     // Song ends (DESIGN §4.3).

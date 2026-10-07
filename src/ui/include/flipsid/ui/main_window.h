@@ -201,7 +201,7 @@ public:
     void askSaveProfileAs() { askSaveAs_ = true; }
     void askDeleteProfile() { askDelete_ = true; }
     void askRestoreProfiles() { askRestore_ = true; }
-    // Debug actions too: the Engine panel in front with Profiles, Advanced and (reSIDfp)
+    // Debug actions too: the Engine panel in front with Profiles, Advanced and (reSIDfp, reSID)
     // Experimental open, and its profile list.
     void openAdvanced() { openAdvanced_ = true; }
     void openProfilePicker() { openPicker_ = true; }

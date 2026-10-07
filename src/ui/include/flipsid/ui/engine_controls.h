@@ -33,12 +33,15 @@ struct EngineControls {
     // The filter curves and biases only change anything with the filter on; they're
     // greyed out without it.
     bool filterTuning = false;
-    // reSIDfp's experimental values, in a section of their own after Advanced.
+    // The engine's values for experimenting, in a section of their own after Advanced:
+    // reSIDfp's ReSidFpExperimental; reSID's resampler and external filter.
     bool experimental = false;
-    // reSID's resampler passband and gain, under Advanced; greyed out unless the sound
-    // resamples (resampleTuning).
+    // reSID's resampler passband and gain, greyed out unless the sound resamples
+    // (resampleTuning).
     bool resampler = false;
     bool resampleTuning = false;
+    // reSID's external filter switch.
+    bool externalFilter = false;
 };
 
 // A profile's sound plays one model (the profile's), so only its rows are offered.

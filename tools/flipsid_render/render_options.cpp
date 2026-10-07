@@ -194,6 +194,8 @@ void printUsage(std::FILE* stream)
         "  --passband HZ                   reSID resampler passband, 0..20000 Hz (default\n"
         "                                  20000; at most 90% of half the rate)\n"
         "  --resid-gain PCT                reSID resampler gain, 90..100 % (default 97)\n"
+        "  --resid-ext-filter on|off       reSID's C64 output stage (default on); off\n"
+        "                                  passes the chip's raw output, DC offset too\n"
         "  --dac-leakage X                 reSIDfp DAC leakage, 0..1 (default 1)\n"
         "  --offset6581 X                  reSIDfp 6581 wave offset, 0..1 (default 1)\n"
         "  --dcb-res X                     reSIDfp DC blocker resistance, 0..1: 10 to\n"
@@ -223,10 +225,10 @@ void printUsage(std::FILE* stream)
         "engine are ignored, with a note. A preset (reSIDfp and reSID) sets the engine's\n"
         "values for its chip model; the curve, waveforms and bias options then change\n"
         "them, wherever they are on the line (the preset is then Custom); the passband,\n"
-        "gain and reSIDfp's experimental values aren't a preset's. Lankila's\n"
-        "presets and values work the same way; the names are those of profiles.json, and\n"
-        "the values must be in their ranges. --clock and the channels are the render's,\n"
-        "not the sound's.\n"
+        "gain, external filter and reSIDfp's experimental values aren't a preset's.\n"
+        "Lankila's presets and values work the same way; the names are those of\n"
+        "profiles.json, and the values must be in their ranges. --clock and the channels\n"
+        "are the render's, not the sound's.\n"
         "16-bit output that's scaled is rounded with triangular dither. The last line is\n"
         "machine-readable: loudness (LUFS) before scaling, gain (dB), true peak after\n"
         "scaling (dBTP) and clipped samples.\n",
@@ -297,6 +299,7 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     bool lankilaGiven = false;
     std::optional<double> passband;
     std::optional<double> residGain;
+    std::optional<bool> residExtFilter;
     std::optional<double> dacLeakage;
     std::optional<double> offset6581;
     std::optional<double> dcbRes;
@@ -490,6 +493,15 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
             if (!takeOptionalNumber(residGain)) {
                 return Parsed::Error;
             }
+        } else if (arg == "--resid-ext-filter") {
+            if (!take(text)) {
+                return Parsed::Error;
+            }
+            const std::string_view v = text;
+            if (v != "on" && v != "off") {
+                return fail("--resid-ext-filter: '" + std::string(v) + "' isn't on or off");
+            }
+            residExtFilter = v == "on";
         } else if (arg == "--dac-leakage") {
             if (!takeOptionalNumber(dacLeakage)) {
                 return Parsed::Error;
@@ -574,6 +586,7 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
         r->dither = dither;
         r->passband = passband.value_or(r->passband);
         r->resamplerGain = residGain.value_or(r->resamplerGain);
+        r->externalFilter = residExtFilter.value_or(r->externalFilter);
         applyChip(*r, ChipModel::Mos6581, preset6581, chip6581);
         applyChip(*r, ChipModel::Mos8580, preset8580, chip8580);
     } else if (auto* l = std::get_if<LankilaSettings>(&s.sound.values)) {
@@ -592,6 +605,9 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
         ignored(passband && residGain ? "--passband and --resid-gain"
                 : passband            ? "--passband"
                                       : "--resid-gain");
+    }
+    if (engine != Engine::ReSid && residExtFilter) {
+        ignored("--resid-ext-filter");
     }
     if (engine != Engine::ReSidFp && experimental) {
         ignored("--dac-leakage, --offset6581 and --dcb-res");

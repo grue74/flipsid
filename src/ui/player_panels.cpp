@@ -34,6 +34,7 @@
 namespace flipsid::ui {
 namespace {
 
+using widgets::itemTooltip;
 using widgets::rowLabel;
 using widgets::textDim;
 
@@ -79,10 +80,16 @@ bool releasedSlider(const char* id, float& value, float min, float max, const ch
     return ImGui::IsItemDeactivatedAfterEdit();
 }
 
+// A tooltip in widgets::tooltipText()'s two parts: what it does, then the technical names.
+struct TooltipText {
+    std::string text;
+    std::string technical;
+};
+
 // A full-width combo that shows `preview`. items() draws the list and returns whether the
-// user picked something else; tooltip() the combo's own tooltip.
+// user picked something else; tooltip() the combo's own tooltip, only made when it shows.
 bool previewCombo(const char* id, std::string_view preview, const std::function<bool()>& items,
-                  const std::function<std::string()>& tooltip,
+                  const std::function<TooltipText()>& tooltip,
                   ImGuiComboFlags flags = ImGuiComboFlags_None)
 {
     ImGui::SetNextItemWidth(-FLT_MIN);
@@ -91,10 +98,18 @@ bool previewCombo(const char* id, std::string_view preview, const std::function<
         picked = items();
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-        ImGui::SetTooltip("%s", tooltip().c_str());
+    if (ImGui::BeginItemTooltip()) {
+        const TooltipText t = tooltip();
+        widgets::tooltipText(t.text, t.technical);
+        ImGui::EndTooltip();
     }
     return picked;
+}
+
+// "Cmd+click to type a value.", the sliders' last tooltip line.
+std::string typeHint()
+{
+    return std::string(widgets::commandKeyName()) + "+click to type a value.";
 }
 
 constexpr ChipModel modelOf(Preset6581)
@@ -116,6 +131,18 @@ std::string valuesLine(const ReSidFpSettings&, const SoascValues& values)
 std::string valuesLine(const ReSidSettings&, const SoascValues& values)
 {
     return "reSID: " + chipValuesText(values.resid);
+}
+
+// The setters a SOASC preset goes through, for the preset combo's technical line.
+std::string presetSetters(const ReSidFpSettings&)
+{
+    return "Sets libsidplayfp's ReSIDfpBuilder::filter6581Curve() or filter8580Curve() and "
+           "combinedWaveformsStrength().";
+}
+
+std::string presetSetters(const ReSidSettings&)
+{
+    return "Sets reSID's filter bias, VICE's SidResidFilterBias or SidResid8580FilterBias.";
 }
 
 std::string currentValuesLine(const ReSidFpSettings& settings, ChipModel model)
@@ -147,19 +174,22 @@ bool presetCombo(const char* id, Settings& settings, Preset current,
             if (preset == current) {
                 ImGui::SetItemDefaultFocus();
             }
-            ImGui::SetItemTooltip("%s\n%s", p.about.data(), valuesLine(settings, p.values).c_str());
+            itemTooltip(p.about, valuesLine(settings, p.values));
         }
         ImGui::Selectable("Custom", current == Preset::Custom, ImGuiSelectableFlags_Disabled);
-        ImGui::SetItemTooltip("Made by changing this chip's settings under Advanced");
+        itemTooltip("Made by changing this chip's values under Advanced.");
         return picked;
     };
     const auto tooltip = [&] {
         const ChipPreset* p = chipPreset(current);
         const std::string about = p != nullptr ? std::string(p->about)
                                                : std::string("Changed by hand under Advanced");
-        return about + "\n" + currentValuesLine(settings, model) +
-               "\n\nThe SOASC presets are fitted to the chips SOASC recorded HVSC with, one "
-               "per revision.";
+        return TooltipText{
+            about + "\n" + currentValuesLine(settings, model) +
+                "\n\nEach preset sets this chip's values to match one of the real chips SOASC "
+                "recorded HVSC with (one per revision), fitted to those recordings; Default is "
+                "the engine's own. Changing a value under Advanced makes it Custom.",
+            presetSetters(settings)};
     };
     return previewCombo(id, presetName(current), items, tooltip);
 }
@@ -194,18 +224,20 @@ bool lankilaPresetCombo(const char* id, LankilaSettings& settings, ChipModel mod
             if (preset == current) {
                 ImGui::SetItemDefaultFocus();
             }
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            if (ImGui::BeginItemTooltip()) {
                 LankilaSettings values = settings;
                 applyLankilaPreset(values, model, preset);
-                ImGui::SetTooltip("%s\n%s%s%s", p.about.data(), valuesText(values).c_str(),
-                                  p.section.empty() ? "" : "\nsidplay2.ini: ",
-                                  p.section.data());
+                widgets::tooltipText(std::string(p.about) + "\n" + valuesText(values),
+                                     p.section.empty()
+                                         ? std::string("The builder's own values.")
+                                         : "sidplay2.ini: [" + std::string(p.section) + "]");
+                ImGui::EndTooltip();
             }
             ImGui::PopID();
         }
         ImGui::Separator();
         ImGui::Selectable("Custom", current == LankilaPreset::Custom, ImGuiSelectableFlags_Disabled);
-        ImGui::SetItemTooltip("Made by changing this chip's values under Advanced");
+        itemTooltip("Made by changing this chip's values under Advanced.");
         return picked;
     };
     const auto tooltip = [&] {
@@ -217,9 +249,16 @@ bool lankilaPresetCombo(const char* id, LankilaSettings& settings, ChipModel mod
         }
         const std::string about =
             p != nullptr ? std::string(p->about) : std::string("Changed by hand under Advanced");
-        return about + "\n" + valuesText(settings) +
-               "\n\nsidplay2-fp's community presets, each fitted to one real chip's measured "
-               "cutoff curve. Each is a ready-made profile too.";
+        const std::string technical =
+            p != nullptr && !p->section.empty()
+                ? "sidplay2.ini: [" + std::string(p->section) + "]"
+                : std::string("The values are sidplay2.ini's [Filter...] keys (Advanced).");
+        return TooltipText{
+            about + "\n" + valuesText(settings) +
+                "\n\nsidplay2-fp's community presets, each made for one real chip, most fitted "
+                "to its measured cutoff curve; Default is the engine's own values. Each is a "
+                "ready-made profile too. Changing a value under Advanced makes it Custom.",
+            technical};
     };
     // 23 presets: room for all of them without scrolling where the window allows.
     return previewCombo(id, lankilaPresetName(model, current), items, tooltip,
@@ -234,10 +273,12 @@ bool lankilaValueRow(const LankilaField<Values>& field, LankilaSettings& setting
                      const Values& values, bool filter, int& editingFrame)
 {
     rowLabel(std::string(field.label).c_str(), true);
-    // Without the filter only the voice nonlinearity still does something (the DACs).
+    // Without the filter the voice nonlinearity (the DACs) and the distortion point (the
+    // waveshaper on the whole output, FilterFP::clock()) still do something.
     bool filterOnly = true;
     if constexpr (std::is_same_v<Values, Lankila6581>) {
-        filterOnly = field.value != &Lankila6581::voiceNonlinearity;
+        filterOnly = field.value != &Lankila6581::voiceNonlinearity &&
+                     field.value != &Lankila6581::distortionNonlinearity;
     }
     ImGui::BeginDisabled(filterOnly && !filter);
     // Room for the widest unit on every row, so the fields line up and none is cut off.
@@ -253,13 +294,17 @@ bool lankilaValueRow(const LankilaField<Values>& field, LankilaSettings& setting
     if (ImGui::IsItemActive()) {
         editingFrame = ImGui::GetFrameCount();
     }
-    char range[96];
-    std::snprintf(range, sizeof(range), "%s to %s", compactNumber(field.range.min).c_str(),
-                  compactNumber(field.range.max).c_str());
-    ImGui::SetItemTooltip("%s\nsidplay2.ini's %s, from %s%s%s.\nType a value (3.3e6 works too); it "
-                          "applies when you press Enter or leave the field.",
-                          std::string(field.help).c_str(), std::string(field.iniName).c_str(),
-                          range, field.unit.empty() ? "" : " ", std::string(field.unit).c_str());
+    if (ImGui::BeginItemTooltip()) {
+        const std::string unit = field.unit.empty() ? "" : " " + std::string(field.unit);
+        const std::string text =
+            std::string(field.help) + "\n" + compactNumber(field.range.min) + " to " +
+            compactNumber(field.range.max) + unit + ", default " +
+            compactNumber(Values{}.*field.value) + unit + "." +
+            (filterOnly ? " Only with the filter on." : "") +
+            "\nType a value (3.3e6 works too); Enter or leaving the field applies it.";
+        widgets::tooltipText(text, "sidplay2.ini: " + std::string(field.iniName));
+        ImGui::EndTooltip();
+    }
     if (!field.unit.empty()) {
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
         textDim(field.unit);
@@ -290,11 +335,117 @@ bool waveformsCombo(const char* id, ReSidFpSettings& settings, ChipModel model)
         return picked;
     };
     const auto tooltip = [] {
-        return std::string("Combined waveforms: how strongly two waveforms played together pull "
-                           "each other's bits down.\nEach strength is fitted to one sampled "
-                           "chip. A tune with a 6581 gets the 6581's on all its chips.");
+        return TooltipText{
+            "How a voice sounds when a tune plays two waveforms on it at once (saw and "
+            "triangle, pulse and saw...): real chips differ a lot there. Weak, Average "
+            "(default) or Strong, each fitted to one sampled chip; the 6581R4 preset uses Strong. "
+            "Only tunes that combine waveforms change.",
+            "libsidplayfp: ReSIDfpBuilder::combinedWaveformsStrength() (AVERAGE, WEAK, "
+            "STRONG)."};
     };
     return previewCombo(id, preview, items, tooltip);
+}
+
+// A slider over one of the Experimental values: shows the dragged value while held and
+// applies when released, as Advanced's do (releasedSlider()).
+void valueSlider(const char* label, const char* id, double& value, const ValueRange& range,
+                 const char* format, bool& released, bool& dragging)
+{
+    rowLabel(label, true);
+    float moved = static_cast<float>(value);
+    released |= releasedSlider(id, moved, static_cast<float>(range.min),
+                               static_cast<float>(range.max), format, dragging);
+    applySliderValue(value, moved);
+}
+
+// reSIDfp's Experimental rows (ReSidFpExperimental), libresidfp's own 0..1 each.
+void drawReSidFpExperimental(ReSidFpExperimental& x, bool is6581, bool& released, bool& dragging)
+{
+    valueSlider("DAC leakage", "##dacLeakage", x.dacLeakage, residFpExperimentalRange, "%.2f",
+                released, dragging);
+    itemTooltip("How much a switched-off bit of the waveform and envelope DACs still lets "
+                "through, so a voice whose envelope has closed still leaks a trace of its wave. "
+                "1 (default) is the measured leakage, 0.75 % of a bit's weight on the 6581 and "
+                "0.35 % on the 8580; 0 is an ideal DAC. A small change: under 1 % on a test "
+                "tone.\n" +
+                    typeHint(),
+                "libsidplayfp: ReSIDfpBuilder::dacLeakage(), 0 to 1 (libresidfp's "
+                "SID::setDacLeakage()).");
+    if (is6581) {
+        // The DAC code it puts the zero at, beside the value.
+        char format[48];
+        std::snprintf(format, sizeof(format), "%%.2f (DAC 0x%03X)",
+                      0x380u + static_cast<unsigned>((1.0 - x.offset6581) * 0x200));
+        valueSlider("6581 offset", "##offset6581", x.offset6581, residFpExperimentalRange, format,
+                    released, dragging);
+        itemTooltip("Where the 6581's waveform output has its zero, which sets the DC step each "
+                    "voice makes as its envelope rises and falls: the thump at a note's start "
+                    "and end, and how loud volume-register digis come out. 1 (default, DAC "
+                    "code 0x380) gives loud digis, 0 (0x580) average ones, as libsidplayfp "
+                    "puts it; on a saw test tone the step was a third smaller at 0. 6581 "
+                    "only.\n" +
+                        typeHint(),
+                    "libsidplayfp: ReSIDfpBuilder::offset6581(), 0 to 1 (libresidfp's "
+                    "SID::setOffset6581(): 0x380 + (1 - x) \xC3\x97 0x200). Upstream calls a "
+                    "reasonable range undetermined.");
+    }
+    {
+        const double ohms = 1e3 + (1.0 - x.dcbRes) * 9e3;
+        const double hz = 1.0 / (2.0 * 3.14159265358979 * ohms * 10e-6);
+        char format[48];
+        std::snprintf(format, sizeof(format), "%%.2f (%.1f kohm, %.1f Hz)", ohms / 1e3, hz);
+        valueSlider("DC blocker", "##dcbRes", x.dcbRes, residFpExperimentalRange, format,
+                    released, dragging);
+    }
+    itemTooltip("How fast the DC after the chip dies away. The C64's 10 uF output capacitor and "
+                "the input of whatever it's plugged into make a high-pass; this is that "
+                "input's resistance: 10 kohm at 0 (default, 1.6 Hz) to 1 kohm at 1 (16 Hz, what "
+                "classic reSID assumes). Higher values make thumps and DC steps fade about ten "
+                "times faster, and take a little off the deepest bass.\n" +
+                    typeHint(),
+                "libsidplayfp: ReSIDfpBuilder::dcbRes(), 0 to 1 (libresidfp's "
+                "SID::setDCBRes()).");
+}
+
+// reSID's Experimental rows: the resampler's passband and gain (greyed out unless the sound
+// resamples) and the external filter. Returns whether the switch changed; the sliders
+// report through released and dragging.
+bool drawReSidExperimental(ReSidSettings& resid, const EngineControls& controls, bool is6581,
+                           bool& released, bool& dragging)
+{
+    // [PROPOSED] Hz rather than VICE's percent of half the sample rate, so reSID's own default
+    // (20 kHz) is one value at every output rate.
+    ImGui::BeginDisabled(!controls.resampleTuning);
+    valueSlider("Passband", "##passband", resid.passband, residPassbandRange, "%.0f Hz", released,
+                dragging);
+    itemTooltip("Where the resampler starts rolling off the treble. Lower values roll it off "
+                "from lower down and let more aliasing through: the filter only shuts at the "
+                "sample rate minus this. 0 to 20000 Hz, default 20000, and at most 90 % of half "
+                "the sample rate (19845 Hz at 44.1 kHz). Only with Resample.\n" +
+                    typeHint(),
+                std::string("reSID: set_sampling_parameters()' pass_freq. VICE: ") +
+                    (is6581 ? "SidResidPassband" : "SidResid8580Passband") +
+                    ", the same in percent of half the sample rate (default 90).");
+    valueSlider("Gain", "##resamplerGain", resid.resamplerGain, residGainRange, "%.0f %%",
+                released, dragging);
+    itemTooltip("The resampler's output level: 97 % (default) leaves a little headroom against "
+                "clipping; 100 % is 0.26 dB louder, 90 % 0.65 dB quieter. 90 to 100 %. Only "
+                "with Resample.\n" +
+                    typeHint(),
+                std::string("reSID: set_sampling_parameters()' filter_scale (0.97). VICE: ") +
+                    (is6581 ? "SidResidGain." : "SidResid8580Gain."));
+    ImGui::EndDisabled();
+
+    rowLabel("External filter", true);
+    const bool changed = ImGui::Checkbox("The C64's output stage", &resid.externalFilter);
+    itemTooltip("On (default): reSID's model of the C64's output stage after the chip, a "
+                "~16 kHz low-pass and a ~16 Hz high-pass: how a C64 sounds.\nOff: the chip's raw "
+                "output, its DC offset too, so starting, stopping and seeking can click, loud "
+                "tunes clip sooner (the 8580's DC alone is about a quarter of full scale), and "
+                "volume-register steps (digis) sound harsher; no treble roll-off either, so a "
+                "little brighter. With every sampling method.",
+                "reSID: SID::enable_external_filter() (extfilt.h).");
+    return changed;
 }
 
 int pickerHistory(ImGuiInputTextCallbackData* data)
@@ -403,7 +554,12 @@ std::optional<std::string> MainWindow::profilePicker(const char* id, const Profi
         ImGui::OpenPopupEx(ImHashStr("##ComboPopup", 0, ImGui::GetID(id)), ImGuiPopupFlags_None);
         openPicker_ = false;
     }
-    if (ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview | ImGuiComboFlags_HeightLargest)) {
+    const bool open =
+        ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview | ImGuiComboFlags_HeightLargest);
+    // The preview's text items below would become the last item, so a tooltip after the
+    // picker would show only over the name, not over the whole combo.
+    const ImGuiLastItemData combo = ImGui::GetCurrentContext()->LastItemData;
+    if (open) {
         const bool appearing = ImGui::IsWindowAppearing();
         if (appearing) {
             state.filter[0] = '\0';
@@ -509,6 +665,7 @@ std::optional<std::string> MainWindow::profilePicker(const char* id, const Profi
         }
         ImGui::EndComboPreview();
     }
+    ImGui::GetCurrentContext()->LastItemData = combo;
     return picked;
 }
 
@@ -568,6 +725,9 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     }
     // Closed at first (the user, 2026-10-07): Defaults is what most people change.
     const bool profilesOpen = ImGui::CollapsingHeader("Profiles");
+    itemTooltip("Shows and edits one profile: its engine, chip, preset and values. A change "
+                "is a draft, marked Modified, until you Save or Revert it; tunes that use the "
+                "profile play the draft meanwhile.");
     if (profilesOpen || committing) {
         // Which profile, and Delete.
         {
@@ -583,8 +743,9 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                     dragged_.reset();
                 }
             }
-            ImGui::SetItemTooltip("The SID profile to show here: the playing one (\xE2\x96\xB6) "
-                                  "until another is picked");
+            itemTooltip("The profile to show and edit here: the playing one (\xE2\x96\xB6) until "
+                        "you pick another, and again whenever a tune starts with another "
+                        "profile. Type in the list to filter it by name.");
             ImGui::SameLine();
             const bool last = set.lastOfModel(profile.id);
             ImGui::BeginDisabled(last);
@@ -597,7 +758,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                                       "(Save as new\xE2\x80\xA6).",
                                       modelKey(saved != nullptr ? saved->model : profile.model).data());
             } else {
-                ImGui::SetItemTooltip("Delete this profile (it asks first)");
+                itemTooltip("Deletes this profile, after asking. Tunes it was the default for get "
+                            "another profile of the same chip.");
             }
         }
 
@@ -612,6 +774,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         ImGui::PushID(profile.id.c_str());
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##name", "Name", profileName_.data(), profileName_.size());
+        itemTooltip("The profile's name. Enter or leaving the field renames it, as a change to "
+                    "Save or Revert.");
         profileNameActive_ = ImGui::IsItemActive();
         const bool renamed = ImGui::IsItemDeactivatedAfterEdit();
         ImGui::PopID();
@@ -634,26 +798,29 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             }
             ImGui::EndDisabled();
             if (keepsModel) {
-                ImGui::SetItemTooltip("Keep the changes in this profile");
+                itemTooltip("Keeps the changes in this profile: they're what it plays from now "
+                            "on, and they're saved with your profiles.");
             } else {
-                ImGui::SetItemTooltip("It's the last %s profile: Save as new\xE2\x80\xA6, or make "
-                                      "another %s profile first",
-                                      modelKey(saved->model).data(), modelKey(saved->model).data());
+                const std::string_view key = modelKey(saved->model);
+                itemTooltip("This draft changes the chip, but it's the last " + std::string(key) +
+                            " profile and tunes need one. Save as new\xE2\x80\xA6 instead, or "
+                            "make another " + std::string(key) + " profile first.");
             }
             ImGui::SameLine();
         }
         if (ImGui::Button("Save as new\xE2\x80\xA6")) {
             askSaveAs_ = true;
         }
-        ImGui::SetItemTooltip(modified ? "A new profile with the changes; this one goes back to "
-                                         "how it was saved"
-                                       : "A copy of this profile, to change without touching it");
+        itemTooltip(modified ? "Saves the changes as a new profile (it asks for a name); this one "
+                               "goes back to how it was saved."
+                             : "Makes a copy of this profile under a new name, to change without "
+                               "touching this one.");
         if (modified) {
             ImGui::SameLine();
             if (ImGui::Button("Revert")) {
                 commands.revertProfile = profile.id;
             }
-            ImGui::SetItemTooltip("Back to how the profile was saved");
+            itemTooltip("Drops the changes: the profile goes back to how it was saved.");
         }
         ImGui::Spacing();
 
@@ -662,14 +829,25 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             static constexpr const char* engines[] = {"reSIDfp", "reSID", "Lankila"};
             static_assert(std::size(engines) == allEngines.size());
             static constexpr const char* tooltips[] = {
-                "libsidplayfp's reSIDfp: today's model, fitted to sampled chips",
-                "Classic reSID 1.0, as in VICE",
-                ("Antti Lankila's original resid-fp, sidplay2-fp's engine (from libsidplayfp "
-                 "0.1.1), with its community filter presets: Grue's, Trurl's and others'")};
+                "The default: libsidplayfp's own engine, Leandro Nini's reSIDfp (grown from "
+                "Antti Lankila's resid-fp), with both chips' filters modelled down to the "
+                "transistors and fitted to sampled chips.",
+                "Dag Lem's classic reSID 1.0 with VICE's current filter code: the sound of "
+                "VICE's reSID. It has its own filter bias and fast sampling, and flipSID adds "
+                "dither for it.",
+                "Antti Lankila's original resid-fp (2007-2011), sidplay2-fp's engine, with its "
+                "24 community filter presets (Grue's, Trurl's and others'), each made for one "
+                "real chip."};
+            static constexpr const char* technical[] = {
+                "libresidfp through libsidplayfp 3.x's ReSIDfpBuilder.",
+                "VICE's reSID (filter8580new.cc) through flipSID's own builder, ported from "
+                "libsidplayfp 2.16.",
+                "resid-fp (SIDFP) from libsidplayfp 0.1.1, through flipSID's own builder; the "
+                "presets are sidplay2.ini's [Filter...] sections."};
             int engine = static_cast<int>(std::ranges::find(allEngines, profile.sound.engine()) -
                                           allEngines.begin());
             if (widgets::segmented("engine", engine, engines, std::round(ImGui::GetFrameHeight() * 2.0f),
-                                   tooltips)) {
+                                   tooltips, technical)) {
                 // An edit of this profile: a SOASC preset carries over between reSIDfp and
                 // reSID, anything else starts from the engine's Default (switchEngine()).
                 switchEngine(profile.sound, allEngines[static_cast<std::size_t>(engine)]);
@@ -691,19 +869,19 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             if (ImGui::SmallButton("Back")) {
                 commands.endCompare = true;
             }
-            ImGui::SetItemTooltip("Play the tune's own profile again");
+            itemTooltip("Ends the comparison: the tune's own profile plays again.");
             ImGui::SameLine();
             if (ImGui::SmallButton("Edit")) {
                 editProfile(std::string(view.playing.comparingId));
             }
-            ImGui::SetItemTooltip("Show the compared profile here");
+            itemTooltip("Shows the compared profile here, to edit it.");
             ImGui::SameLine();
             ImGui::SetNextItemWidth(-FLT_MIN);
             if (const auto other = profilePicker("##compareOther", set, view.playing.comparingId,
                                                  view.playing.id, "Other\xE2\x80\xA6")) {
                 commands.compareProfile = *other;
             }
-            ImGui::SetItemTooltip("Compare with another profile");
+            itemTooltip("Compares with another profile instead.");
         } else if (player.tune && !view.playing.id.empty()) {
             // A comparison, not an edit: nothing changes (DESIGN §4.2). Of what plays, which may
             // not be the profile shown.
@@ -717,8 +895,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                     commands.compareProfile = *other;
                 }
             }
-            ImGui::SetItemTooltip("Plays the tune with another profile for a moment, without "
-                                  "changing anything; Back returns");
+            itemTooltip("Plays the tune with another profile, to hear the difference: nothing "
+                        "changes, and Back returns to the tune's own profile.");
         }
         ImGui::Spacing();
 
@@ -730,8 +908,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         // Lankila's long labels widen the column only when its rows are shown; both tables
         // take the same list, so their columns line up.
         const auto baseLabels = {"Sampling", "Filter", "Chip", "Preset", "Digis", "Curve",
-                                 "Waveforms", "Bias", "Passband", "Gain", "DAC leakage",
-                                 "6581 offset", "DC blocker"};
+                                 "Waveforms", "Bias", "Passband", "Gain", "External filter",
+                                 "DAC leakage", "6581 offset", "DC blocker"};
         const auto lankilaLabels = {"Sampling", "Filter", "Chip", "Preset", "Digis",
                                     "Voice nonlinearity", "Distortion point", "Base resistance",
                                     "Minimum FET", "Cutoff"};
@@ -744,23 +922,72 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         if (beginDetailsTable("engine", labels)) {
             rowLabel("Sampling", true);
             static constexpr const char* samplings[] = {"Interpolate", "Resample"};
+            // How the chip's ~1 MHz output becomes the output's rate (DESIGN §2.4).
+            static constexpr const char* samplingTips[] = {
+                "Takes the chip's output once per sample, interpolated between the two nearest "
+                "cycles, with no anti-alias filter: a little faster, but high notes and noise "
+                "can alias (fold back as faint tones that don't belong). DeepSID's JSIDPlay2 "
+                "player uses it.",
+                "Filters the chip's output (about 1 million values a second) down to the sample "
+                "rate with a steep low-pass first, so nothing audible aliases (only above about "
+                "20 kHz). The default."};
+            // reSID's Fast sampling turns Interpolate into plain point sampling.
+            static constexpr const char* fastInterpolateTip =
+                "With Fast sampling on: takes the chip's output once per sample, as it is after "
+                "the sample's cycles, with no interpolation and no anti-alias filter: the "
+                "fastest, but high notes and noise alias more.";
+            static constexpr const char* lankilaResampleTip =
+                "Filters the chip's output (about 1 million values a second) down to the sample "
+                "rate with a steep low-pass first, so nothing audible aliases (only above about "
+                "20 kHz). The default. Below an output rate of about 15 kHz Lankila "
+                "interpolates instead.";
+            static constexpr const char* samplingNames[] = {
+                "libsidplayfp: SidConfig::INTERPOLATE. VICE: SidResidSampling 1 (interpolating).",
+                "libsidplayfp: SidConfig::RESAMPLE_INTERPOLATE, a windowed-sinc FIR. VICE: "
+                "SidResidSampling 2 (resampling)."};
+            static constexpr const char* fastSamplingNames[] = {
+                "reSID: SAMPLE_FAST. VICE: SidResidSampling 0 (fast).",
+                "reSID: SAMPLE_RESAMPLE_FASTMEM. VICE: SidResidSampling 3 (fast resampling)."};
+            const bool fast = resid != nullptr && resid->fastSampling;
+            const char* const tips[] = {fast ? fastInterpolateTip : samplingTips[0],
+                                        lankila != nullptr ? lankilaResampleTip : samplingTips[1]};
+            const char* const names[] = {fast ? fastSamplingNames[0] : samplingNames[0],
+                                         fast ? fastSamplingNames[1] : samplingNames[1]};
             int sampling = profile.sound.sampling == Sampling::Interpolate ? 0 : 1;
-            if (widgets::segmented("sampling", sampling, samplings)) {
+            if (widgets::segmented("sampling", sampling, samplings, 0.0f, tips, names)) {
                 profile.sound.sampling = sampling == 0 ? Sampling::Interpolate : Sampling::Resample;
                 changed = true;
             }
             if (resid != nullptr) {
                 changed |= ImGui::Checkbox("Fast sampling", &resid->fastSampling);
-                ImGui::SetItemTooltip("Interpolate: no per-cycle clocking, audible aliasing but "
-                                      "about 3x faster.\nResample: a big lookup table (6 MB per chip).");
+                itemTooltip("With Interpolate it trades accuracy for speed: the chip is clocked "
+                            "in jumps of a sample instead of cycle by cycle, about 2.4x faster, "
+                            "with more aliasing. With Resample it uses a much finer precomputed "
+                            "filter table instead of blending two coarse ones: the same quality, "
+                            "but several MB per chip (6.4 MB at 48 kHz) built at every load, and "
+                            "it measured no faster here. Default off.",
+                            "reSID: SAMPLE_FAST and SAMPLE_RESAMPLE_FASTMEM. VICE: "
+                            "SidResidSampling 0 (fast) and 3 (fast resampling).");
                 ImGui::SameLine();
                 changed |= ImGui::Checkbox("Dither", &resid->dither);
-                ImGui::SetItemTooltip("Triangular dither of \xC2\xB1" "1 LSB where the output is "
-                                      "rounded to 16 bits");
+                itemTooltip("Adds a faint hiss of \xC2\xB1" "1 step where the output is rounded "
+                            "to 16 bits, so quiet tails and fade-outs fade smoothly instead of "
+                            "turning grainy. Not audible at normal levels; renders still "
+                            "repeat exactly. Default off.",
+                            "flipSID's own output stage: high-pass triangular (TPDF) dither, "
+                            "\xC2\xB1" "1 LSB.");
             }
 
             rowLabel("Filter", true);
             changed |= ImGui::Checkbox("Emulate the filter", &profile.sound.filter);
+            itemTooltip("The SID's filter, which tunes use for sweeps, basses and resonant "
+                        "sounds. Off, the voices routed to it mostly play unfiltered instead: "
+                        "thinner, and the sweeps are gone (a voice 3 the tune has muted with "
+                        "3OFF goes silent). The filter's values under Advanced then do nothing; "
+                        "the combined waveforms, Lankila's voice nonlinearity and distortion "
+                        "point, and the experimental values still apply. Default on.",
+                        "libsidplayfp: sidplayfp::filter(), which keeps voices out of the filter "
+                        "(the routing bits of $D417). VICE: SidFilters.");
 
             rowLabel("Chip", true);
             static constexpr const char* chips[] = {"6581", "8580"};
@@ -773,8 +1000,13 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                 }
                 changed = true;
             }
-            ImGui::SetItemTooltip("Every tune plays on this chip with this profile. The tune's "
-                                  "header picks the profile (Defaults below).");
+            itemTooltip("The SID this profile plays every tune on, whatever the tune was written "
+                        "for. 6581: the original C64's; its filter differs a lot from chip to "
+                        "chip and distorts when driven hard. 8580: the C64C's, with a cleaner "
+                        "filter; volume-register digis are much quieter without digi boost. "
+                        "Defaults above picks which tunes get this profile.",
+                        "libsidplayfp: SidConfig::defaultSidModel with forceSidModel. VICE: "
+                        "SidModel.");
 
             rowLabel("Preset", true);
             if (lankila != nullptr) {
@@ -791,8 +1023,12 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             if (!is6581) {
                 rowLabel("Digis", true);
                 changed |= ImGui::Checkbox("8580 digi boost", &profile.sound.digiBoost);
-                ImGui::SetItemTooltip("Makes volume-register samples audible on an 8580, like the "
-                                      "common hardware mod");
+                itemTooltip("Makes samples played through the volume register (drums, speech and "
+                            "sampled sounds in many tunes) much louder on the 8580, as the common "
+                            "hardware mod does: a DC level on its EXT IN pin. Without it reSIDfp "
+                            "and reSID play them at about a sixth of a 6581's level. Default "
+                            "off.",
+                            "libsidplayfp: SidConfig::digiBoost.");
             }
             ImGui::EndTable();
         }
@@ -811,6 +1047,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         const float indent = ImGui::GetStyle().IndentSpacing * 0.5f;
         ImGui::Indent(indent);
         const bool advancedOpen = ImGui::CollapsingHeader("Advanced");
+        itemTooltip("What the chip preset is made of. Changing a value here makes the preset "
+                    "Custom.");
         if ((advancedOpen || committing) && beginDetailsTable("advanced", labels)) {
             // Per profile: a field being typed in when the panel follows another profile is
             // dropped, not applied to that one.
@@ -828,11 +1066,21 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                                            static_cast<float>(chipValues(*residFp, model).filterCurve),
                                            0.0f, 1.0f, "%.2f");
                 applySliderValue(*residFp, model, &ReSidFpChip::filterCurve, curve);
-                ImGui::SetItemTooltip("%s\n%s+click to type a value.",
-                                      is6581 ? "Filter centre frequency: 0 dark, 1 bright"
-                                             : "Filter centre frequency: 0 bright, 1 dark "
-                                               "(the other way round from the 6581)",
-                                      widgets::commandKeyName());
+                if (is6581) {
+                    itemTooltip("Where the 6581's filter cuts off for a given FC value: 0 dark "
+                                "(a low cutoff), 1 bright. 0 to 1, default 0.5; SOASC's chips "
+                                "fit at 0.06 (R4), 0.37 (R2) and 0.60 (R3). Only with the filter "
+                                "on.\n" + typeHint(),
+                                "libsidplayfp: ReSIDfpBuilder::filter6581Curve().");
+                } else {
+                    itemTooltip("Where the 8580's filter cuts off for a given FC value. Here 0 is "
+                                "bright and 1 dark, the other way round from the 6581: at FC "
+                                "1024, 13.9 kHz at 0, 7.2 kHz at 0.5, 0.64 kHz at 1. 0 to 1, "
+                                "default 0.5; SOASC's 8580R5 fits at 0.55. Only with the filter "
+                                "on.\n" + typeHint(),
+                                "libsidplayfp: ReSIDfpBuilder::filter8580Curve() (its header "
+                                "has the direction the other way round).");
+                }
                 ImGui::EndDisabled();
                 rowLabel("Waveforms", true);
                 changed |= waveformsCombo("##waveforms", *residFp, model);
@@ -845,42 +1093,22 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                                           range, "%.0f mV");
                 applySliderValue(*resid, model, &ReSidChip::bias, bias);
                 if (is6581) {
-                    ImGui::SetItemTooltip("Filter DAC bias: positive raises the cutoff. VICE's "
-                                          "SidResidFilterBias, default 500 there.\n"
-                                          "%s+click to type a value.", widgets::commandKeyName());
+                    itemTooltip("Moves the 6581's filter: positive raises the cutoff (brighter), "
+                                "negative lowers it; below about -2000 mV it's closed at every "
+                                "FC. -2500 to +2500 mV, default 0 (VICE's is "
+                                "+500); SOASC's chips fit at -375 (R4), +250 (R2) and +700 (R3). "
+                                "Only with the filter on.\n" + typeHint(),
+                                "VICE: SidResidFilterBias, in mV. reSID: "
+                                "SID::adjust_filter_bias(), in volts.");
                 } else {
-                    ImGui::SetItemTooltip("Filter gate voltage bias: positive raises the cutoff. "
-                                          "VICE's SidResid8580FilterBias, default 0 there.\n"
-                                          "%s+click to type a value.", widgets::commandKeyName());
+                    itemTooltip("Moves the 8580's filter: positive raises the cutoff (brighter). "
+                                "At FC 1024 it runs from 2.9 kHz (-5000) through 10 kHz (0) to "
+                                "15.4 kHz (+5000). -5000 to +5000 mV, default 0 (VICE's too); "
+                                "SOASC's 8580R5 fits at -2200. Only with the filter on.\n" +
+                                    typeHint(),
+                                "VICE: SidResid8580FilterBias, in mV. reSID: "
+                                "SID::adjust_filter_bias(), in volts.");
                 }
-                ImGui::EndDisabled();
-
-                // The resampler's: no use without it. [PROPOSED] Hz rather than VICE's
-                // percent of half the sample rate, so reSID's own default (20 kHz) is one
-                // value at every output rate.
-                ImGui::BeginDisabled(!controls.resampleTuning);
-                const float passband =
-                    slider("Passband", "##passband", static_cast<float>(resid->passband),
-                           static_cast<float>(residPassbandRange.min),
-                           static_cast<float>(residPassbandRange.max), "%.0f Hz");
-                applySliderValue(resid->passband, passband);
-                ImGui::SetItemTooltip(
-                    "Resample only: where the resampler's low-pass starts rolling off. Lower "
-                    "rolls the treble off earlier and lets more aliasing through: the filter "
-                    "only reaches its stop band at the sample rate minus this. At most 90%% "
-                    "of half the sample rate (19845 Hz at 44.1 kHz).\nreSID's pass_freq, default 20000 Hz; VICE's "
-                    "SidResidPassband in percent.\n%s+click to type a value.",
-                    widgets::commandKeyName());
-                const float gain =
-                    slider("Gain", "##resamplerGain", static_cast<float>(resid->resamplerGain),
-                           static_cast<float>(residGainRange.min),
-                           static_cast<float>(residGainRange.max), "%.0f %%");
-                applySliderValue(resid->resamplerGain, gain);
-                ImGui::SetItemTooltip(
-                    "Resample only: the resampler's gain, headroom against clipping. reSID's "
-                    "filter_scale, VICE's SidResidGain: 90..100%%, default 97%%.\n"
-                    "%s+click to type a value.",
-                    widgets::commandKeyName());
                 ImGui::EndDisabled();
             }
             if (lankila != nullptr) {
@@ -903,77 +1131,57 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                 ImGui::BeginDisabled(!controls.filterTuning);
                 textDim(cutoffs);
                 ImGui::EndDisabled();
-                ImGui::SetItemTooltip("Where the filter cuts off at FC 0, 1024 and 2047, from these "
-                                      "values%s",
-                                      is6581 ? ", for quiet signals: louder ones through the filter "
-                                               "raise it, as on the real 6581"
-                                             : "");
+                if (is6581) {
+                    itemTooltip("Where the filter cuts off at FC 0, 1024 and 2047 with these "
+                                "values, for quiet signals: louder ones through the filter raise "
+                                "it, as on a real 6581. At resonance 0 and attenuation 0.5 it's "
+                                "the low-pass's -3 dB point, as measured on renders.\n"
+                                "The community presets come out about 0.7 times the cutoff of "
+                                "the chip they were fitted to at quiet levels (they were fitted "
+                                "without the attenuation); loud voices bring the middle FC "
+                                "values close to the chip's.",
+                                "The loop's natural frequency: sqrt(attenuation) / (2 pi x 470 pF "
+                                "x (base || (minimum FET + offset / steepness^FC))), FC through "
+                                "the voice nonlinearity's DAC.");
+                } else {
+                    itemTooltip("Where the filter cuts off at FC 0, 1024 and 2047 with these "
+                                "values.",
+                                "The loop's natural frequency, k x FC + b Hz.");
+                }
             }
             ImGui::PopID();
             ImGui::EndTable();
         }
 
-        // reSIDfp's values no preset sets (DESIGN §2.4), kept out of Advanced: fitting
-        // SOASC's chips found them making no difference worth a preset. [PROPOSED]
-        if (controls.experimental && residFp != nullptr) {
+        // Each engine's values for experimenting, which no preset sets (DESIGN §2.4, §5), in
+        // one section after Advanced so that most people never meet them (the user,
+        // 2026-10-07). reSIDfp's: fitting SOASC's chips found them making no difference
+        // worth a preset. [PROPOSED]
+        if (controls.experimental && (residFp != nullptr || resid != nullptr)) {
             if (openSections) {
                 ImGui::SetNextItemOpen(true);
             }
-            if (ImGui::CollapsingHeader("Experimental")) {
+            const bool experimentalOpen = ImGui::CollapsingHeader("Experimental");
+            itemTooltip("Values for experimenting, which no preset sets. Most people won't need "
+                        "them.");
+            if (experimentalOpen) {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                textWrapped("For experimenting: when the presets were fitted to SOASC's real "
-                            "chips, DAC leakage moved the fit by 0.06 dB at most and the 6581 "
-                            "offset by 0.02-0.09 dB, the same on every chip. The DC blocker "
-                            "wasn't tried.");
+                textWrapped("For experimenting: most people won't need these.");
+                if (residFp != nullptr) {
+                    textWrapped("When the presets were fitted to SOASC's real chips, DAC leakage "
+                                "moved the fit by 0.06 dB at most and the 6581 offset by "
+                                "0.02-0.09 dB, the same on every chip. The DC blocker wasn't "
+                                "tried.");
+                }
                 ImGui::PopStyleColor();
                 if (beginDetailsTable("experimental", labels)) {
                     ImGui::PushID(profile.id.c_str());
-                    ReSidFpExperimental& x = residFp->experimental;
-                    // The same sliders as Advanced's, over libresidfp's 0..1.
-                    const auto unitSlider = [&](const char* label, const char* id, double& value,
-                                                const char* format) {
-                        rowLabel(label, true);
-                        float moved = static_cast<float>(value);
-                        released |= releasedSlider(id, moved,
-                                                   static_cast<float>(residFpExperimentalRange.min),
-                                                   static_cast<float>(residFpExperimentalRange.max),
-                                                   format, dragging);
-                        applySliderValue(value, moved);
-                    };
-                    unitSlider("DAC leakage", "##dacLeakage", x.dacLeakage, "%.2f");
-                    ImGui::SetItemTooltip("How much the bits of the waveform and envelope DACs "
-                                          "leak, as a share of the model's measured leakage.\n"
-                                          "libresidfp's SID::setDacLeakage(), 0..1, default 1.\n"
-                                          "%s+click to type a value.",
-                                          widgets::commandKeyName());
-                    if (is6581) {
-                        // The DAC code it puts the zero at, beside the value.
-                        char format[48];
-                        std::snprintf(format, sizeof(format), "%%.2f (DAC 0x%03X)",
-                                      0x380u + static_cast<unsigned>((1.0 - x.offset6581) * 0x200));
-                        unitSlider("6581 offset", "##offset6581", x.offset6581, format);
-                        ImGui::SetItemTooltip(
-                            "The waveform DAC's zero level: DAC code 0x380 + (1 - x) \xC3\x97 "
-                            "0x200. Moves the DC each voice adds with its envelope, so clicks, "
-                            "volume digis and what the filter gets.\nlibresidfp's "
-                            "SID::setOffset6581(), 0..1, default 1 (0x380); upstream calls a "
-                            "reasonable range undetermined.\n%s+click to type a value.",
-                            widgets::commandKeyName());
+                    if (residFp != nullptr) {
+                        drawReSidFpExperimental(residFp->experimental, is6581, released, dragging);
                     }
-                    {
-                        const double ohms = 1e3 + (1.0 - x.dcbRes) * 9e3;
-                        const double hz = 1.0 / (2.0 * 3.14159265358979 * ohms * 10e-6);
-                        char format[48];
-                        std::snprintf(format, sizeof(format), "%%.2f (%.1f kohm, %.1f Hz)",
-                                      ohms / 1e3, hz);
-                        unitSlider("DC blocker", "##dcbRes", x.dcbRes, format);
+                    if (resid != nullptr) {
+                        changed |= drawReSidExperimental(*resid, controls, is6581, released, dragging);
                     }
-                    ImGui::SetItemTooltip("The C64's DC blocker after the chip: its resistor "
-                                          "from 10 kohm at 0 to 1 kohm at 1, a high-pass with "
-                                          "the board's 10 uF from 1.6 to 16 Hz.\nlibresidfp's "
-                                          "SID::setDCBRes(), 0..1, default 0.\n"
-                                          "%s+click to type a value.",
-                                          widgets::commandKeyName());
                     ImGui::PopID();
                     ImGui::EndTable();
                 }
@@ -999,7 +1207,10 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
 void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& view,
                                      Commands& commands)
 {
-    if (!ImGui::CollapsingHeader("Defaults", ImGuiTreeNodeFlags_DefaultOpen)) {
+    const bool open = ImGui::CollapsingHeader("Defaults", ImGuiTreeNodeFlags_DefaultOpen);
+    itemTooltip("Which profile each tune plays with, picked by what its header says, and the "
+                "clock.");
+    if (!open) {
         ImGui::Spacing();
         return;
     }
@@ -1019,8 +1230,13 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
                     commands.defaultProfile = DefaultProfile{model, *picked};
                 }
             }
-            ImGui::SetItemTooltip("The profile for tunes whose header says %s",
-                                  is6581 ? "6581" : "8580");
+            itemTooltip(is6581 ? "The profile for every tune whose header says it was written for "
+                                 "the 6581, the original C64's SID. Any profile will do, an "
+                                 "8580 one too: the profile decides the chip that plays."
+                               : "The profile for every tune whose header says it was written for "
+                                 "the 8580, the C64C's SID. Any profile will do, a 6581 one "
+                                 "too: the profile decides the chip that plays.",
+                        "The PSID/RSID header's model flags for SID 1.");
         }
 
         rowLabel("Unknown chip", true);
@@ -1029,8 +1245,10 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
         if (widgets::segmented("unknownChip", chip, chips)) {
             commands.unknownChipDefault = chip == 0 ? ChipModel::Mos6581 : ChipModel::Mos8580;
         }
-        ImGui::SetItemTooltip("Tunes whose header says neither chip, or either, get that chip's "
-                              "default profile");
+        itemTooltip("For tunes whose header doesn't say which chip, or says either will do: "
+                    "they get the 6581 tunes' or the 8580 tunes' profile, as picked here. "
+                    "Default 6581.",
+                    "The PSID/RSID header's model for SID 1: unknown, or 6581 and 8580.");
 
         // [PROPOSED placement] The clock is the tune's (a profile's before #241); a forced
         // one applies to every tune until per-tune choices come (#158).
@@ -1040,8 +1258,11 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
         if (widgets::segmented("clock", forced, clocks)) {
             commands.forcedClock = static_cast<ClockMode>(forced);
         }
-        ImGui::SetItemTooltip("Auto follows the tune's header; PAL or NTSC is forced on every "
-                              "tune. Per-tune choices come later.");
+        itemTooltip("The C64's speed: PAL machines (Europe) and NTSC ones (America) run at "
+                    "clocks about 4 % apart, so on the wrong one a tune plays off pitch and "
+                    "often too fast or slow. Auto (default) follows each tune's header; PAL or "
+                    "NTSC is forced on every tune. Per-tune choices come later.",
+                    "libsidplayfp: SidConfig::forceC64Model with defaultC64Model.");
 
         rowLabel("Unknown clock", true);
         ImGui::BeginDisabled(view.forcedClock != ClockMode::Auto);
@@ -1051,8 +1272,10 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
             commands.preferredClock = clock == 0 ? ClockMode::Pal : ClockMode::Ntsc;
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("For tunes whose header says neither PAL nor NTSC, or both, while "
-                              "the clock is Auto");
+        itemTooltip("The clock for tunes whose header doesn't say PAL or NTSC, or says "
+                    "either, while Clock is Auto. Default PAL.",
+                    "flipSID's own: libsidplayfp plays an unknown clock as PAL by itself, so "
+                    "NTSC is forced (SidConfig::forceC64Model).");
         ImGui::EndTable();
     }
 
@@ -1068,11 +1291,18 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
     }
     ImGui::EndDisabled();
     if (plan.empty()) {
-        ImGui::SetItemTooltip("Every ready-made profile is there");
+        itemTooltip("Every ready-made profile is there: the engines' Defaults, the SOASC chips "
+                    "and the Lankila presets.");
     } else {
-        ImGui::SetItemTooltip("Adds the %zu ready-made profile%s that %s missing",
-                              plan.missing.size(), plan.missing.size() == 1 ? "" : "s",
-                              plan.missing.size() == 1 ? "is" : "are");
+        char text[300];
+        std::snprintf(text, sizeof(text),
+                      "Brings back the %zu ready-made profile%s that %s missing (the engines' "
+                      "Defaults, the SOASC chips and the Lankila presets). Your own profiles "
+                      "stay, unless one has a ready-made profile's name: then it asks whether "
+                      "to replace yours or keep them.",
+                      plan.missing.size(), plan.missing.size() == 1 ? "" : "s",
+                      plan.missing.size() == 1 ? "is" : "are");
+        itemTooltip(text);
     }
     ImGui::Spacing();
 }
@@ -1102,8 +1332,11 @@ void MainWindow::drawProfilePopups(const ProfileSet& set, const Profile& profile
                 ImGui::InputText("##name", saveAsName_.data(), saveAsName_.size(),
                                  ImGuiInputTextFlags_EnterReturnsTrue |
                                      ImGuiInputTextFlags_AutoSelectAll);
+            itemTooltip("The new profile's name. Enter saves it.");
             ImGui::SameLine();
             const bool save = ImGui::Button("Save");
+            itemTooltip("Saves the new profile and shows it here. The one it was made from "
+                        "stays as it was saved.");
             if (!defaults.empty()) {
                 // Saving what plays mustn't change what's heard: the new one takes its
                 // place [PROPOSED].
@@ -1151,10 +1384,13 @@ void MainWindow::drawProfilePopups(const ProfileSet& set, const Profile& profile
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndDisabled();
+            itemTooltip(last ? "The last profile of its chip can't go: tunes need one."
+                             : "Deletes the profile for good.");
             ImGui::SameLine();
             if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 ImGui::CloseCurrentPopup();
             }
+            itemTooltip("Keeps the profile (Escape too).");
         } else {
             ImGui::CloseCurrentPopup(); // deleted meanwhile
         }
@@ -1188,23 +1424,27 @@ void MainWindow::drawProfilePopups(const ProfileSet& set, const Profile& profile
                 commands.restoreProfiles = true;
                 ImGui::CloseCurrentPopup();
             }
-            ImGui::SetItemTooltip("Your profiles with those names go; the defaults that named "
-                                  "them name the ready-made ones");
+            itemTooltip("Your profiles with those names go; the defaults that named them name "
+                        "the ready-made ones.");
             ImGui::SameLine();
             if (ImGui::Button("Keep mine")) {
                 commands.restoreProfiles = false;
                 ImGui::CloseCurrentPopup();
             }
-            ImGui::SetItemTooltip("Adds only the ready-made profiles whose names are free");
-        } else if (ImGui::Button("Add")) {
-            commands.restoreProfiles = false;
-            ImGui::CloseCurrentPopup();
+            itemTooltip("Adds only the ready-made profiles whose names are free.");
+        } else {
+            if (ImGui::Button("Add")) {
+                commands.restoreProfiles = false;
+                ImGui::CloseCurrentPopup();
+            }
+            itemTooltip("Adds the missing ready-made profiles. Nothing else changes.");
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
+        itemTooltip("Adds nothing (Escape too).");
         ImGui::EndPopup();
     }
 }
@@ -1289,8 +1529,12 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         if (ImGui::Checkbox("Mix multi-SID tunes in stereo", &stereo)) {
             commands.stereo = stereo;
         }
-        ImGui::SetItemTooltip("SID 2 and 3 to the left and right; off, every chip in the middle. "
-                              "One-SID tunes and mono outputs are mono anyway.");
+        itemTooltip("Plays tunes with two or three SIDs in stereo: SID 1 leans left and the last "
+                    "SID right (each at half level on the other side); with three, SID 2 plays "
+                    "in the middle. Off, every chip plays in the middle. One-SID tunes and mono outputs "
+                    "stay mono. Default on.",
+                    "libsidplayfp's stereo mixing matrix (SimpleMixer), mixed by flipSID in "
+                    "float.");
         ImGui::EndTable();
     }
 

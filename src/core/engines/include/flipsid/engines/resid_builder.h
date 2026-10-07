@@ -78,6 +78,10 @@ public:
     // deterministic sequence, seeded by its position in the tune (first SID, second...).
     void dither(bool enable);
 
+    // reSID's model of the C64's output stage (ReSidSettings::externalFilter), on unless
+    // set: SID::enable_external_filter().
+    void externalFilter(bool enable);
+
 protected:
     libsidplayfp::sidemu* create() override;
     const char* getCredits() const override;
@@ -93,6 +97,7 @@ private:
     bool m_dither = false;
     double m_passband = 20000.0;
     double m_resamplerGain = 97.0;
+    bool m_externalFilter = true;
 };
 
 } // namespace flipsid

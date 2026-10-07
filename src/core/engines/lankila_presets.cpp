@@ -298,12 +298,16 @@ double lankilaCutoffHz(const Lankila6581& values, unsigned fc)
 
     // FilterFP::set_w0() and type3_w0() at a quiet filter: the FET's resistance is
     // offset / steepness^kink, in series with the minimum, and that in parallel with the
-    // base resistance; with the 470 pF capacitors, cutoff = 1 / (2 pi R C).
+    // base resistance; with the 470 pF capacitors the integrators run at 1 / (2 pi R C).
+    // FilterFP::clock() scales the high-pass by the attenuation before it feeds them, so
+    // the loop gain is w^2 x attenuation: the filter's natural frequency is
+    // sqrt(attenuation) times that (and Q 1/sqrt(attenuation) times _1_div_Q's), which at
+    // resonance 0 and the usual 0.5 is the low-pass's -3 dB point (a Q of 0.71).
     constexpr double capacitance = 470e-12;
     const double fet = values.offset * std::pow(values.steepness, -kink);
     const double dynamic = values.minimumFetResistance + fet;
     const double resistance = values.baseResistance * dynamic / (values.baseResistance + dynamic);
-    return 1.0 / (2.0 * std::numbers::pi * resistance * capacitance);
+    return std::sqrt(values.attenuation) / (2.0 * std::numbers::pi * resistance * capacitance);
 }
 
 double lankilaCutoffHz(const Lankila8580& values, unsigned fc)

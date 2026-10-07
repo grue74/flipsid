@@ -13,8 +13,29 @@
 
 namespace flipsid::ui::widgets {
 
+void tooltipText(std::string_view text, std::string_view technical)
+{
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
+    if (!technical.empty()) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextUnformatted(technical.data(), technical.data() + technical.size());
+        ImGui::PopStyleColor();
+    }
+    ImGui::PopTextWrapPos();
+}
+
+void itemTooltip(std::string_view text, std::string_view technical)
+{
+    if (ImGui::BeginItemTooltip()) {
+        tooltipText(text, technical);
+        ImGui::EndTooltip();
+    }
+}
+
 bool segmented(const char* id, int& selected, std::span<const char* const> labels, float height,
-               std::span<const char* const> tooltips)
+               std::span<const char* const> tooltips, std::span<const char* const> technical)
 {
     const auto count = static_cast<int>(labels.size());
     if (count == 0) {
@@ -59,9 +80,9 @@ bool segmented(const char* id, int& selected, std::span<const char* const> label
                     // are body text. Its own scope: the font has to be popped before the
                     // tooltip window ends.
                     ScopedFont body(fonts().regular, bodyFontSize);
-                    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
-                    ImGui::TextUnformatted(tooltips[static_cast<std::size_t>(i)]);
-                    ImGui::PopTextWrapPos();
+                    const auto index = static_cast<std::size_t>(i);
+                    const char* dim = index < technical.size() ? technical[index] : nullptr;
+                    tooltipText(tooltips[index], dim != nullptr ? dim : "");
                 }
                 ImGui::EndTooltip();
             }

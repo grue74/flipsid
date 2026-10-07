@@ -287,21 +287,23 @@ TEST_CASE("lankila presets: picking one sets its values; a hand edit makes it Cu
 TEST_CASE("lankila presets: the filter's cutoff from its values")
 {
     // FC 0: the FET at the offset, in series with the minimum, in parallel with the base;
-    // 1 / (2 pi R 470 pF).
+    // 1 / (2 pi R 470 pF), times sqrt(attenuation): the attenuated high-pass scales the
+    // loop gain (filter.h, FilterFP::clock()).
     const Lankila6581 defaults;
     const auto parallel = [](double a, double b) { return a * b / (a + b); };
     const double r0 = parallel(defaults.baseResistance,
                                defaults.minimumFetResistance + defaults.offset);
+    const double att = std::sqrt(defaults.attenuation);
     CHECK(lankilaCutoffHz(defaults, 0) ==
-          doctest::Approx(1.0 / (2.0 * std::numbers::pi * r0 * 470e-12)));
-    CHECK(lankilaCutoffHz(defaults, 0) == doctest::Approx(249.165).epsilon(1e-5));
+          doctest::Approx(att / (2.0 * std::numbers::pi * r0 * 470e-12)));
+    CHECK(lankilaCutoffHz(defaults, 0) == doctest::Approx(249.165 * att).epsilon(1e-5));
     // A linear DAC (voice nonlinearity 1): FC 2047 divides the offset by steepness^2047.
     const double r2047 = parallel(defaults.baseResistance,
                                   defaults.minimumFetResistance +
                                       defaults.offset / std::pow(defaults.steepness, 2047.0));
     CHECK(lankilaCutoffHz(defaults, 2047) ==
-          doctest::Approx(1.0 / (2.0 * std::numbers::pi * r2047 * 470e-12)));
-    CHECK(lankilaCutoffHz(defaults, 2047) == doctest::Approx(20999.8).epsilon(1e-5));
+          doctest::Approx(att / (2.0 * std::numbers::pi * r2047 * 470e-12)));
+    CHECK(lankilaCutoffHz(defaults, 2047) == doctest::Approx(20999.8 * att).epsilon(1e-5));
     CHECK(lankilaCutoffHz(defaults, 5000) == lankilaCutoffHz(defaults, 2047)); // 11 bits
     double last = 0.0;
     for (unsigned fc = 0; fc < 2048; ++fc) {
@@ -315,10 +317,16 @@ TEST_CASE("lankila presets: the filter's cutoff from its values")
     const auto grue = lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488");
     REQUIRE(grue);
     const Lankila6581& values = lankilaPreset6581(*grue)->values;
-    CHECK(lankilaCutoffHz(values, 0) == doctest::Approx(235.471).epsilon(1e-5));
-    CHECK(lankilaCutoffHz(values, 1023) == doctest::Approx(893.763).epsilon(1e-5));
-    CHECK(lankilaCutoffHz(values, 1024) == doctest::Approx(653.240).epsilon(1e-5));
-    CHECK(lankilaCutoffHz(values, 2047) == doctest::Approx(27787.0).epsilon(1e-5));
+    const double grueAtt = std::sqrt(values.attenuation);
+    CHECK(lankilaCutoffHz(values, 0) == doctest::Approx(235.471 * grueAtt).epsilon(1e-5));
+    CHECK(lankilaCutoffHz(values, 1023) == doctest::Approx(893.763 * grueAtt).epsilon(1e-5));
+    CHECK(lankilaCutoffHz(values, 1024) == doctest::Approx(653.240 * grueAtt).epsilon(1e-5));
+    CHECK(lankilaCutoffHz(values, 2047) == doctest::Approx(27787.0 * grueAtt).epsilon(1e-5));
+    // The attenuation moves it by its square root (0.5 is every preset's).
+    Lankila6581 full = defaults;
+    full.attenuation = 1.0;
+    CHECK(lankilaCutoffHz(full, 1024) ==
+          doctest::Approx(lankilaCutoffHz(defaults, 1024) * std::sqrt(2.0)));
 
     // Every preset: finite, positive, and higher at 2047 than at 0.
     for (const LankilaPreset6581Info& preset : lankilaPresets6581()) {

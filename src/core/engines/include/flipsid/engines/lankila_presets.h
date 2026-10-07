@@ -56,8 +56,10 @@ void editLankila6581(LankilaSettings& settings, const Lankila6581& values);
 void editLankila8580(LankilaSettings& settings, const Lankila8580& values);
 
 // The filter's cutoff in Hz for the FC register value fc (0..2047, clamped), as resid-fp
-// computes it (filter.h, type3_w0() and type4_w0()). For the 6581 that's the small-signal
-// cutoff: louder signals through the filter lower the FET's resistance, which raises it.
+// computes it (filter.h, type3_w0() and type4_w0()), as the filter's natural frequency.
+// For the 6581 that includes the attenuation (sqrt(attenuation) times 1 / (2 pi R C)) and
+// is the small-signal cutoff: louder signals through the filter lower the FET's
+// resistance, which raises it.
 // It doesn't depend on the clock. The UI shows it next to the values, so that an edit has
 // a number to go by.
 double lankilaCutoffHz(const Lankila6581& values, unsigned fc);

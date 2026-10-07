@@ -25,6 +25,7 @@ EngineControls engineControls(const SidSound& sound)
     controls.filterTuning = sound.filter;
     controls.experimental = caps.experimental;
     controls.resampler = caps.resampler;
+    controls.externalFilter = caps.externalFilter;
     controls.resampleTuning = sound.sampling == Sampling::Resample;
     return controls;
 }
@@ -144,36 +145,53 @@ namespace {
 // not exactly: commit() tells the shown, rounded value from an edit.
 constexpr LankilaField<Lankila6581> fields6581[] = {
     {"##attenuation", "Attenuation", "DistortionRate", "",
-     "How much of the high-pass node is fed on each cycle: 0.5 is 6 dB down, which "
-     "matches the measured chips' resonance.",
+     "Scales the filter's high-pass stage on every cycle. Lower values lower the cutoff of "
+     "every filter mode (by the square root: 0.5 gives 0.71x, shown under Cutoff) and "
+     "sharpen the resonance. resid-fp's resonance was hand-fitted for 0.5 (6 dB down).",
      "%.2f", &Lankila6581::attenuation, lankilaRanges6581.attenuation},
     {"##distortion", "Distortion point", "DistortionPoint", "",
-     "The level above which the filter's output is halved: lower distorts sooner.", "%.0f",
+     "Above this level the 6581's output (every voice, after the volume) rises only half as "
+     "fast: lower values make loud passages distort sooner. In the model's own units.",
+     "%.0f",
      &Lankila6581::distortionNonlinearity, lankilaRanges6581.distortionNonlinearity},
     {"##voiceNonlinearity", "Voice nonlinearity", "VoiceNonlinearity", "",
-     "How unevenly the chip's DAC bits are weighted, for the waveforms, the envelopes and "
-     "the cutoff: 1 is linear, the measured 6581s 0.96.",
+     "How unevenly the chip's DACs weigh their bits (each weighs 2 \xC3\x97 this times the "
+     "one below): 1 is an even, linear DAC, 0.96 the measured 6581s. It bends the waveforms, "
+     "the envelopes' volume steps and the cutoff curve.",
      "%.6f", &Lankila6581::voiceNonlinearity, lankilaRanges6581.voiceNonlinearity},
     {"##baseResistance", "Base resistance", "Type3BaseResistance", "ohm",
-     "The resistance in parallel with the cutoff FET: it sets the lowest cutoff.", "%.0f",
+     "Sets the filter's lowest cutoff, at FC 0: higher values lower it (the default's is "
+     "about 180 Hz at the default attenuation). The resistor in parallel with the cutoff "
+     "FET.",
+     "%.0f",
      &Lankila6581::baseResistance, lankilaRanges6581.baseResistance},
     {"##offset", "Offset", "Type3Offset", "ohm",
-     "The FET's resistance at FC 0: where the cutoff curve starts.", "%.0f",
+     "Scales the cutoff FET's resistance at every FC value: lower values raise the cutoff "
+     "across the range, so the curve starts climbing at a lower FC. The FET's resistance "
+     "at FC 0.",
+     "%.0f",
      &Lankila6581::offset, lankilaRanges6581.offset},
     {"##steepness", "Steepness", "Type3Steepness", "",
-     "How fast the FET's resistance falls as FC rises: the curve's slope. Each FC step "
-     "divides it by this.",
+     "How fast the cutoff climbs as FC rises: each step of the FC DAC divides the FET's "
+     "resistance by this. 1 would make FC do nothing. It also sets how much loud signals "
+     "through the filter raise the cutoff.",
      "%.6f", &Lankila6581::steepness, lankilaRanges6581.steepness},
     {"##minimumFet", "Minimum FET", "Type3MinimumFETResistance", "ohm",
-     "The least the FET's resistance gets to: it sets the highest cutoff.", "%.1f",
+     "Sets the filter's highest cutoff, near FC 2047: lower values let it reach higher (the "
+     "default's is about 15 kHz at the default attenuation). The least the FET's "
+     "resistance gets to.",
+     "%.1f",
      &Lankila6581::minimumFetResistance, lankilaRanges6581.minimumFetResistance},
 };
 
 constexpr LankilaField<Lankila8580> fields8580[] = {
     {"##k", "Slope (k)", "Type4K", "Hz",
-     "Hz per FC step: the 8580's cutoff is a straight line, slope \xC3\x97 FC + offset.",
+     "How far each FC step moves the 8580's cutoff: it's a straight line, k \xC3\x97 FC + "
+     "b, so the default reaches about 11.3 kHz at FC 2047.",
      "%.2f", &Lankila8580::k, lankilaRanges8580.k},
-    {"##b", "Offset (b)", "Type4B", "Hz", "The cutoff at FC 0.", "%.1f", &Lankila8580::b,
+    {"##b", "Offset (b)", "Type4B", "Hz",
+     "The 8580's cutoff at FC 0, where the line k \xC3\x97 FC + b starts.", "%.1f",
+     &Lankila8580::b,
      lankilaRanges8580.b},
 };
 

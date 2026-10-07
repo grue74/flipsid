@@ -36,6 +36,7 @@ TEST_CASE("engines have names and say what they support")
     CHECK_FALSE(fp.bias);
     CHECK(fp.experimental);
     CHECK_FALSE(fp.resampler);
+    CHECK_FALSE(fp.externalFilter);
 
     constexpr EngineCaps classic = engineCaps(Engine::ReSid);
     CHECK(classic.dither);
@@ -45,7 +46,9 @@ TEST_CASE("engines have names and say what they support")
     CHECK_FALSE(classic.combinedWaveforms);
     CHECK_FALSE(classic.lankilaFilter);
     CHECK(classic.resampler);
-    CHECK_FALSE(classic.experimental);
+    CHECK(classic.externalFilter);
+    // The resampler and the external filter are in reSID's Experimental section.
+    CHECK(classic.experimental);
 
     CHECK(engineName(Engine::Lankila) == "Lankila");
     constexpr EngineCaps lankila = engineCaps(Engine::Lankila);
@@ -57,6 +60,7 @@ TEST_CASE("engines have names and say what they support")
     CHECK_FALSE(lankila.combinedWaveforms);
     CHECK_FALSE(lankila.experimental);
     CHECK_FALSE(lankila.resampler);
+    CHECK_FALSE(lankila.externalFilter);
 }
 
 TEST_CASE("EngineSettings compare by value")
@@ -111,6 +115,9 @@ TEST_CASE("sameSound ignores the sample rate only")
     b = a;
     std::get<ReSidSettings>(b.sound.values).resamplerGain = 95.0;
     CHECK_FALSE(sameSound(a, b));
+    b = a;
+    std::get<ReSidSettings>(b.sound.values).externalFilter = false;
+    CHECK_FALSE(sameSound(a, b));
 }
 
 TEST_CASE("the values no preset names default to the engines' own")
@@ -126,6 +133,8 @@ TEST_CASE("the values no preset names default to the engines' own")
     const ReSidSettings resid;
     CHECK(resid.resamplerGain / 100.0 == 0.97);
     CHECK(resid.passband == 20000.0);
+    // ExternalFilter() calls enable_filter(true) (extfilt.cc).
+    CHECK(resid.externalFilter);
     // Inside their ranges.
     for (const double value : {x.dacLeakage, x.offset6581, x.dcbRes}) {
         CHECK(value >= residFpExperimentalRange.min);

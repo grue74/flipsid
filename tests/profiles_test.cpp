@@ -341,17 +341,18 @@ TEST_CASE("profiles: the hashes are pinned")
     // Changed once, by decision, with #241 (2026-10-07): profiles lost their chip, clock and
     // stereo and the other engines' members. Changed again for reSIDfp and reSID with #247
     // (2026-10-07): reSID's passband and gain and reSIDfp's experimental values joined them,
-    // written at their defaults too (nothing was keyed on the hashes yet). A change here
+    // written at their defaults too (nothing was keyed on the hashes yet). Changed for reSID
+    // once more by reSID's external filter switch (2026-10-07). A change here
     // changes the hash of every profile a user has, and the loudness cache keyed by it.
     CHECK(profileHash(readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos6581, "default")) ==
           "fnv1a64:f48cff631b38a510");
     CHECK(profileHash(readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos8580, "default")) ==
           "fnv1a64:e147b7172b9d2f58");
     CHECK(profileHash(readyMadeWithKey(Engine::ReSid, ChipModel::Mos6581, "default")) ==
-          "fnv1a64:b1b19f9a5b11557a");
+          "fnv1a64:ce4dc05e39e10754");
     CHECK(profileHash(readyMadeWithKey(Engine::Lankila, ChipModel::Mos6581, "grue-6581r4ar-3488")) ==
           "fnv1a64:da3b9b145f1b0666");
-    CHECK(profileHash(unusualProfile()) == "fnv1a64:0f4175444ac1a7a8");
+    CHECK(profileHash(unusualProfile()) == "fnv1a64:b95da5c5bf98a642");
 }
 
 TEST_CASE("profiles: the hash doesn't depend on the order of the members")
@@ -378,8 +379,8 @@ TEST_CASE("profiles: a profile writes its own engine's and model's members only"
           R"("dacLeakage":1.0,"dcbRes":0.0})");
     CHECK(engineJson(unusualProfile()) ==
           R"({"engine":"resid","sampling":"interpolate","fastSampling":true,"dither":true,)"
-          R"("residPassband":20000.0,"residGain":97.0,"filter":false,"digiBoost":true,)"
-          R"("preset8580":"custom","residBias8580":-2100.0})");
+          R"("residPassband":20000.0,"residGain":97.0,"residExternalFilter":true,)"
+          R"("filter":false,"digiBoost":true,"preset8580":"custom","residBias8580":-2100.0})");
     const Profile trurl = readyMadeWithKey(Engine::Lankila, ChipModel::Mos8580, "trurl-8580r5-3691");
     CHECK(contains(write(trurl), R"("engine":{"engine":"lankila","sampling":"resample",)"
                                  R"("filter":true,"digiBoost":false,)"
@@ -493,6 +494,42 @@ TEST_CASE("profiles: reSID's resampler and reSIDfp's experimental values")
         CHECK(anyNoteMentions(resid.notes, "p.engine.residPassband:"));
         CHECK(anyNoteMentions(resid.notes, "p.engine.residGain:"));
         CHECK(anyNoteMentions(resid.notes, "p.engine.dcbRes: not used"));
+    }
+}
+
+TEST_CASE("profiles: reSID's external filter switch")
+{
+    SUBCASE("a file without it reads as on, reSID's own default")
+    {
+        const ProfileRead resid = readEngine(R"({"engine": "resid", "dither": true})");
+        CHECK(resid.notes.empty());
+        CHECK(std::get<ReSidSettings>(resid.profile.sound.values).externalFilter);
+    }
+    SUBCASE("off survives a round trip, counts in the hash and in sameSound")
+    {
+        for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            CAPTURE(modelKey(model));
+            Profile resid = readyMadeWithKey(Engine::ReSid, model, "default");
+            const std::string hash = profileHash(resid);
+            CHECK(contains(write(resid), R"("residExternalFilter":true)"));
+            std::get<ReSidSettings>(resid.sound.values).externalFilter = false;
+            CHECK(contains(write(resid), R"("residExternalFilter":false)"));
+            const ProfileRead back = read(write(resid));
+            CHECK(back.notes.empty());
+            CHECK(back.profile == resid);
+            CHECK(profileHash(resid) != hash);
+            // No preset names it, so the preset stays.
+            CHECK(presetKey(resid.sound, model) == "default");
+        }
+    }
+    SUBCASE("another engine's profile notes and drops it; a wrong type keeps the default")
+    {
+        const ProfileRead fp = readEngine(R"({"engine": "residfp", "residExternalFilter": false})");
+        CHECK(fp.profile.sound == defaultSound(Engine::ReSidFp));
+        CHECK(anyNoteMentions(fp.notes, "p.engine.residExternalFilter: not used"));
+        const ProfileRead resid = readEngine(R"({"engine": "resid", "residExternalFilter": 0})");
+        CHECK(std::get<ReSidSettings>(resid.profile.sound.values).externalFilter);
+        CHECK(anyNoteMentions(resid.notes, "p.engine.residExternalFilter: expected true or false"));
     }
 }
 

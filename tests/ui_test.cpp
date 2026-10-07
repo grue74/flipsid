@@ -17,10 +17,12 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace flipsid::ui {
@@ -293,9 +295,11 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     }
     const float closed = panel->ContentSize.y;
 
-    // Open "Profiles" (closed at first), "Advanced" and "Defaults", as clicks would.
+    // Open "Profiles" (closed at first), "Advanced", "Experimental" (reSIDfp's and reSID's)
+    // and "Defaults", as clicks would.
     panel->StateStorage.SetInt(panel->GetID("Profiles"), 1);
     panel->StateStorage.SetInt(panel->GetID("Advanced"), 1);
+    panel->StateStorage.SetInt(panel->GetID("Experimental"), 1);
     panel->StateStorage.SetInt(panel->GetID("Defaults"), 1);
     for (const Engine engine : allEngines) {
         const std::string name(engineName(engine));
@@ -314,6 +318,25 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
         }
         // The advanced rows and the five defaults at least.
         CHECK(panel->ContentSize.y > closed + 5.0f * ImGui::GetFrameHeight());
+    }
+
+    // The debug action "advanced" opens Profiles, Advanced and the engine's Experimental:
+    // reSID's too since it has one (the resampler and the external filter).
+    {
+        Profile resid = *set.find(r2Id);
+        switchEngine(resid.sound, Engine::ReSid);
+        set.setDraft(resid);
+        for (const char* section : {"Profiles", "Advanced", "Experimental"}) {
+            panel->StateStorage.SetInt(panel->GetID(section), 0);
+        }
+        window.openAdvanced();
+        for (int i = 0; i < 2; ++i) {
+            CHECK_FALSE(anyProfileCommand(frame()));
+        }
+        for (const char* section : {"Profiles", "Advanced", "Experimental"}) {
+            CAPTURE(section);
+            CHECK(panel->StateStorage.GetInt(panel->GetID(section), 0) == 1);
+        }
     }
 
     // Another tune's profile: the panel follows it. A ready-made one, a comparison and an
@@ -526,6 +549,158 @@ TEST_CASE("ui: the engine buttons' tooltips leave ImGui's stacks balanced")
     CHECK(tooltip->Active);
     // Wrapped, not one line across the window.
     CHECK(tooltip->Size.x < 0.5f * io.DisplaySize.x);
+}
+
+// An item the mouse can hover in a window: its id and a point on it.
+struct Hoverable {
+    ImGuiID id = 0;
+    ImVec2 at;
+};
+
+// Every item the mouse finds in `window`'s inner rectangle, swept row by row, top first.
+// draw() draws a frame.
+template <typename Draw>
+std::vector<Hoverable> sweepHoverables(ImGuiWindow& window, const Draw& draw)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    const ImRect inner = window.InnerRect;
+    const float step = ImGui::GetFontSize() * 1.5f;
+    std::vector<Hoverable> found;
+    // Inset: the dock's splitters reach a few pixels into the window, and the padding
+    // holds no item.
+    for (float y = inner.Min.y + 8.0f; y < inner.Max.y - 8.0f; y += 3.0f) {
+        for (float x = inner.Min.x + 8.0f; x < inner.Max.x - 8.0f; x += step) {
+            io.AddMousePosEvent(x, y);
+            draw();
+            const ImGuiContext& g = *ImGui::GetCurrentContext();
+            const ImGuiID id = g.HoveredWindow == &window ? g.HoveredId : 0;
+            if (id != 0 && std::ranges::find(found, id, &Hoverable::id) == found.end()) {
+                found.push_back({id, ImVec2(x, y)});
+            }
+        }
+    }
+    return found;
+}
+
+// Rests the mouse on `item` after a rest on an empty spot (which clears ImGui's shared
+// tooltip delay), and returns whether a tooltip showed for it. draw() draws a frame and
+// returns ImGui's error count for it.
+template <typename Draw>
+bool tooltipShows(const Hoverable& item, ImVec2 empty, const Draw& draw)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(empty.x, empty.y);
+    for (int i = 0; i < 20; ++i) {
+        CHECK(draw() == 0);
+    }
+    const ImGuiWindow* before = ImGui::FindWindowByName("##Tooltip_00");
+    CHECK((before == nullptr || !before->Active));
+    io.AddMousePosEvent(item.at.x, item.at.y);
+    for (int i = 0; i < 40; ++i) {
+        CHECK(draw() == 0);
+    }
+    CHECK(ImGui::GetCurrentContext()->HoveredId == item.id);
+    const ImGuiWindow* tooltip = ImGui::FindWindowByName("##Tooltip_00");
+    return tooltip != nullptr && tooltip->Active && tooltip->Size.x > 0.0f &&
+           tooltip->Size.x < 0.5f * io.DisplaySize.x; // wrapped, not one long line
+}
+
+TEST_CASE("ui: every control in the Engine panel has a tooltip")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    // Tall, so that the whole panel fits with every section open and nothing scrolls.
+    io.DisplaySize = ImVec2(1280.0f, 3000.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    const PlayerSnapshot snapshot = playingSnapshot();
+
+    // One profile for each engine and chip: a reSIDfp draft (Modified, Save and Revert),
+    // reSID with Fast sampling, and a Lankila 6581 with the filter off (greyed rows, which
+    // still have tooltips).
+    ProfileSet set;
+    std::vector<std::string> ids;
+    for (const Engine engine : allEngines) {
+        for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+            Profile profile;
+            profile.name = std::string(engineName(engine)) + " " + std::string(modelKey(model));
+            profile.model = model;
+            profile.sound = defaultSound(engine);
+            if (auto* resid = std::get_if<ReSidSettings>(&profile.sound.values)) {
+                resid->fastSampling = model == ChipModel::Mos6581;
+            }
+            if (engine == Engine::Lankila && model == ChipModel::Mos6581) {
+                profile.sound.filter = false;
+            }
+            ids.push_back(set.add(profile));
+        }
+    }
+    {
+        Profile draft = *set.find(ids[0]);
+        draft.name = "reSIDfp 6581, changed";
+        set.setDraft(draft);
+    }
+
+    ProfilesView view;
+    view.profiles = &set;
+    const auto frame = [&] {
+        imgui.frame(window, snapshot, openOutput(), view);
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
+    REQUIRE(panel != nullptr);
+    for (const char* section : {"Defaults", "Profiles", "Advanced", "Experimental"}) {
+        panel->StateStorage.SetInt(panel->GetID(section), 1);
+    }
+
+    // Each profile, and the first one again while comparing (Back, Edit, Other...).
+    std::vector<std::pair<std::string, std::string>> cases;
+    for (const std::string& id : ids) {
+        cases.emplace_back(id, "");
+    }
+    cases.emplace_back(ids[0], ids[2]);
+    for (const auto& [id, comparing] : cases) {
+        CAPTURE(set.playable(id)->name);
+        CAPTURE(comparing);
+        view.playing.id = id;
+        view.playing.comparingId = comparing;
+        view.playing.comparingName = comparing.empty() ? "" : "reSID 6581";
+        for (int i = 0; i < 3; ++i) {
+            CHECK(frame() == 0);
+        }
+        // Every row fits: nothing scrolls out of the sweep.
+        CHECK(panel->ScrollMax.y == 0.0f);
+        // In the top padding, clear of the splitters and the first header.
+        const ImVec2 empty(panel->InnerRect.Min.x + 8.0f, panel->InnerRect.Min.y + 6.0f);
+        const std::vector<Hoverable> items = sweepHoverables(*panel, frame);
+        // Defaults' five rows and Restore, the profile rows, Advanced's and Experimental's.
+        CHECK(items.size() >= 20);
+        for (const Hoverable& item : items) {
+            CAPTURE(item.at.x);
+            CAPTURE(item.at.y);
+            CHECK(tooltipShows(item, empty, frame));
+        }
+    }
+
+    // The Output panel's stereo switch, its last row. It's a tab beside Engine: bring it to
+    // the front, as a click on its tab would.
+    ImGuiWindow* output = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(output != nullptr);
+    ImGui::FocusWindow(output);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    const std::vector<Hoverable> outputItems = sweepHoverables(*output, frame);
+    // Device, Volume, Mute and Stereo.
+    REQUIRE(outputItems.size() >= 4);
+    const Hoverable stereo = *std::ranges::max_element(
+        outputItems, {}, [](const Hoverable& item) { return item.at.y; });
+    CHECK(tooltipShows(stereo, ImVec2(output->InnerRect.Min.x + 8.0f, output->InnerRect.Min.y + 6.0f),
+                       frame));
 }
 
 TEST_CASE("ui: closing panels gives their room to the others, not a hole")

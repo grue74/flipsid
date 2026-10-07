@@ -13,6 +13,7 @@
 #include "fixtures/psid_fixture.h"
 
 #include <flipsid/engines/engine_settings.h>
+#include <flipsid/engines/resid_builder.h>
 
 #include <doctest/doctest.h>
 #include <sidplayfp/builders/residfp.h>
@@ -803,6 +804,60 @@ TEST_CASE("reSID's resampler plays at the ends of its ranges at every common rat
     EngineSettings settings = monoSettings(Engine::ReSid);
     residOf(settings) = {.fastSampling = true, .passband = 0.0, .resamplerGain = 100.0};
     checkTone(renderPsid(file, settings, halfSecond).samples);
+}
+
+TEST_CASE("reSID's external filter: on is reSID's own sound, off keeps the chip's DC")
+{
+    // On is reSID's constructor's default (extfilt.cc), so a sound at the default renders
+    // what it did before the switch existed (checked bit for bit against flipsid-render
+    // from before it, 2026-10-07). Off passes the chip's raw output, Vo = Vi: the ~16 Hz
+    // high-pass no longer takes the DC away, and the ~16 kHz low-pass is gone.
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+        for (const Variant& variant : variants) {
+            if (variant.engine != Engine::ReSid) {
+                continue;
+            }
+            const std::string chipName = modelName(chip);
+            CAPTURE(chipName);
+            CAPTURE(variant.name);
+            EngineSettings settings = settingsFor(variant);
+            settings.chip = chip;
+            CHECK(residOf(settings).externalFilter);
+            const RenderResult reference = renderPsid(file, settings, halfSecond);
+            // makeBuilder() always sets it: switching it on again changes nothing.
+            CHECK(renderPsid(file, settings, halfSecond,
+                             [](sidbuilder& builder) {
+                                 dynamic_cast<ReSIDBuilder&>(builder).externalFilter(true);
+                             })
+                      .samples == reference.samples);
+
+            residOf(settings).externalFilter = false;
+            const RenderResult off = renderPsid(file, settings, halfSecond);
+            CHECK(off.samples != reference.samples);
+            checkTone(off.samples);
+            // Off, the output starts at the chip's DC, a step up from silence (and back down
+            // when it stops): on the 6581 the silent chip's level, which this tone happens to
+            // sit around 0 from; on the 8580 a quarter of full scale, kept all through. On,
+            // the low-pass starts from 0 and the high-pass takes the DC away.
+            const double dcOn = mean(steady(reference.samples));
+            const double dcOff = mean(steady(off.samples));
+            const double acOn = acRms(steady(reference.samples));
+            const double acOff = acRms(steady(off.samples));
+            MESSAGE(chipName << " " << variant.name << ": first sample "
+                             << reference.samples.front() << " -> " << off.samples.front()
+                             << ", DC " << dcOn << " -> " << dcOff << ", AC RMS " << acOn
+                             << " -> " << acOff);
+            CHECK(std::abs(reference.samples.front()) < 100);
+            CHECK(std::abs(off.samples.front()) > 2000);
+            CHECK(std::abs(dcOn) < 0.01 * acOn);
+            if (chip == ChipModel::Mos8580) {
+                CHECK(std::abs(dcOff) > 3.0 * acOff);
+            }
+            // The tone itself hardly changes: its level stays within a few percent.
+            CHECK(acOff == doctest::Approx(acOn).epsilon(0.05));
+        }
+    }
 }
 
 ReSidFpExperimental& experimentalOf(EngineSettings& settings)

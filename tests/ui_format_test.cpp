@@ -416,6 +416,9 @@ TEST_CASE("ui format: engine summaries show the sound's engine and what isn't it
     std::get<ReSidSettings>(residSound.values).resamplerGain = 92.0;
     CHECK(soundSummary(residSound, ChipModel::Mos6581) ==
           "reSID resample, passband 15000 Hz, resampler gain 92%, filter on");
+    std::get<ReSidSettings>(residSound.values).externalFilter = false;
+    CHECK(soundSummary(residSound, ChipModel::Mos6581) ==
+          "reSID resample, passband 15000 Hz, resampler gain 92%, no external filter, filter on");
 }
 
 TEST_CASE("ui format: relative seeks add up while a seek is on its way, and stop at 0")
@@ -494,9 +497,14 @@ TEST_CASE("ui engine controls: each engine offers only its own settings")
         CHECK(controls.lankilaFilter == caps.lankilaFilter);
         CHECK(controls.experimental == caps.experimental);
         CHECK(controls.resampler == caps.resampler);
+        CHECK(controls.externalFilter == caps.externalFilter);
     }
+    // One Experimental section for each engine that has such values: not Lankila (yet).
     CHECK(engineControls(defaultSound(Engine::ReSidFp)).experimental);
+    CHECK(engineControls(defaultSound(Engine::ReSid)).experimental);
+    CHECK_FALSE(engineControls(defaultSound(Engine::Lankila)).experimental);
     CHECK(engineControls(defaultSound(Engine::ReSid)).resampler);
+    CHECK(engineControls(defaultSound(Engine::ReSid)).externalFilter);
 }
 
 TEST_CASE("ui engine controls: the resampler's settings need Resample")
@@ -778,8 +786,8 @@ TEST_CASE("ui format: compact numbers and cutoffs")
     const LankilaSettings settings;
     // The 8580's line: 5.5 x FC + 20 Hz.
     CHECK(lankilaCutoffsText(settings, ChipModel::Mos8580) == "20 Hz, 5.65 kHz, 11.3 kHz");
-    const std::string cutoffs = lankilaCutoffsText(settings, ChipModel::Mos6581);
-    CHECK(std::count(cutoffs.begin(), cutoffs.end(), ',') == 2);
+    // The 6581's at the builder's defaults, with the attenuation's square root.
+    CHECK(lankilaCutoffsText(settings, ChipModel::Mos6581) == "176 Hz, 793 Hz, 14.8 kHz");
 }
 
 } // namespace

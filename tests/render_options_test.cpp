@@ -183,6 +183,33 @@ TEST_CASE("render options: reSID's resampler and reSIDfp's experimental values")
     CHECK(r.options.notes[0].find("--dcb-res ignored") != std::string::npos);
 }
 
+TEST_CASE("render options: reSID's external filter")
+{
+    Result r = parse({"--engine", "resid", "in.sid", "out.wav"});
+    REQUIRE(r.parsed == Parsed::Ok);
+    CHECK(resid(r).externalFilter); // on unless asked: reSID's own default
+    r = parse({"--engine", "resid", "--resid-ext-filter", "off", "--preset8580", "r5", "in.sid",
+               "out.wav"});
+    REQUIRE(r.parsed == Parsed::Ok);
+    CHECK_FALSE(resid(r).externalFilter);
+    CHECK(resid(r).preset8580 == Preset8580::R5Soasc); // no preset names it
+    CHECK(r.options.notes.empty());
+    r = parse({"--resid-ext-filter", "off", "--engine", "resid", "--resid-ext-filter", "on",
+               "in.sid", "out.wav"});
+    REQUIRE(r.parsed == Parsed::Ok);
+    CHECK(resid(r).externalFilter); // the last one counts, as with the other options
+
+    // Another engine's: ignored, noted.
+    for (const char* engine : {"residfp", "lankila"}) {
+        CAPTURE(engine);
+        r = parse({"--engine", engine, "--resid-ext-filter", "off", "in.sid", "out.wav"});
+        REQUIRE(r.parsed == Parsed::Ok);
+        CHECK(r.options.settings.sound.engine() != Engine::ReSid);
+        REQUIRE(r.options.notes.size() == 1);
+        CHECK(r.options.notes[0].find("--resid-ext-filter ignored") != std::string::npos);
+    }
+}
+
 TEST_CASE("render options: the Lankila engine, its presets and its values")
 {
     Result r = parse({"--engine", "lankila", "--lankila-preset6581", "Grue-6581R4AR-3488",
@@ -355,6 +382,9 @@ TEST_CASE("render options: what doesn't parse says why")
         {{"--dac-leakage", "2", "in.sid", "out.wav"}, "reSIDfp DAC leakage must be 0..1"},
         {{"--offset6581", "-1", "in.sid", "out.wav"}, "reSIDfp 6581 offset must be 0..1"},
         {{"--dcb-res", "x", "in.sid", "out.wav"}, "'x' isn't a number"},
+        {{"--resid-ext-filter", "no", "in.sid", "out.wav"},
+         "--resid-ext-filter: 'no' isn't on or off"},
+        {{"--resid-ext-filter"}, "--resid-ext-filter needs a value"},
         {{"--wobble", "in.sid", "out.wav"}, "unknown option '--wobble'"},
         {{"in.sid"}, "needs an input tune and an output file"},
     };
