@@ -205,9 +205,16 @@ octet-stream and multipart).
 ### Firmware bug: tunes that reach the last page of memory
 
 **Firmware 3.15a crashes or refuses SID tunes whose last byte is in `$FF00–$FFFF`.**
-It's fixed upstream in `cbcb903` ("Play SID tunes that reach the last page of memory",
-2026-10-04, issue #959). The fix is on `master` but in no release yet; 3.15a doesn't
-have it (checked in the source).
+It's fixed upstream by **PR #960**, "SID player: play tunes that reach the last page of
+memory" (Christian Gleissner, issue #959), merged into `master` on 2026-10-05 as
+`19cf8e1`. It has two commits:
+
+- `cbcb903` "Play SID tunes that reach the last page of memory": the end-address wrap
+  in `filetype_sid.cc` and `memalloc.asm` (defects 1 and 2 below);
+- `ebd6522` "Bank out BASIC for init of a PSID ending at $FFFF; refuse a SID file
+  shorter than its header says": defect 3 below, in `sidcrt/sidcommon.asm`.
+
+It's in no release yet; 3.15a doesn't have it (checked in the source).
 
 **What goes wrong in 3.15a:**
 
@@ -218,6 +225,9 @@ have it (checked in the source).
    info screen and code (`software/6502/sidcrt/memalloc.asm`). For a tune ending
    anywhere in `$FF00–$FFFE`, the rounding wraps to page `$00`. The player then thinks
    the tune ends low in memory and puts its screen and code **inside the tune**.
+3. Once a PSID ending at `$FFFF` is accepted (after defect 1 is fixed), its end page
+   still reads as `$00`, so init runs with BASIC ROM switched in (`$01 = $37`) and sees
+   the ROM at `$A000–$BFFF` instead of its own data (from PR #960's description).
 
 **Example: Aomeba, *This is Spedecore*** (`MUSICIANS/A/Aomeba/This_is_Spedecore.sid`,
 RSID, `$0801–$FFBF`). The player puts its info screen at `$DC00`. That overwrites the
@@ -237,7 +247,8 @@ load address taken from the first two data bytes when the header's is 0). At or 
 `$FF00` means the tune is affected on firmware without `cbcb903`.
 
 **Workarounds:**
-- **Firmware with the fix**: a build of `master` from `cbcb903` on. It isn't a release,
+- **Firmware with the fix**: a build of `master` from the merge `19cf8e1` on (both
+  commits; `cbcb903` alone leaves defect 3). It isn't a release,
   so it's unofficial. An unofficial build may still report `firmware_version` `"3.15a"`.
   Tell it apart by `git_commit_hash` (3.15+), which is the build's own commit, not
   `dddd29b2`.

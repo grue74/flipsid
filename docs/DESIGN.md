@@ -3211,8 +3211,8 @@ cartridge yet.
   check is a warning only.
 - **Firmware bug, tunes reaching the last page**: 3.15a puts its player inside tunes
   whose last byte is in `$FF00–$FFFE` (152 in HVSC; *This is Spedecore* crashes) and
-  refuses those ending at `$FFFF` (7). Fixed upstream in `cbcb903` (2026-10-04), not
-  released. The header shows which tunes are affected, so flipSID can warn before
+  refuses those ending at `$FFFF` (7). Fixed upstream by PR #960 (merged 2026-10-05
+  as `19cf8e1`), not released. The header shows which tunes are affected, so flipSID can warn before
   sending one to unfixed firmware **[PROPOSED]**. Details in
   [ultimate-rest-api.md](ultimate-rest-api.md).
 - **Matching the real machine with emulation [PROPOSED]**: the screen read confirms the
