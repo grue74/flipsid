@@ -188,6 +188,9 @@ recording feature (§8) will need.
 - Pinned versions (2026-09): SDL 3.4.16, Dear ImGui 1.92.9b (docking), miniaudio 0.11.25,
   yyjson 0.13.0, libebur128 1.2.6, libsidplayfp 3.1.1, libresidfp 1.2.2, reSID (VICE,
   commit `3bf8eff`, the one libsidplayfp 2.16.1 uses), doctest 2.5.2, trompeloeil v49.
+  Since: resid-fp from libsidplayfp's `0.1.1` tag (`lib/residfp-2011`, a second clone of
+  the same mirror, #240, 2026-10-06) and ImPlot at master `09e2ba7` (2026-09-18;
+  `extlib/epezent-implot`, #248, 2026-10-07).
 - Each library has one tracked wrapper `lib/cmake/<lib>/CMakeLists.txt` that defines a
   static or interface target (`ext::<lib>`). The clones in `lib/<name>/` are never modified.
 - **libsidplayfp and libresidfp use autotools**, so they get their own CMake build: their

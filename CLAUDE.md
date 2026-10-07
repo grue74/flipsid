@@ -8,7 +8,9 @@ DESIGN section before starting a task.
 
 - C++20, CMake (modern, target-based) + `CMakePresets.json`, Ninja.
 - SDL3 (window, input, dialogs), Dear ImGui (docking branch) on **OpenGL 3.3**.
-- libsidplayfp **3.x** (reSIDfp) + **classic reSID 1.0** through our own sidbuilder.
+- ImPlot for graphs (the filter curves, #248), on that ImGui.
+- libsidplayfp **3.x** (reSIDfp) + **classic reSID 1.0** and Antti Lankila's original
+  **resid-fp** (libsidplayfp 0.1.1, patched copies) through our own sidbuilders.
 - miniaudio for audio output/capture. **Not** SDL audio.
 - yyjson for JSON, libebur128 for loudness, libFLAC (recording), bundled `sidid.cfg`.
 - License: **GPL-2.0-or-later**.
