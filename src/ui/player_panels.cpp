@@ -526,6 +526,10 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     }
     const ProfileSet& set = *view.profiles;
 
+    // First, open: which profile a tune gets is the first choice to make, before what a
+    // profile is made of (the user, 2026-10-07).
+    drawProfileDefaults(set, view, commands);
+
     // The panel follows what plays: a new tune (or a changed default) shows its profile,
     // until another is picked here. While comparing it stays on the profile compared
     // from, so Back returns to the same place [PROPOSED].
@@ -867,7 +871,6 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         ImGui::EndTable();
     }
 
-    drawProfileDefaults(set, view, commands);
     drawProfilePopups(set, profile, commands);
 
     if (changed || released) {
@@ -885,8 +888,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
 void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& view,
                                      Commands& commands)
 {
-    ImGui::Spacing();
-    if (!ImGui::CollapsingHeader("Defaults")) {
+    if (!ImGui::CollapsingHeader("Defaults", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Spacing();
         return;
     }
     const auto labels = {"6581 tunes", "8580 tunes", "Unknown chip", "Clock", "Unknown clock"};
@@ -960,6 +963,10 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
                               plan.missing.size(), plan.missing.size() == 1 ? "" : "s",
                               plan.missing.size() == 1 ? "is" : "are");
     }
+    // The profile editor follows.
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
 }
 
 void MainWindow::drawProfilePopups(const ProfileSet& set, const Profile& profile,

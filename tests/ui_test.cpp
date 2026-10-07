@@ -286,6 +286,11 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     }
     ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(panel != nullptr);
+    // Defaults starts open, at the top: close it, as a click would, to measure the rest.
+    panel->StateStorage.SetInt(panel->GetID("Defaults"), 0);
+    for (int i = 0; i < 2; ++i) {
+        CHECK_FALSE(anyProfileCommand(frame()));
+    }
     const float closed = panel->ContentSize.y;
 
     // Open "Advanced" and "Defaults", as clicks would.
@@ -489,6 +494,11 @@ TEST_CASE("ui: the engine buttons' tooltips leave ImGui's stacks balanced")
     }
     ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(panel != nullptr);
+    // Defaults, open at the top, would push the engine buttons below a 800-pixel window.
+    panel->StateStorage.SetInt(panel->GetID("Defaults"), 0);
+    for (int i = 0; i < 2; ++i) {
+        CHECK(frame() == 0);
+    }
 
     // The Lankila segment (widgets::segmented() pushes the control's id, then the index).
     const int index = 2;
