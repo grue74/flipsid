@@ -3347,6 +3347,12 @@ most worth a look. Each names the section with the details.
 - Fit the community presets onto reSIDfp and reSID too (#239), now that the Lankila engine
   plays them as they are (§2.4)? **[OPEN]**
 - Add Lankila to the A/B listening set (`render_ab.sh`)? **[OPEN]**
+- Filter curve graphs (#248, future, the user's choices of 2026-10-07): cutoff vs FC (log
+  Hz, like resid-fp's `render-all.gnuplot`) and gain vs frequency, inline under Advanced
+  and in their own panel; switchable overlays (measured chips, other profiles, a live FC
+  marker, style regions), only comparable curves together; Lankila first. Through
+  **ImPlot**, a new dependency (to mirror). The measured fc-curves data has no licence
+  of its own; where else it's published is being checked. **[OPEN]**
 - More editable Lankila values and JSIDPlay2's later resid-fp changes (#245, future):
   every value sidplay2.ini's presets set is editable; not yet the 8580's voice
   nonlinearity (fixed at 1.0, as sidplay2-fp had it), DistortionCFThreshold (in every 6581
