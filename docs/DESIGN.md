@@ -301,7 +301,7 @@ recording feature (§8) will need.
       `filter:<spec>` (Search's filters), `sort:<col>[:desc]`, `select:<n>`,
       `playselected`, `filters`.
     - Actions for profiles (#241, §4.2): `ab`, `draft`, `engine`, `save`, `saveas`,
-      `revert`, `restore`, `asksaveas`, `askdelete`, `askrestore`, `stereo`, `clock`.
+      `revert`, `restore`, `asksaveas`, `askdelete`, `askrestore`, `advanced`, `picker`, `stereo`, `clock`.
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
@@ -1680,9 +1680,14 @@ and stereo, the hash's Lankila rule, Duplicate).
     profile id and must go with their profile, and one atomic write keeps the two
     consistent (a separate `drafts.json` could disagree after a crash or with a second
     flipSID). Older versions keep the array as an unknown member. A draft equal to its
-    profile is dropped, so editing a value back clears Modified [PROPOSED]: a hand edit
-    makes the preset Custom, so a Custom draft whose values are the saved profile's gets
-    the saved preset name back first. A draft whose profile is gone is dropped, noted.
+    profile is dropped, so getting back to the saved profile any way clears Modified
+    (the user, 2026-10-07: only Revert cleared it): a hand edit makes the preset Custom,
+    so a Custom draft whose values are the saved profile's gets the saved preset name back
+    first; numbers count as equal to float precision, since the sliders work in float (a
+    curve dragged back to 0.60 is 0.6000000238), and the saved values are kept exactly;
+    and switching the engine or chip back to the saved profile's brings its saved values
+    back rather than that engine's Default (`restoreSavedValues()`). A draft whose profile
+    is gone is dropped, noted.
   - Save as new is offered without a draft too (a copy, which is how a ready-made
     profile is kept untouched). When the original is a default, "Use it for 6581 tunes"
     (ticked) moves the default to the new profile, so saving what plays doesn't change
@@ -1733,7 +1738,9 @@ and stereo, the hash's Lankila rule, Duplicate).
   anyway, or deleting the compared one, ends it. The debug action `ab` compares with the
   last compared profile (or the next one in the picker, of the same model), then Back.
 - **The profile picker** (the Engine panel's profile, both Defaults rows, Compare with)
-  groups the ~34+ profiles by engine, then model (the row's model first), each draft
+  lists every 6581 profile, then every 8580 one, under one header per chip model (the
+  user, 2026-10-07: easier to pick one that matches the chip), within a model by engine
+  in the panel's order, then in list order; each draft
   marked "(modified)" and the playing one ▶, with a filter field at the top (typing
   filters by name) and the list keys: Up/Down, PageUp/PageDown, Home/End skip the
   headers, Enter picks, Escape closes. Shift and Alt (ranges, moving rows) don't apply to
@@ -1777,7 +1784,8 @@ and stereo, the hash's Lankila rule, Duplicate).
 - **Debug actions** (app-level checks, on a copied `FLIPSID_PREF_DIR`): `draft` (nudge
   the playing profile's curve, bias or first Lankila value), `engine` (the next engine
   segment), `save`, `saveas`, `revert`, `restore` (Keep mine), `asksaveas`, `askdelete`,
-  `askrestore` (the questions, for screenshots), `stereo`, `clock` (cycle the forced
+  `askrestore` (the questions, for screenshots), `advanced` and `picker` (open Advanced
+  and the profile list, for screenshots), `stereo`, `clock` (cycle the forced
   clock), and `ab`. Run 2026-10-07 on a copy of the user's files: the conversion, drafts,
   Save, Save as new, compare and Back, stereo and clock switches all worked.
 
@@ -2298,7 +2306,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
-| Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. The profile picker (grouped by engine and model, a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes). Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
+| Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. The profile picker (6581s, then 8580s, a header each; a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. A collapsed "Defaults": the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes). Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
@@ -2307,13 +2315,13 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 presets and direct value editing) **[PROPOSED]**:
 
 - **Preset row**: with Lankila, a combo of the community presets for the profile's model
-  instead of the SOASC ones. Default first, then the entries under a separator heading per
-  contributor (Alankila, LordNightmare, ZrX, Trurl, Nata, Grue, KruLLo, Enigma; the 8580
-  has Trurl's two). Each entry's tooltip has the chip and who measured it, its values, its
+  instead of the SOASC ones: Default, then the presets in sidplay2.ini's order, which keeps
+  each contributor's together, with no headings (the user, 2026-10-07: a shorter list).
+  Each entry's tooltip has the chip and who measured it, its values, its
   cutoffs at FC 0, 1024 and 2047, and its sidplay2.ini section. Custom shows but can't be
   picked. The list opens at full height on the current preset.
 - **Advanced** with Lankila: one typed field per value, 7 for the 6581 and k and b for the
-  8580, units ("ohm", Hz; the bundled fonts have no Greek, so not Ω) after the field, and a tooltip with what the value does, its
+  8580, units ("ohm", Hz; the bundled fonts have no Greek, so not Ω) after the field, with room for the widest so none is cut off, and a tooltip with what the value does, its
   sidplay2.ini key, its range and how typing works.
   - **Commit**: a typed number applies on Enter, Tab or leaving the field, so a
     half-typed number never restarts the engine; Escape reverts it. That is ImGui
@@ -3158,7 +3166,7 @@ render). The details are **[PROPOSED]** (§2.4, "The Lankila engine"; §5):
 - **Ranges**, notably the 8580's **b ≥ 0** (a negative b blows the filter up within
   seconds at low FC; sidplay2-fp accepted anything), voice nonlinearity ≥ 0.9 and offset
   up to 1e11 (for ZrX's 6581R3 3684).
-- **Preset order** as in sidplay2.ini, grouped by contributor, Default first: the order
+- **Preset order** as in sidplay2.ini, Default first, no headings: the order
   sidplay2-fp and JSIDPlay2 users know. Files store keys, so it can change.
 - **Profile hash** unchanged for profiles that don't use Lankila values: the Lankila
   preset names never counted and the value objects only when they differed from the
@@ -3234,7 +3242,7 @@ most worth a look. Each names the section with the details.
   - the faster `convolve()`, which changes 0.06 % of samples by 1 LSB against the
     original resid-fp;
   - the ranges, notably the 8580's b ≥ 0, which refuses values sidplay2-fp accepted;
-  - the presets in sidplay2.ini's order, grouped by contributor;
+  - the presets in sidplay2.ini's order;
   - Resample silently becoming Interpolate below about 15 kHz: say so in the UI?
 - Fit the community presets onto reSIDfp and reSID too (#239), now that the Lankila engine
   plays them as they are (§2.4)? **[OPEN]**
@@ -3377,7 +3385,7 @@ didn't decide, all **[PROPOSED]**:
 - The forced clock and the unknown clock both under the Engine panel's Defaults (stored
   in `settings.json` and `profiles.json`); the stereo checkbox in the Output panel,
   always shown.
-- The picker: grouped by engine then model, a filter field, no Shift/Alt keys; only the
+- The picker: 6581s then 8580s under one header each (the user's), a filter field, no Shift/Alt keys; only the
   keyboard cursor's row is lit, the current profile says "(current)"; while
   comparing, the panel keeps showing the profile compared from, with Edit for the other.
 - Conversion: other engines'/models' values dropped silently but for one note per

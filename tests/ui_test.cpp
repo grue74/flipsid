@@ -352,16 +352,28 @@ TEST_CASE("ui: the profile picker groups by engine and model")
     draft.name = "R3, changed";
     set.setDraft(draft);
 
-    const std::vector<PickerRow> rows = profilePickerRows(set, ChipModel::Mos6581, "mine");
-    // Headers: reSIDfp 6581, 8580; reSID 6581, 8580; Lankila 6581, 8580.
+    const std::vector<PickerRow> rows = profilePickerRows(set, "mine");
+    // One header per chip model: 6581, then 8580.
     const auto headers = std::ranges::count_if(rows, [](const PickerRow& row) { return !row.profile; });
-    CHECK(headers == 6);
-    CHECK(rows.size() == 6 + 35);
+    CHECK(headers == 2);
+    CHECK(rows.size() == 2 + 35);
     REQUIRE(rows[0].profile == nullptr);
-    CHECK(rows[0].engine == Engine::ReSidFp);
     CHECK(rows[0].model == ChipModel::Mos6581);
     CHECK(rows[1].profile->id == defaultProfile6581Id);
-    // Each profile in its own engine's and model's group, in list order.
+    // Every 6581 profile before every 8580 one, and within a model by engine in the
+    // panel's order.
+    const auto header8580 = std::ranges::find_if(rows.begin() + 1, rows.end(),
+                                                 [](const PickerRow& row) { return !row.profile; });
+    REQUIRE(header8580 != rows.end());
+    CHECK(header8580->model == ChipModel::Mos8580);
+    for (auto row = rows.begin(); row != rows.end(); ++row) {
+        CHECK(row->model == (row < header8580 ? ChipModel::Mos6581 : ChipModel::Mos8580));
+        if (row->profile != nullptr && row + 1 != rows.end() && (row + 1)->profile != nullptr) {
+            const auto order = [](Engine engine) { return std::ranges::find(allEngines, engine); };
+            CHECK(order(row->engine) <= order((row + 1)->engine));
+        }
+    }
+    // Each profile in its own model's group, in list order.
     const std::size_t at = pickerRowOf(rows, "mine");
     REQUIRE(at < rows.size());
     CHECK(rows[at].playing);
@@ -374,17 +386,12 @@ TEST_CASE("ui: the profile picker groups by engine and model")
     CHECK(rows[r3].profile->name == "R3, changed"); // as it plays
     CHECK(pickerRowOf(rows, "nope") == rows.size());
 
-    // The 8580 groups first for an 8580.
-    const std::vector<PickerRow> for8580 = profilePickerRows(set, ChipModel::Mos8580, "");
-    CHECK(for8580[0].model == ChipModel::Mos8580);
-    CHECK(for8580[1].profile->id == defaultProfile8580Id);
-
     // A filter keeps matching names, ignoring case, and only their groups' headers.
-    const std::vector<PickerRow> grue = profilePickerRows(set, ChipModel::Auto, "", "GRUE");
+    const std::vector<PickerRow> grue = profilePickerRows(set, "", "GRUE");
     REQUIRE(grue.size() == 2);
     CHECK(grue[0].profile == nullptr);
     CHECK(grue[1].profile->name == "Lankila \xC2\xB7 6581R4AR 3488 (Grue)");
-    CHECK(profilePickerRows(set, ChipModel::Auto, "", "nothing like it").empty());
+    CHECK(profilePickerRows(set, "", "nothing like it").empty());
 }
 
 TEST_CASE("ui: the profile picker's keys skip the headers")
@@ -399,10 +406,11 @@ TEST_CASE("ui: the profile picker's keys skip the headers")
     Profile r;
     r.id = "r";
     r.name = "r";
+    r.model = ChipModel::Mos8580;
     r.sound = defaultSound(Engine::ReSid);
     set.add(r);
-    // [header reSIDfp 6581] a b c [header reSID 6581] r
-    const std::vector<PickerRow> rows = profilePickerRows(set, ChipModel::Auto, "");
+    // [header 6581] a b c [header 8580] r
+    const std::vector<PickerRow> rows = profilePickerRows(set, "");
     REQUIRE(rows.size() == 6);
     CHECK(movePickerCursor(rows, 1, 1) == 2);
     CHECK(movePickerCursor(rows, 3, 1) == 5); // over the header
@@ -422,7 +430,7 @@ TEST_CASE("ui: the profile picker's keys skip the headers")
     CHECK(movePickerCursor(rows, 4, -1) == 3);
     CHECK(movePickerCursor(rows, 0, 1) == 1);
 
-    const std::vector<PickerRow> one = profilePickerRows(set, ChipModel::Auto, "", "r");
+    const std::vector<PickerRow> one = profilePickerRows(set, "", "r");
     REQUIRE(one.size() == 2);
     CHECK(movePickerCursor(one, 1, 1) == 1);
     CHECK(movePickerCursor(one, 1, -1) == 1);

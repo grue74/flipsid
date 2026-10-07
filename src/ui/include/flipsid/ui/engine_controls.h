@@ -41,8 +41,8 @@ EngineControls engineControls(const SidSound& sound);
 // Every engine, in the order the Engine panel offers them.
 inline constexpr std::array<Engine, 3> allEngines{Engine::ReSidFp, Engine::ReSid, Engine::Lankila};
 
-// One line of the profile picker (DESIGN §4.2, §5): a group's header ("reSIDfp · 6581"),
-// or a profile as it plays (its draft when it has one).
+// One line of the profile picker (DESIGN §4.2, §5): a chip model's header ("6581"), or a
+// profile as it plays (its draft when it has one).
 struct PickerRow {
     const Profile* profile = nullptr; // null: a header
     Engine engine = Engine::ReSidFp;
@@ -51,12 +51,13 @@ struct PickerRow {
     bool playing = false;
 };
 
-// The picker's rows: the profiles grouped by engine (the panel's order), then by model,
-// `firstModel`'s group first in each engine (Auto: 6581 first), each group under its header
-// and in list order. `filter` keeps the profiles whose names contain it, ignoring case;
-// groups left empty lose their headers. The pointers last until the set changes.
-std::vector<PickerRow> profilePickerRows(const ProfileSet& set, ChipModel firstModel,
-                                         std::string_view playingId, std::string_view filter = {});
+// The picker's rows: every 6581 profile, then every 8580 one, so a profile for the tune's
+// chip is easy to find, each model under its header. Within a model, by engine in the
+// panel's order, then in list order. `filter` keeps the profiles whose names contain it,
+// ignoring case; a model left empty loses its header. The pointers last until the set
+// changes.
+std::vector<PickerRow> profilePickerRows(const ProfileSet& set, std::string_view playingId,
+                                         std::string_view filter = {});
 
 // The picker's cursor after a key: `delta` rows of profiles on (headers skipped), clamped
 // to the first and last: +-1 for the arrows, +-a page for PageUp/PageDown, +-rows.size()
@@ -99,10 +100,6 @@ bool commitLankilaValue(LankilaSettings& settings, const LankilaField<Lankila658
                         double typed);
 bool commitLankilaValue(LankilaSettings& settings, const LankilaField<Lankila8580>& field,
                         double typed);
-
-// Who measured the chip a Lankila preset is fitted to, from its name: "Grue" for
-// "6581R4AR 3488 (Grue)"; empty for Default. The preset list groups by it.
-std::string_view lankilaContributor(std::string_view presetName);
 
 // A slider's value for one of a model's settings (a curve or a bias; the slider works in
 // float). A hand edit, so it makes the model's preset Custom, but only when the value

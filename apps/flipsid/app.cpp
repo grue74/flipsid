@@ -1120,6 +1120,12 @@ void App::runDebugAction()
     } else if (action == "askdelete") {
         mainWindow_.askDeleteProfile();
         scheduler_.requestFrame();
+    } else if (action == "advanced") {
+        mainWindow_.openAdvanced();
+        scheduler_.requestFrame();
+    } else if (action == "picker") {
+        mainWindow_.openProfilePicker();
+        scheduler_.requestFrame();
     } else if (action == "stereo") {
         commands.stereo = !settings_.stereo;
     } else if (action == "clock") {

@@ -92,6 +92,11 @@ EngineSettings engineSettings(const Profile& profile, ClockMode clock = ClockMod
 // Mos8580) with the same engine, whose values for it start from that engine's Default.
 void changeModel(Profile& profile, ChipModel model);
 
+// After the Engine panel switched a draft's engine or model: back on the saved profile's
+// engine and model, the saved values come back rather than that engine's Default, so
+// switching away and back is no edit at all. Otherwise nothing changes.
+void restoreSavedValues(Profile& draft, const Profile& saved);
+
 // The content hash of the profile's sound: "fnv1a64:" and 16 hex digits over its
 // normalized model, gain, engine members and extra members as canonical JSON: compact,
 // with every object's keys in byte order, so the order a file has them in doesn't matter.

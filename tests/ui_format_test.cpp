@@ -683,29 +683,6 @@ TEST_CASE("ui engine controls: a Lankila field left untouched isn't an edit")
     CHECK(settings.mos6581.attenuation == 0.555);
 }
 
-TEST_CASE("ui engine controls: Lankila's presets group by who measured the chip")
-{
-    CHECK(lankilaContributor("6581R4AR 3488 (Grue)") == "Grue");
-    CHECK(lankilaContributor("6581R3 3984-1 (Alankila)") == "Alankila");
-    CHECK(lankilaContributor("6581 (KruLLo)") == "KruLLo");
-    CHECK(lankilaContributor("Default").empty());
-    CHECK(lankilaContributor("").empty());
-    CHECK(lankilaContributor("(x").empty());
-
-    // The ini's order keeps each contributor's presets together, so each group shows once.
-    std::vector<std::string_view> groups;
-    for (const LankilaPreset6581Info& preset : lankilaPresets6581()) {
-        const std::string_view group = lankilaContributor(preset.info.name);
-        if (groups.empty() || groups.back() != group) {
-            CHECK(std::ranges::find(groups, group) == groups.end());
-            groups.push_back(group);
-        }
-    }
-    CHECK(groups.front().empty()); // Default, on its own
-    CHECK(std::ranges::find(groups, "Grue") != groups.end());
-    CHECK(groups.size() == 9);
-}
-
 TEST_CASE("ui format: Lankila's presets, values and cutoffs")
 {
     EngineSettings settings;

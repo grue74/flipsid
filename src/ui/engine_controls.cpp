@@ -40,15 +40,13 @@ bool containsIgnoringCase(std::string_view text, std::string_view part)
 
 } // namespace
 
-std::vector<PickerRow> profilePickerRows(const ProfileSet& set, ChipModel firstModel,
-                                         std::string_view playingId, std::string_view filter)
+std::vector<PickerRow> profilePickerRows(const ProfileSet& set, std::string_view playingId,
+                                         std::string_view filter)
 {
-    const ChipModel first = firstModel == ChipModel::Mos8580 ? ChipModel::Mos8580 : ChipModel::Mos6581;
-    const ChipModel second = first == ChipModel::Mos8580 ? ChipModel::Mos6581 : ChipModel::Mos8580;
     std::vector<PickerRow> rows;
-    for (const Engine engine : allEngines) {
-        for (const ChipModel model : {first, second}) {
-            bool header = false;
+    for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+        bool header = false;
+        for (const Engine engine : allEngines) {
             for (const Profile& saved : set.profiles()) {
                 // As it plays: a draft may have another engine, model or name.
                 const Profile& profile = *set.playable(saved.id);
@@ -113,8 +111,7 @@ std::optional<std::string> compareCandidate(const ProfileSet& set, std::string_v
         return std::string(lastCompared);
     }
     const Profile* playing = set.playable(playingId);
-    const std::vector<PickerRow> rows =
-        profilePickerRows(set, playing != nullptr ? playing->model : ChipModel::Auto, playingId);
+    const std::vector<PickerRow> rows = profilePickerRows(set, playingId);
     std::vector<const Profile*> entries;
     for (const PickerRow& row : rows) {
         if (row.profile != nullptr) {
@@ -228,15 +225,6 @@ bool commitLankilaValue(LankilaSettings& settings, const LankilaField<Lankila858
                         double typed)
 {
     return commit(settings, settings.mos8580, field, typed, &editLankila8580);
-}
-
-std::string_view lankilaContributor(std::string_view presetName)
-{
-    const auto open = presetName.rfind('(');
-    if (open == std::string_view::npos || !presetName.ends_with(')')) {
-        return {};
-    }
-    return presetName.substr(open + 1, presetName.size() - open - 2);
 }
 
 namespace {

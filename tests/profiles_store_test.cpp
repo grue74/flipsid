@@ -261,6 +261,71 @@ TEST_CASE("profile set: every change is a draft, which plays until Save or Rever
     }
 }
 
+TEST_CASE("profile set: getting back to the saved profile any way clears Modified")
+{
+    ProfileSet set;
+    const Profile saved = *set.find(r3Id); // reSIDfp, 6581, curve 0.60
+
+    SUBCASE("a slider back on the saved value, in float")
+    {
+        Profile draft = saved;
+        auto& values = std::get<ReSidFpSettings>(draft.sound.values);
+        values.mos6581.filterCurve = 0.7;
+        CHECK(set.setDraft(draft));
+        CHECK(set.modified(r3Id));
+        // What applySliderValue() stores for the slider's 0.6f: not the saved 0.6.
+        values.mos6581.filterCurve = static_cast<double>(0.6f);
+        REQUIRE(values.mos6581.filterCurve != 0.6);
+        CHECK(set.setDraft(draft));
+        CHECK_FALSE(set.modified(r3Id));
+        CHECK(std::get<ReSidFpSettings>(set.playable(r3Id)->sound.values).mos6581.filterCurve ==
+              0.6); // the saved value, exactly
+        // A real difference still counts.
+        values.mos6581.filterCurve = 0.61;
+        CHECK(set.setDraft(draft));
+        CHECK(set.modified(r3Id));
+    }
+    SUBCASE("another engine and back")
+    {
+        Profile draft = saved;
+        auto& values = std::get<ReSidFpSettings>(draft.sound.values);
+        values.mos6581.filterCurve = 0.69; // not a preset's: a switch can't carry it
+        set.setDraft(draft);
+        REQUIRE(set.saveDraft(r3Id));
+        const Profile custom = *set.find(r3Id);
+        draft = custom;
+        switchEngine(draft.sound, Engine::Lankila);
+        restoreSavedValues(draft, custom);
+        CHECK(set.setDraft(draft));
+        CHECK(set.modified(r3Id));
+        switchEngine(draft.sound, Engine::ReSidFp);
+        restoreSavedValues(draft, custom);
+        CHECK(set.setDraft(draft));
+        CHECK_FALSE(set.modified(r3Id));
+        CHECK(set.playable(r3Id)->sound == custom.sound);
+    }
+    SUBCASE("another model and back")
+    {
+        Profile draft = saved;
+        changeModel(draft, ChipModel::Mos8580);
+        restoreSavedValues(draft, saved);
+        CHECK(set.setDraft(draft));
+        CHECK(set.modified(r3Id));
+        changeModel(draft, ChipModel::Mos6581);
+        restoreSavedValues(draft, saved);
+        CHECK(set.setDraft(draft));
+        CHECK_FALSE(set.modified(r3Id));
+    }
+    SUBCASE("restoring needs the saved engine and model both")
+    {
+        Profile draft = saved;
+        switchEngine(draft.sound, Engine::Lankila);
+        const SidSound lankila = draft.sound;
+        restoreSavedValues(draft, saved);
+        CHECK(draft.sound == lankila);
+    }
+}
+
 TEST_CASE("profile set: Save as new copies the draft, or the profile")
 {
     ProfileSet set;

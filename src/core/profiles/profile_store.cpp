@@ -41,6 +41,66 @@ bool isCustom(LankilaPreset preset)
     return preset == LankilaPreset::Custom;
 }
 
+// Whether two JSON values are the same, numbers to float precision: the sliders work in
+// float, so a curve dragged back to the saved 0.37 comes back as 0.3700000047. The profile
+// file's "hash" member doesn't count (it follows from the rest).
+bool sameToFloat(yyjson_mut_val* a, yyjson_mut_val* b)
+{
+    if (yyjson_mut_is_num(a) && yyjson_mut_is_num(b)) {
+        const double x = yyjson_mut_get_num(a);
+        const double y = yyjson_mut_get_num(b);
+        return x == y || static_cast<float>(x) == static_cast<float>(y);
+    }
+    if (yyjson_mut_is_obj(a) && yyjson_mut_is_obj(b)) {
+        if (yyjson_mut_obj_size(a) != yyjson_mut_obj_size(b)) {
+            return false;
+        }
+        yyjson_mut_obj_iter it = yyjson_mut_obj_iter_with(a);
+        while (yyjson_mut_val* key = yyjson_mut_obj_iter_next(&it)) {
+            const char* name = yyjson_mut_get_str(key);
+            if (std::string_view(name, yyjson_mut_get_len(key)) == "hash") {
+                continue;
+            }
+            yyjson_mut_val* other = yyjson_mut_obj_getn(b, name, yyjson_mut_get_len(key));
+            if (other == nullptr || !sameToFloat(yyjson_mut_obj_iter_get_val(key), other)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (yyjson_mut_is_arr(a) && yyjson_mut_is_arr(b)) {
+        if (yyjson_mut_arr_size(a) != yyjson_mut_arr_size(b)) {
+            return false;
+        }
+        for (std::size_t i = 0; i < yyjson_mut_arr_size(a); ++i) {
+            if (!sameToFloat(yyjson_mut_arr_get(a, i), yyjson_mut_arr_get(b, i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return yyjson_mut_equals(a, b);
+}
+
+// Whether a draft is no change from the saved profile: equal, or equal to float precision.
+bool sameAsSaved(const Profile& draft, const Profile& saved)
+{
+    if (draft == saved) {
+        return true;
+    }
+    const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
+    if (!doc) {
+        return false;
+    }
+    const auto written = [&](const Profile& profile) {
+        yyjson_mut_val* object = yyjson_mut_obj(doc.get());
+        json::Writer writer(doc.get(), object);
+        writeProfile(writer, profile);
+        return object;
+    };
+    return sameToFloat(written(draft), written(saved));
+}
+
 // A hand edit makes the preset Custom even when the values come back to the preset's: the
 // saved profile's names then go back on, so editing a value back clears Modified.
 void renameBackToSaved(Profile& draft, const Profile& saved)
@@ -61,7 +121,7 @@ void renameBackToSaved(Profile& draft, const Profile& saved)
             }
         },
         renamed.sound.values);
-    if (renamed == saved) {
+    if (sameAsSaved(renamed, saved)) {
         draft = std::move(renamed);
     }
 }
@@ -177,7 +237,9 @@ bool ProfileSet::setDraft(Profile draft)
     normalize(draft);
     renameBackToSaved(draft, *saved);
     const auto it = std::ranges::find(drafts_, draft.id, &Profile::id);
-    if (draft == *saved) {
+    // Back where it was saved, to float precision: no draft, and the saved values stay
+    // exactly as they were.
+    if (sameAsSaved(draft, *saved)) {
         if (it != drafts_.end()) {
             drafts_.erase(it);
         }

@@ -164,8 +164,9 @@ bool presetCombo(const char* id, Settings& settings, Preset current,
     return previewCombo(id, presetName(current), items, tooltip);
 }
 
-// Lankila's presets for a model: each sets the model's values. Grouped by who measured the
-// chip, in the ini's order; Custom can't be picked, like the SOASC presets' (presetCombo()).
+// Lankila's presets for a model: each sets the model's values. In the ini's order, which
+// keeps each contributor's together; Custom can't be picked, like the SOASC presets'
+// (presetCombo()).
 bool lankilaPresetCombo(const char* id, LankilaSettings& settings, ChipModel model)
 {
     const bool is6581 = model == ChipModel::Mos6581;
@@ -181,14 +182,8 @@ bool lankilaPresetCombo(const char* id, LankilaSettings& settings, ChipModel mod
     };
     const auto items = [&] {
         bool picked = false;
-        std::string_view group;
         for (std::size_t i = 0; i < count; ++i) {
             const LankilaPresetInfo& p = info(i);
-            const std::string_view contributor = lankilaContributor(p.name);
-            if (contributor != group) {
-                group = contributor;
-                ImGui::SeparatorText(std::string(contributor).c_str());
-            }
             const auto preset = static_cast<LankilaPreset>(i);
             ImGui::PushID(static_cast<int>(i));
             // The names are literals, so data() is null-terminated.
@@ -226,7 +221,7 @@ bool lankilaPresetCombo(const char* id, LankilaSettings& settings, ChipModel mod
                "\n\nsidplay2-fp's community presets, each fitted to one real chip's measured "
                "cutoff curve. Each is a ready-made profile too.";
     };
-    // 23 presets in 9 groups: room for most of them without scrolling.
+    // 23 presets: room for all of them without scrolling where the window allows.
     return previewCombo(id, lankilaPresetName(model, current), items, tooltip,
                         ImGuiComboFlags_HeightLargest);
 }
@@ -245,8 +240,9 @@ bool lankilaValueRow(const LankilaField<Values>& field, LankilaSettings& setting
         filterOnly = field.value != &Lankila6581::voiceNonlinearity;
     }
     ImGui::BeginDisabled(filterOnly && !filter);
-    // Room for a unit on every row, so the fields line up.
-    const float unitWidth = ImGui::CalcTextSize("Hz").x + ImGui::GetStyle().ItemInnerSpacing.x;
+    // Room for the widest unit on every row, so the fields line up and none is cut off.
+    const float unitWidth = std::max(ImGui::CalcTextSize("ohm").x, ImGui::CalcTextSize("Hz").x) +
+                            ImGui::GetStyle().ItemInnerSpacing.x;
     ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 4.0f,
                                      ImGui::GetContentRegionAvail().x - unitWidth));
     double value = values.*field.value;
@@ -311,7 +307,7 @@ int pickerHistory(ImGuiInputTextCallbackData* data)
 
 std::string groupName(const PickerRow& row)
 {
-    return std::string(engineName(row.engine)) + " \xC2\xB7 " + std::string(modelKey(row.model));
+    return std::string(modelKey(row.model));
 }
 
 constexpr const char* playingMark = "  \xE2\x96\xB6"; // ▶
@@ -396,13 +392,17 @@ void drawPlayingRows(const PlayerSnapshot& player, float labelWidth)
 
 std::optional<std::string> MainWindow::profilePicker(const char* id, const ProfileSet& set,
                                                      std::string_view currentId,
-                                                     ChipModel firstModel,
                                                      std::string_view playingId,
                                                      std::string_view preview)
 {
     PickerState& state = pickers_[id];
     std::optional<std::string> picked;
     const Profile* current = set.playable(currentId);
+    if (openPicker_ && std::string_view(id) == "##profile") {
+        // As a click on it would: BeginCombo()'s own popup id.
+        ImGui::OpenPopupEx(ImHashStr("##ComboPopup", 0, ImGui::GetID(id)), ImGuiPopupFlags_None);
+        openPicker_ = false;
+    }
     if (ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview | ImGuiComboFlags_HeightLargest)) {
         const bool appearing = ImGui::IsWindowAppearing();
         if (appearing) {
@@ -421,7 +421,7 @@ std::optional<std::string> MainWindow::profilePicker(const char* id, const Profi
         const bool typing = ImGui::IsItemActive();
         const bool edited = ImGui::IsItemEdited();
         const std::vector<PickerRow> rows =
-            profilePickerRows(set, firstModel, playingId, state.filter.data());
+            profilePickerRows(set, playingId, state.filter.data());
         if (appearing) {
             state.cursor = pickerRowOf(rows, currentId);
             state.scrollToCursor = true;
@@ -563,7 +563,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             ImGui::GetContentRegionAvail().x - deleteWidth - ImGui::GetStyle().ItemSpacing.x,
             80.0f));
         if (const auto picked =
-                profilePicker("##profile", set, profile.id, profile.model, view.playing.id)) {
+                profilePicker("##profile", set, profile.id, view.playing.id)) {
             if (*picked != profile.id) {
                 editedProfile_ = *picked;
                 dragged_.reset();
@@ -659,6 +659,9 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             // An edit of this profile: a SOASC preset carries over between reSIDfp and
             // reSID, anything else starts from the engine's Default (switchEngine()).
             switchEngine(profile.sound, allEngines[static_cast<std::size_t>(engine)]);
+            if (const Profile* original = set.find(profile.id)) {
+                restoreSavedValues(profile, *original);
+            }
             changed = true;
         }
     }
@@ -683,7 +686,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
         if (const auto other = profilePicker("##compareOther", set, view.playing.comparingId,
-                                             profile.model, view.playing.id, "Other\xE2\x80\xA6")) {
+                                             view.playing.id, "Other\xE2\x80\xA6")) {
             commands.compareProfile = *other;
         }
         ImGui::SetItemTooltip("Compare with another profile");
@@ -694,10 +697,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         textDim("Compare with");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
-        const Profile* playing = set.playable(view.playing.id);
-        if (const auto other = profilePicker(
-                "##compare", set, {}, playing != nullptr ? playing->model : ChipModel::Auto,
-                view.playing.id, "another profile\xE2\x80\xA6")) {
+        if (const auto other = profilePicker("##compare", set, {}, view.playing.id,
+                                             "another profile\xE2\x80\xA6")) {
             if (*other != view.playing.id) {
                 commands.compareProfile = *other;
             }
@@ -752,6 +753,9 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         if (widgets::segmented("chip", chipIndex, chips)) {
             // [PROPOSED] the engine stays, and the new model's values start from its Default.
             changeModel(profile, chipIndex == 0 ? ChipModel::Mos6581 : ChipModel::Mos8580);
+            if (const Profile* original = set.find(profile.id)) {
+                restoreSavedValues(profile, *original);
+            }
             changed = true;
         }
         ImGui::SetItemTooltip("Every tune plays on this chip with this profile. The tune's "
@@ -783,6 +787,10 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     // A Lankila value applies in the frame its field is left or the next; a click on the
     // header's arrow collapses it on that same mouse-down, so the table stays for those
     // frames (a flash) rather than dropping the typed number.
+    if (openAdvanced_) {
+        ImGui::SetNextItemOpen(true);
+        openAdvanced_ = false;
+    }
     const bool advancedOpen = ImGui::CollapsingHeader("Advanced");
     const bool committing = ImGui::GetFrameCount() - lankilaEditingFrame_ <= 2;
     if ((advancedOpen || committing) && beginDetailsTable("advanced", labels)) {
@@ -892,7 +900,7 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
             const Profile& current = set.defaultFor(model);
             ImGui::SetNextItemWidth(-FLT_MIN);
             if (const auto picked = profilePicker(is6581 ? "##default6581" : "##default8580",
-                                                  set, current.id, model, view.playing.id)) {
+                                                  set, current.id, view.playing.id)) {
                 if (*picked != current.id) {
                     commands.defaultProfile = DefaultProfile{model, *picked};
                 }

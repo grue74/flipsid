@@ -201,6 +201,9 @@ public:
     void askSaveProfileAs() { askSaveAs_ = true; }
     void askDeleteProfile() { askDelete_ = true; }
     void askRestoreProfiles() { askRestore_ = true; }
+    // Debug actions too: the Engine panel's Advanced section open, and its profile list.
+    void openAdvanced() { openAdvanced_ = true; }
+    void openProfilePicker() { openPicker_ = true; }
 
     // The library selection the panels share (selection.h).
     SelectionModel& selection() { return selection_; }
@@ -265,11 +268,11 @@ private:
                              Commands& commands);
     // The Engine panel's popups: Save as new's name, Delete's and Restore's questions.
     void drawProfilePopups(const ProfileSet& set, const Profile& profile, Commands& commands);
-    // A combo of every profile, grouped (profilePickerRows()), with a filter and the full
+    // A combo of every profile, 6581s first (profilePickerRows()), with a filter and the full
     // set of list keys. Returns the id picked. `preview` replaces the current profile's
     // name in the closed combo when not empty.
     std::optional<std::string> profilePicker(const char* id, const ProfileSet& set,
-                                             std::string_view currentId, ChipModel firstModel,
+                                             std::string_view currentId,
                                              std::string_view playingId,
                                              std::string_view preview = {});
     void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
@@ -323,6 +326,8 @@ private:
     std::map<std::string, PickerState> pickers_;
     bool askSaveAs_ = false;
     bool askDelete_ = false;
+    bool openAdvanced_ = false;
+    bool openPicker_ = false;
     bool askRestore_ = false;
     std::array<char, 128> saveAsName_{};
     bool saveAsTakeDefaults_ = false;

@@ -122,6 +122,13 @@ void changeModel(Profile& profile, ChipModel model)
     normalize(profile);
 }
 
+void restoreSavedValues(Profile& draft, const Profile& saved)
+{
+    if (draft.model == saved.model && draft.sound.engine() == saved.sound.engine()) {
+        draft.sound.values = saved.sound.values;
+    }
+}
+
 std::string profileHash(const Profile& original)
 {
     Profile profile = original;
