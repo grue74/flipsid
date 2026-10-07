@@ -65,4 +65,9 @@ void editLankila8580(LankilaSettings& settings, const Lankila8580& values);
 double lankilaCutoffHz(const Lankila6581& values, unsigned fc);
 double lankilaCutoffHz(const Lankila8580& values, unsigned fc);
 
+// The 6581 filter's resistance in ohms for the FC value fc (0..2047, clamped) at a quiet
+// filter, which with lankilaFilterCapacitance sets its integrators' rate.
+double lankilaFilterResistance(const Lankila6581& values, unsigned fc);
+inline constexpr double lankilaFilterCapacitance = 470e-12; // farads, resid-fp's sidcaps_6581
+
 } // namespace flipsid

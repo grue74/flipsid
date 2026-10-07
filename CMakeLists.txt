@@ -54,6 +54,7 @@ set(FLIPSID_LIB_DIR "${PROJECT_SOURCE_DIR}/lib")
 set(flipsidExternals
     SDL3/CMakeLists.txt
     ocornut-imgui/imgui.cpp
+    implot/implot.cpp
     miniaudio/miniaudio.c
     yyjson/src/yyjson.c
     libebur128/ebur128/ebur128.c
@@ -73,6 +74,7 @@ flipsid_require_externals(${flipsidExternals})
 # Third-party libraries (ext::* targets)
 add_subdirectory(lib/cmake/SDL3)
 add_subdirectory(lib/cmake/imgui)
+add_subdirectory(lib/cmake/implot)
 add_subdirectory(lib/cmake/miniaudio)
 add_subdirectory(lib/cmake/yyjson)
 add_subdirectory(lib/cmake/libebur128)

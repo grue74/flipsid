@@ -23,6 +23,8 @@ echo flipSID: fetching externals...
 set failed=0
 call :clone SDL3          git@gitlab.com:dahliazone/pc/extlib/SDL3.git                 release-3.4.16
 call :clone ocornut-imgui git@gitlab.com:dahliazone/pc/extlib/ocornut-imgui-mirror.git v1.92.9b-docking
+REM ImPlot's v1.0 predates its fix for ImGui 1.92.7, so pin the commit (master, 2026-09-18).
+call :clone implot        git@gitlab.com:dahliazone/pc/extlib/epezent-implot.git       09e2ba71766e25d88053a2173936c9d1043bae42
 call :clone miniaudio     git@gitlab.com:dahliazone/pc/extlib/mackron-miniaudio.git    0.11.25
 call :clone yyjson        git@gitlab.com:dahliazone/pc/extlib/ibireme-yyjson.git       0.13.0
 call :clone libebur128    git@gitlab.com:dahliazone/pc/extlib/jiixyj-libebur128.git    v1.2.6
@@ -69,7 +71,7 @@ exit /b 0
 
 :check
 set missing=0
-for %%D in (SDL3 ocornut-imgui miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 doctest trompeloeil) do (
+for %%D in (SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 doctest trompeloeil) do (
 	IF NOT EXIST "%%D\.git" (
 		echo missing: lib/%%D 1>&2
 		set /a missing+=1

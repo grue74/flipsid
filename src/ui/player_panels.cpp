@@ -1152,6 +1152,25 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             ImGui::PopID();
             ImGui::EndTable();
         }
+        if (advancedOpen) {
+            // The cutoff against FC as these values make it, next to the chip a preset was
+            // fitted to (#248). Lankila's only: it has a closed formula.
+            if (lankila != nullptr) {
+                ImGui::BeginDisabled(!controls.filterTuning);
+                drawLankilaCutoffGraph(profile, ImGui::GetFontSize() * 11.0f);
+                ImGui::EndDisabled();
+                itemTooltip("The filter's cutoff at every FC with these values: what the engine "
+                            "plays for quiet signals, the curve the presets were fitted with "
+                            "(6581), and the real chip the preset was fitted to when it was "
+                            "measured. Hover for the values at an FC.");
+            }
+            if (ImGui::Button("Filter curves\xE2\x80\xA6")) {
+                showFilterCurves_ = true;
+                ImGui::SetWindowFocus(filterCurvesPanelName);
+            }
+            itemTooltip("Opens the Filter curves panel: this profile's cutoff next to every "
+                        "measured real chip, and its filter's frequency response.");
+        }
 
         // Each engine's values for experimenting, which no preset sets (DESIGN §2.4, §5), in
         // one section after Advanced so that most people never meet them (the user,

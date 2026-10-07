@@ -732,7 +732,7 @@ void App::shutdownVideo()
             imguiBackends_ = false;
         }
         // Saves the window layout to the ini file.
-        ImGui::DestroyContext();
+        ui::destroyContext();
     }
     displayLink_.reset();
     if (gl_) {
@@ -1125,6 +1125,9 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action == "picker") {
         mainWindow_.openProfilePicker();
+        scheduler_.requestFrame();
+    } else if (action == "filtercurves") {
+        mainWindow_.openFilterCurves();
         scheduler_.requestFrame();
     } else if (action == "stereo") {
         commands.stereo = !settings_.stereo;

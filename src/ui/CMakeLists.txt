@@ -9,6 +9,7 @@ add_library(flipsid_ui STATIC
     browser_tree.cpp
     context.cpp
     engine_controls.cpp
+    filter_curves_panel.cpp
     fonts.cpp
     format.cpp
     frame_scheduler.cpp
@@ -32,6 +33,8 @@ target_include_directories(flipsid_ui PUBLIC include)
 # The panels show the player's snapshots and settings; they don't drive it themselves
 # (main_window.h), so only its types are used.
 target_link_libraries(flipsid_ui PUBLIC ext::imgui flipsid::player flipsid::engines flipsid::output)
+# The filter curve graphs (#248): ImPlot stays an implementation detail of the module.
+target_link_libraries(flipsid_ui PRIVATE ext::implot)
 # The Settings window edits the settings struct; the app loads and saves it.
 target_link_libraries(flipsid_ui PUBLIC flipsid::settings)
 # The library's panels draw its index, searches and filters; the app runs the library.

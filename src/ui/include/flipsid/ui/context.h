@@ -9,11 +9,14 @@
 
 namespace flipsid::ui {
 
-// Configures the current ImGui context: docking, keyboard navigation, the ini file (the
+// Configures the current ImGui context and makes an ImPlot context for it: docking, keyboard navigation, the ini file (the
 // window layout; nullptr = none), the embedded fonts and the theme. iniPath must stay
 // valid until the context is destroyed, which saves the layout a last time. Returns false
 // if a font failed to load (ImGui falls back to its own).
 bool setupContext(const char* iniPath, float contentScale);
+
+// Destroys the current ImGui context and the ImPlot one setupContext() made with it.
+void destroyContext();
 
 // Asks the scheduler for the frames ImGui needs without new input, after a frame:
 // - input events ImGui trickles over several frames (a press and release in one batch);

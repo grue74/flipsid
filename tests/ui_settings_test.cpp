@@ -29,7 +29,7 @@ public:
         io.DisplaySize = ImVec2(1280.0f, 800.0f);
         setupContext(nullptr, 1.0f);
     }
-    ~Headless() { ImGui::DestroyContext(); }
+    ~Headless() { destroyContext(); }
     Headless(const Headless&) = delete;
     Headless& operator=(const Headless&) = delete;
 
@@ -180,7 +180,8 @@ TEST_CASE("ui settings: which panels are open goes to and from the settings")
     }
     for (const auto& [name, open] : all) {
         CAPTURE(name);
-        CHECK(open);
+        // Every panel starts open but Filter curves, which waits to be asked for.
+        CHECK(open == (name != filterCurvesPanelName));
     }
     main.setPanelVisibility({{outputPanelName, false}, {"A panel from the future", false}});
     const std::map<std::string, bool> after = main.panelVisibility();

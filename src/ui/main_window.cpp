@@ -254,6 +254,18 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     if (showTuneInfo_) {
         tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands);
     }
+    if (showFilterCurves_) {
+        // The Engine panel's profile as it shows it: a slider being dragged, the draft, or
+        // the playing profile before the panel has shown any.
+        const Profile* edited = nullptr;
+        if (dragged_) {
+            edited = &*dragged_;
+        } else if (profiles.profiles != nullptr) {
+            edited = profiles.profiles->playable(editedProfile_.empty() ? profiles.playing.id
+                                                                        : editedProfile_);
+        }
+        filterCurves_.draw(&showFilterCurves_, edited);
+    }
 
 #ifndef NDEBUG
     if (debugWindows.demo) {
@@ -337,7 +349,8 @@ std::map<std::string, bool> MainWindow::panelVisibility() const
             {outputPanelName, showOutput_},
             {browserPanelName, showBrowser_},
             {searchPanelName, showSearch_},
-            {tuneInfoPanelName, showTuneInfo_}};
+            {tuneInfoPanelName, showTuneInfo_},
+            {filterCurvesPanelName, showFilterCurves_}};
 }
 
 void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
@@ -346,7 +359,8 @@ void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
                                                    {outputPanelName, &showOutput_},
                                                    {browserPanelName, &showBrowser_},
                                                    {searchPanelName, &showSearch_},
-                                                   {tuneInfoPanelName, &showTuneInfo_}};
+                                                   {tuneInfoPanelName, &showTuneInfo_},
+                                                   {filterCurvesPanelName, &showFilterCurves_}};
     for (const auto& [name, show] : known) {
         if (const auto found = panels.find(name); found != panels.end()) {
             *show = found->second;
@@ -528,6 +542,7 @@ void MainWindow::drawMenuBar(Commands& commands)
         ImGui::MenuItem(browserPanelName, nullptr, &showBrowser_);
         ImGui::MenuItem(searchPanelName, nullptr, &showSearch_);
         ImGui::MenuItem(tuneInfoPanelName, nullptr, &showTuneInfo_);
+        ImGui::MenuItem(filterCurvesPanelName, nullptr, &showFilterCurves_);
         ImGui::Separator();
         if (ImGui::MenuItem("Library Side", nullptr, sideShown(Side::Library))) {
             toggleSide(Side::Library);

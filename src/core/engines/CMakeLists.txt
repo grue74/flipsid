@@ -34,6 +34,7 @@ flipsid_configure_target(flipsid_engines_lankila)
 add_library(flipsid_engines STATIC
     chip_presets.cpp
     engine_factory.cpp
+    filter_curves.cpp
     lankila_presets.cpp
     sid_sound.cpp
 )
@@ -46,4 +47,39 @@ target_link_libraries(flipsid_engines
     PUBLIC ext::sidplayfp
     PRIVATE flipsid_engines_resid ext::resid flipsid_engines_lankila ext::residfp2011
 )
+
+# The measured filter curves for the graphs (assets/fc-curves/README.md): about 60 KB of
+# text in the binary.
+include(flipsid_embed)
+set(curveDir "${PROJECT_SOURCE_DIR}/assets/fc-curves")
+flipsid_embed_files(flipsid_engines
+    NAMESPACE flipsid::embedded
+    HEADER flipsid/engines/embedded_fc_curves.h
+    FILES
+        alankila6581R4AR3789=${curveDir}/alankila/6581R4AR_3789.txt
+        alankila6581R239841=${curveDir}/alankila/6581R2_3984_1.txt
+        alankila6581R239842=${curveDir}/alankila/6581R2_3984_2.txt
+        grue6581R4AR=${curveDir}/grue/6581r4ar.txt
+        krullo6581=${curveDir}/KruLLo/krullo.txt
+        lordNightmare6581R34285=${curveDir}/lord_nightmare/r3-4285.txt
+        lordNightmare6581R34485=${curveDir}/lord_nightmare/r3-6581r3-4485-redone.txt
+        lordNightmare6581R41986S=${curveDir}/lord_nightmare/r4-1986s.txt
+        nata6581R2=${curveDir}/nata/r2.txt
+        resid6581=${curveDir}/resid/r2.txt
+        resid8580=${curveDir}/resid/r5.txt
+        trurl65810784=${curveDir}/Trurl_Ext/6581_0784.txt
+        trurl65813384=${curveDir}/Trurl_Ext/6581_3384.txt
+        trurl6581R30486S=${curveDir}/Trurl_Ext/6581R3_0486S.txt
+        trurl6581R34885=${curveDir}/Trurl_Ext/6581R3_4885.txt
+        trurl6581R4AR3789=${curveDir}/Trurl_Ext/6581R4AR_3789.txt
+        trurl6581R4AR4486=${curveDir}/Trurl_Ext/6581R4AR_4486_unreliable.txt
+        trurl8580R51489=${curveDir}/Trurl_Ext/8580R5_1489.txt
+        trurl8580R53691=${curveDir}/Trurl_Ext/8580R5_3691.txt
+        zrx6581R20384=${curveDir}/ZrX-oMs/6581R2_0384.txt
+        zrx6581R21984=${curveDir}/ZrX-oMs/6581R2_1984.txt
+        zrx6581R23684=${curveDir}/ZrX-oMs/6581R2_3684.txt
+        zrx6581R33985=${curveDir}/ZrX-oMs/6581R3_3985.txt
+        zrx6581R4AR2286=${curveDir}/ZrX-oMs/6581R4AR_2286.txt
+)
+
 flipsid_configure_target(flipsid_engines)

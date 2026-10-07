@@ -41,7 +41,7 @@ public:
         fontsLoaded = setupContext(nullptr, contentScale);
     }
 
-    ~HeadlessImGui() { ImGui::DestroyContext(); }
+    ~HeadlessImGui() { destroyContext(); }
 
     HeadlessImGui(const HeadlessImGui&) = delete;
     HeadlessImGui& operator=(const HeadlessImGui&) = delete;
@@ -611,7 +611,7 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
     MainWindow window;
     ImGuiIO& io = ImGui::GetIO();
     // Tall, so that the whole panel fits with every section open and nothing scrolls.
-    io.DisplaySize = ImVec2(1280.0f, 3000.0f);
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
     io.ConfigErrorRecoveryEnableAssert = false;
     io.ConfigErrorRecoveryEnableTooltip = true;
     const PlayerSnapshot snapshot = playingSnapshot();
@@ -701,6 +701,64 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
         outputItems, {}, [](const Hoverable& item) { return item.at.y; });
     CHECK(tooltipShows(stereo, ImVec2(output->InnerRect.Min.x + 8.0f, output->InnerRect.Min.y + 6.0f),
                        frame));
+}
+
+TEST_CASE("ui: the Filter curves panel draws every chip's and engine's case")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    const PlayerSnapshot snapshot = playingSnapshot();
+
+    // Lankila on Grue's preset (a measured chip), Lankila 8580, and reSIDfp (no engine
+    // curves yet).
+    ProfileSet set;
+    Profile grue;
+    grue.name = "Grue";
+    grue.sound = defaultSound(Engine::Lankila);
+    applyLankilaPreset(std::get<LankilaSettings>(grue.sound.values), ChipModel::Mos6581,
+                       *lankilaPresetFromKey(ChipModel::Mos6581, "grue-6581r4ar-3488"));
+    Profile lankila8580;
+    lankila8580.name = "Lankila 8580";
+    lankila8580.model = ChipModel::Mos8580;
+    lankila8580.sound = defaultSound(Engine::Lankila);
+    Profile residFp;
+    residFp.name = "reSIDfp";
+    const std::string ids[] = {set.add(grue), set.add(lankila8580), set.add(residFp)};
+
+    ProfilesView view;
+    view.profiles = &set;
+    const auto frame = [&] {
+        imgui.frame(window, snapshot, openOutput(), view);
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    CHECK(!window.panelVisibility().at(filterCurvesPanelName)); // hidden at first
+    window.openFilterCurves();
+    CHECK(window.panelVisibility().at(filterCurvesPanelName));
+    for (const std::string& id : ids) {
+        CAPTURE(set.find(id)->name);
+        view.playing.id = id;
+        for (int i = 0; i < 3; ++i) {
+            CHECK(frame() == 0);
+        }
+        ImGuiWindow* panel = ImGui::FindWindowByName(filterCurvesPanelName);
+        REQUIRE(panel != nullptr);
+        CHECK(panel->Active);
+        // The cutoff graph is under the panel's two lines of controls and name: rest the
+        // mouse on it until its read-out shows.
+        const ImVec2 at(panel->InnerRect.GetCenter().x,
+                        panel->InnerRect.Min.y + panel->InnerRect.GetHeight() * 0.3f);
+        io.AddMousePosEvent(at.x, at.y);
+        for (int i = 0; i < 10; ++i) {
+            CHECK(frame() == 0);
+        }
+        const ImGuiWindow* tooltip = ImGui::FindWindowByName("##Tooltip_00");
+        CHECK((tooltip != nullptr && tooltip->Active));
+        io.AddMousePosEvent(-1.0f, -1.0f);
+        CHECK(frame() == 0);
+    }
 }
 
 TEST_CASE("ui: closing panels gives their room to the others, not a hole")

@@ -42,6 +42,7 @@ worth a look are listed in [Open questions](#open-questions).
 | Fonts | **Inter** 4.1 (UI text; SemiBold for headings) + **JetBrains Mono** 2.304 (addresses, MD5s, registers), both SIL OFL 1.1 | Latin subsets, ~110 KB in total, embedded in the binary (§5.5) |
 | Emulation | libsidplayfp **3.x** + **libresidfp** (reSIDfp, a separate library since libsidplayfp 3.0) + **classic reSID 1.0** via our own builder | See §2.4. GPL-2.0-or-later ⇒ the app is GPL |
 | License | **GPL-2.0-or-later** | Same as libsidplayfp; "or later" lets anyone use it under GPL-3 as well |
+| Graphs | **ImPlot** (MIT), pinned commit | The filter curve graphs (§5.7, #248). About 210 KB |
 | Loudness analysis | **libebur128** (MIT), vendored | EBU R128 integrated loudness + true peak, for auto-normalize and recording level checks |
 | Hardware SID | Later, but designed for from the start: **1541 Ultimate-II+ and Ultimate 64 / C64 Ultimate** only | See §7 |
 | Settings / profiles / playlists | **JSON** via **yyjson**, wrapped in thin C++ helpers | Human-readable, diffable, versioned schemas |
@@ -56,8 +57,9 @@ Windows exe (5.45 MB) (§2.5, **[OPEN]**).
 Licence files: `COPYING` holds the GPL-2.0 text, and every source added since M1 starts
 with `SPDX-License-Identifier: GPL-2.0-or-later` (three older test files don't yet;
 ported files keep their upstream copyright headers) **[PROPOSED]**. No copyright holder
-line yet **[OPEN]**. A third-party notices file (SDL: zlib; ImGui, yyjson, libebur128:
-MIT; miniaudio: MIT-0; the fonts: OFL) comes with packaging (M6).
+line yet **[OPEN]**. A third-party notices file (SDL: zlib; ImGui, ImPlot, yyjson,
+libebur128: MIT; miniaudio: MIT-0; the fonts: OFL; the measured filter curves' credits,
+§5.7) comes with packaging (M6, #243).
 
 ### 2.1 Audio output library
 
@@ -301,7 +303,8 @@ recording feature (§8) will need.
       `filter:<spec>` (Search's filters), `sort:<col>[:desc]`, `select:<n>`,
       `playselected`, `filters`.
     - Actions for profiles (#241, §4.2): `ab`, `draft`, `engine`, `save`, `saveas`,
-      `revert`, `restore`, `asksaveas`, `askdelete`, `askrestore`, `advanced`, `picker`, `stereo`, `clock`.
+      `revert`, `restore`, `asksaveas`, `askdelete`, `askrestore`, `advanced`, `picker`, `stereo`, `clock`;
+      `filtercurves` opens the Filter curves panel (#248).
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
@@ -1086,7 +1089,8 @@ every preset fits, and the tests render every corner finite and audible):
   and `VoiceNonlinearity=1.0` on the 8580s). The chips' markings in the tooltips come
   from the raw measurements: github.com/martinpiper/C64Public,
   `MusicStudio2/RESID-FP/trunk/fc-curves/` (FC → Hz every 8 steps, one folder per
-  contributor, fetched 2026-10-06).
+  contributor, fetched 2026-10-06). That copy is a checkout of Lankila's own
+  sidplay-residfp SVN, which `assets/fc-curves/` cites as the source since #248 (§5.7).
 - **Names** "6581R4AR 3488 (Grue)" (revision, date code, who measured it), the ini's
   revision even where a curve file says otherwise (ZrX's 0384, 1984 and 3684, Alankila's
   3984 and Nata's are "R2" there). Trurl's "8580R5 3691" is marked R4 on the chip. **Keys**
@@ -1182,6 +1186,12 @@ Release, stripped, in bytes:
     chip allocates about 285 KB at setup at 44.1 kHz (§2.4).
   - arm64 is now 3.72 MB, 74 % of the 5 MB budget; x86_64 about 4.1 MB (82 %). Linux and
     Windows weren't measured; the guess of 60–100 KB before the work was high.
+- **What the filter curve graphs added** (#248, 2026-10-07; AppleClang Release, stripped,
+  against `0f82121`): macOS arm64 3,849,464 → **4,114,344 (+264,880)**. The measured
+  curves are 54 KB of embedded text; the rest, about 210 KB, is ImPlot and the panel.
+  arm64 is now 4.11 MB, 82 % of the 5 MB budget. The x86_64 slice and the other platforms
+  weren't measured (expect about +270 KB each). Not done: storing the curves as a binary
+  table (about 25 KB instead of 54), which would trade the original text for 29 KB.
 - **Optimisation level** (MinGW, same sources): `-O3` 5,454,336 B, `-O2` 4,367,360 B,
   `-Os` 3,436,032 B. Most of what `-O2` saves is in SDL (1.95 → 1.48 MB of code in its
   archive), Dear ImGui (1.24 → 1.07 MB) and miniaudio; the emulators barely change
@@ -3036,6 +3046,57 @@ routine, "has a user song length" and "has a profile assignment" (#209, blocked 
 
 M2 built "play now" from the Browser and Search; adding to a playlist is M3.
 
+### 5.7 Filter curves (#248, 2026-10-07)
+
+The SID filter's cutoff against the FC register, and its frequency response, drawn with
+ImPlot. The user's choices (2026-10-07): a small graph inline and its own panel, Lankila
+first, switchable overlays, only comparable curves together.
+
+- **Inline**: under the Engine panel's Advanced, for a Lankila profile, a graph 11 lines
+  high with three curves: **Plays** (what the engine plays for quiet signals,
+  `lankilaCutoffHz()`), **Fitted** (6581: the plain 1 / (2πRC) the presets were fitted
+  with, √2 higher at attenuation 0.5, §2.4) and **Measured chip** (the chip the preset
+  was fitted to, when it was measured: 20 of the 22 community 6581 presets, all but
+  Enigma's two, and both 8580 ones). The
+  axes are locked, so the wheel scrolls the panel; hovering shows each curve's cutoff at
+  the FC under the mouse. Under it, for every engine, a **Filter curves…** button opens
+  the panel.
+- **Panel** (View > Filter curves, hidden at first, floating until docked; not part of
+  the default layout, so adding it reset nobody's layout) **[PROPOSED]**:
+  - The chip (6581 or 8580): the edited profile's, until another is picked, and again
+    whenever the profile's chip changes. Only that chip's curves are drawn.
+  - **Cutoff against FC**: FC 0–2047 against 100 Hz–24 kHz on a log scale, like
+    `render-all.gnuplot`. Switches: Measured chips (20 for the 6581, 2 for the 8580),
+    reSID 0.16 (its own curves, as references, dotted grey), Fitted, Styles (the gnuplot's
+    Follin-style … Extreme filter labels at 2 kHz, 6581 only) and Presets (every Lankila
+    preset as played, thin grey, one legend entry; off at first). The legend lists every
+    chip and hides or shows it on a click; the profile's Plays and Fitted head it and draw
+    on top; the preset's chip is orange and marked "(preset's chip)". Hovering shows the
+    FC, the profile's curves there and the nearest shown chip curve. The plot zooms and
+    pans (double-click fits it again).
+  - **Frequency response**: gain in dB over 20 Hz–20 kHz for the FC, resonance and
+    LP/BP/HP set above it; a vertical line in the cutoff graph is the same FC and can be
+    dragged. From resid-fp's per-cycle equations solved exactly in the z domain
+    (`lankilaFilterGainDb()`), which match a simulation of the loop to 0.002 dB in the
+    tests. The output volume, the 6581's output distortion and louder signals' higher
+    cutoff are left out. The loop's −3 dB point is up to 3.5 % above the formula's cutoff
+    at 7.5 kHz (the per-cycle loop isn't the continuous-time filter).
+  - For a reSIDfp or reSID profile, or a profile of the other chip, the panel shows the
+    chips only and says why.
+- **Data**: `assets/fc-curves/` holds the 24 curve files unchanged (20 6581 and 2 8580
+  chips by Alankila, Grue, KruLLo, Lord Nightmare, Nata, Trurl and ZrX, and reSID 0.16's
+  two curves), `render-all.gnuplot` and a README with the source (Lankila's
+  sidplay-residfp SVN, `trunk/fc-curves/` at r246), the credits and the licence basis:
+  no file carries a licence, and they were published in that GPLv2 project's tree. Left
+  out: Alankila's two `_cwmk4` re-measurements, Lord Nightmare's first R3 4485 (the
+  redone one is in), Nata's noisy run and the to-do lists. They're compiled in as text
+  (`flipsid_embed_files()`) and parsed on first use; failed points (0 Hz) are skipped.
+- **Not yet** (#248's remaining scope, split off into #249 and #250): reSIDfp's and
+  reSID's curves (no closed form: from the model, in the background, cached), a live
+  marker at the playing tune's FC and a response that follows its registers (needs the chips' register state
+  from the player, which `PlayerSnapshot` doesn't carry yet), a band for loud signals'
+  cutoff, and other saved profiles as overlays (the presets cover Lankila's so far).
+
 ## 6. Milestones (proposed)
 
 1. **Skeleton** (**built**, 2026-09): CMake, SDL3 + ImGui window, libsidplayfp plays a
@@ -3234,6 +3295,12 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
 - **Renderer**: OpenGL 3.3 over the SDL3 GPU API. SDL GPU requires D3D12/Vulkan/Metal, which rules out
   pre-Skylake Intel on Windows, many VMs and older Macs; a SID player gains nothing
   from it today. SDL_Renderer was the other option (widest reach).
+- **Graphs**: ImPlot (MIT, epezent/implot, mirrored as `extlib/epezent-implot`) for the
+  filter curves (#248, the user's pick, 2026-10-07): built on ImGui, so no second UI
+  stack, about 210 KB. Pinned to a master commit (`09e2ba7`, 2026-09-18), because its
+  v1.0 tag predates its fix for ImGui 1.92.7's `AddRect()` change. Drawing the curves
+  with ImGui's draw list alone was the alternative: smaller, but axes, log scales,
+  legends, zoom and hover would all be ours to write.
 - **Audio**: miniaudio instead of SDL audio (the user's bad experience with SDL2/SDL3
   audio).
 - **No plugins**: see §2.3.
@@ -3485,15 +3552,13 @@ most worth a look. Each names the section with the details.
 - Fit the community presets onto reSIDfp and reSID too (#239), now that the Lankila engine
   plays them as they are (§2.4)? **[OPEN]**
 - Add Lankila to the A/B listening set (`render_ab.sh`)? **[OPEN]**
-- Filter curve graphs (#248, future, the user's choices of 2026-10-07): cutoff vs FC (log
-  Hz, like resid-fp's `render-all.gnuplot`) and gain vs frequency, inline under Advanced
-  and in their own panel; switchable overlays (measured chips, other profiles, a live FC
-  marker, style regions), only comparable curves together; Lankila first. Through
-  **ImPlot**, a new dependency (to mirror). The measured fc-curves data comes from Antti
-  Lankila's own sidplay-residfp SourceForge SVN (`trunk/fc-curves`, 2009–2010), a GPLv2
-  project; the files carry no licence of their own. The Lankila model's curve and the
-  measured chips differ by √attenuation at quiet levels (§2.4), which the graphs must
-  show plainly. **[OPEN]**
+- Filter curve graphs (#248, 2026-10-07): the Lankila part is built (§5.7). For the
+  user to try: the panel's layout and defaults (Presets off, the rest on), the colours
+  (the profile in the text colour, the preset's chip orange, the chips on ImPlot's
+  default colour map, which repeats after 10), the inline graph's height, and the panel
+  floating rather than docked **[PROPOSED]**. Still to do: reSIDfp's and reSID's curves,
+  the live FC marker and following the tune, a loud-signal band, other profiles as
+  overlays (§5.7; #249, #250). **[OPEN]**
 - More editable Lankila values and JSIDPlay2's later resid-fp changes (#245, future):
   every value sidplay2.ini's presets set is editable; not yet the 8580's voice
   nonlinearity (fixed at 1.0, as sidplay2-fp had it), DistortionCFThreshold (in every 6581

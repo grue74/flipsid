@@ -16,6 +16,7 @@
 #include <flipsid/player/player.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
+#include <flipsid/ui/filter_curves_panel.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/library_view.h>
@@ -205,6 +206,7 @@ public:
     // Experimental open, and its profile list.
     void openAdvanced() { openAdvanced_ = true; }
     void openProfilePicker() { openPicker_ = true; }
+    void openFilterCurves() { showFilterCurves_ = true; }
 
     // The library selection the panels share (selection.h).
     SelectionModel& selection() { return selection_; }
@@ -287,6 +289,9 @@ private:
     bool showBrowser_ = true;
     bool showTuneInfo_ = true;
     bool showSearch_ = true;
+    // Opened from the View menu or the Engine panel's Advanced section; not part of the
+    // default layout, so it floats until docked.
+    bool showFilterCurves_ = false;
     bool resetLayout_ = false;
     // Which of a side's panels were open when it was hidden, to bring back the same ones.
     std::map<Side, std::vector<bool>> hiddenSides_;
@@ -347,6 +352,7 @@ private:
     TuneInfoPanel tuneInfo_;
     SearchPanel search_;
     PlaylistPanel playlist_;
+    FilterCurvesPanel filterCurves_;
 };
 
 // Tune Info's rows for the tune that plays: the subtune, the time, and a warning when it

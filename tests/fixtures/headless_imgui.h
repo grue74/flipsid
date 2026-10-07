@@ -27,7 +27,7 @@ public:
         fontsLoaded = ui::setupContext(nullptr, contentScale);
     }
 
-    ~HeadlessImGui() { ImGui::DestroyContext(); }
+    ~HeadlessImGui() { ui::destroyContext(); }
 
     HeadlessImGui(const HeadlessImGui&) = delete;
     HeadlessImGui& operator=(const HeadlessImGui&) = delete;

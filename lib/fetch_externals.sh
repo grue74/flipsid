@@ -25,6 +25,9 @@ export GIT_CEILING_DIRECTORIES="$(pwd -P)"
 REPOS=(
 	"SDL3|git@gitlab.com:dahliazone/pc/extlib/SDL3.git|release-3.4.16"
 	"ocornut-imgui|git@gitlab.com:dahliazone/pc/extlib/ocornut-imgui-mirror.git|v1.92.9b-docking"
+	# ImPlot's v1.0 predates its fix for ImGui 1.92.7's AddRect() signature, so pin the
+	# commit (master, 2026-09-18).
+	"implot|git@gitlab.com:dahliazone/pc/extlib/epezent-implot.git|09e2ba71766e25d88053a2173936c9d1043bae42"
 	"miniaudio|git@gitlab.com:dahliazone/pc/extlib/mackron-miniaudio.git|0.11.25"
 	"yyjson|git@gitlab.com:dahliazone/pc/extlib/ibireme-yyjson.git|0.13.0"
 	"libebur128|git@gitlab.com:dahliazone/pc/extlib/jiixyj-libebur128.git|v1.2.6"
@@ -41,7 +44,7 @@ REPOS=(
 	"trompeloeil|git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git|v49"
 )
 
-EXPECTED_DIRS=(SDL3 ocornut-imgui miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 doctest trompeloeil)
+EXPECTED_DIRS=(SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 doctest trompeloeil)
 
 usage() { sed -n '/^#!/d; /^set /q; s/^# \{0,1\}//p' "$SELF"; }
 

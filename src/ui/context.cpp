@@ -6,6 +6,7 @@
 
 #include <imgui.h>
 #include <imgui_internal.h> // input queue, hover and settings timers
+#include <implot.h>
 
 namespace flipsid::ui {
 
@@ -20,9 +21,22 @@ bool setupContext(const char* iniPath, float contentScale)
     // focus, for nothing.
     io.ConfigInputTextCursorBlink = false;
 
+    // ImPlot's state for the filter curve graphs, one per ImGui context.
+    if (ImPlot::GetCurrentContext() == nullptr) {
+        ImPlot::CreateContext();
+    }
+
     const bool fontsLoaded = loadFonts(*io.Fonts);
     applyTheme(contentScale);
     return fontsLoaded;
+}
+
+void destroyContext()
+{
+    if (ImPlot::GetCurrentContext() != nullptr) {
+        ImPlot::DestroyContext();
+    }
+    ImGui::DestroyContext();
 }
 
 void scheduleImGuiFrames(FrameScheduler& scheduler, FrameScheduler::TimePoint now)
