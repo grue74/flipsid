@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <variant>
@@ -35,7 +36,10 @@ struct RenderResult {
     double seconds = 0.0;      // wall-clock time of the render alone
 };
 
-inline RenderResult renderTune(SidTune& tune, const EngineSettings& settings, std::size_t frames)
+// afterLoad, if given, runs on the builder after applyAfterLoad(), before the render: for
+// tests that set libsidplayfp's builder directly.
+inline RenderResult renderTune(SidTune& tune, const EngineSettings& settings, std::size_t frames,
+                               const std::function<void(sidbuilder&)>& afterLoad = {})
 {
     std::string error;
     const std::unique_ptr<sidbuilder> builder = makeBuilder(settings, error);
@@ -52,6 +56,9 @@ inline RenderResult renderTune(SidTune& tune, const EngineSettings& settings, st
     REQUIRE_MESSAGE(engine.config(config), std::string(engine.error()));
     REQUIRE_MESSAGE(engine.load(&tune), std::string(engine.error()));
     applyAfterLoad(engine, *builder, settings);
+    if (afterLoad) {
+        afterLoad(*builder);
+    }
     result.setupSeconds = secondsSince(setupStart);
 
     result.sids = engine.installedSIDs();
@@ -62,12 +69,13 @@ inline RenderResult renderTune(SidTune& tune, const EngineSettings& settings, st
 }
 
 inline RenderResult renderPsid(const std::vector<std::uint8_t>& file,
-                               const EngineSettings& settings, std::size_t frames)
+                               const EngineSettings& settings, std::size_t frames,
+                               const std::function<void(sidbuilder&)>& afterLoad = {})
 {
     SidTune tune(file.data(), static_cast<uint_least32_t>(file.size()));
     REQUIRE_MESSAGE(tune.getStatus(), std::string(tune.statusString()));
     tune.selectSong(0);
-    return renderTune(tune, settings, frames);
+    return renderTune(tune, settings, frames, afterLoad);
 }
 
 // reSID's options, on a reSID sound; the other engines have none, and keep theirs.

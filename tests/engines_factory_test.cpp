@@ -2,6 +2,7 @@
 //
 // core/engines: EngineSettings validation and how the factory maps them onto libsidplayfp.
 
+#include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_factory.h>
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/engines/lankila_builder.h>
@@ -33,6 +34,8 @@ TEST_CASE("engines have names and say what they support")
     CHECK_FALSE(fp.dither);
     CHECK_FALSE(fp.fastSampling);
     CHECK_FALSE(fp.bias);
+    CHECK(fp.experimental);
+    CHECK_FALSE(fp.resampler);
 
     constexpr EngineCaps classic = engineCaps(Engine::ReSid);
     CHECK(classic.dither);
@@ -41,6 +44,8 @@ TEST_CASE("engines have names and say what they support")
     CHECK_FALSE(classic.filterCurves);
     CHECK_FALSE(classic.combinedWaveforms);
     CHECK_FALSE(classic.lankilaFilter);
+    CHECK(classic.resampler);
+    CHECK_FALSE(classic.experimental);
 
     CHECK(engineName(Engine::Lankila) == "Lankila");
     constexpr EngineCaps lankila = engineCaps(Engine::Lankila);
@@ -50,6 +55,8 @@ TEST_CASE("engines have names and say what they support")
     CHECK_FALSE(lankila.bias);
     CHECK_FALSE(lankila.filterCurves);
     CHECK_FALSE(lankila.combinedWaveforms);
+    CHECK_FALSE(lankila.experimental);
+    CHECK_FALSE(lankila.resampler);
 }
 
 TEST_CASE("EngineSettings compare by value")
@@ -93,6 +100,66 @@ TEST_CASE("sameSound ignores the sample rate only")
     b = a;
     b.sound.digiBoost = true;
     CHECK_FALSE(sameSound(a, b));
+    // Values no preset names count like the rest.
+    b = a;
+    std::get<ReSidFpSettings>(b.sound.values).experimental.dcbRes = 0.5;
+    CHECK_FALSE(sameSound(a, b));
+    a.sound = defaultSound(Engine::ReSid);
+    b = a;
+    std::get<ReSidSettings>(b.sound.values).passband = 15000.0;
+    CHECK_FALSE(sameSound(a, b));
+    b = a;
+    std::get<ReSidSettings>(b.sound.values).resamplerGain = 95.0;
+    CHECK_FALSE(sameSound(a, b));
+}
+
+TEST_CASE("the values no preset names default to the engines' own")
+{
+    // libresidfp 1.2.2: SID() sets dacLeakage(1.0) and offset_6581 0x380, which
+    // setOffset6581(x) makes 0x380 + (1 - x) * 0x200; ExternalFilter's m_ext_res is 10e3,
+    // which setDCBRes(x) makes 1e3 + (1 - x) * 9e3. reSID 1.0 (sid.h): filter_scale 0.97,
+    // pass_freq -1 (20 kHz, at most 90 % of half the rate, resid_emu.cpp).
+    const ReSidFpExperimental x;
+    CHECK(x.dacLeakage == 1.0);
+    CHECK(0x380 + static_cast<unsigned>((1.0 - x.offset6581) * 0x200) == 0x380u);
+    CHECK(1e3 + (1.0 - x.dcbRes) * 9e3 == 10e3);
+    const ReSidSettings resid;
+    CHECK(resid.resamplerGain / 100.0 == 0.97);
+    CHECK(resid.passband == 20000.0);
+    // Inside their ranges.
+    for (const double value : {x.dacLeakage, x.offset6581, x.dcbRes}) {
+        CHECK(value >= residFpExperimentalRange.min);
+        CHECK(value <= residFpExperimentalRange.max);
+    }
+    CHECK(resid.passband <= residPassbandRange.max);
+    CHECK(resid.resamplerGain >= residGainRange.min);
+    CHECK(resid.resamplerGain <= residGainRange.max);
+    // No preset touches them, nor makes them Custom.
+    ReSidFpSettings fp;
+    fp.experimental = {.dacLeakage = 0.5, .offset6581 = 0.25, .dcbRes = 0.75};
+    const ReSidFpExperimental edited = fp.experimental;
+    applyPreset(fp, Preset6581::R4Soasc);
+    applyPreset(fp, Preset8580::R5Soasc);
+    CHECK(fp.experimental == edited);
+    CHECK(fp.preset6581 == Preset6581::R4Soasc);
+}
+
+TEST_CASE("an 8580 profile can't keep the 6581 offset")
+{
+    SidSound sound = defaultSound(Engine::ReSidFp);
+    auto& fp = std::get<ReSidFpSettings>(sound.values);
+    fp.experimental = {.dacLeakage = 0.5, .offset6581 = 0.25, .dcbRes = 0.75};
+    SidSound six = sound;
+    keepOnlyModel(six, ChipModel::Mos6581);
+    CHECK(std::get<ReSidFpSettings>(six.values).experimental == fp.experimental);
+    keepOnlyModel(sound, ChipModel::Mos8580);
+    CHECK(fp.experimental ==
+          ReSidFpExperimental{.dacLeakage = 0.5, .offset6581 = 1.0, .dcbRes = 0.75});
+    // An engine switch starts the new engine from its Default.
+    SidSound resid = six;
+    switchEngine(resid, Engine::ReSid);
+    switchEngine(resid, Engine::ReSidFp);
+    CHECK(std::get<ReSidFpSettings>(resid.values).experimental == ReSidFpExperimental{});
 }
 
 TEST_CASE("isValid checks the numeric ranges of the sound's own engine")
@@ -229,6 +296,56 @@ TEST_CASE("isValid checks the numeric ranges of the sound's own engine")
         lankila.preset8580 = static_cast<LankilaPreset>(lankilaPresets8580().size());
         CHECK_FALSE(isValid(settings, &why));
         CHECK(why.find("Lankila 8580 preset") != std::string::npos);
+    }
+    SUBCASE("reSIDfp's experimental values")
+    {
+        auto& x = std::get<ReSidFpSettings>(settings.sound.values).experimental;
+        struct Value {
+            double ReSidFpExperimental::*value;
+            std::string_view name;
+        };
+        for (const Value value : {Value{&ReSidFpExperimental::dacLeakage, "DAC leakage"},
+                                  Value{&ReSidFpExperimental::offset6581, "6581 offset"},
+                                  Value{&ReSidFpExperimental::dcbRes, "DC blocker"}}) {
+            CAPTURE(value.name);
+            for (const double ok : {0.0, 1.0}) {
+                x = {};
+                x.*value.value = ok;
+                CHECK(isValid(settings));
+            }
+            for (const double bad : {-0.01, 1.01, nan}) {
+                x = {};
+                x.*value.value = bad;
+                CHECK_FALSE(isValid(settings, &why));
+                CHECK(why.find("reSIDfp " + std::string(value.name)) != std::string::npos);
+                CHECK(why.find("0..1") != std::string::npos);
+            }
+        }
+    }
+    SUBCASE("reSID's passband and gain")
+    {
+        settings.sound = defaultSound(Engine::ReSid);
+        auto& v = std::get<ReSidSettings>(settings.sound.values);
+        for (const double ok : {residPassbandRange.min, residPassbandRange.max}) {
+            v.passband = ok;
+            CHECK(isValid(settings));
+        }
+        for (const double bad : {-1.0, 20001.0, nan}) {
+            v.passband = bad;
+            CHECK_FALSE(isValid(settings, &why));
+            CHECK(why.find("reSID passband") != std::string::npos);
+        }
+        v.passband = 20000.0;
+        for (const double ok : {90.0, 100.0}) {
+            v.resamplerGain = ok;
+            CHECK(isValid(settings));
+        }
+        for (const double bad : {89.9, 100.1, nan}) {
+            v.resamplerGain = bad;
+            CHECK_FALSE(isValid(settings, &why));
+            CHECK(why.find("reSID resampler gain") != std::string::npos);
+            CHECK(why.find("90..100") != std::string::npos);
+        }
     }
     SUBCASE("enums")
     {

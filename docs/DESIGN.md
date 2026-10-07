@@ -577,6 +577,7 @@ Plan and status:
   | VICE reSID | `clock_resample` interpolation wraps and overflows 32 bits (also in libsidplayfp 2.x) |
   | libresidfp 1.2.2 | `Randomnoise::getNoise()` shares a non-atomic index across all chips and threads, including the threads that build the filter tables, so even fresh processes differ |
   | libresidfp 1.2.2 | `--with-simd` runtime dispatch reads an uninitialised accumulator |
+  | libresidfp 1.2.2 | `ExternalFilter::m_frequency` is uninitialised until `setClockFrequency()`, yet `setDCBRes()` computes the filter's coefficients from it, so `ReSIDfpBuilder::create()`, which applies a stored DC-blocker value before `sampling()`, computes from garbage (#247) |
   | libsidplayfp 3.1.1 | a MUS file whose path has no `.` throws `std::out_of_range` (`createNewFileName()` erases at `npos`) |
   | SDL 3.4.16 | on macOS 26, closing a file dialog leaves the app with no key window (checked for Cancel only) |
   | SDL 3.4.16 | macOS: when AppKit can't show the panel, `beginSheetModalForWindow:` attaches nothing and never completes, so the dialog's callback never comes; SDL could check `attachedSheet` and call back with an error. It also drops sheet results other than OK and Cancel, and leaves `has_modal_dialog` set (#207) |
@@ -716,7 +717,9 @@ still an option:
   reSIDfp chip in the process and read while rendering, so changing them while another
   session renders is a data race (`Filter6581.h:374-387`, `Integrator6581.cpp:49,68-69`).
   They stay at libresidfp's defaults, and the real floors (208–222 Hz) already match.
-  DAC leakage and `offset6581` made no chip-specific difference (below).
+  DAC leakage and `offset6581` made no chip-specific difference (below); since #247 they
+  and the DC-blocker resistance are profile values in an Experimental section of their
+  own, which no preset sets (below).
 - **reSIDfp's 8580 curve runs the other way** from the 6581's: 0 is bright (13.9 kHz at
   FC 1024), 0.5 7.2 kHz, 1 dark (0.64 kHz). libsidplayfp's header says "0.0 (dark) to 1.0
   (bright)" for both; flipSID's comment and tooltip said the same until this change.
@@ -794,6 +797,82 @@ still an option:
   README with the listening order and per-file distances.
 - Whether the defaults should move (reSID's 6581 bias to +500 mV, its 8580 bias to
   −2200 mV, reSIDfp's 8580 curve to 0.55) is in the Open questions (#205). **[OPEN]**
+
+#### reSIDfp's experimental values and reSID's resampler (#247, 2026-10-07)
+
+The user's decision (2026-10-07): expose reSIDfp's per-chip values that the presets don't
+use, in their own section with a note that they may not be useful, and reSID's passband
+and gain; not yet an external-filter switch (the user wants to hear more first, Open
+questions). What isn't feasible per profile with libresidfp 1.2.2 (the 6581 filter range,
+old 6581 caps) stays out and goes into a future task.
+
+- **reSIDfp** (`ReSidFpExperimental`, libresidfp 1.2.2's `SID` setters through
+  libsidplayfp's `ReSIDfpBuilder`), all 0..1, each **defaulting to libresidfp's own**
+  value, read from its source:
+
+  | Value (JSON key) | Setter | Default | What it is |
+  |---|---|---|---|
+  | DAC leakage (`dacLeakage`) | `setDacLeakage()` | 1 (`SID()` sets `dacLeakage(1.0)`) | scales each model's measured MOSFET leakage in the waveform and envelope DACs (`Dac::kinkedDac()`) |
+  | 6581 offset (`offset6581`) | `setOffset6581()` | 1: `0x380 + (1 − x) × 0x200` = `OFFSET_6581` 0x380 exactly | the 6581's waveform DAC zero; 0 is 0x580. Upstream: "TODO determine a reasonable range" |
+  | DC blocker (`dcbRes`) | `setDCBRes()` | 0: `1e3 + (1 − x) × 9e3` = `m_ext_res` 10 kΩ exactly | the C64's DC blocker resistor, 10 kΩ (0) to 1 kΩ (1): a high-pass with the board's 10 µF from 1.6 Hz to 16 Hz |
+
+  - **Per chip, not process-wide** (checked in `lib/libresidfp/src`, unlike the 6581 filter
+    range): `setDacLeakage()` and `setOffset6581()` set the chip's own members and rebuild
+    its DAC tables through `setChipModel()`, whose only shared state is
+    `WaveformCalculator`'s wave table (a magic static) and its mutex-locked pulldown
+    cache, the path every chip's creation and the combined waveforms already take;
+    `setDCBRes()` touches only the chip's `ExternalFilter`.
+  - **Where they live** [PROPOSED]: DAC leakage and the DC blocker are one value per
+    engine, not per model: the builder sets them on every chip, the leakage already
+    scales each model's own constant, and the DC blocker is the C64 board's. The 6581
+    offset only matters to 6581 chips, so an 8580 profile can't keep it
+    (`keepOnlyModel()`) and its JSON doesn't have it.
+  - **Not in any preset**: picking a preset leaves them alone and changing one doesn't make
+    the preset Custom, since the presets were fitted at the defaults and found no
+    chip-specific difference in them (above).
+  - **Applied only when changed**, so a sound at the defaults runs exactly the code it ran
+    before: the DAC values in `makeBuilder()` (before the chips exist), the DC blocker in
+    `applyAfterLoad()`. **libresidfp bug**: `ExternalFilter::m_frequency` is
+    uninitialised until the chip's clock is set, and `setDCBRes()` computes the filter's
+    coefficients from it, so the builder's `create()`, which applies stored values before
+    `sampling()`, would compute from garbage (put right by the clock a moment later, but
+    undefined behaviour). After `load()` the chips have their clock; a later `load()` on
+    the same builder would hit it again, which a session never does.
+  - **Measured** on the test saw tone (48 kHz, relative RMS difference of the whole 0.5 s;
+    reSIDfp's noise between two renders is below 0.001): leakage 0 vs 1 moves the 6581 by
+    0.009 and the 8580 by 0.004; offset 0 moves the 6581 by 0.16 (the gate's DC step
+    drops by a third) and the 8580 not at all; DC blocker 1 vs 0 by 0.32–0.42, the DC step
+    decaying ten times faster. Setting libresidfp's setters to the defaults changes
+    nothing beyond the noise (0.0002–0.0007).
+- **reSID's resampler** (`ReSidSettings::passband` and `resamplerGain`, keys `residPassband`
+  and `residGain`), `set_sampling_parameters()`' `pass_freq` and `filter_scale`. Only
+  Resample (plain or FASTMEM) builds the FIR they shape; Interpolate and fast Interpolate
+  ignore them (tested bit for bit), so the Engine panel greys them out there.
+  - **Passband in Hz, 0..20000, default 20000** [PROPOSED], not VICE's `SidResidPassband`
+    (0..90 % of half the sample rate, default 90): reSID's own default, which flipSID always
+    had, is 20 kHz capped at 90 % of half the rate (19,845 Hz at 44.1 kHz), and in percent
+    that's a different number at every output rate. flipSID applies the same cap to
+    every value, so the default makes the very same FIR: 24 renders (Commando 6581 and
+    Advanced Chemistry 8580 with dither; 44.1, 48 and 96 kHz; resample, fast resample,
+    interpolate, fast interpolate) are **bit-identical** to `flipsid-render` from before
+    the change. reSID refuses anything above the cap.
+  - The FIR's order follows the transition band (passband to sample rate − passband), so
+    the **highest** passband makes the longest FIR, not the lowest: at 48 kHz 20 kHz gives
+    order 38 (781 taps at the cycle rate), the 90 % cap 62, and 0 Hz 6 (125 taps). Low
+    values are cheap; they roll the treble off from lower down and, with the stop band only at the sample rate − passband, let more aliasing through (passband 4 kHz: the saw's
+    level −0.004 dB, its slope 2.8 % smaller) and, with a shorter FIR, the output comes up
+    to 0.33 ms earlier (calculated from `sid.cc`, not measured). Both ends play at 44.1, 48 and 96 kHz (tested).
+  - **Gain in percent, 90..100, default 97**: VICE's `SidResidGain`, reSID's `filter_scale`
+    × 100 (97 / 100 is the same double as reSID's 0.97). It scales the FIR, so the whole
+    output: 90 % is 0.928 and 100 % 1.031 of the default level (tested). reSID refuses
+    values outside 90..100. It applies before our output stage's VICE gain (×1.5 / ×2.5),
+    so the level match with reSIDfp holds at the default.
+- In `profiles.json` they're written at their defaults too (no special cases, §4.2), so
+  every reSIDfp and reSID profile's hash changed once; nothing was keyed on the hashes
+  yet. Files without them read as the defaults. `flipsid-render` takes `--passband`,
+  `--resid-gain`, `--dac-leakage`, `--offset6581` and `--dcb-res` (another engine's are
+  ignored with a note, as the others are); it prints the passband reSID gets, after the
+  cap (19,845 Hz at 44.1 kHz for the default).
 
 #### The Lankila engine (#240, 2026-10-06)
 
@@ -1457,7 +1536,8 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | Filter | reSIDfp 8580 filter curve | ✅ | |
 | Filter | reSID 6581 and 8580 filter bias (mV, VICE's units) | | Classic reSID only (§2.4) |
 | Filter | reSID filter model (`filter8580new.cc` / `filter.cc`) | | Later (#204, §8) |
-| Filter | reSIDfp DAC leakage, 6581 offset, DC-blocker resistance, old 6581 caps | | libsidplayfp 3.x. Old caps is process-wide, like the range |
+| Filter | reSIDfp DAC leakage, 6581 offset, DC-blocker resistance | ✅ | Per chip in libresidfp 1.2.2; built 2026-10-07 (#247) in the Engine panel's Experimental section, in no preset (§2.4) |
+| Filter | reSIDfp old 6581 caps | | Process-wide, like the range: not per profile as it stands (§2.4) |
 | Waveforms | Combined waveform strength (average / weak / strong), per model | | reSIDfp. Built (§2.4); the R4 preset sets strong |
 | Digis | 8580 digi boost | ✅ | |
 | Machine | Clock: PAL / NTSC / old NTSC / Drean / PAL-M + force | ✅ PAL/NTSC | Not a profile's since #241: the tune's header, or a global forced clock (per tune with #158) |
@@ -1465,6 +1545,7 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | Machine | Power-on delay | | Affects some RSID tunes. M1 fixes it per tune from the MD5 (§3) |
 | Sampling | Method: interpolate / resample-interpolate; fast sampling | ✅ | Affects brightness (§2.4) |
 | Sampling | Triangular dither | | Classic reSID only (§2.4) |
+| Sampling | reSID resampler passband (Hz) and gain (%) | ✅ | Resample only; built 2026-10-07 (#247) under Advanced (§2.4) |
 | Output | **Gain** (dB) | ✅ | 6581 and 8580 levels differ a lot |
 | Output | C64 output stage / DC and low-pass colouration | | Mimics a real C64 audio output |
 | Output | Fade-out length at song end | | |
@@ -1746,7 +1827,9 @@ and stereo, the hash's Lankila rule, Duplicate).
   headers, Enter picks, Escape closes. Shift and Alt (ranges, moving rows) don't apply to
   a single choice. [PROPOSED]
 - **profiles.json schema 2** (§4.5). Member names stay schema 1's (`preset6581`,
-  `filter8580Curve`, `residBias6581`, `lankilaPreset6581`, `lankila6581`, …)
+  `filter8580Curve`, `residBias6581`, `lankilaPreset6581`, `lankila6581`, …; #247
+  adds reSID's `residPassband` and `residGain` after `dither`, and reSIDfp's
+  `dacLeakage`, `offset6581` (6581 profiles) and `dcbRes` after the preset's values)
   [PROPOSED]: only what's written changes (the profile's engine and model), so a
   flipSID before #241 still reads a schema-2 profile with the same sound. The engine
   object's order: `engine`, `sampling`, reSID's `fastSampling` and `dither`, `filter`,
@@ -1784,7 +1867,8 @@ and stereo, the hash's Lankila rule, Duplicate).
 - **Debug actions** (app-level checks, on a copied `FLIPSID_PREF_DIR`): `draft` (nudge
   the playing profile's curve, bias or first Lankila value), `engine` (the next engine
   segment), `save`, `saveas`, `revert`, `restore` (Keep mine), `asksaveas`, `askdelete`,
-  `askrestore` (the questions, for screenshots), `advanced` and `picker` (open Advanced
+  `askrestore` (the questions, for screenshots), `advanced` and `picker` (bring the
+  Engine panel to the front with Profiles, Advanced and Experimental open since #247; open
   and the profile list, for screenshots), `stereo`, `clock` (cycle the forced
   clock), and `ab`. Run 2026-10-07 on a copy of the user's files: the conversion, drafts,
   Save, Save as new, compare and Back, stereo and clock switches all worked.
@@ -2112,7 +2196,8 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   clock for unknown clocks, §4.2) and `profiles.json.bad`. #241 makes it schema 2 (one
   sound per profile, the ready-made profiles seeded into it, a `seeded` list and the
   unsaved `drafts`), and a schema-1 file is kept once as `profiles.json.schema1` when
-  it's converted.
+  it's converted. #247 adds members to the engine object without a schema change (§4.2):
+  missing ones read as the defaults, and an older flipSID keeps them as extras.
 - #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`.
 - Planned: `assignments`, `songlengths.user.md5` and `playlists/`.
 - **The index cache** isn't kept there but in the per-user cache folder, which Windows'
@@ -2306,7 +2391,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Now Playing | Until 2026-10-03: merged into Tune Info (decided with the user) |
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
-| Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. First, "Defaults", open (the user, 2026-10-07: which profile a tune gets is the first thing to set): the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes); then "Profiles", closed at first (the user: Defaults open, Profiles closed), a collapsible section holding the profile editor, with "Advanced" indented inside it (the user, 2026-10-07): the profile picker (6581s, then 8580s, a header each; a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
+| Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. First, "Defaults", open (the user, 2026-10-07: which profile a tune gets is the first thing to set): the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes); then "Profiles", closed at first (the user: Defaults open, Profiles closed), a collapsible section holding the profile editor, with "Advanced" indented inside it (the user, 2026-10-07): the profile picker (6581s, then 8580s, a header each; a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. reSID's Advanced also has the resampler's **Passband** (Hz) and **Gain** (%) sliders, greyed out unless the sound resamples, which no preset sets (#247). After it, for reSIDfp only, a collapsed **"Experimental"**, indented like Advanced: a dim note that fitting the presets found no chip-specific difference in these (DAC leakage 0.06 dB at most, the 6581 offset 0.02–0.09 dB; the DC blocker wasn't tried), then DAC leakage, the 6581 offset (6581 profiles; the DAC code beside the value) and the DC blocker (its kΩ and cutoff beside it), sliders like Advanced's (Cmd/Ctrl+click types), tooltips naming the libresidfp setter and range [PROPOSED]. Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
@@ -3201,6 +3286,14 @@ render). The details are **[PROPOSED]** (§2.4, "The Lankila engine"; §5):
   "<engine> · <what>"; the `seeded` list; Restore's Replace / Keep mine; the picker;
   where the forced clock and stereo live in the UI; flipsid-render ignoring another
   engine's options. Listed under Open questions.
+- **reSIDfp's experimental values and reSID's resampler as profile values** (#247, the
+  user, 2026-10-07; §2.4): DAC leakage, the 6581 offset and the DC blocker in a section of
+  their own with a note about their likely uselessness, reSID's passband and gain under
+  Advanced. Rejected for now: the 6581 filter range and old caps (process-wide in
+  libresidfp 1.2.2, a future task), an external-filter switch (the user is deciding).
+  [PROPOSED] details: the passband in Hz with reSID's own cap, rejecting VICE's percent,
+  which can't express reSID's 20 kHz default at every rate; the leakage and DC blocker
+  per engine rather than per model; values written at their defaults, so hashes changed.
 
 ## Open questions
 
@@ -3244,6 +3337,13 @@ most worth a look. Each names the section with the details.
   - the ranges, notably the 8580's b ≥ 0, which refuses values sidplay2-fp accepted;
   - the presets in sidplay2.ini's order;
   - Resample silently becoming Interpolate below about 15 kHz: say so in the UI?
+- reSIDfp's experimental values and reSID's resampler (#247, §2.4, §5). For review
+  **[PROPOSED]**: DAC leakage and the DC blocker one value per engine, the 6581 offset the
+  6581's; none in a preset; the passband in Hz (0..20000, reSID's 20 kHz default) rather
+  than VICE's percent; every reSIDfp and reSID profile's hash changing once; the
+  Experimental section's place and wording.
+- An external-filter switch (reSID's `enable_external_filter()`, and one for every engine):
+  the user wants to know more before deciding (#247). **[OPEN]**
 - Fit the community presets onto reSIDfp and reSID too (#239), now that the Lankila engine
   plays them as they are (§2.4)? **[OPEN]**
 - Add Lankila to the A/B listening set (`render_ab.sh`)? **[OPEN]**

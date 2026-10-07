@@ -39,8 +39,8 @@ namespace flipsid {
 //   rather than the C library's rand(), so renders repeat.
 //
 // Settings apply to the chips that exist and to the ones lock() creates later, except
-// fastSampling(), which reSID applies when libsidplayfp next sets up sampling (in
-// sidplayfp::config() and load()).
+// fastSampling(), passband() and resamplerGain(), which reSID applies when libsidplayfp
+// next sets up sampling (in sidplayfp::config() and load()).
 //
 // The builder isn't thread-safe; use one per engine, from one thread at a time. Different
 // builders may be used on different threads.
@@ -68,6 +68,12 @@ public:
     // Interpolate becomes SAMPLE_FAST and Resample SAMPLE_RESAMPLE_FASTMEM.
     void fastSampling(bool enable);
 
+    // The resampler's passband in Hz and gain in percent (ReSidSettings::passband and
+    // resamplerGain): set_sampling_parameters()' pass_freq and filter_scale x 100. Only
+    // Resample uses them, fast or not.
+    void passband(double hz);
+    void resamplerGain(double percent);
+
     // High-pass TPDF dither when rounding to 16 bits. Each chip gets its own
     // deterministic sequence, seeded by its position in the tune (first SID, second...).
     void dither(bool enable);
@@ -85,6 +91,8 @@ private:
     double m_bias8580 = 0.0;
     bool m_fastSampling = false;
     bool m_dither = false;
+    double m_passband = 20000.0;
+    double m_resamplerGain = 97.0;
 };
 
 } // namespace flipsid

@@ -33,6 +33,12 @@ struct EngineControls {
     // The filter curves and biases only change anything with the filter on; they're
     // greyed out without it.
     bool filterTuning = false;
+    // reSIDfp's experimental values, in a section of their own after Advanced.
+    bool experimental = false;
+    // reSID's resampler passband and gain, under Advanced; greyed out unless the sound
+    // resamples (resampleTuning).
+    bool resampler = false;
+    bool resampleTuning = false;
 };
 
 // A profile's sound plays one model (the profile's), so only its rows are offered.
@@ -109,5 +115,8 @@ bool applySliderValue(ReSidFpSettings& settings, ChipModel model, double ReSidFp
                       float value);
 bool applySliderValue(ReSidSettings& settings, ChipModel model, double ReSidChip::*field,
                       float value);
+// The same for a value no preset names (reSID's passband and gain, reSIDfp's experimental
+// values): only set when it moved, and no preset to make Custom.
+bool applySliderValue(double& setting, float value);
 
 } // namespace flipsid::ui

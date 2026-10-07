@@ -152,6 +152,37 @@ TEST_CASE("render options: another engine's options are ignored, with a note")
     CHECK(r.options.notes.size() == 2);
 }
 
+TEST_CASE("render options: reSID's resampler and reSIDfp's experimental values")
+{
+    Result r = parse({"--engine", "resid", "--passband", "15000", "--resid-gain", "92",
+                      "--preset6581", "r3", "in.sid", "out.wav"});
+    REQUIRE(r.parsed == Parsed::Ok);
+    CHECK(resid(r).passband == 15000.0);
+    CHECK(resid(r).resamplerGain == 92.0);
+    CHECK(resid(r).preset6581 == Preset6581::R3Soasc); // no preset names them
+    CHECK(r.options.notes.empty());
+
+    r = parse({"--dac-leakage", "0.5", "--offset6581", "0", "--dcb-res", "1", "--preset6581",
+               "r4", "in.sid", "out.wav"});
+    REQUIRE(r.parsed == Parsed::Ok);
+    CHECK(residFp(r).experimental ==
+          ReSidFpExperimental{.dacLeakage = 0.5, .offset6581 = 0.0, .dcbRes = 1.0});
+    CHECK(residFp(r).preset6581 == Preset6581::R4Soasc);
+    CHECK(r.options.notes.empty());
+
+    // Another engine's: ignored, noted, as the others are.
+    r = parse({"--passband", "15000", "--resid-gain", "92", "in.sid", "out.wav"});
+    REQUIRE(r.parsed == Parsed::Ok);
+    CHECK(r.options.settings.sound == defaultSound(Engine::ReSidFp));
+    REQUIRE(r.options.notes.size() == 1);
+    CHECK(r.options.notes[0].find("--passband and --resid-gain ignored") != std::string::npos);
+    r = parse({"--engine", "lankila", "--dcb-res", "0.5", "in.sid", "out.wav"});
+    REQUIRE(r.parsed == Parsed::Ok);
+    CHECK(r.options.settings.sound == defaultSound(Engine::Lankila));
+    REQUIRE(r.options.notes.size() == 1);
+    CHECK(r.options.notes[0].find("--dcb-res ignored") != std::string::npos);
+}
+
 TEST_CASE("render options: the Lankila engine, its presets and its values")
 {
     Result r = parse({"--engine", "lankila", "--lankila-preset6581", "Grue-6581R4AR-3488",
@@ -317,6 +348,13 @@ TEST_CASE("render options: what doesn't parse says why")
          "Lankila 8580 b must be 0..1000"},
         {{"--engine", "lankila", "--lankila6581", "voiceNonlinearity=0.5", "in.sid", "out.wav"},
          "Lankila 6581 voice nonlinearity must be"},
+        {{"--engine", "resid", "--passband", "21000", "in.sid", "out.wav"},
+         "reSID passband (Hz) must be 0..20000"},
+        {{"--engine", "resid", "--resid-gain", "101", "in.sid", "out.wav"},
+         "reSID resampler gain (%) must be 90..100"},
+        {{"--dac-leakage", "2", "in.sid", "out.wav"}, "reSIDfp DAC leakage must be 0..1"},
+        {{"--offset6581", "-1", "in.sid", "out.wav"}, "reSIDfp 6581 offset must be 0..1"},
+        {{"--dcb-res", "x", "in.sid", "out.wav"}, "'x' isn't a number"},
         {{"--wobble", "in.sid", "out.wav"}, "unknown option '--wobble'"},
         {{"in.sid"}, "needs an input tune and an output file"},
     };

@@ -21,6 +21,7 @@
 
 #include "resid_emu.h"
 
+#include <flipsid/engines/engine_settings.h>
 #include <flipsid/engines/tpdf_dither.h>
 
 #include <EventScheduler.h>
@@ -376,7 +377,13 @@ void ReSIDEmu::sampling(float systemClock, float frequency, SidConfig::sampling_
         return;
     }
 
-    if (!m_sid->set_sampling_parameters(systemClock, sampleMethod, frequency)) {
+    // reSID's own default passband (sid.cc) is 20 kHz, and 90 % of half the sample rate
+    // where that's lower, the most it accepts: the same arithmetic here, so the default
+    // makes the very same FIR. reSID's default gain, 0.97, is 97 / 100 exactly.
+    const double sampleFreq = frequency;
+    const double passFreq = effectiveResidPassband(m_passband, sampleFreq);
+    if (!m_sid->set_sampling_parameters(systemClock, sampleMethod, sampleFreq, passFreq,
+                                        m_resamplerGain / 100.0)) {
         m_status = false;
         m_error = ERR_UNSUPPORTED_FREQ;
         return;

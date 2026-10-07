@@ -305,6 +305,18 @@ int run(const Options& options)
                 }
             }
         }
+        if (resid != nullptr && sound.sampling == Sampling::Resample) {
+            // What reSID gets, not what's stored: it caps the passband by the rate.
+            std::printf("resample: passband %.0f Hz, gain %g %%\n",
+                        effectiveResidPassband(resid->passband, options.rate),
+                        resid->resamplerGain);
+        }
+        if (const auto* v = std::get_if<ReSidFpSettings>(&sound.values);
+            v != nullptr && v->experimental != ReSidFpExperimental{}) {
+            std::printf("reSIDfp:  DAC leakage %g, 6581 offset %g, DC blocker %g\n",
+                        v->experimental.dacLeakage, v->experimental.offset6581,
+                        v->experimental.dcbRes);
+        }
         const double seconds = static_cast<double>(samples.size() / channels) / options.rate;
         std::printf("rendered: %.1f s in %.2f s (%.0fx real time) to %s (%s)\n", seconds,
                     renderSeconds, renderSeconds > 0.0 ? seconds / renderSeconds : 0.0,

@@ -23,6 +23,9 @@ EngineControls engineControls(const SidSound& sound)
     controls.filterBias = caps.bias;
     controls.lankilaFilter = caps.lankilaFilter;
     controls.filterTuning = sound.filter;
+    controls.experimental = caps.experimental;
+    controls.resampler = caps.resampler;
+    controls.resampleTuning = sound.sampling == Sampling::Resample;
     return controls;
 }
 
@@ -253,6 +256,15 @@ bool applySliderValue(ReSidSettings& settings, ChipModel model, double ReSidChip
                       float value)
 {
     return applySlider(settings, model, field, value);
+}
+
+bool applySliderValue(double& setting, float value)
+{
+    if (value == static_cast<float>(setting)) {
+        return false;
+    }
+    setting = value;
+    return true;
 }
 
 } // namespace flipsid::ui

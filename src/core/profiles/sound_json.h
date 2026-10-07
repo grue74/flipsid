@@ -24,8 +24,9 @@ inline constexpr std::array<std::string_view, 3> engineKeys{"residfp", "resid", 
 inline constexpr std::array<std::string_view, 3> clockKeys{"auto", "pal", "ntsc"};
 
 // The members of `sound` for `model`'s profiles (Mos6581 or Mos8580), in a fixed order:
-// engine, sampling, reSID's fastSampling and dither, filter, digiBoost (8580), the preset
-// and its values. Auto writes both models' halves.
+// engine, sampling, reSID's fastSampling, dither, residPassband and residGain, filter,
+// digiBoost (8580), the preset and its values, then reSIDfp's experimental values
+// (dacLeakage, offset6581 on a 6581, dcbRes). Auto writes both models' halves.
 void writeSoundMembers(json::Writer& engine, const SidSound& sound, ChipModel model);
 
 // Reads the engine object of a `model` profile into `sound`, its engine first. A preset

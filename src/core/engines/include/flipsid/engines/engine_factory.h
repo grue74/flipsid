@@ -48,9 +48,9 @@ double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uin
 // Call after every successful sidplayfp::load() or config(): both recreate the chips,
 // which drops per-chip state. `builder` is the one the engine was configured with. Sets up
 // the mixer (initMixer(settings.stereo), the app's stereo setting), the filter switch, which the 3.x reSIDfp builder
-// doesn't offer (libsidplayfp's register masking, for every engine), and reSIDfp's
-// combined waveforms, which depend on the chips' models
-// (combinedWaveformsFor()). Does nothing while no tune is loaded.
+// doesn't offer (libsidplayfp's register masking, for every engine), reSIDfp's
+// combined waveforms, which depend on the chips' models (combinedWaveformsFor()), and
+// reSIDfp's DC blocker, which needs the chips' clock. Does nothing while no tune is loaded.
 void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings& settings);
 
 } // namespace flipsid

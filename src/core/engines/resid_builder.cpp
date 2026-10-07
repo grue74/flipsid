@@ -53,6 +53,8 @@ libsidplayfp::sidemu* ReSIDBuilder::create()
         chip->bias8580(m_bias8580);
         chip->fastSampling(m_fastSampling);
         chip->dither(m_dither);
+        chip->passband(m_passband);
+        chip->resamplerGain(m_resamplerGain);
         return chip;
     } catch (const std::bad_alloc&) {
         m_errorBuffer.assign(name()).append(" ERROR: Unable to create ReSID object");
@@ -87,6 +89,18 @@ void ReSIDBuilder::fastSampling(bool enable)
 {
     m_fastSampling = enable;
     forEachChip([enable](ReSIDEmu& chip) { chip.fastSampling(enable); });
+}
+
+void ReSIDBuilder::passband(double hz)
+{
+    m_passband = hz;
+    forEachChip([hz](ReSIDEmu& chip) { chip.passband(hz); });
+}
+
+void ReSIDBuilder::resamplerGain(double percent)
+{
+    m_resamplerGain = percent;
+    forEachChip([percent](ReSIDEmu& chip) { chip.resamplerGain(percent); });
 }
 
 void ReSIDBuilder::dither(bool enable)

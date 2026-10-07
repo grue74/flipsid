@@ -51,6 +51,17 @@ std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::str
         auto builder = std::make_unique<ReSIDfpBuilder>(name);
         builder->filter6581Curve(v->mos6581.filterCurve);
         builder->filter8580Curve(v->mos8580.filterCurve);
+        // Only when changed: a sound at libresidfp's defaults runs exactly as before. Both
+        // rebuild the chip's DAC tables (SID::setChipModel()), from the chip's own members
+        // and the waveform tables libresidfp builds once, under its lock: per chip, unlike
+        // setFilter6581Range(). The DC blocker waits for applyAfterLoad().
+        const ReSidFpExperimental defaults;
+        if (v->experimental.dacLeakage != defaults.dacLeakage) {
+            builder->dacLeakage(v->experimental.dacLeakage);
+        }
+        if (v->experimental.offset6581 != defaults.offset6581) {
+            builder->offset6581(v->experimental.offset6581);
+        }
         return builder;
     }
     if (const auto* v = std::get_if<ReSidSettings>(&settings.sound.values)) {
@@ -59,6 +70,8 @@ std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::str
         builder->bias8580(v->mos8580.bias);
         builder->fastSampling(v->fastSampling);
         builder->dither(v->dither);
+        builder->passband(v->passband);
+        builder->resamplerGain(v->resamplerGain);
         return builder;
     }
     if (const auto* v = std::get_if<LankilaSettings>(&settings.sound.values)) {
@@ -154,6 +167,15 @@ void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings
         }
         residfp->combinedWaveformsStrength(sidCombinedWaveforms(
             combinedWaveformsFor(*values, std::span<const ChipModel>(chips.data(), count))));
+        // Only now, when the chips have their clock: libresidfp 1.2.2's ExternalFilter
+        // works its coefficients out from a clock frequency it leaves uninitialised until
+        // then (ExternalFilter.h), so the builder's create(), which runs before, would
+        // compute from garbage (put right again by the clock, but undefined). The builder
+        // keeps the value for chips a later load() creates, which would hit that; a session
+        // loads once. Only when changed, like the DAC values in makeBuilder(). Per chip.
+        if (values->experimental.dcbRes != ReSidFpExperimental{}.dcbRes) {
+            residfp->dcbRes(values->experimental.dcbRes);
+        }
     }
     // The 3.x reSIDfp builder has no filter switch. This one keeps voices out of the
     // filter by masking the routing bits of register $17 as the tune writes it. reSID gets

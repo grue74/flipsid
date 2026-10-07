@@ -49,6 +49,15 @@ bool knownPresets(Preset6581 p6581, Preset8580 p8580, std::string* why)
     return true;
 }
 
+bool checkRange(double value, const ValueRange& range, std::string_view name, std::string* why)
+{
+    if (inRange(value, range.min, range.max)) {
+        return true;
+    }
+    return fail(why, std::string(name) + " must be " + number(range.min) + ".." +
+                         number(range.max));
+}
+
 bool isValid(const ReSidFpSettings& settings, std::string* why)
 {
     if (!inRange(settings.mos6581.filterCurve, 0.0, 1.0)) {
@@ -66,7 +75,12 @@ bool isValid(const ReSidFpSettings& settings, std::string* why)
         !strength(settings.mos8580.combinedWaveforms)) {
         return fail(why, "combined waveforms must be average, weak or strong");
     }
-    return knownPresets(settings.preset6581, settings.preset8580, why);
+    const ReSidFpExperimental& x = settings.experimental;
+    const ValueRange& unit = residFpExperimentalRange;
+    return checkRange(x.dacLeakage, unit, "reSIDfp DAC leakage", why) &&
+           checkRange(x.offset6581, unit, "reSIDfp 6581 offset", why) &&
+           checkRange(x.dcbRes, unit, "reSIDfp DC blocker resistance", why) &&
+           knownPresets(settings.preset6581, settings.preset8580, why);
 }
 
 bool isValid(const ReSidSettings& settings, std::string* why)
@@ -79,7 +93,9 @@ bool isValid(const ReSidSettings& settings, std::string* why)
         return fail(why, "8580 filter bias must be within +-" +
                              std::to_string(static_cast<int>(maxResidBias8580)) + " mV");
     }
-    return knownPresets(settings.preset6581, settings.preset8580, why);
+    return checkRange(settings.passband, residPassbandRange, "reSID passband (Hz)", why) &&
+           checkRange(settings.resamplerGain, residGainRange, "reSID resampler gain (%)", why) &&
+           knownPresets(settings.preset6581, settings.preset8580, why);
 }
 
 bool isValid(const LankilaSettings& settings, std::string* why)
@@ -93,11 +109,7 @@ bool isValid(const LankilaSettings& settings, std::string* why)
         return fail(why, "unknown Lankila 8580 preset");
     }
     const auto checkRange = [why](double value, const ValueRange& range, std::string_view name) {
-        if (inRange(value, range.min, range.max)) {
-            return true;
-        }
-        return fail(why, "Lankila " + std::string(name) + " must be " + number(range.min) +
-                             ".." + number(range.max));
+        return flipsid::checkRange(value, range, "Lankila " + std::string(name), why);
     };
     const Lankila6581& l6581 = settings.mos6581;
     const LankilaRanges6581& r6581 = lankilaRanges6581;
@@ -185,6 +197,9 @@ void keepOnlyModel(SidSound& sound, ChipModel model)
             } else {
                 values.preset6581 = defaults.preset6581;
                 values.mos6581 = defaults.mos6581;
+                if constexpr (std::is_same_v<Values, ReSidFpSettings>) {
+                    values.experimental.offset6581 = defaults.experimental.offset6581;
+                }
             }
         },
         sound.values);

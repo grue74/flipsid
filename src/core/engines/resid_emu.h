@@ -62,8 +62,10 @@ public:
     // Filter bias for each chip model, in millivolts; the chip uses its own model's.
     void bias6581(double millivolts);
     void bias8580(double millivolts);
-    // Takes effect at the next sampling().
+    // These take effect at the next sampling().
     void fastSampling(bool enable) { m_fastSampling = enable; }
+    void passband(double hz) { m_passband = hz; }
+    void resamplerGain(double percent) { m_resamplerGain = percent; }
     void dither(bool enable);
 
 private:
@@ -79,6 +81,8 @@ private:
     double m_bias6581 = 0.0; // millivolts
     double m_bias8580 = 0.0; // millivolts
     bool m_fastSampling = false;
+    double m_passband = 20000.0;     // Hz
+    double m_resamplerGain = 97.0;   // percent
 };
 
 } // namespace flipsid

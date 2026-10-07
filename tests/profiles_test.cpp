@@ -16,6 +16,7 @@
 #include <limits>
 #include <set>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -338,17 +339,19 @@ TEST_CASE("profiles: the hash is the sound's")
 TEST_CASE("profiles: the hashes are pinned")
 {
     // Changed once, by decision, with #241 (2026-10-07): profiles lost their chip, clock and
-    // stereo and the other engines' members. A change here changes the hash of every
-    // profile a user has, and the loudness cache keyed by it.
+    // stereo and the other engines' members. Changed again for reSIDfp and reSID with #247
+    // (2026-10-07): reSID's passband and gain and reSIDfp's experimental values joined them,
+    // written at their defaults too (nothing was keyed on the hashes yet). A change here
+    // changes the hash of every profile a user has, and the loudness cache keyed by it.
     CHECK(profileHash(readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos6581, "default")) ==
-          "fnv1a64:08f539d303d354ec");
+          "fnv1a64:f48cff631b38a510");
     CHECK(profileHash(readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos8580, "default")) ==
-          "fnv1a64:43e1243f06f811bc");
+          "fnv1a64:e147b7172b9d2f58");
     CHECK(profileHash(readyMadeWithKey(Engine::ReSid, ChipModel::Mos6581, "default")) ==
-          "fnv1a64:b06f5abb511bb381");
+          "fnv1a64:b1b19f9a5b11557a");
     CHECK(profileHash(readyMadeWithKey(Engine::Lankila, ChipModel::Mos6581, "grue-6581r4ar-3488")) ==
           "fnv1a64:da3b9b145f1b0666");
-    CHECK(profileHash(unusualProfile()) == "fnv1a64:ff5180f2caafbff3");
+    CHECK(profileHash(unusualProfile()) == "fnv1a64:0f4175444ac1a7a8");
 }
 
 TEST_CASE("profiles: the hash doesn't depend on the order of the members")
@@ -367,10 +370,16 @@ TEST_CASE("profiles: a profile writes its own engine's and model's members only"
     Profile fp = readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos6581, "r4");
     CHECK(engineJson(fp) ==
           R"({"engine":"residfp","sampling":"resample","filter":true,"preset6581":"r4",)"
-          R"("filter6581Curve":0.06,"combinedWaveforms6581":"strong"})");
+          R"("filter6581Curve":0.06,"combinedWaveforms6581":"strong","dacLeakage":1.0,)"
+          R"("offset6581":1.0,"dcbRes":0.0})");
+    CHECK(engineJson(readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos8580, "r5")) ==
+          R"({"engine":"residfp","sampling":"resample","filter":true,"digiBoost":false,)"
+          R"("preset8580":"r5","filter8580Curve":0.55,"combinedWaveforms8580":"average",)"
+          R"("dacLeakage":1.0,"dcbRes":0.0})");
     CHECK(engineJson(unusualProfile()) ==
           R"({"engine":"resid","sampling":"interpolate","fastSampling":true,"dither":true,)"
-          R"("filter":false,"digiBoost":true,"preset8580":"custom","residBias8580":-2100.0})");
+          R"("residPassband":20000.0,"residGain":97.0,"filter":false,"digiBoost":true,)"
+          R"("preset8580":"custom","residBias8580":-2100.0})");
     const Profile trurl = readyMadeWithKey(Engine::Lankila, ChipModel::Mos8580, "trurl-8580r5-3691");
     CHECK(contains(write(trurl), R"("engine":{"engine":"lankila","sampling":"resample",)"
                                  R"("filter":true,"digiBoost":false,)"
@@ -411,6 +420,79 @@ TEST_CASE("profiles: every engine's profile survives a round trip")
         CHECK(back.notes.empty());
         CHECK_FALSE(back.legacy.converted);
         CHECK(back.profile == profile);
+    }
+}
+
+TEST_CASE("profiles: reSID's resampler and reSIDfp's experimental values")
+{
+    SUBCASE("a file without them reads as the defaults, which is today's sound")
+    {
+        const ProfileRead fp = readEngine(R"({"engine": "residfp", "preset6581": "r3"})");
+        CHECK(fp.notes.empty());
+        CHECK(std::get<ReSidFpSettings>(fp.profile.sound.values).experimental ==
+              ReSidFpExperimental{});
+        const ProfileRead resid = readEngine(R"({"engine": "resid"})", "8580");
+        CHECK(resid.notes.empty());
+        CHECK(resid.profile.sound == defaultSound(Engine::ReSid));
+    }
+    SUBCASE("they survive a round trip, and they count in the hash")
+    {
+        Profile fp = readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos6581, "r3");
+        const std::string fpHash = profileHash(fp);
+        std::get<ReSidFpSettings>(fp.sound.values).experimental = {
+            .dacLeakage = 0.25, .offset6581 = 0.5, .dcbRes = 0.75};
+        Profile resid = readyMadeWithKey(Engine::ReSid, ChipModel::Mos8580, "default");
+        const std::string residHash = profileHash(resid);
+        std::get<ReSidSettings>(resid.sound.values).passband = 15000.0;
+        std::get<ReSidSettings>(resid.sound.values).resamplerGain = 92.0;
+        for (const Profile& profile : {fp, resid}) {
+            CAPTURE(profile.name);
+            const ProfileRead back = read(write(profile));
+            CHECK(back.notes.empty());
+            CHECK(back.profile == profile);
+        }
+        // No preset names them, so the preset stays.
+        CHECK(presetKey(fp.sound, ChipModel::Mos6581) == "r3");
+        CHECK(profileHash(fp) != fpHash);
+        CHECK(profileHash(resid) != residHash);
+        for (const auto& [member, value] :
+             {std::pair{&ReSidFpExperimental::dacLeakage, 0.5},
+              std::pair{&ReSidFpExperimental::offset6581, 0.0},
+              std::pair{&ReSidFpExperimental::dcbRes, 1.0}}) {
+            Profile one = readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos6581, "r3");
+            std::get<ReSidFpSettings>(one.sound.values).experimental.*member = value;
+            CHECK(profileHash(one) != fpHash);
+        }
+    }
+    SUBCASE("an 8580 profile has no 6581 offset")
+    {
+        Profile fp = readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos8580, "default");
+        std::get<ReSidFpSettings>(fp.sound.values).experimental.offset6581 = 0.5;
+        CHECK_FALSE(contains(write(fp), "offset6581"));
+        CHECK(profileHash(fp) ==
+              profileHash(readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos8580, "default")));
+        const ProfileRead r = readEngine(R"({"engine": "residfp", "offset6581": 0.5,
+            "dacLeakage": 0.5})", "8580");
+        const auto& x = std::get<ReSidFpSettings>(r.profile.sound.values).experimental;
+        CHECK(x.offset6581 == 1.0);
+        CHECK(x.dacLeakage == 0.5);
+        CHECK(anyNoteMentions(r.notes, "p.engine.offset6581: not used by reSIDfp 8580 profiles"));
+    }
+    SUBCASE("out of range keeps the default, noted; another engine's are dropped")
+    {
+        const ProfileRead fp = readEngine(R"({"engine": "residfp", "dacLeakage": 1.5,
+            "offset6581": -0.1, "dcbRes": 0.3, "residPassband": 10000})");
+        const auto& x = std::get<ReSidFpSettings>(fp.profile.sound.values).experimental;
+        CHECK(x == ReSidFpExperimental{.dacLeakage = 1.0, .offset6581 = 1.0, .dcbRes = 0.3});
+        CHECK(anyNoteMentions(fp.notes, "p.engine.dacLeakage:"));
+        CHECK(anyNoteMentions(fp.notes, "p.engine.offset6581:"));
+        CHECK(anyNoteMentions(fp.notes, "p.engine.residPassband: not used"));
+        const ProfileRead resid = readEngine(R"({"engine": "resid", "residPassband": 25000,
+            "residGain": 89, "dcbRes": 0.5})");
+        CHECK(resid.profile.sound == defaultSound(Engine::ReSid));
+        CHECK(anyNoteMentions(resid.notes, "p.engine.residPassband:"));
+        CHECK(anyNoteMentions(resid.notes, "p.engine.residGain:"));
+        CHECK(anyNoteMentions(resid.notes, "p.engine.dcbRes: not used"));
     }
 }
 

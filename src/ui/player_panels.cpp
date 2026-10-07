@@ -729,8 +729,9 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         const EngineControls controls = engineControls(profile.sound);
         // Lankila's long labels widen the column only when its rows are shown; both tables
         // take the same list, so their columns line up.
-        const auto baseLabels = {"Sampling", "Filter", "Chip", "Preset", "Digis",
-                                 "Curve",    "Waveforms", "Bias"};
+        const auto baseLabels = {"Sampling", "Filter", "Chip", "Preset", "Digis", "Curve",
+                                 "Waveforms", "Bias", "Passband", "Gain", "DAC leakage",
+                                 "6581 offset", "DC blocker"};
         const auto lankilaLabels = {"Sampling", "Filter", "Chip", "Preset", "Digis",
                                     "Voice nonlinearity", "Distortion point", "Base resistance",
                                     "Minimum FET", "Cutoff"};
@@ -801,6 +802,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         // A Lankila value applies in the frame its field is left or the next; a click on the
         // header's arrow collapses it on that same mouse-down, so the table stays for those
         // frames (a flash) rather than dropping the typed number.
+        const bool openSections = openAdvanced_;
         if (openAdvanced_) {
             ImGui::SetNextItemOpen(true);
             openAdvanced_ = false;
@@ -852,6 +854,34 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                                           "%s+click to type a value.", widgets::commandKeyName());
                 }
                 ImGui::EndDisabled();
+
+                // The resampler's: no use without it. [PROPOSED] Hz rather than VICE's
+                // percent of half the sample rate, so reSID's own default (20 kHz) is one
+                // value at every output rate.
+                ImGui::BeginDisabled(!controls.resampleTuning);
+                const float passband =
+                    slider("Passband", "##passband", static_cast<float>(resid->passband),
+                           static_cast<float>(residPassbandRange.min),
+                           static_cast<float>(residPassbandRange.max), "%.0f Hz");
+                applySliderValue(resid->passband, passband);
+                ImGui::SetItemTooltip(
+                    "Resample only: where the resampler's low-pass starts rolling off. Lower "
+                    "rolls the treble off earlier and lets more aliasing through: the filter "
+                    "only reaches its stop band at the sample rate minus this. At most 90%% "
+                    "of half the sample rate (19845 Hz at 44.1 kHz).\nreSID's pass_freq, default 20000 Hz; VICE's "
+                    "SidResidPassband in percent.\n%s+click to type a value.",
+                    widgets::commandKeyName());
+                const float gain =
+                    slider("Gain", "##resamplerGain", static_cast<float>(resid->resamplerGain),
+                           static_cast<float>(residGainRange.min),
+                           static_cast<float>(residGainRange.max), "%.0f %%");
+                applySliderValue(resid->resamplerGain, gain);
+                ImGui::SetItemTooltip(
+                    "Resample only: the resampler's gain, headroom against clipping. reSID's "
+                    "filter_scale, VICE's SidResidGain: 90..100%%, default 97%%.\n"
+                    "%s+click to type a value.",
+                    widgets::commandKeyName());
+                ImGui::EndDisabled();
             }
             if (lankila != nullptr) {
                 // Typed, not dragged: the values span decades, and the ini's users know them as
@@ -881,6 +911,73 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             }
             ImGui::PopID();
             ImGui::EndTable();
+        }
+
+        // reSIDfp's values no preset sets (DESIGN §2.4), kept out of Advanced: fitting
+        // SOASC's chips found them making no difference worth a preset. [PROPOSED]
+        if (controls.experimental && residFp != nullptr) {
+            if (openSections) {
+                ImGui::SetNextItemOpen(true);
+            }
+            if (ImGui::CollapsingHeader("Experimental")) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                textWrapped("For experimenting: when the presets were fitted to SOASC's real "
+                            "chips, DAC leakage moved the fit by 0.06 dB at most and the 6581 "
+                            "offset by 0.02-0.09 dB, the same on every chip. The DC blocker "
+                            "wasn't tried.");
+                ImGui::PopStyleColor();
+                if (beginDetailsTable("experimental", labels)) {
+                    ImGui::PushID(profile.id.c_str());
+                    ReSidFpExperimental& x = residFp->experimental;
+                    // The same sliders as Advanced's, over libresidfp's 0..1.
+                    const auto unitSlider = [&](const char* label, const char* id, double& value,
+                                                const char* format) {
+                        rowLabel(label, true);
+                        float moved = static_cast<float>(value);
+                        released |= releasedSlider(id, moved,
+                                                   static_cast<float>(residFpExperimentalRange.min),
+                                                   static_cast<float>(residFpExperimentalRange.max),
+                                                   format, dragging);
+                        applySliderValue(value, moved);
+                    };
+                    unitSlider("DAC leakage", "##dacLeakage", x.dacLeakage, "%.2f");
+                    ImGui::SetItemTooltip("How much the bits of the waveform and envelope DACs "
+                                          "leak, as a share of the model's measured leakage.\n"
+                                          "libresidfp's SID::setDacLeakage(), 0..1, default 1.\n"
+                                          "%s+click to type a value.",
+                                          widgets::commandKeyName());
+                    if (is6581) {
+                        // The DAC code it puts the zero at, beside the value.
+                        char format[48];
+                        std::snprintf(format, sizeof(format), "%%.2f (DAC 0x%03X)",
+                                      0x380u + static_cast<unsigned>((1.0 - x.offset6581) * 0x200));
+                        unitSlider("6581 offset", "##offset6581", x.offset6581, format);
+                        ImGui::SetItemTooltip(
+                            "The waveform DAC's zero level: DAC code 0x380 + (1 - x) \xC3\x97 "
+                            "0x200. Moves the DC each voice adds with its envelope, so clicks, "
+                            "volume digis and what the filter gets.\nlibresidfp's "
+                            "SID::setOffset6581(), 0..1, default 1 (0x380); upstream calls a "
+                            "reasonable range undetermined.\n%s+click to type a value.",
+                            widgets::commandKeyName());
+                    }
+                    {
+                        const double ohms = 1e3 + (1.0 - x.dcbRes) * 9e3;
+                        const double hz = 1.0 / (2.0 * 3.14159265358979 * ohms * 10e-6);
+                        char format[48];
+                        std::snprintf(format, sizeof(format), "%%.2f (%.1f kohm, %.1f Hz)",
+                                      ohms / 1e3, hz);
+                        unitSlider("DC blocker", "##dcbRes", x.dcbRes, format);
+                    }
+                    ImGui::SetItemTooltip("The C64's DC blocker after the chip: its resistor "
+                                          "from 10 kohm at 0 to 1 kohm at 1, a high-pass with "
+                                          "the board's 10 uF from 1.6 to 16 Hz.\nlibresidfp's "
+                                          "SID::setDCBRes(), 0..1, default 0.\n"
+                                          "%s+click to type a value.",
+                                          widgets::commandKeyName());
+                    ImGui::PopID();
+                    ImGui::EndTable();
+                }
+            }
         }
         ImGui::Unindent(indent);
     }

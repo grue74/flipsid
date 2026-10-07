@@ -229,6 +229,15 @@ std::string soundPart(const SidSound& sound, ChipModel model)
     if (resid != nullptr && resid->dither) {
         text += ", dither";
     }
+    char number[64];
+    if (resid != nullptr && resid->passband != ReSidSettings{}.passband) {
+        std::snprintf(number, sizeof(number), ", passband %.0f Hz", resid->passband);
+        text += number;
+    }
+    if (resid != nullptr && resid->resamplerGain != ReSidSettings{}.resamplerGain) {
+        std::snprintf(number, sizeof(number), ", resampler gain %g%%", resid->resamplerGain);
+        text += number;
+    }
     text += sound.filter ? ", filter on" : ", filter off";
     std::vector<ChipModel> models;
     if (model != ChipModel::Mos8580) {
@@ -237,7 +246,6 @@ std::string soundPart(const SidSound& sound, ChipModel model)
     if (model != ChipModel::Mos6581) {
         models.push_back(ChipModel::Mos8580);
     }
-    char number[64];
     for (const ChipModel half : models) {
         const std::string_view name = chipName(half);
         const bool is8580 = half == ChipModel::Mos8580;
@@ -269,6 +277,22 @@ std::string soundPart(const SidSound& sound, ChipModel model)
                               static_cast<int>(name.size()), name.data(), bias);
                 text += number;
             }
+        }
+    }
+    if (const auto* v = std::get_if<ReSidFpSettings>(&sound.values)) {
+        const ReSidFpExperimental& x = v->experimental;
+        const ReSidFpExperimental d;
+        if (x.dacLeakage != d.dacLeakage) {
+            std::snprintf(number, sizeof(number), ", DAC leakage %.2f", x.dacLeakage);
+            text += number;
+        }
+        if (model != ChipModel::Mos8580 && x.offset6581 != d.offset6581) {
+            std::snprintf(number, sizeof(number), ", 6581 offset %.2f", x.offset6581);
+            text += number;
+        }
+        if (x.dcbRes != d.dcbRes) {
+            std::snprintf(number, sizeof(number), ", DC blocker %.2f", x.dcbRes);
+            text += number;
         }
     }
     return text;

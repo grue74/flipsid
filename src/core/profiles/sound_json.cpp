@@ -105,6 +105,21 @@ void writeHalf(json::Writer& writer, const ReSidFpSettings& values, ChipModel mo
     writer.string(k.waveforms, nameOf(waveformKeys, chip.combinedWaveforms));
 }
 
+// reSIDfp's experimental values, after the halves: offset6581 only where there's a 6581.
+void writeEngineValues(json::Writer& writer, const ReSidFpSettings& values, ChipModel model)
+{
+    const ReSidFpExperimental& x = values.experimental;
+    const ReSidFpExperimental d;
+    writer.number("dacLeakage", finiteOr(x.dacLeakage, d.dacLeakage));
+    if (model != ChipModel::Mos8580) {
+        writer.number("offset6581", finiteOr(x.offset6581, d.offset6581));
+    }
+    writer.number("dcbRes", finiteOr(x.dcbRes, d.dcbRes));
+}
+
+void writeEngineValues(json::Writer&, const ReSidSettings&, ChipModel) {}
+void writeEngineValues(json::Writer&, const LankilaSettings&, ChipModel) {}
+
 void writeHalf(json::Writer& writer, const ReSidSettings& values, ChipModel model)
 {
     const ModelKeys& k = keysOf(model);
@@ -304,9 +319,21 @@ void readMembers(const json::Reader& reader, ChipModel model, SidSound& sound)
         if (const auto value = reader.boolean("dither")) {
             resid->dither = *value;
         }
+        readRanged(reader, "residPassband", residPassbandRange, resid->passband);
+        readRanged(reader, "residGain", residGainRange, resid->resamplerGain);
     }
     for (const ChipModel half : modelsOf(model)) {
         std::visit([&](auto& values) { readHalf(reader, values, half); }, sound.values);
+    }
+    // Not in any preset, so read after them; missing (schema 1, an older file): libresidfp's
+    // defaults.
+    if (auto* fp = std::get_if<ReSidFpSettings>(&sound.values)) {
+        ReSidFpExperimental& x = fp->experimental;
+        readRanged(reader, "dacLeakage", residFpExperimentalRange, x.dacLeakage);
+        if (model != ChipModel::Mos8580) {
+            readRanged(reader, "offset6581", residFpExperimentalRange, x.offset6581);
+        }
+        readRanged(reader, "dcbRes", residFpExperimentalRange, x.dcbRes);
     }
 }
 
@@ -396,8 +423,11 @@ void writeSoundMembers(json::Writer& writer, const SidSound& sound, ChipModel mo
     writer.string("engine", nameOf(engineKeys, sound.engine()));
     writer.string("sampling", nameOf(samplingKeys, sound.sampling));
     if (const auto* resid = std::get_if<ReSidSettings>(&sound.values)) {
+        const ReSidSettings d;
         writer.boolean("fastSampling", resid->fastSampling);
         writer.boolean("dither", resid->dither);
+        writer.number("residPassband", finiteOr(resid->passband, d.passband));
+        writer.number("residGain", finiteOr(resid->resamplerGain, d.resamplerGain));
     }
     writer.boolean("filter", sound.filter);
     if (model != ChipModel::Mos6581) {
@@ -406,6 +436,8 @@ void writeSoundMembers(json::Writer& writer, const SidSound& sound, ChipModel mo
     for (const ChipModel half : modelsOf(model)) {
         std::visit([&](const auto& values) { writeHalf(writer, values, half); }, sound.values);
     }
+    std::visit([&](const auto& values) { writeEngineValues(writer, values, model); },
+               sound.values);
 }
 
 void readSoundMembers(const json::Reader& reader, ChipModel model, SidSound& sound, bool schema1,

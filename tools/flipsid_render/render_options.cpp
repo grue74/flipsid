@@ -191,6 +191,13 @@ void printUsage(std::FILE* stream)
         "                                  reSIDfp combined waveforms: average (default),\n"
         "                                  weak or strong\n"
         "  --bias6581 MV, --bias8580 MV    reSID filter bias in millivolts (default 0)\n"
+        "  --passband HZ                   reSID resampler passband, 0..20000 Hz (default\n"
+        "                                  20000; at most 90% of half the rate)\n"
+        "  --resid-gain PCT                reSID resampler gain, 90..100 % (default 97)\n"
+        "  --dac-leakage X                 reSIDfp DAC leakage, 0..1 (default 1)\n"
+        "  --offset6581 X                  reSIDfp 6581 wave offset, 0..1 (default 1)\n"
+        "  --dcb-res X                     reSIDfp DC blocker resistance, 0..1: 10 to\n"
+        "                                  1 kohm, 1.6 to 16 Hz (default 0)\n"
         "  --lankila-preset6581 KEY, --lankila-preset8580 KEY\n"
         "                                  Lankila: resid-fp's community filter preset for\n"
         "                                  the model, e.g. grue-6581r4ar-3488 (default:\n"
@@ -215,7 +222,8 @@ void printUsage(std::FILE* stream)
         "The options make one sound, as a profile is (DESIGN 4.2): those for another\n"
         "engine are ignored, with a note. A preset (reSIDfp and reSID) sets the engine's\n"
         "values for its chip model; the curve, waveforms and bias options then change\n"
-        "them, wherever they are on the line (the preset is then Custom). Lankila's\n"
+        "them, wherever they are on the line (the preset is then Custom); the passband,\n"
+        "gain and reSIDfp's experimental values aren't a preset's. Lankila's\n"
         "presets and values work the same way; the names are those of profiles.json, and\n"
         "the values must be in their ranges. --clock and the channels are the render's,\n"
         "not the sound's.\n"
@@ -287,6 +295,11 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     bool digiBoost = false;
     bool soascPreset = false;
     bool lankilaGiven = false;
+    std::optional<double> passband;
+    std::optional<double> residGain;
+    std::optional<double> dacLeakage;
+    std::optional<double> offset6581;
+    std::optional<double> dcbRes;
 
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string_view arg = args[i];
@@ -469,6 +482,26 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
             if (!takeWaveforms(chip8580.waveforms)) {
                 return Parsed::Error;
             }
+        } else if (arg == "--passband") {
+            if (!takeOptionalNumber(passband)) {
+                return Parsed::Error;
+            }
+        } else if (arg == "--resid-gain") {
+            if (!takeOptionalNumber(residGain)) {
+                return Parsed::Error;
+            }
+        } else if (arg == "--dac-leakage") {
+            if (!takeOptionalNumber(dacLeakage)) {
+                return Parsed::Error;
+            }
+        } else if (arg == "--offset6581") {
+            if (!takeOptionalNumber(offset6581)) {
+                return Parsed::Error;
+            }
+        } else if (arg == "--dcb-res") {
+            if (!takeOptionalNumber(dcbRes)) {
+                return Parsed::Error;
+            }
         } else if (arg == "--subtune") {
             if (!takeNumber(number) || number < 1 || number > 256) {
                 return fail("--subtune must be 1..256");
@@ -528,12 +561,19 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     };
     const bool curves = chip6581.curve || chip6581.waveforms || chip8580.curve || chip8580.waveforms;
     const bool biases = chip6581.bias || chip8580.bias;
+    const bool experimental = dacLeakage || offset6581 || dcbRes;
     if (auto* v = std::get_if<ReSidFpSettings>(&s.sound.values)) {
         applyChip(*v, ChipModel::Mos6581, preset6581, chip6581);
         applyChip(*v, ChipModel::Mos8580, preset8580, chip8580);
+        ReSidFpExperimental& x = v->experimental;
+        x.dacLeakage = dacLeakage.value_or(x.dacLeakage);
+        x.offset6581 = offset6581.value_or(x.offset6581);
+        x.dcbRes = dcbRes.value_or(x.dcbRes);
     } else if (auto* r = std::get_if<ReSidSettings>(&s.sound.values)) {
         r->fastSampling = fast;
         r->dither = dither;
+        r->passband = passband.value_or(r->passband);
+        r->resamplerGain = residGain.value_or(r->resamplerGain);
         applyChip(*r, ChipModel::Mos6581, preset6581, chip6581);
         applyChip(*r, ChipModel::Mos8580, preset8580, chip8580);
     } else if (auto* l = std::get_if<LankilaSettings>(&s.sound.values)) {
@@ -547,6 +587,14 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     }
     if (engine != Engine::ReSid && biases) {
         ignored("--bias");
+    }
+    if (engine != Engine::ReSid && (passband || residGain)) {
+        ignored(passband && residGain ? "--passband and --resid-gain"
+                : passband            ? "--passband"
+                                      : "--resid-gain");
+    }
+    if (engine != Engine::ReSidFp && experimental) {
+        ignored("--dac-leakage, --offset6581 and --dcb-res");
     }
     if (engine == Engine::Lankila && soascPreset) {
         ignored("--preset6581/8580");

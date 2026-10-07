@@ -141,6 +141,41 @@ struct ReSidChip {
     bool operator==(const ReSidChip&) const = default;
 };
 
+// reSIDfp's experimental values (DESIGN §2.4): unlike the 6581 filter range they're per chip
+// in libresidfp 1.2.2, so a profile can have them, but fitting SOASC's chips found no
+// chip-specific difference in them (#202). So no preset sets them, and they're kept apart
+// from the values a preset names. The defaults are libresidfp's own: a sound at them
+// doesn't call the setters at all (engine_factory.cpp).
+struct ReSidFpExperimental {
+    // How much the bits of the waveform and envelope DACs leak, SID::setDacLeakage(), 0..1.
+    // It scales each model's own measured leakage, so one value serves both models.
+    double dacLeakage = 1.0;
+    // 6581 only: the waveform DAC's zero level, SID::setOffset6581(), 0..1: DAC code
+    // 0x380 + (1 - x) x 0x200, so 1 is libresidfp's 0x380 and 0 is 0x580.
+    double offset6581 = 1.0;
+    // The C64's DC blocker after the chip, SID::setDCBRes(), 0..1: its resistor from
+    // 10 kohm at 0 to 1 kohm at 1, a high-pass with the board's 10 uF from 1.6 to 16 Hz.
+    double dcbRes = 0.0;
+
+    bool operator==(const ReSidFpExperimental&) const = default;
+};
+
+// reSID's resampler (Resample, fast or not; no effect on Interpolate): the passband in Hz
+// and the gain in percent, VICE's SidResidGain. reSID's own defaults: 20 kHz, and 97 %.
+// The passband stops at 90 % of half the sample rate, as reSID's default does (19.8 kHz at
+// 44.1 kHz); below it the FIR gets shorter and the treble rolls off earlier, it doesn't
+// grow. reSID refuses a gain outside 90..100 %: it's only there to leave headroom.
+inline constexpr ValueRange residPassbandRange{0.0, 20000.0};
+inline constexpr ValueRange residGainRange{90.0, 100.0};
+inline constexpr ValueRange residFpExperimentalRange{0.0, 1.0};
+
+// The passband reSID gets at this sample rate: capped at 90 % of half of it, the most
+// reSID accepts (sid.cc), which is what its own default does too.
+constexpr double effectiveResidPassband(double passband, double sampleRate)
+{
+    return passband < 0.45 * sampleRate ? passband : 0.45 * sampleRate;
+}
+
 // Each engine's own settings. Every one keeps a half per chip model, because sessions
 // without a profile (flipsid-render's --chip auto, the one HVSC tune that mixes models)
 // play both; a profile uses only its model's half (keepOnlyModel()). The presets name the
@@ -151,6 +186,8 @@ struct ReSidFpSettings {
     Preset8580 preset8580 = Preset8580::Default;
     ReSidFpChip mos6581;
     ReSidFpChip mos8580;
+    // Both models' but offset6581, which is the 6581's (keepOnlyModel()).
+    ReSidFpExperimental experimental;
 
     bool operator==(const ReSidFpSettings&) const = default;
 };
@@ -163,6 +200,9 @@ struct ReSidSettings {
     // High-pass triangular dither of +-1 LSB where the output is rounded to 16 bits
     // (tpdf_dither.h).
     bool dither = false;
+    // The resampler's passband (Hz) and gain (%), residPassbandRange and residGainRange.
+    double passband = 20000.0;
+    double resamplerGain = 97.0;
     // The SOASC presets carry values for reSIDfp and reSID alike (chip_presets.h).
     Preset6581 preset6581 = Preset6581::Default;
     Preset8580 preset8580 = Preset8580::Default;
@@ -251,6 +291,8 @@ struct EngineCaps {
     bool filterCurves;
     bool combinedWaveforms;
     bool lankilaFilter; // Lankila's per-model filter values and presets
+    bool experimental;  // reSIDfp's ReSidFpExperimental
+    bool resampler;     // reSID's resampler passband and gain
 };
 
 constexpr std::string_view engineName(Engine engine)
@@ -278,21 +320,27 @@ constexpr EngineCaps engineCaps(Engine engine)
                 .bias = false,
                 .filterCurves = true,
                 .combinedWaveforms = true,
-                .lankilaFilter = false};
+                .lankilaFilter = false,
+                .experimental = true,
+                .resampler = false};
     case Engine::ReSid:
         return {.dither = true,
                 .fastSampling = true,
                 .bias = true,
                 .filterCurves = false,
                 .combinedWaveforms = false,
-                .lankilaFilter = false};
+                .lankilaFilter = false,
+                .experimental = false,
+                .resampler = true};
     case Engine::Lankila:
         return {.dither = false,
                 .fastSampling = false,
                 .bias = false,
                 .filterCurves = false,
                 .combinedWaveforms = false,
-                .lankilaFilter = true};
+                .lankilaFilter = true,
+                .experimental = false,
+                .resampler = false};
     }
     return {};
 }
@@ -312,7 +360,8 @@ bool fastSampling(const SidSound& sound);
 void switchEngine(SidSound& sound, Engine to);
 
 // Resets the half of the engine's values that isn't `model`'s to the engine's Default,
-// and the digi boost on a 6581: what a profile of that model can't use. model is Mos6581
+// the digi boost on a 6581 and reSIDfp's offset6581 on an 8580: what a profile of that
+// model can't use. model is Mos6581
 // or Mos8580; Auto changes nothing.
 void keepOnlyModel(SidSound& sound, ChipModel model);
 

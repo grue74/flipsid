@@ -401,6 +401,21 @@ TEST_CASE("ui format: engine summaries show the sound's engine and what isn't it
     CHECK(soundSummary(settings.sound, ChipModel::Mos6581) ==
           "reSIDfp resample, filter on, 6581R4 (SOASC), 6581 curve 0.06, 6581 combined waveforms "
           "strong");
+
+    // Values no preset names, only when changed; the 6581 offset only where there's a 6581.
+    std::get<ReSidFpSettings>(settings.sound.values).experimental = {
+        .dacLeakage = 0.5, .offset6581 = 0.25, .dcbRes = 0.0};
+    CHECK(soundSummary(settings.sound, ChipModel::Mos8580) ==
+          "reSIDfp resample, filter on, DAC leakage 0.50, digi boost");
+    std::get<ReSidFpSettings>(settings.sound.values).experimental.dcbRes = 1.0;
+    CHECK(soundSummary(settings.sound, ChipModel::Mos6581) ==
+          "reSIDfp resample, filter on, 6581R4 (SOASC), 6581 curve 0.06, 6581 combined waveforms "
+          "strong, DAC leakage 0.50, 6581 offset 0.25, DC blocker 1.00");
+    SidSound residSound = defaultSound(Engine::ReSid);
+    std::get<ReSidSettings>(residSound.values).passband = 15000.0;
+    std::get<ReSidSettings>(residSound.values).resamplerGain = 92.0;
+    CHECK(soundSummary(residSound, ChipModel::Mos6581) ==
+          "reSID resample, passband 15000 Hz, resampler gain 92%, filter on");
 }
 
 TEST_CASE("ui format: relative seeks add up while a seek is on its way, and stop at 0")
@@ -477,7 +492,32 @@ TEST_CASE("ui engine controls: each engine offers only its own settings")
         CHECK(controls.dither == caps.dither);
         CHECK(controls.fastSampling == caps.fastSampling);
         CHECK(controls.lankilaFilter == caps.lankilaFilter);
+        CHECK(controls.experimental == caps.experimental);
+        CHECK(controls.resampler == caps.resampler);
     }
+    CHECK(engineControls(defaultSound(Engine::ReSidFp)).experimental);
+    CHECK(engineControls(defaultSound(Engine::ReSid)).resampler);
+}
+
+TEST_CASE("ui engine controls: the resampler's settings need Resample")
+{
+    SidSound sound = defaultSound(Engine::ReSid);
+    CHECK(engineControls(sound).resampleTuning);
+    std::get<ReSidSettings>(sound.values).fastSampling = true; // FASTMEM resamples too
+    CHECK(engineControls(sound).resampleTuning);
+    sound.sampling = Sampling::Interpolate;
+    CHECK_FALSE(engineControls(sound).resampleTuning);
+}
+
+TEST_CASE("ui engine controls: a slider for a value no preset names")
+{
+    double gain = 97.0;
+    CHECK_FALSE(applySliderValue(gain, 97.0f));
+    double leakage = 0.37; // no float holds it: drawing it mustn't change it
+    CHECK_FALSE(applySliderValue(leakage, static_cast<float>(leakage)));
+    CHECK(leakage == 0.37);
+    CHECK(applySliderValue(leakage, 0.5f));
+    CHECK(leakage == 0.5);
 }
 
 TEST_CASE("ui engine controls: filter tuning needs the filter")

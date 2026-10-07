@@ -191,6 +191,11 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         ImGui::End();
     }
 
+    if (openAdvanced_) {
+        // In front, so what it opens can be seen (a docked tab behind another draws nothing).
+        showEngine_ = true;
+        ImGui::SetWindowFocus(enginePanelName);
+    }
     if (showEngine_) {
         drawEngine(player, profiles, commands);
     }

@@ -15,6 +15,7 @@
 #include <flipsid/engines/engine_settings.h>
 
 #include <doctest/doctest.h>
+#include <sidplayfp/builders/residfp.h>
 
 #include <algorithm>
 #include <cmath>
@@ -692,6 +693,212 @@ TEST_CASE("reSID's filter bias moves the filter of its own chip model only")
             const double rms = acRms(steady(extreme.samples));
             MESSAGE(chipName << " bias " << bias << " mV: RMS " << rms);
             CHECK(rms > 100.0);
+        }
+    }
+}
+
+
+// RMS of the first difference: the treble, weighted up 6 dB an octave.
+double trebleRms(std::span<const short> samples)
+{
+    double sum = 0.0;
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+        const double d = static_cast<double>(samples[i]) - samples[i - 1];
+        sum += d * d;
+    }
+    return std::sqrt(sum / static_cast<double>(samples.size() - 1));
+}
+
+ReSidSettings& residOf(EngineSettings& settings)
+{
+    return std::get<ReSidSettings>(settings.sound.values);
+}
+
+TEST_CASE("reSID's passband and gain change Resample only")
+{
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+        const std::string chipName = modelName(chip);
+        CAPTURE(chipName);
+        EngineSettings settings = monoSettings(Engine::ReSid, Sampling::Interpolate);
+        settings.chip = chip;
+        const RenderResult interpolated = renderPsid(file, settings, halfSecond);
+        residOf(settings).passband = 2000.0;
+        residOf(settings).resamplerGain = 90.0;
+        CHECK(renderPsid(file, settings, halfSecond).samples == interpolated.samples);
+        test::setFastSampling(settings, true);
+        const RenderResult fast = renderPsid(file, settings, halfSecond);
+        residOf(settings) = {.fastSampling = true};
+        CHECK(renderPsid(file, settings, halfSecond).samples == fast.samples);
+
+        settings = monoSettings(Engine::ReSid, Sampling::Resample);
+        settings.chip = chip;
+        const RenderResult reference = renderPsid(file, settings, halfSecond);
+        const double referenceRms = acRms(steady(reference.samples));
+
+        // The gain scales the resampler's filter, so the whole output.
+        for (const double gain : {90.0, 100.0}) {
+            CAPTURE(gain);
+            residOf(settings) = {.resamplerGain = gain};
+            const double rms = acRms(steady(renderPsid(file, settings, halfSecond).samples));
+            MESSAGE(chipName << " gain " << gain << " %: RMS ratio " << rms / referenceRms);
+            CHECK(rms / referenceRms == doctest::Approx(gain / 97.0).epsilon(0.002));
+        }
+
+        // A lower passband rolls the saw's treble off earlier: the level hardly moves (the
+        // low harmonics carry it), the slope between samples does. The FIR gets shorter, so
+        // the output also comes a little earlier.
+        residOf(settings) = {.passband = 4000.0};
+        const RenderResult dull = renderPsid(file, settings, halfSecond);
+        const double treble = trebleRms(steady(dull.samples)) / trebleRms(steady(reference.samples));
+        MESSAGE(chipName << " passband 4000 Hz: RMS ratio "
+                         << acRms(steady(dull.samples)) / referenceRms << ", treble ratio "
+                         << treble);
+        CHECK(treble < 0.98); // 0.97 on both models: reSID is deterministic
+        checkTone(dull.samples);
+    }
+}
+
+TEST_CASE("reSID's passband stops at 90 % of half the sample rate, as its default does")
+{
+    // At 44.1 kHz reSID's default is 19845 Hz, not 20 kHz (sid.cc): 20000 and 19845 make the
+    // same FIR, and the default the same output as both (the default is today's sound,
+    // checked bit for bit against flipsid-render from before the setting, 2026-10-07).
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    EngineSettings settings = monoSettings(Engine::ReSid);
+    settings.sampleRate = 44100;
+    const RenderResult reference = renderPsid(file, settings, halfSecond);
+    residOf(settings).passband = 0.9 * 44100 / 2;
+    CHECK(renderPsid(file, settings, halfSecond).samples == reference.samples);
+    residOf(settings).passband = 19000.0;
+    CHECK(renderPsid(file, settings, halfSecond).samples != reference.samples);
+}
+
+TEST_CASE("reSID's resampler plays at the ends of its ranges at every common rate")
+{
+    // Low passbands make short FIRs, not long ones (sid.cc: the order follows the
+    // transition band), so the ends are about sound, not memory.
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    for (const unsigned rate : {44100u, 48000u, 96000u}) {
+        for (const double passband : {residPassbandRange.min, residPassbandRange.max}) {
+            for (const double gain : {residGainRange.min, residGainRange.max}) {
+                CAPTURE(rate);
+                CAPTURE(passband);
+                CAPTURE(gain);
+                EngineSettings settings = monoSettings(Engine::ReSid);
+                settings.sampleRate = rate;
+                residOf(settings) = {.passband = passband, .resamplerGain = gain};
+                const RenderResult result = renderPsid(file, settings, rate / 2);
+                const std::span<const short> tone =
+                    std::span<const short>(result.samples).subspan(rate / 10);
+                const double rms = acRms(tone);
+                CHECK(rms > 1000.0);
+                CHECK(rms < 20000.0);
+                CHECK(estimateFrequency(tone, rate) ==
+                      doctest::Approx(sawToneFrequency).epsilon(0.01));
+            }
+        }
+    }
+    // Fast resampling builds its table from the same parameters; one corner, it's slow.
+    EngineSettings settings = monoSettings(Engine::ReSid);
+    residOf(settings) = {.fastSampling = true, .passband = 0.0, .resamplerGain = 100.0};
+    checkTone(renderPsid(file, settings, halfSecond).samples);
+}
+
+ReSidFpExperimental& experimentalOf(EngineSettings& settings)
+{
+    return std::get<ReSidFpSettings>(settings.sound.values).experimental;
+}
+
+TEST_CASE("reSIDfp's experimental values default to libresidfp's own")
+{
+    // The same render with libresidfp's setters called at flipSID's defaults: up to
+    // reSIDfp's noise (below 0.001), nothing changes. Each setter alone, as DAC leakage
+    // moves this tone by only 0.004..0.009 at 0: all three together would hide it behind
+    // the DC blocker's 0.3.
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    using Setter = void (ReSIDfpBuilder::*)(double);
+    struct Value {
+        std::string_view name;
+        Setter setter;
+        double flipsidDefault;
+        double elsewhere;
+        ChipModel chip;
+        double atLeast; // the difference "elsewhere" makes
+    };
+    const ReSidFpExperimental d;
+    const Value values[] = {
+        {"DAC leakage on a 6581", &ReSIDfpBuilder::dacLeakage, d.dacLeakage, 0.0,
+         ChipModel::Mos6581, 0.005},
+        {"DAC leakage on an 8580", &ReSIDfpBuilder::dacLeakage, d.dacLeakage, 0.0,
+         ChipModel::Mos8580, 0.002},
+        {"6581 offset on a 6581", &ReSIDfpBuilder::offset6581, d.offset6581, 0.0,
+         ChipModel::Mos6581, 0.05},
+        {"DC blocker on a 6581", &ReSIDfpBuilder::dcbRes, d.dcbRes, 1.0, ChipModel::Mos6581,
+         0.1},
+        {"DC blocker on an 8580", &ReSIDfpBuilder::dcbRes, d.dcbRes, 1.0, ChipModel::Mos8580,
+         0.1},
+    };
+    const auto call = [](Setter setter, double value) {
+        return [=](sidbuilder& builder) {
+            (dynamic_cast<ReSIDfpBuilder&>(builder).*setter)(value);
+        };
+    };
+    for (const Value& value : values) {
+        CAPTURE(value.name);
+        EngineSettings settings = monoSettings(Engine::ReSidFp);
+        settings.chip = value.chip;
+        const RenderResult untouched = renderPsid(file, settings, halfSecond);
+        const RenderResult atDefault =
+            renderPsid(file, settings, halfSecond, call(value.setter, value.flipsidDefault));
+        const RenderResult elsewhere =
+            renderPsid(file, settings, halfSecond, call(value.setter, value.elsewhere));
+        const double same = relativeDifference(untouched.samples, atDefault.samples);
+        const double other = relativeDifference(untouched.samples, elsewhere.samples);
+        MESSAGE(value.name << ": at the default " << same << ", elsewhere " << other);
+        CHECK(same < 0.002);
+        CHECK(other > value.atLeast);
+    }
+}
+
+TEST_CASE("reSIDfp's experimental values change the sound")
+{
+    // From the start, not steady(): the offset and the DC blocker mostly move the DC step
+    // the gate makes, which the DC blocker then takes away.
+    const std::vector<std::uint8_t> file = makeSawTonePsid();
+    struct Knob {
+        std::string_view name;
+        double ReSidFpExperimental::*value;
+        double to;
+        ChipModel chip;
+        double atLeast; // 0: no change, up to reSIDfp's noise
+    };
+    const Knob knobs[] = {
+        // Small, as the preset fits found (DESIGN §2.4): about 0.009 (6581) and 0.004 (8580)
+        // on this tone, where reSIDfp's noise between two renders is below 0.001.
+        {"DAC leakage on a 6581", &ReSidFpExperimental::dacLeakage, 0.0, ChipModel::Mos6581, 0.005},
+        {"DAC leakage on an 8580", &ReSidFpExperimental::dacLeakage, 0.0, ChipModel::Mos8580, 0.002},
+        // The gate's DC step drops by a third.
+        {"6581 offset on a 6581", &ReSidFpExperimental::offset6581, 0.0, ChipModel::Mos6581, 0.05},
+        {"6581 offset on an 8580", &ReSidFpExperimental::offset6581, 0.0, ChipModel::Mos8580, 0.0},
+        // The DC step decays ten times faster.
+        {"DC blocker on a 6581", &ReSidFpExperimental::dcbRes, 1.0, ChipModel::Mos6581, 0.1},
+        {"DC blocker on an 8580", &ReSidFpExperimental::dcbRes, 1.0, ChipModel::Mos8580, 0.1},
+    };
+    for (const Knob& knob : knobs) {
+        CAPTURE(knob.name);
+        EngineSettings settings = monoSettings(Engine::ReSidFp);
+        settings.chip = knob.chip;
+        const RenderResult reference = renderPsid(file, settings, halfSecond);
+        experimentalOf(settings).*knob.value = knob.to;
+        const RenderResult changed = renderPsid(file, settings, halfSecond);
+        const double difference = relativeDifference(reference.samples, changed.samples);
+        MESSAGE(knob.name << ": difference " << difference << ", DC "
+                          << mean(reference.samples) << " -> " << mean(changed.samples));
+        if (knob.atLeast > 0.0) {
+            CHECK(difference > knob.atLeast);
+        } else {
+            CHECK(difference < 0.002);
         }
     }
 }
