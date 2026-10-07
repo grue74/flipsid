@@ -3187,7 +3187,38 @@ firmware, the TCP command socket on port 64. As an output target, the player:
   filter profile, SID socket/chip selection) that are used only when the output is an
   Ultimate.
 
-Which API the installed firmware supports must be verified before building on it.
+The REST API is inventoried in [ultimate-rest-api.md](ultimate-rest-api.md) (2026-10-07):
+every call in firmware 3.15a, the version it appeared in, and which are Ultimate 64 only.
+It was checked against the source and an Ultimate 64 Elite; nothing was run on a
+cartridge yet.
+
+- **Firmware** (user decision, 2026-10-07): develop against **3.15a**, the latest
+  release. Older firmware still works, with a warning. `GET /v1/info` gives
+  `firmware_version` (3.12+); 3.11 answers a bare 404.
+- **Deploy target**: a real C64 with a 1541 Ultimate-II+. The cartridge has no
+  `machine:input` (no remote keys, so none of the player's own keys), no `streams` and no
+  `poweroff`. Playing, subtunes (`songnr`), reset, pause by DMA, the menu button and
+  memory reads all work on both (from the source).
+- **Device type**: `GET /v1/info` → `product` names it (`Ultimate II`, `Ultimate II+`,
+  `Ultimate II+L`, `Ultimate 64`, `Ultimate 64 Elite`, `Ultimate 64-II`; a Commodore
+  build reportedly says `C64 Ultimate (MK1)` / `C64 Ultimate`). Only the U64 class sends
+  `core_version`, which tells a machine from a cartridge when the name is unknown.
+- **Check that it plays** (an option, off by default): `runners:sidplay` answers 200
+  even when its player cartridge never starts (seen with a C64GS Kernal). The check reads
+  the load address, the IRQ vector and optionally the player's screen over
+  `machine:readmem`. These are heuristics: tunes that unpack themselves, set up their own
+  interrupts or draw over the player's screen play fine and still fail, so a failed
+  check is a warning only.
+- **Firmware bug, tunes reaching the last page**: 3.15a puts its player inside tunes
+  whose last byte is in `$FF00–$FFFE` (152 in HVSC; *This is Spedecore* crashes) and
+  refuses those ending at `$FFFF` (7). Fixed upstream in `cbcb903` (2026-10-04), not
+  released. The header shows which tunes are affected, so flipSID can warn before
+  sending one to unfixed firmware **[PROPOSED]**. Details in
+  [ultimate-rest-api.md](ultimate-rest-api.md).
+- **Matching the real machine with emulation [PROPOSED]**: the screen read confirms the
+  tune and subtune with a 1 s clock. For sample-accurate alignment, and to catch
+  real-machine problems, cross-correlate the recorded C64 audio with flipSID's render.
+  No task yet.
 
 #### SIDFX (researched 2026-10-05, not tried on hardware)
 
