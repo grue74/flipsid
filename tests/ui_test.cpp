@@ -293,7 +293,8 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     }
     const float closed = panel->ContentSize.y;
 
-    // Open "Advanced" and "Defaults", as clicks would.
+    // Open "Profiles" (closed at first), "Advanced" and "Defaults", as clicks would.
+    panel->StateStorage.SetInt(panel->GetID("Profiles"), 1);
     panel->StateStorage.SetInt(panel->GetID("Advanced"), 1);
     panel->StateStorage.SetInt(panel->GetID("Defaults"), 1);
     for (const Engine engine : allEngines) {
@@ -494,8 +495,10 @@ TEST_CASE("ui: the engine buttons' tooltips leave ImGui's stacks balanced")
     }
     ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(panel != nullptr);
-    // Defaults, open at the top, would push the engine buttons below a 800-pixel window.
+    // Defaults, open at the top, would push the engine buttons below a 800-pixel window;
+    // Profiles, which holds them, starts closed.
     panel->StateStorage.SetInt(panel->GetID("Defaults"), 0);
+    panel->StateStorage.SetInt(panel->GetID("Profiles"), 1);
     for (int i = 0; i < 2; ++i) {
         CHECK(frame() == 0);
     }

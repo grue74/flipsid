@@ -566,7 +566,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     if (openAdvanced_) {
         ImGui::SetNextItemOpen(true);
     }
-    const bool profilesOpen = ImGui::CollapsingHeader("Profiles", ImGuiTreeNodeFlags_DefaultOpen);
+    // Closed at first (the user, 2026-10-07): Defaults is what most people change.
+    const bool profilesOpen = ImGui::CollapsingHeader("Profiles");
     if (profilesOpen || committing) {
         // Which profile, and Delete.
         {
