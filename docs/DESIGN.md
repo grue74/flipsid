@@ -172,6 +172,19 @@ recording feature (§8) will need.
 - Measured (2026-09, Mac mini M2, macOS 26, Core Audio): the built-in output runs at
   48 kHz natively, miniaudio reports ~1440 frames (30 ms) of device buffering, audio flows
   ~60 ms after `start()`, and the 150 ms ring gives 0 underruns.
+- **Latency compared with a native low-latency Core Audio app** (read from the code,
+  2026-10-07, not measured): on par at the device. The 10 ms period becomes Core Audio's
+  `BufferFrameSize` (480 frames at 48 kHz, `miniaudio.h:36060-36072`), with the
+  low-latency profile, no fixed callback size and no resampling; native apps use
+  256–512 frames. The 3 periods add no Core Audio buffering, so the reported 30 ms
+  probably overstates it (about 10 ms plus the device's safety offset, unverified); the
+  player maps the audible position with that figure, which matters for syncing with
+  hardware output. Volume, mute and pause act in the callback (about 15–20 ms). What
+  the emulation decides (settings, a future per-voice mute, #258) waits behind the 150 ms
+  ring. Shrinking the ring (40–60 ms) or the period (5 ms) would trade power and
+  underrun margin for that. To measure in #264, which also looks at making the output
+  configurable in an advanced Audio section: the device buffer size ("Auto" by default),
+  the ring length, and maybe WASAPI exclusive mode. **[OPEN]**
 
 ### 2.2 Build
 
@@ -1150,6 +1163,10 @@ MinGW and MSVC builds (no compiler here; the portability rests on reading the co
 Engine panel's Lankila rows are tested headless only.
 
 ### 2.5 Binary size
+
+**The budget** (user decision, 2026-10-07): **about 5 MB per platform** is the target,
+not a hard limit. It keeps flipSID lean and steers the technology choices, but a feature
+worth having can be added even though it grows the binary; say what it adds.
 
 Release, stripped, in bytes:
 
@@ -2158,7 +2175,9 @@ subtune**. **[PROPOSED]**
   none (decided with the user). Moving (dragging, Move to Top/Bottom, or Alt+Up/Down,
   one place) keeps the moved rows selected where they land, the cursor with its row. With
   several selected, the menu works on all of them (Remove, Move, Like or unlike all,
-  Copy as lines); Change Subtune shows for one only.
+  Copy as lines); Change Subtune shows for one only. **Show in Browser** (user request
+  2026-10-08, #281) selects the right-clicked entry's tune in the Browser, which comes to
+  the front; it's off for an entry that isn't in the collection.
 - **Drops go where they're dropped**, from the app or the file manager: in front of the
   row (or after it, on its lower half), with a line showing where while dragging (SDL's
   drop position events); dropped elsewhere on the window, at the end.
@@ -2310,9 +2329,10 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 |---|---|
 | `paths` | `hvsc`, `songlengths`, `stil`, `roms` (UTF-8; unset ones written as `null`) |
 | `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused, its clock and stereo too |
-| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before) |
+| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before), `localOutput` (off: flipSID's audio muted while the emulation runs, for Ultimate output; #151) |
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open dialog's), `panels` (open or closed by name), `window` (size, position, maximized) |
+| `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
 
 - **Reading** is forgiving **[PROPOSED]**:
   - A missing member, or one of the wrong type or out of range, keeps its default and is
@@ -2956,6 +2976,10 @@ Incremental search plus filters, over:
   a SIDId signature database (`sidid.cfg`, the same approach DeepSID uses). It's bundled,
   and the user can point to a newer file.
 - *Future:* play count, rating and "last played", stored in user data.
+- *Future* (#254): the filters as typed terms in the search text (`author:`, `title:`,
+  `year:1985-1987`, `chip:6581`, `sids:2+`, `length:>3:00`, …), kept in sync with the
+  filter tags, so a whole query is one line that can be saved or shared. A saved query is
+  what a smart playlist would store (#263, §8).
 
 **Built in M2** (#141, #147): the text search, every filter above except the player
 routine, "has a user song length" and "has a profile assignment" (#209, blocked by #142,
@@ -3100,6 +3124,63 @@ first, switchable overlays, only comparable curves together.
   from the player, which `PlayerSnapshot` doesn't carry yet), a band for loud signals'
   cutoff, and other saved profiles as overlays (the presets cover Lankila's so far).
 
+### 5.8 Themes (#217, #272–#274; user spec 2026-10-08) **[PROPOSED]**
+
+A theme sets everything that makes up the look: every colour, the fonts, the banner and a
+few style metrics. flipSID is meant to be the jukebox at parties (ZOO 2026), so a theme
+should be able to dress it as the party's own.
+
+**Theme files**
+- A theme is a folder: `themes/<name>/theme.json` plus the files it references by a
+  relative path, usually in the same folder (fonts, the banner image). Exporting or
+  sharing a theme is copying that folder. flipSID looks in its own `themes/` (built-in
+  themes, shipped as files beside the app like the ROMs, so they don't grow the binary)
+  and the user's `themes/` in the settings folder, one level down. A theme folder is
+  self-contained: nothing outside it is referenced. **[PROPOSED]**
+- `theme.json` has a `schema` version, a name, an author, and the sections below. A
+  missing value falls back to what the theme's base colours derive, then to the
+  built-in default, so a theme can be as short as a few base colours.
+- **Colours**: every colour flipSID draws, by a stable token name: all of ImGui's style
+  colours (`window.bg`, `text`, `button.hovered`, …), ImPlot's, and flipSID's own from
+  the custom renderers: the top bar's display (digits, background, unlit segments), the
+  seek bar, the playing and liked marks, selection, errors and warnings, the filter
+  curves' lines, and later the visuals. The colours now scattered through the UI code
+  (`theme.cpp`, `widgets.cpp`, `top_bar.cpp`, …) move into one theme struct first.
+- **Fonts**, by role: UI text, headings, monospace (addresses, MD5s), the display, and an
+  "effect" font for big titles. Each is a file in the theme folder (TTF/OTF) or one of
+  the built-in fonts (Inter, JetBrains Mono), with a size. A missing file falls back to
+  the built-in font, with a note.
+- **Banner**: the theme may name a banner image. The user's own banner choice wins; when
+  the user switches to a theme that has a banner, flipSID asks whether to use it
+  (with "always" / "never" remembered). **[PROPOSED]**
+- **Style metrics**: rounding, border sizes, padding (a pixel-art theme wants square
+  corners and hard edges).
+
+**Theme editor** (#273)
+- A floating window that can be moved anywhere, over or beside the main window. It's
+  WYSIWYG: dragging a colour changes the UI at once.
+- **Easy mode**: a handful of base colours (background, surface, text, accent,
+  highlight, warning, error, …). Everything else is derived from them.
+- **Advanced**: every token listed by area, each showing whether it's derived or set.
+  Any one can be overridden; "Use default" goes back to the derived value.
+- New, duplicate, rename, save, revert, and open the theme's folder.
+
+**Built-in themes** (#274): a new default look, plus two party themes made from the
+PartyMan instances' CSS (read 2026-10-08):
+
+| Theme | From | Palette | Fonts |
+|---|---|---|---|
+| Alumni (green phosphor) | terwiz50.tervala.net, colours after the Alumni demo group, without the site's top-left image | dark: background `#000100`, panel `#051107`, raised `#0a1c0c`, accent `#20e000` (hover `#5cff3d`, ink `#001a00`), text `#90ff90`, strong `#d0ffd0`, muted `#5fa862`, borders accent at 35 %/16 %, danger `#ff5a4f`, warning `#ffd23f`, info `#3fd8ff`; a light "printed on paper" variant exists | Silkscreen (pixel, headings), JetBrains Mono (everything else); both OFL |
+| ZOO 2026 (Hard Day's Ware) | partyman.zooparty.org | orange `#fc990a`, cyan `#00ceff` (keys, selected, black text on it), deep blue `#25729c` (active, links), yellow `#f5d063` (hover, warnings), brown `#865417` (titles), black/white surfaces; dark mode black with text `#e4e7ea`, muted `#a3acb5`, cyan links, orange titles; square corners, hard shadows | IBM Plex Sans (text), IBM Plex Mono (labels), "ZOO Pixel" (Sixtyfour redrawn, effect only); all OFL |
+
+- Which one becomes the default, or a third new look, is the user's choice. **[OPEN]**
+- The fonts are OFL and can ship in the theme folders (sizes to check against the 5 MB
+  budget: they're files beside the app, not in the binary). The ZOO banner strip and the
+  googly-eyes logo are the party's artwork: ask the organisers before shipping them.
+  **[OPEN]**
+- Not everything in the CSS carries over: glow, scanlines and the circuit-board margins
+  would need custom drawing; to decide per effect.
+
 ## 6. Milestones (proposed)
 
 1. **Skeleton** (**built**, 2026-09): CMake, SDL3 + ImGui window, libsidplayfp plays a
@@ -3139,7 +3220,7 @@ first, switchable overlays, only comparable curves together.
    - Several playlists (#235-#237, 2026-10-06, §4.4): files in playlists/, tabs, the
      Browser's Playlists folder, Liked Songs as a playlist, Add to menus, copying and
      moving between playlists.
-   - Not built: M3U import and export (#155), "Add Files…" in a file dialog; folders
+   - Not built: M3U import and export (#155, now a "maybe", 2026-10-07), "Add Files…" in a file dialog; folders
      dropped from outside the collection are read on the UI thread.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
    - Built: the profile model and `profiles.json` (#144, 2026-09-29), and the resolution
@@ -3149,8 +3230,12 @@ first, switchable overlays, only comparable curves together.
      editor's A/B preview and gain (#156), portable profiles in playlists (#159).
 5. **User song lengths**: overlay, editor.
 6. **Polish**: theme, platform integration, packaging (DMG, zip/installer, AppImage).
+   - Transport (#257): hold to fast-forward (1–5× playback while held, back to 1× on
+     release), a seek-time display, and ±5 s jumps from the keyboard.
+   - Media keys and the system's now-playing (#162) are a "maybe" (2026-10-07).
    - Planned (2026-10-06, from the user): themes with user-selectable colours and fonts
-     (#217, after #139's own theme), and zooming the whole UI with Cmd/Ctrl+=, −, 0 and
+     (#217, after #139's own theme; specified 2026-10-08 in §5.8 with the editor #273
+     and the built-in themes #274), and zooming the whole UI with Cmd/Ctrl+=, −, 0 and
      View menu items, as editors and browsers do (#218; it scales what the display's
      content scale scales).
    - App icon (#213, 2026-10-03, §5); a build touches the bundle so Finder and the Dock
@@ -3182,10 +3267,135 @@ firmware, the TCP command socket on port 64. As an output target, the player:
 - uploads or starts the tune and selects the subtune;
 - keeps the playlist, song length and mode logic on the host (it times the tune on the
   host clock and sends the next tune when it ends);
-- is selected with the global **output switch** ("Emulation" / "Ultimate at <address>"),
-  not through profiles. Profiles can later hold optional Ultimate settings (UltiSID
-  filter profile, SID socket/chip selection) that are used only when the output is an
-  Ultimate.
+- is selected in the **Output tab**, not through profiles (see "Ultimate output" below).
+  Profiles can later hold optional Ultimate settings (UltiSID filter profile, SID
+  socket/chip selection) that are used only when the output is an Ultimate (#189).
+
+**Ultimate output** (user spec, 2026-10-08; #266, #267, #151, #265, #268):
+
+- **Devices**: any number, each with a name, a host (IP or DNS name), an optional
+  password, a start delay, (U64 class) a maximum level and fade options, what to do
+  on quit (stop and reset, or keep playing), and two optional checks (#268, #270). The password is stored in the
+  settings file with user-only permissions, masked in the UI and never logged (user
+  decision 2026-10-08; it travels in clear HTTP anyway). On every connect `GET /v1/info`
+  refreshes the cached firmware, product and class (cartridge or machine), since the box
+  behind an address can change. Commodore's C64 Ultimate counts as a machine; its API
+  is unverified until one is tested. The connect check also reads the SID chips: on a
+  U64 the detected socket chips (6581, 8580, FPGASID, ARMSID, …) and their settings; a
+  cartridge can't report the C64's own SID.
+- **Timing** (user decision 2026-10-08): while a U64-class device is active, flipSID
+  forces `System Mode` PAL and `Turbo Control` Off (in memory, restored on deactivate).
+  A cartridge's C64 can't be changed; flipSID reads `$02A6` once and warns if it's NTSC.
+  Per-tune PAL/NTSC is #269.
+- **Someone used the C64** (#270, optional, off by default for now): before a song change
+  flipSID checks for an open menu, a newly mounted disk or changed player memory, and
+  drops the device to inactive if so.
+- **Output tab**: one or several devices marked active, and a "Local audio output"
+  switch. Off mutes flipSID's audio to the OS only: the emulation always runs, for the
+  clock, the visuals and the fades.
+- **Starting a tune** (play, next, previous, subtune, automatic next): `runners:sidplay`
+  with `songnr` to all active devices in parallel. It resets the machine itself (its
+  player cartridge) and answers after loading, so there's no separate reset. flipSID
+  waits for each 200 (or a timeout), then each device's start delay (defaults measured
+  in #145), then starts the emulation. Only the newest request counts when the user
+  clicks quickly. A failing device shows an error and the rest keep playing. Tunes a
+  device can't play (the last-page bug on firmware without PR #960, or too big) are
+  skipped everywhere, the emulation too (user decision 2026-10-08, #279): only while
+  such a device is active, so every output plays the same. In a playlist it goes on like
+  the Next button (by the shuffle order, past Repeat One, wrapping with Repeat All) and
+  past the same tune's other subtune entries; a full round of skips, the end of the
+  playlist, "stop after the entry" or a tune from the library stops instead. The status
+  bar says which tune and why for 30 s, e.g. `Skipped "Pandora" by Rob Hubbard: U64
+  Elite's firmware 3.15a crashes on tunes that reach $FF00 (an Ultimate bug)`.
+- **Turned on mid-tune** (2026-10-08): the devices can only start a subtune from its
+  beginning, so a device turned on while a tune plays (or a resume after a pause) starts
+  the subtune again in the emulation too, and both start together **[PROPOSED]**. A tune
+  that fails to load leaves what plays alone, on the devices too.
+- **Waiting and failures** (user request 2026-10-09, #283): a wait over 200 ms shows in
+  the status bar, counting up by tenths: `Connecting to U64 Elite... 0.4s` (all the
+  devices still waited for, "A and B"). A device that fails shows for 30 s, e.g. `Not
+  playing on U64 Elite: no answer from 192.168.1.64:80 within 3000 ms`, and so does one
+  that's still silent at the hold limit. Two settings for all devices (Settings →
+  Ultimate devices): **Connect timeout** (reaching a device, 0.5–30 s, default 3 s) and
+  **Request timeout** (no progress once connected, 1–60 s, default 15 s). The hold
+  limit is both together, at least 15 s.
+- **Background windows** (2026-10-08): the waits for the devices wake the event loop
+  even when flipSID's window is covered or minimized. Before, a send could wait 1–14 s
+  for the next event.
+- **Stop**: `machine:reset`. **Pause**: disabled while any device is active
+  **[PROPOSED]** (2026-10-08). On a cartridge the real SID keeps droning and `$D418`
+  can't be restored (user decision); on a U64 a clean pause needs Vol Master OFF, a
+  mixer change that is postponed with the fades. **Seek** (bar, ±5 s,
+  go-to): disabled while any device is active (user decision 2026-10-08).
+- **Fades** (machine class, #265, **postponed** with #271, user decision 2026-10-08):
+  fade-in sets Vol Master to OFF, starts the tune and raises it to the device's maximum
+  level (0 dB can clip, so it's set per device); fade-out lowers it to −42 dB and then OFF, and the
+  emulation keeps playing until it ends. Any mixer change also replaces the SID player's
+  per-tune mix with the stored one (from the source), which may move a mono tune's
+  panning. **[OPEN]**
+- **The U64's sound** (2026-10-08): on the user's U64 Elite tunes sounded garbled or
+  distorted on the FPGASID (one FPGASID with a custom adapter to socket 2, which the
+  firmware reports as "FPGASID Dukestah"), less so at −6 dB. Causes not yet separated:
+  level and clipping, the U64's digitise-mix-convert path (the socket SIDs are
+  digitised, mixed and converted back), the analog output stage, the adapter or loose
+  sockets. The user is unsure the U64 suits the party setup; the real C64 with a
+  1541 Ultimate-II+ stays the deploy target. Tests in #271. **[OPEN]**
+- **Threads**: every device call runs on a background worker, never on the UI, audio or
+  render thread, and can be cancelled, so a slow or dead device never blocks the UI or
+  playback (user requirement 2026-10-08). Results come back to the UI as messages.
+- **HTTP**: our own small HTTP/1.1 client over sockets (#266), plain HTTP only.
+  **[PROPOSED]**
+
+**Built** (2026-10-08, #266, #267, #151; awaiting the user's hand test):
+- `src/ultimate` (`flipsid::ultimate`): `http` (the client: timeouts, cancelling from
+  another thread, chunked bodies, multipart, a 16 MB cap; Windows uses `select()` because
+  `WSAPoll` misses failed connects on older Windows 10), `device_info` (`/v1/info`,
+  product class, firmware compare, config values), `sid_image` (the PSID/RSID header and
+  the last-page rule), `device_api` (the REST calls) and `ultimate_service` (a worker
+  thread per device, latest request wins). Tests use a loopback fake server and a fake
+  device; none touch the network.
+- Settings: `output.localOutput`, `ultimate.connectTimeoutMs`, `ultimate.requestTimeoutMs` and `ultimate.devices[]` (§4.5); the file becomes
+  owner-only (0600) on POSIX when a device has a password.
+- The app (`apps/flipsid/app_ultimate.cpp`): a new tune or subtune in the player's
+  snapshot (any cause, the player's own move to the next subtune included) goes to the
+  active devices; the emulation waits paused until every device has answered and its
+  start delay has passed (at most both timeouts together, at least 15 s); a stop resets them; quitting resets the devices
+  set to Reset (at most 2 s in all). Pause and seek are off while a device is active.
+  The Output panel lists the devices (switch, state, errors, warnings, Edit, Test,
+  Remove, Add) and has "Play through this computer". Debug action `output` shows it.
+- Tested live on the U64 Elite (2026-10-08): the info check, play, next subtune (×2),
+  stop, play after stop, the player's own subtune advances, and quit with reset (the IRQ
+  vector back at `$EA31`). The U64 took each tune in 450–550 ms over Wi-Fi, so the start
+  delay defaults to 0 ms.
+- Choices made while building: `X-Password` is sent on every request, empty without a
+  password, because 3.12–3.14e crash on a missing header when a password is set
+  (ultimate-rest-api.md). A device set to "Keep playing" on quit keeps flipSID's PAL and
+  speed settings until the user resets it, since changing the clock under a playing tune
+  is audible **[PROPOSED]**. Every play sends `songnr`, the subtune the player moved to.
+- **On quit and on disconnect** (user decision 2026-10-08, #278, #280): each device has
+  both, each **Ask** (the default), **Stop** (reset the machine) or **Keep playing**. A
+  disconnect is flipSID letting go of the device: its checkbox turned off, a new address
+  saved, or the device removed. Only a device that may be playing what flipSID sent (a
+  tune went out and no reset since) is stopped or asked about; an idle one is left
+  alone. Ask shows one question for all the devices concerned, with Stop it, Keep
+  playing and Cancel (Don't quit) and a "Remember this choice" checkbox (saves the answer
+  as those devices' On quit or On disconnect), and brings a minimized window back to
+  ask. A quit by
+  SIGINT/SIGTERM can't ask, so Ask stops there **[PROPOSED]**. Keep playing leaves the
+  machine's PAL and speed as flipSID set them, so the clock doesn't change under the
+  tune; a power cycle restores them **[PROPOSED]**. After an address change the new box
+  gets the current tune only on the next tune or subtune.
+- **Two dialogs** (user request 2026-10-08, #277): a modal **connection** dialog (name,
+  address, password) and a floating, dockable **device control** window for everything
+  at runtime: start delay, on quit / disconnect, the optional checks, reset and
+  disconnect actions, what the device is (product, firmware, SID chips), SID chip
+  settings (#276) and later the mixer (#265).
+- **FPGASID settings** (#276, read on the U64 Elite 2026-10-08): the API reads and sets
+  every FPGASID menu item (per SID: type, filter mode, 6581 filter bias −8…+7, DigiFix
+  −128…+127, DAC, mixed waveforms, register delay, enabled voices; chip-wide: Mono or
+  Stereo, output mode, LEDs) but no filter curves. The SID player's autoconfig
+  overwrites the chip's mode register on each start, so flipSID would have to re-apply
+  them after `runners:sidplay` (not verified by ear) **[OPEN]**.
 
 The REST API is inventoried in [ultimate-rest-api.md](ultimate-rest-api.md) (2026-10-07):
 every call in firmware 3.15a, the version it appeared in, and which are Ultimate 64 only.
@@ -3203,6 +3413,18 @@ cartridge yet.
   `Ultimate II+L`, `Ultimate 64`, `Ultimate 64 Elite`, `Ultimate 64-II`; a Commodore
   build reportedly says `C64 Ultimate (MK1)` / `C64 Ultimate`). Only the U64 class sends
   `core_version`, which tells a machine from a cartridge when the name is unknown.
+- **Volume and fades** (#265, tested on the U64 Elite 2026-10-08): `Vol Master` in the
+  "Audio Mixer" config (3.15+) sets the analog output volume over REST, in memory only;
+  1 dB steps every ~180 ms made a smooth fade. flipSID's volume, mute, pause fade and
+  song-end fade can drive it, restoring the user's value afterwards. A cartridge's mixer
+  covers only its own audio jack (emulated SIDs), not the C64's real SID, so no fades
+  there.
+- **No UltiSIDs** (user preference, 2026-10-08: they don't sound good): the U64's SID
+  player picks chips per tune, and uses the UltiSIDs only when "Allow Autoconfig uses
+  UltiSid" is Yes (the default). flipSID reads that setting when it connects. If it's Yes,
+  flipSID warns the user and offers to set it to No; the change is in memory only unless
+  the user saves it in the Ultimate's menu (#151). Details: [ultimate-rest-api.md](ultimate-rest-api.md),
+  "Volume and fades".
 - **Check that it plays** (an option, off by default): `runners:sidplay` answers 200
   even when its player cartridge never starts (seen with a C64GS Kernal). The check reads
   the load address, the IRQ vector and optionally the player's screen over
@@ -3246,14 +3468,67 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
   power-on. Nothing documents an API command that saves, so a mode set by software is
   presumably live only until reset, with no flash wear (inferred, not verified).
 
+#### USB SID devices (research, #261, #262)
+
+Besides the Ultimate, which plays the uploaded tune itself, SID hardware can be driven
+by the host with cycle-stamped register writes. Researched from sources on 2026-10-07,
+nothing tested on hardware:
+
+| Device | Link | Notes |
+|---|---|---|
+| HardSID 4U (UPlay, Uno) | USB, 4 sockets | No vendor driver on macOS/Linux; the protocol is known from open implementations (2-byte write/delay commands, 8 KB FIFO with back-pressure). libsidplayfp 3.0 dropped its HardSID builder. Probably second-hand only |
+| USBSID-Pico | USB, 1–2 SIDs | Active; libsidplayfp 3.x has a builder, but its driver is GPL-3.0-or-later |
+| exSID, SIDBlaster | USB (FTDI) | Smaller user bases |
+| Network SID Device (SID-Device, JSIDDevice) | TCP 6581 | Emulated SID servers (NetSID protocol); little value as an output, since flipSID emulates already |
+
+- **Shape** **[PROPOSED]**: one hardware-output interface (cycle-stamped writes,
+  back-pressure, flush/abort, per-socket model and clock), with the Ultimate as a
+  separate "device plays the tune" path. A sidbuilder emits the writes on the render
+  thread, which the device paces; a USB I/O thread owns libusb, fed by a lock-free ring;
+  a muted emulation alongside drives the visuals.
+- **Dependency**: libusb-1.0 (LGPL-2.1) as a pinned clone, about 100–200 KB
+  (unverified). To be discussed in #261, with the USBSID-Pico licence question.
+- **Windows** (user direction, 2026-10-08): WinUSB bound with Zadig, through libusb,
+  reportedly the only route that works on Windows 11 (unverified). No vendor
+  `hardsid_usb.dll`: it's closed source and its licence doesn't fit the GPL.
+- **Clock**: the HardSID runs its SIDs at 1 MHz, between PAL (985,248 Hz, so about
+  +1.5 % or +26 cents sharp) and NTSC (1,022,727 Hz, about −2.2 % flat). ACID64
+  reportedly corrects the pitch (unverified); likely by rescaling the frequency
+  registers on write while the host keeps the timing in C64 cycles. Envelope rates and
+  the filter can't be rescaled. To work out in #261.
+- **No helper server**: a network SID server that drives the USB devices for us would
+  move the driver problem out of flipSID, but users would have to install and run
+  another program. Not the plan.
+
 ## 8. Future features (not in v1)
 
 - **Per-voice visuals**: scopes and meters for each voice, and a register view. Built on
   core/sidstate.
-- **Multi-SID / stereo**: per-chip settings and stereo placement for 2SID/3SID (they
-  already play with shared settings, §2.4).
-- **Export to WAV/FLAC**: render tunes or whole playlists to files.
-- **HVSC download and update**: fetch HVSC and apply `#NN` update packages in the app.
+- **Multi-SID / stereo**: per-chip settings and stereo placement for 2SID/3SID (#179;
+  they already play with shared settings, §2.4), and forced extra-SID addresses for
+  tunes with wrong headers (#255). Multi-SID on the Ultimate output is #256 (§7.1).
+- **Smart playlists** (#263, user decision 2026-10-08): from a search, either save its
+  results as a normal playlist (a snapshot), or save the search itself as a smart
+  playlist that stores the query (text, filters, sort, an optional limit) and refills
+  from the library. It's read-only, and "Convert to normal playlist" freezes it. Shared
+  smart playlists resolve against the recipient's HVSC. The UI (how it looks different,
+  how its query is edited) needs design. **[OPEN]**
+- **Export to WAV/FLAC** (#180): render tunes or whole playlists to files.
+- **Export to compressed formats** (#252): MP3, AAC, ALAC, AIFF or others, the formats
+  TBD. Each encoder is weighed for licence and size (AAC has no free encoder on Linux).
+- **HVSC download and update** (#181): fetch HVSC and apply `#NN` update packages in the
+  app, over HTTPS from the official archives, not rsync (Windows has none, and no system
+  tools). The hvsc.brona.dk mirror serves the archives over plain HTTP too (checked
+  2026-10-08); the others redirect to HTTPS. HTTPS is proposed through the OS (WinHTTP,
+  NSURLSession; libcurl loaded at run time or static mbedTLS on Linux), not a bundled
+  TLS library (§10). Unzip is a new dependency (miniz?). **[OPEN]**
+- **Per-voice mute/solo** (#258) with libsidplayfp's own `mute(sid, voice, on)`, so no
+  library patch. Our reSID and Lankila builders still have to be checked for it.
+- **Research: the filter off while seeking** (#259): forward seeks fast-forward at about
+  20× on reSIDfp; skipping the filter may be faster. To measure, and to check for
+  glitches when it comes back on.
+- **Research: stereo width with mono bass** (#260) for multi-SID tunes: a mid/side width
+  control with the low end kept mono. Worth it or not, decided by listening.
 - **Chip heuristic** for tunes whose header says unknown/either (§4.2).
 - **Community chip presets on reSIDfp and reSID** (#239): resid-fp's measured chips by
   Grue, Trurl and others, fitted to reSIDfp's curve and reSID's bias (§2.4, "Chip
@@ -3307,8 +3582,9 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
   with a sensible layout and names, plus the playlist itself (JSON + `.m3u`) and a
   `Songlengths.md5` subset, so the folder is self-contained.
 - **Convert on export for real hardware**:
-  - SID → **`.prg`** with a player/relocator (the approach PSID64 uses: relocate the tune
-    and add a small driver and info screen).
+  - SID → **`.prg`** with **psid64** (#253): it relocates the tune and adds a small
+    driver and info screen. It's GPL, so it can be embedded (linked from a pinned clone)
+    if we want; its size, and whether to link it or run it as a tool, are still to check.
   - Pack several tunes into **disk images** (`.d64` / `.d71` / `.d81`) with a menu
     program. A tool to evaluate: **SidPirat** (https://csdb.dk/release/?id=251850):
     licence, command-line use, and whether to call it or reuse its approach (not checked
@@ -3329,6 +3605,12 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
 - **Renderer**: OpenGL 3.3 over the SDL3 GPU API. SDL GPU requires D3D12/Vulkan/Metal, which rules out
   pre-Skylake Intel on Windows, many VMs and older Macs; a SID player gains nothing
   from it today. SDL_Renderer was the other option (widest reach).
+- **HTTP client** **[PROPOSED]** (2026-10-08): our own small HTTP/1.1 client over
+  sockets for the Ultimate (#266): plain HTTP on the LAN, multipart upload, timeouts and
+  cancelling, a few tens of KB. cpp-httplib (single header, MIT) needs OpenSSL for
+  HTTPS (unverified for its latest version), which alone would blow the size budget;
+  libcurl is large and a big build to pin. HTTPS for HVSC downloads is a separate
+  choice (#181, Open questions).
 - **Graphs**: ImPlot (MIT, epezent/implot, mirrored as `extlib/epezent-implot`) for the
   filter curves (#248, the user's pick, 2026-10-07): built on ImGui, so no second UI
   stack, about 210 KB. Pinned to a master commit (`09e2ba7`, 2026-09-18), because its
@@ -3615,6 +3897,9 @@ most worth a look. Each names the section with the details.
 
 **Build, size and platforms**
 
+- **HTTPS** (#181): the LAN client (#266) is plain HTTP. For HVSC downloads: OS-native
+  HTTPS (WinHTTP, NSURLSession, and on Linux libcurl at run time or static mbedTLS), or
+  plain HTTP from hvsc.brona.dk. **[OPEN]**
 - Size budget per architecture or per shipped file: the universal macOS binary was 5.50 MB
   in M1 and 7.80 MB on 2026-10-06 before the Lankila UI (arm64 now 3.72 MB, x86_64 about
   4.1 MB) (§2.5). **[OPEN]**
@@ -3647,6 +3932,8 @@ most worth a look. Each names the section with the details.
 
 **UI**
 
+- Themes (§5.8): which look becomes the default (a new one, Alumni or ZOO 2026), and
+  whether the ZOO organisers allow shipping their banner artwork. **[OPEN]**
 - Settings directory named `flipSID`, and the log's format and launch-time rotation
   (§4.5). **[PROPOSED]**
 - The M1 window: ImGui's dark style with neutral greys, the default panel layout, and
@@ -3786,6 +4073,9 @@ didn't decide, all **[PROPOSED]**:
   `TuneInfo` type (§3, "Library as built"). **[OPEN]**
 - HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
   **[OPEN]**
+- Smart playlists (#263, §8): wanted (user decision, 2026-10-08), now that search has
+  filters. How a smart playlist looks and is edited so that it's understandable is
+  still to design. **[OPEN]**
 
 **Process**
 
