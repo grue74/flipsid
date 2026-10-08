@@ -2,6 +2,7 @@
 #include <flipsid/settings/settings.h>
 
 #include <flipsid/common/file_io.h>
+#include <flipsid/log/log.h>
 #include <flipsid/settings/json.h>
 #include <flipsid/settings/json_file.h>
 
@@ -10,6 +11,7 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <system_error>
 #include <utility>
 
 namespace flipsid {
@@ -22,6 +24,7 @@ constexpr std::uintmax_t maxFileBytes = 1024 * 1024;
 // JSON spellings, in enum order.
 constexpr std::array<std::string_view, 3> clockNames{"auto", "pal", "ntsc"};
 constexpr std::array<std::string_view, 3> repeatNames{"off", "all", "one"};
+constexpr std::array<std::string_view, 3> ultimateQuitNames{"reset", "keepPlaying", "ask"};
 
 template <typename Enum, std::size_t N>
 std::string_view nameOf(const std::array<std::string_view, N>& names, Enum value)
@@ -47,6 +50,76 @@ std::uint32_t clampSeconds(std::uint32_t seconds)
 float finiteVolume(float volume)
 {
     return std::isfinite(volume) ? std::clamp(volume, 0.0f, 1.0f) : 1.0f;
+}
+
+// "ultimate": {"connectTimeoutMs": 3000, "requestTimeoutMs": 15000, "devices": [...]}. A device without an id, or with
+// one an earlier device has, can't be told apart when saving (the file merges by id), so it
+// is skipped.
+void readUltimateDevices(const json::Reader& top, SettingsRead& read)
+{
+    const json::Reader ultimate = top.object("ultimate");
+    if (const auto timeout = ultimate.integer("connectTimeoutMs", minUltimateConnectTimeoutMs,
+                                              maxUltimateConnectTimeoutMs)) {
+        read.settings.ultimateConnectTimeoutMs = static_cast<std::uint32_t>(*timeout);
+    }
+    if (const auto timeout = ultimate.integer("requestTimeoutMs", minUltimateRequestTimeoutMs,
+                                              maxUltimateRequestTimeoutMs)) {
+        read.settings.ultimateRequestTimeoutMs = static_cast<std::uint32_t>(*timeout);
+    }
+    yyjson_val* list = ultimate.get("devices");
+    if (list == nullptr) {
+        return;
+    }
+    if (!yyjson_is_arr(list)) {
+        ultimate.note("devices", "expected an array");
+        return;
+    }
+    std::vector<UltimateDeviceSettings>& devices = read.settings.ultimateDevices;
+    std::size_t index = 0;
+    yyjson_arr_iter iter = yyjson_arr_iter_with(list);
+    while (yyjson_val* value = yyjson_arr_iter_next(&iter)) {
+        const std::string path = "ultimate.devices[" + std::to_string(index++) + "]";
+        if (!yyjson_is_obj(value)) {
+            read.notes.push_back(path + ": expected an object; skipped");
+            continue;
+        }
+        const json::Reader reader(value, path, &read.notes);
+        UltimateDeviceSettings device;
+        if (const auto id = reader.string("id"); id && !id->empty()) {
+            device.id = *id;
+        } else {
+            read.notes.push_back(path + ": no id; skipped");
+            continue;
+        }
+        if (std::ranges::find(devices, device.id, &UltimateDeviceSettings::id) != devices.end()) {
+            read.notes.push_back(path + ": the id \"" + device.id + "\" is taken; skipped");
+            continue;
+        }
+        if (const auto text = reader.string("name")) {
+            device.name = *text;
+        }
+        if (const auto text = reader.string("host")) {
+            device.host = *text;
+        }
+        if (const auto text = reader.string("password")) {
+            device.password = *text;
+        }
+        if (const auto flag = reader.boolean("active")) {
+            device.active = *flag;
+        }
+        if (const auto delay = reader.integer("startDelayMs", 0, maxUltimateStartDelayMs)) {
+            device.startDelayMs = static_cast<std::uint32_t>(*delay);
+        }
+        readEnum(reader, "onQuit", ultimateQuitNames, device.onQuit);
+        readEnum(reader, "onDisconnect", ultimateQuitNames, device.onDisconnect);
+        if (const auto text = reader.string("product")) {
+            device.product = *text;
+        }
+        if (const auto text = reader.string("firmware")) {
+            device.firmware = *text;
+        }
+        devices.push_back(std::move(device));
+    }
 }
 
 } // namespace
@@ -107,6 +180,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     read.hasStereo = output.get("stereo") != nullptr;
     if (const auto value = output.boolean("stereo")) {
         s.stereo = *value;
+    }
+    if (const auto value = output.boolean("localOutput")) {
+        s.localOutput = *value;
     }
 
     const json::Reader playback = top.object("playback");
@@ -193,6 +269,8 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = window.boolean("maximized")) {
         s.window.maximized = *value;
     }
+
+    readUltimateDevices(top, read);
     return true;
 }
 
@@ -244,6 +322,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     output.floatNumber("volume", finiteVolume(s.volume));
     output.boolean("muted", s.muted);
     output.boolean("stereo", s.stereo);
+    output.boolean("localOutput", s.localOutput);
 
     json::Writer playback = top.object("playback");
     playback.integer("defaultSongLengthMs",
@@ -283,7 +362,89 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
         window.integer("y", s.window.y);
     }
     window.boolean("maximized", s.window.maximized);
+
+    // Always written, even empty: arrays aren't merged, so a device removed here stays
+    // removed. Each device's unknown members come back by id in serializeSettings().
+    json::Writer ultimate = top.object("ultimate");
+    ultimate.integer("connectTimeoutMs", std::clamp(s.ultimateConnectTimeoutMs,
+                                                    minUltimateConnectTimeoutMs,
+                                                    maxUltimateConnectTimeoutMs));
+    ultimate.integer("requestTimeoutMs", std::clamp(s.ultimateRequestTimeoutMs,
+                                                    minUltimateRequestTimeoutMs,
+                                                    maxUltimateRequestTimeoutMs));
+    yyjson_mut_doc* doc = ultimate.doc();
+    yyjson_mut_val* devices = yyjson_mut_arr(doc);
+    yyjson_mut_obj_add_val(doc, ultimate.value(), "devices", devices);
+    for (const UltimateDeviceSettings& device : s.ultimateDevices) {
+        yyjson_mut_val* object = yyjson_mut_obj(doc);
+        yyjson_mut_arr_append(devices, object);
+        json::Writer writer(doc, object);
+        writer.string("id", device.id);
+        writer.string("name", device.name);
+        writer.string("host", device.host);
+        writer.stringOrNull("password", device.password);
+        writer.boolean("active", device.active);
+        writer.integer("startDelayMs", std::min(device.startDelayMs, maxUltimateStartDelayMs));
+        writer.string("onQuit", nameOf(ultimateQuitNames, device.onQuit));
+        writer.string("onDisconnect", nameOf(ultimateQuitNames, device.onDisconnect));
+        writer.string("product", device.product);
+        writer.string("firmware", device.firmware);
+    }
 }
+
+// The object in `list` (an array) whose id is `id`, if any.
+yyjson_val* objectWithId(yyjson_val* list, std::string_view id)
+{
+    yyjson_arr_iter iter = yyjson_arr_iter_with(list);
+    while (yyjson_val* object = yyjson_arr_iter_next(&iter)) {
+        yyjson_val* value = yyjson_obj_get(object, "id");
+        if (yyjson_is_str(value) &&
+            std::string_view(yyjson_get_str(value), yyjson_get_len(value)) == id) {
+            return object;
+        }
+    }
+    return nullptr;
+}
+
+// What a newer version keeps per device (members this one doesn't know) comes back from
+// the file's device with the same id, as profiles.json does it; known members stay ours.
+void mergeUnknownDeviceMembers(yyjson_mut_doc* doc, yyjson_mut_val* root, yyjson_val* oldRoot)
+{
+    yyjson_mut_val* devices = yyjson_mut_obj_get(yyjson_mut_obj_get(root, "ultimate"), "devices");
+    yyjson_val* oldDevices = yyjson_obj_get(yyjson_obj_get(oldRoot, "ultimate"), "devices");
+    if (!yyjson_mut_is_arr(devices) || !yyjson_is_arr(oldDevices)) {
+        return;
+    }
+    yyjson_mut_arr_iter iter = yyjson_mut_arr_iter_with(devices);
+    while (yyjson_mut_val* device = yyjson_mut_arr_iter_next(&iter)) {
+        yyjson_mut_val* id = yyjson_mut_obj_get(device, "id");
+        if (!yyjson_mut_is_str(id)) {
+            continue;
+        }
+        const std::string_view key(yyjson_mut_get_str(id), yyjson_mut_get_len(id));
+        if (yyjson_val* old = objectWithId(oldDevices, key); yyjson_is_obj(old)) {
+            json::mergeMissing(doc, device, old);
+        }
+    }
+}
+
+#ifndef _WIN32
+bool hasPassword(const Settings& s)
+{
+    return std::ranges::any_of(s.ultimateDevices, [](const UltimateDeviceSettings& device) {
+        return !device.password.empty();
+    });
+}
+
+std::error_code makeOwnerOnly(const std::filesystem::path& path)
+{
+    namespace fs = std::filesystem;
+    std::error_code failed;
+    fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write,
+                    fs::perm_options::replace, failed);
+    return failed;
+}
+#endif
 
 } // namespace
 
@@ -318,6 +479,8 @@ std::string serializeSettings(const Settings& s, std::string_view preserve, cons
         writeSettings(baseTop, *base, schema);
         takeUnchanged(doc.get(), root, baseRoot, oldRoot, true);
     }
+    // After takeUnchanged(): an unchanged list is the file's own already, unknowns and all.
+    mergeUnknownDeviceMembers(doc.get(), root, oldRoot);
     json::mergeMissing(doc.get(), root, oldRoot);
     return json::write(doc.get());
 }
@@ -368,9 +531,30 @@ bool SettingsStore::save(const Settings& settings, std::string& error)
         error = "couldn't write the settings as JSON";
         return false;
     }
+#ifndef _WIN32
+    // The Ultimate passwords are plain text (DESIGN §7.1): other users mustn't read them.
+    // What's written counts, so a password another instance or a hand edit put there is
+    // covered too. The file goes owner-only before the write as well, so the temporary
+    // copy, which takes the file's mode, never has the password readable by others; a new
+    // file is only fixed after it. Later saves keep the mode (writeFileAtomically() copies
+    // it). Windows' per-user profile folder is private already.
+    SettingsRead written;
+    const bool secret = parseSettings(text, written) && hasPassword(written.settings);
+    if (secret) {
+        makeOwnerOnly(path_);
+    }
+#endif
     if (!fileio::writeFileAtomically(path_, text, error)) {
         return false;
     }
+#ifndef _WIN32
+    if (secret) {
+        if (const std::error_code failed = makeOwnerOnly(path_)) {
+            logWarn("settings: couldn't make " + fileio::utf8FromPath(path_) +
+                    " readable by its owner only: " + failed.message());
+        }
+    }
+#endif
     preserved_ = std::move(text);
     base_ = settings;
     return true;

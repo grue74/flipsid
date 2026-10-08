@@ -427,6 +427,11 @@ void Player::setMuted(bool muted)
     impl_->shared.output.setMuted(muted);
 }
 
+void Player::setLocalOutput(bool on)
+{
+    impl_->shared.output.setLocalOutput(on);
+}
+
 void Player::setSongEnd(const SongEndOptions& options)
 {
     Impl& d = *impl_;
@@ -543,6 +548,7 @@ const PlayerSnapshot& Player::snapshot()
         }
     }
     s.tuneHeard = hasTune && d.heardTuneId == w.tuneId;
+    s.targetSubtune = hasTune ? w.subtune : 0;
     if (!hasTune) {
         s.subtune = 0;
         s.positionFrames = 0;

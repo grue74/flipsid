@@ -1471,6 +1471,10 @@ void MainWindow::drawProfilePopups(const ProfileSet& set, const Profile& profile
 void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& output,
                             Commands& commands)
 {
+    if (focusOutput_) {
+        ImGui::SetNextWindowFocus();
+        focusOutput_ = false;
+    }
     if (!ImGui::Begin(outputPanelName, &showOutput_)) {
         deviceListOpen_ = false;
         ImGui::End();
@@ -1519,6 +1523,7 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         } else {
             deviceListOpen_ = false;
         }
+        itemTooltip("The audio device flipSID plays through.");
 
         rowLabel("Volume", true);
         float db = dbFromGain(player.volume);
@@ -1539,6 +1544,8 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         if (ImGui::Button(player.muted ? "Unmute" : "Mute", ImVec2(muteWidth, 0.0f))) {
             commands.muted = !player.muted;
         }
+        itemTooltip(player.muted ? "Sound on again, at the volume it had."
+                                 : "Silence flipSID's audio; the tune plays on.");
         if (player.muted) {
             ImGui::PopStyleColor();
         }
@@ -1554,6 +1561,15 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                     "stay mono. Default on.",
                     "libsidplayfp's stereo mixing matrix (SimpleMixer), mixed by flipSID in "
                     "float.");
+
+        rowLabel("Local output", true);
+        bool local = output.localOutput;
+        if (ImGui::Checkbox("Play through this computer", &local)) {
+            commands.localOutput = local;
+        }
+        itemTooltip("Off, flipSID's own audio is silent while the emulation keeps running for "
+                    "the time, the song ends and the visuals: for listening to an Ultimate "
+                    "device only. Mute and the volume stay as they are.");
         ImGui::EndTable();
     }
 
@@ -1586,7 +1602,294 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
             commands.reopenOutput = true;
         }
     }
+    drawUltimateDevices(output, commands);
     ImGui::End();
+}
+
+namespace {
+
+std::vector<UltimateDeviceSettings> devicesOf(const OutputView& output)
+{
+    std::vector<UltimateDeviceSettings> devices;
+    devices.reserve(output.ultimateDevices.size());
+    for (const OutputView::UltimateDevice& device : output.ultimateDevices) {
+        devices.push_back(*device.settings);
+    }
+    return devices;
+}
+
+template <std::size_t N>
+void copyText(std::array<char, N>& buffer, std::string_view text)
+{
+    const std::size_t size = std::min(text.size(), N - 1);
+    std::copy_n(text.data(), size, buffer.data());
+    buffer[size] = '\0';
+}
+
+std::string trimmed(const char* text)
+{
+    std::string_view view(text);
+    while (!view.empty() && (view.front() == ' ' || view.front() == '\t')) {
+        view.remove_prefix(1);
+    }
+    while (!view.empty() && (view.back() == ' ' || view.back() == '\t')) {
+        view.remove_suffix(1);
+    }
+    return std::string(view);
+}
+
+} // namespace
+
+void MainWindow::drawUltimateDevices(const OutputView& output, Commands& commands)
+{
+    ImGui::Spacing();
+    ImGui::SeparatorText("Ultimate devices");
+    if (output.ultimateDevices.empty()) {
+        textWrapped("Plays the tunes on a real C64 with a 1541 Ultimate-II+, or on an "
+                    "Ultimate 64, as well as here.");
+    }
+    for (std::size_t i = 0; i < output.ultimateDevices.size(); ++i) {
+        const OutputView::UltimateDevice& device = output.ultimateDevices[i];
+        const UltimateDeviceSettings& settings = *device.settings;
+        ImGui::PushID(static_cast<int>(i));
+        bool active = settings.active;
+        if (ImGui::Checkbox("##active", &active)) {
+            std::vector<UltimateDeviceSettings> devices = devicesOf(output);
+            devices[i].active = active;
+            commands.ultimateDevices = std::move(devices);
+        }
+        itemTooltip(active ? "Tunes play on this device. Click to stop sending them."
+                           : "Click to play the tunes on this device too.");
+        ImGui::SameLine();
+        ImGui::TextUnformatted(settings.name.empty() ? settings.host.c_str()
+                                                     : settings.name.c_str());
+        if (!device.state.empty()) {
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, device.problem
+                                                     ? widgets::errorColor()
+                                                     : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextUnformatted(device.state.data(), device.state.data() + device.state.size());
+            ImGui::PopStyleColor();
+        }
+        ImGui::Indent();
+        std::string facts = settings.host;
+        if (!settings.product.empty()) {
+            facts += ", " + settings.product;
+        }
+        if (!settings.firmware.empty()) {
+            facts += ", firmware " + settings.firmware;
+        }
+        textDim(facts);
+        if (!device.message.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+            textWrapped(device.message);
+            ImGui::PopStyleColor();
+        }
+        for (const std::string& warning : device.warnings) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            textWrapped(warning);
+            ImGui::PopStyleColor();
+        }
+        if (ImGui::SmallButton("Edit")) {
+            ultimateEdit_ = settings;
+            ultimateEditIsNew_ = false;
+            ultimateEditOpen_ = true;
+        }
+        itemTooltip("Change the device's name, address, password and options.");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Test")) {
+            commands.checkUltimate = settings.id;
+        }
+        itemTooltip("Asks the device what it is (firmware, product). Doesn't touch "
+                              "what it plays.");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Remove")) {
+            ultimateRemove_ = settings.id;
+            ImGui::OpenPopup("##removeUltimate");
+        }
+        itemTooltip("Remove the device from flipSID (after asking).");
+        if (ImGui::BeginPopup("##removeUltimate")) {
+            ImGui::Text("Remove %s?", settings.name.empty() ? settings.host.c_str()
+                                                             : settings.name.c_str());
+            if (ImGui::Button("Remove")) {
+                std::vector<UltimateDeviceSettings> devices = devicesOf(output);
+                devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(i));
+                commands.ultimateDevices = std::move(devices);
+                ultimateRemove_.reset();
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                ultimateRemove_.reset();
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::Unindent();
+        ImGui::PopID();
+    }
+    if (ImGui::Button("Add device...")) {
+        ultimateEdit_ = UltimateDeviceSettings{};
+        ultimateEditIsNew_ = true;
+        ultimateEditOpen_ = true;
+    }
+    itemTooltip("Add a 1541 Ultimate-II(+/+L) or an Ultimate 64 by its network address.");
+    drawUltimateEditor(output, commands);
+}
+
+void MainWindow::drawUltimateEditor(const OutputView& output, Commands& commands)
+{
+    constexpr const char* popup = "Ultimate device";
+    if (ultimateEditOpen_ && ultimateEdit_) {
+        copyText(ultimateName_, ultimateEdit_->name);
+        copyText(ultimateHost_, ultimateEdit_->host);
+        copyText(ultimatePassword_, ultimateEdit_->password);
+        ImGui::OpenPopup(popup);
+        ultimateEditOpen_ = false;
+    }
+    if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    if (!ultimateEdit_) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    UltimateDeviceSettings& edit = *ultimateEdit_;
+    const float field = ImGui::GetFontSize() * 18.0f;
+    if (beginDetailsTable("ultimateEdit")) {
+        rowLabel("Name", true);
+        ImGui::SetNextItemWidth(field);
+        ImGui::InputTextWithHint("##name", "e.g. Party C64", ultimateName_.data(), ultimateName_.size());
+        rowLabel("Address", true);
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(field);
+        ImGui::InputTextWithHint("##host", "IP address or name, e.g. 192.168.1.64",
+                                 ultimateHost_.data(), ultimateHost_.size());
+        itemTooltip("The device's address on the network: an IP address or a name, optionally "
+                    "with :port (80 by default).");
+        rowLabel("Password", true);
+        ImGui::SetNextItemWidth(field);
+        ImGui::InputTextWithHint("##password", "none", ultimatePassword_.data(),
+                                 ultimatePassword_.size(), ImGuiInputTextFlags_Password);
+        itemTooltip("The network password set on the device (firmware 3.12 and later), if "
+                    "any. Kept in flipSID's settings file, readable only by you.");
+        rowLabel("Start delay", true);
+        int delay = static_cast<int>(edit.startDelayMs);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        if (ImGui::InputInt("ms##delay", &delay, 10, 100)) {
+            edit.startDelayMs = static_cast<std::uint32_t>(
+                std::clamp(delay, 0, static_cast<int>(maxUltimateStartDelayMs)));
+        }
+        itemTooltip("How long flipSID waits after the device has taken the tune before it "
+                    "starts its own playback, so both start together.");
+        // In the combos' order.
+        constexpr std::array<UltimateQuit, 3> choices{UltimateQuit::Ask, UltimateQuit::Reset,
+                                                      UltimateQuit::KeepPlaying};
+        const char* choiceNames[] = {"Ask", "Stop: reset the machine", "Keep playing"};
+        const auto choiceCombo = [&](const char* id, UltimateQuit& value) {
+            int at = static_cast<int>(std::find(choices.begin(), choices.end(), value) -
+                                      choices.begin());
+            ImGui::SetNextItemWidth(field);
+            if (ImGui::Combo(id, &at, choiceNames, static_cast<int>(choices.size()))) {
+                value = choices[static_cast<std::size_t>(at)];
+            }
+        };
+        rowLabel("On quit", true);
+        choiceCombo("##quit", edit.onQuit);
+        itemTooltip("What happens to the tune playing on this device when flipSID quits. "
+                    "Ask: flipSID asks when it quits.");
+        rowLabel("On disconnect", true);
+        choiceCombo("##disconnect", edit.onDisconnect);
+        itemTooltip("What happens to the tune playing on this device when flipSID lets go "
+                    "of it: it's turned off here, given another address or removed. Ask: "
+                    "flipSID asks then.");
+        ImGui::EndTable();
+    }
+    const std::string host = trimmed(ultimateHost_.data());
+    ImGui::BeginDisabled(host.empty());
+    if (ImGui::Button(ultimateEditIsNew_ ? "Add" : "Save")) {
+        edit.name = trimmed(ultimateName_.data());
+        edit.host = host;
+        edit.password = ultimatePassword_.data();
+        std::vector<UltimateDeviceSettings> devices = devicesOf(output);
+        if (ultimateEditIsNew_) {
+            devices.push_back(edit); // the app gives it an id
+        } else {
+            for (UltimateDeviceSettings& device : devices) {
+                if (device.id == edit.id) {
+                    device = edit;
+                }
+            }
+        }
+        commands.ultimateDevices = std::move(devices);
+        ultimateEdit_.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ultimateEdit_.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void MainWindow::drawUltimateQuestion(const OutputView& output, Commands& commands)
+{
+    constexpr const char* popup = "Ultimate devices";
+    const OutputView::UltimateQuestion* question = output.ultimateQuestion;
+    // Not over another popup (the device editor, say): opening it at the root would close
+    // that one. It waits until that one is closed.
+    if (question != nullptr && !ImGui::IsPopupOpen(popup) &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        ImGui::OpenPopup(popup);
+        ultimateRemember_ = false; // each question starts unticked
+    }
+    if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    if (question == nullptr) {
+        ImGui::CloseCurrentPopup(); // answered, or nothing to ask any more
+        ImGui::EndPopup();
+        return;
+    }
+    const auto answer = [&](UltimateAnswer a) {
+        commands.ultimateAnswer = a;
+        commands.ultimateRemember = ultimateRemember_ && a != UltimateAnswer::Cancel;
+        ImGui::CloseCurrentPopup();
+    };
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+    ImGui::Text("%s may be playing a tune from flipSID.", question->names.c_str());
+    ImGui::TextUnformatted(question->quit ? "What should happen to it when flipSID quits?"
+                                          : "What should happen to it when flipSID lets go "
+                                            "of the device?");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Checkbox("Remember this choice", &ultimateRemember_);
+    itemTooltip(question->quit ? "Saves it as the devices' On quit, so flipSID doesn't ask "
+                                 "again. The device's Edit can change it back to Ask."
+                               : "Saves it as the devices' On disconnect, so flipSID doesn't "
+                                 "ask again. The device's Edit can change it back to Ask.");
+    ImGui::Spacing();
+    if (ImGui::Button("Stop it")) {
+        answer(UltimateAnswer::Stop);
+    }
+    itemTooltip("Resets the machine, which stops the tune.");
+    ImGui::SameLine();
+    if (ImGui::Button("Keep playing")) {
+        answer(UltimateAnswer::KeepPlaying);
+    }
+    itemTooltip("Leaves the tune playing on the machine.");
+    ImGui::SameLine();
+    if (ImGui::Button(question->quit ? "Don't quit" : "Cancel") ||
+        ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        answer(UltimateAnswer::Cancel);
+    }
+    itemTooltip(question->quit ? "flipSID keeps running." : "The device stays as it was.");
+    ImGui::EndPopup();
 }
 
 } // namespace flipsid::ui

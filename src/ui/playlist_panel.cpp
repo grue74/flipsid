@@ -976,6 +976,15 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
             }
         }
     }
+    // The one right-clicked, as Play.
+    if (ImGui::MenuItem("Show in Browser", nullptr, false, tune.has_value())) {
+        showInBrowser_ = *tune;
+    }
+    if (many) {
+        ImGui::SetItemTooltip("This one, the one right-clicked");
+    } else if (!tune) {
+        ImGui::SetItemTooltip("It isn't in the collection");
+    }
     // Several: one line each.
     const auto copy = [&](const std::function<std::string(const PlaylistEntry&)>& text) {
         std::string lines;

@@ -111,6 +111,9 @@ struct PlayerSnapshot {
 
     // What's being heard now. Changes when the audio does, not when a command is sent.
     std::uint32_t subtune = 0; // 1-based; 0 when nothing is loaded
+    // The subtune the player has moved to, which `subtune` becomes once it's heard (an
+    // external output starts it at once, DESIGN §7.1). 0 when nothing is loaded.
+    std::uint32_t targetSubtune = 0;
     std::uint64_t positionMs = 0;
     std::uint64_t positionFrames = 0; // at sampleRate
     std::uint32_t sampleRate = 0;
@@ -255,6 +258,9 @@ public:
 
     void setVolume(float linear);
     void setMuted(bool muted);
+    // Off: the tune keeps playing, silently here (its audio plays on Ultimate devices, DESIGN
+    // §7.1). Separate from mute, which stays the user's.
+    void setLocalOutput(bool on);
 
     // How subtunes end (DESIGN §4.3). At the end of a subtune the next one plays; after
     // the last one the player stops (at that subtune's start, as stop() does). Until

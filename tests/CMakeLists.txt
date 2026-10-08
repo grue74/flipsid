@@ -60,6 +60,11 @@ add_executable(flipsid_tests
     ui_library_hvsc_test.cpp
     ui_library_panels_test.cpp
     ui_tune_details_test.cpp
+    ultimate_device_api_test.cpp
+    ultimate_device_info_test.cpp
+    ultimate_http_test.cpp
+    ultimate_service_test.cpp
+    ultimate_sid_image_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE
@@ -83,6 +88,7 @@ target_link_libraries(flipsid_tests PRIVATE
     flipsid::settings
     flipsid::profiles
     flipsid::playlist
+    flipsid::ultimate
 )
 
 # Where the HVSC tests start looking for C64Music/ (see hvsc_songlengths_test.cpp).

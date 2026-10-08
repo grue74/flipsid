@@ -35,6 +35,7 @@
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/player_frames.h>
 #include <flipsid/ui/settings_window.h>
+#include <flipsid/ultimate/ultimate_service.h>
 
 #include <SDL3/SDL.h>
 
@@ -42,6 +43,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -215,7 +217,8 @@ private:
     void applyPlaylistCommands(const ui::Commands& commands);
     // Where an entry plays from: the collection's file, else the one it was added from.
     std::string entryFile(const PlaylistEntry& entry) const;
-    void playEntry(const std::string& id, std::size_t row);
+    // byHand: picked by the user, which starts a shuffled order again from it.
+    void playEntry(const std::string& id, std::size_t row, bool byHand = true);
     void playNextEntry(); // after playingEntry_, by the play order
     // Whole-tune entries (an older version's) into their subtunes, once the index can say
     // how many each has (DESIGN §4.4: playlists hold subtunes only).
@@ -253,6 +256,32 @@ private:
     void updateLibrary();
     ui::LibraryView libraryView();
     void applyLibraryCommands(const ui::Commands& commands);
+
+    // Ultimate devices as outputs (app_ultimate.cpp, DESIGN §7.1): the service with a worker
+    // per device, fed from the settings. A new tune or subtune in the snapshot goes to the
+    // active devices, and the emulation waits for them; a stop stops them.
+    void startUltimate();          // after the audio: the devices' info is checked
+    void stopUltimate();           // on quit: resets and timing put back, briefly
+    void applyUltimateDevices();   // settings_ to the service
+    void applyUltimateCommands(const ui::Commands& commands);
+    // Quits, unless a device set to "Ask" may be playing: then it asks first (not when a
+    // signal asked, with nobody to answer).
+    void requestQuit(bool bySignal);
+    // A change of the device list; asks first when it lets go of a device set to "Ask"
+    // that may be playing.
+    void changeUltimateDevices(std::vector<UltimateDeviceSettings> devices);
+    void applyUltimateChange(std::vector<UltimateDeviceSettings> devices);
+    void answerUltimate(ui::UltimateAnswer answer, bool remember);
+    std::optional<ui::OutputView::UltimateQuestion> ultimateQuestion_;
+    std::optional<std::vector<UltimateDeviceSettings>> ultimatePending_; // waits for the answer
+    // The answers to "Ask", for the devices being let go of (by id) and for the quit.
+    std::map<std::string, UltimateQuit> ultimateDisconnectAnswers_;
+    std::optional<UltimateQuit> ultimateQuitAnswer_;
+    void holdForUltimate();        // after a command that starts something: wait for them
+    void releaseUltimateHold(const char* why);
+    void updateUltimate(const PlayerSnapshot& snapshot);
+    bool ultimateActive() const;   // a device is an active output: no pause, no seek
+    void fillUltimateView(ui::OutputView& view) const;
 
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
@@ -306,6 +335,53 @@ private:
     ui::PathStatus bannerStatus_;
     std::string prefDir_; // UTF-8, ending in a separator; empty without one
     std::unique_ptr<library::LibraryService> library_;
+    std::unique_ptr<ultimate::UltimateService> ultimate_;
+    std::vector<ultimate::DeviceStatus> ultimateStatus_; // as of the last updateUltimate()
+    mutable std::vector<ui::OutputView::UltimateDevice> ultimateViews_; // outputView()'s
+    // What was sent to the devices, and whether the emulation waits for them.
+    struct UltimateSync {
+        std::shared_ptr<const TuneInfo> tune;
+        std::uint32_t subtune = 0;
+        std::uint64_t generation = 0;
+        bool holding = false;
+        ui::FrameScheduler::TimePoint heldSince{};
+        bool failuresShown = false;
+    };
+    UltimateSync ultimateSent_;
+    bool ultimateLoadIssued_ = false; // a load or subtune change is on its way to the snapshot
+    bool ultimateDevicesPlaying_ = false; // sent and not stopped since
+    // Typing that doesn't arrive (the user's report, 2026-10-08): noticed, logged once,
+    // and SDL's text input turned on again.
+    void checkTextInput();
+    bool keyWithoutText_ = false;
+    bool loggedKeyWithoutText_ = false;
+    bool loggedTextInputOff_ = false;
+    // Tunes skipped in a row because an active device can't play them; a full round of
+    // the playlist stops it.
+    std::size_t ultimateSkips_ = 0;
+    bool ultimateSkipping_ = false; // skipForUltimate() is starting the next entry
+    // Send what the snapshot shows even if it was sent: a start again of the same subtune.
+    bool ultimateResend_ = false;
+    // What holdForUltimate() saw, to tell a load that failed.
+    struct UltimateHold {
+        std::uint32_t errorCount = 0;
+        bool wasPlaying = false;
+    };
+    UltimateHold ultimateHold_;
+    // When updateUltimate() must run again (a hold's deadlines), window shown or not.
+    std::optional<ui::FrameScheduler::TimePoint> ultimateWakeAt_;
+    void ultimateWakeAt(ui::FrameScheduler::TimePoint when);
+    void skipForUltimate(const PlayerSnapshot& s, const ultimate::DeviceStatus& device);
+    // A status bar message that goes away by itself, unlike notice_ (which a load clears).
+    static constexpr auto timedNoticeTime = std::chrono::seconds(30);
+    std::string timedNotice_;
+    ui::FrameScheduler::TimePoint timedNoticeUntil_{};
+    void showTimedNotice(std::string text);
+    // "Connecting to U64 Elite... 0.4s" while the emulation waits for slow devices; it
+    // goes before every other status bar message.
+    std::string ultimateConnecting_;
+    std::string deviceName(const std::string& id) const;
+    static std::string joinNames(const std::vector<std::string>& names);
     std::filesystem::path libraryCache_;
     library::LibraryStatus libraryStatus_; // as of the last updateLibrary()
     std::uint64_t libraryGeneration_ = 0;
@@ -369,9 +445,15 @@ private:
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
-    // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1).
+    // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), output (the Output
+    // panel to the front), ultimate:on / ultimate:off (every Ultimate device's checkbox),
+    // answer:stop / answer:keep / answer:cancel (the Ultimate question; :remember after
+    // stop or keep ticks "Remember this choice"), quit (File > Quit), playlistfilter (the
+    // Playlist's filter box gets the focus), type:<text> (SDL text events, as typed),
+    // textoff (SDL's text input turned off, #282).
     void runDebugAction();
     int debugActions_ = 0;
+    std::string typed_; // the debug action type:'s text, alive while SDL's event is queued
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp
     int screenshotsTaken_ = 0;
 #endif

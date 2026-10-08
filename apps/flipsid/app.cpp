@@ -134,6 +134,9 @@ constexpr const char* openDialogFailed =
 constexpr const char* pickerFailed =
     "The file dialog didn't appear. Try again, or type or paste the path.";
 
+// A quit asked for by SIGINT/SIGTERM: nobody may be there to answer a question.
+std::atomic<bool> quitBySignal = false;
+
 #ifndef NDEBUG
 // Debug builds: SIGUSR1 saves a screenshot, SIGUSR2 runs the next action from
 // FLIPSID_DEBUG_ACTIONS (App::runDebugAction()). The signal thread pushes this event with
@@ -284,6 +287,7 @@ void handleQuitSignals()
                 std::_Exit(128 + number);
             }
             logInfo("quit requested by signal %d", number);
+            quitBySignal = true;
             SDL_Event event{};
             event.type = SDL_EVENT_QUIT;
             // Fails before SDL_Init() and after SDL_Quit(): nothing left to save then.
@@ -377,6 +381,7 @@ App::App() = default;
 App::~App()
 {
     // Their threads wake the loop through SDL's event queue, so they go before SDL does.
+    ultimate_.reset();
     library_.reset();
     browserFilter_.reset();
     stopAudio();
@@ -466,6 +471,7 @@ int App::run(const CommandLine& commandLine)
         delete static_cast<std::string*>(event.user.data1);
     }
     // Before SDL goes: their threads wake the loop through SDL's event queue.
+    stopUltimate();
     library_.reset();
     browserFilter_.reset();
     noteWindowPlacement();
@@ -897,6 +903,11 @@ void App::runLoop()
             const Clock::duration untilIdle = std::max(*stopAt - now, Clock::duration::zero());
             wait = wait ? std::min(*wait, untilIdle) : untilIdle;
         }
+        // Nor are the Ultimate devices' waits: the emulation is held for them.
+        if (ultimateWakeAt_) {
+            const Clock::duration untilUltimate = std::max(*ultimateWakeAt_ - now, Clock::duration::zero());
+            wait = wait ? std::min(*wait, untilUltimate) : untilUltimate;
+        }
         // Nor is saving the settings.
         if (const auto untilSave = untilSettingsSave(now)) {
             wait = wait ? std::min(*wait, *untilSave) : *untilSave;
@@ -942,6 +953,7 @@ void App::runLoop()
             // window they held the first frame up by 50-80 ms (Debug).
             startLibrary(prefDir_);
             startAudio();
+            startUltimate();
             if (pendingOpen_) {
                 openFile(pendingOpen_->path, "command line", pendingOpen_->subtune);
                 pendingOpen_.reset();
@@ -959,7 +971,7 @@ void App::handleEvent(const SDL_Event& event)
     switch (event.type) {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-        running_ = false;
+        requestQuit(quitBySignal);
         return;
 
     case SDL_EVENT_DROP_FILE:
@@ -1041,8 +1053,41 @@ void App::handleEvent(const SDL_Event& event)
         break;
     }
 
+    // A typed letter comes as a key and then its text; a key alone, while a text box has
+    // the focus, means SDL's text input is off (the user's report, 2026-10-08).
+    if (event.type == SDL_EVENT_KEY_DOWN && ImGui::GetIO().WantTextInput &&
+        (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) == 0 &&
+        event.key.key >= SDLK_SPACE && event.key.key <= SDLK_Z) {
+        keyWithoutText_ = true;
+    } else if (event.type == SDL_EVENT_TEXT_INPUT) {
+        keyWithoutText_ = false;
+    }
     ImGui_ImplSDL3_ProcessEvent(&event);
     scheduler_.noteInput();
+}
+
+void App::checkTextInput()
+{
+    if (keyWithoutText_) {
+        keyWithoutText_ = false;
+        if (!loggedKeyWithoutText_) {
+            loggedKeyWithoutText_ = true;
+            logWarn("text input: a key came without its text while a text box had the focus "
+                    "(SDL text input %s, keyboard focus %s)",
+                    SDL_TextInputActive(window_) ? "on" : "off",
+                    SDL_GetKeyboardFocus() == window_ ? "here" : "elsewhere");
+        }
+    }
+    // The backend starts it when a text box gets the focus, but doesn't look again while
+    // the same one keeps it: if anything turned it off meanwhile, typing did nothing.
+    if (ImGui::GetIO().WantTextInput && SDL_GetKeyboardFocus() == window_ &&
+        !SDL_TextInputActive(window_)) {
+        SDL_StartTextInput(window_);
+        if (!loggedTextInputOff_) {
+            loggedTextInputOff_ = true;
+            logWarn("text input: SDL's was off while a text box had the focus; turned it on");
+        }
+    }
 }
 
 #ifndef NDEBUG
@@ -1125,6 +1170,44 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action == "picker") {
         mainWindow_.openProfilePicker();
+        scheduler_.requestFrame();
+    } else if (action == "ultimate:on" || action == "ultimate:off") {
+        std::vector<UltimateDeviceSettings> devices = settings_.ultimateDevices;
+        for (UltimateDeviceSettings& device : devices) {
+            device.active = action == "ultimate:on";
+        }
+        commands.ultimateDevices = std::move(devices);
+    } else if (action.starts_with("answer:")) {
+        std::string answer = action.substr(7);
+        if (answer.ends_with(":remember")) {
+            answer.resize(answer.size() - 9);
+            commands.ultimateRemember = true;
+        }
+        commands.ultimateAnswer = answer == "stop"   ? ui::UltimateAnswer::Stop
+                                  : answer == "keep" ? ui::UltimateAnswer::KeepPlaying
+                                                     : ui::UltimateAnswer::Cancel;
+    } else if (action == "quit") {
+        commands.quit = true;
+    } else if (action == "textoff") {
+        SDL_StopTextInput(window_); // what broke typing for the user, whatever did it
+        scheduler_.requestFrame();
+    } else if (action == "playlistfilter") {
+        mainWindow_.playlistPanel().focusFilter();
+        scheduler_.requestFrame();
+    } else if (action.starts_with("type:")) {
+        // As the keyboard would: SDL's text events, in our own queue.
+        logInfo("debug action: text input %s, keyboard focus %s, ImGui wants text %s",
+                SDL_TextInputActive(window_) ? "on" : "off",
+                SDL_GetKeyboardFocus() == window_ ? "ours" : "elsewhere",
+                ImGui::GetIO().WantTextInput ? "yes" : "no");
+        SDL_Event event{};
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.windowID = SDL_GetWindowID(window_);
+        typed_ = action.substr(5);
+        event.text.text = typed_.c_str();
+        SDL_PushEvent(&event);
+    } else if (action == "output") {
+        mainWindow_.showOutputPanel();
         scheduler_.requestFrame();
     } else if (action == "filtercurves") {
         mainWindow_.openFilterCurves();
@@ -1288,6 +1371,7 @@ void App::updatePlayer()
     pollOutputEvents();
     logPlayerChanges(snapshot);
     updatePlaylist(snapshot);
+    updateUltimate(snapshot);
     playerFrames_.setPlayingInterval(std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / std::max(settings_.playingFps, minPlayingFps))));
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);
@@ -1416,6 +1500,7 @@ ui::OutputView App::outputView() const
     view.bufferMs = outputParams_.bufferMs;
     view.error = outputError_;
     view.stereo = settings_.stereo;
+    fillUltimateView(view);
     return view;
 }
 
@@ -1437,11 +1522,23 @@ void App::renderFrame()
     const PlayerSnapshot& snapshot = player_         ? player_->snapshot()
                                      : interactive_ ? snapshotBeforePlayer()
                                                     : noPlayer;
+    if (!timedNotice_.empty()) {
+        if (frameStart >= timedNoticeUntil_) {
+            timedNotice_.clear();
+        } else {
+            scheduler_.requestFrameAt(timedNoticeUntil_);
+        }
+    }
+    checkTextInput(); // what the last frame wanted, before the backend's own look
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     const ui::Commands commands =
-        mainWindow_.draw(snapshot, outputView(), notice_, libraryView(), profilesView(snapshot));
+        mainWindow_.draw(snapshot, outputView(),
+                         !ultimateConnecting_.empty() ? ultimateConnecting_
+                         : notice_.empty()            ? timedNotice_
+                                                      : notice_,
+                         libraryView(), profilesView(snapshot));
     const ui::SettingsEdits settingsEdits =
         settingsWindow_.draw(settings_, settingsStatus(snapshot));
     ImGui::Render();
@@ -1487,7 +1584,7 @@ void App::renderFrame()
 void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
 {
     if (c.quit) {
-        running_ = false;
+        requestQuit(false);
     }
     if (c.openFile) {
         showOpenDialog();
@@ -1499,6 +1596,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     applyLibraryCommands(c);
     applyProfileCommands(c);
+    applyUltimateCommands(c);
     // What the panels change is kept for the next launch.
     if (c.volume || c.muted || c.device) {
         settings_.volume = c.volume.value_or(settings_.volume);
@@ -1541,9 +1639,16 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     if (c.stop || stepsSubtune || c.subtune || c.seekMs) {
         reopenForTransition();
     }
+    // Ultimate devices can neither pause nor seek (DESIGN §7.1); the UI doesn't offer it,
+    // and nothing else gets through either.
+    const bool external = ultimateActive();
     if (c.playPause) {
         if (s.state == PlayState::Playing) {
-            player_->pause();
+            if (external) {
+                logInfo("pause: off while an Ultimate device plays");
+            } else {
+                player_->pause();
+            }
         } else {
             player_->play();
         }
@@ -1560,7 +1665,13 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     if (c.subtune) {
         player_->selectSubtune(*c.subtune);
     }
-    if (c.seekMs) {
+    // A new start on the devices: the emulation waits for them (updateUltimate()).
+    if ((c.playPause && s.state != PlayState::Playing) || stepsSubtune || c.subtune) {
+        holdForUltimate();
+    }
+    if (c.seekMs && external) {
+        logInfo("seek: off while an Ultimate device plays");
+    } else if (c.seekMs) {
         logInfo("seek: to %s", ui::formatTime(*c.seekMs).c_str());
         logged_.seekRequested = Clock::now();
         player_->seek(*c.seekMs);
@@ -1670,6 +1781,7 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
         wakeDevice();
         reopenForTransition();
         player_->load(fullPath, request, requestSource);
+        holdForUltimate();
     }
 }
 

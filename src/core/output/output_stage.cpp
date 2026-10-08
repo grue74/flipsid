@@ -86,7 +86,8 @@ void OutputStage::process(float* out, std::uint32_t frames) noexcept
     const bool flushing = ring_->framesBeforeFlush() > 0;
 
     const bool paused = flushing || paused_.load(std::memory_order_relaxed) || held();
-    const bool silent = paused || muted_.load(std::memory_order_relaxed);
+    const bool silent = paused || muted_.load(std::memory_order_relaxed) ||
+                        !localOutput_.load(std::memory_order_relaxed);
     const float target = silent ? 0.0f : volume_.load(std::memory_order_relaxed);
     if (target != rampTarget_) {
         rampTarget_ = target;

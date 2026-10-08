@@ -24,6 +24,10 @@ FLIPSID_BEGIN_CACHE_ALIGNED
 // gain starts at zero, so the very first audio fades in too. Mute keeps consuming, so
 // playback time moves on while muted.
 //
+// Local output off is a second mute with another owner: while Ultimate devices play the
+// tune (DESIGN §7.1), the emulation keeps running for the visuals and the time, but its
+// audio stays off the speakers. A flag of its own leaves the user's mute as they set it.
+//
 // Underruns: when the ring can't fill the buffer, the rest is silence. That counts as an
 // underrun unless the ring ran dry exactly at its end-of-stream mark or last flush
 // (AudioRing::markEndOfStream()), where silence is intended. Consecutive short buffers are
@@ -64,9 +68,11 @@ public:
     void setVolume(float linear) noexcept;
     void setMuted(bool muted) noexcept { muted_.store(muted, std::memory_order_relaxed); }
     void setPaused(bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
+    void setLocalOutput(bool on) noexcept { localOutput_.store(on, std::memory_order_relaxed); }
     float volume() const noexcept { return volume_.load(std::memory_order_relaxed); }
     bool muted() const noexcept { return muted_.load(std::memory_order_relaxed); }
     bool paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
+    bool localOutput() const noexcept { return localOutput_.load(std::memory_order_relaxed); }
 
     // Any thread. Takes a new hold and returns its token for releaseHold().
     std::uint32_t hold() noexcept;
@@ -119,6 +125,7 @@ private:
     alignas(cacheLineSize) std::atomic<float> volume_{1.0f};
     std::atomic<bool> muted_{false};
     std::atomic<bool> paused_{false};
+    std::atomic<bool> localOutput_{true};
     // Tokens are counters: held while the newest hold taken isn't the newest released.
     std::atomic<std::uint32_t> holdsTaken_{0};
     std::atomic<std::uint32_t> holdsReleased_{0};

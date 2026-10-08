@@ -330,7 +330,7 @@ std::string App::entryFile(const PlaylistEntry& entry) const
     return entry.file;
 }
 
-void App::playEntry(const std::string& id, std::size_t row)
+void App::playEntry(const std::string& id, std::size_t row, bool byHand)
 {
     skipAt_.reset(); // whatever plays now, it isn't the skip's business any more
     const auto playlist = playlistOf(id);
@@ -359,7 +359,7 @@ void App::playEntry(const std::string& id, std::size_t row)
     advanceSubtunes_ = entry.subtune == 0 && settings_.playModes.allSubtunes;
     applySongEnd();
     if (!samePlaylist || std::ranges::find(playOrder_.order(), row) == playOrder_.order().end() ||
-        settings_.playModes.shuffle) {
+        (byHand && settings_.playModes.shuffle)) {
         // Another playlist, or picked by hand: a shuffled order starts again from it.
         playOrder_.reset(playlist->entries.size(), row, settings_.playModes.shuffle);
     }
@@ -405,7 +405,7 @@ void App::updatePlaylist(const PlayerSnapshot& s)
 void App::playNextEntry()
 {
     if (const auto next = playOrder_.next(*playingEntry_, settings_.playModes.repeat)) {
-        playEntry(playingPlaylist_, *next);
+        playEntry(playingPlaylist_, *next, false);
     } else {
         logInfo("playlists: played to the end of it");
     }
@@ -635,7 +635,7 @@ void App::applyPlaylistCommands(const ui::Commands& c)
     if ((c.nextEntry || c.previousEntry) && playingEntry_) {
         if (const auto to = playOrder_.skip(*playingEntry_, c.nextEntry ? 1 : -1,
                                             settings_.playModes.repeat)) {
-            playEntry(playingPlaylist_, *to);
+            playEntry(playingPlaylist_, *to, false);
         }
     }
 }

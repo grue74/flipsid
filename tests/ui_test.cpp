@@ -686,8 +686,8 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
         }
     }
 
-    // The Output panel's stereo switch, its last row. It's a tab beside Engine: bring it to
-    // the front, as a click on its tab would.
+    // The Output panel's last control (Add device, under the Ultimate devices). It's a tab
+    // beside Engine: bring it to the front, as a click on its tab would.
     ImGuiWindow* output = ImGui::FindWindowByName(outputPanelName);
     REQUIRE(output != nullptr);
     ImGui::FocusWindow(output);
@@ -695,12 +695,141 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
         CHECK(frame() == 0);
     }
     const std::vector<Hoverable> outputItems = sweepHoverables(*output, frame);
-    // Device, Volume, Mute and Stereo.
-    REQUIRE(outputItems.size() >= 4);
-    const Hoverable stereo = *std::ranges::max_element(
+    // Device, Volume, Mute, Stereo, Local output and Add device.
+    REQUIRE(outputItems.size() >= 6);
+    const Hoverable last = *std::ranges::max_element(
         outputItems, {}, [](const Hoverable& item) { return item.at.y; });
-    CHECK(tooltipShows(stereo, ImVec2(output->InnerRect.Min.x + 8.0f, output->InnerRect.Min.y + 6.0f),
+    CHECK(tooltipShows(last, ImVec2(output->InnerRect.Min.x + 8.0f, output->InnerRect.Min.y + 6.0f),
                        frame));
+}
+
+TEST_CASE("ui: the Output panel's Ultimate devices: every control has a tooltip")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f); // nothing scrolls
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    const PlayerSnapshot snapshot = playingSnapshot();
+
+    std::vector<UltimateDeviceSettings> devices(2);
+    devices[0].id = "a";
+    devices[0].name = "Party C64";
+    devices[0].host = "192.168.1.64";
+    devices[0].active = true;
+    devices[0].product = "Ultimate II+";
+    devices[0].firmware = "3.14e";
+    devices[1].id = "b";
+    devices[1].host = "u64.local";
+    const std::vector<std::string> warnings{"firmware 3.14e is older than 3.15a"};
+    std::vector<OutputView::UltimateDevice> items(2);
+    items[0].settings = &devices[0];
+    items[0].state = "Failed";
+    items[0].message = "HTTP 403: Forbidden (password?)";
+    items[0].warnings = warnings;
+    items[0].problem = true;
+    items[1].settings = &devices[1];
+    OutputView output = openOutput();
+    output.ultimateDevices = items;
+    output.ultimateActive = true;
+
+    std::optional<Commands> last;
+    const auto frame = [&] {
+        last = imgui.frame(window, snapshot, output, ProfilesView{});
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    // A tab beside Engine: to the front, as a click on its tab would.
+    ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(panel != nullptr);
+    ImGui::FocusWindow(panel);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK(panel->ScrollMax.y == 0.0f);
+    const ImVec2 empty(panel->InnerRect.Min.x + 8.0f, panel->InnerRect.Min.y + 6.0f);
+    const std::vector<Hoverable> found = sweepHoverables(*panel, frame);
+    // Device, Volume, Mute, Stereo, Local output; per device the switch, Edit, Test,
+    // Remove; Add device.
+    CHECK(found.size() >= 14);
+    for (const Hoverable& item : found) {
+        CAPTURE(item.at.x);
+        CAPTURE(item.at.y);
+        CHECK(tooltipShows(item, empty, frame));
+    }
+}
+
+TEST_CASE("ui: the Ultimate question asks, answers and has tooltips")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    const OutputView::UltimateQuestion question{true, "U64 Elite and Party C64", {"a", "b"}};
+    OutputView output = openOutput();
+    output.ultimateQuestion = &question;
+
+    std::optional<Commands> last;
+    const auto frame = [&] {
+        last = imgui.frame(window, snapshot, output, ProfilesView{});
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    ImGuiWindow* popup = ImGui::FindWindowByName("Ultimate devices");
+    REQUIRE(popup != nullptr);
+    CHECK(popup->Active);
+    const ImVec2 empty(popup->InnerRect.Min.x + 4.0f, popup->InnerRect.Min.y + 4.0f);
+    const std::vector<Hoverable> found = sweepHoverables(*popup, frame);
+    CHECK(found.size() == 4); // Remember this choice; Stop it, Keep playing, Don't quit
+    for (const Hoverable& item : found) {
+        CAPTURE(item.at.x);
+        CHECK(tooltipShows(item, empty, frame));
+    }
+
+    // Remember ticked, then the first button (on the bottom row, leftmost): stop them.
+    REQUIRE(found.size() == 4);
+    const auto byRow = [](const Hoverable& l, const Hoverable& r) {
+        return l.at.y != r.at.y ? l.at.y < r.at.y : l.at.x < r.at.x;
+    };
+    std::vector<Hoverable> sorted = found;
+    std::sort(sorted.begin(), sorted.end(), byRow);
+    const auto click = [&](const Hoverable& item) {
+        io.AddMousePosEvent(item.at.x, item.at.y);
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+    };
+    click(sorted[0]); // the checkbox, alone on its row
+    CHECK_FALSE(last->ultimateAnswer);
+    click(sorted[1]);
+    REQUIRE(last->ultimateAnswer);
+    CHECK(*last->ultimateAnswer == UltimateAnswer::Stop);
+    CHECK(last->ultimateRemember);
+
+    // Asked again, Escape cancels; without a question it closes.
+    for (int i = 0; i < 3; ++i) {
+        frame();
+    }
+    io.AddKeyEvent(ImGuiKey_Escape, true);
+    frame();
+    io.AddKeyEvent(ImGuiKey_Escape, false);
+    REQUIRE(last->ultimateAnswer);
+    CHECK(*last->ultimateAnswer == UltimateAnswer::Cancel);
+    CHECK_FALSE(last->ultimateRemember); // a new question starts unticked, and Cancel isn't saved
+    output.ultimateQuestion = nullptr;
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK_FALSE(popup->Active); // not drawn any more
 }
 
 TEST_CASE("ui: the Filter curves panel draws every chip's and engine's case")

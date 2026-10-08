@@ -23,6 +23,7 @@ add_executable(flipsid
     app_profiles.cpp
     app_settings.cpp
     app_song_end.cpp
+    app_ultimate.cpp
     main.cpp
     reveal.cpp
 )
@@ -38,6 +39,7 @@ target_link_libraries(flipsid PRIVATE
     flipsid::profiles
     flipsid::settings
     flipsid::ui
+    flipsid::ultimate
     flipsid::version
     ext::SDL3
     ext::imgui

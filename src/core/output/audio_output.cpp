@@ -544,6 +544,16 @@ bool AudioOutput::paused() const
     return impl_->stage.paused();
 }
 
+void AudioOutput::setLocalOutput(bool on)
+{
+    impl_->stage.setLocalOutput(on);
+}
+
+bool AudioOutput::localOutput() const
+{
+    return impl_->stage.localOutput();
+}
+
 std::uint32_t AudioOutput::hold()
 {
     return impl_->stage.hold();

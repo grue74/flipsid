@@ -171,10 +171,17 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     }
     const bool playing = player.state == PlayState::Playing;
     place(transportSize, tight, buttonRow);
+    // Ultimate devices can't pause (DESIGN §7.1): Stop is the way to end what they play.
+    const bool noPause = playing && externalPlayback_;
+    ImGui::BeginDisabled(noPause);
     if (widgets::iconButton("##playpause", playing ? Icon::Pause : Icon::Play, transportSize,
-                            playing ? "Pause (Space)" : "Play (Space)")) {
+                            noPause ? "Pausing is off while an Ultimate device plays: Stop "
+                                      "ends it on the device too"
+                            : playing ? "Pause (Space)"
+                                      : "Play (Space)")) {
         commands.playPause = true;
     }
+    ImGui::EndDisabled();
     place(transportSize, tight, buttonRow);
     if (widgets::iconButton("##stop", Icon::Stop, transportSize, "Stop (Esc)") &&
         player.state != PlayState::Stopped) {
@@ -245,8 +252,9 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     }
     // Played on past its length (play forever): full.
     const std::uint64_t range = std::max<std::uint64_t>(player.lengthMs, player.positionMs);
-    if (const auto seek = widgets::seekBar("seekbar", player.positionMs, range, target, loaded,
-                                           block.seek, blockWidth)) {
+    // An Ultimate device can't seek, so the emulation doesn't either (DESIGN §7.1).
+    if (const auto seek = widgets::seekBar("seekbar", player.positionMs, range, target,
+                                           loaded && !externalPlayback_, block.seek, blockWidth)) {
         commands.seekMs = *seek;
         pendingSeekMs_ = *seek;
     }
@@ -362,12 +370,14 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
     const float timeTop = std::round(min.y + (height - metrics.time - metrics.body) * 0.5f);
     {
         ImGui::SetCursorScreenPos(ImVec2(timeLeft, timeTop));
-        ImGui::BeginDisabled(!loaded);
+        ImGui::BeginDisabled(!loaded || externalPlayback_);
         if (ImGui::InvisibleButton("##time", ImVec2(timeBlock, metrics.time + metrics.body),
                                    ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight)) {
             ImGui::OpenPopup("##goto");
         }
-        ImGui::SetItemTooltip("Click to go to a time");
+        ImGui::SetItemTooltip(externalPlayback_ ? "Going to a time is off while an Ultimate "
+                                                  "device plays"
+                                                : "Click to go to a time");
         ImGui::EndDisabled();
         ScopedFont font(fonts().mono, timeFontSize);
         const ImVec4 digits = loaded ? displayDigits : style.Colors[ImGuiCol_TextDisabled];

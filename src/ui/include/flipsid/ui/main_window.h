@@ -16,6 +16,7 @@
 #include <flipsid/player/player.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
+#include <flipsid/settings/settings.h>
 #include <flipsid/ui/filter_curves_panel.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/library_panels.h>
@@ -54,7 +55,30 @@ struct OutputView {
     std::uint32_t bufferMs = 0;               // the ring the player renders into
     std::string_view error;                   // why the output isn't open
     bool stereo = true;                       // multi-SID tunes mixed in stereo (Settings)
+    bool localOutput = true;                  // false: muted to the OS, for Ultimate output
+
+    // Ultimate devices (DESIGN §7.1): the settings and what each is doing.
+    struct UltimateDevice {
+        const UltimateDeviceSettings* settings = nullptr;
+        std::string_view state;               // "Playing", "Failed", ... (DeviceState)
+        std::string_view message;             // the error or skip reason
+        std::span<const std::string> warnings;
+        bool problem = false;                 // failed or skipped: shown in the error colour
+    };
+    std::span<const UltimateDevice> ultimateDevices;
+    // A device is an active output: pause and seek are off (the device can do neither).
+    bool ultimateActive = false;
+    // The app asks what happens to the tune on devices set to "Ask": at quit, or when it
+    // lets go of them (turned off, another address, removed).
+    struct UltimateQuestion {
+        bool quit = false;
+        std::string names; // e.g. "U64 Elite" or "U64 Elite and Party C64"
+        std::vector<std::string> ids; // theirs, for the app
+    };
+    const UltimateQuestion* ultimateQuestion = nullptr;
 };
+
+enum class UltimateAnswer : std::uint8_t { Stop, KeepPlaying, Cancel };
 
 // The SID profiles as the Engine panel shows them.
 struct ProfilesView {
@@ -114,6 +138,13 @@ struct Commands {
     std::optional<float> volume;       // linear gain
     std::optional<bool> muted;
     std::optional<bool> stereo;        // multi-SID tunes mixed in stereo
+    std::optional<bool> localOutput;   // flipSID's audio to the OS on or off
+    // The Ultimate devices after an edit (added, changed, removed, (de)activated): the
+    // whole list, in order.
+    std::optional<std::vector<UltimateDeviceSettings>> ultimateDevices;
+    std::optional<std::string> checkUltimate; // GET /v1/info on this device (by id)
+    std::optional<UltimateAnswer> ultimateAnswer; // to OutputView::ultimateQuestion
+    bool ultimateRemember = false; // and save it as the devices' choice (not Cancel)
 
     // The library's panels (library_panels.h, search_panel.h).
     std::optional<PlayRequest> playFile;        // open this tune from the library
@@ -207,6 +238,8 @@ public:
     void openAdvanced() { openAdvanced_ = true; }
     void openProfilePicker() { openPicker_ = true; }
     void openFilterCurves() { showFilterCurves_ = true; }
+    // Brings the Output panel to the front of its tabs (a debug action).
+    void showOutputPanel() { showOutput_ = true; focusOutput_ = true; }
 
     // The library selection the panels share (selection.h).
     SelectionModel& selection() { return selection_; }
@@ -342,6 +375,22 @@ private:
     std::string deleteProfileId_;
 
     bool deviceListOpen_ = false;
+    // The Output panel's Ultimate device editor: the device being added or edited.
+    void drawUltimateDevices(const OutputView& output, Commands& commands);
+    void drawUltimateEditor(const OutputView& output, Commands& commands);
+    void drawUltimateQuestion(const OutputView& output, Commands& commands);
+    bool ultimateRemember_ = false; // the question's "Remember this choice"
+    std::optional<UltimateDeviceSettings> ultimateEdit_;
+    bool ultimateEditIsNew_ = false;
+    bool ultimateEditOpen_ = false; // open the popup on the next frame
+    std::array<char, 128> ultimateName_{};
+    std::array<char, 256> ultimateHost_{};
+    std::array<char, 128> ultimatePassword_{};
+    std::optional<std::string> ultimateRemove_; // asking whether to remove this id
+    // A device is an active output (OutputView::ultimateActive), from the last draw: pause
+    // and seek are off.
+    bool externalPlayback_ = false;
+    bool focusOutput_ = false;
     // The error the user dismissed from the status bar (PlayerSnapshot::errorCount).
     std::uint32_t dismissedError_ = 0;
     // Kept alive so a new tune can't be mistaken for the old one at the same address.

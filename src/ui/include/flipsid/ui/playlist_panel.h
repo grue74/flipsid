@@ -90,6 +90,9 @@ public:
     // The selected entries, in playlist order.
     std::vector<std::size_t> selectedRows() const;
 
+    // Show in Browser from an entry's menu: the index's tune, once (MainWindow shows it).
+    std::optional<std::uint32_t> takeShowInBrowser() { return std::exchange(showInBrowser_, std::nullopt); }
+
     // Files dragged from the file manager (SDL's drop events, in ImGui's screen
     // coordinates): where they're over now, for the insertion line (nullopt: not dragging),
     // and where a drop at a point goes: nullopt when it isn't on the panel (the end of the
@@ -143,6 +146,7 @@ private:
     std::string fileOf(const PlaylistEntry& entry) const;
 
     const LibraryView* library_ = nullptr; // this frame's
+    std::optional<std::uint32_t> showInBrowser_;
     std::shared_ptr<const Playlist> playlist_;
     std::set<std::size_t> selected_;
     std::optional<std::size_t> anchor_; // where a Shift-click's range starts

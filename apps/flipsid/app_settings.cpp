@@ -180,6 +180,7 @@ void App::applyPlayerSettings()
     installProfiles();
     player_->setVolume(settings_.volume);
     player_->setMuted(settings_.muted);
+    player_->setLocalOutput(settings_.localOutput);
     if (const std::string roms = romDirectoryInUse(); !roms.empty()) {
         player_->setRomDirectory(roms);
     }
@@ -351,6 +352,16 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         logInfo("settings: %u frames a second while playing", changed.playingFps);
     }
     settings_.playingFps = changed.playingFps;
+    if (changed.ultimateConnectTimeoutMs != settings_.ultimateConnectTimeoutMs) {
+        logInfo("settings: Ultimate connect timeout %u ms", changed.ultimateConnectTimeoutMs);
+        settings_.ultimateConnectTimeoutMs = changed.ultimateConnectTimeoutMs;
+        applyUltimateDevices();
+    }
+    if (changed.ultimateRequestTimeoutMs != settings_.ultimateRequestTimeoutMs) {
+        logInfo("settings: Ultimate request timeout %u ms", changed.ultimateRequestTimeoutMs);
+        settings_.ultimateRequestTimeoutMs = changed.ultimateRequestTimeoutMs;
+        applyUltimateDevices();
+    }
     if (changed.bannerPath != settings_.bannerPath || changed.showBanner != settings_.showBanner ||
         changed.bannerEdgeToEdge != settings_.bannerEdgeToEdge) {
         if (changed.bannerPath != settings_.bannerPath) {

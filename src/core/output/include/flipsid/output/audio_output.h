@@ -133,9 +133,12 @@ public:
     void setVolume(float linear);
     void setMuted(bool muted);
     void setPaused(bool paused);
+    // Off: silent like mute, keeping the user's mute as it is (OutputStage).
+    void setLocalOutput(bool on);
     float volume() const;
     bool muted() const;
     bool paused() const;
+    bool localOutput() const;
     Stats stats() const;
 
     // Any thread, real-time safe: the producer's own pause for its transitions (see

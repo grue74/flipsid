@@ -152,6 +152,39 @@ TEST_CASE("OutputStage mute silences the output but keeps consuming")
     CHECK(out == ramp(1440, 10)); // playback time moved on while muted
 }
 
+TEST_CASE("OutputStage local output off silences like mute, apart from the user's mute")
+{
+    AudioRing ring(4096, 1);
+    OutputStage stage;
+    stage.bind(&ring, testRate);
+    settle(stage);
+    CHECK(stage.localOutput());
+
+    const auto in = ramp(0, 2000);
+    REQUIRE(ring.write(in.data(), 2000) == 2000);
+    stage.setLocalOutput(false);
+    auto out = process(stage, 480);
+    CHECK(std::abs(out[0]) > 0.0f); // fades out, no click
+    for (std::size_t i = rampFrames - 1; i < 480; ++i) {
+        REQUIRE(out[i] == 0.0f);
+    }
+    CHECK(stage.framesPlayed() == 480); // the emulation's time moves on
+    CHECK_FALSE(stage.muted());
+
+    // The user's mute and local output are separate: either keeps it silent.
+    stage.setMuted(true);
+    stage.setLocalOutput(true);
+    CHECK(process(stage, 480) == std::vector<float>(480, 0.0f));
+    stage.setMuted(false);
+    stage.setLocalOutput(false);
+    CHECK(process(stage, 480) == std::vector<float>(480, 0.0f));
+    CHECK(stage.framesPlayed() == 1440);
+
+    stage.setLocalOutput(true);
+    process(stage, 480);
+    CHECK(process(stage, 10) == ramp(1920, 10));
+}
+
 TEST_CASE("OutputStage pause fades out, stops consuming and resumes where it stopped")
 {
     AudioRing ring(4096, 1);
@@ -638,6 +671,21 @@ TEST_CASE("AudioOutput pause leaves the ring alone")
 
     output.setPaused(false);
     CHECK(waitFor([&] { return output.stats().framesPlayed == 4800; }));
+}
+
+TEST_CASE("AudioOutput local output off keeps consuming the ring")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    REQUIRE(output.open({}));
+    output.setLocalOutput(false);
+    CHECK_FALSE(output.localOutput());
+    CHECK_FALSE(output.muted());
+    writeSilence(output.ring(), 4800);
+    REQUIRE(output.start());
+    CHECK(waitFor([&] { return output.stats().framesPlayed == 4800; }));
+    output.setLocalOutput(true);
+    CHECK(output.localOutput());
+    output.close();
 }
 
 TEST_CASE("AudioOutput falls back to the default device for an unknown id")

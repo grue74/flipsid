@@ -52,6 +52,27 @@ struct WindowPlacement {
     bool operator==(const WindowPlacement&) const = default;
 };
 
+// What flipSID does to the tune on an Ultimate device's C64 when it quits, or lets go of
+// the device (turned off, another address, removed) (DESIGN §7.1). Reset stops it.
+enum class UltimateQuit : std::uint8_t { Reset, KeepPlaying, Ask };
+
+// An Ultimate device the user added (DESIGN §7.1).
+struct UltimateDeviceSettings {
+    std::string id;       // stable, assigned when added (e.g. 8 hex chars); files merge by it
+    std::string name;
+    std::string host;     // IP or DNS name, optional ":port"
+    std::string password; // plain text (user decision 2026-10-08); never logged
+    bool active = false;  // an output: the tune is sent to it
+    std::uint32_t startDelayMs = 0;
+    UltimateQuit onQuit = UltimateQuit::Ask;
+    UltimateQuit onDisconnect = UltimateQuit::Ask;
+    // From the last connect, refreshed on every connect: the box behind a host can change.
+    std::string product;
+    std::string firmware;
+
+    bool operator==(const UltimateDeviceSettings&) const = default;
+};
+
 struct Settings {
     static constexpr int schemaVersion = 1;
 
@@ -70,6 +91,9 @@ struct Settings {
     // Multi-SID tunes with SID 1 leaning left and the last SID right (SID 2 of three in the
     // middle), or all in the middle (DESIGN §4.2: a profile's before #241).
     bool stereo = true;
+    // Off: flipSID's own audio stays off the speakers while the emulation keeps running,
+    // for when Ultimate devices play the tune.
+    bool localOutput = true;
 
     // Song ends (DESIGN §4.3).
     std::uint32_t defaultSongLengthMs = 3 * 60 * 1000; // for tunes without a known length
@@ -102,6 +126,13 @@ struct Settings {
     std::map<std::string, bool> panels;
     WindowPlacement window;
 
+    // Ultimate devices, in the order the user added them.
+    std::vector<UltimateDeviceSettings> ultimateDevices;
+    // For every device: how long flipSID tries to reach one before it gives up on that
+    // request, and how long a request may then go without progress.
+    std::uint32_t ultimateConnectTimeoutMs = 3000;
+    std::uint32_t ultimateRequestTimeoutMs = 15000;
+
     bool operator==(const Settings&) const = default;
 };
 
@@ -111,6 +142,11 @@ inline constexpr std::uint32_t maxSilenceSeconds = 600;
 inline constexpr std::uint32_t maxFadeOutMs = 30 * 1000;
 inline constexpr std::uint32_t minPlayingFps = 1;
 inline constexpr std::uint32_t maxPlayingFps = 60;
+inline constexpr std::uint32_t maxUltimateStartDelayMs = 5000;
+inline constexpr std::uint32_t minUltimateConnectTimeoutMs = 500;
+inline constexpr std::uint32_t maxUltimateConnectTimeoutMs = 30 * 1000;
+inline constexpr std::uint32_t minUltimateRequestTimeoutMs = 1000;
+inline constexpr std::uint32_t maxUltimateRequestTimeoutMs = 60 * 1000;
 
 // What parseSettings() and SettingsStore::load() found.
 struct SettingsRead {
@@ -153,7 +189,9 @@ public:
     // the last load or save goes in, and the rest stays as the file has it now (read
     // again first), members this version doesn't know included. Refused after an
     // Unreadable load, so a file that was there doesn't get replaced with the defaults. On
-    // failure returns false with the reason in error.
+    // failure returns false with the reason in error. With an Ultimate password in what's
+    // written, the file is made readable by its owner only (POSIX; a failure there is only
+    // logged).
     bool save(const Settings& settings, std::string& error);
 
     // Where a corrupt file's copy goes: "<name>.bad" next to it.

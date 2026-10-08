@@ -85,6 +85,16 @@ Settings unusualSettings()
     s.lastDirectory = "/Volumes/Ünïcödé/tunes";
     s.panels = {{"Now Playing", true}, {"Engine", false}, {"Output", false}};
     s.window = {.width = 1234, .height = 777, .hasPosition = true, .x = -1500, .y = 40, .maximized = true};
+    s.localOutput = false;
+    s.ultimateConnectTimeoutMs = 7500;
+    s.ultimateRequestTimeoutMs = 42000;
+    s.ultimateDevices = {
+        {.id = "1a2b3c4d", .name = "Kellari U64", .host = "192.168.1.64", .password = "sälä \"x\"",
+         .active = true, .startDelayMs = 250, .onQuit = UltimateQuit::KeepPlaying,
+         .onDisconnect = UltimateQuit::Reset,
+         .product = "Ultimate 64 Elite", .firmware = "3.15a"},
+        {.id = "ffff0000", .name = "", .host = "u2plus.local:8080"},
+    };
     return s;
 }
 
@@ -125,6 +135,118 @@ TEST_CASE("settings: the file uses the documented names")
     CHECK(text.back() == '\n');
     // The engine settings are profiles' now.
     CHECK_FALSE(contains(text, "\"engine\""));
+}
+
+TEST_CASE("settings: Ultimate devices and local output use the documented names")
+{
+    // An empty list is still written: arrays aren't merged, so it can't come back.
+    std::string text = serializeSettings(Settings{});
+    CHECK(contains(text, "\"localOutput\": true"));
+    CHECK(contains(text, "\"ultimate\": {"));
+    CHECK(contains(text, "\"devices\": []"));
+    CHECK(contains(text, "\"connectTimeoutMs\": 3000"));
+    CHECK(contains(text, "\"requestTimeoutMs\": 15000"));
+
+    Settings settings;
+    settings.ultimateDevices.push_back({.id = "0badf00d", .host = "c64u", .active = true,
+                                        .startDelayMs = 99999});
+    text = serializeSettings(settings);
+    for (const char* member : {"\"id\": \"0badf00d\"", "\"name\": \"\"", "\"host\": \"c64u\"",
+                               "\"password\": null", "\"active\": true",
+                               "\"startDelayMs\": 5000", "\"onQuit\": \"ask\"",
+                               "\"onDisconnect\": \"ask\"",
+                               "\"product\": \"\"", "\"firmware\": \"\""}) {
+        CAPTURE(member);
+        CHECK(contains(text, member));
+    }
+    const SettingsRead read = parse(text);
+    REQUIRE(read.settings.ultimateDevices.size() == 1);
+    CHECK(read.settings.ultimateDevices[0].startDelayMs == maxUltimateStartDelayMs);
+    CHECK(read.settings.ultimateDevices[0].password.empty());
+    CHECK(read.notes.empty());
+}
+
+TEST_CASE("settings: bad Ultimate devices are noted and skipped, the rest is read")
+{
+    const SettingsRead read = parse(R"({"schema": 1, "ultimate": {"devices": [
+        {"id": "aaaa0001", "host": "u64", "startDelayMs": -5, "onQuit": "explode",
+         "active": "yes", "password": 7},
+        42,
+        {"host": "no-id"},
+        {"id": "", "host": "empty-id"},
+        {"id": "aaaa0001", "host": "taken"},
+        {"id": "aaaa0002", "host": "u2", "onQuit": "KEEPPLAYING", "password": "pw",
+         "onDisconnect": "reset"}
+    ]}})");
+    const auto& devices = read.settings.ultimateDevices;
+    REQUIRE(devices.size() == 2);
+    CHECK(devices[0].id == "aaaa0001");
+    CHECK(devices[0].host == "u64");
+    CHECK(devices[0].startDelayMs == 0);
+    CHECK(devices[0].onQuit == UltimateQuit::Ask);
+    CHECK(devices[0].onDisconnect == UltimateQuit::Ask);
+    CHECK_FALSE(devices[0].active);
+    CHECK(devices[0].password.empty());
+    CHECK(devices[1].id == "aaaa0002");
+    CHECK(devices[1].onQuit == UltimateQuit::KeepPlaying);
+    CHECK(devices[1].onDisconnect == UltimateQuit::Reset);
+    CHECK(devices[1].password == "pw");
+    for (const char* key : {"ultimate.devices[0].startDelayMs:", "ultimate.devices[0].onQuit:",
+                            "ultimate.devices[0].active:", "ultimate.devices[0].password:",
+                            "ultimate.devices[1]: expected an object",
+                            "ultimate.devices[2]: no id", "ultimate.devices[3]: no id",
+                            "ultimate.devices[4]: the id \"aaaa0001\" is taken"}) {
+        CAPTURE(key);
+        CHECK(anyNoteMentions(read.notes, key));
+    }
+
+    const SettingsRead badTimeout = parse(
+        R"({"schema": 1, "ultimate": {"connectTimeoutMs": 10, "requestTimeoutMs": 999999}})");
+    CHECK(badTimeout.settings.ultimateConnectTimeoutMs == 3000);
+    CHECK(badTimeout.settings.ultimateRequestTimeoutMs == 15000);
+    CHECK(anyNoteMentions(badTimeout.notes, "ultimate.connectTimeoutMs:"));
+    CHECK(anyNoteMentions(badTimeout.notes, "ultimate.requestTimeoutMs:"));
+    CHECK(parse(R"({"schema": 1, "ultimate": {"connectTimeoutMs": 30000}})")
+              .settings.ultimateConnectTimeoutMs == maxUltimateConnectTimeoutMs);
+
+    const SettingsRead notList = parse(R"({"schema": 1, "ultimate": {"devices": {"id": "x"}}})");
+    CHECK(notList.settings.ultimateDevices.empty());
+    CHECK(anyNoteMentions(notList.notes, "ultimate.devices: expected an array"));
+    const SettingsRead notObject = parse(R"({"schema": 1, "ultimate": [], "output": {"localOutput": 1}})");
+    CHECK(notObject.settings == Settings{});
+    CHECK(anyNoteMentions(notObject.notes, "ultimate: expected an object"));
+    CHECK(anyNoteMentions(notObject.notes, "output.localOutput:"));
+}
+
+TEST_CASE("settings: a device's unknown members are kept by id when the list changes")
+{
+    const std::string file = R"({"schema": 1, "ultimate": {"futureGroup": 1, "devices": [
+        {"id": "aaaa0001", "name": "U64", "host": "u64", "futureKnob": {"level": 3}},
+        {"id": "aaaa0002", "name": "U2+", "host": "u2", "futureKnob": "gone with it"}
+    ]}})";
+    const SettingsRead read = parse(file);
+    REQUIRE(read.settings.ultimateDevices.size() == 2);
+    Settings ours = read.settings;
+    ours.ultimateDevices[0].name = "Kellari";
+    ours.ultimateDevices.erase(ours.ultimateDevices.begin() + 1);
+    ours.ultimateDevices.push_back({.id = "aaaa0003", .host = "c64u"});
+
+    const std::string saved = serializeSettings(ours, file, &read.settings);
+    CHECK(parse(saved).settings == ours);
+    CHECK(contains(saved, "\"level\": 3"));
+    CHECK(contains(saved, "\"futureGroup\": 1"));
+    CHECK_FALSE(contains(saved, "gone with it")); // removed here: stays removed
+    CHECK_FALSE(contains(saved, "\"u2\""));
+
+    // Unchanged here: the file's list as it is, another instance's edit included.
+    const std::string theirs = R"({"schema": 1, "ultimate": {"devices": [
+        {"id": "aaaa0001", "name": "Theirs", "host": "u64", "futureKnob": 1}]}})";
+    Settings volumeOnly = read.settings;
+    volumeOnly.volume = 0.5f;
+    const SettingsRead again = parse(serializeSettings(volumeOnly, theirs, &read.settings));
+    REQUIRE(again.settings.ultimateDevices.size() == 1);
+    CHECK(again.settings.ultimateDevices[0].name == "Theirs");
+    CHECK(again.settings.volume == 0.5f);
 }
 
 TEST_CASE("settings: missing members keep their defaults")
@@ -655,6 +777,43 @@ TEST_CASE("file io: a replaced file keeps its permissions")
     std::string error;
     REQUIRE(fileio::writeFileAtomically(file, "new", error));
     CHECK(fs::status(file).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
+}
+
+TEST_CASE("settings store: a file with an Ultimate password is readable by its owner only")
+{
+    test::TempDir dir;
+    const fs::path file = dir / "settings.json";
+    SettingsStore store(file);
+    store.load();
+    Settings settings;
+    settings.ultimateDevices.push_back({.id = "aaaa0001", .host = "u64"});
+    std::string error;
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    // Set here, so the user's umask doesn't decide what the file starts with.
+    const fs::perms shared = fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read |
+                             fs::perms::others_read;
+    fs::permissions(file, shared);
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    const fs::perms ownerOnly = fs::perms::owner_read | fs::perms::owner_write;
+    CHECK(fs::status(file).permissions() == shared); // no password: left as it is
+
+    settings.ultimateDevices[0].password = "secret";
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    CHECK(fs::status(file).permissions() == ownerOnly);
+    // Kept when the password goes: it may be back, and the user may have chosen it.
+    settings.ultimateDevices[0].password.clear();
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    CHECK(fs::status(file).permissions() == ownerOnly);
+
+    // A password only the file has (another instance, a hand edit) counts too: it's written.
+    fs::permissions(file, shared);
+    Settings other = settings;
+    other.ultimateDevices[0].password = "theirs";
+    writeText(file, serializeSettings(other));
+    settings.volume = 0.25f;
+    REQUIRE_MESSAGE(store.save(settings, error), error);
+    CHECK(SettingsStore(file).load().settings.ultimateDevices[0].password == "theirs");
+    CHECK(fs::status(file).permissions() == ownerOnly);
 }
 
 TEST_CASE("file io: a file behind a symbolic link is replaced where it is, and the link kept")

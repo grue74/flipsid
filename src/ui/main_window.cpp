@@ -124,6 +124,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
                           const ProfilesView& profiles)
 {
     Commands commands;
+    externalPlayback_ = output.ultimateActive;
 
     if (player.tune != lastTune_) {
         // A new tune: the seek and error state of the old one don't apply.
@@ -244,6 +245,9 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     {
         PlaylistSides sides{sideShown(Side::Library), sideShown(Side::Info)};
         playlist_.draw(library, player, selection_, sides, commands);
+        if (const auto tune = playlist_.takeShowInBrowser()) {
+            showInBrowser(*tune);
+        }
         if (sides.toggleLibrary) {
             toggleSide(Side::Library);
         }
@@ -281,6 +285,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     }
 #endif
 
+    drawUltimateQuestion(output, commands);
     return commands;
 }
 
@@ -424,7 +429,9 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
         commands.like = toggledLike(player, liked);
     }
     const bool loaded = player.tune != nullptr;
-    if (ImGui::Shortcut(ImGuiKey_Space, keys) && loaded) {
+    // An Ultimate device can't pause (DESIGN §7.1), so Space only starts playback then.
+    if (ImGui::Shortcut(ImGuiKey_Space, keys) && loaded &&
+        !(externalPlayback_ && player.state == PlayState::Playing)) {
         commands.playPause = true;
     }
     // Left and Right give way to a panel that has the focus and wants them (the Browser
@@ -437,10 +444,12 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
         commands.nextSubtune = true;
     }
     // Held down, these repeat: the player drops the seeks it hasn't started yet.
-    if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_LeftArrow, keys | ImGuiInputFlags_Repeat) && loaded) {
+    // Nor seek.
+    const bool canSeek = loaded && !externalPlayback_;
+    if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_LeftArrow, keys | ImGuiInputFlags_Repeat) && canSeek) {
         seekBy(player, -seekStepMs, commands);
     }
-    if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_RightArrow, keys | ImGuiInputFlags_Repeat) && loaded) {
+    if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_RightArrow, keys | ImGuiInputFlags_Repeat) && canSeek) {
         seekBy(player, seekStepMs, commands);
     }
     // Escape also closes popups and cancels a drag: only when nothing else wants it.
@@ -679,6 +688,8 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
             ImGui::PopStyleColor();
             if (showError) {
                 ImGui::SetItemTooltip("Click to dismiss");
+            } else {
+                widgets::itemTooltip(text); // the status bar may cut it off
             }
         }
         ImGui::EndMenuBar();

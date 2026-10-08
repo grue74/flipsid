@@ -329,6 +329,39 @@ TEST_CASE("library panels: typing in the filter box asks for a filter, and Down 
 }
 
 } // namespace
+TEST_CASE("library panels: the filter box takes typing while an Ultimate device plays")
+{
+    Fixture f;
+    LibraryView view = f.view();
+    std::vector<UltimateDeviceSettings> devices(1);
+    devices[0].id = "a";
+    devices[0].host = "u64";
+    devices[0].active = true;
+    std::vector<OutputView::UltimateDevice> items(1);
+    items[0].settings = &devices[0];
+    items[0].state = "Playing";
+    OutputView output;
+    output.ultimateDevices = items;
+    output.ultimateActive = true;
+    for (int i = 0; i < 2; ++i) {
+        f.imgui.frame(f.window, {}, output, view);
+    }
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    REQUIRE(browser != nullptr);
+    const ImGuiID filterBox = browser->GetID("##filter");
+    f.imgui.frame(f.window, {}, output, view, [&] { ImGui::ActivateItemByID(filterBox); });
+    f.imgui.frame(f.window, {}, output, view);
+    CHECK(ImGui::GetActiveID() == filterBox);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddInputCharactersUTF8("delta");
+    std::optional<std::string> asked;
+    for (int i = 0; i < 2 && !asked; ++i) {
+        asked = f.imgui.frame(f.window, {}, output, view).browserFilter;
+    }
+    REQUIRE(asked);
+    CHECK(*asked == "delta");
+}
+
 TEST_CASE("library panels: Liked Songs in the Browser, and liking what plays")
 {
     Fixture f;

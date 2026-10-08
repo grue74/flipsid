@@ -58,9 +58,22 @@ ImVec4 dimColor()
     return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
 }
 
+// A number field with its -/+ buttons: room for the widest value, and them.
+float stepperWidth(const char* widest)
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    return ImGui::CalcTextSize(widest).x + style.FramePadding.x * 2.0f +
+           (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x) * 2.0f;
+}
+
 float labelWidth()
 {
-    return ImGui::CalcTextSize("Default length").x;
+    float width = 0.0f;
+    for (const char* label : {"Default length", "Display refresh", "Connect timeout",
+                              "Request timeout"}) {
+        width = std::max(width, ImGui::CalcTextSize(label).x);
+    }
+    return width;
 }
 
 bool beginTable(const char* id)
@@ -273,12 +286,6 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         widgets::textDim(lengthInvalid_ ? "type a time like 3:00"
                                         : "for tunes whose length isn't known");
 
-        // The width covers the -/+ buttons too: room for the widest value, and them.
-        const ImGuiStyle& style = ImGui::GetStyle();
-        const auto stepperWidth = [&style](const char* widest) {
-            return ImGui::CalcTextSize(widest).x + style.FramePadding.x * 2.0f +
-                   (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x) * 2.0f;
-        };
         widgets::rowLabel("Silence", true);
         int silence = static_cast<int>(settings.silenceSeconds);
         ImGui::SetNextItemWidth(stepperWidth("600"));
@@ -308,6 +315,24 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
     }
 
     ImGui::SeparatorText("Display");
+    if (beginTable("refresh")) {
+        widgets::rowLabel("Display refresh", true);
+        int fps = static_cast<int>(settings.playingFps);
+        ImGui::SetNextItemWidth(stepperWidth("60"));
+        if (ImGui::InputInt("##playingFps", &fps, 1, 5)) {
+            changed.playingFps = static_cast<std::uint32_t>(
+                std::clamp(fps, static_cast<int>(minPlayingFps), static_cast<int>(maxPlayingFps)));
+            any |= changed.playingFps != settings.playingFps;
+        }
+        ImGui::SetItemTooltip("How many times a second the window redraws while a tune plays: "
+                              "the seek bar, the time, the visuals and a long title scrolling "
+                              "on the display. Fewer use less power, on battery too; moving "
+                              "the mouse or typing draws more anyway, and nothing redraws "
+                              "while the window is hidden. 1 to 60, default 15.");
+        ImGui::SameLine();
+        widgets::textDim("FPS");
+        ImGui::EndTable();
+    }
     if (ImGui::Checkbox("Show a banner in the top bar", &changed.showBanner)) {
         any |= changed.showBanner != settings.showBanner;
     }
@@ -328,20 +353,40 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                           "edge, without its margins");
     ImGui::EndDisabled();
     ImGui::EndDisabled();
-    {
-        int fps = static_cast<int>(settings.playingFps);
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize("60").x + ImGui::GetStyle().FramePadding.x * 2.0f +
-                                (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x) * 2.0f);
-        if (ImGui::InputInt("##playingFps", &fps, 1, 5)) {
-            changed.playingFps = static_cast<std::uint32_t>(
-                std::clamp(fps, static_cast<int>(minPlayingFps), static_cast<int>(maxPlayingFps)));
-            any |= changed.playingFps != settings.playingFps;
-        }
-        ImGui::SetItemTooltip("How often the window draws while a tune plays: the seek bar, the "
-                              "time and a long title scrolling on the display. Fewer use less "
-                              "power; moving the mouse draws more anyway.");
-        ImGui::SameLine();
-        widgets::textDim("frames a second while playing");
+
+    ImGui::SeparatorText("Ultimate devices");
+    if (beginTable("ultimate")) {
+        const auto secondsRow = [&](const char* label, const char* id, std::uint32_t valueMs,
+                                    std::uint32_t minMs, std::uint32_t maxMs, std::uint32_t& out,
+                                    const char* tooltip) {
+            widgets::rowLabel(label, true);
+            float value = static_cast<float>(valueMs) / 1000.0f;
+            ImGui::SetNextItemWidth(stepperWidth("30.0 s"));
+            if (ImGui::InputFloat(id, &value, 0.5f, 1.0f, "%.1f s")) {
+                const float seconds = std::clamp(value, static_cast<float>(minMs) / 1000.0f,
+                                                 static_cast<float>(maxMs) / 1000.0f);
+                out = static_cast<std::uint32_t>(std::lround(seconds * 1000.0f));
+                any |= out != valueMs;
+            }
+            ImGui::SetItemTooltip("%s", tooltip);
+        };
+        secondsRow("Connect timeout", "##ultimateConnect", settings.ultimateConnectTimeoutMs,
+                   minUltimateConnectTimeoutMs, maxUltimateConnectTimeoutMs,
+                   changed.ultimateConnectTimeoutMs,
+                   "How long flipSID tries to reach an Ultimate device when it sends a tune, "
+                   "a stop or a check. A device that's off or at a wrong address fails after "
+                   "this, and the tune plays without it (the status bar says why). On a "
+                   "local network a device answers in milliseconds: raise it only for a slow "
+                   "or distant one. 0.5 to 30 s, default 3 s.");
+        secondsRow("Request timeout", "##ultimateRequest", settings.ultimateRequestTimeoutMs,
+                   minUltimateRequestTimeoutMs, maxUltimateRequestTimeoutMs,
+                   changed.ultimateRequestTimeoutMs,
+                   "Once connected, how long a request may go without any progress, sending "
+                   "the tune or waiting for the device's answer, before flipSID gives up on "
+                   "that device. The device starts the tune before it answers, so this covers "
+                   "that too. A tune waits at most both timeouts together (at least 15 s) for "
+                   "the devices. 1 to 60 s, default 15 s.");
+        ImGui::EndTable();
     }
 
     ImGui::SeparatorText("Dropped files");

@@ -805,7 +805,10 @@ TEST_CASE("Player switches between reSIDfp and reSID")
 TEST_CASE("Player asks the settings lookup for each tune and subtune")
 {
     Rig rig;
-    RingSink sink(rig.output.ring(), 4.0);
+    // Two of the switches below catch up with what plays. At 4x real time a debug build
+    // barely gains on the sink (reSID emulates at about 3.7x with its filter, 4.6x without)
+    // and took longer than the timeout to switch.
+    RingSink sink(rig.output.ring(), switchSinkSpeed);
     Player& player = *rig.player;
     const auto data = makeSweepPsid();
 
