@@ -18,8 +18,8 @@ DESIGN section before starting a task.
 
 ## Lean and fast is a feature
 
-- **Size budget: under 5 MB** per platform (excluding HVSC). Say what a change
-  adds to the binary when it adds a dependency or a big feature.
+- **Size budget: about 5 MB** per platform (excluding HVSC), a target, not a hard
+  limit. Say what a change adds to the binary when it adds a dependency or a big feature.
 - **New dependencies need a reason**, and are discussed first. Prefer single-file or
   small C/C++ libraries. Libraries are **pinned git clones** in `lib/<name>/`, fetched by
   `lib/fetch_externals.sh` / `.cmd` (keep both scripts in sync). The clones are
