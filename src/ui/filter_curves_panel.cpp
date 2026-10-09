@@ -7,6 +7,7 @@
 #include <flipsid/engines/filter_curves.h>
 #include <flipsid/engines/lankila_presets.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/theme.h>
 
 #include <imgui.h>
 #include <implot.h>
@@ -127,15 +128,27 @@ ImVec4 withAlpha(ImVec4 color, float alpha)
     return color;
 }
 
-// The engine's curves in the theme's text colour, so they stand out from the chips' many.
+// The engine's curves (the theme's text colour by default), so they stand out from the
+// chips' many.
 ImVec4 profileColor()
 {
-    return ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    return themeColor(Color::CurveProfile);
 }
 
+// The inline graph's one chip.
 ImVec4 chipColor()
 {
-    return ImVec4(1.0f, 0.62f, 0.25f, 1.0f); // orange: the inline graph's one chip
+    return themeColor(Color::CurveChip);
+}
+
+ImVec4 otherChipColor()
+{
+    return themeColor(Color::CurveOther);
+}
+
+ImVec4 markerColor()
+{
+    return themeColor(Color::CurveMarker);
 }
 
 void setupCutoffAxes(ImPlotAxisFlags flags)
@@ -335,7 +348,7 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
 
         if (showPresets_) {
             const ImPlotSpec spec(ImPlotProp_LineColor,
-                                  ImGui::GetColorU32(withAlpha(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), 0.6f)),
+                                  ImGui::GetColorU32(withAlpha(otherChipColor(), 0.6f)),
                                   ImPlotProp_LineWeight, 1.0f);
             const auto plotPresets = [&](const auto& presets, const auto& cutoff) {
                 for (const auto& preset : presets) {
@@ -368,7 +381,7 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
             if (&curve == chip) {
                 spec = chipSpec; // the chip the profile's preset was fitted to
             } else if (curve.reference) {
-                spec.LineColor = withAlpha(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), 0.9f);
+                spec.LineColor = withAlpha(otherChipColor(), 0.9f);
                 spec.Marker = ImPlotMarker_Circle;
                 spec.MarkerSize = 2.5f;
             }
@@ -409,7 +422,7 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
                                                  : lankilaCutoffHz(lankila->mos8580, fcIndex)});
             }
             // The response graph's FC, which can be dragged here too.
-            if (ImPlot::DragLineX(0, &fc_, withAlpha(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), 0.8f),
+            if (ImPlot::DragLineX(0, &fc_, withAlpha(markerColor(), 0.8f),
                                   1.5f)) {
                 fc_ = std::clamp(std::round(fc_), 0.0, 2047.0);
             }
@@ -492,8 +505,8 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
                                     ImPlotProp_LineWeight, 2.5f));
         ImPlot::PlotInfLines("Cutoff", &cutoff, 1,
                              ImPlotSpec(ImPlotProp_LineColor,
-                                        ImGui::GetColorU32(withAlpha(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), 0.8f))));
-        ImPlot::TagX(cutoff, withAlpha(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), 0.8f), "%s",
+                                        ImGui::GetColorU32(withAlpha(markerColor(), 0.8f))));
+        ImPlot::TagX(cutoff, withAlpha(markerColor(), 0.8f), "%s",
                      cutoffText(cutoff).c_str());
         if (ImPlot::IsPlotHovered()) {
             const double mouseHz = std::clamp(ImPlot::GetPlotMousePos().x, 1.0, 100000.0);

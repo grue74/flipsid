@@ -26,7 +26,7 @@ bool setupContext(const char* iniPath, float contentScale)
         ImPlot::CreateContext();
     }
 
-    const bool fontsLoaded = loadFonts(*io.Fonts);
+    const bool fontsLoaded = loadFonts(*io.Fonts, currentTheme());
     applyTheme(contentScale);
     return fontsLoaded;
 }

@@ -35,6 +35,7 @@
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/player_frames.h>
 #include <flipsid/ui/settings_window.h>
+#include <flipsid/ui/theme_editor.h>
 #include <flipsid/ultimate/ultimate_service.h>
 
 #include <SDL3/SDL.h>
@@ -329,7 +330,23 @@ private:
     std::optional<ui::FrameScheduler::TimePoint> settingsSaveAt_;
     ui::SettingsWindow settingsWindow_;
     ui::SettingsStatus pathStatus_; // checkSettingsPaths()
-    // The top bar's banner (Settings::bannerPath) as an OpenGL texture; 0 for none.
+    // Themes (app_theme.cpp, DESIGN §5.8): flipSID's own themes/ beside the app, then the
+    // user's in the settings folder.
+    std::vector<std::filesystem::path> themeRoots() const;
+    void refreshThemes();
+    // Loads the theme (the built-in one for "" or one that's gone), its fonts and style,
+    // and decides about its banner; `ask` lets it ask (not at startup). Between frames.
+    void switchTheme(const std::string& id, bool ask);
+    void applyThemeCommands(const ui::Commands& commands);
+    void applyThemeEdits(const ui::ThemeEditorCommands& edits);
+    // The current theme's entry in themes_ (the built-in one's when it's gone).
+    ui::ThemeEntry currentThemeEntry() const;
+    ui::ThemeEditor themeEditor_;
+    std::vector<ui::ThemeEntry> themes_;
+    std::string themeBannerPath_; // the current theme's banner (UTF-8); empty: none
+    bool useThemeBanner_ = false; // shown instead of flipSID's own
+    // The top bar's banner (Settings::bannerPath, else the theme's when useThemeBanner_)
+    // as an OpenGL texture; 0 for none.
     void loadBanner();
     unsigned bannerTexture_ = 0;
     ui::PathStatus bannerStatus_;

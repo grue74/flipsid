@@ -4,6 +4,7 @@
 
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/theme.h>
 
 #include <imgui_internal.h> // ImFormatString
 
@@ -79,7 +80,7 @@ bool segmented(const char* id, int& selected, std::span<const char* const> label
                     // The caller may have pushed a heading font for the labels; tooltips
                     // are body text. Its own scope: the font has to be popped before the
                     // tooltip window ends.
-                    ScopedFont body(fonts().regular, bodyFontSize);
+                    ScopedFont body(fonts().text, fonts().textSize);
                     const auto index = static_cast<std::size_t>(i);
                     const char* dim = index < technical.size() ? technical[index] : nullptr;
                     tooltipText(tooltips[index], dim != nullptr ? dim : "");
@@ -440,7 +441,7 @@ const char* shortcutLabel(char key)
 
 ImVec4 errorColor()
 {
-    return ImVec4(0.95f, 0.45f, 0.40f, 1.0f);
+    return themeColor(Color::Error);
 }
 
 void drawHeart(ImDrawList* draw, ImVec2 center, float size, ImU32 color, bool filled)
@@ -468,8 +469,7 @@ void drawHeart(ImDrawList* draw, ImVec2 center, float size, ImU32 color, bool fi
 
 ImU32 likedColor()
 {
-    // The text's: the heart reads as part of the line, not as a warning.
-    return ImGui::GetColorU32(ImGuiCol_Text);
+    return themeColorU32(Color::Liked);
 }
 
 bool heartToggle(const char* id, bool liked, const char* tooltip)
@@ -490,10 +490,7 @@ bool heartToggle(const char* id, bool liked, const char* tooltip)
 
 ImVec4 playingColor()
 {
-    const ImVec4 accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
-    constexpr float lighter = 0.35f; // of the way to white
-    return ImVec4(accent.x + (1.0f - accent.x) * lighter, accent.y + (1.0f - accent.y) * lighter,
-                  accent.z + (1.0f - accent.z) * lighter, 1.0f);
+    return themeColor(Color::Playing);
 }
 
 void drawPlayMark(float left, float width, float y)

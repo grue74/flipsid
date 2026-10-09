@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "Paper",
+  "author": "flipSID",
+  "base": {
+    "background": "#e1e4e8",
+    "surface": "#f7f8fa",
+    "text": "#1c1f24",
+    "accent": "#2563eb",
+    "highlight": "#0e7c66",
+    "warning": "#a86200",
+    "error": "#c62828"
+  },
+  "metrics": {"rounding.window": 6, "rounding.frame": 4, "rounding.tab": 4, "rounding.popup": 6}
+}

@@ -6,6 +6,7 @@
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/main_window.h>
+#include <flipsid/ui/theme.h>
 #include <flipsid/ui/settings_window.h>
 
 #include <imgui.h>
@@ -306,7 +307,85 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
 #endif
 
     drawUltimateQuestion(output, commands);
+    drawThemeBannerQuestion(commands);
     return commands;
+}
+
+void MainWindow::drawThemeMenu(Commands& commands)
+{
+    // The list is read again as the menu opens, so a theme folder just copied in shows up.
+    const bool wasOpen = ImGui::IsPopupOpen("Theme", ImGuiPopupFlags_AnyPopupLevel);
+    if (!ImGui::BeginMenu("Theme")) {
+        return;
+    }
+    if (!wasOpen) {
+        commands.listThemes = true;
+    }
+    for (const ThemeEntry& theme : themes_) {
+        ImGui::PushID(theme.id.c_str());
+        const bool current = theme.id == currentTheme_;
+        if (ImGui::MenuItem(theme.name.c_str(), nullptr, current, !themesLocked_ || current) &&
+            !current) {
+            commands.theme = theme.id;
+        }
+        if (themesLocked_ && !current) {
+            ImGui::SetItemTooltip("Save or revert the theme being edited first");
+            ImGui::PopID();
+            continue;
+        }
+        if (!theme.author.empty() || theme.userTheme) {
+            std::string tip = theme.author.empty() ? std::string() : "By " + theme.author;
+            if (theme.userTheme) {
+                tip += tip.empty() ? "In your themes folder" : ", in your themes folder";
+            }
+            ImGui::SetItemTooltip("%s", tip.c_str());
+        }
+        ImGui::PopID();
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Edit Theme\xE2\x80\xA6")) {
+        commands.editTheme = true;
+    }
+    if (ImGui::MenuItem("Open Themes Folder")) {
+        commands.openThemesFolder = true;
+    }
+    ImGui::SetItemTooltip("Where your own themes go: a folder each, with its theme.json");
+    ImGui::EndMenu();
+}
+
+void MainWindow::drawThemeBannerQuestion(Commands& commands)
+{
+    constexpr const char* popup = "Theme banner";
+    if (themeBannerQuestion_ && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        ImGui::OpenPopup(popup);
+        themeBannerRemember_ = false;
+    }
+    if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    const auto answer = [&](bool use) {
+        commands.useThemeBanner = use;
+        commands.themeBannerRemember = themeBannerRemember_;
+        themeBannerQuestion_.reset();
+        ImGui::CloseCurrentPopup();
+    };
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+    ImGui::Text("The %s theme has a banner of its own. Show it instead of flipSID's?",
+                themeBannerQuestion_ ? themeBannerQuestion_->c_str() : "");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Checkbox("Remember this choice", &themeBannerRemember_);
+    ImGui::SetItemTooltip("For every theme with a banner. A banner of your own, set in "
+                          "Settings, always wins over a theme's.");
+    ImGui::Spacing();
+    if (ImGui::Button("Use the theme's")) {
+        answer(true);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Keep flipSID's") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        answer(false);
+    }
+    ImGui::EndPopup();
 }
 
 namespace {
@@ -580,6 +659,7 @@ void MainWindow::drawMenuBar(Commands& commands)
             toggleSide(Side::Info);
         }
         ImGui::Separator();
+        drawThemeMenu(commands);
         if (ImGui::MenuItem("Reset Layout")) {
             resetLayout_ = true;
         }
@@ -645,7 +725,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         const PlayingStatus playing = playingStatus(player, profiles.playing);
         const bool comparing = !profiles.playing.comparingId.empty() && player.tuneHeard;
         if (comparing) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram));
+            ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
         }
         if (ImGui::Selectable(playing.line.c_str(), false, ImGuiSelectableFlags_None,
                               ImGui::CalcTextSize(playing.line.c_str()))) {

@@ -626,6 +626,8 @@ bool App::initVideo(bool visible, const char* iniPath)
     if (!ui::setupContext(iniPath, contentScale_)) {
         logWarn("an embedded font failed to load; using ImGui's own");
     }
+    refreshThemes();
+    switchTheme(settings_.theme, false);
     if (!ImGui_ImplSDL3_InitForOpenGL(window_, gl_)) {
         fatal("Couldn't set up Dear ImGui's SDL3 backend.");
         return false;
@@ -665,7 +667,8 @@ void App::loadBanner()
     }
     mainWindow_.setBanner(ImTextureID_Invalid, 0, 0);
     bannerStatus_ = {};
-    const std::string& path = settings_.bannerPath;
+    const bool themes = settings_.bannerPath.empty() && useThemeBanner_ && !themeBannerPath_.empty();
+    const std::string& path = themes ? themeBannerPath_ : settings_.bannerPath;
     if (!imguiBackends_) {
         return;
     }
@@ -714,8 +717,8 @@ void App::loadBanner()
     gl.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rgba->w, rgba->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba->pixels);
     gl.pixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     char text[64];
-    std::snprintf(text, sizeof(text), "%s%d \xC3\x97 %d pixels", path.empty() ? "flipSID's own, " : "",
-                  rgba->w, rgba->h);
+    std::snprintf(text, sizeof(text), "%s%d \xC3\x97 %d pixels",
+                  path.empty() ? "flipSID's own, " : themes ? "the theme's, " : "", rgba->w, rgba->h);
     bannerStatus_ = {text, false};
     mainWindow_.setBanner(static_cast<ImTextureID>(texture), rgba->w, rgba->h,
                           settings_.bannerEdgeToEdge && !path.empty());
@@ -1234,6 +1237,29 @@ void App::runDebugAction()
         addFilesToPlaylist({action.substr(5)}, settings_.playDropped, std::nullopt, std::nullopt);
     } else if (action == "settings") {
         commands.openSettings = true;
+    } else if (action.starts_with("theme:")) {
+        // View > Theme's item for the theme in this folder ("theme:" for the built-in one).
+        commands.listThemes = true;
+        commands.theme = action.substr(6);
+    } else if (action == "edittheme") {
+        commands.editTheme = true;
+    } else if (action.starts_with("themesection:")) {
+        // The editor's tab in front: easy, advanced, fonts, banner or metrics.
+        constexpr std::string_view sections[] = {"easy", "advanced", "fonts", "banner", "metrics"};
+        for (int i = 0; i < 5; ++i) {
+            if (action.substr(13) == sections[i]) {
+                themeEditor_.showSection(static_cast<ui::ThemeEditor::Section>(i));
+            }
+        }
+    } else if (action.starts_with("themeaccent:")) {
+        // The editor's Easy accent, as a pick would set it ("themeaccent:#rrggbb").
+        if (const auto color = ui::parseHexColor(action.substr(12)); color && themeEditor_.isOpen()) {
+            themeEditor_.setBase(ui::BaseColor::Accent, *color);
+        }
+    } else if (action.starts_with("themebanner:")) {
+        // The theme banner question's answer: use, keep, and either with ":remember".
+        commands.useThemeBanner = action.starts_with("themebanner:use");
+        commands.themeBannerRemember = action.ends_with(":remember");
     } else if (action == "forever") {
         commands.playForever = !settings_.playForever;
     } else if (action.starts_with("browserfilter:")) {
@@ -1541,6 +1567,7 @@ void App::renderFrame()
                          libraryView(), profilesView(snapshot));
     const ui::SettingsEdits settingsEdits =
         settingsWindow_.draw(settings_, settingsStatus(snapshot));
+    const ui::ThemeEditorCommands themeEdits = themeEditor_.draw();
     ImGui::Render();
 
     int width = 0;
@@ -1578,6 +1605,7 @@ void App::renderFrame()
 
     applyCommands(commands, snapshot);
     applySettingsEdits(settingsEdits, snapshot);
+    applyThemeEdits(themeEdits);
     notePanels();
 }
 
@@ -1597,6 +1625,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     applyLibraryCommands(c);
     applyProfileCommands(c);
     applyUltimateCommands(c);
+    applyThemeCommands(c);
     // What the panels change is kept for the next launch.
     if (c.volume || c.muted || c.device) {
         settings_.volume = c.volume.value_or(settings_.volume);

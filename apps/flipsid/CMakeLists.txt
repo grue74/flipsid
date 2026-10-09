@@ -23,6 +23,7 @@ add_executable(flipsid
     app_profiles.cpp
     app_settings.cpp
     app_song_end.cpp
+    app_theme.cpp
     app_ultimate.cpp
     main.cpp
     reveal.cpp
@@ -59,6 +60,27 @@ else()
     add_custom_command(TARGET flipsid POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:flipsid>/roms/C64"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${romFiles} "$<TARGET_FILE_DIR:flipsid>/roms/C64"
+        VERBATIM)
+endif()
+
+# The built-in themes (DESIGN §5.8): a folder each in assets/themes/, with its theme.json
+# and fonts, shipped as files beside the app like the ROMs. macOS: Resources/themes/;
+# elsewhere themes/ next to the executable. Re-run CMake after adding a file.
+set(themeDir "${PROJECT_SOURCE_DIR}/assets/themes")
+file(GLOB_RECURSE themeFiles CONFIGURE_DEPENDS "${themeDir}/*")
+list(FILTER themeFiles EXCLUDE REGEX "/\\.[^/]*$")
+list(FILTER themeFiles EXCLUDE REGEX "/README\\.md$")
+if(APPLE)
+    foreach(file IN LISTS themeFiles)
+        file(RELATIVE_PATH relative "${themeDir}" "${file}")
+        get_filename_component(subdir "${relative}" DIRECTORY)
+        target_sources(flipsid PRIVATE "${file}")
+        set_source_files_properties("${file}" PROPERTIES
+            MACOSX_PACKAGE_LOCATION "Resources/themes/${subdir}")
+    endforeach()
+elseif(themeFiles)
+    add_custom_command(TARGET flipsid POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${themeDir}" "$<TARGET_FILE_DIR:flipsid>/themes"
         VERBATIM)
 endif()
 

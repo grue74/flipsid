@@ -56,6 +56,10 @@ struct WindowPlacement {
 // the device (turned off, another address, removed) (DESIGN §7.1). Reset stops it.
 enum class UltimateQuit : std::uint8_t { Reset, KeepPlaying, Ask };
 
+// Whether a theme's banner replaces flipSID's own (DESIGN §5.8). The user's own banner
+// always wins.
+enum class ThemeBanner : std::uint8_t { Ask, Always, Never };
+
 // An Ultimate device the user added (DESIGN §7.1).
 struct UltimateDeviceSettings {
     std::string id;       // stable, assigned when added (e.g. 8 hex chars); files merge by it
@@ -122,6 +126,12 @@ struct Settings {
     // The user's banner fills the bar's whole height and reaches its right edge, without
     // the bar's margins. flipSID's own keeps them.
     bool bannerEdgeToEdge = false;
+    // The theme (DESIGN §5.8): its folder's name in themes/; empty for the built-in one.
+    std::string theme;
+    ThemeBanner themeBanner = ThemeBanner::Ask;
+    // The theme whose banner the user said yes to without "remember": used while that
+    // theme is the one, asked again for another.
+    std::string themeBannerAccepted;
     // Which panels are open, by panel name. A panel that isn't listed is open.
     std::map<std::string, bool> panels;
     WindowPlacement window;

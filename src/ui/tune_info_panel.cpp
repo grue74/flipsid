@@ -62,7 +62,7 @@ void drawDetailRows(const char* id, const std::vector<DetailRow>& rows, float la
         widgets::rowLabel(row.label.c_str());
         ImGui::PushID(static_cast<int>(i));
         if (row.mono) {
-            ImGui::PushFont(fonts().mono, monoFontSize);
+            ImGui::PushFont(fonts().mono, fonts().monoSize);
         }
         if (row.dim) {
             dimWrapped(row.value);
@@ -90,7 +90,7 @@ void drawStil(const char* id, const std::vector<StilSection>& sections, float la
         const StilSection& section = sections[i];
         if (!section.heading.empty()) {
             ImGui::Spacing();
-            ScopedFont heading(fonts().semiBold);
+            ScopedFont heading(fonts().heading);
             ImGui::TextUnformatted(section.heading.c_str());
         }
         ImGui::PushID(static_cast<int>(i));
@@ -299,7 +299,7 @@ void TuneInfoPanel::drawHeart(const LibraryView& library, const PlayerSnapshot& 
         ImGui::OpenPopup("##likeSubtunes");
     }
     if (ImGui::BeginPopup("##likeSubtunes")) {
-        ScopedFont body(fonts().regular, bodyFontSize);
+        ScopedFont body(fonts().text, fonts().textSize);
         if (auto like = likeSubtuneItems(*liked, *index_, *tune, file)) {
             commands.like = std::move(like);
         }
@@ -341,7 +341,7 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     }
 
     {
-        ScopedFont title(fonts().semiBold, titleFontSize);
+        ScopedFont title(fonts().heading, fonts().titleSize);
         if (isUnknownText(details_.title)) {
             dimWrapped(details_.title);
         } else {

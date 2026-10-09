@@ -22,6 +22,8 @@ add_library(flipsid_ui STATIC
     selection.cpp
     settings_window.cpp
     theme.cpp
+    theme_editor.cpp
+    theme_file.cpp
     top_bar.cpp
     tune_details.cpp
     tune_info_panel.cpp

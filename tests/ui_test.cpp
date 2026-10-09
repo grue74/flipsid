@@ -75,13 +75,13 @@ TEST_CASE("ui: the embedded fonts load and have the glyphs the UI needs")
     HeadlessImGui imgui;
     REQUIRE(imgui.fontsLoaded);
     const Fonts& f = fonts();
-    REQUIRE(f.regular != nullptr);
-    REQUIRE(f.semiBold != nullptr);
+    REQUIRE(f.text != nullptr);
+    REQUIRE(f.heading != nullptr);
     REQUIRE(f.mono != nullptr);
-    CHECK(ImGui::GetIO().Fonts->Fonts[0] == f.regular); // the default font
+    CHECK(ImGui::GetIO().Fonts->Fonts[0] == f.text); // the default font
 
     // Latin-1, Latin Extended-A and UI symbols are in the subsets (DESIGN §5.5).
-    for (ImFont* font : {f.regular, f.semiBold, f.mono}) {
+    for (ImFont* font : {f.text, f.heading, f.mono}) {
         CHECK(font->IsGlyphInFont(ImWchar{'A'}));
         CHECK(font->IsGlyphInFont(ImWchar{0x00e4})); // a with diaeresis
         CHECK(font->IsGlyphInFont(ImWchar{0x0161})); // s with caron
@@ -94,11 +94,11 @@ TEST_CASE("ui: digits have one width (tabular) and the mono font is monospaced")
 {
     HeadlessImGui imgui;
     const Fonts& f = fonts();
-    ImFontBaked* inter = f.regular->GetFontBaked(bodyFontSize);
+    ImFontBaked* inter = f.text->GetFontBaked(fonts().textSize);
     CHECK(inter->GetCharAdvance('1') == doctest::Approx(inter->GetCharAdvance('0')));
     CHECK(inter->GetCharAdvance('1') == doctest::Approx(inter->GetCharAdvance('8')));
 
-    ImFontBaked* mono = f.mono->GetFontBaked(monoFontSize);
+    ImFontBaked* mono = f.mono->GetFontBaked(fonts().monoSize);
     CHECK(mono->GetCharAdvance('i') == doctest::Approx(mono->GetCharAdvance('W')));
 }
 
@@ -106,7 +106,7 @@ TEST_CASE("ui: the theme scales sizes, not the base font size")
 {
     HeadlessImGui imgui(1.5f);
     const ImGuiStyle& style = ImGui::GetStyle();
-    CHECK(style.FontSizeBase == doctest::Approx(bodyFontSize));
+    CHECK(style.FontSizeBase == doctest::Approx(fonts().textSize));
     CHECK(style.FontScaleDpi == doctest::Approx(1.5f));
     CHECK(style.WindowPadding.x == doctest::Approx(15.0f));
 

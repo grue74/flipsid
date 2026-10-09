@@ -3144,10 +3144,10 @@ should be able to dress it as the party's own.
   built-in default, so a theme can be as short as a few base colours.
 - **Colours**: every colour flipSID draws, by a stable token name: all of ImGui's style
   colours (`window.bg`, `text`, `button.hovered`, …), ImPlot's, and flipSID's own from
-  the custom renderers: the top bar's display (digits, background, unlit segments), the
-  seek bar, the playing and liked marks, selection, errors and warnings, the filter
-  curves' lines, and later the visuals. The colours now scattered through the UI code
-  (`theme.cpp`, `widgets.cpp`, `top_bar.cpp`, …) move into one theme struct first.
+  the custom renderers: the top bar's display (background, border, text, dim text,
+  digits), the playing and liked marks, errors and warnings, the filter curves' lines,
+  and later the visuals. The seek bar and selection use ImGui's own tokens (frame,
+  slider grab, header).
 - **Fonts**, by role: UI text, headings, monospace (addresses, MD5s), the display, and an
   "effect" font for big titles. Each is a file in the theme folder (TTF/OTF) or one of
   the built-in fonts (Inter, JetBrains Mono), with a size. A missing file falls back to
@@ -3159,13 +3159,29 @@ should be able to dress it as the party's own.
   corners and hard edges).
 
 **Theme editor** (#273)
-- A floating window that can be moved anywhere, over or beside the main window. It's
+- A floating window that can be moved anywhere over the main window (not beside it:
+  flipSID has no ImGui multi-viewports, so windows stay inside the main one). It's
   WYSIWYG: dragging a colour changes the UI at once.
 - **Easy mode**: a handful of base colours (background, surface, text, accent,
   highlight, warning, error, …). Everything else is derived from them.
 - **Advanced**: every token listed by area, each showing whether it's derived or set.
   Any one can be overridden; "Use default" goes back to the derived value.
 - New, duplicate, rename, save, revert, and open the theme's folder.
+
+**Decided with the user (2026-10-09)**
+- FreeType (#139) is deferred: themes load their TTF/OTF files with ImGui's built-in
+  rasterizer, and pixel fonts are drawn at integer sizes. FreeType comes back if pixel
+  fonts look soft.
+- The theme picker is a **View > Theme** submenu, with "Edit Theme…" at its bottom to
+  open the editor. Settings has no theme section.
+- **Styling only**: themes set ImGui's colours, fonts and style metrics. No custom
+  effects on top of ImGui's rendering (glow, scanlines, hard shadows, circuit-board
+  margins).
+- The new default is picked from **2–3 light and 2–3 dark candidates**, by screenshots.
+  Today's look is **replaced**, not kept as a theme (it's #272's reference for "no
+  visible change", then it goes).
+- ZOO 2026 ships with plain **Sixtyfour** (OFL) as its effect font and **no banner**
+  until the organisers agree to their artwork.
 
 **Built-in themes** (#274): a new default look, plus two party themes made from the
 PartyMan instances' CSS (read 2026-10-08):
@@ -3175,13 +3191,74 @@ PartyMan instances' CSS (read 2026-10-08):
 | Alumni (green phosphor) | terwiz50.tervala.net, colours after the Alumni demo group, without the site's top-left image | dark: background `#000100`, panel `#051107`, raised `#0a1c0c`, accent `#20e000` (hover `#5cff3d`, ink `#001a00`), text `#90ff90`, strong `#d0ffd0`, muted `#5fa862`, borders accent at 35 %/16 %, danger `#ff5a4f`, warning `#ffd23f`, info `#3fd8ff`; a light "printed on paper" variant exists | Silkscreen (pixel, headings), JetBrains Mono (everything else); both OFL |
 | ZOO 2026 (Hard Day's Ware) | partyman.zooparty.org | orange `#fc990a`, cyan `#00ceff` (keys, selected, black text on it), deep blue `#25729c` (active, links), yellow `#f5d063` (hover, warnings), brown `#865417` (titles), black/white surfaces; dark mode black with text `#e4e7ea`, muted `#a3acb5`, cyan links, orange titles; square corners, hard shadows | IBM Plex Sans (text), IBM Plex Mono (labels), "ZOO Pixel" (Sixtyfour redrawn, effect only); all OFL |
 
-- Which one becomes the default, or a third new look, is the user's choice. **[OPEN]**
+- The default is one of the light or dark candidates, picked by the user from
+  screenshots. **[OPEN]** until they pick.
 - The fonts are OFL and can ship in the theme folders (sizes to check against the 5 MB
-  budget: they're files beside the app, not in the binary). The ZOO banner strip and the
-  googly-eyes logo are the party's artwork: ask the organisers before shipping them.
-  **[OPEN]**
-- Not everything in the CSS carries over: glow, scanlines and the circuit-board margins
-  would need custom drawing; to decide per effect.
+  budget: they're files beside the app, not in the binary). The ZOO banner strip, the
+  googly-eyes logo and "ZOO Pixel" are the party's artwork: they ship only once the
+  organisers agree. **[OPEN]**
+- The CSS's glow, scanlines, hard shadows and circuit-board margins don't carry over
+  (styling only, above). ZOO keeps its square corners.
+
+**As built (2026-10-09)** (#272, #217, #273, #274; tested headless and by screenshots,
+not yet by the user)
+- `ui/theme.h`: one `Theme` struct with 7 base colours, 94 colour tokens (64 ImGui, 16
+  ImPlot, 14 flipSID's), 5 font roles and 22 style metrics (`padding.window`,
+  `rounding.frame`, `border.tab`, …). `deriveColors()` makes every token from the base
+  colours. Tinted backgrounds under text (buttons, headers, tabs) keep a WCAG contrast of
+  4.5 with the text: all of them scale down together toward the surface, so a bright
+  accent under light text (Alumni's `#20e000`) stays a tint and hovered/active stay
+  apart. ImPlot's tokens derive to "auto" (ImPlot's own from ImGui's colours).
+- The M1 look reproduced as the compiled-in theme ("flipSID M1": its base colours plus
+  overrides for what ImGui's dark style doesn't derive), checked by a pixel diff of
+  before/after screenshots (only the seek position and the load % differed). It's the
+  fallback until the default is picked; then the picked one is compiled in instead and
+  M1 goes.
+- `ui/theme_file.h`: `theme.json` as in the header's example: `base`, `colors` (token
+  overrides, `#rrggbb` or `#rrggbbaa`), `fonts` (`file` and/or `builtin`, `size` 6–96),
+  `banner`, `metrics` (0–64; pairs as `[x, y]`). Paths must stay inside the folder (no
+  absolute paths, drive letters, backslashes or `..`). Bad values are notes in the log;
+  a newer `schema` or a file that isn't JSON leaves the theme out.
+- Theme folders: `Resources/themes/` in the macOS bundle, `themes/` beside the
+  executable elsewhere (`../share/flipsid/themes/` on a Linux install), then
+  `<settings>/themes/`; a user folder with the same name replaces flipSID's. The list is
+  read again each time View > Theme opens.
+- Fonts: a font file of the theme's is checked for a TTF/OTF header (ImGui asserts on
+  anything else), and the role's built-in font is merged behind it for the glyphs it
+  lacks (none of the theme fonts has the UI's ▶). A font several roles use is one
+  `ImFont`; a size change needs no reload. Switching themes rebuilds the atlas between
+  frames.
+- Settings (`ui`): `theme` (the folder name; null for the built-in one),
+  `themeBanner` (`ask`, `always`, `never`) and `themeBannerAccepted` (the theme whose
+  banner the user said yes to without "remember"). The question comes on switching, not
+  at startup.
+- Editor (View > Theme > Edit Theme…): Name and Author fields; Save (Save as New… for
+  flipSID's own themes, which go to `<settings>/themes/<id>/` with their files copied),
+  Revert, Duplicate…, New… (from the built-in theme), Open Folder; tabs Easy (base
+  colours), Advanced (tokens by area with a filter, derived or set, "Use default"),
+  Fonts (built-in fonts and the folder's TTF/OTF files, size), Banner (the folder's
+  PNG/BMP files) and Metrics. Closing with unsaved changes asks Save / Discard / Cancel;
+  View > Theme can't switch while there are some.
+- Built-in themes in `assets/themes/`: four default candidates on the built-in fonts,
+  dark **Graphite**, **Basic Blue** (C64 blue-violet, the display as the C64's screen)
+  and **SID Chip** (charcoal, gold, a red LED display), and light **Paper**; plus **Alumni**
+  (Silkscreen headings, JetBrains Mono text, square corners, framed controls) and
+  **ZOO 2026** (dark: black, deep-blue controls, orange marks, cyan display; IBM Plex
+  Sans/Mono, Sixtyfour as the effect font, square corners). Of the six candidates first
+  made, the user kept these four and dropped light Breadbin (C64 beige) and Mint
+  (2026-10-09). ZOO 2026 stays, with its fonts, but its look is still thin: to improve
+  later (#284).
+- `tools/fonts/update_theme_fonts.sh` fetches the theme fonts from pinned sources:
+  Silkscreen (13 KB) and Sixtyfour (20 KB, its variable font's default instance) are
+  Latin subsets like the UI fonts. **IBM Plex has the Reserved Font Name "Plex"**, so a
+  subset couldn't keep the name: IBM's static files ship unmodified, 576 KB for Sans
+  Regular, Sans SemiBold and Mono Regular, which OFL allows. A renamed subset would be
+  about 100 KB. Kept as is (the user, 2026-10-09: the fonts are worth having).
+- Size (macOS release, one architecture): the binary grows 116 KB (4,264,200 →
+  4,380,680 bytes) for the theme code and the editor; the six theme folders are about
+  650 KB beside it, 596 KB of that ZOO 2026's fonts.
+- Not built: the effect role isn't used by any panel yet (big titles come with the
+  visuals); ImPlot tokens are "auto" in every built-in theme.
 
 ## 6. Milestones (proposed)
 
@@ -3621,6 +3698,11 @@ nothing tested on hardware:
   legends, zoom and hover would all be ours to write.
 - **Audio**: miniaudio instead of SDL audio (the user's bad experience with SDL2/SDL3
   audio).
+- **Themes** (2026-10-09, §5.8): styling ImGui only (colours, fonts, metrics), no custom
+  effects; ImGui's own font rasterizer, FreeType deferred; one theme struct with derived
+  colours and per-token overrides rather than a full colour list per theme, so a theme
+  can be a few lines and still cover new tokens. Theme fonts as files beside the app,
+  not compiled in.
 - **No plugins**: see §2.3.
 - **Default engine**: reSIDfp over classic reSID 1.0 (2026-10-05), by A/B listening to
   nine tunes at matched loudness (§2.4). The difference was clear on a couple of them,
@@ -3934,8 +4016,9 @@ most worth a look. Each names the section with the details.
 
 **UI**
 
-- Themes (§5.8): which look becomes the default (a new one, Alumni or ZOO 2026), and
-  whether the ZOO organisers allow shipping their banner artwork. **[OPEN]**
+- Themes (§5.8): which of the four candidates (Graphite, Basic Blue, SID Chip, Paper)
+  becomes the default, and whether the ZOO organisers allow shipping their banner
+  artwork and ZOO Pixel. **[OPEN]**
 - Settings directory named `flipSID`, and the log's format and launch-time rotation
   (§4.5). **[PROPOSED]**
 - The M1 window: ImGui's dark style with neutral greys, the default panel layout, and

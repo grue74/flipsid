@@ -1,36 +1,46 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The UI fonts (DESIGN §5.5), compiled into the binary: Inter Regular for text, Inter
-// SemiBold for headings, JetBrains Mono for tabular data (addresses, MD5s, registers).
+// The UI fonts by role (DESIGN §5.5, §5.8): the theme picks a font and a size for each of
+// text, headings, monospace (addresses, MD5s, registers), the display and effects. The
+// built-in ones are compiled into the binary: Inter Regular and SemiBold, JetBrains Mono.
 //
 // ImGui 1.92 renders fonts at any size on demand, so each font is loaded once and sizes
-// are picked per use: PushFont(fonts().mono, monoFontSize). Sizes are in unscaled pixels;
-// ImGui multiplies them by style.FontScaleDpi (the display's content scale, see theme.h)
-// and rasterizes at the framebuffer density, so Retina and 150 % displays get crisp text
-// without separate atlases.
+// are picked per use: PushFont(fonts().mono, fonts().monoSize). Sizes are in unscaled
+// pixels; ImGui multiplies them by style.FontScaleDpi (the display's content scale, see
+// theme.h) and rasterizes at the framebuffer density, so Retina and 150 % displays get
+// crisp text without separate atlases.
 
 #pragma once
 
 #include <imgui.h>
 
+#include <string>
+#include <vector>
+
 namespace flipsid::ui {
 
-inline constexpr float bodyFontSize = 15.0f;
-inline constexpr float headingFontSize = 17.0f;
-inline constexpr float titleFontSize = 21.0f;
-// JetBrains Mono looks bigger than Inter at the same pixel size (wider glyphs).
-inline constexpr float monoFontSize = 14.0f;
+struct Theme;
 
 struct Fonts {
-    ImFont* regular = nullptr; // also ImGui's default font
-    ImFont* semiBold = nullptr;
+    ImFont* text = nullptr; // also ImGui's default font
+    ImFont* heading = nullptr;
     ImFont* mono = nullptr;
+    ImFont* display = nullptr;
+    ImFont* effect = nullptr;
+    // The current theme's sizes (applyTheme()).
+    float textSize = 15.0f;
+    float headingSize = 17.0f;
+    float titleSize = 21.0f; // the heading font, larger
+    float monoSize = 14.0f;
+    float displaySize = 30.45f;
+    float effectSize = 21.0f;
 };
 
-// Adds the embedded fonts to the atlas, Inter Regular first so it becomes the default.
-// Returns false if one fails to load (a corrupt embed); ImGui then falls back to its own
-// font for the missing ones.
-bool loadFonts(ImFontAtlas& atlas);
+// Puts the theme's fonts in the atlas, replacing those an earlier call added, the text
+// font first so it becomes the default. A font used by several roles is loaded once.
+// A font file that's missing or unreadable falls back to the role's built-in font, with a
+// note. Returns false if any font failed. Between frames only.
+bool loadFonts(ImFontAtlas& atlas, const Theme& theme, std::vector<std::string>* notes = nullptr);
 
 // The fonts loadFonts() added to the current ImGui context's atlas.
 const Fonts& fonts();
@@ -43,5 +53,10 @@ public:
     ScopedFont(const ScopedFont&) = delete;
     ScopedFont& operator=(const ScopedFont&) = delete;
 };
+
+namespace detail {
+// applyTheme() sets the sizes.
+Fonts& mutableFonts();
+} // namespace detail
 
 } // namespace flipsid::ui

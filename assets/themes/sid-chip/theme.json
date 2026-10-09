@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "SID Chip",
+  "author": "flipSID",
+  "base": {
+    "background": "#0d0d0d",
+    "surface": "#191919",
+    "text": "#ece6da",
+    "accent": "#c9a23f",
+    "highlight": "#ff4b3a",
+    "warning": "#ff9f1c",
+    "error": "#ff5577"
+  },
+  "colors": {
+    "display.bg": "#050505",
+    "playing": "#e8c565"
+  },
+  "metrics": {"rounding.window": 2, "rounding.frame": 2, "rounding.tab": 2, "rounding.popup": 2, "rounding.grab": 2}
+}

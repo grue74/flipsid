@@ -13,6 +13,7 @@
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/main_window.h>
+#include <flipsid/ui/theme.h>
 
 #include <imgui.h>
 #include <imgui_internal.h> // ImGuiComboFlags_CustomPreview, BeginComboPreview()
@@ -787,7 +788,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         // Save, Save as new and Revert: what to do with the changes.
         if (modified) {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Modified");
+            ImGui::TextColored(themeColor(Color::Warning), "Modified");
             ImGui::SameLine();
             // A model change mustn't leave its old model without a profile.
             const bool keepsModel = saved == nullptr || saved->model == profile.model ||
@@ -825,7 +826,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         ImGui::Spacing();
 
         {
-            ScopedFont heading(fonts().semiBold, headingFontSize);
+            ScopedFont heading(fonts().heading, fonts().headingSize);
             static constexpr const char* engines[] = {"reSIDfp", "reSID", "Lankila"};
             static_assert(std::size(engines) == allEngines.size());
             static constexpr const char* tooltips[] = {
@@ -861,7 +862,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             textDim("Switching\xE2\x80\xA6 the new engine is catching up with the tune.");
         } else if (!view.playing.comparingId.empty()) {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram),
+            ImGui::TextColored(themeColor(Color::Warning),
                                "Comparing: playing \"%.*s\".",
                                static_cast<int>(view.playing.comparingName.size()),
                                view.playing.comparingName.data());

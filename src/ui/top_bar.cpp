@@ -10,6 +10,7 @@
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/main_window.h>
+#include <flipsid/ui/theme.h>
 
 #include <imgui.h>
 #include <imgui_internal.h> // BeginViewportSideBar(), RenderTextEllipsis()
@@ -24,10 +25,6 @@ namespace {
 
 using widgets::Icon;
 
-// The display: darker than the panels, with its time in a phosphor green.
-constexpr ImVec4 displayBackground{0.045f, 0.050f, 0.055f, 1.0f};
-constexpr ImVec4 displayDigits{0.55f, 0.93f, 0.82f, 1.0f};
-constexpr float timeFontSize = titleFontSize * 1.45f;
 
 // The widest `ms` can get as m:ss in its number of digits, so what's laid out around the
 // time doesn't move as it counts.
@@ -64,11 +61,11 @@ DisplayMetrics displayMetrics()
     DisplayMetrics m;
     m.body = ImGui::GetTextLineHeight();
     {
-        ScopedFont font(fonts().semiBold, headingFontSize);
+        ScopedFont font(fonts().heading, fonts().headingSize);
         m.heading = ImGui::GetTextLineHeight();
     }
     {
-        ScopedFont font(fonts().mono, timeFontSize);
+        ScopedFont font(fonts().display, fonts().displaySize);
         m.time = ImGui::GetTextLineHeight();
     }
     const ImGuiStyle& style = ImGui::GetStyle();
@@ -328,14 +325,14 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
     const ImVec2 pad = metrics.padding;
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const float rounding = style.FrameRounding * 2.0f;
-    draw->AddRectFilled(min, max, ImGui::GetColorU32(displayBackground), rounding);
-    draw->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_Border), rounding);
+    draw->AddRectFilled(min, max, themeColorU32(Color::DisplayBg), rounding);
+    draw->AddRect(min, max, themeColorU32(Color::DisplayBorder), rounding);
     draw->PushClipRect(min, max, true);
 
     const TuneInfo* tune = player.tune.get();
     const bool loaded = tune != nullptr;
-    const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
-    const ImU32 dimColor = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    const ImU32 textColor = themeColorU32(Color::DisplayText);
+    const ImU32 dimColor = themeColorU32(Color::DisplayTextDim);
     const float height = max.y - min.y;
 
     // Right: the time, big, and under it the length or what's going on.
@@ -359,7 +356,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
     const std::string time = formatTime(player.positionMs);
     float timeWidth = 0.0f;
     {
-        ScopedFont font(fonts().mono, timeFontSize);
+        ScopedFont font(fonts().display, fonts().displaySize);
         timeWidth = ImGui::CalcTextSize(
             widestTime(std::max<std::uint64_t>(player.lengthMs, player.positionMs)).c_str()).x;
     }
@@ -379,10 +376,9 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                                                   "device plays"
                                                 : "Click to go to a time");
         ImGui::EndDisabled();
-        ScopedFont font(fonts().mono, timeFontSize);
-        const ImVec4 digits = loaded ? displayDigits : style.Colors[ImGuiCol_TextDisabled];
+        ScopedFont font(fonts().display, fonts().displaySize);
         draw->AddText(ImVec2(timeRight - ImGui::CalcTextSize(time.c_str()).x, timeTop),
-                      ImGui::GetColorU32(digits), time.c_str());
+                      loaded ? themeColorU32(Color::DisplayDigits) : dimColor, time.c_str());
     }
     draw->AddText(ImVec2(timeRight - underWidth, timeTop + metrics.time), dimColor, under.c_str());
 
@@ -412,7 +408,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         float ofWidth = 0.0f;
         float numberHeight = 0.0f;
         {
-            ScopedFont font(fonts().semiBold, headingFontSize);
+            ScopedFont font(fonts().heading, fonts().headingSize);
             numberWidth = std::max(ImGui::CalcTextSize(widest).x, ImGui::CalcTextSize(number).x);
             numberHeight = ImGui::GetTextLineHeight();
         }
@@ -437,16 +433,16 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             if (count > 1 && ImGui::IsItemHovered()) {
                 // An outline, drawn like the display's own lines rather than a button.
                 draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                              ImGui::GetColorU32(displayDigits), style.FrameRounding);
+                              themeColorU32(Color::DisplayDigits), style.FrameRounding);
             }
             ImGui::SetItemTooltip("Subtune %u of %u%s%s", player.subtune, count,
                                   count > 1 ? ". Click to pick another" : "", noteTip.c_str());
             {
-                ScopedFont font(fonts().semiBold, headingFontSize);
+                ScopedFont font(fonts().heading, fonts().headingSize);
                 draw->AddText(at, textColor, number);
             }
             const float numberShown = [&] {
-                ScopedFont font(fonts().semiBold, headingFontSize);
+                ScopedFont font(fonts().heading, fonts().headingSize);
                 return ImGui::CalcTextSize(number).x;
             }();
             // On the number's baseline: the fonts' line heights differ.
@@ -478,7 +474,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         }
     }
     {
-        ScopedFont font(fonts().semiBold, headingFontSize);
+        ScopedFont font(fonts().heading, fonts().headingSize);
         // The number after the title, grey.
         const float numberWidth = ImGui::CalcTextSize(number.c_str()).x;
         const float titleWidth = ImGui::CalcTextSize(title.c_str()).x;

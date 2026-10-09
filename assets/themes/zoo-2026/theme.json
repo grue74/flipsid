@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "name": "ZOO 2026",
+  "author": "flipSID, after partyman.zooparty.org (Hard Day's Ware)",
+  "base": {
+    "background": "#000000",
+    "surface": "#111214",
+    "text": "#e4e7ea",
+    "accent": "#25729c",
+    "highlight": "#00ceff",
+    "warning": "#f5d063",
+    "error": "#ff5a4f"
+  },
+  "colors": {
+    "text.disabled": "#a3acb5",
+    "checkmark": "#fc990a",
+    "slider.grab": "#fc990a",
+    "slider.grab.active": "#f5d063",
+    "tab.selected.overline": "#fc990a",
+    "text.link": "#00ceff",
+    "nav.cursor": "#00ceff",
+    "display.bg": "#000000",
+    "display.border": "#fc990a",
+    "playing": "#fc990a",
+    "curve.chip": "#fc990a",
+    "curve.marker": "#00ceff"
+  },
+  "fonts": {
+    "text": {"file": "IBMPlexSans-Regular.ttf", "builtin": "Inter Regular", "size": 15},
+    "heading": {"file": "IBMPlexSans-SemiBold.ttf", "builtin": "Inter SemiBold", "size": 17},
+    "mono": {"file": "IBMPlexMono-Regular.ttf", "builtin": "JetBrains Mono", "size": 14},
+    "display": {"file": "IBMPlexMono-Regular.ttf", "builtin": "JetBrains Mono", "size": 30},
+    "effect": {"file": "Sixtyfour-Regular.ttf", "builtin": "JetBrains Mono", "size": 22}
+  },
+  "metrics": {
+    "rounding.window": 0, "rounding.child": 0, "rounding.frame": 0, "rounding.popup": 0,
+    "rounding.grab": 0, "rounding.tab": 0, "rounding.scrollbar": 0, "border.frame": 1
+  }
+}

@@ -394,13 +394,33 @@ TEST_CASE("settings: another process's clock and stereo survive a save of other 
     CHECK(parse(serializeSettings(ours, file, &base)).settings.clock == ClockMode::Pal);
 }
 
+TEST_CASE("settings: the theme and its banner choice")
+{
+    const SettingsRead none = parse(R"({"schema": 1})");
+    CHECK(none.settings.theme.empty());
+    CHECK(none.settings.themeBanner == ThemeBanner::Ask);
+    CHECK(none.settings.themeBannerAccepted.empty());
+
+    const SettingsRead read = parse(
+        R"({"schema": 1, "ui": {"theme": "alumni", "themeBanner": "never", "themeBannerAccepted": "zoo-2026"}})");
+    CHECK(read.settings.theme == "alumni");
+    CHECK(read.settings.themeBanner == ThemeBanner::Never);
+    CHECK(read.settings.themeBannerAccepted == "zoo-2026");
+    const SettingsRead again = parse(serializeSettings(read.settings, ""));
+    CHECK(again.settings == read.settings);
+
+    const SettingsRead bad = parse(R"({"schema": 1, "ui": {"themeBanner": "sometimes"}})");
+    CHECK(bad.settings.themeBanner == ThemeBanner::Ask);
+    CHECK_FALSE(bad.notes.empty());
+}
+
 TEST_CASE("settings: members this version doesn't know are kept when saving")
 {
     const std::string file = R"({
         "schema": 1,
         "fromTheFuture": {"list": [1, 2, 3], "flag": true},
         "engine": {"engine": "resid", "someNewKnob": 0.25},
-        "ui": {"panels": {"Browser": false, "Engine": true}, "theme": "light"}
+        "ui": {"panels": {"Browser": false, "Engine": true}, "skin": "light"}
     })";
     SettingsRead read = parse(file);
     read.settings.panels["Engine"] = false;
@@ -410,7 +430,7 @@ TEST_CASE("settings: members this version doesn't know are kept when saving")
     CHECK(again.settings == read.settings);
     CHECK(contains(saved, "\"fromTheFuture\""));
     CHECK(contains(saved, "\"someNewKnob\": 0.25"));
-    CHECK(contains(saved, "\"theme\": \"light\""));
+    CHECK(contains(saved, "\"skin\": \"light\""));
     CHECK(again.settings.panels.at("Browser") == false);
     CHECK(again.settings.panels.at("Engine") == false);
     // The old engine group is no longer ours: kept as it was.

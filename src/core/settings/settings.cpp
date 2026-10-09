@@ -24,6 +24,7 @@ constexpr std::uintmax_t maxFileBytes = 1024 * 1024;
 // JSON spellings, in enum order.
 constexpr std::array<std::string_view, 3> clockNames{"auto", "pal", "ntsc"};
 constexpr std::array<std::string_view, 3> repeatNames{"off", "all", "one"};
+constexpr std::array<std::string_view, 3> themeBannerNames{"ask", "always", "never"};
 constexpr std::array<std::string_view, 3> ultimateQuitNames{"reset", "keepPlaying", "ask"};
 
 template <typename Enum, std::size_t N>
@@ -241,6 +242,13 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.boolean("bannerEdgeToEdge")) {
         s.bannerEdgeToEdge = *value;
     }
+    if (const auto value = ui.string("theme")) {
+        s.theme = *value;
+    }
+    readEnum(ui, "themeBanner", themeBannerNames, s.themeBanner);
+    if (const auto value = ui.string("themeBannerAccepted")) {
+        s.themeBannerAccepted = *value;
+    }
     const json::Reader panels = ui.object("panels");
     if (panels.valid()) {
         yyjson_obj_iter iter = yyjson_obj_iter_with(panels.value());
@@ -348,6 +356,9 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
         ui.string("activePlaylist", s.activePlaylist);
     }
     ui.boolean("bannerEdgeToEdge", s.bannerEdgeToEdge);
+    ui.stringOrNull("theme", s.theme);
+    ui.string("themeBanner", nameOf(themeBannerNames, s.themeBanner));
+    ui.stringOrNull("themeBannerAccepted", s.themeBannerAccepted);
     json::Writer panels = ui.object("panels");
     for (const auto& [name, open] : s.panels) {
         panels.boolean(name, open);

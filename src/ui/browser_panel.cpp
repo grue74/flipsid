@@ -80,7 +80,7 @@ void drawFirstRun(Commands& commands)
 {
     ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
     {
-        ScopedFont heading(fonts().semiBold, headingFontSize);
+        ScopedFont heading(fonts().heading, fonts().headingSize);
         ImGui::TextWrapped("No tune collection yet");
     }
     ImGui::Spacing();

@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "name": "Alumni",
+  "author": "flipSID, after terwiz50.tervala.net",
+  "base": {
+    "background": "#000100",
+    "surface": "#051107",
+    "text": "#90ff90",
+    "accent": "#20e000",
+    "highlight": "#5cff3d",
+    "warning": "#ffd23f",
+    "error": "#ff5a4f"
+  },
+  "colors": {
+    "text.disabled": "#5fa862",
+    "border": "#20e00059",
+    "separator": "#20e00059",
+    "table.border.strong": "#20e00059",
+    "table.border.light": "#20e00029",
+    "frame.bg": "#0a1c0c",
+    "title.bg.active": "#0a1c0c",
+    "popup.bg": "#0a1c0cfa",
+    "menubar.bg": "#000100",
+    "text.link": "#3fd8ff",
+    "dragdrop.target": "#3fd8ff",
+    "display.bg": "#000100",
+    "display.border": "#20e00059",
+    "display.text": "#d0ffd0",
+    "display.text.dim": "#5fa862",
+    "playing": "#d0ffd0",
+    "curve.chip": "#3fd8ff"
+  },
+  "fonts": {
+    "text": {"builtin": "JetBrains Mono", "size": 14},
+    "heading": {"file": "Silkscreen-Regular.ttf", "builtin": "JetBrains Mono", "size": 16},
+    "mono": {"builtin": "JetBrains Mono", "size": 14},
+    "display": {"builtin": "JetBrains Mono", "size": 30},
+    "effect": {"file": "Silkscreen-Regular.ttf", "builtin": "JetBrains Mono", "size": 24}
+  },
+  "metrics": {
+    "rounding.window": 0, "rounding.child": 0, "rounding.frame": 0, "rounding.popup": 0,
+    "rounding.grab": 0, "rounding.tab": 0, "rounding.scrollbar": 0, "border.frame": 1
+  }
+}

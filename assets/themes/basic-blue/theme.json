@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "Basic Blue",
+  "author": "flipSID",
+  "base": {
+    "background": "#14122b",
+    "surface": "#1d1a3b",
+    "text": "#ddd8ff",
+    "accent": "#7b6cf0",
+    "highlight": "#ffc35c",
+    "warning": "#ffd166",
+    "error": "#ff6b81"
+  },
+  "colors": {
+    "display.bg": "#352879",
+    "display.border": "#6c5eb5",
+    "display.text": "#c9c2ff",
+    "display.text.dim": "#8f84e0"
+  }
+}

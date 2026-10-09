@@ -24,6 +24,7 @@
 #include <flipsid/ui/playlist_panel.h>
 #include <flipsid/ui/search_panel.h>
 #include <flipsid/ui/selection.h>
+#include <flipsid/ui/theme_file.h>
 
 #include <imgui.h> // ImTextureID
 
@@ -216,6 +217,14 @@ struct Commands {
     std::optional<library::SearchQuery> search; // LibraryService::search()
     std::optional<double> redrawIn;             // seconds: draw again then, without input
     std::optional<SearchCommands::Shown> searchShown; // new results on screen, for the log
+
+    // Themes (DESIGN §5.8): View > Theme.
+    bool listThemes = false;              // its menu is about to be shown: look for themes again
+    std::optional<std::string> theme;     // switch to this one (ThemeEntry::id)
+    bool editTheme = false;               // open the theme editor
+    bool openThemesFolder = false;        // the user's themes/ in the file manager
+    std::optional<bool> useThemeBanner;   // the answer to askThemeBanner()
+    bool themeBannerRemember = false;     // and save it as Always or Never
 };
 
 class MainWindow {
@@ -276,6 +285,18 @@ public:
         bannerEdgeToEdge_ = edgeToEdge;
     }
 
+    // The themes View > Theme lists, and the one in use.
+    void setThemes(std::vector<ThemeEntry> themes, std::string current)
+    {
+        themes_ = std::move(themes);
+        currentTheme_ = std::move(current);
+    }
+    // While the theme editor has unsaved changes, View > Theme doesn't switch.
+    void setThemesLocked(bool locked) { themesLocked_ = locked; }
+    // Asks whether the theme just switched to may replace flipSID's banner with its own
+    // (Commands::useThemeBanner).
+    void askThemeBanner(std::string themeName) { themeBannerQuestion_ = std::move(themeName); }
+
     // Tune Info's Follow playback toggle, for the settings file.
     bool tuneInfoFollowsPlayback() const { return tuneInfo_.followPlayback(); }
     void setTuneInfoFollowsPlayback(bool follow) { tuneInfo_.setFollowPlayback(follow); }
@@ -316,6 +337,8 @@ private:
     // Tab and Shift+Tab: the next or previous of the Browser's filter and list and the
     // Playlist's filter and list, skipping what isn't shown.
     void cycleFocus(int step);
+    void drawThemeMenu(Commands& commands);
+    void drawThemeBannerQuestion(Commands& commands);
 
     bool showEngine_ = true;
     bool showOutput_ = true;
@@ -340,6 +363,11 @@ private:
     int bannerWidth_ = 0;
     int bannerHeight_ = 0;
     bool bannerEdgeToEdge_ = false;
+    std::vector<ThemeEntry> themes_;
+    std::string currentTheme_;
+    bool themesLocked_ = false;
+    std::optional<std::string> themeBannerQuestion_;
+    bool themeBannerRemember_ = false;
     // The display's title line while it scrolls, and when it started (ImGui's time).
     std::string scrollingTitle_;
     double scrollStart_ = 0.0;
