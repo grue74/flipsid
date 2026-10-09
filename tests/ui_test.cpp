@@ -288,6 +288,8 @@ TEST_CASE("ui: the Engine panel edits profiles, and drawing it changes nothing")
     }
     ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(panel != nullptr);
+    // A tab behind Tune Info: to the front, as a click on its tab would.
+    ImGui::FocusWindow(panel);
     // Defaults starts open, at the top: close it, as a click would, to measure the rest.
     panel->StateStorage.SetInt(panel->GetID("Defaults"), 0);
     for (int i = 0; i < 2; ++i) {
@@ -518,6 +520,8 @@ TEST_CASE("ui: the engine buttons' tooltips leave ImGui's stacks balanced")
     }
     ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(panel != nullptr);
+    // A tab behind Tune Info: to the front, as a click on its tab would.
+    ImGui::FocusWindow(panel);
     // Defaults, open at the top, would push the engine buttons below a 800-pixel window;
     // Profiles, which holds them, starts closed.
     panel->StateStorage.SetInt(panel->GetID("Defaults"), 0);
@@ -653,6 +657,8 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
     }
     ImGuiWindow* panel = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(panel != nullptr);
+    // A tab behind Tune Info: to the front, as a click on its tab would.
+    ImGui::FocusWindow(panel);
     for (const char* section : {"Defaults", "Profiles", "Advanced", "Experimental"}) {
         panel->StateStorage.SetInt(panel->GetID(section), 1);
     }
@@ -909,8 +915,9 @@ TEST_CASE("ui: closing panels gives their room to the others, not a hole")
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playingSnapshot(), openOutput());
     }
-    // Engine and Output's room goes to Tune Info over them.
-    CHECK(tuneInfo->Size.y > tall * 1.3f);
+    // Tabs beside Tune Info: it keeps the whole column, now without their tabs.
+    CHECK(tuneInfo->DockIsActive);
+    CHECK(tuneInfo->Size.y == doctest::Approx(tall));
 
     // The sides hidden: the playlist gets the window's width; shown, they come back.
     const float narrow = playlist->Size.x;
@@ -966,8 +973,8 @@ TEST_CASE("ui: the panels keep their proportions when the window is resized")
         for (const char* name : {tuneInfoPanelName, enginePanelName, outputPanelName}) {
             CAPTURE(name);
             CHECK(widthOf(name) > size.x / 4.0f);
-            // Engine and Output have a third of the info column.
-            CHECK(heightOf(name) > size.y / 6.0f);
+            // Tabs in the info column, which is the whole height.
+            CHECK(heightOf(name) > size.y / 2.0f);
         }
     }
 }
@@ -1132,15 +1139,22 @@ TEST_CASE("ui: a layout with the old Transport panel gets the default layout onc
         imgui.frame(window, playingSnapshot(), openOutput());
     }
     CHECK(ImGui::FindWindowSettingsByID(ImHashStr("Transport")) == nullptr);
-    // The default layout: Tune Info over Engine in the right column, taller.
+    // The default layout: Tune Info, Engine and Output as tabs in that order in the right
+    // column, Tune Info in front.
     const ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
     const ImGuiWindow* engine = ImGui::FindWindowByName(enginePanelName);
     REQUIRE(tuneInfo != nullptr);
     REQUIRE(engine != nullptr);
     CHECK(tuneInfo->DockIsActive);
-    CHECK(tuneInfo->Pos.x == doctest::Approx(engine->Pos.x));
-    CHECK(tuneInfo->Pos.y < engine->Pos.y);
-    CHECK(tuneInfo->Size.y > engine->Size.y * 1.5f);
+    REQUIRE(tuneInfo->DockNode != nullptr);
+    CHECK(tuneInfo->DockNode == engine->DockNode);
+    const ImGuiTabBar* tabs = tuneInfo->DockNode->TabBar;
+    REQUIRE(tabs != nullptr);
+    REQUIRE(tabs->Tabs.Size == 3);
+    CHECK(std::string_view(tabs->Tabs[0].Window->Name) == tuneInfoPanelName);
+    CHECK(std::string_view(tabs->Tabs[1].Window->Name) == enginePanelName);
+    CHECK(std::string_view(tabs->Tabs[2].Window->Name) == outputPanelName);
+    CHECK(tabs->SelectedTabId == tuneInfo->TabId);
 
     // Saved and loaded again, the layout stays the user's.
     const std::string saved = ImGui::SaveIniSettingsToMemory();

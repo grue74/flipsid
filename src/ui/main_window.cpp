@@ -54,10 +54,33 @@ bool layoutKnowsAllPanels(ImGuiID dockspace)
     return true;
 }
 
-// Three columns (decided with the user, 2026-10-06): the Browser down the left, tall, as
-// file managers have their trees, with Search as a tab behind it (Cmd/Ctrl+F brings it
-// forward); the Playlist in the middle, as wide; and a narrower info column, Tune Info
-// over Engine and Output, which share a node as tabs since both are set once and left.
+// Docks a panel as the node's tab number `order`. The tab bar sorts tabs that appear in
+// the same frame by this order, and by the order the panels are drawn without it.
+void dockTab(const char* name, ImGuiID node, short order)
+{
+    ImGui::DockBuilderDockWindow(name, node);
+    const ImGuiID id = ImHashStr(name);
+    if (ImGuiWindow* window = ImGui::FindWindowByID(id)) {
+        window->DockOrder = order;
+    }
+    if (ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(id)) {
+        settings->DockOrder = order;
+    }
+}
+
+// The tab in front of a node built in this frame (otherwise the last one to appear).
+void selectTab(ImGuiID node, const char* name)
+{
+    if (ImGuiDockNode* dockNode = ImGui::DockBuilderGetNode(node)) {
+        // A window's tab id, as ImGuiWindow's constructor makes it.
+        dockNode->SelectedTabId = ImHashStr("#TAB", 0, ImHashStr(name));
+    }
+}
+
+// Three columns (decided with the user, 2026-10-06, the right one retuned 2026-10-09):
+// the Browser down the left, tall, as file managers have their trees, with Search as a
+// tab behind it (Cmd/Ctrl+F brings it forward); the Playlist in the middle, as wide; and
+// a narrower info column, the whole height, with Tune Info, Engine and Output as tabs.
 void buildDefaultLayout(ImGuiID dockspace, ImVec2 size)
 {
     ImGui::DockBuilderRemoveNode(dockspace);
@@ -70,21 +93,18 @@ void buildDefaultLayout(ImGuiID dockspace, ImVec2 size)
     ImGuiID browser = 0;
     ImGuiID others = 0;
     ImGui::DockBuilderSplitNode(dockspace, ImGuiDir_Left, 0.35f, &browser, &others);
-    ImGuiID right = 0;
+    ImGuiID info = 0;
     ImGuiID playlist = 0;
-    ImGui::DockBuilderSplitNode(others, ImGuiDir_Right, 0.30f / 0.65f, &right, &playlist);
-    ImGuiID settings = 0;
-    ImGuiID tuneInfo = 0;
-    ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 1.0f / 3.0f, &settings, &tuneInfo);
-    // Docked in this order, the Browser is the tab in front.
-    ImGui::DockBuilderDockWindow(searchPanelName, browser);
-    ImGui::DockBuilderDockWindow(browserPanelName, browser);
+    ImGui::DockBuilderSplitNode(others, ImGuiDir_Right, 0.30f / 0.65f, &info, &playlist);
+    dockTab(browserPanelName, browser, 0);
+    dockTab(searchPanelName, browser, 1);
     ImGui::DockBuilderDockWindow(playlistPanelName, playlist);
-    ImGui::DockBuilderDockWindow(tuneInfoPanelName, tuneInfo);
-    // Docked in this order, Engine is the tab in front.
-    ImGui::DockBuilderDockWindow(outputPanelName, settings);
-    ImGui::DockBuilderDockWindow(enginePanelName, settings);
+    dockTab(tuneInfoPanelName, info, 0);
+    dockTab(enginePanelName, info, 1);
+    dockTab(outputPanelName, info, 2);
     ImGui::DockBuilderFinish(dockspace);
+    selectTab(browser, browserPanelName);
+    selectTab(info, tuneInfoPanelName);
 }
 
 // ImGui gives a dockspace's size changes to its central node alone: the other panels

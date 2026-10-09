@@ -2481,8 +2481,9 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 - **Middle, 35 %**: the Playlist, the whole height. Its node is the dockspace's central
   node, which stays as an empty hole when its panels close, so it's the panel the side
   buttons never hide.
-- **Right, 30 %**: Tune Info (2/3) over Engine and Output (1/3), which share a node as
-  tabs, Engine in front.
+- **Right, 30 %**: the whole height, with Tune Info, Engine and Output as tabs in that
+  order, Tune Info in front (2026-10-09; before, Tune Info took 2/3 over Engine and
+  Output as tabs, which left Engine scrolling).
 - **Sides** (#219, moved in #223): two buttons at the ends of the Playlist's tab bar (the
   library side's before the tabs, the info side's where the close X was), and View >
   Library Side / Info Side, hide and show the Browser and Search, or Tune Info, Engine
@@ -2495,8 +2496,9 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
   still has the Transport panel (its node would stay as an empty hole). Other saved
   layouts stay; View > Reset Layout gives this one.
 - At 1100×720 (the size an M1 user has saved) the Browser's names are cut to about 10
-  characters and the Engine panel scrolls; at 1280×800 Engine still scrolls with reSID's
-  extra row ("Reset to defaults" is below the fold).
+  characters. Engine had a third of the column until 2026-10-09 and scrolled even at
+  1280×800; with the whole height it has about 3× the room (not checked at 1100×720).
+- An existing saved layout keeps the old right column; View > Reset Layout gives this one.
 
 | Panel (default place) | Contents |
 |---|---|
