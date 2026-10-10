@@ -212,3 +212,33 @@ tool. libusb stays for Linux and Windows.
   encoding and the socket bits (wire index = socket − 1) work on the unit.
 - Correction to the cabling: the speaker is on the dry jack of SIDs 1 and 2. Sockets 3
   and 4 (the 8580) need the plug moved.
+
+## Research on the panic (2026-10-10, from the web and this Mac's kernelcache)
+
+Read by a research agent; nothing here was tested beyond what the runs above did.
+
+- **It is a known macOS regression**: libusb issue #1762, "Kernel Panic in
+  libusb_claim_interface on macOS Tahoe 26.3.1" (closed as not a libusb bug), same
+  signature (`far 0x3`, IOUSBHostFamily). Reported fine on 26.3.0, so it arrived with
+  26.3.1, and it is still in 26.6.2. Also EspoTek Labrador #427 / PR #445.
+- **Trigger**: a low- or full-speed device with an **isochronous endpoint** in the
+  queried alternate setting, and a call to `GetEndpointPropertiesV3` for it. The kernel's
+  "mult" helper reads a SuperSpeed companion descriptor that isn't there (NULL + 3). Not
+  the hub, not the packet sizes. libusb makes that call since 1.0.28; on the 4U it
+  would have been pipe 3 (0x83).
+- From the disassembly: bulk pipes never reach that helper, nor do pipe creation and the
+  transfer paths. So the unit is safe to use as long as nothing asks for the properties
+  of its two isochronous endpoints: what `transport_iokit.cpp` does.
+- **Pipe order = descriptor order** isn't documented by Apple, but the open-source
+  IOUSBFamily fills its pipe list that way, and Chrome's former IOKit backend and
+  libusb's own fallback rely on it. Runs 3–10 agree. A wrong guess would give an I/O
+  error, not a panic.
+- **Other macOS code for the 4U**: `github.com/pjthulin/hardsid4u` (Python, MIT, libusb
+  through Homebrew; claims to work on macOS, version not stated; has USB captures whose
+  descriptors match ours byte for byte). JSIDPlay2's desktop build says macOS is
+  untested. ACID64's library is a Windows DLL. No vendor macOS driver since 2009.
+- **If libusb is ever wanted on macOS again**: a force-included header that hides the
+  newer `kIOUSBInterfaceInterfaceID550…800` macros makes libusb 1.0.30 use the old
+  `GetPipeProperties` calls, which never reach the helper (checked by compiling only,
+  not run). Not needed now.
+- Worth sending to Apple (Feedback Assistant), citing libusb #1762.
