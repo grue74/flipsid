@@ -131,17 +131,15 @@ UsbSpeed fromIokitSpeed(UInt8 speed) noexcept
     }
 }
 
-// Every IOUSBHostDevice with the HardSID vendor id.
-io_iterator_t matchHardSids()
+// Every USB device. A dictionary with idVendor alone matches nothing: IOKit's USB matching
+// takes the vendor id only together with a product id or a class, and we want the whole
+// family, so the vendor is checked on each service instead (isHardSid()).
+io_iterator_t matchUsbDevices()
 {
     CFMutableDictionaryRef match = IOServiceMatching("IOUSBHostDevice");
     if (!match) {
         return IO_OBJECT_NULL;
     }
-    const SInt32 vendor = vendorId;
-    CFNumberRef vendorRef = CFNumberCreate(nullptr, kCFNumberSInt32Type, &vendor);
-    CFDictionarySetValue(match, CFSTR("idVendor"), vendorRef);
-    CFRelease(vendorRef);
     io_iterator_t iterator = IO_OBJECT_NULL;
     // Consumes `match`.
     if (IOServiceGetMatchingServices(defaultPort, match, &iterator) != kIOReturnSuccess) {
@@ -178,6 +176,13 @@ bool registryNumber(io_service_t service, CFStringRef key, SInt32& value)
                                         &value);
     CFRelease(property);
     return ok;
+}
+
+// From the registry, so that no plug-in is made for the other devices on the bus.
+bool isHardSid(io_service_t service)
+{
+    SInt32 vendor = 0;
+    return registryNumber(service, CFSTR("idVendor"), vendor) && vendor == vendorId;
 }
 
 // Fills `info` from what IOKit already holds: registry properties and the cached
@@ -295,14 +300,14 @@ public:
     UsbResult open() override
     {
         close();
-        const io_iterator_t iterator = matchHardSids();
+        const io_iterator_t iterator = matchUsbDevices();
         if (iterator == IO_OBJECT_NULL) {
             return UsbResult::NotFound;
         }
         UsbResult result = UsbResult::NotFound;
         for (io_service_t service = IOIteratorNext(iterator); service != IO_OBJECT_NULL;
              service = IOIteratorNext(iterator)) {
-            IOUSBDeviceInterface182** device = deviceInterface(service);
+            IOUSBDeviceInterface182** device = isHardSid(service) ? deviceInterface(service) : nullptr;
             UsbDeviceInfo info;
             const bool wanted = device && describe(service, device, info)
                                 && isSupportedProduct(info.productId)
@@ -577,13 +582,13 @@ public:
     UsbResult list(std::vector<UsbDeviceInfo>& out) override
     {
         out.clear();
-        const io_iterator_t iterator = matchHardSids();
+        const io_iterator_t iterator = matchUsbDevices();
         if (iterator == IO_OBJECT_NULL) {
             return UsbResult::Ok;
         }
         for (io_service_t service = IOIteratorNext(iterator); service != IO_OBJECT_NULL;
              service = IOIteratorNext(iterator)) {
-            if (IOUSBDeviceInterface182** device = deviceInterface(service)) {
+            if (IOUSBDeviceInterface182** device = isHardSid(service) ? deviceInterface(service) : nullptr) {
                 UsbDeviceInfo info;
                 if (describe(service, device, info)) {
                     out.push_back(info);
@@ -647,21 +652,14 @@ private:
         bool any = false;
         for (io_service_t service = IOIteratorNext(iterator); service != IO_OBJECT_NULL;
              service = IOIteratorNext(iterator)) {
+            any = any || isHardSid(service);
             IOObjectRelease(service);
-            any = true;
         }
         return any;
     }
 
-    static CFMutableDictionaryRef vendorMatch()
-    {
-        CFMutableDictionaryRef match = IOServiceMatching("IOUSBHostDevice");
-        const SInt32 vendor = vendorId;
-        CFNumberRef vendorRef = CFNumberCreate(nullptr, kCFNumberSInt32Type, &vendor);
-        CFDictionarySetValue(match, CFSTR("idVendor"), vendorRef);
-        CFRelease(vendorRef);
-        return match;
-    }
+    // All USB devices, for the reason at matchUsbDevices(); drain() picks the HardSIDs.
+    static CFMutableDictionaryRef vendorMatch() { return IOServiceMatching("IOUSBHostDevice"); }
 
     void startNotifications()
     {
