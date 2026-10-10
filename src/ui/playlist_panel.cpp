@@ -607,7 +607,7 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
             }
             // The playlist what plays (or played last) is from: room for its icon before
             // the name, ▶ while it plays, ❚❚ while paused or stopped.
-            const bool playsHere = library_->playingList == PlayList::Playlist && library_->playingPlaylist == id;
+            const bool playsHere = library_->playsFrom(id);
             const std::string label = (playsHere ? "      " : "") + playlistName(*item) + "###" + id;
             bool keep = true;
             const ImGuiTabItemFlags flags = front_ == id ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
@@ -1145,7 +1145,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
 
     const auto& entries = playlist_->entries;
     const LibraryIndex* index = library.index.get();
-    const bool playlistPlays = library.playingList == PlayList::Playlist && marksPlaying(player);
+    const bool playlistPlays = library.playsFrom(active_) && marksPlaying(player);
     bool rowTarget = false; // a row took the drop target this frame
 
     const auto acceptDrop = [&](std::optional<std::size_t> before, ImGuiDragDropFlags flags) {
@@ -1228,7 +1228,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                                                                : fileNameOf(entry.file);
                     // Another subtune picked in the top bar plays on from this entry, but
                     // the song is no longer this entry's: no mark then.
-                    const bool playing = playlistPlays && library.playingEntry == row &&
+                    const bool playing = playlistPlays && library.playsEntry(active_, row) &&
                                          (entry.subtune == 0 || !player.tuneHeard ||
                                           player.subtune == entry.subtune);
 

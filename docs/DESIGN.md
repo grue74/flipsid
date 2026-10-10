@@ -2246,6 +2246,8 @@ Asked for by the user; the details below are **[PROPOSED]**.
   with Shift** (taken out of the first); within one playlist they're reordered, as before.
 - **Playing** follows the playlist an entry was started from, whatever tab is in front;
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
+  Only that playlist marks the entry (#318, 2026-10-10): another playlist's tab showed the
+  mark on the row with the same number, seen with a playlist imported twice.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
   debug actions.
 
