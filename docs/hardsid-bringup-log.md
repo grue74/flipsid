@@ -256,3 +256,15 @@ Run by the user in a terminal on socket 1 (6581), judged by ear:
 - `digi`: okay (8,000 `$18` writes a second).
 - No wedge, no panic. The commands' own PASS/FAIL lines still assumed the old
   `pkgCount` meaning and aren't recorded.
+
+## Test tunes for the first music (user's choice, 2026-10-10)
+
+Paths under the local `C64Music/` (never copied into the repo). All are known well by
+the user on a 6581.
+
+| Tune | For | Header |
+|---|---|---|
+| `/MUSICIANS/F/Follin_Tim/Bionic_Commando.sid`, subtune 6 | 6581 filter | PSID, PAL, 6581, 10 subtunes |
+| `/MUSICIANS/A/Agemixer/Robocop_3_remake.sid` | A good all-round song | PSID, PAL, 6581 or 8580 |
+| `/MUSICIANS/H/Hubbard_Rob/Skate_or_Die_intro.sid` | 6581 digi | RSID, PAL or NTSC, 6581 |
+| `/MUSICIANS/M/Mahoney/Kapla_Caves.sid` | 6581 digi | RSID, PAL, 6581 |
