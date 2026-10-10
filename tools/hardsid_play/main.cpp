@@ -648,6 +648,11 @@ void Player::track(std::int64_t nowUs) noexcept
         // One package or none left while the tune plays: the unit is about to run empty, or
         // has. Counted once for each time it gets there.
         const bool low = inUnit <= 1;
+        // Primed by the lead being reached, or, for a host too slow to ever reach it, by
+        // twice the lead's worth of the tune having been handed over (run 17).
+        if (!primed_ && static_cast<double>(timeline_ - base_) >= 2.0 * leadCycles_) {
+            primed_ = true;
+        }
         if (primed_ && low && !low_) {
             ++underruns_;
         }

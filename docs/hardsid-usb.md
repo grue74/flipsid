@@ -175,7 +175,8 @@ time per package is compared with packages of one delay (variant a, mean of five
 | Trap | What happened | Rule |
 |---|---|---|
 | The USB journal | `FLIPSID_USB_JOURNAL` syncs every line to disk: a package took 15 ms to send and Kapla Caves ran 18 % slow, the unit starving | The journal is for bringing up new USB calls, never for playing |
-| Host stalls | Three silent runs read 17–40 % slow, with status reads 60 ms apart; each was exact when repeated | A 60 ms stall is close to an underrun at 100 ms of lead. Watch it; the lead may have to grow |
+| Host stalls | Three silent runs read 17–40 % slow, with status reads 60 ms apart; each was exact when repeated | A 60 ms stall is close to an underrun at 100 ms of lead. The lead can't simply grow: 8 packages is the cap, 120 ms of sparse music and 85 ms of a digi. The stalls were in the probe, a normal-priority process; the app's service thread gets a raised priority. If underruns show there, the next step is to test whether the unit takes more than 8 of its 16 slots (#316) |
+| The underrun counter | `hardsid_play` counted underruns only after the lead had been reached once, so a host too slow to ever reach it showed 0 | Now also armed once twice the lead's worth of tune was handed over; checked on the unit with the journal on (8 counted in 6 s, clock marked not valid) |
 | A short clock reading | 20 s of music gives the unit's clock to ±1,300–1,700 ppm only | Use minutes, or `drift` |
 | The probe timing itself | Run 9's "999,284 cycles a second" was the probe's own reckoning | A clock figure must come from cursor steps against host time |
 | libusb on macOS | Its interface claim panics the kernel (below) | IOKit only on macOS; no pipe property queries |
