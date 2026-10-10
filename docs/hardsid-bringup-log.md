@@ -91,4 +91,22 @@ tool. libusb stays for Linux and Windows.
   and the asynchronous read. Nothing is sent to the unit.
 - **Risk**: medium-low.
 - **Journal**: `build/hardsid-bringup/logs/run4.log`; output in `run4.out`.
+- **Result: PASS** for all three, no panic (after one fix: an IOKit matching dictionary
+  with `idVendor` alone finds nothing, so the transport now matches every USB device
+  and checks the vendor itself).
+  - `list`: 6581:8580 at port `0-1.2`, full speed, bcdUSB 2.00, the four endpoints.
+  - `open`: open, configuration 1 (nothing set), claim in 12 ms, close.
+  - `status`: two identical reads through the asynchronous path, the same 64 bytes as
+    run 3; `sysMode` 0x0000, `pkgCount` 0.
+- Checklist steps 2, 3 (first half) and 4 are passed.
+
+## Run 5 — 2026-10-10 — `hardsid_probe mode`
+
+- **Plan**: checklist step 5. The first bytes ever sent to the unit by us: one 512-byte
+  bulk OUT on 0x02, the vendor's mode block `FF FF 01 00` + 508 zeros, then status
+  polls until `sysMode` reads 0x0081 (500 ms limit). No SID write, no sound expected.
+- **New**: `WritePipeAsyncTO`; the unit's firmware reacting to a command.
+- **Risk**: medium: a new kernel path (bulk OUT), and the firmware could wedge (then
+  only its power switch recovers it).
+- **Journal**: `build/hardsid-bringup/logs/run5.log`; output in `run5.out`.
 - **Result**: (pending)
