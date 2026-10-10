@@ -34,9 +34,9 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   the app's lifecycle (start, play, stop, silent quit). Not yet: the Output tab's rows
   and editor (#309), pause and seek on the unit (#310), the failure notices, sleep and
   the null audio device (#312).
-- **The app's path has not run on the unit yet** (the scheduler, the service, the
-  hotplug notifications): tested against a simulated unit only. "Trying it in the app"
-  below is checklist step 15, its first contact.
+- **The app's path ran on the unit** (2026-10-11, bring-up log run 18): 24 tune starts
+  in 3 minutes, 91,667 writes, no late write, underrun, timeout or lost record. Not yet
+  covered there: quit and untick, a tune played to its end, long play, replug.
 
 ## Setup
 

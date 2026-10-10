@@ -415,7 +415,7 @@ the user on a 6581.
   speaker. The findings are written up in `docs/hardsid-usb.md`, "Correct playback:
   what we found".
 
-## Run 18 — 2026-10-10 — flipSID itself, the first tune through the app (step 15)
+## Run 18 — 2026-10-11 — flipSID itself, the first tune through the app (step 15)
 
 - **What is new on the unit**: everything above `HardSidDevice`. The scheduler (release
   against the audible clock, abort and silence on a hold, restore, priming, the reset
@@ -438,3 +438,17 @@ the user on a 6581.
   `hardsid_probe silence` with the app closed, or the power switch. The quit and the
   untick write silence to all four sockets, 3 and 4 included.
 - **No USB journal**: it would starve the unit (run 17). The app's own log is the record.
+- **Result** (2026-10-11, 01:35–01:38, user at the unit, listening on the mix of all four
+  SIDs): **works, "very successful"**. No panic. The hotplug notification, list-then-open
+  and the service thread all ran: opened 10 ms after the service started (USB 1-1.2,
+  through the hub), then Ready.
+- 24 tune starts in 3 minutes, most played for 2–20 s, so mostly start and stop paths.
+  Final counters: 91,667 writes, **late 0, underruns 0, timeouts 0, dropped 0, lost 0**,
+  busy 17 (retried), aborts 18 (one per hold with packages still in the unit). Queue
+  97–105 ms against the 100 ms target. No warning or error line.
+- Measured clock: 998,973–1,000,210 cycles/s, but only over 5–15 s windows, so no better
+  than ± 1000 ppm. Not a calibration; that still needs a 10-minute run.
+- 8580 tunes played on socket 1 (6581), logged as "other model", as planned with only
+  sockets 1 and 2 configured.
+- **Not covered**: quit and untick (the log ends with the app still running), a tune
+  played to its end, long play, replug, pause and seek (off until #310).
