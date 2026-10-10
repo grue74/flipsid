@@ -279,3 +279,16 @@ the user on a 6581.
 | `/MUSICIANS/A/Agemixer/Robocop_3_remake.sid` | A good all-round song | PSID, PAL, 6581 or 8580 |
 | `/MUSICIANS/H/Hubbard_Rob/Skate_or_Die_intro.sid` | 6581 digi | RSID, PAL or NTSC, 6581 |
 | `/MUSICIANS/M/Mahoney/Kapla_Caves.sid` | 6581 digi | RSID, PAL, 6581 |
+
+## Run 13 — 2026-10-10 — `hardsid_play`, the first music
+
+- **Plan**: `hardsid_play --socket 1 --subtune 6 --seconds 20
+  C64Music/MUSICIANS/F/Follin_Tim/Bionic_Commando.sid` (Release build): the emulated
+  C64 through the write tee, tempo and pitch corrected for 1 MHz, shape A packages of
+  15 ms, the emulation kept 100 ms ahead. Then silence.
+- **New on the unit**: real-time pacing by the unit's queue with music (about 67
+  packages and 520 writes a second in the dry run), pitch-corrected frequency writes.
+- **Listen for**: the tune at the right speed and pitch, no stutter; silence at the end.
+- **Risk**: low-medium; the same packages and calls as runs 9–12.
+- **Output**: `build/hardsid-bringup/logs/run13.out`
+- **Result**: (pending)
