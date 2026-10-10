@@ -342,3 +342,25 @@ the user on a 6581.
   (c − a) / 126.
 - **Risk**: low; run 14's packages with other delay values.
 - **Output**: `build/hardsid-bringup/logs/run15-*.out`
+- **Result**: per package of 15,000 cycles, host time:
+
+  | Run | µs a package | against a, per pair or word |
+  |---|---|---|
+  | a | 14,997.2 and 14,995.7 | (baseline; run 14: 14,991.5) |
+  | b, gap 4 | 15,232.1 | +1.87 µs a write |
+  | b, gap 100 | 14,997.3 | 0.00 µs a write |
+  | c, gap 4 (no writes) | 21,020.8 | +47.8 µs a delay word |
+  | c, gap 100 (no writes) | 17,142.1 | +17.0 µs a delay word |
+
+  A write after a 100-cycle delay is free: the 2 cycles belong to the short delay, not
+  to the write. Delay words that follow each other without a write are slow, and not
+  by a constant. (The c runs had status-read gaps of 60 ms: less exact.)
+
+## Run 16 — 2026-10-10 — `drift b` and `c` over a series of delay lengths
+
+- **Why**: to find the rule: from which delay length a write is on time, and what an
+  `EF` + `EE` pair before a write costs (music has one at every gap over 255 cycles).
+- **Plan**: 1,000 packages (15 s) each, silent: `a`; `b --gap` 5, 6, 8, 12, 20, 50,
+  255, 256, 300, 1000; `c --gap` 300. `--gap` over 255 is new (fewer pairs a package).
+- **Risk**: low.
+- **Output**: `build/hardsid-bringup/logs/run16-*.out`

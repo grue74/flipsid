@@ -582,15 +582,19 @@ int commandDrift(const Options& options)
     // c: b's delay words without its writes, to tell what a delay word costs from what a
     // write costs.
     const bool manyDelays = options.variant == "c";
-    constexpr unsigned pairs = 126;
+    // As many as fit a package's span and its 254 words (a delay over 255 cycles is two).
+    const std::uint32_t gap = options.gap;
+    const unsigned pairs = gap < hardsid::minDelay
+                               ? 0
+                               : static_cast<unsigned>(std::min<std::uint64_t>(
+                                     gap > 255 ? 80 : 126, (packageSpan - hardsid::minDelay) / gap));
     if (!withWrites && !manyDelays && options.variant != "a") {
         std::fprintf(stderr, "drift: --variant is a, b or c.\n");
         return exitUsage;
     }
-    const std::uint32_t gap = options.gap;
-    if (gap < hardsid::minDelay || gap > 255 || pairs * gap + hardsid::minDelay > packageSpan) {
+    if (pairs == 0) {
         std::fprintf(stderr, "drift: --gap is 4 to %u cycles.\n",
-                     static_cast<unsigned>((packageSpan - hardsid::minDelay) / pairs));
+                     static_cast<unsigned>(packageSpan - hardsid::minDelay));
         return exitUsage;
     }
     if (withWrites && !haveSocket(options)) {
@@ -603,19 +607,19 @@ int commandDrift(const Options& options)
     run.tolerance = 0.01;
 
     if (withWrites) {
-        run.name = "drift b (126 x [--gap cycles of delay + write of 0 to $02], then one delay up "
+        run.name = "drift b (N x [--gap cycles of delay + write of 0 to $02], then one delay up "
                    "to 15,000 cycles)";
         std::printf("Writes 0 to $02 (pulse width low) of ");
         announce(options, "voice 1");
         std::printf("The register is 0 after the reset, so nothing should be heard.\n\n");
     } else if (manyDelays) {
-        run.name = "drift c (126 delay words of --gap cycles, then one delay up to 15,000 "
+        run.name = "drift c (N delays of --gap cycles, then one delay up to 15,000 "
                    "cycles; silent, no SID write)";
     } else {
         run.name = "drift a (one 15,000-cycle delay a package; silent, no SID write)";
     }
     if (withWrites || manyDelays) {
-        std::printf("--gap %u cycles.\n", static_cast<unsigned>(gap));
+        std::printf("--gap %u cycles, %u times a package.\n", static_cast<unsigned>(gap), pairs);
     }
 
     Session session(options);
@@ -627,7 +631,7 @@ int commandDrift(const Options& options)
         return conclude(session, false);
     }
     const std::uint8_t socket = withWrites ? wireIndex(options) : std::uint8_t{0};
-    const int code = runTimed(session, run, [&session, withWrites, manyDelays, socket, gap] {
+    const int code = runTimed(session, run, [&session, withWrites, manyDelays, socket, gap, pairs] {
         if (!withWrites && !manyDelays) {
             return session.send(delayOp(packageSpan));
         }
