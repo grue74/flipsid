@@ -44,7 +44,7 @@ worth a look are listed in [Open questions](#open-questions).
 | License | **GPL-2.0-or-later** | Same as libsidplayfp; "or later" lets anyone use it under GPL-3 as well |
 | Graphs | **ImPlot** (MIT), pinned commit | The filter curve graphs (§5.7, #248). About 210 KB |
 | Loudness analysis | **libebur128** (MIT), vendored | EBU R128 integrated loudness + true peak, for auto-normalize and recording level checks |
-| Hardware SID | Later, but designed for from the start: **1541 Ultimate-II+ and Ultimate 64 / C64 Ultimate** (§7.1). Planned **[PROPOSED]**: a HardSID 4U over USB, with libusb 1.0.30 (§7.3) | See §7 |
+| Hardware SID | Later, but designed for from the start: **1541 Ultimate-II+ and Ultimate 64 / C64 Ultimate** (§7.1). Planned **[PROPOSED]**: a HardSID 4U over USB (§7.3), through IOKit directly on macOS and libusb 1.0.30 on Linux and Windows | See §7 |
 | Settings / profiles / playlists | **JSON** via **yyjson**, wrapped in thin C++ helpers | Human-readable, diffable, versioned schemas |
 | Player-routine detection | SIDId, with a **bundled** `sidid.cfg` | The user can point to a newer file |
 | Minimum OS | **Windows 10, macOS 11 (universal: Intel + Apple Silicon), Linux distros from ~2020** (X11 and Wayland) | |
@@ -59,7 +59,8 @@ with `SPDX-License-Identifier: GPL-2.0-or-later` (three older test files don't y
 ported files keep their upstream copyright headers) **[PROPOSED]**. No copyright holder
 line yet **[OPEN]**. A third-party notices file (SDL: zlib; ImGui, ImPlot, yyjson,
 libebur128: MIT; miniaudio: MIT-0; the fonts: OFL; the measured filter curves' credits,
-§5.7; libusb: LGPL-2.1-or-later, once USB SID output is built, §7.3) comes with
+§5.7; libusb: LGPL-2.1-or-later, for the Linux and Windows builds once USB SID output
+is built, §7.3: the macOS build doesn't link it) comes with
 packaging (M6, #243).
 
 ### 2.1 Audio output library
@@ -209,7 +210,9 @@ recording feature (§8) will need.
   `extlib/epezent-implot`, #248, 2026-10-07).
   Approved for USB SID output (§7.3; user decision, 2026-10-10): libusb 1.0.30 (tag
   `v1.0.30`, commit `87a5563`; `extlib/libusb`), in `lib/libusb/` and in both fetch
-  scripts. Its CMake wrapper is still to come (#291), so nothing builds or links it yet.
+  scripts, with its wrapper `lib/cmake/libusb/` (#291). Since 2026-10-10 only the Linux
+  and Windows builds of `flipsid::hardsid` link it: macOS uses IOKit directly (§7.3,
+  §10). The library is still compiled on macOS, unused.
 - Each library has one tracked wrapper `lib/cmake/<lib>/CMakeLists.txt` that defines a
   static or interface target (`ext::<lib>`). The clones in `lib/<name>/` are never modified.
 - **libsidplayfp and libresidfp use autotools**, so they get their own CMake build: their
@@ -375,7 +378,8 @@ recording feature (§8) will need.
 - **Ultimate control is core**: it's small and it's an output target.
 - Estimated extra size: Ultimate control ~50–100 KB, recording ~0.4–0.5 MB (mostly
   libFLAC), USB SID output ~120–140 KB per architecture (libusb
-  80–100 KB plus about 40 KB of ours; an estimate, §7.3).
+  80–100 KB plus about 40 KB of ours; an estimate, §7.3). On macOS libusb's part goes
+  and an IOKit transport of ours comes instead (not measured).
 
 ### 2.4 Emulation engines
 
@@ -1229,7 +1233,9 @@ Release, stripped, in bytes:
 
   macOS arm64 would go from the last recorded 4,114,344 B to about 4.25 MB (85 % of the
   budget), and the universal file up by 240–280 KB. Windows and Linux aren't estimated.
-  The measured before and after replace this with the libusb task.
+  The measured before and after replace this with the libusb task. **Out of date for
+  macOS since 2026-10-10**: the macOS build doesn't link libusb (§7.3), so the first row
+  is replaced there by our IOKit transport, about 700 lines of source, not measured.
 - **Optimisation level** (MinGW, same sources): `-O3` 5,454,336 B, `-O2` 4,367,360 B,
   `-Os` 3,436,032 B. Most of what `-O2` saves is in SDL (1.95 → 1.48 MB of code in its
   archive), Dear ImGui (1.24 → 1.07 MB) and miniaudio; the emulators barely change
@@ -1319,9 +1325,10 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
   correction, the socket plan, the device interface, and one service thread (priority
   raised like the render thread's) that does all device I/O.
 - **hardsid** (planned, §7.3) **[PROPOSED]**: the HardSID 4U driver behind core/sidout's
-  device interface: the protocol codec, the status parser and the USB transport over
-  libusb, the only code that includes `libusb.h`. `tools/hardsid_probe` is its bring-up
-  tool.
+  device interface: the protocol codec, the status parser and the USB transport, which
+  is IOKit directly on macOS (`transport_iokit.cpp`) and libusb on Linux and Windows
+  (`transport_libusb.cpp`, the only code that includes `libusb.h`).
+  `tools/hardsid_probe` is its bring-up tool.
 - **core/player** (`Player`): plays tunes into core/output. Every call comes from the UI
   thread and returns at once, unless the command queue is full: then it waits up to 2 s,
   drops the command and logs it. The UI reads a `PlayerSnapshot` each frame. Two threads
@@ -3682,14 +3689,19 @@ A future feature (user request 2026-10-10) **[PROPOSED]**:
 #### Scope and status
 
 A **[PROPOSED]** design, planned on 2026-10-10 from source reading, one USB capture and
-two reviews. **Nothing was tested on hardware**: every constant is a starting value for
-the bring-up. What is marked "user decision, 2026-10-10" is decided.
+two reviews. What is marked "user decision, 2026-10-10" is decided.
 
-Built so far (2026-10-10, uncommitted; unit-tested with a mocked USB layer, the probe run
-only with `--dry-run`): the libusb wrapper (#291), the codec (#292), the transport and
-`HardSidDevice` (#298), the silence and reset sequences (#293) and `tools/hardsid_probe`
-with `docs/hardsid-usb.md` (#261, before its hardware steps). The stream, the tee, the
-scheduler, the service and everything in the app are not built.
+**On the hardware since 2026-10-10** (the user's 4U; `docs/hardsid-bringup-log.md`, runs
+0–11): checklist steps 1–6 and 8 passed, up to the first notes from sockets 1 and 2.
+What the status words mean was measured and differs from the first assumption (the
+protocol table below has it), and macOS needed a transport of its own ("USB transport
+and per-platform setup"). Everything else is still a starting value: steps 7 and 9–24
+weren't run.
+
+Built so far (2026-10-10; unit-tested with a mocked USB layer): the libusb wrapper
+(#291), the codec (#292), the transports and `HardSidDevice` (#298), the silence and
+reset sequences (#293) and `tools/hardsid_probe` with `docs/hardsid-usb.md` (#261). The
+stream, the tee, the scheduler, the service and everything in the app are not built.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
 driven by the host with cycle-stamped register writes:
@@ -3760,7 +3772,8 @@ settings switch and no separate "SID hardware" section.
   to the Ultimates, gets a group parameter). The group is always written, even empty,
   so a removed entry stays removed. `ultimate.devices` keeps its name, so built
   versions' files load.
-- **Starting up**: libusb is initialised, the service thread started and the 256 KB
+- **Starting up**: the USB host (IOKit on macOS, libusb elsewhere) is initialised, the
+  service thread started and the 256 KB
   stream allocated only once a HardSID entry exists (from the settings at startup, or
   when the first is added); all three go with the last entry. From then on the write tee
   is in every session, so ticking an entry mid-tune is `Begin` + snapshot at the audible
@@ -3791,7 +3804,8 @@ settings switch and no separate "SID hardware" section.
   entry whose unit is present, and the other ticked entries say so. Several at once is
   p3.
 - **Telling two units apart**: the 4U has no USB serial string, so an entry can only
-  name a USB port location (libusb's bus and port path). An empty `port` takes the first
+  name a USB port location (a bus and port path such as `0-1.2`, as `probe list` prints
+  it). An empty `port` takes the first
   unit found; a unit moved to another port looks like a new one. **[OPEN]**
 - **Hubs and direct connection both work** (user decision, 2026-10-10): the unit may sit
   on a hub or on a port of the computer. The user's own unit is on a USB-C hub (seen
@@ -3819,13 +3833,14 @@ settings switch and no separate "SID hardware" section.
 #### Modules and data flow
 
 Dependencies: `core/engines` (the tee) ← `core/player` → `core/sidout` ← `hardsid` →
-`ext::libusb`. No libsidplayfp or USB type enters `core/sidout`.
+IOKit (macOS) or `ext::libusb` (Linux, Windows). No libsidplayfp or USB type enters
+`core/sidout`.
 
 | Module | Contents | Links |
 |---|---|---|
 | `src/core/engines` (touched) | Object library `flipsid_engines_tee`: `WriteTeeBuilder`, `WriteTeeEmu`, `sid_write_sink.h` | `ext::sidplayfp`, privately `ext::sidplayfp_internal`, like `flipsid_engines_resid` |
 | `src/core/sidout` (new, `flipsid::sidout`) | `SidRecord`, `SidStream`, `SidStreamWriter`, `SidClock`, `Scheduler`, `SidOutService`, `SidDevice`, `DeviceProvider`, `ClockAdapter`, the silence and reset sequences, `planSockets()` | common, log, Threads |
-| `src/hardsid` (new, `flipsid::hardsid`) | `protocol` (codec, status parser), `UsbTransport` with `transport_libusb.cpp` (the only file that includes `libusb.h`), `HardSidDevice`, the provider | sidout; `ext::libusb` privately |
+| `src/hardsid` (new, `flipsid::hardsid`) | `protocol` (codec, status parser), `UsbTransport` with `transport_iokit.cpp` (macOS) and `transport_libusb.cpp` (elsewhere; the only file that includes `libusb.h`), `HardSidDevice`, the provider | sidout; privately IOKit and CoreFoundation on macOS, `ext::libusb` elsewhere |
 | `src/core/player` (touched) | Stream attach and detach, markers, the published SID clock | + `flipsid::sidout` |
 | `src/core/output` (touched) | A null-device open path in `AudioOutput` | |
 | `apps/flipsid/app_sid_out.cpp` (new) | Lifecycle and view glue, shaped like `app_ultimate.cpp` | |
@@ -3837,7 +3852,7 @@ The USB transport stays inside `hardsid`: it has no second user.
 |---|---|---|
 | Render | The tee pushes records; markers; publishes the SID clock | Wait-free: no allocation, lock, I/O or log |
 | Worker | Puts the sink into `SessionParams`; asks for the reset when a subtune will start | No device calls |
-| SID-out service (new, one) | `Scheduler::tick()`, all USB I/O, open and close, hotplug | Priority raised like the render thread's (§3). A 2 ms tick while a stream runs; otherwise blocked in libusb's event wait |
+| SID-out service (new, one) | `Scheduler::tick()`, all USB I/O, open and close, hotplug | Priority raised like the render thread's (§3). A 2 ms tick while a stream runs; otherwise blocked in the USB host's hotplug wait |
 | UI | Status copies, configuration, notices | Never touches the device |
 
 Flow: tune write → `sidemu::writeReg` (mutes, filter off) → `WriteTeeEmu::write` →
@@ -3941,7 +3956,7 @@ paces nothing.
 | P | 30 ms | Presentation delay: the device executes cycle C when the audible clock reads C + P |
 | D | 100 ms | Device queue target. The first draft's 60 ms was too thin: a busy machine can keep a thread off the CPU longer |
 | Package span | 15 ms or 254 words | About 67 packages/s for sparse music, 125/s for a 16 kHz digi |
-| Pending cap | 8 packages | Send only while `pkgCount` ≤ 7, so at most 8 are pending: the vendor reports busy above 8 of 16. It binds before D at digi rates |
+| Pending cap | 8 packages | Send only while the unit then holds at most 8 by its two cursors, the executing one included: the vendor reports busy above 8 of 16. It binds before D at digi rates |
 | Tick | 2 ms | While a stream runs |
 | Stale clock | 50 ms | No fresh `SidClock` while running: silence |
 | Silence | 40,000 cycles (40 ms) + 18 writes a socket | One wait for all sockets; the writes add about 0.6 ms on four sockets |
@@ -4006,7 +4021,8 @@ paces nothing.
 
 #### Protocol as we will implement it
 
-"Both" is the vendor-derived code and the capture; "Ours" is this design's own choice.
+"Both" is the vendor-derived code and the capture; "Ours" is this design's own choice;
+"Measured" is the user's unit on 2026-10-10 (`docs/hardsid-bringup-log.md`).
 
 | Item | Value | From |
 |---|---|---|
@@ -4022,14 +4038,16 @@ paces nothing.
 | Shape A | Up to 254 words, one `FF FF`, zeros | Ours. The vendor flushes a part-filled buffer this way, but rarely |
 | Shape B | Exactly 256 words and no `FF FF`: delays are split into words of 4 cycles or more to fill it (so 1,024 cycles at least) | Ours |
 | First word | Never `FF FF`, except in the two blocks below: at the start it is a command (`FF FF 00 00` means "set mode 0"), elsewhere an end marker | Vendor code |
-| Mode block | `FF FF 01 00` + zeros; poll the status word at 0x1E for 0x0081. Skipped when `(sysMode & 0x0F) == 1`. When it is sent and `pkgCount != 0`, the abort goes first: the vendor's `setmode` aborts before the block, so a mode block never enters a queue that isn't empty | Both |
-| Abort | `FF FF FF FF` + zeros, **only when `pkgCount != 0`**; then poll `pkgCount` to 0, with a timeout (0xFFFF shows briefly) | Both |
-| Status (64 B, little-endian) | 0x18 `pkgCount`, 0x1A `playCursor`, 0x1C `circBuffCursor` (0x2000–0x3E00), 0x1E `sysMode` | Both |
+| Mode block | `FF FF 01 00` + zeros; poll the status word at 0x1E for 0x0081. Skipped when `(sysMode & 0x0F) == 1`. When it is sent and `pkgCount != 0`, the abort goes first: the vendor's `setmode` aborts before the block, so a mode block never enters a queue that isn't empty | Both. Measured: 0x0081 read 3.2 ms after the block |
+| Abort | `FF FF FF FF` + zeros, **only when `pkgCount != 0`**; then poll `pkgCount` to 0, with a timeout. `pkgCount != 0` means "something was received since the last abort or mode block", so an idle warm unit gets the block too | Both. Measured: 0xFFFF at once, 0 after 6–12 ms, the mode stays 0x0081, harmless on an idle unit |
+| Status (64 B, little-endian) | 0x18 `pkgCount`, 0x1A `playCursor`, 0x1C `circBuffCursor` (both 0x2000–0x3E00, in steps of 0x200), 0x1E `sysMode` | Both |
+| Status, what the words mean | `pkgCount`: a **running count** of packages received since the last abort or mode block; it never goes down by itself. `playCursor`: the slot of the package that is **executing, or was executed last** (it stays there when the unit runs empty). `circBuffCursor`: where the next package lands; it moves at once. A cold unit reads both cursors 0x2000; a unit that ever received anything reads one slot apart when idle, for good. The abort block takes a slot itself, and after the mode block on a cold unit `play` read 0x3E00 with `circ` 0x2000 | Measured (runs 5–10). The first draft took `pkgCount` for the packages pending, and run 6 stopped at 8 for good |
+| Packages in the unit | `((circ − play) & 0x1FFF) / 0x200`, the executing one included. 1 means "one executing, or none": only time tells those apart | Measured |
 | Device ring | 8,192 B = 16 packages. Free: `play < circ → play + 0x2000 − circ`; `play > circ → play − circ`; equal → 0x2000, so full reads as empty | Vendor code |
-| Fill rule | Send only while `pkgCount` ≤ 7 (so at most 8 are pending, the vendor's busy threshold) and the queue is under D. A 2,048-byte transfer is four packages: only while `pkgCount` ≤ 4 | Ours |
-| Reckoning | A second limit in `HardSidDevice`, which doesn't trust the status: each package sent gets an end time on the host clock as if the unit ran at 1 MHz, and nothing is sent while 8 are pending by that count. So a `pkgCount` that means something else than we think (item 3 below) can't fill the ring (item 17). On by default; `OpenParams::reckonGuard` (added with #298). The count starts from nothing at every claim: a unit that was power-cycled while closed shows only as a fresh device, and an old count of 8 against a unit that reads empty would hold the open sequence's reset back | Ours |
+| Fill rule | Send `n` packages only while packages in the unit + `n` ≤ 8 (the vendor's busy threshold), never while `pkgCount` reads 0xFFFF, and while the queue is under D. A 2,048-byte transfer is four packages: only with 4 or fewer in the unit. An idle unit counts as holding one, and the first package takes that place | Ours, on the measured cursors (changed 2026-10-10; it went by `pkgCount` ≤ 7) |
+| Reckoning | Each package sent gets an end time on the host clock as if the unit ran at 1 MHz. It tells an idle unit from one executing its last package ("queue empty" is at most one in the unit and nothing pending by the reckoning), and it is a second fill limit: nothing is sent while 8 are pending by that count. The cursors' distance is taken modulo the ring, so a status that read low couldn't otherwise be told from room (item 17). On by default; `OpenParams::reckonGuard` (added with #298). Every status read corrects the end times by the cursors, since the unit isn't at exactly 1 MHz: later without limit when it is behind, earlier by at most 1/128 of the time since the read before (2 ms at most) when it is ahead, so one wrong status can't talk the limit away (added 2026-10-10; shown by tests, not on the unit). The count starts from nothing at every claim: a unit that was power-cycled while closed shows only as a fresh device, and an old count of 8 against a unit that reads empty would hold the open sequence's reset back | Ours |
 | Partial send | A transfer that stops after 1–511 bytes: send exactly the rest of that package. If that fails: Failed, close, and reopen with the whole open sequence. A transfer that reports its whole length is complete whatever its result (a timeout can fire as the last packet is acknowledged), so the rest is never empty: no zero-length packet is ever sent, since no source shows what the unit does with one. Whether macOS needs a clear-halt after a timeout is unverified | Ours |
-| Timeouts | 250 ms a transfer, 500 ms a poll loop, 2 ms between two polls. Reading and setting the configuration and the claim have none: libusb's calls take no timeout (#298) | Ours |
+| Timeouts | 250 ms a transfer, 500 ms a poll loop, 2 ms between two polls. Reading and setting the configuration and the claim have none: neither libusb's calls nor IOKit's take a timeout (#298) | Ours |
 | Vendor-shape flush | Full packages go four to a 2,048-byte transfer; a flush sends what is closed as a shorter transfer (512–1,536 bytes) with no padding. What the vendor pads a flush with is unknown (#298). A flush at 255 words is filled to 256 as in shape B, so `FF FF` is never a package's last word (item 1 below: it may swallow the word after it) | Ours |
 
 - **Which shape**: the probe decides (checklist step 6). Shape A first. If it misbehaves
@@ -4072,26 +4090,45 @@ paces nothing.
   - Using ACID64's sequences instead is a possible later option (#307). ACID64 is
     GPL-3.0-or-later, so that has a licence question to settle first.
 
-**To verify on the hardware** (Open questions points here; 17 items):
+**To verify on the hardware** (Open questions points here; 17 items). **Answered** marks
+what the runs of 2026-10-10 settled; the rest is open:
 
 1. `FF FF`: an end marker, or an escape that swallows the next word, even across packages.
+   **Answered**: an end marker in shape A (`FF FF`, then zeros), 1,000 packages (run 9).
+   `FF FF` as a package's last word was never sent.
 2. Shape A at 67–125 packages a second: a third-party note reports a wedge that only the
-   power switch cleared, with repeated `FF FF` padding.
+   power switch cleared, with repeated `FF FF` padding. **Answered for 5 s**: 200
+   packages a second, no wedge (run 9). The 60 s and 10 min runs are open.
 3. The cursor step (0x200 in the capture, 0x100 in third-party notes); what `pkgCount` counts.
-4. Whether a status read is live, or a packet armed earlier.
+   **Answered**: 0x200 a package; `pkgCount` is a running count of packages received
+   (runs 6–8).
+4. Whether a status read is live, or a packet armed earlier. **Answered**: live; a read
+   right after a send shows `circBuffCursor` moved (run 7).
 5. Underrun: notes hang, timing resumes, nothing wedges.
 6. Abort: its time, and the mode afterwards. Never sent to an idle device.
+   **Answered in part**: 6–12 ms until `pkgCount` reads 0; the mode stays 0x0081; an
+   idle unit takes it without harm, and gets it at nearly every open (runs 8, 10).
+   Cutting a sounding note with it is open (step 10).
 7. Whether the first claim needs `SET_CONFIGURATION` (libusb's Darwin claim sets it
-   itself), and whether setting it resets the unit.
+   itself), and whether setting it resets the unit. **Answered for macOS**: a cold unit
+   is unconfigured and needs it once; the setting outlives the close (runs 2, 3).
+   Whether setting it again resets the unit is open: we never do.
 8. No "arming" writes for MOS chips: the capture's are ACID64's ARMSID and FPGASID setup.
-9. That the SIDs run at 1 MHz, and this unit's offset in ppm.
+   **Answered for 6581s**: sockets 1 and 2 sounded with none (run 11). The 8580 in
+   socket 4 wasn't heard yet.
+9. That the SIDs run at 1 MHz, and this unit's offset in ppm. Open: run 9's figure isn't
+   a measurement (`docs/hardsid-usb.md`, "Run 9's clock figure").
 10. Whether a delay command costs a cycle itself; whether the first delay after idle counts.
+    One hint, unverified: the play cursor left the first package after an abort (one
+    5,000-cycle delay) within 1.2 ms (run 9). The priming's throwaway `04 EE` covers it.
 11. Whether 4 cycles between writes is enough, or 8.
 12. The start latency, from the end of a bulk OUT to execution.
 13. The 40,000-cycle settle, and whether a reset between tunes is needed at all.
 14. Whether notes drone on after an unplug, or while the Mac sleeps (the unit has its own
     supply).
-15. Status bytes 0x12 (0x2000) and 0x16 (0x07D0), and the echo at 0x20–0x3F.
+15. Status bytes 0x12 (0x2000) and 0x16 (0x07D0), and the echo at 0x20–0x3F. 0x12 and
+    0x16 never changed. 0x20–0x3F fit the first 32 bytes of the ring's first slot in
+    every dump (0xFF when cold and after an abort): inferred, not tested on purpose.
 16. Which channel each socket is on (manual: SIDs 1 and 3 right, 2 and 4 left). Not
     checkable on the user's speaker; it needs headphones.
 17. **Not tested**: a bulk OUT to a full ring. The fill rule never gets there, and it
@@ -4099,7 +4136,8 @@ paces nothing.
 
 #### Clock, tempo, pitch and drift
 
-- **Device clock**: 1 MHz, fixed, with no command to select another. The capture
+- **Device clock**: 1 MHz, fixed, with no command to select another. Not measured on the
+  user's unit yet (step 12). The capture
   measured 999,718 delay cycles a second (−282 ppm) on someone else's unit: a rough
   figure, from 42 packages over 7.8 s with single packages between 984,000 and
   1,002,000. So the
@@ -4183,10 +4221,26 @@ paces nothing.
 | Digi boost, gain, the stereo mix | Ignored |
 | Volume and Mute | Ignored |
 
-#### libusb and per-platform setup
+#### USB transport and per-platform setup
 
-- **libusb 1.0.30**, LGPL-2.1-or-later, linked statically (approved: user decision,
-  2026-10-10). It has the macOS 26 fix this Mac needs. Tag `v1.0.30`, commit `87a5563`,
+- **macOS uses IOKit directly, not libusb** (decided 2026-10-10 after run 3; §10).
+  libusb 1.0.30's interface claim panicked the macOS 26.6.2 kernel with the 4U: a data
+  abort in IOUSBHostFamily at `GetEndpointPropertiesV3`, which libusb calls for every
+  endpoint when it claims an interface (run 0). `src/hardsid/transport_iokit.cpp`
+  implements the same seam (`UsbTransport`, `UsbHost`) on IOUSBLib:
+  - No pipe property query of any kind; pipe numbers come from the order of the
+    endpoint descriptors (pipe 1 = 0x81, pipe 2 = 0x02). This must stay so.
+  - Asynchronous transfers with kernel timeouts, so a timed-out send still reports its
+    byte count (the partial-send rule).
+  - The device list comes from IOKit's cached descriptors and opens nothing; only the
+    HardSID is ever opened. Matching is on every USB device with the vendor checked by
+    us (a dictionary with `idVendor` alone finds nothing).
+  - `FLIPSID_USB_JOURNAL=<file>` journals every IOKit call with a full sync, as a crash
+    trail for bring-up; never on a playing path.
+  - So the macOS binary doesn't link libusb. Which endpoint the query fails on, and
+    whether other macOS versions panic too, isn't known.
+- **libusb 1.0.30** on Linux and Windows, LGPL-2.1-or-later, linked statically
+  (approved: user decision, 2026-10-10). Tag `v1.0.30`, commit `87a5563`,
   cloned into `lib/libusb/` and pinned in both fetch scripts from the user's mirror
   `extlib/libusb` (rows added 2026-10-10).
 - **Done** (#291, 2026-10-10): the wrapper `lib/cmake/libusb/CMakeLists.txt` (target
@@ -4200,11 +4254,12 @@ paces nothing.
 
 | Platform | Sources beside `core.c descriptor.c hotplug.c io.c strerror.c sync.c` | Link | User setup |
 |---|---|---|---|
-| macOS | `os/darwin_usb.c os/events_posix.c os/threads_posix.c` | IOKit, CoreFoundation, Security, `objc` | None: a vendor-class device and an unsandboxed app. Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
+| macOS (no libusb: `transport_iokit.cpp`) | The wrapper still compiles `os/darwin_usb.c os/events_posix.c os/threads_posix.c`, unused | IOKit, CoreFoundation | None: a vendor-class device and an unsandboxed app (verified on macOS 26.6.2). Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
 | Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (unverified on a distro) |
 | Windows (not compiled yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
 
-Read in libusb 1.0.30's source, not run:
+Read in libusb 1.0.30's source, not run. The Darwin rows no longer describe flipSID on
+macOS; they stay as the record of what libusb would do there:
 
 | Fact | So |
 |---|---|
@@ -4223,14 +4278,15 @@ Read in libusb 1.0.30's source, not run:
 `-dead_strip`): libusb 45,237 B, `flipsid::hardsid` 15,977 B, `flipsid::sidout` 3,572 B,
 so about 65 KB per architecture for what exists; the scheduler, the service, the tee and
 the UI come on top. The earlier estimate was 120–140 KB (§2.5). Details in
-`docs/hardsid-usb.md`.
+`docs/hardsid-usb.md`. Measured before the IOKit transport: on macOS libusb's 45 KB goes
+and that transport comes instead (not re-measured).
 
 #### Failures
 
 | Event | Seen by | Result |
 |---|---|---|
 | Unplugged mid-tune | `Gone` from a transfer, or the hotplug flag | Not connected, with a 30 s notice: "re-plug it, or switch it off if a note still sounds". The player pauses only when nothing else is audible (local output off and no Ultimate active); otherwise the rest plays on. A re-plug joins with `Begin` + snapshot |
-| Wedged device | 3 timeouts in a row, with status reads and sends counted separately (a unit that answers its status while refusing every package is wedged too: #298); or `pkgCount != 0` with a still play cursor for 500 ms, which the device only measures (`cursorStillUs()`) and the scheduler judges, since only it knows how long its packages are | Failed: "not responding: switch the HardSID off and on" (third-party notes: only the power switch recovers it) |
+| Wedged device | 3 timeouts in a row, with status reads and sends counted separately (a unit that answers its status while refusing every package is wedged too: #298); or more than one package in the unit with a still play cursor for 500 ms (an idle unit's cursor rests for good, so one package doesn't count), which the device only measures (`cursorStillUs()`) and the scheduler judges, since only it knows how long its packages are | Failed: "not responding: switch the HardSID off and on" (third-party notes: only the power switch recovers it) |
 | In use | `ACCESS` at the claim: another program, or a second flipSID | In use. Tried again when the entry is ticked, on a re-plug and at a tune start. Never hangs |
 | Stream overflow | A refused write | Counted, `Sync`, shown in the health line |
 | Late write | A record older than the device's position | Sent with the minimum gap; counted |
@@ -4244,8 +4300,8 @@ All doctest; none touches USB.
 
 | File | Covers |
 |---|---|
-| `hardsid_protocol_test.cpp` | Delays of 0, 4, 255, 256, 0x0102 (a low byte of 1–3), 0x1234, 0x4C1E, 65,535 and more; the 4-cycle floor and its repayment, no `EE` word under 4; no straddling; shapes A and B and the 2,048-byte transfer, byte for byte; the first word never `FF FF`; the mode and abort blocks; the status parser on the capture's values; free space with play == circ |
-| `hardsid_device_test.cpp` | A trompeloeil `UsbTransport`: the open sequence, the mode block skipped at 0x0081, the abort before the mode block, `ACCESS` not retried, abort only with `pkgCount != 0` and its poll timeout, the reset tried again after Busy or a lone timeout and failing after the poll time, three timeouts, Gone, the pending cap (a send at `pkgCount` 7, none at 8), the reckoning and its restart at a reopen, the partial-send rule, a timeout that reports the whole length (no zero-length transfer), the vendor-shape flush of 2–3 packages |
+| `hardsid_protocol_test.cpp` | Delays of 0, 4, 255, 256, 0x0102 (a low byte of 1–3), 0x1234, 0x4C1E, 65,535 and more; the 4-cycle floor and its repayment, no `EE` word under 4; no straddling; shapes A and B and the 2,048-byte transfer, byte for byte; the first word never `FF FF`; the mode and abort blocks; the status parser on the capture's values and on the real unit's blocks of runs 3, 5, 8 and 10; packages in the unit for every cursor pair; the fill rule by the cursors; free space with play == circ |
+| `hardsid_device_test.cpp` | A trompeloeil `UsbTransport`: the open sequence, the mode block skipped at 0x0081, the abort before the mode block, `ACCESS` not retried, abort only with `pkgCount != 0` (also on an idle unit, with run 8's words) and its poll timeout, the reset tried again after Busy or a lone timeout and failing after the poll time, three timeouts, Gone, the pending cap (a send with 7 in the unit, none with 8, also across the ring's wrap), the reckoning and its restart at a reopen, the partial-send rule, a timeout that reports the whole length (no zero-length transfer), the vendor-shape flush of 2–3 packages. The mock's statuses follow the measured words (a small unit model). Also: the position by the play cursor and never stepping back, "queue empty" with one slot left, the still cursor with one and with more packages, a unit another process left busy, and a simulated unit 0.5 % fast and slow over 2,000 packages (the reckoning's corrections) |
 | `sidout_stream_test.cpp` | The ring, the 128-slot headroom, overflow counting, markers, the clock record; two threads under TSan |
 | `sidout_clock_test.cpp` | The delay sum exact over 1e9 cycles, PAL and NTSC; Fn 7493 → 7382; NTSC 64079 and 64080; a ppm offset; high byte before low; floor and repayment |
 | `sidout_sockets_test.cpp` | `planSockets`: mono, the 2SID pairs and their left and right, 3SID, a mismatch, unused sockets, a fixed socket, the user's 6581/6581/6581/8580 unit with only sockets 3 and 4 in use and with all four |
@@ -4263,7 +4319,8 @@ user's speaker, or by a status poll**. No step needs a recording or an FFT. The 
 session runs with the user present, the power switch within reach and the speaker's gain
 low. The speaker is on the jack of SIDs 1 and 2 (corrected 2026-10-10), so sockets 3 and
 4 are heard only with the plug moved: read "3 and 4" in the steps below as "1 and 2"
-until then. `probe` is `tools/hardsid_probe`. Steps 15–23 are done by hand in a
+until then. **Done on 2026-10-10: steps 1–6 (step 6 for 5 s only) and 8 on sockets 1 and
+2**; the results are in `docs/hardsid-usb.md`. `probe` is `tools/hardsid_probe`. Steps 15–23 are done by hand in a
 Release build: debug actions exist only in debug builds, whose slow rendering can itself
 cause underruns.
 
@@ -4285,15 +4342,15 @@ Each step belongs to the task that ends in `verifying` with it:
 | 0a | **Before power**, the unit unplugged, with the user: for each socket the chip, its orientation, the voltage jumper (manual: left for an 8580, right for a 6581) and the two filter capacitors (470 pF for a 6581, 22 nF for an 8580). **These jumper sides and capacitor values are from the manual (pp. 8–9) as read through a summariser, not checked word for word**: check them against the printed manual or the board's markings before moving anything, and never change a jumper on this table's word alone | Every jumper and capacitor pair matches its chip (sockets 1–3 as 6581, 4 as 8580). **Gates every later step.** That a wrong jumper harms an 8580 is our inference from the two supply voltages, not the manual's words |
 | 0b | Power on, with USB still unplugged. The supply, from the manual (p. 6, read the same way, so check the unit's own label): 12 V DC, 1 A or more, centre positive | The DC LED is green (manual: red means reversed polarity) |
 | 1 | `ioreg -p IOUSB -l` | 6581:8580, bcdDevice 0x0001 |
-| 2 | `probe list`: the descriptors and the port location. No claim, no BOS or MS OS request; on macOS libusb's start still opens each device for a moment and asks for its device descriptor (the libusb table above) | Class 0xFF and four endpoints, as in the protocol table |
+| 2 | `probe list`: the descriptors and the port location. No claim, no BOS or MS OS request; on macOS from IOKit's cache, with no device opened | Class 0xFF and four endpoints, as in the protocol table |
 | 3 | `probe open --hold 20`, then `probe open` from a second process meanwhile. `open` stops after the claim: no mode block, no abort, no reset writes | Claimed (noting whether the configuration had to be set); the second gets "in use" at once |
-| 4 | `probe status`, twice back to back | `sysMode` 0x0000 cold or 0x0081 warm, `pkgCount` 0, and both reads the same |
+| 4 | `probe status`, twice back to back | `sysMode` 0x0000 cold or 0x0081 warm, at most one package in the unit by the cursors, and both reads the same (`pkgCount` may read anything on a warm unit) |
 | 5 | `probe mode` | 0x0081 within 500 ms |
-| 6 | `probe tail`, silent (delays only): shape A packages of one 5,000-cycle delay for 60 s, then of 15,000 cycles for 10 min, by the fill rule (a send only while `pkgCount` ≤ 7, so at most 8 pending) | `sysMode` stays 0x0081 and the queue drains in the delays' sum ± 0.1 %. If not: power-cycle, then shape B, then 2,048-byte transfers. **Gates the scheduler's constants** |
-| 7 | `probe fill`, silent: up to the fill rule's 8 packages pending and no further | The cursor step and `pkgCount`'s meaning are written down. No overfill |
+| 6 | `probe tail`, silent (delays only): shape A packages of one 5,000-cycle delay for 60 s, then of 15,000 cycles for 10 min, by the fill rule (at most 8 in the unit by the cursors) | `sysMode` stays 0x0081, the unit is never found idle while sending, and the play cursor's moves give 1 MHz ± 0.1 %. If not: power-cycle, then shape B, then 2,048-byte transfers. **Gates the scheduler's constants** |
+| 7 | `probe fill`, silent: up to the fill rule's 8 packages in the unit and no further | After each send `circ` is one slot on and `pkgCount` one up; all eight are executed. No overfill. (The cursor step and `pkgCount`'s meaning are known since runs 6–8) |
 | 8 | `probe note --socket N`, one socket at a time and naming it: reset, a 1 s note, silence; no arming writes. Sockets 3 and 4 first; 1 and 2 with the plug moved | A clean note from each socket, a 6581's from 3 and an 8580's from 4, then silence. The time from the send to a moving play cursor is written down |
 | 9 | `probe pitch`: A4 on a socket while the Mac plays a 440 Hz sine | With Fn 7382 the beat is slower than 1 Hz; with Fn 7493 about 6.6 Hz. Beats counted over 30 s give the size of the clock offset to about 100 ppm, not its sign: that comes from step 12 (a) |
-| 10 | `probe abort`: a note whose note-off is queued 5 s later; abort after 1 s; status twice | The note stops at 1 s; `pkgCount` is 0 (its time written down); the mode is still 0x0081 |
+| 10 | `probe abort`: a note whose note-off is queued 5 s later; abort after 1 s; status twice | The note stops at 1 s; `pkgCount` is 0 (its time written down), one slot between the cursors (the abort's own); the mode is still 0x0081 |
 | 11 | `probe underrun`: a note-on and nothing after it, then a silence package | The note holds, then stops. No wedge |
 | 12 | `probe drift` and `probe drift --variant b --socket N`, two 10-minute runs with the same package count (40,000) and the same nominal span: (a) packages of one 15,000-cycle delay; (b) packages of 126 × (a 4-cycle delay + a write of 0 to `$02`, which is 0 after the reset) plus one delay that brings each to 15,000 cycles (254 words, a full shape A) | (a): device cycles per host second give the ppm setting, with its sign. ((b) − (a)) ÷ (packages × 126): what a delay and write pair costs, expected 0 |
 | 13 | `probe gap`: gate on, then off 4 cycles later, 10 times a second for 10 s; then off-on. Then `probe digi`: a synthetic 8 kHz `$D418` tone | Silence, then a steady tone: a lost second write is heard as the opposite. The digi tone is clean. If not, again with 8 cycles |
@@ -4320,7 +4377,7 @@ test on the hardware with the checklist steps named above.
 |---|---|---|---|---|---|
 | #291 | F: libusb 1.0.30 as a pinned external (wrapper, config.h, size; mirror and fetch rows done) | p1 | 4 | – | no |
 | #292 | F: HardSID protocol codec and status parser | p1 | 6 | – | no |
-| #298 | F: HardSID USB transport over libusb: open, claim, hotplug, partial sends | p1 | 6 | #291, #292 | no (verified through #261) |
+| #298 | F: HardSID USB transport over libusb: open, claim, hotplug, partial sends (macOS: over IOKit instead since 2026-10-10, scope added during #261; no task of its own yet) | p1 | 6 | #291, #292 | no (verified through #261) |
 | #293 | F: core/sidout: own silence and reset sequences (register lists) | p1 | 2 | – | no (heard through #261) |
 | #261 | F: HardSID 4U bring-up on this Mac: hardsid_probe, checklist steps 0a–14, docs/hardsid-usb.md (was 8 h) | p1 | 8 | #298, #293 | yes |
 | #294 | F: Settings: USB SID device entries (usbSid.devices) | p1 | 2 | – | no |
@@ -4707,11 +4764,23 @@ render). The details are **[PROPOSED]** (§2.4, "The Lankila engine"; §5):
   `residExternalFilter`, written at its default (reSID hashes changed once more); the
   Experimental note's wording; the two-part tooltips.
 
-**USB SID output: HardSID 4U** (§7.3, planned 2026-10-10; nothing built or tested on
-hardware). Decided by the user on 2026-10-10: libusb 1.0.30 as the USB dependency; a
-HardSID is one kind of output device, in the Ultimates' list; silence and reset
-sequences of our own; #261 and #262 re-scoped into a finer task graph. The rest is
-**[PROPOSED]**. Rejected:
+**USB SID output: HardSID 4U** (§7.3, planned 2026-10-10; the driver and the probe are
+built, and the first notes were heard that day). Decided by the user on 2026-10-10:
+libusb 1.0.30 as the USB dependency; a HardSID is one kind of output device, in the
+Ultimates' list; silence and reset sequences of our own; #261 and #262 re-scoped into a
+finer task graph. Decided on 2026-10-10 during the bring-up: **macOS uses IOKit
+directly** (`transport_iokit.cpp`) and libusb stays for Linux and Windows only; the fill
+rule, the position and "queue empty" go by the two cursors, since `pkgCount` turned out
+to be a running count. The rest is **[PROPOSED]**. Rejected:
+
+- **libusb on macOS** (rejected 2026-10-10): its interface claim panicked the macOS
+  26.6.2 kernel with the 4U attached (IOUSBHostFamily, at the `GetEndpointPropertiesV3`
+  call libusb makes for every endpoint of an interface it claims). A user-space library
+  that can restart the machine by opening a device isn't shippable, and libusb has no
+  option to skip the query. Our own transport makes no pipe query at all and passed
+  every run since. Cost: one more backend to keep working, about 700 lines.
+- **A fill rule by `pkgCount`** (the first draft: send while it is ≤ 7): it counts
+  packages received, not pending, so sending stopped for good after 8 (run 6).
 
 - **The device as the pacing master** (the earlier "which the device paces"): the
   position, song ends and seeks all count frames taken from the audio ring, which would
@@ -4723,9 +4792,10 @@ sequences of our own; #261 and #262 re-scoped into a finer task graph. The rest 
   to keep together.
 - **Catching the writes only in our own emus** (reSID, Lankila): leaves out reSIDfp, the
   default engine, whose emu is upstream code.
-- **Our own IOKit, WinUSB and usbfs code** instead of libusb: saves 80–100 KB per
-  architecture and costs three backends to keep working (libusb 1.0.29 and 1.0.30 both
-  fixed macOS breakage).
+- **Our own WinUSB and usbfs code too**, instead of libusb on every platform: saves
+  80–100 KB per architecture and costs three backends to keep working (libusb 1.0.29 and
+  1.0.30 both fixed macOS breakage). IOKit alone was forced on us, above; the other two
+  stay with libusb unless they fail the same way.
 - **libusb-cmake**: a community build that vendors libusb and checks at configure time.
   Our wrapper is about 40 lines over the pinned upstream clone.
 - **Copying or translating ACID64's code** (GPL-3.0-or-later): binaries would become
@@ -5060,13 +5130,18 @@ didn't decide, all **[PROPOSED]**:
   sockets 1 and 2 are heard only with the plug moved: the general socket plan (all
   four sockets, 3SID tunes, "Play on") is its own, later task (#313). **[PROPOSED]**
 - **The hardware verification list** (§7.3, "To verify on the hardware", 17 items;
-  settled by the bring-up, #261):
-  what `FF FF` means, part-filled packages at our rate, the cursor step and `pkgCount`,
-  whether the status is live, underrun, abort, `SET_CONFIGURATION`, no arming writes,
-  the 1 MHz clock and this unit's ppm, what a delay command costs, the write gap, the
-  start latency, the reset's settle time, notes droning after an unplug or in sleep, the
-  unknown status bytes, and each socket's channel. A full device ring is deliberately
-  not tested. **[OPEN]**
+  settled by the bring-up, #261). Answered on 2026-10-10: what `FF FF` means in shape
+  A, the cursor step and `pkgCount`, that the status is live, the abort's time and the
+  mode after it, `SET_CONFIGURATION` on macOS, no arming writes for a 6581. Still open:
+  part-filled packages at our rate for longer than 5 s, underrun, an abort that cuts a
+  note, the 1 MHz clock and this unit's ppm, what a delay command costs (and whether
+  the first delay after an abort counts), the write gap, the start latency, the reset's
+  settle time, notes droning after an unplug or in sleep, the unknown status bytes, the
+  8580 in socket 4, and each socket's channel. A full device ring is deliberately not
+  tested. **[OPEN]**
+- The IOKit transport for macOS (decided 2026-10-10, §10) has no task of its own and no
+  size measurement yet; whether the libusb claim panics on other macOS versions or with
+  other devices isn't known, and it wasn't reported upstream. **[OPEN]**
 - Left unanswered from the plan, each with its default **[PROPOSED]**:
   - Priority p1 with the `F:` prefix, no new milestone.
   - The first bring-up runs with the user present, not unattended (sound from the
@@ -5115,7 +5190,7 @@ didn't decide, all **[PROPOSED]**:
 - A native 1 MHz mode (#301; cycle-exact, PAL tempo +1.5 %): it doesn't fit ring
   pacing. **[OPEN]**
 - Hardened runtime: whether a notarised build needs an entitlement to open the device
-  (libusb only checks one, for features we don't use). **[OPEN]**
+  through IOKit (the macOS transport since 2026-10-10). **[OPEN]**
 - ACID64's silence and reset sequences as an option: ACID64 is GPL-3.0-or-later. May
   its register sequences go into a GPL-2.0-or-later binary? To settle before that task
   (#307). **[OPEN]**

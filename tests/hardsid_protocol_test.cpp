@@ -1096,7 +1096,7 @@ TEST_CASE("hardsid: the status block, little-endian")
     CHECK(status->circBuffCursor == 0x2A00);
     CHECK(status->sysMode == 0x0081);
     CHECK(status->sysMode == hardsid::sysModeReady);
-    // The bytes nobody understands yet are kept for the probe to print.
+    // Every byte is kept, the ones without a name too, for the probe to print.
     CHECK(status->raw == bytes);
     CHECK(status->word(0x12) == 0x2000);
     CHECK(status->word(0x16) == 0x07D0);
@@ -1105,6 +1105,7 @@ TEST_CASE("hardsid: the status block, little-endian")
     CHECK(status->word(0x3F) == 0);  // off the end
     CHECK(status->word(1000) == 0);
     // Three packages between the cursors: 13 slots free.
+    CHECK(hardsid::packagesInUnit(status->playCursor, status->circBuffCursor) == 3);
     CHECK(hardsid::ringFreeBytes(*status) == 13 * 512);
 
     SUBCASE("the high bytes count")
@@ -1136,6 +1137,122 @@ TEST_CASE("hardsid: the status block, little-endian")
     }
 }
 
+// The 64 bytes a real 4U answered with (docs/hardsid-bringup-log.md, 2026-10-10), from
+// the probe's hex dumps. 0x00-0x11 were 0 in every one of them.
+std::array<std::uint8_t, 64> unitStatus(std::initializer_list<std::uint8_t> from0x10,
+                                        std::initializer_list<std::uint8_t> from0x20,
+                                        std::uint8_t rest)
+{
+    std::array<std::uint8_t, 64> bytes{};
+    REQUIRE(from0x10.size() == 16);
+    std::copy(from0x10.begin(), from0x10.end(), bytes.begin() + 0x10);
+    std::fill(bytes.begin() + 0x20, bytes.end(), rest);
+    std::copy(from0x20.begin(), from0x20.end(), bytes.begin() + 0x20);
+    return bytes;
+}
+
+TEST_CASE("hardsid: the status blocks of the real unit")
+{
+    SUBCASE("run 3: cold, nothing ever sent")
+    {
+        const auto bytes = unitStatus({0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0xD0, 0x07, 0x00, 0x00,
+                                       0x00, 0x20, 0x00, 0x20, 0x00, 0x00},
+                                      {}, 0xFF);
+        const auto status = hardsid::parseStatus(bytes);
+        REQUIRE(status);
+        CHECK(status->pkgCount == 0);
+        CHECK(status->playCursor == 0x2000);
+        CHECK(status->circBuffCursor == 0x2000);
+        CHECK(status->sysMode == 0x0000);
+        CHECK(status->word(0x12) == 0x2000);
+        CHECK(status->word(0x16) == 0x07D0);
+        CHECK(status->word(0x20) == 0xFFFF);
+        CHECK(hardsid::modeNeedsSetting(status->sysMode));
+        CHECK(hardsid::packagesInUnit(status->playCursor, status->circBuffCursor) == 0);
+        CHECK(hardsid::ringFreeBytes(*status) == hardsid::ringSize);
+        CHECK(hardsid::mayTakePackages(*status, 8));
+        CHECK_FALSE(hardsid::mayTakePackages(*status, 9));
+    }
+    SUBCASE("run 5: after the mode block, the play cursor one slot behind")
+    {
+        const auto bytes = unitStatus({0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0xD0, 0x07, 0x00, 0x00,
+                                       0x00, 0x3E, 0x00, 0x20, 0x81, 0x00},
+                                      {0xFF, 0xFF, 0x01, 0x00}, 0x00);
+        const auto status = hardsid::parseStatus(bytes);
+        REQUIRE(status);
+        CHECK(status->pkgCount == 0);
+        CHECK(status->playCursor == 0x3E00);
+        CHECK(status->circBuffCursor == 0x2000);
+        CHECK(status->sysMode == hardsid::sysModeReady);
+        CHECK_FALSE(hardsid::modeNeedsSetting(status->sysMode));
+        // The head of the mode block, which landed in the ring's first slot.
+        CHECK(std::equal(bytes.begin() + 0x20, bytes.begin() + 0x24,
+                         hardsid::modeBlock().begin()));
+        CHECK(hardsid::packagesInUnit(status->playCursor, status->circBuffCursor) == 1);
+        CHECK(hardsid::ringFreeBytes(*status) == 15 * 512);
+        CHECK(hardsid::mayTakePackages(*status, 7));
+        CHECK_FALSE(hardsid::mayTakePackages(*status, 8));
+    }
+    SUBCASE("run 8: after the abort block to an idle unit (as dumped when run 9 began)")
+    {
+        const auto bytes = unitStatus({0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0xD0, 0x07, 0x00, 0x00,
+                                       0x00, 0x38, 0x00, 0x3A, 0x81, 0x00},
+                                      {}, 0xFF);
+        const auto status = hardsid::parseStatus(bytes);
+        REQUIRE(status);
+        CHECK(status->pkgCount == 0);
+        CHECK(status->playCursor == 0x3800);  // the abort block's own slot
+        CHECK(status->circBuffCursor == 0x3A00);
+        CHECK(status->sysMode == hardsid::sysModeReady);
+        CHECK(status->word(0x20) == 0xFFFF);
+        CHECK(hardsid::packagesInUnit(status->playCursor, status->circBuffCursor) == 1);
+        CHECK(hardsid::mayTakePackages(*status));
+    }
+    SUBCASE("run 10: idle after 1,000 packages, pkgCount still at 1,000")
+    {
+        const auto bytes = unitStatus({0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0xD0, 0x07, 0xE8, 0x03,
+                                       0x00, 0x28, 0x00, 0x2A, 0x81, 0x00},
+                                      {0x13, 0xEF, 0x88, 0xEE, 0xFF, 0xFF}, 0x00);
+        const auto status = hardsid::parseStatus(bytes);
+        REQUIRE(status);
+        CHECK(status->pkgCount == 1000);
+        CHECK(status->playCursor == 0x2800);
+        CHECK(status->circBuffCursor == 0x2A00);
+        // A running count, not a queue length: one slot between the cursors, and room.
+        CHECK(hardsid::packagesInUnit(status->playCursor, status->circBuffCursor) == 1);
+        CHECK(hardsid::mayTakePackages(*status, 7));
+        // A 5,000-cycle delay package of run 9: the one that landed at 0x2000 last.
+        CHECK(status->word(0x20) == 0xEF13);
+        CHECK(status->word(0x22) == 0xEE88);
+    }
+}
+
+TEST_CASE("hardsid: packages in the unit, by the two cursors")
+{
+    // Cold: equal. Idle: the play cursor one slot behind, for good.
+    CHECK(hardsid::packagesInUnit(0x2000, 0x2000) == 0);
+    CHECK(hardsid::packagesInUnit(0x2E00, 0x3000) == 1);
+    // Run 7: four packages of 250 ms sent to that idle unit, the first one executing.
+    CHECK(hardsid::packagesInUnit(0x3000, 0x3200) == 1);
+    CHECK(hardsid::packagesInUnit(0x3000, 0x3800) == 4);
+    CHECK(hardsid::packagesInUnit(0x3600, 0x3800) == 1);
+    // Run 10, with the ring wrapped between them: play 0x3A00, circ 0x2400.
+    CHECK(hardsid::packagesInUnit(0x3A00, 0x2400) == 5);
+    CHECK(hardsid::packagesInUnit(0x3E00, 0x2000) == 1);
+    CHECK(hardsid::packagesInUnit(0x3C00, 0x2C00) == 8);
+
+    // Every pair of slot positions: the distance round the ring, 0 to 15. Sixteen in the
+    // unit would read as none, which the fill rule's limit of 8 keeps far away.
+    for (unsigned play = 0x2000; play <= 0x3E00; play += 0x200) {
+        for (unsigned slots = 0; slots < hardsid::ringPackages; ++slots) {
+            const unsigned circ = 0x2000 + (play - 0x2000 + slots * 0x200) % 0x2000;
+            CHECK(hardsid::packagesInUnit(static_cast<std::uint16_t>(play),
+                                          static_cast<std::uint16_t>(circ))
+                  == slots);
+        }
+    }
+}
+
 TEST_CASE("hardsid: when the mode block and a package may be sent")
 {
     // Cold 0x0000 needs the mode block; warm 0x0081 doesn't: only the low nibble counts.
@@ -1146,12 +1263,27 @@ TEST_CASE("hardsid: when the mode block and a package may be sent")
     CHECK(hardsid::modeNeedsSetting(0x0082));
     CHECK(hardsid::modeNeedsSetting(0x0010));
 
-    // The fill rule: a send at pkgCount 7, none at 8, and none during an abort's 0xFFFF.
-    CHECK(hardsid::mayTakePackage(0));
-    CHECK(hardsid::mayTakePackage(7));
-    CHECK_FALSE(hardsid::mayTakePackage(8));
-    CHECK_FALSE(hardsid::mayTakePackage(16));
-    CHECK_FALSE(hardsid::mayTakePackage(0xFFFF));
+    // The fill rule goes by the cursors: a send with 7 in the unit, none with 8.
+    hardsid::Status status;
+    status.playCursor = 0x3C00;
+    status.circBuffCursor = 0x2A00;  // 7, across the wrap
+    CHECK(hardsid::mayTakePackages(status));
+    CHECK_FALSE(hardsid::mayTakePackages(status, 2));
+    status.circBuffCursor = 0x2C00;  // 8
+    CHECK_FALSE(hardsid::mayTakePackages(status));
+    // A transfer of four needs room for four.
+    status.circBuffCursor = 0x2400;  // 4
+    CHECK(hardsid::mayTakePackages(status, 4));
+    status.circBuffCursor = 0x2600;  // 5
+    CHECK_FALSE(hardsid::mayTakePackages(status, 4));
+    // pkgCount is a running count and plays no part, however high it reads...
+    status.circBuffCursor = 0x3E00;  // 1: idle
+    status.pkgCount = 1000;
+    CHECK(hardsid::mayTakePackages(status, 7));
+    CHECK_FALSE(hardsid::mayTakePackages(status, 8));
+    // ...except for the 0xFFFF of an abort under way.
+    status.pkgCount = hardsid::pkgCountAborting;
+    CHECK_FALSE(hardsid::mayTakePackages(status));
 }
 
 TEST_CASE("hardsid: free space in the device's ring")
@@ -1164,8 +1296,8 @@ TEST_CASE("hardsid: free space in the device's ring")
     CHECK(hardsid::ringFreeBytes(0x2200, 0x2000) == 0x0200);
     CHECK(hardsid::ringFreeBytes(0x3E00, 0x2000) == 0x1E00);
     CHECK(hardsid::ringFreeBytes(0x3000, 0x2E00) == 0x0200);
-    // Equal: the whole ring, so a full ring reads as an empty one. This is why the fill
-    // rule goes by pkgCount and not by this.
+    // Equal: the whole ring, so a full ring would read as an empty one. This is why the
+    // fill rule stops at half the ring.
     CHECK(hardsid::ringFreeBytes(0x2000, 0x2000) == 0x2000);
     CHECK(hardsid::ringFreeBytes(0x3E00, 0x3E00) == 0x2000);
 

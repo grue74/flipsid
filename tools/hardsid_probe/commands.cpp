@@ -189,11 +189,17 @@ void printStatusLine(const char* label, const Status& status)
                 status.word(0x12), status.word(0x16));
 }
 
+unsigned inUnit(const Status& status)
+{
+    return hardsid::packagesInUnit(status.playCursor, status.circBuffCursor);
+}
+
 void printCursorNotes(const RateMeter& meter)
 {
-    std::printf("NOTE DOWN: highest pkgCount seen %u; the play cursor moved %llu times, by 0x%04X "
-                "at least and 0x%04X at most (0x0200 in the capture).\n",
-                meter.highestPkgCount, static_cast<unsigned long long>(meter.cursorMoves),
+    std::printf("NOTE DOWN: most packages in the unit at once %u (by the cursors, the executing "
+                "one included); the play cursor moved %llu times, by 0x%04X at least and 0x%04X "
+                "at most (0x0200 a package on the unit, run 7).\n",
+                meter.mostInUnit, static_cast<unsigned long long>(meter.cursorMoves),
                 meter.smallestStep, meter.largestStep);
 }
 
@@ -222,19 +228,21 @@ bool hasEndpoint(const hardsid::UsbDeviceInfo& info, std::uint8_t address, std::
 int commandList(const Options& options)
 {
     if (options.dryRun) {
+#if defined(__APPLE__)
+        std::printf("DRY RUN: 'list' would print the HardSID devices from the descriptors IOKit "
+                    "has cached.\nIt opens no device, claims nothing and sends no request at all "
+                    "(run 4 of the bring-up log).\nNot done in a dry run.\n");
+#else
         std::printf("DRY RUN: 'list' would start libusb and print the HardSID devices from the "
                     "descriptors the\nsystem and libusb hold. It claims nothing and sends no "
-                    "package and no string, BOS or MS OS request.\nIt isn't free of contact on "
-                    "macOS: starting libusb (which every command without --dry-run does)\nmakes "
-                    "it open each USB device for a moment and ask for its device descriptor, the "
-                    "HardSID\nincluded (read in libusb's source; whether the request reaches the "
-                    "wire is unverified).\nNot done in a dry run.\n");
+                    "package and no string, BOS or MS OS request.\nNot done in a dry run.\n");
+#endif
         return exitPass;
     }
     std::string error;
     const std::unique_ptr<hardsid::UsbHost> host = hardsid::createUsbHost(error);
     if (!host) {
-        std::fprintf(stderr, "FAIL: the USB library didn't start: %s\n", error.c_str());
+        std::fprintf(stderr, "FAIL: the USB layer didn't start: %s\n", error.c_str());
         return exitFail;
     }
     std::vector<hardsid::UsbDeviceInfo> devices;
@@ -351,14 +359,24 @@ int commandStatus(const Options& options)
     std::printf("\n");
     printStatusLine("first ", first);
     printStatusLine("second", second);
+    // An idle unit that ever got a package reads one in the unit for good (its play cursor
+    // rests on the last slot), and its pkgCount is whatever it has received since the last
+    // abort or mode block: neither is a sign of anything queued.
     const bool modeKnown = first.sysMode == 0x0000 || first.sysMode == hardsid::sysModeReady;
-    const bool pass = modeKnown && first.pkgCount == 0 && first == second;
-    std::printf("sysMode 0x0000 (cold) or 0x0081 (warm): %s; pkgCount 0: %s; both reads the same, "
-                "all 64 bytes: %s\n",
-                modeKnown ? "yes" : "NO", first.pkgCount == 0 ? "yes" : "NO",
+    const bool idle = inUnit(first) <= 1 && first.pkgCount != hardsid::pkgCountAborting;
+    const bool pass = modeKnown && idle && first == second;
+    std::printf("sysMode 0x0000 (cold) or 0x0081 (warm): %s; at most one package in the unit by "
+                "the cursors (%u): %s;\nboth reads the same, all 64 bytes: %s\n",
+                modeKnown ? "yes" : "NO", inUnit(first), idle ? "yes" : "NO",
                 first == second ? "yes" : "NO");
-    verdict(pass, pass ? "an idle unit with a status as documented."
-                       : "the status isn't what the protocol table says: write both reads down.");
+    std::printf("pkgCount %u: packages received since the last abort or mode block, not a queue "
+                "length.\n",
+                first.pkgCount);
+    verdict(pass, pass ? "an idle unit with a status as measured."
+                       : !idle ? "the unit isn't idle: something is queued or executing (run "
+                                 "'silence' to abort it), or the cursors mean something else."
+                               : "the status isn't what the protocol table says: write both "
+                                 "reads down.");
     return conclude(session, pass);
 }
 
@@ -367,8 +385,8 @@ int commandStatus(const Options& options)
 int commandMode(const Options& options)
 {
     std::printf("mode: the claim, a status read, the mode block (FF FF 01 00) unless the mode is "
-                "1 already, then a poll for 0x0081.\nIf a block is due and pkgCount isn't 0, the "
-                "abort block goes first.\n\n");
+                "1 already, then a poll for 0x0081.\nIf a block is due and pkgCount isn't 0 "
+                "(something was received since the last abort), the abort block goes first.\n\n");
     Session session(options);
     if (!session.usable() || !session.claim()) {
         return exitFail;
@@ -413,7 +431,8 @@ template <typename AddPackage> int runTimed(Session& session, const Run& run, Ad
 {
     const double spanSeconds = static_cast<double>(run.packages * run.cyclesEach) / 1e6;
     std::printf("%s: %llu times %llu cycles, %.0f s on the unit's timeline, shape %s.\n"
-                "Sent by the fill rule: only while pkgCount <= 7, so at most 8 are pending.\n\n",
+                "Sent by the fill rule: only while the unit then holds at most 8 packages, by its "
+                "two cursors.\n\n",
                 run.name, static_cast<unsigned long long>(run.packages),
                 static_cast<unsigned long long>(run.cyclesEach), spanSeconds,
                 shapeName(session.options().shape));
@@ -445,10 +464,10 @@ template <typename AddPackage> int runTimed(Session& session, const Run& run, Ad
         }
         if (session.clock().nowUs() >= nextReport) {
             nextReport += 10'000'000;
-            std::printf("[%10.3f ms] %llu of %llu queued, pkgCount 0x%04X\n",
+            std::printf("[%10.3f ms] %llu of %llu queued, %u packages in the unit\n",
                         session.trace().sinceMarkMs(), static_cast<unsigned long long>(sent + 1),
                         static_cast<unsigned long long>(run.packages),
-                        session.device().lastStatus().pkgCount);
+                        session.device().packagesInUnit());
         }
     }
     ok = ok && session.flush();
@@ -457,7 +476,8 @@ template <typename AddPackage> int runTimed(Session& session, const Run& run, Ad
         // shape, a short run): every read so far came before the first send.
         emptyAtStart = session.meter().emptySeen;
     }
-    // Reads that found nothing pending while packages were still to come: the host fell
+    // Reads that found the unit idle (one slot at most between the cursors, and its
+    // package ended by the reckoning) while packages were still to come: the host fell
     // behind, the unit idled, and the timing below is too long by that much.
     const std::uint64_t underruns = session.meter().emptySeen - emptyAtStart;
     // A status from after the last send: the one before it doesn't count what that send
@@ -480,7 +500,7 @@ template <typename AddPackage> int runTimed(Session& session, const Run& run, Ad
                 static_cast<unsigned long long>(stats.statusReads),
                 static_cast<unsigned long long>(stats.busy));
     printCursorNotes(meter);
-    std::printf("Queue found empty while sending: %llu times%s. Timeouts: %llu. Partial sends: "
+    std::printf("Unit found idle while sending: %llu times%s. Timeouts: %llu. Partial sends: "
                 "%llu.\n",
                 static_cast<unsigned long long>(underruns),
                 underruns != 0 ? " (the host fell behind: the timing is not valid)" : "",
@@ -489,7 +509,7 @@ template <typename AddPackage> int runTimed(Session& session, const Run& run, Ad
 
     bool pass = drained && underruns == 0 && meter.modeNotReady == 0;
     if (!meter.valid()) {
-        std::printf("No two package boundaries were seen: nothing to time.\n");
+        std::printf("The play cursor wasn't seen moving on twice: nothing to time.\n");
         pass = false;
     } else {
         const double elapsed = static_cast<double>(meter.lastUs - meter.firstUs) / 1e6;
@@ -497,8 +517,8 @@ template <typename AddPackage> int runTimed(Session& session, const Run& run, Ad
         const double ppm = (rate / 1e6 - 1.0) * 1e6;
         // A boundary is seen by the first status read after it, at both ends of the run.
         const double resolution = 2.0 * static_cast<double>(meter.longestGapUs) / 1e6 / elapsed;
-        std::printf("Between the first and the last package boundary seen: %llu device cycles in "
-                    "%.6f s of host time.\n",
+        std::printf("Between the first and the last move of the play cursor seen: %llu device "
+                    "cycles in %.6f s of host time.\n",
                     static_cast<unsigned long long>(meter.lastPosition - meter.firstPosition),
                     elapsed);
         std::printf("NOTE DOWN: %.1f device cycles per host second, %+.0f ppm against 1 MHz "
@@ -511,8 +531,8 @@ template <typename AddPackage> int runTimed(Session& session, const Run& run, Ad
                         / static_cast<double>(meter.lastPosition - meter.firstPosition));
         pass = pass && std::fabs(rate / 1e6 - 1.0) <= run.tolerance + resolution;
     }
-    verdict(pass, pass ? "sysMode stayed 0x0081 and the queue drained in the delays' sum, within "
-                         "the tolerance."
+    verdict(pass, pass ? "sysMode stayed 0x0081, the unit never ran empty and it executed the "
+                         "delays at 1 MHz within the tolerance."
                        : "see the lines above. If the unit stopped answering: power-cycle it, "
                          "then try --shape b, then --shape vendor.");
     return conclude(session, pass);
@@ -617,7 +637,9 @@ int commandFill(const Options& options)
     if (count > hardsid::maxPendingPackages) {
         std::fprintf(stderr,
                      "fill: at most %u packages. That is the fill rule's limit, half the unit's "
-                     "ring; writing to a full ring was never tested and isn't tried here.\n",
+                     "ring; writing to a full ring was never tested and isn't tried here.\n"
+                     "(An idle unit already reads one in the unit, but the first package takes "
+                     "that place.)\n",
                      hardsid::maxPendingPackages);
         return exitUsage;
     }
@@ -631,7 +653,7 @@ int commandFill(const Options& options)
         return exitUsage;
     }
     std::printf("fill (silent: delays only): %u packages of one %u-cycle delay, a status read "
-                "after each,\nthen the drain. Never more than %u pending.\n\n",
+                "after each,\nthen the drain. Never more than %u in the unit.\n\n",
                 count, delay, hardsid::maxPendingPackages);
 
     Session session(options);
@@ -652,9 +674,9 @@ int commandFill(const Options& options)
         // Once, without waiting: a refusal is a result here.
         const DeviceResult result = session.device().flush();
         if (result == DeviceResult::Busy) {
-            std::printf("The fill rule put package %u off: pkgCount 0x%04X, %u pending by the "
-                        "host's reckoning.\n",
-                        sent + 1, session.device().lastStatus().pkgCount,
+            std::printf("The fill rule put package %u off: %u in the unit by its cursors, %u by "
+                        "the host's reckoning.\n",
+                        sent + 1, session.device().packagesInUnit(),
                         session.device().reckonedPending());
             session.device().discardUnsent();
             break;
@@ -674,11 +696,12 @@ int commandFill(const Options& options)
     if (ok && !after.empty()) {
         std::printf("\n%u packages sent. After each:\n", sent);
         for (std::size_t i = 0; i < after.size(); ++i) {
-            std::printf("  %zu: pkgCount 0x%04X  play 0x%04X  circ 0x%04X\n", i + 1,
-                        after[i].pkgCount, after[i].playCursor, after[i].circBuffCursor);
+            std::printf("  %zu: pkgCount 0x%04X  play 0x%04X  circ 0x%04X  %u in the unit\n", i + 1,
+                        after[i].pkgCount, after[i].playCursor, after[i].circBuffCursor,
+                        inUnit(after[i]));
         }
         std::printf("A further send now would be %s by the fill rule. It isn't tried.\n\n",
-                    hardsid::mayTakePackage(after.back().pkgCount) ? "ALLOWED" : "refused");
+                    hardsid::mayTakePackages(after.back()) ? "ALLOWED" : "refused");
     }
     session.trace().budget(0, 64);
     const bool drained =
@@ -688,10 +711,13 @@ int commandFill(const Options& options)
     std::printf("\n");
     printStatusLine("at the end", last);
     printCursorNotes(session.meter());
-    std::printf("NOTE DOWN: what pkgCount read after each send (does it count the package that "
-                "is executing?), and the step of both cursors.\n");
-    const bool pass = drained && sent != 0 && last.sysMode == hardsid::sysModeReady;
-    verdict(pass, pass ? "the queue filled, drained to 0 and the mode is still 0x0081."
+    std::printf("NOTE DOWN: the lines after each send. As measured (run 7): circ one slot on at "
+                "once, play on the slot that is executing, pkgCount one up each time and never "
+                "down.\n");
+    const bool pass = drained && sent != 0 && inUnit(last) <= 1
+                      && last.sysMode == hardsid::sysModeReady;
+    verdict(pass, pass ? "the unit took the packages, executed them all (one slot left between "
+                         "the cursors) and the mode is still 0x0081."
                        : "see the lines above.");
     return conclude(session, pass);
 }
@@ -806,7 +832,8 @@ int commandAbort(const Options& options)
         return conclude(session, false);
     }
 
-    std::printf("\nAbort (the block goes out only if pkgCount isn't 0):\n");
+    std::printf("\nAbort (the block goes out only if pkgCount isn't 0, which it is after any "
+                "package):\n");
     const double before = session.trace().sinceMarkMs();
     const DeviceResult result = session.device().abort();
     if (result != DeviceResult::Ok) {
@@ -828,14 +855,18 @@ int commandAbort(const Options& options)
                     "%.1f ms after the block.\n",
                     before, static_cast<double>(took) / 1000.0);
     } else {
-        std::printf("NOTE DOWN: pkgCount read 0 with a package executing, so no abort block was "
-                    "sent: pkgCount doesn't count the package that is executing. The note-off is "
-                    "still in the unit and comes at 5 s.\n");
+        std::printf("NOTE DOWN: pkgCount read 0 after a package was sent, so no abort block went "
+                    "out: that isn't the running count of runs 6-8. The note-off is still in the "
+                    "unit and comes at 5 s.\n");
     }
+    // The abort block takes a slot itself, so one package in the unit is what an aborted
+    // unit reads.
     const bool pass = took >= 0 && first.pkgCount == 0 && second.pkgCount == 0
+                      && inUnit(first) <= 1 && inUnit(second) <= 1
                       && first.sysMode == hardsid::sysModeReady
                       && second.sysMode == hardsid::sysModeReady;
-    verdict(pass, pass ? "pkgCount 0 and sysMode 0x0081 after the abort."
+    verdict(pass, pass ? "pkgCount 0, nothing in the unit but the abort's own slot, and sysMode "
+                         "0x0081 after the abort."
                        : "see the two status lines.");
     // The abort only drops the queue: the chip still has its gate on. The silence that
     // follows is what stops the note.
@@ -879,6 +910,8 @@ int commandUnderrun(const Options& options)
     if (!session.status(during)) {
         return conclude(session, false);
     }
+    // Run out: the play cursor rests on the note's slot, and the note's package has ended.
+    const bool ranOut = session.device().queueEmpty();
     std::printf("\n");
     printStatusLine("with the queue run out", during);
 
@@ -893,11 +926,14 @@ int commandUnderrun(const Options& options)
     }
     printStatusLine("after the silence     ", after);
     const bool moved = after.playCursor != during.playCursor;
-    const bool pass = during.pkgCount == 0 && during.sysMode == hardsid::sysModeReady
-                      && after.pkgCount == 0 && after.sysMode == hardsid::sysModeReady && moved;
-    std::printf("Queue empty during the hold: %s; play cursor moved by the silence: %s; sysMode "
-                "0x0081 throughout: %s\n",
-                during.pkgCount == 0 ? "yes" : "NO", moved ? "yes" : "NO",
+    const bool idleAgain = session.device().queueEmpty();
+    const bool pass = ranOut && during.sysMode == hardsid::sysModeReady && idleAgain
+                      && after.sysMode == hardsid::sysModeReady && moved;
+    std::printf("Unit idle during the hold (%u in the unit by the cursors): %s; play cursor "
+                "moved by the silence: %s; idle again after it: %s; sysMode 0x0081 throughout: "
+                "%s\n",
+                inUnit(during), ranOut ? "yes" : "NO", moved ? "yes" : "NO",
+                idleAgain ? "yes" : "NO",
                 during.sysMode == hardsid::sysModeReady && after.sysMode == hardsid::sysModeReady
                     ? "yes"
                     : "NO");
@@ -995,6 +1031,8 @@ int commandDigi(const Options& options)
     }
     session.trace().mark();
     session.trace().budget(1, 6);
+    // From here on a read that finds the unit idle is an underrun.
+    session.meter() = RateMeter{};
     bool ok = true;
     for (std::uint64_t i = 0; i < samples && ok; ++i) {
         ok = session.send(writeOp(samplePeriod, socket, regVolume, sine[i % 8]));
@@ -1002,8 +1040,8 @@ int commandDigi(const Options& options)
     ok = ok && session.flush();
     session.trace().all();
     const hardsid::DeviceStats& stats = session.device().stats();
-    std::printf("\n%llu writes in %llu packages; %llu sends put off by the fill rule; queue found "
-                "empty %llu times.\n",
+    std::printf("\n%llu writes in %llu packages; %llu sends put off by the fill rule; unit found "
+                "idle while sending %llu times.\n",
                 static_cast<unsigned long long>(stats.writesSent),
                 static_cast<unsigned long long>(stats.packagesSent),
                 static_cast<unsigned long long>(stats.busy),
@@ -1194,7 +1232,7 @@ void printUsage()
         "                             6  silent: packages of one delay (5000 cycles, 60 s;\n"
         "                                no package under 4000 cycles)\n"
         "  fill [--packages N] [--delay C]\n"
-        "                             7  silent: up to 8 packages pending, never more\n"
+        "                             7  silent: up to 8 packages in the unit, never more\n"
         "  note --socket N [--fn F] [--wave tri|saw|pulse|noise] [--seconds S]\n"
         "                             8  reset, a note (1 s), silence\n"
         "  pitch --socket N [--fn F] [--seconds S]\n"
@@ -1224,9 +1262,10 @@ void printUsage()
         "says which socket and chip it drives before it writes, and leaves the chips silent\n"
         "when it ends, also on an error, on Ctrl-C, Ctrl-\\, Ctrl-Z (which stops it too: it is\n"
         "never suspended), a closed terminal and a closed pipe. Not on kill -9: then run\n"
-        "'silence'. Keep the speaker low the first time.\n"
-        "Without --dry-run every command starts libusb, which on macOS opens each USB device\n"
-        "for a moment and asks for its device descriptor, also 'list' and a second 'open'.\n"
+        "'silence'. Keep the speaker low the first time. On the unit this was written with,\n"
+        "the speaker is on the jack of sockets 1 and 2 (try --socket 1 first).\n"
+        "USB: on macOS the probe uses IOKit directly and opens nothing but the HardSID ('list'\n"
+        "opens nothing at all); on Linux and Windows it uses libusb.\n"
         "Exit codes: 0 pass, 1 fail, 2 usage, 3 the unit could not be silenced, 130 stopped.");
 }
 

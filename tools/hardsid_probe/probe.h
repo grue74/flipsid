@@ -25,7 +25,7 @@ inline constexpr unsigned socketCount = sidout::maxSockets;
 using SocketSet = std::array<bool, socketCount>;
 
 // The scheduler's package span (DESIGN §7.3): a package holds at most this much of the
-// timeline, so at most 8 x 15 ms are ever queued and a command can stop within that.
+// timeline, so at most 8 x 15 ms are ever in the unit and a command can stop within that.
 inline constexpr std::uint32_t packageSpan = 15'000;
 
 struct Options {
@@ -83,8 +83,11 @@ private:
 
 // What --dry-run talks to instead of USB: a 16-slot ring that executes the delays of the
 // packages it gets on the virtual clock at exactly 1 MHz, and answers status reads as the
-// documented protocol says. It shows that the probe's own logic holds together; it says
-// nothing about the real unit.
+// unit was measured to (docs/hardsid-bringup-log.md, runs 3-8): pkgCount a running count
+// of packages received, the play cursor on the slot that is executing or was executed
+// last, a slot taken by the abort and the mode block each, the head of the ring's first
+// slot from 0x20. It starts cold and unconfigured. It shows that the probe's own logic holds together; what it
+// wasn't taught from a measurement, it can't show.
 class SimulatedUnit final : public hardsid::UsbTransport {
 public:
     explicit SimulatedUnit(VirtualClock& clock) noexcept : clock_(clock) {}
@@ -102,22 +105,38 @@ public:
     // "Unplugs" the unit for this stretch of virtual time, for the replug command.
     void unplugBetween(std::int64_t fromUs, std::int64_t toUs) noexcept;
     bool present() const noexcept;
-    // Packages that arrived with all 16 slots taken: the probe must keep this at 0.
+    // Packages that arrived with 15 slots between the cursors (a 16th would read as an
+    // empty ring): the probe must keep this at 0.
     unsigned overfills() const noexcept { return overfills_; }
     std::uint64_t writes() const noexcept { return writes_; }
 
 private:
     void run() noexcept;
+    void finishAbort() noexcept;
+    void land(std::span<const std::uint8_t> package) noexcept;
+    // 0x20-0x3F of a cold unit's status (run 3).
+    static constexpr std::array<std::uint8_t, 32> erasedHead() noexcept
+    {
+        std::array<std::uint8_t, 32> head{};
+        for (std::uint8_t& byte : head) {
+            byte = 0xFF;
+        }
+        return head;
+    }
 
     VirtualClock& clock_;
     bool open_ = false;
+    int configuration_ = 0;           // unconfigured, as macOS leaves a cold unit
     std::uint16_t sysMode_ = 0x0000;  // cold, so the mode block is shown
     std::int64_t modeReadyUs_ = -1;
+    std::uint16_t pkgCount_ = 0;      // received since the last abort or mode block
     std::uint16_t playCursor_ = hardsid::ringBase;
     std::uint16_t circBuffCursor_ = hardsid::ringBase;
-    std::deque<std::uint64_t> queue_;  // the delay sum of each pending package
+    // The delay sum of each package not yet executed to its end; the front one is running.
+    std::deque<std::uint64_t> queue_;
     std::int64_t frontEndsUs_ = 0;
-    bool justAborted_ = false;
+    std::int64_t abortDoneUs_ = -1;   // pkgCount reads 0xFFFF until then
+    std::array<std::uint8_t, 32> slotZeroHead_ = erasedHead();
     unsigned overfills_ = 0;
     std::uint64_t writes_ = 0;
     std::int64_t unpluggedFromUs_ = -1;
@@ -193,7 +212,9 @@ private:
 
 // What a status-polling loop gathers: where the unit's timeline was, when.
 struct RateMeter {
-    void sample(const hardsid::Status& status, std::uint64_t position, std::int64_t nowUs) noexcept;
+    // `idle`: the device's queueEmpty() as of this status.
+    void sample(const hardsid::Status& status, std::uint64_t position, bool idle,
+                std::int64_t nowUs) noexcept;
     bool valid() const noexcept { return firstUs >= 0 && lastUs > firstUs; }
     // Device cycles per host second between the first and the last package boundary seen.
     double cyclesPerSecond() const noexcept;
@@ -204,7 +225,7 @@ struct RateMeter {
     std::uint64_t lastPosition = 0;
     std::uint64_t lastSeenPosition = 0;
     std::uint64_t samples = 0;
-    std::uint64_t emptySeen = 0;       // status reads that found the queue empty
+    std::uint64_t emptySeen = 0;       // status reads that found the unit idle
     std::uint64_t modeNotReady = 0;    // status reads whose sysMode wasn't 0x0081
     std::uint16_t firstBadMode = 0;
     // The play cursor's moves: how many, and the smallest and largest step seen.
@@ -214,7 +235,7 @@ struct RateMeter {
     std::uint64_t cursorBytes = 0;
     std::uint16_t smallestStep = 0;
     std::uint16_t largestStep = 0;
-    std::uint16_t highestPkgCount = 0;
+    unsigned mostInUnit = 0;           // by the cursors, the executing package included
     std::int64_t longestGapUs = 0;     // between two status reads
     std::int64_t previousUs = -1;
 };
@@ -230,7 +251,7 @@ public:
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
-    // False when the USB library couldn't be started; the reason was printed.
+    // False when the USB layer couldn't be started; the reason was printed.
     bool usable() const noexcept { return usable_; }
     hardsid::HardSidDevice& device() noexcept { return *device_; }
     TraceTransport& trace() noexcept { return *trace_; }

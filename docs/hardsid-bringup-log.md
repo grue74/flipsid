@@ -115,6 +115,9 @@ tool. libusb stays for Linux and Windows.
   (`circBuffCursor` still 0x2000) and status bytes 0x20–0x3F echoed the head of the
   block (`FF FF 01 00`, then zeros): the "echo" of the capture is the last package's
   first bytes. Checklist step 5 passed.
+  (Later reading of all the dumps: bytes 0x20–0x3F fit the first 32 bytes of ring slot
+  0x2000, i.e. whatever landed there last, and 0xFF when cold or after an abort.
+  Inferred, not tested.)
 
 ## Run 6 — 2026-10-10 — `hardsid_probe tail --seconds 5`
 
@@ -190,6 +193,14 @@ tool. libusb stays for Linux and Windows.
   Rate: 999,284 device cycles per host second (−716 ppm, good to about ±1,700 ppm
   only, from 5 s). Shape A (short packages, `FF FF`, zeros) at 200 packages a second
   works. Checklist step 6 passed in its short form.
+- **Correction (later the same day)**: that rate isn't a measurement of the unit. The
+  interval the probe timed ended at the host's own reckoned end of the last package,
+  so the −716 ppm is the 1.4 ms start offset over 5 s. The run only shows the unit isn't
+  much more than 1,800 ppm slow. The fixed probe times moves of the play cursor only;
+  `drift` (step 12) is the measurement.
+- Also seen in this run's output: the play cursor left the first 5,000-cycle package
+  within 1.2 ms of its arrival, while the second took its 5 ms. So the first delay
+  after an abort may not count (one observation).
 
 ## Run 10 — 2026-10-10 — `hardsid_probe note --socket 3`
 

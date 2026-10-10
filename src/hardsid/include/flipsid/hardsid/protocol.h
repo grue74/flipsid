@@ -6,8 +6,10 @@
 // transport sends what this makes.
 //
 // An independent implementation from protocol facts. They have a single origin (the
-// vendor's client library and one USB capture that agrees with it) and none was tested on
-// a device yet, so every constant here is a starting value for the bring-up (#261).
+// vendor's client library and one USB capture that agrees with it). Measured on a unit
+// since (docs/hardsid-bringup-log.md, 2026-10-10): the ids and endpoints, the status
+// words, the mode and abort blocks, shape A at 200 packages a second and SID writes. Not
+// run on a unit yet: shapes B and Stream, and the 4-cycle floor.
 //
 //     PackageEncoder encoder(PackageShape::A);
 //     Package package;
@@ -82,11 +84,13 @@ inline constexpr std::size_t vendorTransferSize = 4 * packageSize;
 
 inline constexpr std::uint16_t ringSize = 0x2000;  // 8,192 bytes
 inline constexpr std::size_t ringPackages = ringSize / packageSize;
-// circBuffCursor runs from here to ringBase + ringSize - packageSize (0x3E00).
+// Both cursors run from here to ringBase + ringSize - packageSize (0x3E00), in steps of
+// packageSize, and wrap.
 inline constexpr std::uint16_t ringBase = 0x2000;
-// The fill rule: send only while pkgCount is at most this, so at most 8 are pending,
-// which is where the vendor reports busy.
-inline constexpr std::uint16_t maxPackagesBeforeSend = 7;
+// The fill rule: at most this many packages in the unit, the executing one included. Half
+// the ring, which is where the vendor reports busy; writing into a full ring was never
+// tested.
+inline constexpr unsigned maxPendingPackages = 8;
 
 using Package = std::array<std::uint8_t, packageSize>;
 
@@ -190,11 +194,19 @@ private:
 //
 // The only two packages whose first word is FF FF.
 
+// Measured (bring-up log, runs 5, 6, 8 and 10): the cursors read "one package in the
+// unit" after either, and pkgCount counts from 0 again. The abort block takes the slot at
+// circBuffCursor and the play cursor goes onto it; after the mode block on a cold unit
+// the play cursor read 0x3E00, one slot behind a circBuffCursor that stayed at 0x2000.
+
 // FF FF 01 00 and zeros: "set mode 1". Sent when modeNeedsSetting() says so; the status
-// then reads sysModeReady within the poll timeout.
+// then reads sysModeReady within the poll timeout (3 ms on the unit).
 Package modeBlock() noexcept;
-// FF FF FF FF and zeros: drops what is queued. Only ever sent when pkgCount isn't 0;
-// pkgCount is then polled back to 0 (0xFFFF shows briefly).
+// FF FF FF FF and zeros: drops what is queued. Sent only when pkgCount isn't 0, which
+// means "something was received since the last abort or mode block", not "something is
+// queued": an idle unit takes it without harm. pkgCount is then polled back to 0: it
+// reads pkgCountAborting first, with the cursors as they were, and 0 some 6-12 ms later,
+// with the cursors moved.
 Package abortBlock() noexcept;
 
 // --- Status -----------------------------------------------------------------------------
@@ -205,6 +217,8 @@ inline constexpr std::size_t statusOffsetPlayCursor = 0x1A;
 inline constexpr std::size_t statusOffsetCircBuffCursor = 0x1C;
 inline constexpr std::size_t statusOffsetSysMode = 0x1E;
 inline constexpr std::uint16_t sysModeReady = 0x0081;
+// pkgCount while the unit carries out an abort block.
+inline constexpr std::uint16_t pkgCountAborting = 0xFFFF;
 
 struct Status {
     // Measured on the unit (docs/hardsid-bringup-log.md, runs 6-8):
@@ -217,7 +231,10 @@ struct Status {
     // Where the next package lands; it moves as soon as a package is received.
     std::uint16_t circBuffCursor = 0;
     std::uint16_t sysMode = 0;
-    // All of it: 0x12, 0x16 and the echo at 0x20-0x3F aren't understood yet.
+    // All of it. Word 0x12 read 0x2000 and word 0x16 0x07D0 in every block so far; what
+    // they mean isn't known. 0x20-0x3F fit, in every block of runs 3-10, the first 32
+    // bytes of the ring's first slot (0x2000): 0xFF on a cold unit and after an abort,
+    // else the head of whatever landed in that slot last. Inferred, not tested on purpose.
     std::array<std::uint8_t, statusSize> raw{};
 
     // A little-endian word of the block, for the bytes without a name.
@@ -235,12 +252,6 @@ constexpr bool modeNeedsSetting(std::uint16_t sysMode) noexcept
     return (sysMode & 0x0F) != 1;
 }
 
-// The first half of the fill rule; the other half (the queue under D) is the scheduler's.
-constexpr bool mayTakePackage(std::uint16_t pkgCount) noexcept
-{
-    return pkgCount <= maxPackagesBeforeSend;
-}
-
 // Packages in the unit, the one that is executing included: the distance between the two
 // cursors. An idle unit reads 1 (the play cursor stays on the last slot it executed), a
 // cold one 0, so 1 means "one executing, or none": only time tells those apart.
@@ -249,9 +260,21 @@ constexpr unsigned packagesInUnit(std::uint16_t playCursor, std::uint16_t circBu
     return static_cast<unsigned>((circBuffCursor - playCursor) & (ringSize - 1)) / packageSize;
 }
 
-// Free bytes in the device's ring, from the two cursors (the vendor's arithmetic). With
-// the cursors equal it says the whole ring, so a full ring reads as an empty one: this
-// alone can't gate a send, which is why the fill rule goes by pkgCount.
+// The fill rule's first half (the other, the queue under D, is the scheduler's): `count`
+// more packages may go while the unit then holds at most maxPendingPackages, and never
+// while it is carrying out an abort. An idle unit counts as holding one, so it takes 7.
+constexpr bool mayTakePackages(const Status& status, unsigned count = 1) noexcept
+{
+    return status.pkgCount != pkgCountAborting
+           && packagesInUnit(status.playCursor, status.circBuffCursor) + count
+                  <= maxPendingPackages;
+}
+
+// Free bytes in the device's ring, from the two cursors (the vendor's arithmetic; nothing
+// of ours goes by it). With the cursors equal it says the whole ring: right for a cold
+// unit, but 16 packages in the unit would read the same, like packagesInUnit()'s 0. That
+// is why the fill rule stops at half the ring. An idle unit reads one slot less than the
+// whole ring, because the play cursor rests on the last slot it executed.
 constexpr std::uint16_t ringFreeBytes(std::uint16_t playCursor, std::uint16_t circBuffCursor) noexcept
 {
     if (playCursor < circBuffCursor) {

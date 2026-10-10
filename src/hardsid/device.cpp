@@ -173,7 +173,7 @@ DeviceResult HardSidDevice::claim()
     configurationRead_ = 0;
     // What the unit did while it wasn't ours is unknown (a power cycle shows as nothing
     // but a fresh device), so the open sequence's own status read and abort say what is
-    // queued, not the packages counted before. Left in place, a count of 8 against a unit
+    // in it, not the packages counted before. Left in place, a count of 8 against a unit
     // that reads empty would hold the reset back until the old end times had passed.
     forgetQueue();
 
@@ -198,7 +198,9 @@ DeviceResult HardSidDevice::claim()
     }
     configurationRead_ = configuration;
     if (configuration != usbConfiguration) {
-        // Only when it isn't set: whether setting it again resets the unit is unverified.
+        // Only when it isn't set (macOS leaves a cold unit unconfigured, and the setting
+        // then outlives the close: runs 2 and 3). Whether setting it again resets the unit
+        // is unverified.
         usb = transport_.setConfiguration(usbConfiguration);
         if (usb == UsbResult::Gone) {
             return gone();
@@ -255,13 +257,15 @@ DeviceResult HardSidDevice::open(const OpenParams& params)
         return ended(result);
     }
     lastAbortUs_ = -1;
-    // Sends its own abort first when it has a block to send and something is queued.
+    // Sends its own abort first when it has a block to send and pkgCount isn't 0.
     result = modeFromStatus();
     if (result != DeviceResult::Ok) {
         return ended(result);
     }
     // For a unit whose mode was set already, and for whatever shows up after the mode
-    // block: the status is the mode poll's last one then.
+    // block: the status is the mode poll's last one then. A warm unit that ever got a
+    // package has a pkgCount that isn't 0, so this is where it gets its abort block,
+    // executing something or not.
     result = abortFromStatus();
     if (result != DeviceResult::Ok) {
         return ended(result);
@@ -284,8 +288,9 @@ DeviceResult HardSidDevice::open(const OpenParams& params)
     const sidout::OpSequence reset = sidout::resetSequence(
         std::span<const sidout::SocketState>(sockets.data(), count), sidout::VolumeRegister::Zero);
 
-    // Two or three packages into a queue the abort just emptied: Busy isn't expected, and
-    // is waited out only as long as any other poll.
+    // One or two packages into a unit that holds nothing but the abort's or the mode
+    // block's own slot: Busy isn't expected, and is waited out only as long as any other
+    // poll.
     const std::int64_t start = clock_.nowUs();
     std::size_t offset = 0;
     for (;;) {
@@ -339,7 +344,8 @@ DeviceResult HardSidDevice::readStatusNow()
     inTimeouts_ = 0;
 
     const std::int64_t now = clock_.nowUs();
-    // With one package or none in the unit a cursor at rest is no sign of trouble.
+    // With one package or none in the unit a cursor at rest is no sign of trouble: it
+    // stays on the last slot it executed.
     const bool moved = !hasStatus_
                        || hardsid::packagesInUnit(parsed->playCursor, parsed->circBuffCursor) <= 1
                        || hardsid::packagesInUnit(status_.playCursor, status_.circBuffCursor) <= 1
@@ -347,24 +353,81 @@ DeviceResult HardSidDevice::readStatusNow()
     if (moved) {
         cursorMovedUs_ = now;
     }
+    const std::int64_t sinceLastUs = hasStatus_ ? now - statusUs_ : 0;
     statusUs_ = now;
     status_ = *parsed;
     hasStatus_ = true;
 
+    correctReckoning(now, sinceLastUs);
+
     // Where the unit is, taken now: a package sent after this read must not look queued
     // in place of one this status still counted.
-    // The cursors count the executing package too, and still count it when it has ended
-    // with nothing after it; the reckoning says which of the two it is then.
+    // The slot the play cursor is on counts as in the unit, and it still does when its
+    // package has ended with nothing after it; the reckoning says which of the two it is
+    // then. That slot can also be an abort's or a mode block's, or a package of before
+    // the claim: sentCount_ is 0 then, and nothing of ours is pending.
     std::size_t pending = std::min<std::size_t>(packagesInUnit(), sentCount_);
     if (pending == 1 && reckonedPending() == 0) {
         pending = 0;
     }
-    queuedCycles_ = 0;
+    std::uint64_t queued = 0;
     for (std::size_t i = sentCount_ - pending; i < sentCount_; ++i) {
-        queuedCycles_ += sent_[i].cycles;
+        queued += sent_[i].cycles;
     }
-    position_ = stats_.cyclesSent - queuedCycles_;
+    // Never back. Right after a send to an idle unit the cursor can still be on the slot
+    // it rested on, with the new packages behind it: one more in the unit than are
+    // pending, and the count above would take the last executed package for a queued one.
+    position_ = std::max(position_, stats_.cyclesSent - queued);
+    queuedCycles_ = stats_.cyclesSent - position_;
     return DeviceResult::Ok;
+}
+
+// Brings the reckoned end times in line with what the cursors just said. The reckoning
+// runs at exactly 1 MHz and the unit won't (a crystal is some hundred ppm off; this
+// unit's isn't measured yet), so over a queue that never empties the two part by a
+// package every few seconds to minutes.
+void HardSidDevice::correctReckoning(std::int64_t nowUs, std::int64_t sinceLastUs) noexcept
+{
+    const std::size_t inUnit = packagesInUnit();
+
+    // The unit is behind: every package after the play cursor's slot has still to start.
+    // Without this a slow unit's last package would read as ended while it runs, and the
+    // queue as empty too early. No limit: later end times only make the guard stricter.
+    if (inUnit >= 2) {
+        const std::size_t waiting = std::min(inUnit - 1, sentCount_);
+        if (waiting != 0) {
+            const std::size_t first = sentCount_ - waiting;
+            const std::int64_t startUs =
+                sent_[first].endUs - static_cast<std::int64_t>(sent_[first].cycles);
+            if (startUs < nowUs) {
+                for (std::size_t i = first; i < sentCount_; ++i) {
+                    sent_[i].endUs += nowUs - startUs;
+                }
+                reckonedEndUs_ += nowUs - startUs;
+            }
+        }
+    }
+
+    // The unit is ahead: what was sent before the packages the cursors still count has
+    // ended. Without this the guard would hold a fast unit to the host's 1 MHz, and it
+    // would run empty between packages. Limited to a fraction of the time since the
+    // status read before this one, and nothing is saved up, so a status that reads low
+    // can't talk the guard away: it would have to read low for seconds on end. Not with
+    // the cursors equal: a unit that got a package never reads 0 again, short of a full
+    // ring.
+    if (inUnit >= 1 && sentCount_ > inUnit) {
+        const std::int64_t lagUs = sent_[sentCount_ - inUnit - 1].endUs - nowUs;
+        const std::int64_t allowedUs = std::min(sinceLastUs / reckonPullDivisor, reckonPullMaxUs);
+        const std::int64_t pullUs = std::min(lagUs, allowedUs);
+        if (pullUs > 0) {
+            for (std::size_t i = 0; i < sentCount_; ++i) {
+                if (sent_[i].endUs > nowUs) {
+                    sent_[i].endUs -= pullUs;
+                }
+            }
+            reckonedEndUs_ -= pullUs;
+        }
+    }
 }
 
 DeviceResult HardSidDevice::readStatus(Status& out)
@@ -506,7 +569,9 @@ DeviceResult HardSidDevice::ensureMode()
 DeviceResult HardSidDevice::abortFromStatus()
 {
     if (status_.pkgCount == 0) {
-        // Idle: an abort block is never sent to an idle unit.
+        // Nothing was received since the last abort or mode block, so there is nothing to
+        // drop. The reverse doesn't hold: pkgCount stays up on a unit that has executed
+        // everything, and that idle unit gets the block. It takes it without harm (run 8).
         return DeviceResult::Ok;
     }
     const Package block = abortBlock();
@@ -517,11 +582,12 @@ DeviceResult HardSidDevice::abortFromStatus()
     ++stats_.aborts;
     const std::int64_t start = clock_.nowUs();
     for (;;) {
-        // 0xFFFF shows briefly, which isn't 0 either.
+        // 0xFFFF shows first, which isn't 0 either; 0 came about 12 ms after it on the unit.
         result = readStatusNow();
         if (result == DeviceResult::Ok && status_.pkgCount == 0) {
             lastAbortUs_ = clock_.nowUs() - start;
             // What was queued is gone, and with it the reckoning that it is still there.
+            // The cursors now read one package in the unit: the abort block's own slot.
             forgetQueue();
             return DeviceResult::Ok;
         }
@@ -625,7 +691,7 @@ DeviceResult HardSidDevice::sendPending()
         return result;
     }
     const std::size_t count = pendingPackages_;
-    if (packagesInUnit() + count > maxPendingPackages
+    if (!mayTakePackages(status_, static_cast<unsigned>(count))
         || (reckonGuard_ && reckonedPending() + count > maxPendingPackages)) {
         ++stats_.busy;
         return DeviceResult::Busy;
@@ -650,8 +716,8 @@ void HardSidDevice::noteSent(const PackageInfo& info, std::int64_t nowUs) noexce
     stats_.writesSent += info.writes;
 
     // A package starts when the one before it ends, or now if the unit was idle. One
-    // device cycle is taken as one microsecond: the unit's real rate is within a few
-    // hundred ppm of that, which is nothing against a limit of whole packages.
+    // device cycle is taken as one microsecond; the unit's real rate is some hundred ppm
+    // off that, which the status reads take out again (correctReckoning()).
     reckonedEndUs_ = std::max(reckonedEndUs_, nowUs) + static_cast<std::int64_t>(info.cycles);
     if (sentCount_ == sent_.size()) {
         std::copy(sent_.begin() + 1, sent_.end(), sent_.begin());

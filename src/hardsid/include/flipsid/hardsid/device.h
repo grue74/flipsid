@@ -8,8 +8,10 @@
 // Every call is bounded: a transfer by 250 ms, a poll loop by 500 ms. One thread uses a
 // device. Nothing in submit(), flush() or the status read allocates.
 //
-// Nothing here ran on a device yet. The bring-up probe (tools/hardsid_probe, #261) is the
-// first user, and it calls the steps one at a time:
+// How the unit's status is read here was measured on a 4U (docs/hardsid-bringup-log.md,
+// runs 3-11): the two cursors say what is in the unit, pkgCount only that something was
+// received since the last abort or mode block. The bring-up probe (tools/hardsid_probe,
+// #261) is the first user, and it calls the steps one at a time:
 //
 //     HardSidDevice device(transport);
 //     device.claim();              // checklist step 3: stops after the claim
@@ -19,9 +21,9 @@
 // The player's path is the whole sequence:
 //
 //     OpenParams params;
-//     params.sockets = {false, false, true, true};
+//     params.sockets = {true, true, false, false};
 //     if (device.open(params) == DeviceResult::Ok) {
-//         SubmitResult sent = device.submit(ops);   // Busy: the unit has 8 pending
+//         SubmitResult sent = device.submit(ops);   // Busy: the unit holds 8 packages
 //     }
 
 #pragma once
@@ -78,7 +80,7 @@ enum class DeviceFailure : std::uint8_t {
     Transfer,       // a transfer failed with something else than a timeout or an unplug
     ShortStatus,    // a status read gave fewer than 64 bytes
     ModeTimeout,    // sysMode didn't read 0x0081 within the poll time
-    AbortTimeout,   // pkgCount didn't return to 0 within the poll time
+    AbortTimeout,   // pkgCount didn't read 0 within the poll time after an abort block
     PartialSend,    // the rest of a package that stopped part-way didn't go out either
     NotResponding,  // three timeouts in a row
     QueueStuck      // the open sequence's reset couldn't be queued
@@ -90,8 +92,9 @@ const char* deviceResultName(DeviceResult result) noexcept;
 const char* deviceFailureText(DeviceFailure failure) noexcept;
 
 // How many times the claim is tried, and how far apart. Only for errors that may pass
-// (the interface not there yet after a re-plug or a SET_CONFIGURATION; unverified that
-// this ever happens). Access and Busy mean another program has the unit and are final.
+// (the interface not there yet after a re-plug or a SET_CONFIGURATION; it was there at
+// once on macOS, run 2, so this may never happen). Access and Busy mean another program
+// has the unit and are final.
 inline constexpr unsigned claimAttempts = 3;
 inline constexpr std::int64_t claimRetryUs = 20'000;
 // Between two status reads of a poll loop.
@@ -99,15 +102,18 @@ inline constexpr std::int64_t pollIntervalUs = 2'000;
 // "Three timeouts in a row", on the status reads or on the sends: the unit is wedged, and
 // by third-party notes only its power switch recovers it.
 inline constexpr unsigned maxTimeoutsInARow = 3;
-// At most this many packages pending in the unit: the vendor reports busy above it.
-inline constexpr unsigned maxPendingPackages = maxPackagesBeforeSend + 1;
+// What one status read may move the reckoning's end times forward by: 1/128 (0.78 %) of
+// the time since the read before it, and 2 ms at most. A crystal is off by a fraction of
+// that; see reckonedPending().
+inline constexpr std::int64_t reckonPullDivisor = 128;
+inline constexpr std::int64_t reckonPullMaxUs = 2'000;
 
 struct OpenParams {
     PackageShape shape = PackageShape::A;
     // The sockets that have a chip set: each is reset (with $18 = 0) at the end of the
     // open sequence. None set: no SID write is sent at all.
     std::array<bool, sidout::maxSockets> sockets{};
-    // A second fill limit that doesn't trust the status (see reckonedPending()).
+    // A second fill limit, by the host's clock (see reckonedPending()).
     bool reckonGuard = true;
 };
 
@@ -151,16 +157,18 @@ public:
     // The whole sequence: claim(); read the status; if the mode isn't 1, abort when
     // pkgCount isn't 0 (the vendor's order), send the mode block and poll for 0x0081;
     // abort if pkgCount isn't 0 (still, or with the mode set already); reset every socket
-    // in `params.sockets`. Ok leaves the device Ready, with the reset queued (about 41 ms
-    // on the unit's timeline; waitEmpty() waits for it). Starts from scratch whatever the
-    // state was, so it is also the reopen. The reckoning starts from nothing too: what is
-    // queued is what this sequence's status says.
+    // in `params.sockets`. pkgCount isn't 0 on any unit that got a package since its last
+    // abort, idle or not, so a warm unit nearly always gets the abort block. Ok leaves the
+    // device Ready, with the reset queued (about 41 ms on the unit's timeline; waitEmpty()
+    // waits for it). Starts from scratch whatever the state was, so it is also the reopen.
+    // The reckoning starts from nothing too: after the abort nothing of anyone's is left
+    // in the unit.
     DeviceResult open(const OpenParams& params);
 
     // --- Status --------------------------------------------------------------------------
 
-    // One status read. Whether the unit answers with its state now or with a packet it
-    // armed earlier is unverified.
+    // One status read. The unit answers with its state now: a read right after a send
+    // shows circBuffCursor moved (run 7).
     DeviceResult readStatus(Status& out);
     // The last one read, by any call.
     const Status& lastStatus() const noexcept { return status_; }
@@ -171,17 +179,18 @@ public:
     // then polls for 0x0081. Before the block, the abort block if pkgCount isn't 0: a mode
     // block never goes into a queue that isn't empty.
     DeviceResult ensureMode();
-    // Reads the status and sends the abort block, but only when pkgCount isn't 0 (an idle
-    // unit never gets one), then polls pkgCount back to 0. Drops what submit() holds
-    // unsent either way.
+    // Reads the status and sends the abort block, but only when pkgCount isn't 0 (with 0
+    // nothing was received since the last abort or mode block, so nothing is there to
+    // drop), then polls pkgCount back to 0: about 12 ms on the unit. Drops what submit()
+    // holds unsent either way.
     DeviceResult abort();
 
     // --- Packages ------------------------------------------------------------------------
 
     // Packs ops into packages and sends each one that fills, under the fill rule: before a
-    // send the status is read, and with more than 7 packages pending nothing goes out and
-    // the result is Busy. The status is read only then, never for an op that just goes
-    // into the open package. A call that finds a transfer still due from the last one
+    // send the status is read, and if the unit would hold more than 8 packages with what
+    // is due (mayTakePackages() in protocol.h) nothing goes out and the result is Busy.
+    // The status is read only then, never for an op that just goes into the open package. A call that finds a transfer still due from the last one
     // sends that first, and takes nothing while it can't.
     SubmitResult submit(std::span<const sidout::DeviceOp> ops);
     // Closes the open package and sends it, under the same rule. Ok means nothing is held
@@ -198,32 +207,43 @@ public:
     // Packages in the unit as of the last status read, the executing one included; an idle
     // unit reads 1 (see packagesInUnit() in protocol.h).
     unsigned packagesInUnit() const noexcept;
-    // Nothing queued and nothing executing, as of the last status read: at most the one
-    // slot the play cursor rests on, and by dead reckoning that package has ended. The
-    // cursors alone can't say whether the last package is still running.
+    // Nothing queued and nothing executing: at most the one slot the play cursor rests on
+    // as of the last status read, and by the reckoning every package this device sent has
+    // ended. The cursors alone can't say whether the last package is still running. What
+    // another process left executing isn't seen here; open() aborts that.
     bool queueEmpty() const noexcept;
 
     // --- Position ------------------------------------------------------------------------
 
-    // Device cycles executed, as of the last status read: everything sent by then, less
-    // the packages it said were pending. Good to one package, and only if pkgCount counts
-    // pending packages, the one executing included (unverified). After an abort the
-    // dropped packages count as executed, so a caller starts its timeline again there.
+    // Device cycles executed, as of the last status read: the start of the package the
+    // play cursor is on, so it steps when the cursor does and is good to one package. The
+    // last package of a queue counts as executed once the reckoning says it has ended,
+    // because the cursor stays on it. Never steps back. After an abort the dropped
+    // packages count as executed, so a caller starts its timeline again there.
     std::uint64_t position() const noexcept { return position_; }
-    // The delay sum of the packages the last status said were pending.
+    // The delay sum of the packages sent that position() doesn't count yet.
     std::uint64_t queuedCycles() const noexcept { return queuedCycles_; }
 
-    // Packages that should still be pending by dead reckoning: each one sent is given an
-    // end time on the host clock, as if the unit ran at 1 MHz from the moment it got it.
-    // With OpenParams::reckonGuard this is a second fill limit, so a pkgCount that means
-    // something else than we think can't fill the unit's ring: writing to a full ring was
-    // never tested and may wedge it or play garbage.
+    // Packages of this device's that should still be in the unit by the host's clock,
+    // the executing one included. Each one sent gets an end time as if the unit ran at
+    // 1 MHz from the moment it got it, and every status read corrects those times by the
+    // cursors, so a unit a few hundred ppm off can't drift away from them over a long
+    // run: later without limit when the unit is behind, earlier by at most
+    // 1/reckonPullDivisor of the time since the status read before when it is ahead.
+    //
+    // Two uses. It tells an idle unit from one executing its last package, which read the
+    // same in the cursors. And with OpenParams::reckonGuard it is a second fill limit:
+    // the cursors' distance is taken modulo the ring, so 16 packages read as none, and a
+    // status that read low for any reason would let the ring fill. Writing into a full
+    // ring was never tested and may wedge the unit or play garbage. The limit on the
+    // correction is what keeps that guard: one wrong status moves it by 2 ms at most.
     unsigned reckonedPending() const noexcept;
 
-    // How long the play cursor has stood still with packages pending, across the status
-    // reads so far; 0 when it moved at the last one or nothing is pending. A unit whose
-    // cursor stays put for 500 ms with packages of 15 ms is wedged; the caller judges,
-    // because only it knows how long its packages are.
+    // How long the play cursor has stood still with more than one package in the unit,
+    // across the status reads so far; 0 when it moved at the last one, or when the unit
+    // holds one package or none (an idle unit's cursor rests on its last slot for good).
+    // A unit whose cursor stays put for 500 ms with packages of 15 ms is wedged; the
+    // caller judges, because only it knows how long its packages are.
     std::int64_t cursorStillUs() const noexcept;
 
     // --- State ---------------------------------------------------------------------------
@@ -250,7 +270,7 @@ public:
 private:
     struct Sent {
         std::uint64_t cycles = 0;
-        std::int64_t endUs = 0;  // dead-reckoned
+        std::int64_t endUs = 0;  // reckoned, and corrected by the cursors
     };
 
     bool isOpen() const noexcept
@@ -264,8 +284,9 @@ private:
     DeviceResult inUse(UsbResult usb) noexcept;
     DeviceResult timedOut(unsigned& inARow) noexcept;
     void dropUnsent() noexcept;
-    // Nothing counts as pending in the unit any more: after an abort, and at a claim.
+    // Nothing of ours counts as in the unit any more: after an abort, and at a claim.
     void forgetQueue() noexcept;
+    void correctReckoning(std::int64_t nowUs, std::int64_t sinceLastUs) noexcept;
 
     DeviceResult readStatusNow();
     DeviceResult sendBytes(std::span<const std::uint8_t> bytes);

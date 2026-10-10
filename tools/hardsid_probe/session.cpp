@@ -75,15 +75,25 @@ void installStopHandler() noexcept
 
 namespace {
 
-// What a transfer takes on the virtual clock. Rough figures for full speed; unverified.
-constexpr std::int64_t simulatedOutUs = 1000;
-constexpr std::int64_t simulatedInUs = 500;
+// What things take on the virtual clock, rounded from the bring-up log: a 512-byte OUT
+// 3-4 ms, a status read about 1 ms, 0x0081 3 ms after the mode block, and pkgCount 0
+// 6-12 ms after an abort block's 0xFFFF.
+constexpr std::int64_t simulatedOutUs = 3500;
+constexpr std::int64_t simulatedInUs = 1000;
 constexpr std::int64_t simulatedModeUs = 3000;
+constexpr std::int64_t simulatedAbortUs = 12'000;
+constexpr std::size_t echoOffset = 0x20;
+
+std::uint16_t slotAfter(std::uint16_t cursor, unsigned slots) noexcept
+{
+    const unsigned offset =
+        (cursor - hardsid::ringBase + slots * hardsid::packageSize) % hardsid::ringSize;
+    return static_cast<std::uint16_t>(hardsid::ringBase + offset);
+}
 
 std::uint16_t nextSlot(std::uint16_t cursor) noexcept
 {
-    const unsigned offset = (cursor - hardsid::ringBase + hardsid::packageSize) % hardsid::ringSize;
-    return static_cast<std::uint16_t>(hardsid::ringBase + offset);
+    return slotAfter(cursor, 1);
 }
 
 void putWord(std::span<std::uint8_t> bytes, std::size_t at, std::uint16_t value) noexcept
@@ -111,14 +121,39 @@ void SimulatedUnit::run() noexcept
     const std::int64_t now = clock_.nowUs();
     while (!queue_.empty() && frontEndsUs_ <= now) {
         queue_.pop_front();
-        playCursor_ = nextSlot(playCursor_);
+        // The play cursor moves on only when another package follows: run empty, it stays
+        // on the slot it executed last.
         if (!queue_.empty()) {
+            playCursor_ = nextSlot(playCursor_);
             frontEndsUs_ += static_cast<std::int64_t>(queue_.front());
         }
     }
     if (modeReadyUs_ >= 0 && now >= modeReadyUs_) {
         sysMode_ = hardsid::sysModeReady;
         modeReadyUs_ = -1;
+    }
+    if (abortDoneUs_ >= 0 && now >= abortDoneUs_) {
+        finishAbort();
+    }
+}
+
+// What the status shows once pkgCount is back from 0xFFFF (runs 8 and 10): the abort block
+// has taken the slot at circBuffCursor, the play cursor is on it, so the cursors read one
+// package in the unit, and the bytes from 0x20 are 0xFF again.
+void SimulatedUnit::finishAbort() noexcept
+{
+    playCursor_ = circBuffCursor_;
+    circBuffCursor_ = nextSlot(circBuffCursor_);
+    pkgCount_ = 0;
+    slotZeroHead_.fill(0xFF);
+    abortDoneUs_ = -1;
+}
+
+// Status bytes 0x20-0x3F fit the head of the ring's first slot in every block of runs 3-10.
+void SimulatedUnit::land(std::span<const std::uint8_t> package) noexcept
+{
+    if (circBuffCursor_ == hardsid::ringBase) {
+        std::copy_n(package.begin(), slotZeroHead_.size(), slotZeroHead_.begin());
     }
 }
 
@@ -133,12 +168,15 @@ UsbResult SimulatedUnit::open()
 
 UsbResult SimulatedUnit::configuration(int& value)
 {
-    value = hardsid::usbConfiguration;
+    value = configuration_;
     return open_ ? UsbResult::Ok : UsbResult::Gone;
 }
 
-UsbResult SimulatedUnit::setConfiguration(int)
+UsbResult SimulatedUnit::setConfiguration(int value)
 {
+    if (open_) {
+        configuration_ = value;
+    }
     return open_ ? UsbResult::Ok : UsbResult::Gone;
 }
 
@@ -162,24 +200,40 @@ UsbTransfer SimulatedUnit::bulkOut(std::uint8_t, std::span<const std::uint8_t> d
     for (std::size_t at = 0; at + hardsid::packageSize <= data.size(); at += hardsid::packageSize) {
         const std::span<const std::uint8_t> package = data.subspan(at, hardsid::packageSize);
         const PackageSummary summary = summarise(package);
+        if (abortDoneUs_ >= 0) {
+            // The driver never sends into an abort; if something did, the abort ends first.
+            finishAbort();
+        }
         if (summary.command) {
             if (package[2] == 0xFF && package[3] == 0xFF) {
+                // Nothing executes from here on; the cursors move when the abort is done.
                 queue_.clear();
-                justAborted_ = true;
+                abortDoneUs_ = clock_.nowUs() + simulatedAbortUs;
             } else if (package[2] == 0x01) {
+                // Seen on a cold unit only (run 5): the block's bytes in the slot at
+                // circBuffCursor, which stayed where it was, and the play cursor one slot
+                // behind it.
+                queue_.clear();
+                land(package);
+                playCursor_ = slotAfter(circBuffCursor_, hardsid::ringPackages - 1);
+                pkgCount_ = 0;
                 modeReadyUs_ = clock_.nowUs() + simulatedModeUs;
             }
             continue;
         }
-        if (queue_.size() >= hardsid::ringPackages) {
+        if (hardsid::packagesInUnit(playCursor_, circBuffCursor_) >= hardsid::ringPackages - 1) {
             ++overfills_;
             continue;
         }
         if (queue_.empty()) {
+            // An idle unit starts it at once, and the play cursor goes to its slot.
+            playCursor_ = circBuffCursor_;
             frontEndsUs_ = clock_.nowUs() + static_cast<std::int64_t>(summary.cycles);
         }
         queue_.push_back(summary.cycles);
+        land(package);
         circBuffCursor_ = nextSlot(circBuffCursor_);
+        ++pkgCount_;
         writes_ += summary.writes;
     }
     return {UsbResult::Ok, data.size()};
@@ -196,13 +250,14 @@ UsbTransfer SimulatedUnit::bulkIn(std::uint8_t, std::span<std::uint8_t> data, un
         return {UsbResult::Error, 0};
     }
     std::fill(data.begin(), data.end(), std::uint8_t{0});
-    // The two constants the capture shows, whatever they mean.
+    // The two constants every status of the unit had, whatever they mean.
     putWord(data, 0x12, 0x2000);
     putWord(data, 0x16, 0x07D0);
-    // 0xFFFF shows briefly after an abort.
+    // A running count of the packages received, not a queue length; 0xFFFF while an abort
+    // is carried out.
     putWord(data, hardsid::statusOffsetPkgCount,
-            justAborted_ ? std::uint16_t{0xFFFF} : static_cast<std::uint16_t>(queue_.size()));
-    justAborted_ = false;
+            abortDoneUs_ >= 0 ? hardsid::pkgCountAborting : pkgCount_);
+    std::copy(slotZeroHead_.begin(), slotZeroHead_.end(), data.begin() + echoOffset);
     putWord(data, hardsid::statusOffsetPlayCursor, playCursor_);
     putWord(data, hardsid::statusOffsetCircBuffCursor, circBuffCursor_);
     putWord(data, hardsid::statusOffsetSysMode, sysMode_);
@@ -416,9 +471,10 @@ UsbTransfer TraceTransport::bulkIn(std::uint8_t endpoint, std::span<std::uint8_t
     }
     reportSame();
     std::printf("[%10.3f ms] IN  0x%02X   64 B -> ok: pkgCount 0x%04X  play 0x%04X  circ 0x%04X  "
-                "mode 0x%04X\n",
+                "mode 0x%04X  (%u in the unit)\n",
                 sinceMarkMs(), endpoint, status->pkgCount, status->playCursor,
-                status->circBuffCursor, status->sysMode);
+                status->circBuffCursor, status->sysMode,
+                hardsid::packagesInUnit(status->playCursor, status->circBuffCursor));
     // All 64 bytes whenever one that the line above doesn't name differs from the block
     // last printed in hex.
     std::array<std::uint8_t, hardsid::statusSize> unnamed = status->raw;
@@ -434,24 +490,26 @@ UsbTransfer TraceTransport::bulkIn(std::uint8_t endpoint, std::span<std::uint8_t
 
 // --- RateMeter --------------------------------------------------------------------------
 
-void RateMeter::sample(const Status& status, std::uint64_t position, std::int64_t nowUs) noexcept
+void RateMeter::sample(const Status& status, std::uint64_t position, bool idle,
+                       std::int64_t nowUs) noexcept
 {
     if (previousUs >= 0) {
         longestGapUs = std::max(longestGapUs, nowUs - previousUs);
     }
     previousUs = nowUs;
 
-    if (status.pkgCount == 0) {
+    if (idle) {
         ++emptySeen;
-    } else if (status.pkgCount != 0xFFFF) {
-        highestPkgCount = std::max(highestPkgCount, status.pkgCount);
     }
+    mostInUnit = std::max(mostInUnit,
+                          hardsid::packagesInUnit(status.playCursor, status.circBuffCursor));
     if (status.sysMode != hardsid::sysModeReady) {
         if (modeNotReady++ == 0) {
             firstBadMode = status.sysMode;
         }
     }
-    if (hasCursor && status.playCursor != lastCursor) {
+    const bool cursorMoved = hasCursor && status.playCursor != lastCursor;
+    if (cursorMoved) {
         const auto step =
             static_cast<std::uint16_t>((status.playCursor - lastCursor) & (hardsid::ringSize - 1));
         ++cursorMoves;
@@ -462,9 +520,11 @@ void RateMeter::sample(const Status& status, std::uint64_t position, std::int64_
     hasCursor = true;
     lastCursor = status.playCursor;
 
-    // A package boundary: the unit's position moved on since the last sample. The time is
-    // that of the read that saw it, late by up to one poll at both ends of a run alike.
-    if (samples != 0 && position > lastSeenPosition) {
+    // A package boundary: the play cursor went on to the next package since the last
+    // sample. The time is that of the read that saw it, late by up to one poll at both
+    // ends of a run alike. Only a cursor move counts: the end of a queue's last package is
+    // told by the host's reckoning, which would time the unit by the host's own clock.
+    if (samples != 0 && cursorMoved && position > lastSeenPosition) {
         if (firstUs < 0) {
             firstUs = nowUs;
             firstPosition = position;
@@ -491,8 +551,9 @@ Session::Session(const Options& options) : options_(options)
 {
     if (options_.dryRun) {
         std::printf("DRY RUN: no USB I/O. A simulated unit answers (a 16-slot ring at exactly "
-                    "1 MHz, on a\nvirtual clock): it shows what the probe would send, not how "
-                    "the HardSID behaves.\n\n");
+                    "1 MHz, on a\nvirtual clock), with the status words the real one was "
+                    "measured to give. It shows what the\nprobe would send; what wasn't "
+                    "measured on the HardSID, it can't show.\n\n");
         clock_ = &virtualClock_;
         simulated_ = std::make_unique<SimulatedUnit>(virtualClock_);
         trace_ = std::make_unique<TraceTransport>(*simulated_, *clock_, options_.verbose);
@@ -501,7 +562,7 @@ Session::Session(const Options& options) : options_(options)
         std::string error;
         host_ = hardsid::createUsbHost(error);
         if (!host_) {
-            std::fprintf(stderr, "FAIL: the USB library didn't start: %s\n", error.c_str());
+            std::fprintf(stderr, "FAIL: the USB layer didn't start: %s\n", error.c_str());
             return;
         }
         real_ = host_->transport(options_.port);
@@ -590,7 +651,8 @@ void Session::sampleStatus()
     const std::uint64_t reads = device_->stats().statusReads;
     if (reads != sampledReads_) {
         sampledReads_ = reads;
-        meter_.sample(device_->lastStatus(), device_->position(), clock_->nowUs());
+        meter_.sample(device_->lastStatus(), device_->position(), device_->queueEmpty(),
+                      clock_->nowUs());
     }
 }
 
@@ -608,7 +670,7 @@ template <typename Call> bool Session::retry(Call&& call, bool ignoreStop)
             return true;
         }
         if (result == DeviceResult::Busy) {
-            // Eight packages are pending: one of them ends before long, or the unit is stuck.
+            // The unit holds eight packages: one of them ends before long, or it is stuck.
             const std::int64_t now = clock_->nowUs();
             if (busySinceUs < 0) {
                 busySinceUs = now;
@@ -858,16 +920,9 @@ bool Session::silenceNow(bool ranToEnd)
         return false;
     }
     const auto waitMs = static_cast<unsigned>(1000 + (ahead + sequence.cycles()) / 1000);
-    if (device_->waitEmpty(waitMs) != DeviceResult::Ok) {
-        return false;
-    }
-    // pkgCount may not count the package that is executing (unverified): give the
-    // reckoning its say too before the unit is let go.
-    const std::int64_t start = clock_->nowUs();
-    while (device_->reckonedPending() != 0 && clock_->nowUs() - start < 10'000'000) {
-        clock_->sleepUs(5000);
-    }
-    return true;
+    // Empty by the cursors and by the reckoning: the cursors alone read the same while the
+    // last package, the one with the silence in it, still runs.
+    return device_->waitEmpty(waitMs) == DeviceResult::Ok;
 }
 
 int Session::finish(bool ranToEnd)
