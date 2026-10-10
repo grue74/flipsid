@@ -58,4 +58,16 @@ making it. After a panic, the last `BEGIN` line without an `END` names the call.
 - **Risk**: medium; a transfer on this pipe is new ground on this macOS.
 - **Expect**: 64 bytes; `sysMode` 0x0000 (cold) or 0x0081; `pkgCount` 0.
 - **Journal**: `build/hardsid-bringup/logs/run3.log`
-- **Result**: (pending)
+- **Result: PASS**, no panic: the first data from the unit. 64 bytes in about 1 ms:
+  ```
+  0000: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0010: 00 00 00 20 00 00 d0 07 00 00 00 20 00 20 00 00
+  0020: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+  0030: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+  ```
+  `pkgCount` 0x0000, `playCursor` 0x2000, `circBuffCursor` 0x2000, `sysMode` 0x0000
+  (cold); word 0x12 = 0x2000 and word 0x16 = 0x07D0, as in the capture the protocol
+  table rests on. Bytes 0x20–0x3F are 0xFF, not an echo. The configuration read 1 this
+  time: run 2's `SetConfiguration` stayed in force after its close.
+- **So**: a claim and a bulk transfer work on this macOS when no pipe property query is
+  made. Pipe numbers follow the descriptor order (pipe 1 = 0x81).
