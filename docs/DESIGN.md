@@ -3839,7 +3839,7 @@ IOKit (macOS) or `ext::libusb` (Linux, Windows). No libsidplayfp or USB type ent
 | Module | Contents | Links |
 |---|---|---|
 | `src/core/engines` (touched) | Object library `flipsid_engines_tee`: `WriteTeeBuilder`, `WriteTeeEmu`, `sid_write_sink.h` | `ext::sidplayfp`, privately `ext::sidplayfp_internal`, like `flipsid_engines_resid` |
-| `src/core/sidout` (new, `flipsid::sidout`) | `SidRecord`, `SidStream`, `SidStreamWriter`, `SidClock`, `Scheduler`, `SidOutService`, `SidDevice`, `DeviceProvider`, `ClockAdapter`, the silence and reset sequences, `planSockets()` | common, log, Threads |
+| `src/core/sidout` (new, `flipsid::sidout`) | `SidRecord`, `SidStream`, `SidStreamWriter`, `SidClock`, `Scheduler`, `SidOutService`, `SidDevice`, `DeviceProvider`, `ClockAdapter`, the silence and reset sequences, `planSockets()` | common (since the stream, #295), log, Threads |
 | `src/hardsid` (new, `flipsid::hardsid`) | `protocol` (codec, status parser), `UsbTransport` with `transport_iokit.cpp` (macOS) and `transport_libusb.cpp` (elsewhere; the only file that includes `libusb.h`), `HardSidDevice`, the provider | sidout; privately IOKit and CoreFoundation on macOS, `ext::libusb` elsewhere |
 | `src/core/player` (touched) | Stream attach and detach, markers, the published SID clock | + `flipsid::sidout` |
 | `src/core/output` (touched) | A null-device open path in `AudioOutput` | |
@@ -3910,9 +3910,35 @@ output must stay bit-identical; a test gates the player work.
 ```cpp
 enum class RecordKind : std::uint8_t { Write, Clock, Begin, Snapshot, Sync, End, Stop };
 struct SidRecord { std::uint64_t cycle; RecordKind kind; std::uint8_t chip, reg, value; std::uint32_t arg; }; // 16 B
-struct StreamFormat { std::uint32_t clockMilliHz; std::uint8_t chips; std::array<ChipModel, 3> models; };
+struct StreamFormat { std::uint32_t clockMilliHz; std::uint8_t chips; std::array<SidModel, 3> models; };
 struct SidClock { std::uint32_t epoch; bool running; std::uint64_t cycle; std::int64_t hostNs; };
 ```
+
+Built (#295, `sid_stream.h`). `SidModel` (unknown, 6581, 8580) is the module's own type:
+`ChipModel` lives in core/engines, which `core/sidout` doesn't see. The player maps one
+to the other, and adapts the tee's `SidWriteSink` to `SidStreamWriter::write()` (#299):
+the sink's cycle is the engine's, and only the player knows the cycle at frame 0.
+
+| Kind | `cycle` | `chip` | `reg` | `value` | `arg` |
+|---|---|---|---|---|---|
+| `Write` | of the write | 0–2 | `$00`–`$18` | data | epoch |
+| `Clock` | rendered up to | | | | epoch |
+| `Begin`, `Sync` | of the snapshot | chips (1–3) | models, 2 bits a chip, chip 0 lowest | | epoch |
+| `Snapshot` | as its marker's | 0–2 | `$00`–`$18` | data | the format's `clockMilliHz` |
+| `End` | the end | | | | epoch |
+| `Stop` | | | | | epoch |
+
+- **The packing** **[PROPOSED]**: the epoch is in every record the scheduler acts on by
+  itself. A format needs 40 bits and a marker's own record has 24 beside the epoch, so
+  the clock rides in the `arg` of the `Snapshot` records, which mean nothing away from
+  their marker. Hence a marker has at least one chip. `readMarker()` unpacks one into
+  `{kind, epoch, cycle, format, registers}`.
+- **A marker goes in whole or not at all** (1 + 25 a chip: 26, 51 or 76 records), so
+  the scheduler can wait for a marker's tail without a timeout.
+- **Epoch 0** is "no `Begin` yet". `begin()` raises the epoch even when its marker finds
+  no room, and stays owed; the retry is another epoch. So the scheduler can meet
+  records, or a `Sync`, of an epoch whose `Begin` it never got: it drops such records
+  and takes such a `Sync` as a `Begin`.
 
 - **Absolute 64-bit cycles**, so a dropped record can't shift the timeline. Stream cycle
   = scheduler cycle − the cycle at frame 0, taken at the end of `Session::create()`: an
@@ -3924,6 +3950,17 @@ struct SidClock { std::uint32_t epoch; bool running; std::uint64_t cycle; std::i
   so a marker (up to 76 records with its snapshot) always fits; the writer counts the
   loss and the renderer sends a `Sync` at its next loop. The epoch also travels in
   `SidClock`, so even a lost marker can't leave the scheduler on the old tune.
+  - The reserve holds one long marker, not two: a second one before the service has
+    drained (a `Sync` owed twice, a `Begin` right behind a `Sync`) is refused, counted
+    and stays owed (`syncOwed()`, `beginOwed()`). `End` and `Stop` use the reserve too
+    and fail only on a ring with no slot left; the renderer sends those again itself.
+  - `Clock` records keep out of the reserve like writes; a dropped one isn't a loss.
+  - One counter, `lostRecords()`: refused writes plus the records of refused markers.
+- **Counters on the stream**, plain atomics that only go up; each reader keeps the value
+  it last acted on. `requestBegin()` (service) raises the generation, which the writer
+  compares at `beginOwed()`: any `Begin` queued after the request answers it, since each
+  carries the whole state. `requestReset()` (worker) raises the count the scheduler
+  compares.
 - **`SidClock`** is published by the render thread beside `publishPosition()`, through a
   `TripleBuffer`, so the reader gets one consistent record. `running` is false while
   the output is paused or held, and until the read position has passed the segment's
@@ -4306,7 +4343,7 @@ All doctest; none touches USB.
 |---|---|
 | `hardsid_protocol_test.cpp` | Delays of 0, 4, 255, 256, 0x0102 (a low byte of 1–3), 0x1234, 0x4C1E, 65,535 and more; the 4-cycle floor and its repayment, no `EE` word under 4; no straddling; shapes A and B and the 2,048-byte transfer, byte for byte; the first word never `FF FF`; the mode and abort blocks; the status parser on the capture's values and on the real unit's blocks of runs 3, 5, 8 and 10; packages in the unit for every cursor pair; the fill rule by the cursors; free space with play == circ |
 | `hardsid_device_test.cpp` | A trompeloeil `UsbTransport`: the open sequence, the mode block skipped at 0x0081, the abort before the mode block, `ACCESS` not retried, abort only with `pkgCount != 0` (also on an idle unit, with run 8's words) and its poll timeout, the reset tried again after Busy or a lone timeout and failing after the poll time, three timeouts, Gone, the pending cap (a send with 7 in the unit, none with 8, also across the ring's wrap), the reckoning and its restart at a reopen, the partial-send rule, a timeout that reports the whole length (no zero-length transfer), the vendor-shape flush of 2–3 packages. The mock's statuses follow the measured words (a small unit model). Also: the position by the play cursor and never stepping back, "queue empty" with one slot left, the still cursor with one and with more packages, a unit another process left busy, and a simulated unit 0.5 % fast and slow over 2,000 packages (the reckoning's corrections) |
-| `sidout_stream_test.cpp` | The ring, the 128-slot headroom, overflow counting, markers, the clock record; two threads under TSan |
+| `sidout_stream_test.cpp` | The ring, the 128-slot headroom, overflow counting, markers and their packing, epochs, the clock record, the two request counters; two threads, for TSan (**not run under TSan yet**: on the development Mac, macOS 26, every TSan binary segfaults at start, a one-line program included) |
 | `sidout_clock_test.cpp` | The delay sum exact over 1e9 cycles, PAL and NTSC; Fn 7493 → 7382; NTSC 64079 and 64080; a ppm offset; high byte before low; floor and repayment |
 | `sidout_sockets_test.cpp` | `planSockets`: mono, the 2SID pairs and their left and right, 3SID, a mismatch, unused sockets, a fixed socket, the user's 6581/6581/6581/8580 unit with only sockets 3 and 4 in use and with all four |
 | `sidout_scheduler_test.cpp` | `Scheduler::tick()` with a mock device and injected time: the running gate, the release rule and filler, priming, abort and re-send, the two images, the reset request and its rate limit, a seek without a reset, `End` and its revoking, `Stop`, `Sync` with and without a new format, the trim both ways, a stale clock, the failure states |
@@ -5133,6 +5170,10 @@ didn't decide, all **[PROPOSED]**:
 - Left and right of the dry jacks can't be judged on the user's small speaker, and
   sockets 1 and 2 are heard only with the plug moved: the general socket plan (all
   four sockets, 3SID tunes, "Play on") is its own, later task (#313). **[PROPOSED]**
+- The record stream's packing (§7.3, "Stream and markers"; built in #295): the epoch in
+  every record's `arg`, the format's clock in the `arg` of the `Snapshot` records, and a
+  `begin()` that burns an epoch when its marker finds no room. The alternative keeps
+  the clock in the marker and reads its epoch off the records behind it. **[PROPOSED]**
 - **The hardware verification list** (§7.3, "To verify on the hardware", 17 items;
   settled by the bring-up, #261). Answered on 2026-10-10: what `FF FF` means in shape
   A, the cursor step and `pkgCount`, that the status is live, the abort's time and the
