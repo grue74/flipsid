@@ -313,6 +313,25 @@ std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
     return picked;
 }
 
+void exportPlaylistMenu(std::string_view id, bool enabled, Commands& commands)
+{
+    if (!ImGui::BeginMenu("Export Playlist", enabled)) {
+        return;
+    }
+    if (ImGui::MenuItem("With Collection Paths\xE2\x80\xA6")) {
+        commands.exportPlaylist = Commands::ExportPlaylist{std::string(id), false};
+    }
+    ImGui::SetItemTooltip("An .m3u file with paths like MUSICIANS/H/Hubbard_Rob/Delta.sid:\n"
+                          "for Phosphor, for another computer with HVSC, and for any player\n"
+                          "when the file is saved in the collection's folder");
+    if (ImGui::MenuItem("With Full Paths\xE2\x80\xA6")) {
+        commands.exportPlaylist = Commands::ExportPlaylist{std::string(id), true};
+    }
+    ImGui::SetItemTooltip("An .m3u file with each tune's whole path:\n"
+                          "for any player on this computer");
+    ImGui::EndMenu();
+}
+
 void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Commands& commands)
 {
     const std::size_t size = item.playlist ? item.playlist->entries.size() : 0;
@@ -321,6 +340,7 @@ void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Com
             commands.addToPlaylist = std::move(add);
         }
     }
+    exportPlaylistMenu(item.id, size > 0, commands);
     if (item.liked()) {
         return;
     }

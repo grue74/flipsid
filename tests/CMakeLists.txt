@@ -63,6 +63,7 @@ add_executable(flipsid_tests
     ui_browser_tree_test.cpp
     ui_library_hvsc_test.cpp
     ui_library_panels_test.cpp
+    ui_playlist_m3u_test.cpp
     ui_tune_details_test.cpp
     ultimate_device_api_test.cpp
     ultimate_device_info_test.cpp

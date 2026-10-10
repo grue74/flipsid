@@ -6,6 +6,7 @@
 #include <cctype>
 #include <charconv>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace flipsid {
@@ -182,6 +183,60 @@ M3u parseM3u(std::string_view text)
         m3u.entries.push_back(std::move(entry));
     }
     return m3u;
+}
+
+namespace {
+
+void appendLine(std::string& out, std::string_view text)
+{
+    for (const char c : text) {
+        out.push_back(c == '\n' || c == '\r' ? ' ' : c);
+    }
+}
+
+} // namespace
+
+std::string serializeM3u(std::string_view name, std::span<const M3uTrack> tracks)
+{
+    std::string out = "#EXTM3U\n";
+    if (const std::string_view shown = trimmed(name); !shown.empty()) {
+        out += "#PLAYLIST:";
+        appendLine(out, shown);
+        out += '\n';
+    }
+    for (const M3uTrack& track : tracks) {
+        if (!track.title.empty() || track.seconds) {
+            out += "#EXTINF:";
+            out += track.seconds ? std::to_string(*track.seconds) : "-1";
+            out += ',';
+            appendLine(out, track.title);
+            out += '\n';
+        }
+        if (track.subtune != 0) {
+            out += "#PHOSPHOR:song=" + std::to_string(track.subtune) + "\n";
+        }
+        appendLine(out, track.path);
+        out += '\n';
+    }
+    return out;
+}
+
+std::string playlistFileName(std::string_view name)
+{
+    std::string file;
+    for (const char c : name) {
+        const bool refused = static_cast<unsigned char>(c) < 0x20 || c == 0x7F ||
+                             std::string_view("\\/:*?\"<>|").find(c) != std::string_view::npos;
+        file.push_back(refused ? '_' : c);
+    }
+    const auto atEnd = [](char c) { return c == ' ' || c == '.'; };
+    while (!file.empty() && atEnd(file.back())) {
+        file.pop_back();
+    }
+    while (!file.empty() && atEnd(file.front())) {
+        file.erase(file.begin());
+    }
+    return file.empty() ? "playlist" : file;
 }
 
 std::string playlistNameFromFile(std::string_view path)

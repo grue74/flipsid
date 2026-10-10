@@ -6,6 +6,7 @@
 
 #include <doctest/doctest.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -109,6 +110,57 @@ TEST_CASE("parseM3u reads file URLs and Windows paths")
     CHECK(parseM3u("M/100%20.sid\n").entries == Entries{{"M/100%20.sid", 0}});
     // A '%' that isn't an escape stays.
     CHECK(parseM3u("file:///a/100%.sid\n").entries == Entries{{"/a/100%.sid", 0}});
+}
+
+TEST_CASE("serializeM3u writes what parseM3u and other players read")
+{
+    const std::vector<M3uTrack> tracks = {
+        {"MUSICIANS/H/Hubbard_Rob/Commando.sid", 0, "Rob Hubbard - Commando", 183},
+        {"MUSICIANS/H/Hubbard_Rob/Delta.sid", 12, "Rob Hubbard - Delta", std::nullopt},
+        {"/home/me/My Tunes/A.sid", 2, "", std::nullopt},
+        {"B.sid", 0, "", 0},
+    };
+    const std::string text = serializeM3u(" Top 100 ", tracks);
+    // The subtune right before its path, after #EXTINF: Phosphor's place for it.
+    CHECK(text == "#EXTM3U\n"
+                  "#PLAYLIST:Top 100\n"
+                  "#EXTINF:183,Rob Hubbard - Commando\n"
+                  "MUSICIANS/H/Hubbard_Rob/Commando.sid\n"
+                  "#EXTINF:-1,Rob Hubbard - Delta\n"
+                  "#PHOSPHOR:song=12\n"
+                  "MUSICIANS/H/Hubbard_Rob/Delta.sid\n"
+                  "#PHOSPHOR:song=2\n"
+                  "/home/me/My Tunes/A.sid\n"
+                  "#EXTINF:0,\n"
+                  "B.sid\n");
+
+    const M3u back = parseM3u(text);
+    CHECK(back.name == "Top 100");
+    CHECK(back.entries == Entries{{"MUSICIANS/H/Hubbard_Rob/Commando.sid", 0},
+                                 {"MUSICIANS/H/Hubbard_Rob/Delta.sid", 12},
+                                 {"/home/me/My Tunes/A.sid", 2},
+                                 {"B.sid", 0}});
+
+    SUBCASE("nothing to write is still a playlist")
+    {
+        CHECK(serializeM3u("", {}) == "#EXTM3U\n");
+    }
+    SUBCASE("a line end in a name or a title doesn't make a line")
+    {
+        const std::vector<M3uTrack> odd = {{"A.sid", 0, "Two\nlines", std::nullopt}};
+        CHECK(serializeM3u("A\r\nname", odd) == "#EXTM3U\n#PLAYLIST:A  name\n#EXTINF:-1,Two lines\nA.sid\n");
+    }
+}
+
+TEST_CASE("playlistFileName makes a file's name of a playlist's")
+{
+    CHECK(playlistFileName("HVSC Favorite Top 100") == "HVSC Favorite Top 100");
+    CHECK(playlistFileName("AC/DC: best?") == "AC_DC_ best_");
+    CHECK(playlistFileName(" .hidden. ") == "hidden");
+    CHECK(playlistFileName("a\\b\"c<d>e|f*g\th") == "a_b_c_d_e_f_g_h");
+    CHECK(playlistFileName("Sm\xC3\xB6rg\xC3\xA5s") == "Sm\xC3\xB6rg\xC3\xA5s");
+    CHECK(playlistFileName("") == "playlist");
+    CHECK(playlistFileName("...") == "playlist");
 }
 
 TEST_CASE("playlistNameFromFile makes a name of a file's name")

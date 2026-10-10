@@ -43,6 +43,7 @@ struct TuneSpec {
     std::string released = "1987 Released";
     bool rsid = false;
     std::uint16_t songs = 1;
+    std::uint16_t startSong = 1;
     std::uint32_t speed = 0;        // bit n set: song n+1 is CIA-timed
     std::uint16_t flags = 0x0014;   // PAL, 6581
     std::uint8_t secondSid = 0;     // $42 is $D420; makes it version 3
@@ -72,7 +73,7 @@ inline std::vector<std::uint8_t> makeTuneFile(const TuneSpec& spec)
     put16(0x0A, 0x1000);
     put16(0x0C, spec.rsid ? 0 : 0x1003);
     put16(0x0E, spec.songs);
-    put16(0x10, 1);
+    put16(0x10, spec.startSong);
     put16(0x12, spec.speed >> 16);
     put16(0x14, spec.speed & 0xFFFF);
     putText(0x16, spec.title);

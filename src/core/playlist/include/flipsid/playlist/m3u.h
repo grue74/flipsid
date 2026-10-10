@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Reading .m3u and .m3u8 playlists (DESIGN §4.4, #155): what other SID players write.
-// Only the text is read here; whoever imports finds the tunes (an entry needs its tune's
-// MD5, which a path alone doesn't give).
+// Reading and writing .m3u and .m3u8 playlists (DESIGN §4.4, #155, #317): what other SID
+// players write and read. Only the text is handled here; whoever imports finds the tunes
+// (an entry needs its tune's MD5, which a path alone doesn't give), and whoever exports
+// knows their paths.
 //
 // A line is a path, a comment ('#') or blank. Lines end in LF or CRLF, and a UTF-8 byte
 // order mark is skipped. Understood:
@@ -18,10 +19,19 @@
 // #EXTM3U, #EXTINF and every other comment are passed over: a tune's title and length
 // come from the tune and Songlengths. "Tune.3.sid" (#208) is left in the path for the
 // importer, which knows whether such a file exists.
+//
+// Written (serializeM3u()): UTF-8 without a byte order mark, LF line ends, and per tune
+//   #EXTINF:<seconds>,<title>   what every player shows before it has read the tune
+//   #PHOSPHOR:song=<N>          right before the path, where Phosphor has it
+//   <path>
+// The subtune is a comment so that a player that doesn't know it still finds the file: a
+// suffix on the path ("Tune.sid?3") is a file that isn't there to every other player.
 
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,6 +51,23 @@ struct M3u {
 };
 
 M3u parseM3u(std::string_view text);
+
+// A tune to write.
+struct M3uTrack {
+    std::string path;          // as the file shall have it
+    std::uint32_t subtune = 0; // 1-based; 0: no #PHOSPHOR line
+    std::string title;         // for #EXTINF; with no title and no length, no #EXTINF line
+    std::optional<std::uint32_t> seconds; // its length; unknown is -1 in the file
+};
+
+// The playlist as a file's text: "#EXTM3U", "#PLAYLIST:<name>" when there's a name, then
+// the tracks. Line ends inside a name or a title become spaces.
+std::string serializeM3u(std::string_view name, std::span<const M3uTrack> tracks);
+
+// `name` as a file's name on every platform: the characters Windows refuses (\ / : * ? "
+// < > |) and control characters are '_', and dots and spaces at its ends are dropped.
+// "playlist" when nothing is left.
+std::string playlistFileName(std::string_view name);
 
 // A playlist's name from its file's name, without the folders and the extension:
 // "HVSC_Favorite_Top_100.m3u" is "HVSC Favorite Top 100". Underscores are spaces when the

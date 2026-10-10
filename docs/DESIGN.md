@@ -2113,7 +2113,7 @@ submissions.
 
 A native JSON format (see the example in §4.2). Each entry stores md5 + subtune + path
 hint + an optional profile override (referring to the embedded `profiles` table, plus
-sparse setting overrides on top of it, §4.2) + an optional song-length override. Playlists can also be imported from `.m3u` files (#155, built 2026-10-10, see "M3U import" below); export is a "maybe" (#317).
+sparse setting overrides on top of it, §4.2) + an optional song-length override. Playlists can also be imported from and exported to `.m3u` files (#155, #317, built 2026-10-10, see "M3U import and export" below).
 
 When a tune is loaded, the path hint is tried first. If the file is missing or its MD5
 doesn't match, the tune is looked up by MD5 in the HVSC index.
@@ -2249,11 +2249,10 @@ Asked for by the user; the details below are **[PROPOSED]**.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
   debug actions.
 
-#### M3U import (#155, 2026-10-10)
+#### M3U import and export (#155, #317, 2026-10-10)
 
 Asked for by the user, to bring in Phosphor's playlists (35 files, 718 entries, all found
-in HVSC). `.m3u` and `.m3u8` files become new playlists; nothing is written back (export
-is #317, a "maybe").
+in HVSC). `.m3u` and `.m3u8` files become new playlists; export (below) writes them.
 
 - **How**: File > Import Playlist… (several files can be picked), or drop the files on
   the window. Each file is a new playlist named after its `#PLAYLIST:` line, else its
@@ -2282,10 +2281,41 @@ is #317, a "maybe").
   plays for an entry without a tag. In its files a tune whose start subtune is 2 appears
   both tagged `song=2` and untagged, which suggests subtune 1; the start subtune was
   chosen anyway, and it differs for 3 of the 718 entries.
-- Debug actions: `drop:<file.m3u>` imports as a drop does, `import` opens the dialog.
+- **Export** (#317, asked for by the user the same day): **Export Playlist** in the File
+  menu (the tab in front) and in a playlist's menu (its tab, its Browser row; Liked Songs
+  too), then a save dialog that starts with the playlist's name. Two ways to name the
+  tunes, since no one way suits every player:
+
+  | Menu item | Paths | For |
+  |---|---|---|
+  | With Collection Paths… | `MUSICIANS/H/Hubbard_Rob/Delta.sid` (the whole path only for a tune outside the collection) | Phosphor; another computer with HVSC; any player when the file is saved in the collection's folder |
+  | With Full Paths… | `/Users/me/C64Music/MUSICIANS/H/Hubbard_Rob/Delta.sid` | any player on this computer |
+
+  The file is UTF-8 with LF line ends: `#EXTM3U`, `#PLAYLIST:<name>`, then per entry
+  `#EXTINF:<seconds>,<author> - <title>` (the length from Songlengths, -1 when unknown),
+  `#PHOSPHOR:song=<N>` and the path. The tune is looked up as it is for playing (by MD5),
+  so a moved file is written where it is now.
+  - **The subtune is a comment, never a suffix on the path**: a player that doesn't know
+    `#PHOSPHOR` still finds the file and plays its default subtune, where `Tune.sid?3`
+    would be a missing file to it. No form is known that every player reads.
+  - The tag is written for every tune with more than one subtune, **subtune 1 too**:
+    players differ in what an untagged tune plays (the first subtune, or the start one,
+    which is what this importer takes). Phosphor's own files leave it out for subtune 1,
+    so a re-exported Top 100 differs from the original by 64 `song=1` lines and the
+    `#EXTINF`/`#PLAYLIST` lines, nothing else.
+  - Not verified: that Phosphor passes over `#EXTINF` and `#PLAYLIST` (as comments in an
+    M3U file they should be), and the file in any other player.
+  - **Round trip**: export then import gives the same entries (MD5, subtune, both paths,
+    title, author, order), with either kind of path, with and without a collection, and
+    into another computer's collection (`tests/ui_playlist_m3u_test.cpp`, on the fake
+    collection). The conversions are `ui/playlist_m3u.h`, without ImGui.
+- Debug actions: `export:<file>` and `exportfull:<file>` write the playlist in front.
+  `drop:<file.m3u>` imports as a drop does, `import` opens the dialog.
   Run 2026-10-10 on a copy of the user's files: Top 100 (100 of 100) and the Epic
   collection (210 of 210) imported, as did a hand-made file of Windows, absolute, URL
-  and relative paths with a missing tune. The user hand-tested the dialog and drag and drop the same day: both work.
+  and relative paths with a missing tune. The user hand-tested the import dialog and drag and drop the same day: both work. Export
+  was run the same way (Top 100 in, out with full paths, in again, out: as above); its
+  save dialog wasn't hand-tested.
 
 #### Liked Songs (#214, 2026-10-03)
 
@@ -3337,8 +3367,9 @@ not yet by the user)
    - Several playlists (#235-#237, 2026-10-06, §4.4): files in playlists/, tabs, the
      Browser's Playlists folder, Liked Songs as a playlist, Add to menus, copying and
      moving between playlists.
-   - M3U import (#155, 2026-10-10, §4.4): File > Import Playlist… and dropped `.m3u` files.
-   - Not built: M3U export (#317, a "maybe"), "Add Files…" in a file dialog; folders
+   - M3U import and export (#155, #317, 2026-10-10, §4.4): File > Import Playlist…, dropped
+     `.m3u` files, and Export Playlist in the File menu and the playlists' menus.
+   - Not built: "Add Files…" in a file dialog; folders
      dropped from outside the collection are read on the UI thread.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
    - Built: the profile model and `profiles.json` (#144, 2026-09-29), and the resolution

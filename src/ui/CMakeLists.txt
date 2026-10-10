@@ -16,6 +16,7 @@ add_library(flipsid_ui STATIC
     main_window.cpp
     player_frames.cpp
     player_panels.cpp
+    playlist_m3u.cpp
     playlist_panel.cpp
     search_format.cpp
     search_panel.cpp
