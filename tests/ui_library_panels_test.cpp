@@ -544,10 +544,39 @@ TEST_CASE("library panels: the playlist's keys select, play and remove entries")
     PlayerSnapshot heard = playingTune(playlist->entries[0].md5.hex());
     heard.tuneHeard = true;
     view.playingList = PlayList::Playlist;
+    view.playingPlaylist = "p1";
     view.playingEntry = 0;
     for (int i = 0; i < 2; ++i) {
         f.imgui.frame(f.window, heard, {}, view);
     }
+}
+
+// #318, reported 2026-10-10: Liked Songs exported and imported twice, and the second copy
+// showed the playing mark on the row the first one played.
+TEST_CASE("library panels: only the playlist that plays marks its entry")
+{
+    LibraryView view;
+    view.playingList = PlayList::Playlist;
+    view.playingPlaylist = "first";
+    view.playingEntry = 3;
+    CHECK(view.playsFrom("first"));
+    CHECK(view.playsEntry("first", 3));
+    CHECK_FALSE(view.playsEntry("first", 2));
+    // The same row of another playlist, whatever is in it.
+    CHECK_FALSE(view.playsFrom("second"));
+    CHECK_FALSE(view.playsEntry("second", 3));
+    CHECK_FALSE(view.playsEntry("", 3));
+
+    // Played from the library or Liked Songs' list: no playlist's entry, the last one's
+    // number still being there.
+    view.playingList = PlayList::Library;
+    CHECK_FALSE(view.playsFrom("first"));
+    CHECK_FALSE(view.playsEntry("first", 3));
+    // Nothing started from a playlist yet.
+    LibraryView fresh;
+    fresh.playingList = PlayList::Playlist;
+    CHECK_FALSE(fresh.playsEntry("first", 0));
+    CHECK_FALSE(fresh.playsFrom("first"));
 }
 
 TEST_CASE("library panels: the playlist's filter shows matching entries, and the keys stay in them")

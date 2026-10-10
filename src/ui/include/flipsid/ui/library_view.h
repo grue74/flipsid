@@ -97,6 +97,17 @@ struct LibraryView {
     // The playlist and entry that plays when playingList is Playlist.
     std::string playingPlaylist;
     std::optional<std::size_t> playingEntry;
+    // Whether what plays was started from the playlist `id`, and from its entry `row`.
+    // playingEntry is a row of playingPlaylist only: another playlist has a row with that
+    // number too, even the same tune in it (a copy, an imported one), and doesn't play.
+    bool playsFrom(std::string_view id) const
+    {
+        return playingList == PlayList::Playlist && playingPlaylist == id;
+    }
+    bool playsEntry(std::string_view id, std::size_t row) const
+    {
+        return playsFrom(id) && playingEntry == row;
+    }
     const PlaylistItem* findPlaylist(std::string_view id) const
     {
         for (const PlaylistItem& item : playlists) {

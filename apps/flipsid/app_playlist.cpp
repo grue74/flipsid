@@ -2,16 +2,21 @@
 //
 // The app's side of the playlist (app.h, DESIGN §4.4): playlist.json in the settings
 // directory, loaded with the settings and saved with them; the Playlist panel's edits;
-// playing an entry and moving on when it ends; and files and folders dropped on the panel.
+// playing an entry and moving on when it ends; files and folders dropped on the panel; and
+// importing and exporting .m3u playlists.
 
 #include "app.h"
+
+#include "file_dialogs.h"
 
 #include <flipsid/common/file_io.h>
 #include <flipsid/library/md5.h>
 #include <flipsid/library/tune_info.h>
 #include <flipsid/log/log.h>
 #include <flipsid/player/file_name_subtune.h>
+#include <flipsid/playlist/m3u.h>
 #include <flipsid/ui/library_panels.h>
+#include <flipsid/ui/playlist_m3u.h>
 
 #include <algorithm>
 #include <cctype>
@@ -33,6 +38,16 @@ bool isTuneFile(const std::filesystem::path& path)
     std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return std::tolower(c); });
     return ext == ".sid" || ext == ".psid" || ext == ".rsid" || ext == ".mus" || ext == ".str";
 }
+
+bool isPlaylistFile(const std::filesystem::path& path)
+{
+    std::string ext = fileio::utf8FromPath(path.extension());
+    std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return std::tolower(c); });
+    return ext == ".m3u" || ext == ".m3u8";
+}
+
+// A playlist file is a line per tune: 4 MB is tens of thousands of them.
+constexpr std::uintmax_t maxPlaylistBytes = 4 * 1024 * 1024;
 
 } // namespace
 
@@ -646,6 +661,7 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
 {
     const auto started = std::chrono::steady_clock::now();
     std::vector<std::filesystem::path> files;
+    std::vector<std::string> playlistFiles;
     for (const std::string& utf8 : paths) {
         std::filesystem::path path;
         try {
@@ -654,6 +670,10 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
             continue;
         }
         std::error_code error;
+        if (isPlaylistFile(path) && !std::filesystem::is_directory(path, error)) {
+            playlistFiles.push_back(utf8);
+            continue;
+        }
         if (std::filesystem::is_directory(path, error)) {
             // Folders are added with everything in them, in name order.
             std::vector<std::filesystem::path> found;
@@ -671,45 +691,23 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
         }
     }
 
-    // A file in the collection comes from the index; any other is read for its MD5 and name.
+    // Playlists become playlists of their own, whatever else was dropped with them.
+    if (!playlistFiles.empty()) {
+        importPlaylists(playlistFiles);
+        if (files.empty()) {
+            return;
+        }
+    }
+
     const auto index = library_ ? library_->index() : nullptr;
-    const std::filesystem::path root =
-        index != nullptr && !index->root().empty() ? fileio::pathFromUtf8(index->root())
-                                                   : std::filesystem::path();
     std::vector<ui::WholeTune> tunes;
     std::size_t skipped = 0;
-    std::vector<std::uint8_t> data;
     for (const std::filesystem::path& file : files) {
-        if (!root.empty()) {
-            const std::filesystem::path relative = file.lexically_relative(root);
-            const std::u8string generic = relative.generic_u8string();
-            const std::string hvscPath = "/" + std::string(generic.begin(), generic.end());
-            if (!relative.empty() && !hvscPath.starts_with("/..")) {
-                if (const auto tune = index->findPath(hvscPath)) {
-                    const library::LibraryTune& t = index->tune(*tune);
-                    tunes.push_back({ui::playlistEntry(*index, *tune, 0), t.songs, t.startSong});
-                    continue;
-                }
-            }
+        if (auto tune = ui::wholeTuneFromFile(index.get(), file)) {
+            tunes.push_back(std::move(*tune));
+        } else {
+            ++skipped; // unreadable, or not a SID tune
         }
-        std::string text;
-        std::string error;
-        if (!fileio::readWholeFile(file, text, error, maxTuneBytes)) {
-            ++skipped;
-            continue;
-        }
-        data.assign(text.begin(), text.end());
-        const auto header = library::parseTuneHeader(data);
-        if (!header) {
-            ++skipped; // not a SID tune
-            continue;
-        }
-        PlaylistEntry entry;
-        entry.md5 = library::hvscMd5(data);
-        entry.file = fileio::utf8FromPath(file);
-        entry.title = header->title;
-        entry.author = header->author;
-        tunes.push_back({std::move(entry), header->songs, header->startSong});
     }
     logInfo("playlist: %zu dropped files in %.0f ms%s", tunes.size(),
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
@@ -748,6 +746,147 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
         notice_ = "Nothing to add: no SID tunes among what was dropped.";
         scheduler_.requestFrame();
     }
+}
+
+void App::importPlaylists(const std::vector<std::string>& paths)
+{
+    const auto started = std::chrono::steady_clock::now();
+    const auto index = library_ ? library_->index() : nullptr;
+    std::size_t made = 0;
+    std::size_t entryCount = 0;
+    std::size_t missing = 0;
+    std::string lastName;
+    std::string failed; // the last file that gave nothing, and why
+    for (const std::string& utf8 : paths) {
+        std::filesystem::path file;
+        try {
+            file = fileio::pathFromUtf8(utf8);
+        } catch (const std::exception&) {
+            continue;
+        }
+        std::string text;
+        std::string error;
+        if (!fileio::readWholeFile(file, text, error, maxPlaylistBytes)) {
+            logWarn("playlists: import of %s failed: %s", utf8.c_str(), error.c_str());
+            failed = fileio::utf8FromPath(file.filename()) + " couldn't be read";
+            continue;
+        }
+        const M3u m3u = parseM3u(text);
+        ui::M3uImport imported = ui::entriesFromM3u(m3u, index.get(), file.parent_path());
+        for (const std::string& path : imported.notFound) {
+            logWarn("playlists: import of %s: %s not found", utf8.c_str(), path.c_str());
+        }
+        for (const ui::M3uImport::BadSubtune& bad : imported.badSubtunes) {
+            logWarn("playlists: import of %s: %s has no subtune %u, its start subtune instead",
+                    utf8.c_str(), bad.path.c_str(), bad.subtune);
+        }
+        std::vector<PlaylistEntry> entries = std::move(imported.entries);
+        const std::size_t notFound = imported.notFound.size();
+        missing += notFound;
+        if (entries.empty()) {
+            logWarn("playlists: nothing imported from %s (%zu lines, none found)", utf8.c_str(),
+                    m3u.entries.size());
+            failed = m3u.entries.empty() ? fileio::utf8FromPath(file.filename()) + " lists no tunes"
+                                         : "none of the tunes in " +
+                                               fileio::utf8FromPath(file.filename()) + " were found";
+            continue;
+        }
+        std::string name = m3u.name.empty() ? playlistNameFromFile(utf8) : m3u.name;
+        logInfo("playlists: import of %s: %zu entries, %zu not found", utf8.c_str(), entries.size(),
+                notFound);
+        entryCount += entries.size();
+        // The first opens in a tab; the rest are in the Browser's Playlists folder.
+        const std::string id = createPlaylist(std::move(name), std::move(entries), made == 0);
+        if (const auto playlist = playlistOf(id)) {
+            lastName = playlist->name;
+        }
+        ++made;
+    }
+    logInfo("playlists: %zu of %zu files imported in %.0f ms", made, paths.size(),
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+
+    std::string notice;
+    if (made == 0) {
+        notice = failed.empty() ? "Nothing imported." : "Nothing imported: " + failed + ".";
+        if (index == nullptr) {
+            notice += " The library isn't ready yet.";
+        }
+    } else {
+        notice = made == 1 ? "Imported \"" + lastName + "\": " : "Imported " + std::to_string(made) + " playlists: ";
+        notice += std::to_string(entryCount) + (entryCount == 1 ? " entry" : " entries");
+        if (missing != 0) {
+            notice += ", " + std::to_string(missing) + (missing == 1 ? " tune" : " tunes") +
+                      " not found (see the log)";
+        }
+        notice += ".";
+    }
+    showTimedNotice(std::move(notice));
+}
+
+void App::askExportPlaylist(const std::string& id, bool fullPaths)
+{
+    const std::string which = id.empty() ? mainWindow_.playlistPanel().activePlaylist() : id;
+    const auto playlist = playlistOf(which);
+    if (!playlist || playlist->entries.empty()) {
+        showTimedNotice(playlist ? "Nothing to export: \"" + playlist->name + "\" is empty."
+                                 : "Nothing to export: no playlist is open.");
+        return;
+    }
+    static const SDL_DialogFileFilter filters[] = {
+        {"M3U playlist", "m3u;m3u8"},
+        {"All files", "*"},
+    };
+    exporting_ = ui::Commands::ExportPlaylist{which, fullPaths};
+    showFileDialog(std::nullopt, false, filters, static_cast<int>(std::size(filters)),
+                   dialogFolder(lastDirectory_) + playlistFileName(playlist->name) + ".m3u",
+                   DialogUse::ExportPlaylist);
+}
+
+void App::writePlaylistFile(const std::string& id, bool fullPaths, const std::string& file)
+{
+    const auto playlist = playlistOf(id);
+    if (!playlist) {
+        logWarn("playlists: export: no playlist %s", id.c_str());
+        return;
+    }
+    std::filesystem::path path;
+    try {
+        path = fileio::pathFromUtf8(file);
+    } catch (const std::exception&) {
+        showTimedNotice("The playlist wasn't exported: the file's name isn't valid.");
+        return;
+    }
+    // A dialog that doesn't add the extension itself (GTK's) gives the name as typed.
+    if (!path.has_extension()) {
+        path += ".m3u";
+    }
+
+    const auto index = library_ ? library_->index() : nullptr;
+    const ui::M3uExport exported = ui::tracksForM3u(*playlist, index.get(), fullPaths);
+    const std::vector<M3uTrack>& tracks = exported.tracks;
+    const std::size_t pathless = exported.pathless;
+
+    const std::string shown = fileio::utf8FromPath(path.filename());
+    std::string error;
+    if (tracks.empty()) {
+        showTimedNotice("Nothing to export: \"" + playlist->name + "\" has no tunes with a path.");
+        return;
+    }
+    if (!fileio::writeFileAtomically(path, serializeM3u(playlist->name, tracks), error)) {
+        logError("playlists: export of \"%s\" to %s failed: %s", playlist->name.c_str(),
+                 fileio::utf8FromPath(path).c_str(), error.c_str());
+        showTimedNotice("The playlist wasn't exported: " + error);
+        return;
+    }
+    logInfo("playlists: \"%s\" exported to %s (%s paths): %zu entries, %zu without a path left out",
+            playlist->name.c_str(), fileio::utf8FromPath(path).c_str(),
+            fullPaths ? "full" : "collection", tracks.size(), pathless);
+    std::string notice = "Exported \"" + playlist->name + "\" to " + shown + ": " +
+                         std::to_string(tracks.size()) + (tracks.size() == 1 ? " entry" : " entries");
+    if (pathless != 0) {
+        notice += ", " + std::to_string(pathless) + " without a path left out";
+    }
+    showTimedNotice(notice + ".");
 }
 
 } // namespace flipsid

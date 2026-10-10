@@ -92,6 +92,9 @@ std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
 // A whole playlist's menu items, for its tab and its Browser row: "Add to" another playlist
 // (all its entries) and Remove Duplicates (but Liked Songs has none).
 void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Commands& commands);
+// The "Export Playlist" submenu for the playlist `id` (empty: the one in front), with the
+// two ways an .m3u file can name its tunes.
+void exportPlaylistMenu(std::string_view id, bool enabled, Commands& commands);
 
 // The "Add to Playlist" items of a tune's menu: one item for a tune with one subtune; for
 // more, all its subtunes, its start one, or one picked from a submenu. Returns what was

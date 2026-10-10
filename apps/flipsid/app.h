@@ -120,18 +120,26 @@ private:
     ui::OutputView outputView() const;
     void updateVisibility();
     void updateContentScale();
-    // rememberFolder: the open dialog starts in the file's folder next time (not for tunes
+    // rememberFolder: the file dialogs start in the file's folder next time (not for tunes
     // played from the library).
     void openFile(const std::string& path, std::string_view source, int subtune = 0,
                   bool rememberFolder = true);
+    // The folder of a file (UTF-8) that File > Open, Import Playlist or Export Playlist
+    // took: where the next of them starts, whichever it is (#319). The Settings window's
+    // pickers start where their current choice is, and leave it alone.
+    void rememberFolderOf(const std::string& file);
 
-    // The file dialogs: File > Open's, and the Settings window's pickers (picker: which
-    // one; none for File > Open). One at a time (FileDialogGate); a request while one shows
-    // is logged and dropped. start: where it opens (UTF-8), empty for the system's choice.
+    // The file dialogs: File > Open's, File > Import Playlist's (several files can be
+    // picked), Export Playlist's (a save dialog), and the Settings window's pickers
+    // (picker: which one). One at a time (FileDialogGate); a request while one shows is
+    // logged and dropped. start: where it opens (UTF-8; for a save dialog the file's name
+    // too), empty for the system's choice.
+    enum class DialogUse { Open, ImportPlaylists, ExportPlaylist };
     void showOpenDialog();
+    void showImportDialog();
     void showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
                         const SDL_DialogFileFilter* filters, int filterCount,
-                        const std::string& start);
+                        const std::string& start, DialogUse use = DialogUse::Open);
     // A dialog closed, with a file or folder (UTF-8), or without one.
     void onFileDialogClosed(std::optional<ui::SettingsPath> picker, const std::string* path);
 
@@ -229,10 +237,21 @@ private:
     void updatePlaylist(const PlayerSnapshot& snapshot);
     // Files and folders dropped on the window, in front of entry `before` (nullopt: at the
     // end); `play`: the first of them plays too. A single tune with several subtunes is
-    // asked about, by a menu at `at`.
+    // asked about, by a menu at `at`. Playlist files (.m3u) among them are imported.
     void addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
                             std::optional<std::size_t> before,
                             std::optional<std::pair<float, float>> at);
+    // .m3u files (UTF-8 paths, #155) as new playlists, each named after its file; the
+    // first one opens in a tab. Tunes that aren't found are left out and counted.
+    void importPlaylists(const std::vector<std::string>& paths);
+    // Export Playlist (#317): asks where to save the playlist `id` (empty: the tab in
+    // front) as an .m3u file, then writePlaylistFile() writes the one asked about.
+    void askExportPlaylist(const std::string& id, bool fullPaths);
+    // The playlist as an .m3u file at `file` (UTF-8). fullPaths: each tune's file as it is
+    // on this computer; else its path in the collection, as Phosphor has them, and the
+    // whole path only for a tune outside it.
+    void writePlaylistFile(const std::string& id, bool fullPaths, const std::string& file);
+    std::optional<ui::Commands::ExportPlaylist> exporting_; // while its save dialog shows
 
     // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
     // settings and saved with them; the player's settings lookup, which resolves each
@@ -322,7 +341,7 @@ private:
     Logged logged_;
 
     std::string iniPath_;
-    std::string lastDirectory_; // UTF-8, where the open dialog starts
+    std::string lastDirectory_; // UTF-8, where the open, import and export dialogs start
 
     std::unique_ptr<SettingsStore> settingsStore_; // null without a settings directory
     Settings settings_;      // what the app uses
@@ -456,7 +475,9 @@ private:
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
     // seek:<ms>, device:default, device:<part of a device name>, open (File > Open),
-    // drop:<file path> (as if dropped on the window), settings (open the window), forever
+    // drop:<file path> (as if dropped on the window), import (File > Import Playlist),
+    // export:<file path> and exportfull:<file path> (the playlist in front as an .m3u
+    // file, with collection or full paths), settings (open the window), forever
     // (toggle play forever), browserfilter:<text> (the Browser's filter), reveal:<HVSC
     // path> (select a tune in the Browser), play:<HVSC path>, search:<text> (as if typed),
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or

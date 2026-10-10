@@ -627,6 +627,11 @@ void MainWindow::drawMenuBar(Commands& commands)
         if (ImGui::MenuItem("Open\xE2\x80\xA6", widgets::shortcutLabel('O'))) {
             commands.openFile = true;
         }
+        if (ImGui::MenuItem("Import Playlist\xE2\x80\xA6")) {
+            commands.importPlaylist = true;
+        }
+        ImGui::SetItemTooltip("Make playlists from .m3u files; they can be dropped on the window too");
+        exportPlaylistMenu({}, true, commands);
         if (ImGui::MenuItem("Search Library\xE2\x80\xA6", widgets::shortcutLabel('F'))) {
             showSearch_ = true;
             search_.focus();
