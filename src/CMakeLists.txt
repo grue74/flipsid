@@ -11,7 +11,9 @@
 #   core/playlist      playlist model and persistence
 #   core/sidstate      per-voice SID state that feeds the visuals
 #   core/output        emulated audio or a hardware output target
+#   core/sidout        register writes for host-driven SID hardware (DESIGN §7.3)
 #   ultimate           Ultimate-II+ / Ultimate 64 control
+#   hardsid            HardSID 4U: wire protocol, USB transport (libusb), device
 #   recording          audio recording (FLAC)
 #   visuals            SID visualisations
 #   ui                 ImGui panels and theme
@@ -33,7 +35,9 @@ set(flipsidModules
     core/settings
     core/output
     core/player
+    core/sidout
     ultimate
+    hardsid
     recording
     visuals
     ui

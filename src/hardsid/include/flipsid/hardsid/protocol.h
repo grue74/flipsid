@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The HardSID 4U's wire protocol as flipSID speaks it (DESIGN §7.3, "Protocol as we will
+// implement it"): the constants, the encoder that packs device ops into 512-byte
+// packages, the two command blocks and the status parser. No USB and no I/O: the
+// transport sends what this makes.
+//
+// An independent implementation from protocol facts. They have a single origin (the
+// vendor's client library and one USB capture that agrees with it) and none was tested on
+// a device yet, so every constant here is a starting value for the bring-up (#261).
+//
+//     PackageEncoder encoder(PackageShape::A);
+//     Package package;
+//     for (const sidout::DeviceOp& op : ops) {
+//         while (!encoder.add(op)) {      // full: send the package, then the op goes in
+//             encoder.take(package);
+//             send(package);
+//         }
+//     }
+//     if (encoder.take(package)) {        // flush the part-filled one
+//         send(package);
+//     }
+
+#pragma once
+
+#include <flipsid/sidout/device_op.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+namespace flipsid::hardsid {
+
+// --- Identity and endpoints -------------------------------------------------------------
+
+inline constexpr std::uint16_t vendorId = 0x6581;
+inline constexpr std::uint16_t productId4U = 0x8580;
+// The same family with other write and power commands: recognised, not driven.
+inline constexpr std::uint16_t productIdUPlay = 0x8581;
+inline constexpr std::uint16_t productIdUno = 0x8582;
+
+inline constexpr int usbConfiguration = 1;
+inline constexpr int usbInterface = 0;
+inline constexpr std::uint8_t endpointOut = 0x02;  // bulk: packages and command blocks
+inline constexpr std::uint8_t endpointIn = 0x81;   // bulk: the status
+// Isochronous, unused; named so the probe can check the descriptors.
+inline constexpr std::uint8_t endpointIsoOut = 0x04;
+inline constexpr std::uint8_t endpointIsoIn = 0x83;
+inline constexpr std::size_t usbPacketSize = 64;
+
+inline constexpr unsigned transferTimeoutMs = 250;
+inline constexpr unsigned pollTimeoutMs = 500;
+
+// --- Words ------------------------------------------------------------------------------
+//
+// A word is two bytes: data, then command. A SID write's command is
+// (socket << 5) | register, so it never reaches the three below.
+
+inline constexpr std::uint8_t commandDelayLow = 0xEE;   // wait `data` cycles
+inline constexpr std::uint8_t commandDelayHigh = 0xEF;  // wait `data` * 256 cycles
+inline constexpr std::uint8_t commandEnd = 0xFF;        // FF FF: the end of a package
+
+// The vendor's notes: "never use delays shorter than 4 cycles". Every EE word the encoder
+// emits is at least this, and so is the gap it leaves between two writes when it repays.
+inline constexpr std::uint32_t minDelay = 4;
+inline constexpr std::uint32_t maxPairDelay = 0xFFFF;  // one hi/lo pair
+
+constexpr std::uint8_t writeCommand(std::uint8_t socket, std::uint8_t reg) noexcept
+{
+    return static_cast<std::uint8_t>((socket << 5) | reg);
+}
+
+// --- Packages and the device's ring -----------------------------------------------------
+
+inline constexpr std::size_t packageSize = 512;  // one slot of the device's ring
+inline constexpr std::size_t wordsPerPackage = packageSize / 2;
+inline constexpr std::size_t shapeAMaxWords = 254;
+// The vendor's transfer: four slots at once.
+inline constexpr std::size_t vendorTransferSize = 4 * packageSize;
+
+inline constexpr std::uint16_t ringSize = 0x2000;  // 8,192 bytes
+inline constexpr std::size_t ringPackages = ringSize / packageSize;
+// circBuffCursor runs from here to ringBase + ringSize - packageSize (0x3E00).
+inline constexpr std::uint16_t ringBase = 0x2000;
+// The fill rule: send only while pkgCount is at most this, so at most 8 are pending,
+// which is where the vendor reports busy.
+inline constexpr std::uint16_t maxPackagesBeforeSend = 7;
+
+using Package = std::array<std::uint8_t, packageSize>;
+
+// How a package is laid out. The probe picks (checklist step 6); A comes first.
+enum class PackageShape : std::uint8_t {
+    // Up to 254 words, then FF FF, then zeros.
+    A,
+    // Exactly 256 words and no FF FF: a part-filled package is filled by splitting its
+    // delays into words of 4 cycles or more, and with 4-cycle words on credit when it
+    // holds too little delay (1,024 cycles fill an empty one).
+    B,
+    // The vendor's way: a full package is 256 words with no FF FF, so the transport can
+    // send four as one 2,048-byte transfer; only a part-filled one, a flush, ends with
+    // FF FF and zeros. A flush at 255 words is filled to 256 as in shape B, so FF FF is
+    // never a package's last word: a zero word always follows it, as in shape A.
+    Stream
+};
+
+struct PackageInfo {
+    std::uint16_t words = 0;   // without the FF FF
+    std::uint16_t writes = 0;
+    std::uint64_t cycles = 0;  // the sum of its delay words: what it adds to the device's timeline
+    bool operator==(const PackageInfo&) const = default;
+};
+
+// Packs device ops into packages. A stream encoder: it carries the delay debt, and what
+// didn't fit, from one package to the next. Nothing here allocates.
+//
+// Delays (the vendor's encoding, with our floor):
+// - 0 sends nothing; below 256 `n EE`; a low byte of 0 `hi EF`; otherwise `hi EF`,
+//   `lo EE`. Above 65,535 `FF EF` words (65,280 cycles each) come first.
+// - Floor: an EE word is never under 4 cycles, so 1-3 cycles go out as 4 (0x0102 becomes
+//   `01 EF 04 EE`). The cycles added are a debt, repaid from later delays, which are
+//   shortened but never below 4: the gap between two writes stays legal.
+// - A hi/lo pair never straddles two packages. With one word of room, the delay is split
+//   instead: one EE word here, and the rest, 4 cycles or more, opens the next package.
+//
+// A write is never reordered or dropped, with one exception: an op that isValid() says
+// no to keeps its delay and loses its write (see rejected()).
+class PackageEncoder {
+public:
+    explicit PackageEncoder(PackageShape shape = PackageShape::A) noexcept;
+
+    PackageShape shape() const noexcept { return shape_; }
+    // For the next package; the open one keeps its shape unless it is still empty.
+    void setShape(PackageShape shape) noexcept;
+
+    // Adds an op to the open package. False, with nothing taken, when the package is
+    // full: take() it first. An op that was accepted is never handed back: what didn't
+    // fit of it opens the next package.
+    bool add(const sidout::DeviceOp& op) noexcept;
+    // Adds ops while they are accepted and returns how many were.
+    std::size_t add(std::span<const sidout::DeviceOp> ops) noexcept;
+
+    // Nothing to send: take() would return nullopt.
+    bool empty() const noexcept { return words_ == 0; }
+    // add() would refuse.
+    bool full() const noexcept { return full_; }
+    std::size_t words() const noexcept { return words_; }
+
+    // Closes the open package into `out`, always all 512 bytes of it, and opens the next
+    // with whatever was held over. Nullopt, and `out` untouched, when there is nothing to
+    // send: an empty package is never made, because its first word would be FF FF, which
+    // the device reads as a command ("set mode") there.
+    std::optional<PackageInfo> take(Package& out) noexcept;
+
+    // Cycles the encoder added that later delays haven't repaid yet: the device's
+    // timeline is this far behind the ops'.
+    std::uint64_t debt() const noexcept { return debt_; }
+    // Delay accepted but not in a package yet (the rest of a split delay).
+    std::uint64_t heldCycles() const noexcept { return carry_; }
+    // Writes dropped because their socket or register was out of range.
+    std::uint64_t rejected() const noexcept { return rejected_; }
+
+    // After an abort: forgets the open package, what was held over and the debt.
+    void reset() noexcept;
+
+private:
+    std::size_t capacity() const noexcept;
+    void put(std::uint8_t data, std::uint8_t command) noexcept;
+    bool emitCarry() noexcept;
+    void advance() noexcept;
+    void fillToCapacity() noexcept;
+
+    Package buffer_{};
+    std::size_t words_ = 0;
+    std::uint16_t writes_ = 0;
+    std::uint64_t cycles_ = 0;
+    std::uint64_t carry_ = 0;  // delay still to emit before heldWrite_
+    std::uint64_t debt_ = 0;
+    std::uint64_t rejected_ = 0;
+    std::uint8_t heldData_ = 0;
+    std::uint8_t heldCommand_ = 0;
+    bool hasHeldWrite_ = false;
+    bool full_ = false;
+    PackageShape shape_;
+    PackageShape nextShape_;
+};
+
+// --- Command blocks ---------------------------------------------------------------------
+//
+// The only two packages whose first word is FF FF.
+
+// FF FF 01 00 and zeros: "set mode 1". Sent when modeNeedsSetting() says so; the status
+// then reads sysModeReady within the poll timeout.
+Package modeBlock() noexcept;
+// FF FF FF FF and zeros: drops what is queued. Only ever sent when pkgCount isn't 0;
+// pkgCount is then polled back to 0 (0xFFFF shows briefly).
+Package abortBlock() noexcept;
+
+// --- Status -----------------------------------------------------------------------------
+
+inline constexpr std::size_t statusSize = 64;
+inline constexpr std::size_t statusOffsetPkgCount = 0x18;
+inline constexpr std::size_t statusOffsetPlayCursor = 0x1A;
+inline constexpr std::size_t statusOffsetCircBuffCursor = 0x1C;
+inline constexpr std::size_t statusOffsetSysMode = 0x1E;
+inline constexpr std::uint16_t sysModeReady = 0x0081;
+
+struct Status {
+    std::uint16_t pkgCount = 0;        // packages queued; its exact meaning is unverified
+    std::uint16_t playCursor = 0;      // where the device executes
+    std::uint16_t circBuffCursor = 0;  // where the next package lands
+    std::uint16_t sysMode = 0;
+    // All of it: 0x12, 0x16 and the echo at 0x20-0x3F aren't understood yet.
+    std::array<std::uint8_t, statusSize> raw{};
+
+    // A little-endian word of the block, for the bytes without a name.
+    std::uint16_t word(std::size_t offset) const noexcept;
+    bool operator==(const Status&) const = default;
+};
+
+// Nullopt unless there are exactly 64 bytes: a short read is the transport's failure, not
+// a status to guess from.
+std::optional<Status> parseStatus(std::span<const std::uint8_t> bytes) noexcept;
+
+// The mode block is skipped when the low nibble already reads 1.
+constexpr bool modeNeedsSetting(std::uint16_t sysMode) noexcept
+{
+    return (sysMode & 0x0F) != 1;
+}
+
+// The first half of the fill rule; the other half (the queue under D) is the scheduler's.
+constexpr bool mayTakePackage(std::uint16_t pkgCount) noexcept
+{
+    return pkgCount <= maxPackagesBeforeSend;
+}
+
+// Free bytes in the device's ring, from the two cursors (the vendor's arithmetic). With
+// the cursors equal it says the whole ring, so a full ring reads as an empty one: this
+// alone can't gate a send, which is why the fill rule goes by pkgCount.
+constexpr std::uint16_t ringFreeBytes(std::uint16_t playCursor, std::uint16_t circBuffCursor) noexcept
+{
+    if (playCursor < circBuffCursor) {
+        return static_cast<std::uint16_t>(playCursor + ringSize - circBuffCursor);
+    }
+    if (playCursor > circBuffCursor) {
+        return static_cast<std::uint16_t>(playCursor - circBuffCursor);
+    }
+    return ringSize;
+}
+
+constexpr std::uint16_t ringFreeBytes(const Status& status) noexcept
+{
+    return ringFreeBytes(status.playCursor, status.circBuffCursor);
+}
+
+} // namespace flipsid::hardsid

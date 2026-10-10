@@ -62,6 +62,7 @@ set(flipsidExternals
     libsidplayfp/configure.ac
     resid/siddefs.h.in
     residfp-2011/builders/residfp-builder/residfp/siddefs-fp.h.in
+    libusb/libusb/core.c
 )
 if(FLIPSID_BUILD_TESTS)
     list(APPEND flipsidExternals
@@ -83,6 +84,7 @@ add_subdirectory(lib/cmake/libresidfp)
 add_subdirectory(lib/cmake/libsidplayfp)
 add_subdirectory(lib/cmake/resid)
 add_subdirectory(lib/cmake/residfp-2011)
+add_subdirectory(lib/cmake/libusb)
 if(FLIPSID_BUILD_TESTS)
     add_subdirectory(lib/cmake/doctest)
     add_subdirectory(lib/cmake/trompeloeil)
@@ -99,4 +101,5 @@ if(FLIPSID_BUILD_TESTS)
     add_subdirectory(tests)
     add_subdirectory(tools/audio_probe)
     add_subdirectory(tools/player_probe)
+    add_subdirectory(tools/hardsid_probe)
 endif()

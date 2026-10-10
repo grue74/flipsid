@@ -3682,8 +3682,14 @@ A future feature (user request 2026-10-10) **[PROPOSED]**:
 #### Scope and status
 
 A **[PROPOSED]** design, planned on 2026-10-10 from source reading, one USB capture and
-two reviews. **Nothing was built, and nothing was tested on hardware**: every constant is
-a starting value for the bring-up. What is marked "user decision, 2026-10-10" is decided.
+two reviews. **Nothing was tested on hardware**: every constant is a starting value for
+the bring-up. What is marked "user decision, 2026-10-10" is decided.
+
+Built so far (2026-10-10, uncommitted; unit-tested with a mocked USB layer, the probe run
+only with `--dry-run`): the libusb wrapper (#291), the codec (#292), the transport and
+`HardSidDevice` (#298), the silence and reset sequences (#293) and `tools/hardsid_probe`
+with `docs/hardsid-usb.md` (#261, before its hardware steps). The stream, the tee, the
+scheduler, the service and everything in the app are not built.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
 driven by the host with cycle-stamped register writes:
@@ -3784,6 +3790,17 @@ settings switch and no separate "SID hardware" section.
 - **Telling two units apart**: the 4U has no USB serial string, so an entry can only
   name a USB port location (libusb's bus and port path). An empty `port` takes the first
   unit found; a unit moved to another port looks like a new one. **[OPEN]**
+- **Hubs and direct connection both work** (user decision, 2026-10-10): the unit may sit
+  on a hub or on a port of the computer. The user's own unit is on a USB-C hub (seen
+  2026-10-10: full speed, location 0x00120000 under a "USB2.1 Hub"). Nothing in the
+  design depends on the topology, but a full-speed device behind a high-speed hub goes
+  through the hub's transaction translator, so transfer timing may differ: the bring-up
+  measures both (step 24).
+- **Known-good reference** (reported by the unit's owner, 2026-10-10; not seen by us):
+  this unit, which is on loan, plays as it should with ACID64 on Windows 11 through the
+  WinUSB driver and a USB 2 hub. So a hub is not expected to be a problem, WinUSB is a
+  working route on Windows 11, and the chips, jumpers and capacitors are in a working
+  state. It is also the sound to compare ours against.
 - **One unit as several entries** (say "4U 6581" with only socket 3 set and "4U 8580"
   with only socket 4): allowed in the first version **[PROPOSED]**. It needs nothing
   new: two entries with an empty `port` find the same unit, each has its own socket
@@ -3830,6 +3847,8 @@ comes back on bulk IN 0x81. The same records can later feed core/sidstate (#167)
 package), each bounded by a timeout and called on the service thread only. A `DeviceOp`
 is `{delay, socket, reg, value}` in device cycles. `Scheduler` is pure logic with the
 time passed in; `SidOutService` is the thread around it, shaped like `UltimateService`.
+`HardSidDevice` has these calls already (#298), as a concrete class over `UsbTransport`;
+the `SidDevice` interface itself comes with the scheduler (#308).
 
 #### The write tee
 
@@ -4000,21 +4019,28 @@ paces nothing.
 | Shape A | Up to 254 words, one `FF FF`, zeros | Ours. The vendor flushes a part-filled buffer this way, but rarely |
 | Shape B | Exactly 256 words and no `FF FF`: delays are split into words of 4 cycles or more to fill it (so 1,024 cycles at least) | Ours |
 | First word | Never `FF FF`, except in the two blocks below: at the start it is a command (`FF FF 00 00` means "set mode 0"), elsewhere an end marker | Vendor code |
-| Mode block | `FF FF 01 00` + zeros; poll the status word at 0x1E for 0x0081. Skipped when `(sysMode & 0x0F) == 1` | Both |
+| Mode block | `FF FF 01 00` + zeros; poll the status word at 0x1E for 0x0081. Skipped when `(sysMode & 0x0F) == 1`. When it is sent and `pkgCount != 0`, the abort goes first: the vendor's `setmode` aborts before the block, so a mode block never enters a queue that isn't empty | Both |
 | Abort | `FF FF FF FF` + zeros, **only when `pkgCount != 0`**; then poll `pkgCount` to 0, with a timeout (0xFFFF shows briefly) | Both |
 | Status (64 B, little-endian) | 0x18 `pkgCount`, 0x1A `playCursor`, 0x1C `circBuffCursor` (0x2000–0x3E00), 0x1E `sysMode` | Both |
 | Device ring | 8,192 B = 16 packages. Free: `play < circ → play + 0x2000 − circ`; `play > circ → play − circ`; equal → 0x2000, so full reads as empty | Vendor code |
-| Fill rule | Send only while `pkgCount` ≤ 7 (so at most 8 are pending, the vendor's busy threshold) and the queue is under D | Ours |
-| Partial send | A transfer that stops after 1–511 bytes: send exactly the rest of that package. If that fails: Failed, close, and reopen with the whole open sequence. Whether macOS needs a clear-halt after a timeout is unverified | Ours |
-| Timeouts | 250 ms a transfer, 500 ms a poll loop | Ours |
+| Fill rule | Send only while `pkgCount` ≤ 7 (so at most 8 are pending, the vendor's busy threshold) and the queue is under D. A 2,048-byte transfer is four packages: only while `pkgCount` ≤ 4 | Ours |
+| Reckoning | A second limit in `HardSidDevice`, which doesn't trust the status: each package sent gets an end time on the host clock as if the unit ran at 1 MHz, and nothing is sent while 8 are pending by that count. So a `pkgCount` that means something else than we think (item 3 below) can't fill the ring (item 17). On by default; `OpenParams::reckonGuard` (added with #298). The count starts from nothing at every claim: a unit that was power-cycled while closed shows only as a fresh device, and an old count of 8 against a unit that reads empty would hold the open sequence's reset back | Ours |
+| Partial send | A transfer that stops after 1–511 bytes: send exactly the rest of that package. If that fails: Failed, close, and reopen with the whole open sequence. A transfer that reports its whole length is complete whatever its result (a timeout can fire as the last packet is acknowledged), so the rest is never empty: no zero-length packet is ever sent, since no source shows what the unit does with one. Whether macOS needs a clear-halt after a timeout is unverified | Ours |
+| Timeouts | 250 ms a transfer, 500 ms a poll loop, 2 ms between two polls. Reading and setting the configuration and the claim have none: libusb's calls take no timeout (#298) | Ours |
+| Vendor-shape flush | Full packages go four to a 2,048-byte transfer; a flush sends what is closed as a shorter transfer (512–1,536 bytes) with no padding. What the vendor pads a flush with is unknown (#298). A flush at 255 words is filled to 256 as in shape B, so `FF FF` is never a package's last word (item 1 below: it may swallow the word after it) | Ours |
 
 - **Which shape**: the probe decides (checklist step 6). Shape A first. If it misbehaves
   at our rates, shape B; if that does too, the vendor's way: 2,048-byte transfers with
   `FF FF` only on a flush, and a larger P and D. The codec has all three from the start.
 - **Opening**: read the configuration and set it to 1 only if it isn't; claim interface
   0 (never detach a kernel driver; `ACCESS` means another program has it and isn't
-  retried); read the status; send the mode block if the mode isn't 1; abort if
-  `pkgCount != 0`; reset every socket that has a chip set.
+  retried, and neither is `BUSY`, which Linux reports for the same thing; any other
+  claim error is tried 3 times, 20 ms apart: #298); read the status; if the mode isn't
+  1, abort when `pkgCount != 0` and then send the mode block (the vendor's order; changed
+  2026-10-10 after a review, the first draft sent the mode block first); abort if
+  `pkgCount != 0` (still, or with the mode set already); reset every socket that has a
+  chip set. The reset is tried again after Busy or a lone timeout, for the 500 ms of a
+  poll loop.
 - **Silence and reset are our own** (user decision, 2026-10-10), derived from how the
   SID works, so the binary stays GPL-2.0-or-later. Not tried by ear yet:
   - *Silence*, per voice: attack/decay and sustain/release to 0 (the fastest rates: a
@@ -4157,19 +4183,20 @@ paces nothing.
   2026-10-10). It has the macOS 26 fix this Mac needs. Tag `v1.0.30`, commit `87a5563`,
   cloned into `lib/libusb/` and pinned in both fetch scripts from the user's mirror
   `extlib/libusb` (rows added 2026-10-10).
-- **Still to do** (#291): the wrapper `lib/cmake/libusb/CMakeLists.txt` (target
-  `ext::libusb`) with one hand-written `config.h` that picks the platform per
+- **Done** (#291, 2026-10-10): the wrapper `lib/cmake/libusb/CMakeLists.txt` (target
+  `ext::libusb`) with one hand-written `generated/config.h` that picks the platform per
   compilation (the universal build compiles both slices in one configure); logging off;
-  the root `CMakeLists.txt` entries; a note in `lib/info.txt`; the externals named in
-  `tests/smoke_test.cpp` and the inert `.gitlab-ci.yml`; the size measurement. The
-  licence notice comes with #243. Not libusb-cmake (a community build that vendors
-  libusb and checks at configure time), and no system package.
+  the root `CMakeLists.txt` entries; a note in `lib/info.txt`; the size measurement
+  (below). Built on macOS only, arm64 and x86_64.
+- **Still to do**: the externals named in `tests/smoke_test.cpp` and the inert
+  `.gitlab-ci.yml`. The licence notice comes with #243. Not libusb-cmake (a community
+  build that vendors libusb and checks at configure time), and no system package.
 
 | Platform | Sources beside `core.c descriptor.c hotplug.c io.c strerror.c sync.c` | Link | User setup |
 |---|---|---|---|
 | macOS | `os/darwin_usb.c os/events_posix.c os/threads_posix.c` | IOKit, CoreFoundation, Security, `objc` | None: a vendor-class device and an unsandboxed app. Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
 | Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (unverified on a distro) |
-| Windows | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, and `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`; leaving out `windows_usbdk.c` is unverified | Unverified | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
+| Windows (not compiled yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
 
 Read in libusb 1.0.30's source, not run:
 
@@ -4182,15 +4209,22 @@ Read in libusb 1.0.30's source, not run:
 | `libusb_interrupt_event_handler` wakes the event wait; it probably doesn't cancel a synchronous transfer (unverified) | The 1 s shutdown budget |
 | The only entitlement libusb looks at is for capture and detaching a kernel driver | We use neither |
 | A BOS descriptor is for bcdUSB 0x0201 and up; the 4U says 2.00 and is full speed, where the request would stall | We never send it |
+| On Darwin, when libusb finds a device (at init, and on every hotplug arrival) `darwin_cache_device_descriptor()` opens it (`USBDeviceOpenSeize`), asks for its device descriptor by a control request with one retry, unsuspends it if that fails, sets configuration 1 if the descriptor looks invalid, and closes it. Every device on the bus, a HardSID included. Whether IOKit puts the request on the wire or answers from its cache is unverified | Starting libusb is not "no contact" with the unit: `probe list`, the second process of step 3 and a list made while another program streams all do this. One more reason to initialise libusb only when an entry exists; the probe's texts say so |
+| On Darwin `libusb_get_configuration` returns the value cached when the device was found | In a long-lived process (#262) "set it only if it isn't 1" can go by a stale value, and send `SET_CONFIGURATION` to a unit another program has configured meanwhile, or skip it for one that lost its configuration. To settle with the service |
+| On Linux a transfer that libusb cancels on a timeout can still complete in full (`linux_usbfs.c`, the surplus-data path), and Darwin adds a timed-out transfer's bytes | A timeout may report the whole length: that is a complete send, not a partial one |
 
-**Size**: about 120–140 KB per architecture with our own code, an estimate (§2.5).
+**Size** (measured 2026-10-10, Release, arm64, from the probe's link map with
+`-dead_strip`): libusb 45,237 B, `flipsid::hardsid` 15,977 B, `flipsid::sidout` 3,572 B,
+so about 65 KB per architecture for what exists; the scheduler, the service, the tee and
+the UI come on top. The earlier estimate was 120–140 KB (§2.5). Details in
+`docs/hardsid-usb.md`.
 
 #### Failures
 
 | Event | Seen by | Result |
 |---|---|---|
 | Unplugged mid-tune | `Gone` from a transfer, or the hotplug flag | Not connected, with a 30 s notice: "re-plug it, or switch it off if a note still sounds". The player pauses only when nothing else is audible (local output off and no Ultimate active); otherwise the rest plays on. A re-plug joins with `Begin` + snapshot |
-| Wedged device | 3 timeouts in a row, or `pkgCount != 0` with a still play cursor for 500 ms | Failed: "not responding: switch the HardSID off and on" (third-party notes: only the power switch recovers it) |
+| Wedged device | 3 timeouts in a row, with status reads and sends counted separately (a unit that answers its status while refusing every package is wedged too: #298); or `pkgCount != 0` with a still play cursor for 500 ms, which the device only measures (`cursorStillUs()`) and the scheduler judges, since only it knows how long its packages are | Failed: "not responding: switch the HardSID off and on" (third-party notes: only the power switch recovers it) |
 | In use | `ACCESS` at the claim: another program, or a second flipSID | In use. Tried again when the entry is ticked, on a re-plug and at a tune start. Never hangs |
 | Stream overflow | A refused write | Counted, `Sync`, shown in the health line |
 | Late write | A record older than the device's position | Sent with the minimum gap; counted |
@@ -4205,7 +4239,7 @@ All doctest; none touches USB.
 | File | Covers |
 |---|---|
 | `hardsid_protocol_test.cpp` | Delays of 0, 4, 255, 256, 0x0102 (a low byte of 1–3), 0x1234, 0x4C1E, 65,535 and more; the 4-cycle floor and its repayment, no `EE` word under 4; no straddling; shapes A and B and the 2,048-byte transfer, byte for byte; the first word never `FF FF`; the mode and abort blocks; the status parser on the capture's values; free space with play == circ |
-| `hardsid_device_test.cpp` | A trompeloeil `UsbTransport`: the open sequence, the mode block skipped at 0x0081, `ACCESS` not retried, abort only with `pkgCount != 0` and its poll timeout, three timeouts, Gone, the pending cap (a send at `pkgCount` 7, none at 8), the partial-send rule |
+| `hardsid_device_test.cpp` | A trompeloeil `UsbTransport`: the open sequence, the mode block skipped at 0x0081, the abort before the mode block, `ACCESS` not retried, abort only with `pkgCount != 0` and its poll timeout, the reset tried again after Busy or a lone timeout and failing after the poll time, three timeouts, Gone, the pending cap (a send at `pkgCount` 7, none at 8), the reckoning and its restart at a reopen, the partial-send rule, a timeout that reports the whole length (no zero-length transfer), the vendor-shape flush of 2–3 packages |
 | `sidout_stream_test.cpp` | The ring, the 128-slot headroom, overflow counting, markers, the clock record; two threads under TSan |
 | `sidout_clock_test.cpp` | The delay sum exact over 1e9 cycles, PAL and NTSC; Fn 7493 → 7382; NTSC 64079 and 64080; a ppm offset; high byte before low; floor and repayment |
 | `sidout_sockets_test.cpp` | `planSockets`: mono, the 2SID pairs and their left and right, 3SID, a mismatch, unused sockets, a fixed socket, the user's 6581/6581/6581/8580 unit with only sockets 3 and 4 in use and with all four |
@@ -4244,8 +4278,8 @@ Each step belongs to the task that ends in `verifying` with it:
 | 0a | **Before power**, the unit unplugged, with the user: for each socket the chip, its orientation, the voltage jumper (manual: left for an 8580, right for a 6581) and the two filter capacitors (470 pF for a 6581, 22 nF for an 8580). **These jumper sides and capacitor values are from the manual (pp. 8–9) as read through a summariser, not checked word for word**: check them against the printed manual or the board's markings before moving anything, and never change a jumper on this table's word alone | Every jumper and capacitor pair matches its chip (sockets 1–3 as 6581, 4 as 8580). **Gates every later step.** That a wrong jumper harms an 8580 is our inference from the two supply voltages, not the manual's words |
 | 0b | Power on, with USB still unplugged. The supply, from the manual (p. 6, read the same way, so check the unit's own label): 12 V DC, 1 A or more, centre positive | The DC LED is green (manual: red means reversed polarity) |
 | 1 | `ioreg -p IOUSB -l` | 6581:8580, bcdDevice 0x0001 |
-| 2 | `probe list`: the descriptors and the port location. No BOS or MS OS request | Class 0xFF and four endpoints, as in the protocol table |
-| 3 | `probe open`, then again from a second process. `open` stops after the claim: no mode block, no abort, no reset writes | Claimed (noting whether the configuration had to be set); the second gets "in use" at once |
+| 2 | `probe list`: the descriptors and the port location. No claim, no BOS or MS OS request; on macOS libusb's start still opens each device for a moment and asks for its device descriptor (the libusb table above) | Class 0xFF and four endpoints, as in the protocol table |
+| 3 | `probe open --hold 20`, then `probe open` from a second process meanwhile. `open` stops after the claim: no mode block, no abort, no reset writes | Claimed (noting whether the configuration had to be set); the second gets "in use" at once |
 | 4 | `probe status`, twice back to back | `sysMode` 0x0000 cold or 0x0081 warm, `pkgCount` 0, and both reads the same |
 | 5 | `probe mode` | 0x0081 within 500 ms |
 | 6 | `probe tail`, silent (delays only): shape A packages of one 5,000-cycle delay for 60 s, then of 15,000 cycles for 10 min, by the fill rule (a send only while `pkgCount` ≤ 7, so at most 8 pending) | `sysMode` stays 0x0081 and the queue drains in the delays' sum ± 0.1 %. If not: power-cycle, then shape B, then 2,048-byte transfers. **Gates the scheduler's constants** |
@@ -4254,9 +4288,9 @@ Each step belongs to the task that ends in `verifying` with it:
 | 9 | `probe pitch`: A4 on a socket while the Mac plays a 440 Hz sine | With Fn 7382 the beat is slower than 1 Hz; with Fn 7493 about 6.6 Hz. Beats counted over 30 s give the size of the clock offset to about 100 ppm, not its sign: that comes from step 12 (a) |
 | 10 | `probe abort`: a note whose note-off is queued 5 s later; abort after 1 s; status twice | The note stops at 1 s; `pkgCount` is 0 (its time written down); the mode is still 0x0081 |
 | 11 | `probe underrun`: a note-on and nothing after it, then a silence package | The note holds, then stops. No wedge |
-| 12 | `probe drift`, two 10-minute runs with the same package count (40,000) and the same nominal span: (a) packages of one 15,000-cycle delay; (b) packages of 126 × (a 4-cycle delay + a write of 0 to `$02`, which is 0 after the reset) plus one delay that brings each to 15,000 cycles (254 words, a full shape A) | (a): device cycles per host second give the ppm setting, with its sign. ((b) − (a)) ÷ (packages × 126): what a delay and write pair costs, expected 0 |
-| 13 | `probe gap`: gate on, then off 4 cycles later, 10 times a second for 10 s; then off-on; then a synthetic 8 kHz `$D418` tone | Silence, then a steady tone: a lost second write is heard as the opposite. The digi tone is clean. If not, again with 8 cycles |
-| 14 | Unplug and re-plug during a held note | Gone within 250 ms; the re-plug is seen and reopens; whether the note drones is written down |
+| 12 | `probe drift` and `probe drift --variant b --socket N`, two 10-minute runs with the same package count (40,000) and the same nominal span: (a) packages of one 15,000-cycle delay; (b) packages of 126 × (a 4-cycle delay + a write of 0 to `$02`, which is 0 after the reset) plus one delay that brings each to 15,000 cycles (254 words, a full shape A) | (a): device cycles per host second give the ppm setting, with its sign. ((b) − (a)) ÷ (packages × 126): what a delay and write pair costs, expected 0 |
+| 13 | `probe gap`: gate on, then off 4 cycles later, 10 times a second for 10 s; then off-on. Then `probe digi`: a synthetic 8 kHz `$D418` tone | Silence, then a steady tone: a lost second write is heard as the opposite. The digi tone is clean. If not, again with 8 cycles |
+| 14 | `probe replug`: unplug and re-plug during a held note | Gone within 250 ms; the re-plug is seen and reopens; whether the note drones is written down |
 | 15 | flipSID: a mono PAL 6581 tune | It plays; the service's status (in the log for #262, in the health line once the list exists) shows device cycles per second within 0.1 % of the calibrated clock and no underruns; stop and quit are silent |
 | 16 | The pitch option on and off, with "Play through this computer" on | Corrected: a slow beat against the emulation. Raw: plainly sharp, about 6.6 Hz at A4 |
 | 17 | Pause, resume, seek, subtune, song end, next tune; Compare a 6581 profile with an 8580 one | Each goes silent or carries on as it should; late writes stay 0 after the first package of an epoch, and the count at each tune start is written down; the row shows the socket change |
@@ -4266,6 +4300,7 @@ Each step belongs to the task that ends in `verifying` with it:
 | 21 | Sleep and wake mid-tune | Silent while asleep; plays again after the wake |
 | 22 | A 30-minute soak | The position error stays within one package (± 15 ms) and its 1-minute mean doesn't grow; no underruns or overflows |
 | 23 | With the general socket plan: the plug on the jack of SIDs 1 and 2 (those sockets set), a 6581 tune and a 2SID 6581 tune; "Play on" each 6581 in turn; a 3SID tune once both jacks are cabled | Heard as planned; the row shows the sockets |
+| 24 | The unit on a port of the Mac instead of the hub: steps 3, 6, 12 and 15 again | The same results as on the hub; the differences in transfer time and position error are written down |
 
 #### Effort and task list
 
