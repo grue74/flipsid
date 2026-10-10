@@ -71,3 +71,24 @@ making it. After a panic, the last `BEGIN` line without an `END` names the call.
   time: run 2's `SetConfiguration` stayed in force after its close.
 - **So**: a claim and a bulk transfer work on this macOS when no pipe property query is
   made. Pipe numbers follow the descriptor order (pipe 1 = 0x81).
+
+## Decision after run 3 — macOS uses IOKit directly
+
+`src/hardsid/transport_iokit.cpp` replaces libusb on macOS: same seam (`UsbTransport`,
+`UsbHost`), no pipe property query of any kind, pipes from the descriptor order,
+asynchronous transfers with kernel timeouts (so a timed-out send still reports its byte
+count). With `FLIPSID_USB_JOURNAL=<file>` it journals every IOKit call like the stage
+tool. libusb stays for Linux and Windows.
+
+## Run 4 — 2026-10-10 — `hardsid_probe list`, `open`, `status` (IOKit transport)
+
+- **Plan**, one command at a time, each with `FLIPSID_USB_JOURNAL`:
+  1. `list`: descriptors from IOKit's cache; opens nothing.
+  2. `open`: `USBDeviceOpen`, `GetConfiguration`, claim (interface open + the async
+     event source), close.
+  3. `status`: the same, then two 64-byte reads from 0x81 (`ReadPipeAsyncTO`).
+- **New compared with run 3**: `GetInterfaceNumber`, `CreateInterfaceAsyncEventSource`,
+  and the asynchronous read. Nothing is sent to the unit.
+- **Risk**: medium-low.
+- **Journal**: `build/hardsid-bringup/logs/run4.log`; output in `run4.out`.
+- **Result**: (pending)
