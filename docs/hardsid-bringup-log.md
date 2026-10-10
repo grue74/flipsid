@@ -242,3 +242,17 @@ Read by a research agent; nothing here was tested beyond what the runs above did
   `GetPipeProperties` calls, which never reach the helper (checked by compiling only,
   not run). Not needed now.
 - Worth sending to Apple (Feedback Assistant), citing libusb #1762.
+
+## Run 12 — 2026-10-10 — the user's own waveform, `abort`, `underrun` and `digi` runs
+
+Run by the user in a terminal on socket 1 (6581), judged by ear:
+
+- `note --wave tri|saw|pulse|noise`: the waveforms sound different from each other;
+  whether each is right wasn't judged.
+- `abort`: "seems to be okay" (a 5 s note cut short by the abort block with packages
+  queued: the first abort of a playing queue).
+- `underrun`: okay (a held note, then silence; the unit took packages again after
+  running empty).
+- `digi`: okay (8,000 `$18` writes a second).
+- No wedge, no panic. The commands' own PASS/FAIL lines still assumed the old
+  `pkgCount` meaning and aren't recorded.
