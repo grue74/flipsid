@@ -615,9 +615,8 @@ template <typename Call> bool Session::retry(Call&& call, bool ignoreStop)
                 limitUs = 3'000'000 + static_cast<std::int64_t>(device_->queuedCycles());
             } else if (now - busySinceUs > limitUs) {
                 std::printf("FAIL: the unit stayed busy for %.1f s: its queue isn't draining "
-                            "(pkgCount 0x%04X).\n",
-                            static_cast<double>(now - busySinceUs) / 1e6,
-                            device_->lastStatus().pkgCount);
+                            "(%u packages in the unit).\n",
+                            static_cast<double>(now - busySinceUs) / 1e6, device_->packagesInUnit());
                 return false;
             }
             clock_->sleepUs(hardsid::pollIntervalUs);
@@ -743,7 +742,7 @@ bool Session::drain(double timeoutMs, double pollMs)
         Status now;
         const DeviceResult result = device_->readStatus(now);
         sampleStatus();
-        if (result == DeviceResult::Ok && now.pkgCount == 0) {
+        if (result == DeviceResult::Ok && device_->queueEmpty()) {
             return true;
         }
         if (result != DeviceResult::Ok && result != DeviceResult::Timeout) {
@@ -751,8 +750,8 @@ bool Session::drain(double timeoutMs, double pollMs)
             return false;
         }
         if (static_cast<double>(clock_->nowUs() - start) > timeoutMs * 1000.0) {
-            std::printf("FAIL: the queue didn't empty in %.0f ms (pkgCount 0x%04X).\n", timeoutMs,
-                        device_->lastStatus().pkgCount);
+            std::printf("FAIL: the queue didn't empty in %.0f ms (%u packages in the unit).\n", timeoutMs,
+                        device_->packagesInUnit());
             return false;
         }
         clock_->sleepUs(static_cast<std::int64_t>(pollMs * 1000.0));

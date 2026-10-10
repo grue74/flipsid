@@ -339,7 +339,10 @@ DeviceResult HardSidDevice::readStatusNow()
     inTimeouts_ = 0;
 
     const std::int64_t now = clock_.nowUs();
-    const bool moved = !hasStatus_ || parsed->pkgCount == 0 || status_.pkgCount == 0
+    // With one package or none in the unit a cursor at rest is no sign of trouble.
+    const bool moved = !hasStatus_
+                       || hardsid::packagesInUnit(parsed->playCursor, parsed->circBuffCursor) <= 1
+                       || hardsid::packagesInUnit(status_.playCursor, status_.circBuffCursor) <= 1
                        || parsed->playCursor != status_.playCursor;
     if (moved) {
         cursorMovedUs_ = now;
@@ -350,8 +353,12 @@ DeviceResult HardSidDevice::readStatusNow()
 
     // Where the unit is, taken now: a package sent after this read must not look queued
     // in place of one this status still counted.
-    // 0xFFFF (seen briefly after an abort) and anything above what we sent: all of it.
-    const std::size_t pending = std::min<std::size_t>(status_.pkgCount, sentCount_);
+    // The cursors count the executing package too, and still count it when it has ended
+    // with nothing after it; the reckoning says which of the two it is then.
+    std::size_t pending = std::min<std::size_t>(packagesInUnit(), sentCount_);
+    if (pending == 1 && reckonedPending() == 0) {
+        pending = 0;
+    }
     queuedCycles_ = 0;
     for (std::size_t i = sentCount_ - pending; i < sentCount_; ++i) {
         queuedCycles_ += sent_[i].cycles;
@@ -374,7 +381,17 @@ DeviceResult HardSidDevice::readStatus(Status& out)
 
 std::int64_t HardSidDevice::cursorStillUs() const noexcept
 {
-    return hasStatus_ && status_.pkgCount != 0 ? statusUs_ - cursorMovedUs_ : 0;
+    return hasStatus_ && packagesInUnit() > 1 ? statusUs_ - cursorMovedUs_ : 0;
+}
+
+unsigned HardSidDevice::packagesInUnit() const noexcept
+{
+    return hardsid::packagesInUnit(status_.playCursor, status_.circBuffCursor);
+}
+
+bool HardSidDevice::queueEmpty() const noexcept
+{
+    return packagesInUnit() <= 1 && reckonedPending() == 0;
 }
 
 DeviceResult HardSidDevice::waitEmpty(unsigned timeoutMs)
@@ -385,7 +402,7 @@ DeviceResult HardSidDevice::waitEmpty(unsigned timeoutMs)
     const std::int64_t start = clock_.nowUs();
     for (;;) {
         const DeviceResult result = readStatusNow();
-        if (result == DeviceResult::Ok && status_.pkgCount == 0) {
+        if (result == DeviceResult::Ok && queueEmpty()) {
             return DeviceResult::Ok;
         }
         if (result != DeviceResult::Ok && result != DeviceResult::Timeout) {
@@ -600,14 +617,15 @@ DeviceResult HardSidDevice::stage(bool flushing)
 
 DeviceResult HardSidDevice::sendPending()
 {
-    // The fill rule needs the unit's own count, so this is where the status is read: once
-    // for each transfer that is due.
+    // The fill rule needs the unit's own cursors, so this is where the status is read:
+    // once for each transfer that is due. It goes by the cursors, as the vendor's code
+    // does; pkgCount only counts what was received.
     DeviceResult result = readStatusNow();
     if (result != DeviceResult::Ok) {
         return result;
     }
     const std::size_t count = pendingPackages_;
-    if (status_.pkgCount + count > maxPendingPackages
+    if (packagesInUnit() + count > maxPendingPackages
         || (reckonGuard_ && reckonedPending() + count > maxPendingPackages)) {
         ++stats_.busy;
         return DeviceResult::Busy;

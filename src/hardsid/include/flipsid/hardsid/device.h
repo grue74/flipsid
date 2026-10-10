@@ -192,9 +192,16 @@ public:
     // Forgets it, with no USB I/O: what the unit already has plays on.
     void discardUnsent() noexcept { dropUnsent(); }
 
-    // Polls the status until pkgCount is 0. Timeout when it isn't by then, with the device
+    // Polls the status until queueEmpty(). Timeout when it isn't by then, with the device
     // left as it is: the caller knows how long its queue should take.
     DeviceResult waitEmpty(unsigned timeoutMs);
+    // Packages in the unit as of the last status read, the executing one included; an idle
+    // unit reads 1 (see packagesInUnit() in protocol.h).
+    unsigned packagesInUnit() const noexcept;
+    // Nothing queued and nothing executing, as of the last status read: at most the one
+    // slot the play cursor rests on, and by dead reckoning that package has ended. The
+    // cursors alone can't say whether the last package is still running.
+    bool queueEmpty() const noexcept;
 
     // --- Position ------------------------------------------------------------------------
 

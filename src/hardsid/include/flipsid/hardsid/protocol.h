@@ -207,9 +207,15 @@ inline constexpr std::size_t statusOffsetSysMode = 0x1E;
 inline constexpr std::uint16_t sysModeReady = 0x0081;
 
 struct Status {
-    std::uint16_t pkgCount = 0;        // packages queued; its exact meaning is unverified
-    std::uint16_t playCursor = 0;      // where the device executes
-    std::uint16_t circBuffCursor = 0;  // where the next package lands
+    // Measured on the unit (docs/hardsid-bringup-log.md, runs 6-8):
+    // a running count of the packages received since the last abort or mode block. It
+    // never goes down by itself; an abort shows 0xFFFF for a moment, then 0.
+    std::uint16_t pkgCount = 0;
+    // The slot of the package that is executing, or that was executed last: it stays on
+    // the last slot when the unit runs empty. Both cursors read ringBase on a cold unit.
+    std::uint16_t playCursor = 0;
+    // Where the next package lands; it moves as soon as a package is received.
+    std::uint16_t circBuffCursor = 0;
     std::uint16_t sysMode = 0;
     // All of it: 0x12, 0x16 and the echo at 0x20-0x3F aren't understood yet.
     std::array<std::uint8_t, statusSize> raw{};
@@ -233,6 +239,14 @@ constexpr bool modeNeedsSetting(std::uint16_t sysMode) noexcept
 constexpr bool mayTakePackage(std::uint16_t pkgCount) noexcept
 {
     return pkgCount <= maxPackagesBeforeSend;
+}
+
+// Packages in the unit, the one that is executing included: the distance between the two
+// cursors. An idle unit reads 1 (the play cursor stays on the last slot it executed), a
+// cold one 0, so 1 means "one executing, or none": only time tells those apart.
+constexpr unsigned packagesInUnit(std::uint16_t playCursor, std::uint16_t circBuffCursor) noexcept
+{
+    return static_cast<unsigned>((circBuffCursor - playCursor) & (ringSize - 1)) / packageSize;
 }
 
 // Free bytes in the device's ring, from the two cursors (the vendor's arithmetic). With

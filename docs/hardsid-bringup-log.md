@@ -166,4 +166,22 @@ tool. libusb stays for Linux and Windows.
 - **Risk**: medium: the abort block is known from one source lineage only, and was
   never sent to an idle unit by the vendor code when `pkgCount` was 0 (here it is 12).
 - **Journal**: `build/hardsid-bringup/logs/run8.log`
+- **Result: PASS.** The 512-byte OUT took 4 ms. 1.5 ms later `pkgCount` read 0xFFFF,
+  and 12 ms after that 0x0000, where it stayed. The abort block took a slot itself
+  (`play` 0x3800, `circ` 0x3A00: idle, one apart), and the echo at 0x20 became
+  `FF FF FF FF`. No wedge on an idle unit.
+- **Driver change after runs 6–8**: the fill rule, the position and "queue empty" go by
+  the cursors (packages in the unit = (`circ` − `play`) / 0x200; send only while that
+  plus what is sent stays ≤ 8); `pkgCount` is only "something was sent since the last
+  abort" and the abort's own acknowledgement.
+
+## Run 9 — 2026-10-10 — `hardsid_probe tail --seconds 5` again
+
+- **Plan**: run 6 again with the cursor-based fill rule: 1,000 silent 5,000-cycle
+  packages in shape A. No SID write, no sound.
+- **Expect**: all sent in about 5 s; the unit's rate near 1,000,000 cycles a second. The
+  command's own PASS/FAIL texts still assume the old `pkgCount` meaning in places.
+- **Risk**: medium-low (200 packages a second is new).
+- **Journal**: none per call (the journal's sync would spoil the timing); output in
+  `build/hardsid-bringup/logs/run9.out`.
 - **Result**: (pending)
