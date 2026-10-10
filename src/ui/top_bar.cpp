@@ -172,8 +172,8 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     const bool noPause = playing && externalPlayback_;
     ImGui::BeginDisabled(noPause);
     if (widgets::iconButton("##playpause", playing ? Icon::Pause : Icon::Play, transportSize,
-                            noPause ? "Pausing is off while an Ultimate device plays: Stop "
-                                      "ends it on the device too"
+                            noPause ? "Pausing is off while an Ultimate device or a HardSID "
+                                      "plays: Stop ends it on the device too"
                             : playing ? "Pause (Space)"
                                       : "Play (Space)")) {
         commands.playPause = true;
@@ -373,7 +373,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             ImGui::OpenPopup("##goto");
         }
         ImGui::SetItemTooltip(externalPlayback_ ? "Going to a time is off while an Ultimate "
-                                                  "device plays"
+                                                  "device or a HardSID plays"
                                                 : "Click to go to a time");
         ImGui::EndDisabled();
         ScopedFont font(fonts().display, fonts().displaySize);

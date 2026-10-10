@@ -392,6 +392,102 @@ TEST_CASE("settings: a USB SID device's unknown members are kept by id when the 
     CHECK(contains(serializeSettings(Settings{}, old, nullptr), "\"usbSid\""));
 }
 
+TEST_CASE("settings: an installed SID has its own id and name, in the socket's object form")
+{
+    Settings settings;
+    UsbSidDeviceSettings device{.id = "5eed0001", .name = "4U"};
+    device.sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::None, UsbSidChip::Mos8580};
+    device.sids[0] = {"51d00001", "R4AR 3789"};
+    device.sids[1] = {"51d00002", ""};   // an id alone: not named yet
+    device.sids[3] = {"", "8580R5 \"warm\""};  // a name alone: the app hasn't given the id yet
+    settings.usbSidDevices.push_back(device);
+    const std::string text = serializeSettings(settings);
+    for (const char* member :
+         {"\"id\": \"51d00001\"", "\"name\": \"R4AR 3789\"", "\"chip\": \"6581\"",
+          "\"id\": \"51d00002\"", "\"name\": \"8580R5 \\\"warm\\\"\"", "\"chip\": \"8580\""}) {
+        CAPTURE(member);
+        CHECK(contains(text, member));
+    }
+    // A socket with neither stays in the first form, which older versions read too.
+    CHECK(contains(text, "\"none\""));
+    const SettingsRead read = parse(text);
+    CHECK(read.notes.empty());
+    CHECK(read.settings == settings);
+
+    // The first form is read as chips with no names and no ids; both forms mix.
+    const SettingsRead mixed = parse(R"({"schema": 1, "usbSid": {"devices": [
+        {"id": "bbbb0001", "sockets": ["6581", {"id": "51d00009", "name": "Old faithful", "chip": "8580"},
+                                       {"name": "No chip said"}, {"chip": "6581"}]}]}})");
+    REQUIRE(mixed.settings.usbSidDevices.size() == 1);
+    const UsbSidDeviceSettings& got = mixed.settings.usbSidDevices[0];
+    CHECK(got.sockets == std::array<UsbSidChip, usbSidSockets>{UsbSidChip::Mos6581, UsbSidChip::Mos8580,
+                                                               UsbSidChip::None, UsbSidChip::Mos6581});
+    CHECK(got.sids[0] == UsbSidInstalled{});
+    CHECK(got.sids[1] == UsbSidInstalled{"51d00009", "Old faithful"});
+    CHECK(got.sids[2] == UsbSidInstalled{"", "No chip said"});
+    CHECK(got.sids[3] == UsbSidInstalled{});
+    CHECK(anyNoteMentions(mixed.notes, "usbSid.devices[0].sockets: socket 3:"));
+    CHECK(mixed.notes.size() == 1);
+}
+
+TEST_CASE("settings: an installed SID's id is unique; a taken one is dropped, the SID is kept")
+{
+    const SettingsRead read = parse(R"({"schema": 1,
+        "ultimate": {"devices": [{"id": "aaaa0001", "host": "u64"}]},
+        "usbSid": {"devices": [
+            {"id": "bbbb0001", "sockets": [{"id": "51d00001", "name": "First", "chip": "6581"},
+                                           {"id": "51d00001", "name": "Its twin", "chip": "6581"},
+                                           {"id": "bbbb0001", "name": "The entry's", "chip": "8580"},
+                                           {"id": "aaaa0001", "name": "An Ultimate's", "chip": "8580"}]},
+            {"id": "bbbb0002", "sockets": [{"id": "51d00001", "name": "Another entry's", "chip": "6581"},
+                                           {"id": "bbbb0001", "name": "That entry's", "chip": "6581"},
+                                           {"id": "51d00002", "name": "Fine", "chip": "8580"}]}
+        ]}})");
+    const auto& devices = read.settings.usbSidDevices;
+    REQUIRE(devices.size() == 2);
+    CHECK(devices[0].sids[0] == UsbSidInstalled{"51d00001", "First"});
+    CHECK(devices[0].sids[1] == UsbSidInstalled{"", "Its twin"});
+    CHECK(devices[0].sids[2] == UsbSidInstalled{"", "The entry's"});
+    CHECK(devices[0].sids[3] == UsbSidInstalled{"", "An Ultimate's"});
+    CHECK(devices[0].sockets[1] == UsbSidChip::Mos6581);
+    CHECK(devices[1].sids[0] == UsbSidInstalled{"", "Another entry's"});
+    CHECK(devices[1].sids[1] == UsbSidInstalled{"", "That entry's"});
+    CHECK(devices[1].sids[2] == UsbSidInstalled{"51d00002", "Fine"});
+    CHECK(read.notes.size() == 5);
+    CHECK(anyNoteMentions(read.notes, "usbSid.devices[0].sockets: socket 2: the id \"51d00001\" is taken"));
+    CHECK(anyNoteMentions(read.notes, "usbSid.devices[1].sockets: socket 1: the id \"51d00001\" is taken"));
+}
+
+TEST_CASE("settings: an installed SID's unknown members follow its id, also to another socket")
+{
+    const std::string file = R"({"schema": 1, "usbSid": {"devices": [
+        {"id": "bbbb0001", "sockets": [
+            {"id": "51d00001", "name": "R4AR", "chip": "6581", "futureBias": 0.25},
+            {"id": "51d00002", "name": "R5", "chip": "8580", "futureBias": 0.75},
+            "none", "none"]}]}})";
+    const SettingsRead read = parse(file);
+    REQUIRE(read.settings.usbSidDevices.size() == 1);
+    Settings ours = read.settings;
+    UsbSidDeviceSettings& device = ours.usbSidDevices[0];
+    // The 8580 moves to socket 4 and is renamed; the 6581 stays.
+    std::swap(device.sockets[1], device.sockets[3]);
+    std::swap(device.sids[1], device.sids[3]);
+    device.sids[3].name = "R5 warm";
+
+    const std::string saved = serializeSettings(ours, file, &read.settings);
+    CHECK(parse(saved).settings == ours);
+    CHECK(contains(saved, "\"futureBias\": 0.25"));
+    CHECK(contains(saved, "\"futureBias\": 0.75"));
+    // Each with its own SID still: the 8580's is behind the 6581's, in socket 4's object.
+    const auto renamed = saved.find("\"name\": \"R5 warm\"");
+    const auto moved = saved.find("\"futureBias\": 0.75");
+    REQUIRE(renamed != std::string::npos);
+    REQUIRE(moved != std::string::npos);
+    CHECK(saved.find("\"futureBias\": 0.25") < renamed);
+    CHECK(moved > renamed);
+    CHECK(saved.find('}', renamed) > moved);
+}
+
 TEST_CASE("settings: missing members keep their defaults")
 {
     const SettingsRead read = parse(R"({"schema": 1, "output": {"volume": 0.5}})");

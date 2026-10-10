@@ -126,9 +126,13 @@ void readUltimateDevices(const json::Reader& top, SettingsRead& read)
     }
 }
 
-// "sockets": ["6581", "6581", "none", "none"]. A socket the list doesn't reach, or whose
-// value isn't one of the three, is "none": never written to.
-void readUsbSidSockets(const json::Reader& reader, UsbSidDeviceSettings& device)
+// "sockets": a socket is "6581", "8580" or "none" (the first form, still read and still
+// written for a socket with neither id nor name), or {"id", "name", "chip"} for an
+// installed SID with its own id and name. A socket the list doesn't reach, or whose chip
+// isn't one of the three, is "none": never written to. `taken` says whether an id is in
+// use already; a SID with such an id loses it (the app gives it a new one).
+template <typename Taken>
+void readUsbSidSockets(const json::Reader& reader, UsbSidDeviceSettings& device, const Taken& taken)
 {
     yyjson_val* list = reader.get("sockets");
     if (list == nullptr) {
@@ -141,6 +145,10 @@ void readUsbSidSockets(const json::Reader& reader, UsbSidDeviceSettings& device)
     if (yyjson_arr_size(list) > usbSidSockets) {
         reader.note("sockets", "more than " + std::to_string(usbSidSockets) + " sockets; the rest is ignored");
     }
+    const auto text = [](yyjson_val* value) {
+        return yyjson_is_str(value) ? std::string_view(yyjson_get_str(value), yyjson_get_len(value))
+                                    : std::string_view();
+    };
     std::size_t index = 0;
     yyjson_arr_iter iter = yyjson_arr_iter_with(list);
     while (yyjson_val* value = yyjson_arr_iter_next(&iter)) {
@@ -148,10 +156,23 @@ void readUsbSidSockets(const json::Reader& reader, UsbSidDeviceSettings& device)
             break;
         }
         const std::size_t socket = index++;
-        const std::string_view text = yyjson_is_str(value)
-                                          ? std::string_view(yyjson_get_str(value), yyjson_get_len(value))
-                                          : std::string_view();
-        const auto name = std::ranges::find(usbSidChipNames, text);
+        const bool object = yyjson_is_obj(value);
+        if (object) {
+            UsbSidInstalled& sid = device.sids[socket];
+            sid.name = std::string(text(yyjson_obj_get(value, "name")));
+            const std::string_view id = text(yyjson_obj_get(value, "id"));
+            const bool repeated = std::ranges::any_of(device.sids, [&](const UsbSidInstalled& other) {
+                return &other != &sid && other.id == id;
+            });
+            if (!id.empty() && (repeated || id == device.id || taken(id))) {
+                reader.note("sockets", "socket " + std::to_string(socket + 1) + ": the id \""
+                                           + std::string(id) + "\" is taken; dropped");
+            } else {
+                sid.id = std::string(id);
+            }
+        }
+        const std::string_view chip = object ? text(yyjson_obj_get(value, "chip")) : text(value);
+        const auto name = std::ranges::find(usbSidChipNames, chip);
         if (name == usbSidChipNames.end()) {
             reader.note("sockets", "socket " + std::to_string(socket + 1)
                                        + ": expected \"6581\", \"8580\" or \"none\"");
@@ -215,7 +236,15 @@ void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
         if (const auto text = reader.string("port")) {
             device.port = *text;
         }
-        readUsbSidSockets(reader, device);
+        // A SID's id is unique across both lists and every entry's sockets.
+        readUsbSidSockets(reader, device, [&](std::string_view id) {
+            return std::ranges::find(ultimates, id, &UltimateDeviceSettings::id) != ultimates.end()
+                   || std::ranges::any_of(devices, [&](const UsbSidDeviceSettings& other) {
+                          return other.id == id
+                                 || std::ranges::find(other.sids, id, &UsbSidInstalled::id)
+                                        != other.sids.end();
+                      });
+        });
         // "auto", or a socket's number.
         if (yyjson_val* playOn = reader.get("playOn"); playOn != nullptr && !yyjson_is_str(playOn)) {
             if (const auto socket = reader.integer("playOn", 1, usbSidSockets)) {
@@ -529,9 +558,20 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
         writer.string("port", device.port);
         yyjson_mut_val* sockets = yyjson_mut_arr(doc);
         yyjson_mut_obj_add_val(doc, object, "sockets", sockets);
-        for (const UsbSidChip chip : device.sockets) {
-            const std::string_view name = nameOf(usbSidChipNames, chip);
-            yyjson_mut_arr_add_strncpy(doc, sockets, name.data(), name.size());
+        for (std::size_t socket = 0; socket < device.sockets.size(); ++socket) {
+            const std::string_view chip = nameOf(usbSidChipNames, device.sockets[socket]);
+            const UsbSidInstalled& sid = device.sids[socket];
+            if (sid.id.empty() && sid.name.empty()) {
+                // The first form, which versions before the names read too.
+                yyjson_mut_arr_add_strncpy(doc, sockets, chip.data(), chip.size());
+                continue;
+            }
+            yyjson_mut_val* installed = yyjson_mut_obj(doc);
+            yyjson_mut_arr_append(sockets, installed);
+            json::Writer entry(doc, installed);
+            entry.string("id", sid.id);
+            entry.string("name", sid.name);
+            entry.string("chip", chip);
         }
         if (device.playOn >= 1 && device.playOn <= usbSidSockets) {
             writer.integer("playOn", device.playOn);
@@ -575,8 +615,28 @@ void mergeUnknownDeviceMembers(yyjson_mut_doc* doc, yyjson_mut_val* root, yyjson
             continue;
         }
         const std::string_view key(yyjson_mut_get_str(id), yyjson_mut_get_len(id));
-        if (yyjson_val* old = objectWithId(oldDevices, key); yyjson_is_obj(old)) {
-            json::mergeMissing(doc, device, old);
+        yyjson_val* old = objectWithId(oldDevices, key);
+        if (!yyjson_is_obj(old)) {
+            continue;
+        }
+        json::mergeMissing(doc, device, old);
+        // A USB SID entry's installed SIDs, by their own ids: one that moved to another
+        // socket keeps what a newer version said of it.
+        yyjson_mut_val* sockets = yyjson_mut_obj_get(device, "sockets");
+        yyjson_val* oldSockets = yyjson_obj_get(old, "sockets");
+        if (!yyjson_mut_is_arr(sockets) || !yyjson_is_arr(oldSockets)) {
+            continue;
+        }
+        yyjson_mut_arr_iter socketIter = yyjson_mut_arr_iter_with(sockets);
+        while (yyjson_mut_val* socket = yyjson_mut_arr_iter_next(&socketIter)) {
+            yyjson_mut_val* sid = yyjson_mut_obj_get(socket, "id");
+            if (!yyjson_mut_is_str(sid) || yyjson_mut_get_len(sid) == 0) {
+                continue;
+            }
+            const std::string_view sidKey(yyjson_mut_get_str(sid), yyjson_mut_get_len(sid));
+            if (yyjson_val* oldSocket = objectWithId(oldSockets, sidKey); yyjson_is_obj(oldSocket)) {
+                json::mergeMissing(doc, socket, oldSocket);
+            }
         }
     }
 }

@@ -102,49 +102,68 @@ has the offsets.
 
 ## Trying it in the app
 
-There is no Output tab entry yet (#309): the unit is switched on in the settings file.
-Checklist step 15; use a Release build (a Debug build's slow rendering can itself cause
-underruns). Have the power switch within reach and the speaker's gain low.
+The unit is added and switched on in the Output tab (#309; built 2026-10-11, **not yet
+run on the unit**: only unticked rows and the editor were seen on a screen). Checklist step 15; use a Release build (a Debug
+build's slow rendering can itself cause underruns). Have the power switch within reach
+and the speaker's gain low. Only one program can have the unit: no `hardsid_probe` or
+`hardsid_play` beside it, and no second flipSID with a ticked entry.
 
-1. Quit flipSID. Only one program can have the unit: no `hardsid_probe` or
-   `hardsid_play` beside it, and no second flipSID.
-2. Open `settings.json` in the settings directory: `~/Library/Application
-   Support/flipSID/` on macOS (`%APPDATA%\flipSID\` on Windows, `~/.local/share/flipSID/`
-   on Linux). Add this group at the top level, or replace its empty `"usbSid": {"devices":
-   []}`, with the sockets as cabled (here the speaker on the jack of sockets 1 and 2):
+1. Output tab, "Output devices", **Add device... > HardSID 4U (USB)...**. Give it a name
+   and set each socket's chip as cabled (here the speaker is on the jack of sockets 1
+   and 2: 6581, 6581, Not used, Not used). Each SID can have a name of its own. **Add**.
+   The new row isn't ticked, so nothing has touched the unit yet.
+2. The row's **Test**: opens the unit, reads its status and closes it. No sound. The row
+   then reads "Test: the unit answers." and its facts line shows the USB location.
+3. **Edit**, then a socket's **Test**: about a second of one note (A4, a sawtooth) from
+   that socket, then silence. Off while a tune plays.
+4. Tick the row. It reads Opening, then Ready. Play a mono PAL 6581 tune: Playing, the
+   plan (`SID 1 (6581) on socket 1`) and the health line with the same figures as the
+   log. Follow the log too (`scripts/watch-logs.sh`, or `logs/flipsid.log` in the
+   settings directory).
+5. Untick the row to let go of the unit (silence, close). Remove asks first.
 
-   ```json
-   "usbSid": {
-     "devices": [
-       {
-         "id": "hardsid1",
-         "kind": "hardsid4u",
-         "name": "HardSID 4U",
-         "active": true,
-         "port": "",
-         "sockets": ["6581", "6581", "none", "none"],
-         "playOn": "auto",
-         "pitch": "corrected",
-         "clockPpm": 0
-       }
-     ]
-   }
-   ```
+A Debug build also has the debug actions `usbsid:on`, `usbsid:off`, `usbsid:check` (the
+first entry's Test), `usbsid:test:<n>` (a tone on its socket n), `usbsid:new` and
+`usbsid:edit`.
 
-   `id` is any text no other device has. `sockets` is what sockets 1–4 hold: `"6581"`,
-   `"8580"` or `"none"` (empty or not cabled: never written to). `port` empty takes the
-   first 4U found. `pitch` is `"corrected"` or `"raw"`. `clockPpm` (−2000 to 2000) is the
-   unit's clock against 1 MHz. `"active": false` leaves the unit alone.
-3. Start flipSID and follow the log (`scripts/watch-logs.sh`, or
-   `logs/flipsid.log` in the settings directory). Play a mono PAL 6581 tune.
-4. To switch it off: quit, set `"active": false`, start again. A Debug build also has
-   the debug actions `usbsid:on` and `usbsid:off`.
+**By hand, as a fallback.** Quit flipSID and open `settings.json` in the settings
+directory: `~/Library/Application Support/flipSID/` on macOS (`%APPDATA%\flipSID\` on
+Windows, `~/.local/share/flipSID/` on Linux). Add this group at the top level, or replace
+its empty `"usbSid": {"devices": []}`:
+
+```json
+"usbSid": {
+  "devices": [
+    {
+      "id": "hardsid1",
+      "kind": "hardsid4u",
+      "name": "HardSID 4U",
+      "active": true,
+      "port": "",
+      "sockets": ["6581", "6581", "none", "none"],
+      "playOn": "auto",
+      "pitch": "corrected",
+      "clockPpm": 0
+    }
+  ]
+}
+```
+
+`id` is any text no other device has. `sockets` is what sockets 1–4 hold: `"6581"`,
+`"8580"` or `"none"` (empty or not cabled: never written to). The Output tab writes a
+socket whose SID has a name or an id as `{"id": "1a2b3c4d", "name": "R4AR 3789", "chip":
+"6581"}`; both forms are read, but a build from before #309 reads such an object as
+`"none"`. `port` empty takes the first 4U found. `pitch` is `"corrected"` or `"raw"`.
+`clockPpm` (−2000 to 2000) is the unit's clock against 1 MHz. `"active": false` leaves
+the unit alone. To switch it off this way: quit, set `"active": false`, start again.
 
 What happens, with the log's lines (all start with `sid out:`):
 
 | When | The app | Log |
 |---|---|---|
-| Start, after the audio device opened | Starts the service thread and the USB host, reads the device list, opens the unit (configuration, claim, mode block, abort, reset of the set sockets) | `starting the service for ...`, `opening`, `opened HardSID 4U, USB ... : sockets 1 2 - - reset, clock ... Hz, pitch corrected`, `ready` |
+| Start with a ticked entry (after the audio device opened), or the row is ticked | Starts the service thread and the USB host, reads the device list, opens the unit (configuration, claim, mode block, abort, reset of the set sockets) | `starting the service`, `opening`, `opened HardSID 4U, USB ... : sockets 1 2 - - reset, clock ... Hz, pitch corrected`, `ready` |
+| The row's Test | A status read; on an unticked entry an open with no socket, the read and a close | `test of ...: a status read`, `test passed (HardSID 4U, USB ...)` or `test failed: ...` |
+| A socket's Test | Lets go of an open unit, opens it with that socket, the note, the silence, close; a ticked entry's unit is opened again | `test of ...: a tone on socket N`, `test passed (...)` |
 | No unit plugged in | Waits for it; opens it when it arrives | `not connected` |
 | A tune starts | The chips are reset while it loads; it plays 30 ms behind the emulation, with 100 ms queued | `tune N: 985248.611 Hz, SID 1 (6581) on socket 1`, `playing`, `scheduler ... -> playing` |
 | While it plays | A line every 5 s | `playing: 999718.4 device cycles/s over 25 s; queue 98 ms, drift ..., trim ...; writes ..., late 0, underruns 0, ...` |
@@ -240,9 +259,9 @@ time per package is compared with packages of one delay (variant a, mean of five
   be audible either way.
 - **Not judged yet**: the filter against a known reference. 6581 filters differ from
   chip to chip, so a recording from a real C64 is the comparison, not the emulation.
-- **Unit clock**: about +560 ppm against this Mac from 15–30 s runs, good to a few
-  hundred ppm. A 12-minute tune (`Tel_Jeroen/Kinetix.sid` subtune 1) or the 10-minute
-  `drift` gives a figure good to tens of ppm.
+- **Unit clock**: 999,954 cycles per host second, −46 ppm against 1 MHz, from a
+  10-minute `drift` (run 19; good to about ± 66 ppm). The +560 ppm of the 15–30 s runs
+  was noise. `clockPpm` stays 0 by default.
 
 ### Traps we fell into
 
@@ -438,7 +457,7 @@ What each command settles of DESIGN §7.3's "To verify on the hardware":
 | 6 (abort) | `abort` | Partly: 6–12 ms to `pkgCount` 0, mode stays 0x0081, harmless on an idle unit (runs 8, 10). Cutting a note with it is open |
 | 7 (`SET_CONFIGURATION`) | `open` | Answered for macOS: needed once on a cold unit, sticky after the close (runs 2, 3). Whether setting it again resets the unit is open |
 | 8 (no arming writes) | `note` | Answered for 6581s: notes from sockets 1 and 2 with none (run 11). The 8580 is open |
-| 9 (1 MHz, ppm) | `drift`, `pitch` | Roughly +560 ppm against this Mac's clock (six 15–30 s runs of variant a: 14,985.6–14,997.2 µs per 15,000 cycles); the 10-minute run is still to do. Run 9's 999,284 cycles a second isn't a measurement (below); it only shows the unit isn't more than about 1,800 ppm slow |
+| 9 (1 MHz, ppm) | `drift`, `pitch` | −46 ppm against this Mac's clock over 10 minutes (run 19: 15,000.690 µs per 15,000 cycles, good to about ± 66 ppm). The six 15–30 s runs read about +560 ppm, which was noise. Run 9's 999,284 cycles a second isn't a measurement (below); it only shows the unit isn't more than about 1,800 ppm slow |
 | 10 (cost of a delay; first delay after idle) | `drift` a and b | A delay word costs nothing extra (variant c, run 16); a write costs nothing from a 6-cycle delay up. First delay after idle: open. One hint: the first delay after an abort seemed not to count (run 9, above) |
 | 11 (4 cycles between writes) | `drift b --gap N` | **6.** Host time per 15,000-cycle package against delays only: gap 4 +1.87 µs a write, 5 +0.91, 6/8/12/20/50/100/255/256/260/300/512/1000 within ±0.1. Bare delay words (variant c) of 4–300 cycles: exact. Whether a write 4 cycles after another is lost: open (`gap`) |
 | 12 (start latency) | `note` | Open; a package sent to an idle unit showed as executing in the next status, 1–3 ms later |

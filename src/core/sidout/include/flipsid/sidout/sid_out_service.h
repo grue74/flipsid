@@ -34,6 +34,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -107,6 +109,44 @@ struct SidOutConfig {
     bool operator==(const SidOutConfig&) const = default;
 };
 
+// A test the Output tab asks for (DESIGN §7.3, "The Output tab as built"). It runs on the
+// service thread, between two ticks, in an open and close of its own.
+enum class SidOutTestKind : std::uint8_t {
+    Status,  // the row's Test: open the unit, read its status, close. No sound
+    Tone     // a socket's Test: about a second of one note there, then the silence
+};
+
+struct SidOutTest {
+    SidOutTestKind kind = SidOutTestKind::Status;
+    std::string id;    // the entry's, for the result
+    std::string name;  // for the log
+    std::string port;  // the unit's USB location; empty: the first unit found
+    std::uint8_t socket = 0;  // Tone: 0-3
+};
+
+enum class SidOutTestState : std::uint8_t { None, Running, Passed, Failed };
+
+// The last test, or the one that runs.
+struct SidOutTestResult {
+    std::uint64_t serial = 0;  // goes up with every test taken
+    SidOutTestState state = SidOutTestState::None;
+    SidOutTestKind kind = SidOutTestKind::Status;
+    std::string id;
+    std::uint8_t socket = 0;
+    std::string unit;     // the provider's description of the unit, when one was found
+    std::string message;  // Failed: why
+    bool operator==(const SidOutTestResult&) const = default;
+};
+
+// A socket's test tone: A4 on a 1 MHz chip, a sawtooth at full volume. Its length is in
+// the unit's cycles, sent a package at a time so that a quit can end it at once.
+inline constexpr std::uint64_t testToneCycles = 1'000'000;
+inline constexpr std::uint32_t testTonePackageCycles = 15'000;
+// The tone's packages are sent while the unit holds less than this.
+inline constexpr std::uint64_t testToneQueueCycles = 60'000;
+// What a tone test may take in all before it is given up (and silenced).
+inline constexpr std::int64_t testToneLimitNs = 3'000'000'000;
+
 // A copy for the UI thread.
 struct SidOutStatus {
     ServiceState state = ServiceState::Inactive;
@@ -121,6 +161,7 @@ struct SidOutStatus {
     // one package (15 ms), so this is good to 0.1 % after about 30 s.
     double measuredHz = 0.0;
     double measuredSeconds = 0.0;
+    SidOutTestResult test;
 };
 
 // The time quit, or letting go of a unit, may take: abort, silence, the wait for the
@@ -166,6 +207,15 @@ public:
     // port, or other sockets with a chip, reopen it; the rest applies while it plays.
     void setConfig(const SidOutConfig& config);
     SidOutStatus status() const;
+    // Asks for a test; the result shows in status().test, and `onChange` is called when it
+    // starts and when it ends. One waits at most: a newer request replaces it.
+    // - Status: with the unit open for the ticked entry, one status read; otherwise the
+    //   unit is opened with no socket (so nothing is reset or written), read and closed.
+    // - Tone: refused while a tune plays. An open unit is let go of first (silence, close)
+    //   and opened again afterwards, with its whole open sequence. The test opens the unit
+    //   with that one socket, which resets it; then the note, the silence with $18 = 0, and
+    //   the close. It goes through SidDevice::submit() like every other write.
+    void requestTest(const SidOutTest& test);
 
     // On quit: aborts what is queued, silences every socket with $18 = 0, waits for the
     // unit's queue to empty and closes it, within `budget`; then the thread ends and the
@@ -184,6 +234,12 @@ private:
     void tickDevice(std::int64_t nowNs);
     void deviceLost(std::int64_t nowNs);
     void closeDevice(std::int64_t deadlineNs);
+    bool pollOpenUnit(std::int64_t nowNs);
+    void runTest(const SidOutTest& test);
+    void endTest(bool passed, std::string message);
+    DeviceResult sendAll(std::span<const DeviceOp> ops, std::int64_t deadlineNs);
+    DeviceResult playTone(std::uint8_t socket);
+    bool quitAsked() const;
     void setState(ServiceState state, std::string message = {});
     void publish();
     void measure(std::int64_t nowNs);
@@ -200,6 +256,7 @@ private:
     mutable std::condition_variable changed_;
     SidOutConfig wanted_;
     bool configDirty_ = false;
+    std::optional<SidOutTest> testWanted_;
     bool quit_ = false;
     std::int64_t quitBudgetNs_ = 0;
     SidOutStatus published_;
@@ -225,6 +282,7 @@ private:
     ServiceState state_ = ServiceState::Inactive;
     std::string message_;
     std::string unit_;
+    SidOutTestResult test_;
     std::uint64_t opens_ = 0;
     // When the next open is tried without an event; 0: only an event brings one.
     std::int64_t retryAtNs_ = 0;

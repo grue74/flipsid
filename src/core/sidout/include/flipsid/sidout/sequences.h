@@ -111,4 +111,15 @@ OpSequence silenceSequence(std::span<const SocketState> sockets,
 OpSequence resetSequence(std::span<const SocketState> sockets,
                          VolumeRegister volume = VolumeRegister::Keep) noexcept;
 
+// The control register a test tone leaves in voice 1: a sawtooth with the gate on.
+inline constexpr std::uint8_t testToneControl = 0x21;
+// A4 on a chip clocked at 1 MHz: 440 Hz x 2^24 / 1,000,000 (the probe's `note`).
+inline constexpr std::uint16_t testToneFrequency = 7382;
+
+// The start of a socket's test tone (the Output tab's socket Test): volume 15 with the
+// filter off, voice 1's frequency, the fastest attack with sustain 15, and the gate last,
+// so the level stays the same until the silence. Eight writes, 8 cycles apart. The caller
+// lets it sound and then sends silenceSequence() with the control value above.
+OpSequence testToneSequence(std::uint8_t socket) noexcept;
+
 } // namespace flipsid::sidout

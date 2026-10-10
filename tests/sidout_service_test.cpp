@@ -664,6 +664,295 @@ TEST_CASE("sidout: service: a wedged unit fails with the power switch's message 
     CHECK(service.status().message.empty());
 }
 
+sidout::SidOutTest statusTest()
+{
+    sidout::SidOutTest test;
+    test.kind = sidout::SidOutTestKind::Status;
+    test.id = "cafe0002";
+    test.name = "Unticked 4U";
+    return test;
+}
+
+sidout::SidOutTest toneTest(std::uint8_t socket)
+{
+    sidout::SidOutTest test = statusTest();
+    test.kind = sidout::SidOutTestKind::Tone;
+    test.socket = socket;
+    return test;
+}
+
+// The test with this serial, once it has ended.
+sidout::SidOutTestResult waitForTest(ServiceRig& r, std::uint64_t serial,
+                                     std::chrono::milliseconds timeout = 10s)
+{
+    REQUIRE(r.waitFor(
+        [&](const SidOutStatus& status) {
+            return status.test.serial == serial && status.test.state != sidout::SidOutTestState::Running;
+        },
+        timeout));
+    return r.service.status().test;
+}
+
+TEST_CASE("sidout: service: a row's Test opens an unticked entry's unit, reads its status and writes nothing")
+{
+    ServiceRig r;
+    r.service.start();
+
+    // No unit: the test starts the USB layer, looks, and says so.
+    r.service.requestTest(statusTest());
+    sidout::SidOutTestResult result = waitForTest(r, 1);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.kind == sidout::SidOutTestKind::Status);
+    CHECK(result.id == "cafe0002");
+    CHECK(result.message == "not connected");
+    CHECK(result.unit.empty());
+    CHECK(r.bench.locked([&] { return r.bench.starts; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 0);
+
+    // A unit: opened with no socket, so nothing is reset, and closed again.
+    r.bench.locked([&] { r.bench.presence = UnitPresence::Present; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 2);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    CHECK(result.message.empty());
+    CHECK(result.unit == "Simulated 4U, USB 0-1");
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{});
+    // The entry isn't ticked: the service stays as it was.
+    CHECK(r.service.status().state == ServiceState::Inactive);
+    CHECK(r.service.status().opens == 0);
+
+    // Another program has it, a model that isn't played, a failing open.
+    r.bench.locked([&] { r.bench.openResult = DeviceResult::InUse; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 3);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "another program has the unit");
+    r.bench.locked([&] { r.bench.openResult = DeviceResult::Failed; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 4);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "the simulated unit said no");
+    r.bench.locked([&] {
+        r.bench.openResult = DeviceResult::Ok;
+        r.bench.presence = UnitPresence::Unsupported;
+        return 0;
+    });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 5);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "Simulated Uno, USB 0-1 isn't supported yet");
+
+    r.service.shutdown();
+    CHECK(r.bench.executed().empty());  // no write ever reached the unit
+    CHECK(r.bench.sim.packagesSent == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+}
+
+TEST_CASE("sidout: service: a row's Test of the open unit is one status read, and a retry for a failed one")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    const int opens = r.bench.locked([&] { return r.bench.opens; });
+
+    sidout::SidOutTest test = statusTest();
+    test.id = "cafe0001";
+    r.service.requestTest(test);
+    sidout::SidOutTestResult result = waitForTest(r, 1);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    CHECK(result.unit == "Simulated 4U, USB 0-1");
+    // Not opened again, and still the ticked entry's.
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == opens);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 0);
+    CHECK(r.service.status().state == ServiceState::Ready);
+
+    // An entry on another port can't be looked for while this unit is open.
+    test.port = "0-9";
+    r.service.requestTest(test);
+    result = waitForTest(r, 2);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "another HardSID entry has its unit open: untick that one first");
+
+    // The read that finds the unit gone says so, and the service looks for it again.
+    test.port.clear();
+    r.bench.onService([](SimDevice& sim) { sim.failNext = DeviceResult::Gone; });
+    r.bench.locked([&] { r.bench.presence = UnitPresence::Absent; return 0; });
+    r.service.requestTest(test);
+    result = waitForTest(r, 3);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "not connected");
+    REQUIRE(r.service.waitForState(ServiceState::NotConnected, 5s));
+
+    // In use is never tried again by time; a Test that passes is the cue.
+    r.bench.locked([&] {
+        r.bench.presence = UnitPresence::Present;
+        r.bench.openResult = DeviceResult::InUse;
+        return 0;
+    });
+    REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+    r.bench.locked([&] { r.bench.openResult = DeviceResult::Ok; return 0; });
+    r.service.requestTest(test);
+    result = waitForTest(r, 4);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{true, true, false, false});
+}
+
+TEST_CASE("sidout: service: a socket's Test plays a second of one note there and ends in silence")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+
+    const auto before = std::chrono::steady_clock::now();
+    r.service.requestTest(toneTest(2));
+    // While it runs the status says so.
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.state == sidout::SidOutTestState::Running;
+    }));
+    CHECK(r.service.status().test.socket == 2);
+    const sidout::SidOutTestResult result = waitForTest(r, 1);
+    const auto took = std::chrono::steady_clock::now() - before;
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    CHECK(result.kind == sidout::SidOutTestKind::Tone);
+    CHECK(result.unit == "Simulated 4U, USB 0-1");
+    if (realtimeChecks()) {
+        CHECK(took >= 1s);
+        CHECK(took < 2s);
+    }
+    // Opened with that socket alone (which resets it), and closed.
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{false, false, true, false});
+    CHECK(r.service.status().state == ServiceState::Inactive);
+    r.service.shutdown();
+
+    const std::vector<ExecutedWrite> writes = r.bench.executed();
+    REQUIRE(writes.size() == 8 + sidout::silenceWritesPerSocket + 1);
+    for (const ExecutedWrite& write : writes) {
+        CHECK(write.socket == 2);  // no other socket is touched
+    }
+    // The note: full volume, A4 at 1 MHz, a sawtooth with the gate on.
+    CHECK(writes[0].reg == regVolume);
+    CHECK(writes[0].value == 0x0F);
+    CHECK(writes[1].reg == 0x00);
+    CHECK(writes[2].reg == 0x01);
+    CHECK((writes[1].value | (writes[2].value << 8)) == 7382);
+    CHECK(writes[7].reg == regControl1);
+    CHECK(writes[7].value == 0x21);
+    // A second of the unit's time later the gate goes off: two rate writes and the control
+    // register, 8 cycles apart.
+    CHECK(writes[10].reg == regControl1);
+    CHECK(writes[10].value == 0x20);
+    CHECK(writes[10].cycle - writes[7].cycle == sidout::testToneCycles + 3 * sidout::sequenceWriteGap);
+    // And the silence's end: the waveform off, the volume register 0.
+    CHECK(r.bench.lastValue(2, regControl1) == std::optional<std::uint8_t>(0x00));
+    CHECK(r.bench.lastValue(2, 0x00) == std::optional<std::uint8_t>(0x00));
+    CHECK(r.bench.lastValue(2, 0x01) == std::optional<std::uint8_t>(0x00));
+    CHECK(writes.back().reg == regVolume);
+    CHECK(writes.back().value == 0x00);
+    // Through the normal op path: the write floor holds, and no package is longer than
+    // the scheduler's own.
+    CHECK(r.bench.sim.floorViolations == 0);
+    CHECK(r.bench.sim.longestPackage <= sidout::silenceSettleCycles + 19 * sidout::sequenceWriteGap);
+    CHECK(r.bench.sim.mostInUnit <= SimDevice::pendingCap);
+    CHECK(r.bench.sim.writesDropped == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+    CHECK_FALSE(r.bench.sim.hasUnsent());
+}
+
+TEST_CASE("sidout: service: a socket's Test borrows the ticked entry's idle unit and gives it back")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.service.status().opens == 1);
+
+    sidout::SidOutTest test = toneTest(1);
+    test.id = "cafe0001";
+    r.service.requestTest(test);
+    const sidout::SidOutTestResult result = waitForTest(r, 1);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    // Let go of in silence, opened for the test's socket, then opened again with the
+    // entry's own sockets: the whole open sequence, which resets them.
+    REQUIRE(r.waitFor([](const SidOutStatus& status) { return status.opens == 2; }));
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 3);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 2);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{true, true, false, false});
+    CHECK(r.bench.writeCount(1, regControl1) >= 2);
+    CHECK(r.bench.lastValue(1, regControl1) == std::optional<std::uint8_t>(0x00));
+
+    // A socket the unit hasn't got.
+    r.service.requestTest(toneTest(4));
+    CHECK(waitForTest(r, 2).message == "no such socket");
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 3);
+
+    r.service.shutdown();
+    CHECK(r.bench.sim.floorViolations == 0);
+    checkSilent(r.bench);
+}
+
+TEST_CASE("sidout: service: a quit cuts a socket's Test short, in silence")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    r.service.requestTest(toneTest(0));
+    // The gate is on: the note sounds.
+    REQUIRE(r.waitForWrites(0, regControl1, 1));
+    const auto before = std::chrono::steady_clock::now();
+    r.service.shutdown();
+    const auto took = std::chrono::steady_clock::now() - before;
+    if (realtimeChecks()) {
+        CHECK(took < 600ms);  // not the rest of the second
+    }
+    CHECK(r.service.status().test.state == sidout::SidOutTestState::Passed);
+    const std::vector<ExecutedWrite> writes = r.bench.executed();
+    REQUIRE(!writes.empty());
+    CHECK(writes.back().reg == regVolume);
+    CHECK(writes.back().value == 0x00);
+    CHECK(r.bench.lastValue(0, regControl1) == std::optional<std::uint8_t>(0x00));
+    CHECK(r.bench.sim.floorViolations == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+}
+
+TEST_CASE("sidout: service: no socket Test while a tune plays")
+{
+    PlayingRig r;
+    SidOutService& service = r.service();
+    service.setConfig(activeConfig());
+    REQUIRE(service.waitForState(ServiceState::Ready, 5s));
+    r.player().load(makeSweepPsid());
+    REQUIRE(service.waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitForWrites(0, 0x00, 10));
+    const int opens = r.bench().locked([&] { return r.bench().opens; });
+
+    sidout::SidOutTest test = toneTest(0);
+    test.id = "cafe0001";
+    service.requestTest(test);
+    const sidout::SidOutTestResult result = waitForTest(r.s, 1);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "a tune is playing: stop it first");
+    // The tune was left alone.
+    CHECK(service.status().state == ServiceState::Playing);
+    CHECK(r.bench().locked([&] { return r.bench().opens; }) == opens);
+    CHECK(r.bench().locked([&] { return r.bench().closes; }) == 0);
+
+    // The row's Test still works: a status read beside the tune.
+    test.kind = sidout::SidOutTestKind::Status;
+    service.requestTest(test);
+    CHECK(waitForTest(r.s, 2).state == sidout::SidOutTestState::Passed);
+    CHECK(service.status().state == ServiceState::Playing);
+    CHECK(r.bench().locked([&] { return r.bench().closes; }) == 0);
+}
+
 TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration")
 {
     UsbSidDeviceSettings first;

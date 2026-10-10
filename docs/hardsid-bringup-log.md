@@ -452,3 +452,54 @@ the user on a 6581.
   sockets 1 and 2 configured.
 - **Not covered**: quit and untick (the log ends with the app still running), a tune
   played to its end, long play, replug, pause and seek (off until #310).
+- **Quit** (01:42, the same session): "closed HardSID 4U, every socket silent with
+  $18 = 0 (66 ms)", then inactive. The quit path works; untick is still not covered.
+
+## Run 19 — 2026-10-11 — `drift a` for 10 minutes: the unit's clock against this Mac
+
+- **Why**: every clock figure so far is from 30 s or less (± a few hundred ppm). The
+  default `clockPpm` needs a longer run. Speaker off (user), so silent or not is moot;
+  variant a sends delays only anyway.
+- **Plan**: `hardsid_probe drift --variant a --packages 40000` (15 ms each, 600 s). No
+  USB journal. Output to the session scratchpad, the figures copied here.
+- **Expect**: about +560 ppm (run 14–16), now to ± 10 ppm or so. A host stall shows as
+  a run reading far slow; then repeat.
+- **Result**: PASS. 40,000 packages in 600.015 s, never empty, no timeout, 7–8 packages
+  in the unit throughout. **999,954.0 device cycles per host second: −46 ppm against
+  1 MHz**, good to about ± 66 ppm by the tool's worst-case bound (longest gap between
+  two status reads 19.8 ms; the real error over 600 s is nearer ± 35 ppm).
+- **Conclusion**: the unit's clock is 1 MHz within what this Mac can tell. The
+  "+560 ppm" of runs 14–16 was short-run noise (30 s, ± a few hundred ppm). The
+  default `clockPpm` stays 0; −46 ppm is 2.8 ms a minute, which the drift trim absorbs.
+
+## Run 20 — 2026-10-11 — the Output tab's paths on the unit (#309), by debug actions
+
+- **What is new on the unit**: the row Test of an unticked entry (open with no socket,
+  status read, close), the socket test tone (1 s of A4 sawtooth, then silence), the
+  tick and untick from the UI's command path, a Test while a tune plays, a second
+  ticked entry waiting. No new USB call: all through `SidDevice`.
+- **Plan**: the Debug build with `FLIPSID_PREF_DIR` in the session scratchpad (the
+  user's settings are not used), entry "4U 6581" unticked, one tune on the command
+  line (Commando). Actions by SIGUSR2 to our own pid: `usbsid:check`, `usbsid:test:1`,
+  `usbsid:test:2`, `usbsid:on`, 12 s of play, `usbsid:check`, `usbsid:test:1` (must be
+  refused), `stop`, `usbsid:test:1`, `play`, `usbsid:off`, `quit`. Speaker off (user);
+  the record is the scratch log's `sid out:` lines and one screenshot while playing.
+- **Expect**: each test "passed"; the refusal "a tune is playing"; Playing with
+  underruns 0; "closed ... every socket silent" at the untick.
+- **Result** (02:23–02:24): PASS, every step as expected, no warning beyond the two
+  planned ones.
+  - Row Test, unticked: passed in 10 ms. Socket tones 1 and 2: 1.09 s each, passed.
+  - Tick: opened in 10 ms, Ready; the second ticked entry showed "Waiting".
+  - Playing: queue 99–102 ms, late 0, underruns 0, timeouts 0. Row Test while playing:
+    passed, no glitch in the counters. Socket Test while playing: refused, "a tune is
+    playing: stop it first".
+  - Socket Test with the row ticked and stopped: unit let go (silent, 43 ms), tone,
+    reopened in 8 ms, next tune played.
+  - **Untick while playing: "closed, every socket silent with $18 = 0" in 47 ms.** That
+    covers the untick path.
+  - Screenshot while playing: state, plan with the SID's name, health line and the
+    last test result all on the row.
+- **Seen**: after the tick, a tune already playing reached the unit 4.9 s later (Debug
+  build, tune at 0:15). Probably the session being rebuilt and run forward to the
+  position; to be measured in the Release build under #310 (seek on the unit).
+- **Not covered**: by ear (speaker off), the editor by hand, keyboard in the list.

@@ -9,6 +9,7 @@
 #include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
 #include <flipsid/profiles/profile_store.h>
+#include <flipsid/ui/device_list.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
@@ -1570,7 +1571,8 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         }
         itemTooltip("Off, flipSID's own audio is silent while the emulation keeps running for "
                     "the time, the song ends and the visuals: for listening to an Ultimate "
-                    "device only. Mute and the volume stay as they are.");
+                    "device or a HardSID only. Mute and the volume stay as they are, and "
+                    "neither reaches those devices.");
         ImGui::EndTable();
     }
 
@@ -1603,7 +1605,7 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
             commands.reopenOutput = true;
         }
     }
-    drawUltimateDevices(output, commands);
+    drawOutputDevices(output, commands);
     ImGui::End();
 }
 
@@ -1617,6 +1619,53 @@ std::vector<UltimateDeviceSettings> devicesOf(const OutputView& output)
         devices.push_back(*device.settings);
     }
     return devices;
+}
+
+std::vector<UsbSidDeviceSettings> usbSidDevicesOf(const OutputView& output)
+{
+    std::vector<UsbSidDeviceSettings> devices;
+    devices.reserve(output.usbSidDevices.size());
+    for (const OutputView::UsbSidDevice& device : output.usbSidDevices) {
+        devices.push_back(*device.settings);
+    }
+    return devices;
+}
+
+const char* nameOf(const UltimateDeviceSettings& device)
+{
+    return device.name.empty() ? device.host.c_str() : device.name.c_str();
+}
+
+const char* nameOf(const UsbSidDeviceSettings& device)
+{
+    return device.name.empty() ? "HardSID 4U" : device.name.c_str();
+}
+
+// The device list's rows in order: the Ultimates, then the USB SID devices.
+const std::string& deviceIdAt(const OutputView& output, std::size_t row)
+{
+    const std::size_t ultimates = output.ultimateDevices.size();
+    return row < ultimates ? output.ultimateDevices[row].settings->id
+                           : output.usbSidDevices[row - ultimates].settings->id;
+}
+
+void textIn(const ImVec4& color, std::string_view text)
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    textWrapped(text);
+    ImGui::PopStyleColor();
+}
+
+void stateLabel(std::string_view state, bool problem)
+{
+    if (state.empty()) {
+        return;
+    }
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Text, problem ? widgets::errorColor()
+                                                 : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextUnformatted(state.data(), state.data() + state.size());
+    ImGui::PopStyleColor();
 }
 
 template <std::size_t N>
@@ -1641,101 +1690,450 @@ std::string trimmed(const char* text)
 
 } // namespace
 
-void MainWindow::drawUltimateDevices(const OutputView& output, Commands& commands)
+void MainWindow::addUsbSidDevice()
+{
+    usbSidEdit_ = UsbSidDeviceSettings{};
+    usbSidEditIsNew_ = true;
+    usbSidEditOpen_ = true;
+}
+
+void MainWindow::editUsbSidDevice(const UsbSidDeviceSettings& device)
+{
+    usbSidEdit_ = device;
+    usbSidEditIsNew_ = false;
+    usbSidEditOpen_ = true;
+}
+
+void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
 {
     ImGui::Spacing();
-    ImGui::SeparatorText("Ultimate devices");
-    if (output.ultimateDevices.empty()) {
-        textWrapped("Plays the tunes on a real C64 with a 1541 Ultimate-II+, or on an "
-                    "Ultimate 64, as well as here.");
+    ImGui::SeparatorText("Output devices");
+    const std::size_t ultimates = output.ultimateDevices.size();
+    const std::size_t usbSids = output.usbSidDevices.size();
+    const std::size_t count = ultimates + usbSids;
+    if (count == 0) {
+        textWrapped("Plays the tunes on real hardware as well as here: on a C64 with a 1541 "
+                    "Ultimate-II+ or on an Ultimate 64 over the network, or on the SID chips "
+                    "of a HardSID 4U over USB.");
     }
-    for (std::size_t i = 0; i < output.ultimateDevices.size(); ++i) {
-        const OutputView::UltimateDevice& device = output.ultimateDevices[i];
-        const UltimateDeviceSettings& settings = *device.settings;
-        ImGui::PushID(static_cast<int>(i));
-        bool active = settings.active;
-        if (ImGui::Checkbox("##active", &active)) {
-            std::vector<UltimateDeviceSettings> devices = devicesOf(output);
-            devices[i].active = active;
-            commands.ultimateDevices = std::move(devices);
+
+    // A row just added is the selected one, as soon as the list has it.
+    if (deviceAdded_) {
+        const std::size_t now = deviceAdded_->usbSid ? usbSids : ultimates;
+        if (now > deviceAdded_->count) {
+            deviceSelected_ = deviceIdAt(output, deviceAdded_->usbSid ? count - 1 : ultimates - 1);
+            deviceScroll_ = true;
+            deviceAdded_.reset();
+        } else if (now < deviceAdded_->count) {
+            deviceAdded_.reset();
         }
-        itemTooltip(active ? "Tunes play on this device. Click to stop sending them."
-                           : "Click to play the tunes on this device too.");
-        ImGui::SameLine();
-        ImGui::TextUnformatted(settings.name.empty() ? settings.host.c_str()
-                                                     : settings.name.c_str());
-        if (!device.state.empty()) {
-            ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_Text, device.problem
-                                                     ? widgets::errorColor()
-                                                     : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextUnformatted(device.state.data(), device.state.data() + device.state.size());
-            ImGui::PopStyleColor();
+    }
+    std::optional<std::size_t> selected;
+    for (std::size_t row = 0; row < count; ++row) {
+        if (!deviceSelected_.empty() && deviceIdAt(output, row) == deviceSelected_) {
+            selected = row;
         }
-        ImGui::Indent();
-        std::string facts = settings.host;
-        if (!settings.product.empty()) {
-            facts += ", " + settings.product;
+    }
+    if (!selected) {
+        deviceSelected_.clear(); // its row is gone
+    }
+
+    // A child, so that the list has a keyboard focus of its own: its keys are the list's
+    // while a click or Tab has put the focus in it, and the panel's other controls keep
+    // theirs. Flattened: Tab walks through it like the rest of the panel.
+    if (count != 0) {
+        if (ImGui::BeginChild("##outputDevices", ImVec2(0.0f, 0.0f),
+                              ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened)) {
+            // The list's keys (memory rule: arrows, Page Up and Down, Home and End). One row
+            // is selected, so Shift has no range to extend; the rows stay in the order
+            // they were added, so Alt has nothing to move.
+            // Flattened, the child shares the panel's focus scope, so the focus is asked
+            // for as well: a click on a row or Tab onto one of its controls gives it.
+            const bool focused = ImGui::IsWindowFocused();
+            constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
+            const std::pair<ImGuiKey, ListMove> keys[] = {
+                {ImGuiKey_UpArrow, ListMove::Up},       {ImGuiKey_DownArrow, ListMove::Down},
+                {ImGuiKey_PageUp, ListMove::PageUp},    {ImGuiKey_PageDown, ListMove::PageDown},
+                {ImGuiKey_Home, ListMove::Home},        {ImGuiKey_End, ListMove::End},
+            };
+            for (const auto& [key, move] : keys) {
+                if (focused && ImGui::Shortcut(key, repeat)) {
+                    selected = moveListSelection(count, selected, move, devicePageRows_);
+                    deviceSelected_ = deviceIdAt(output, *selected);
+                    deviceScroll_ = true;
+                }
+            }
+            // Enter edits and Delete removes (after asking) the selected row, unless Tab
+            // has put the keyboard on one of the buttons: then the key is that button's.
+            if (focused && selected && !ImGui::GetCurrentContext()->NavCursorVisible) {
+                if (ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter)) {
+                    deviceEditAsked_ = true;
+                }
+                if (ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace)) {
+                    deviceRemoveAsked_ = true;
+                }
+            }
+
+            const ImGuiWindow* list = ImGui::GetCurrentWindow();
+            const ImGuiStyle& style = ImGui::GetStyle();
+            float rowHeight = 0.0f;
+            for (std::size_t row = 0; row < count; ++row) {
+                const std::string& id = deviceIdAt(output, row);
+                const bool isSelected = selected && *selected == row;
+                // The row's own widgets are drawn first; its highlight goes behind them.
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                draw->ChannelsSplit(2);
+                draw->ChannelsSetCurrent(1);
+                ImGui::PushID(id.c_str());
+                ImGui::BeginGroup();
+                if (row < ultimates) {
+                    drawUltimateRow(output, row, commands);
+                } else {
+                    drawUsbSidRow(output, row - ultimates, commands);
+                }
+                ImGui::EndGroup();
+                ImGui::PopID();
+                const ImVec2 min = ImGui::GetItemRectMin();
+                const ImVec2 max = ImGui::GetItemRectMax();
+                const float pad = std::floor(style.ItemSpacing.y * 0.5f);
+                const ImVec2 rowMin(list->WorkRect.Min.x, min.y - pad);
+                const ImVec2 rowMax(list->WorkRect.Max.x, max.y + pad);
+                rowHeight = std::max(rowHeight, rowMax.y - rowMin.y);
+                // A click anywhere on the row, its buttons included, selects it.
+                if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                    ImGui::IsMouseHoveringRect(rowMin, rowMax)) {
+                    deviceSelected_ = id;
+                }
+                if (isSelected) {
+                    draw->ChannelsSetCurrent(0);
+                    draw->AddRectFilled(rowMin, rowMax,
+                                        ImGui::GetColorU32(ImGuiCol_Header, focused ? 1.0f : 0.5f),
+                                        style.FrameRounding);
+                    if (deviceScroll_) {
+                        ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
+                        deviceScroll_ = false;
+                    }
+                }
+                draw->ChannelsMerge();
+            }
+            // A page is what the panel shows, less one row so that a row stays in sight.
+            if (rowHeight > 0.0f && list->ParentWindow != nullptr) {
+                const float shown = list->ParentWindow->InnerRect.GetHeight();
+                devicePageRows_ = static_cast<std::size_t>(
+                    std::max(1.0f, std::floor(shown / rowHeight) - 1.0f));
+            }
         }
-        if (!settings.firmware.empty()) {
-            facts += ", firmware " + settings.firmware;
-        }
-        textDim(facts);
-        if (!device.message.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
-            textWrapped(device.message);
-            ImGui::PopStyleColor();
-        }
-        for (const std::string& warning : device.warnings) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            textWrapped(warning);
-            ImGui::PopStyleColor();
-        }
-        if (ImGui::SmallButton("Edit")) {
-            ultimateEdit_ = settings;
-            ultimateEditIsNew_ = false;
+        ImGui::EndChild();
+    }
+    deviceEditAsked_ = false;
+    deviceRemoveAsked_ = false;
+    deviceScroll_ = false;
+
+    if (ImGui::Button("Add device...")) {
+        ImGui::OpenPopup("##addDevice");
+    }
+    itemTooltip("Add an output device: a 1541 Ultimate-II(+/+L) or an Ultimate 64 by its "
+                "network address, or a HardSID 4U on USB.");
+    if (ImGui::BeginPopup("##addDevice")) {
+        if (ImGui::MenuItem("Ultimate (network)...")) {
+            ultimateEdit_ = UltimateDeviceSettings{};
+            ultimateEditIsNew_ = true;
             ultimateEditOpen_ = true;
         }
-        itemTooltip("Change the device's name, address, password and options.");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Test")) {
-            commands.checkUltimate = settings.id;
+        itemTooltip("A 1541 Ultimate-II(+/+L) or an Ultimate 64: it plays the tune itself, on "
+                    "the C64.");
+        if (ImGui::MenuItem("HardSID 4U (USB)...")) {
+            addUsbSidDevice();
         }
-        itemTooltip("Asks the device what it is (firmware, product). Doesn't touch "
-                              "what it plays.");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Remove")) {
-            ultimateRemove_ = settings.id;
-            ImGui::OpenPopup("##removeUltimate");
-        }
-        itemTooltip("Remove the device from flipSID (after asking).");
-        if (ImGui::BeginPopup("##removeUltimate")) {
-            ImGui::Text("Remove %s?", settings.name.empty() ? settings.host.c_str()
-                                                             : settings.name.c_str());
-            if (ImGui::Button("Remove")) {
-                std::vector<UltimateDeviceSettings> devices = devicesOf(output);
-                devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(i));
-                commands.ultimateDevices = std::move(devices);
-                ultimateRemove_.reset();
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")) {
-                ultimateRemove_.reset();
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::EndPopup();
-        }
-        ImGui::Unindent();
-        ImGui::PopID();
+        itemTooltip("A HardSID 4U: flipSID sends it the tune's SID register writes.");
+        ImGui::EndPopup();
     }
-    if (ImGui::Button("Add device...")) {
-        ultimateEdit_ = UltimateDeviceSettings{};
-        ultimateEditIsNew_ = true;
+    drawUltimateEditor(output, commands);
+    drawUsbSidEditor(output, commands);
+}
+
+// "Remove <name>?" in the row's popup; true when the user said yes.
+bool MainWindow::drawRemovePopup(const char* name)
+{
+    bool remove = false;
+    if (ImGui::BeginPopup("##removeDevice")) {
+        ImGui::Text("Remove %s?", name);
+        if (ImGui::Button("Remove")) {
+            remove = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    return remove;
+}
+
+void MainWindow::drawUltimateRow(const OutputView& output, std::size_t index, Commands& commands)
+{
+    const OutputView::UltimateDevice& device = output.ultimateDevices[index];
+    const UltimateDeviceSettings& settings = *device.settings;
+    const bool isSelected = settings.id == deviceSelected_;
+    bool active = settings.active;
+    if (ImGui::Checkbox("##active", &active)) {
+        std::vector<UltimateDeviceSettings> devices = devicesOf(output);
+        devices[index].active = active;
+        commands.ultimateDevices = std::move(devices);
+    }
+    itemTooltip(active ? "Tunes play on this device. Click to stop sending them."
+                       : "Click to play the tunes on this device too.");
+    ImGui::SameLine();
+    ImGui::TextUnformatted(nameOf(settings));
+    stateLabel(device.state, device.problem);
+    ImGui::Indent();
+    std::string facts = settings.host;
+    if (!settings.product.empty()) {
+        facts += ", " + settings.product;
+    }
+    if (!settings.firmware.empty()) {
+        facts += ", firmware " + settings.firmware;
+    }
+    textDim(facts);
+    if (!device.message.empty()) {
+        textIn(widgets::errorColor(), device.message);
+    }
+    for (const std::string& warning : device.warnings) {
+        textIn(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), warning);
+    }
+    if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
+        ultimateEdit_ = settings;
+        ultimateEditIsNew_ = false;
         ultimateEditOpen_ = true;
     }
-    itemTooltip("Add a 1541 Ultimate-II(+/+L) or an Ultimate 64 by its network address.");
-    drawUltimateEditor(output, commands);
+    itemTooltip("Change the device's name, address, password and options.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Test")) {
+        commands.checkUltimate = settings.id;
+    }
+    itemTooltip("Asks the device what it is (firmware, product). Doesn't touch "
+                          "what it plays.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Remove") || (isSelected && deviceRemoveAsked_)) {
+        ImGui::OpenPopup("##removeDevice");
+    }
+    itemTooltip("Remove the device from flipSID (after asking).");
+    if (drawRemovePopup(nameOf(settings))) {
+        const std::size_t count = output.ultimateDevices.size() + output.usbSidDevices.size();
+        const auto next = rowAfterRemove(count, index);
+        deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
+        std::vector<UltimateDeviceSettings> devices = devicesOf(output);
+        devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(index));
+        commands.ultimateDevices = std::move(devices);
+    }
+    ImGui::Unindent();
+}
+
+void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Commands& commands)
+{
+    const OutputView::UsbSidDevice& device = output.usbSidDevices[index];
+    const UsbSidDeviceSettings& settings = *device.settings;
+    const bool isSelected = settings.id == deviceSelected_;
+    const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    bool active = settings.active;
+    if (ImGui::Checkbox("##active", &active)) {
+        std::vector<UsbSidDeviceSettings> devices = usbSidDevicesOf(output);
+        devices[index].active = active;
+        commands.usbSidDevices = std::move(devices);
+    }
+    itemTooltip(active ? "Tunes play on this device's SID chips. Click to let go of the unit, "
+                         "so that another program can use it."
+                       : "Click to play the tunes on this device's SID chips too. flipSID "
+                         "takes the unit for itself while this is ticked.",
+                "One unit plays at a time: of several ticked entries the first has it.");
+    ImGui::SameLine();
+    ImGui::TextUnformatted(nameOf(settings));
+    stateLabel(device.state, device.problem);
+    ImGui::Indent();
+    textDim(device.facts);
+    if (!device.message.empty()) {
+        textIn(widgets::errorColor(), device.message);
+    }
+    if (!device.plan.empty()) {
+        textIn(dim, device.plan);
+    }
+    if (!device.health.empty()) {
+        textIn(dim, device.health);
+    }
+    for (const std::string& warning : device.warnings) {
+        textIn(dim, warning);
+    }
+    if (!device.test.empty()) {
+        textIn(device.testFailed ? widgets::errorColor() : dim, device.test);
+    }
+    if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
+        editUsbSidDevice(settings);
+    }
+    itemTooltip("Change the device's name, the chip in each socket and each SID's name, and "
+                "test the sockets.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(device.testRunning);
+    if (ImGui::SmallButton("Test")) {
+        commands.checkUsbSid = settings.id;
+    }
+    ImGui::EndDisabled();
+    itemTooltip("Opens the unit and reads its status. Makes no sound and doesn't touch what "
+                "it plays.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Remove") || (isSelected && deviceRemoveAsked_)) {
+        ImGui::OpenPopup("##removeDevice");
+    }
+    itemTooltip("Remove the device from flipSID (after asking).");
+    if (drawRemovePopup(nameOf(settings))) {
+        const std::size_t ultimates = output.ultimateDevices.size();
+        const auto next = rowAfterRemove(ultimates + output.usbSidDevices.size(), ultimates + index);
+        deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
+        std::vector<UsbSidDeviceSettings> devices = usbSidDevicesOf(output);
+        devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(index));
+        commands.usbSidDevices = std::move(devices);
+    }
+    ImGui::Unindent();
+}
+
+void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
+{
+    constexpr const char* popup = "HardSID device";
+    if (usbSidEditOpen_ && usbSidEdit_) {
+        copyText(usbSidName_, usbSidEdit_->name);
+        for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {
+            copyText(usbSidSocketNames_[socket], usbSidEdit_->sids[socket].name);
+        }
+        ImGui::OpenPopup(popup);
+        usbSidEditOpen_ = false;
+    }
+    if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    if (!usbSidEdit_) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    UsbSidDeviceSettings& edit = *usbSidEdit_;
+    // The saved entry's row, for what the service says of it.
+    const OutputView::UsbSidDevice* saved = nullptr;
+    for (const OutputView::UsbSidDevice& device : output.usbSidDevices) {
+        if (!usbSidEditIsNew_ && device.settings->id == edit.id) {
+            saved = &device;
+        }
+    }
+    // One unit at a time, so any entry's tune keeps the sockets busy.
+    const bool playing = std::ranges::any_of(
+        output.usbSidDevices, [](const OutputView::UsbSidDevice& device) { return device.playing; });
+    const bool testing = std::ranges::any_of(
+        output.usbSidDevices, [](const OutputView::UsbSidDevice& device) { return device.testRunning; });
+    const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    const float field = ImGui::GetFontSize() * 18.0f;
+    if (beginDetailsTable("usbSidEdit")) {
+        rowLabel("Name", true);
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(field);
+        ImGui::InputTextWithHint("##name", "e.g. 4U 6581", usbSidName_.data(), usbSidName_.size());
+        itemTooltip("What the device list calls it. One unit can have several entries, each "
+                    "with its own sockets set, to switch between its chips.");
+        // In UsbSidChip's order.
+        const char* chipNames[] = {"Not used", "6581", "8580"};
+        for (std::size_t socket = 0; socket < edit.sockets.size(); ++socket) {
+            ImGui::PushID(static_cast<int>(socket));
+            char label[16];
+            std::snprintf(label, sizeof(label), "Socket %zu", socket + 1);
+            rowLabel(label, true);
+            int chip = static_cast<int>(edit.sockets[socket]);
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+            if (ImGui::Combo("##chip", &chip, chipNames, static_cast<int>(std::size(chipNames)))) {
+                edit.sockets[socket] = static_cast<UsbSidChip>(chip);
+            }
+            itemTooltip("The chip in this socket: nothing can detect it, so set it as the "
+                        "unit is fitted. Not used: the socket is empty or its output isn't "
+                        "cabled, and flipSID never writes to it.",
+                        "A tune plays on a socket of its chip model when there is one.");
+            ImGui::SameLine();
+            // The SID's own name; without one it goes by its socket and chip.
+            char hint[32];
+            if (edit.sockets[socket] == UsbSidChip::None) {
+                std::snprintf(hint, sizeof(hint), "Socket %zu", socket + 1);
+            } else {
+                std::snprintf(hint, sizeof(hint), "Socket %zu (%s)", socket + 1, chipNames[chip]);
+            }
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+            ImGui::InputTextWithHint("##sidName", hint, usbSidSocketNames_[socket].data(),
+                                     usbSidSocketNames_[socket].size());
+            itemTooltip("A name for the SID in this socket, e.g. \"R4AR 3789\" or \"8580R5 "
+                        "warm\". Names needn't differ: flipSID tells the SIDs apart itself.");
+            ImGui::SameLine();
+            // Why the test is off, for its tooltip: a button that is off shows none itself.
+            const char* off = saved == nullptr ? "Off until the device is added: a test needs a "
+                                                 "saved entry."
+                              : playing        ? "Off while the unit plays a tune."
+                              : testing        ? "A test is running."
+                              : edit.sockets[socket] == UsbSidChip::None
+                                  ? "Off while the socket is set to Not used."
+                                  : nullptr;
+            ImGui::BeginDisabled(off != nullptr);
+            if (ImGui::Button("Test")) {
+                commands.testUsbSidSocket =
+                    Commands::SocketTest{edit.id, static_cast<std::uint8_t>(socket)};
+            }
+            ImGui::EndDisabled();
+            if (off == nullptr) {
+                itemTooltip("Plays a tone of about a second on this socket's chip, then "
+                            "silence.");
+            } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip |
+                                            ImGuiHoveredFlags_AllowWhenDisabled) &&
+                       ImGui::BeginTooltip()) {
+                widgets::tooltipText(off);
+                ImGui::EndTooltip();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + field * 1.5f);
+    if (saved != nullptr && !saved->test.empty()) {
+        textIn(saved->testFailed ? widgets::errorColor() : dim, saved->test);
+    }
+    if (std::ranges::all_of(edit.sockets, [](UsbSidChip chip) { return chip == UsbSidChip::None; })) {
+        textIn(dim, "With no socket set the device can't play.");
+    }
+    ImGui::PopTextWrapPos();
+    if (ImGui::Button(usbSidEditIsNew_ ? "Add" : "Save")) {
+        edit.name = trimmed(usbSidName_.data());
+        for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {
+            edit.sids[socket].name = trimmed(usbSidSocketNames_[socket].data());
+        }
+        std::vector<UsbSidDeviceSettings> devices = usbSidDevicesOf(output);
+        if (usbSidEditIsNew_) {
+            deviceAdded_ = DeviceAdded{true, devices.size()};
+            devices.push_back(edit); // the app gives it an id
+        } else {
+            for (UsbSidDeviceSettings& device : devices) {
+                if (device.id == edit.id) {
+                    device = edit;
+                }
+            }
+        }
+        commands.usbSidDevices = std::move(devices);
+        usbSidEdit_.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    itemTooltip(usbSidEditIsNew_ ? "Adds the device to the list, not ticked yet."
+                                 : "Keeps the changes. Other sockets with a chip make flipSID "
+                                   "open the unit again.");
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        usbSidEdit_.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    itemTooltip("Closes this without changing the device (Esc).");
+    ImGui::EndPopup();
 }
 
 void MainWindow::drawUltimateEditor(const OutputView& output, Commands& commands)
@@ -1817,6 +2215,7 @@ void MainWindow::drawUltimateEditor(const OutputView& output, Commands& commands
         edit.password = ultimatePassword_.data();
         std::vector<UltimateDeviceSettings> devices = devicesOf(output);
         if (ultimateEditIsNew_) {
+            deviceAdded_ = DeviceAdded{false, devices.size()};
             devices.push_back(edit); // the app gives it an id
         } else {
             for (UltimateDeviceSettings& device : devices) {

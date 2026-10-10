@@ -20,6 +20,7 @@
 #include "command_line.h"
 #include "device_policy.h"
 #include "display_link.h"
+#include "sid_out_view.h"
 
 #include <flipsid/library/library_service.h>
 #include <flipsid/library/song_lengths.h>
@@ -336,6 +337,12 @@ private:
     // USB SID hardware as an output (app_sid_out.cpp, DESIGN §7.3): the SID-out service,
     // made when a HardSID entry is first ticked and kept until quit.
     void applySidOutDevices();     // settings_ to the service; after the audio
+    void applySidOutCommands(const ui::Commands& commands); // the Output tab's rows and editor
+    void changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices);
+    void testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::uint8_t socket);
+    bool ensureSidOut();           // the service, made for the first ticked entry or test
+    void updateSidOut();           // the service's status, for the rows; once a loop
+    void fillSidOutView(ui::OutputView& view) const;
     void stopSidOut();             // on quit: silence and close, before the player goes
     void releaseSidOut();          // after the player: the service owns the stream it wrote
     bool sidOutActive() const;     // an entry is ticked: no pause, no seek (until #310)
@@ -412,6 +419,13 @@ private:
     std::vector<ultimate::DeviceStatus> ultimateStatus_; // as of the last updateUltimate()
     std::unique_ptr<sidout::SidOutService> sidOut_;
     bool sidOutActive_ = false;
+    bool sidOutAttached_ = false;        // the player writes the service's stream
+    std::string sidOutDriven_;           // the entry the service plays through; empty: none
+    std::string sidOutDriver_;           // and its name, for the entries that wait
+    sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
+    // outputView()'s: the rows' texts, and the views that point into them.
+    mutable std::vector<UsbSidRowText> sidOutRows_;
+    mutable std::vector<ui::OutputView::UsbSidDevice> sidOutViews_;
     mutable std::vector<ui::OutputView::UltimateDevice> ultimateViews_; // outputView()'s
     // What was sent to the devices, and whether the emulation waits for them.
     struct UltimateSync {
@@ -538,6 +552,9 @@ private:
     // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), output (the Output
     // panel to the front), ultimate:on / ultimate:off (every Ultimate device's checkbox),
     // usbsid:on / usbsid:off (every USB SID entry's, which claims or lets go of the unit),
+    // usbsid:check (the first entry's Test: a status read), usbsid:test:<n> (a tone on its
+    // socket n, 1-4), usbsid:new and usbsid:edit (the HardSID editor, for a new entry or
+    // the first one),
     // answer:stop / answer:keep / answer:cancel (the Ultimate question; :remember after
     // stop or keep ticks "Remember this choice"), quit (File > Quit), playlistfilter (the
     // Playlist's filter box gets the focus), type:<text> (SDL text events, as typed),

@@ -3,6 +3,7 @@
 #include <flipsid/sidout/sid_out_service.h>
 
 #include <flipsid/log/log.h>
+#include <flipsid/sidout/sequences.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -166,6 +167,18 @@ void SidOutService::setConfig(const SidOutConfig& config)
     provider_->wake();
 }
 
+void SidOutService::requestTest(const SidOutTest& test)
+{
+    {
+        std::lock_guard lock(mutex_);
+        if (quit_) {
+            return;
+        }
+        testWanted_ = test;
+    }
+    provider_->wake();
+}
+
 SidOutStatus SidOutService::status() const
 {
     std::lock_guard lock(mutex_);
@@ -205,6 +218,7 @@ void SidOutService::run()
     std::int64_t budgetNs = 0;
     for (;;) {
         std::optional<SidOutConfig> change;
+        std::optional<SidOutTest> test;
         {
             std::lock_guard lock(mutex_);
             if (quit_) {
@@ -215,9 +229,13 @@ void SidOutService::run()
                 change = wanted_;
                 configDirty_ = false;
             }
+            test = std::exchange(testWanted_, std::nullopt);
         }
         if (change) {
             applyConfig(*change);
+        }
+        if (test) {
+            runTest(*test);
         }
 
         std::int64_t nowNs = now();
@@ -237,15 +255,7 @@ void SidOutService::run()
             }
         } else if (open_ && events.left) {
             // A scheduler with nothing to play makes no device call that would notice.
-            if (isClosed(device_->poll())) {
-                logWarn("sid out: the unit was unplugged");
-                device_->close();
-                scheduler_->deviceClosed();
-                open_ = false;
-                failures_ = 0;
-                retryAtNs_ = nowNs + notConnectedRetryNs;
-                setState(ServiceState::NotConnected);
-            }
+            pollOpenUnit(nowNs);
         }
         if (open_) {
             tickDevice(nowNs);
@@ -271,6 +281,23 @@ void SidOutService::run()
     }
     scheduler_.reset();
     device_ = nullptr;
+}
+
+// One status read of the open unit, outside the scheduler's own. False when that found it
+// gone: the unit is closed then, and looked for again.
+bool SidOutService::pollOpenUnit(std::int64_t nowNs)
+{
+    if (!isClosed(device_->poll())) {
+        return true;
+    }
+    logWarn("sid out: the unit was unplugged");
+    device_->close();
+    scheduler_->deviceClosed();
+    open_ = false;
+    failures_ = 0;
+    retryAtNs_ = nowNs + notConnectedRetryNs;
+    setState(ServiceState::NotConnected);
+    return false;
 }
 
 void SidOutService::applyConfig(const SidOutConfig& config)
@@ -355,7 +382,7 @@ void SidOutService::tryOpen()
         retryAtNs_ = now() + notConnectedRetryNs;
         return;
     }
-    if (unit.device != device_) {
+    if (unit.device != device_ || !scheduler_) {
         // The scheduler is bound to its device: 1 MB of backlog, allocated here once a unit.
         scheduler_.reset();
         device_ = unit.device;
@@ -488,6 +515,238 @@ void SidOutService::closeDevice(std::int64_t deadlineNs)
     }
 }
 
+// --- Tests ------------------------------------------------------------------------------
+
+bool SidOutService::quitAsked() const
+{
+    std::lock_guard lock(mutex_);
+    return quit_;
+}
+
+void SidOutService::endTest(bool passed, std::string message)
+{
+    test_.state = passed ? SidOutTestState::Passed : SidOutTestState::Failed;
+    test_.message = std::move(message);
+    if (passed) {
+        logInfo("sid out: test passed (%s)", test_.unit.c_str());
+    } else {
+        logWarn("sid out: test failed: %s", test_.message.c_str());
+    }
+    publish();
+    changed_.notify_all();
+    if (onChange_) {
+        onChange_();
+    }
+}
+
+void SidOutService::runTest(const SidOutTest& test)
+{
+    const bool tone = test.kind == SidOutTestKind::Tone;
+    test_ = SidOutTestResult{test_.serial + 1, SidOutTestState::Running, test.kind, test.id,
+                             test.socket, {}, {}};
+    if (tone) {
+        logInfo("sid out: test of %s: a tone on socket %u", test.name.c_str(), test.socket + 1u);
+    } else {
+        logInfo("sid out: test of %s: a status read", test.name.c_str());
+    }
+    publish();
+    if (onChange_) {
+        onChange_();
+    }
+
+    if (tone && test.socket >= maxSockets) {
+        endTest(false, "no such socket");
+        return;
+    }
+    if (open_ && test.port != config_.port) {
+        // One transport at a time: finding another unit would take this one away.
+        endTest(false, "another HardSID entry has its unit open: untick that one first");
+        return;
+    }
+    if (tone && open_ && sounding(scheduler_->status().state)) {
+        endTest(false, "a tune is playing: stop it first");
+        return;
+    }
+    if (open_ && !tone) {
+        // The ticked entry's unit: one status read beside the scheduler's own.
+        test_.unit = unit_;
+        if (pollOpenUnit(now())) {
+            endTest(true, {});
+        } else {
+            endTest(false, "not connected");
+        }
+        return;
+    }
+
+    // In an open and close of the test's own.
+    const std::int64_t budgetNs =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(sidOutShutdownBudget).count();
+    bool reopen = false;
+    if (open_) {
+        logInfo("sid out: letting go of %s for the test", unit_.c_str());
+        closeDevice(now() + budgetNs);
+        reopen = true;
+    }
+    const auto again = [&] {
+        // The ticked entry gets its unit back, or one more try at it.
+        if (config_.active && !open_) {
+            failures_ = 0;
+            retryAtNs_ = std::max<std::int64_t>(now(), 1);
+        }
+    };
+    if (!providerStarted_) {
+        std::string error;
+        if (providerFailed_ || !provider_->start(error)) {
+            providerFailed_ = true;
+            endTest(false, error.empty() ? std::string("the USB layer didn't start")
+                                         : "the USB layer didn't start: " + error);
+            return;
+        }
+        providerStarted_ = true;
+    }
+    UnitInfo unit = provider_->find(test.port);
+    test_.unit = unit.description;
+    if (unit.presence == UnitPresence::Present && unit.device != nullptr
+        && unit.device != device_) {
+        // Another unit than the scheduler was bound to: tryOpen() makes a new one.
+        scheduler_.reset();
+        device_ = unit.device;
+    }
+    if (unit.presence == UnitPresence::Unsupported) {
+        endTest(false, unit.description + " isn't supported yet");
+        return;
+    }
+    if (unit.presence == UnitPresence::Absent || unit.device == nullptr) {
+        if (reopen) {
+            again();
+        }
+        endTest(false, "not connected");
+        return;
+    }
+    if (config_.active && test.port == config_.port && !unit.description.empty()) {
+        unit_ = unit.description;
+    }
+
+    SocketMask mask{};
+    if (tone) {
+        mask[test.socket] = true;
+    }
+    DeviceResult result = device_->open(mask);
+    if (result == DeviceResult::Ok) {
+        result = tone ? playTone(test.socket) : device_->poll();
+    }
+    std::string why;
+    if (result == DeviceResult::InUse) {
+        why = "another program has the unit";
+    } else if (result == DeviceResult::Gone) {
+        why = "not connected";
+    } else if (result != DeviceResult::Ok) {
+        why = provider_->failureText();
+        if (why.empty()) {
+            why = resultName(result);
+        }
+    }
+    device_->close();
+    if (result == DeviceResult::Ok || reopen) {
+        again();
+    }
+    endTest(result == DeviceResult::Ok, std::move(why));
+}
+
+// Submits and flushes `ops`, waiting out Busy and lone timeouts until the deadline.
+DeviceResult SidOutService::sendAll(std::span<const DeviceOp> ops, std::int64_t deadlineNs)
+{
+    std::size_t offset = 0;
+    for (;;) {
+        DeviceResult result = DeviceResult::Ok;
+        if (offset < ops.size()) {
+            const SubmitResult sent = device_->submit(ops.subspan(offset));
+            offset += sent.accepted;
+            result = sent.result;
+        }
+        if (result == DeviceResult::Ok) {
+            result = device_->flush();
+        }
+        if (result == DeviceResult::Ok || isClosed(result) || now() >= deadlineNs) {
+            return result;
+        }
+        std::this_thread::sleep_for(closePoll);
+    }
+}
+
+// The note, a second of it a package at a time, and the silence. The unit is open with
+// this socket alone, so it was reset. Whatever goes wrong on the way, the silence is still
+// sent while the unit is there; a quit cuts the note short.
+DeviceResult SidOutService::playTone(std::uint8_t socket)
+{
+    constexpr std::int64_t sendLimitNs = 500'000'000;
+    const std::int64_t startNs = now();
+    const OpSequence on = testToneSequence(socket);
+    DeviceResult result = sendAll(on.span(), startNs + sendLimitNs);
+    bool cut = false;
+    for (std::uint64_t left = testToneCycles; result == DeviceResult::Ok && left != 0 && !cut;) {
+        const auto span = static_cast<std::uint32_t>(
+            std::min<std::uint64_t>(left, testTonePackageCycles));
+        const DeviceOp hold = delayOp(span);
+        result = sendAll(std::span<const DeviceOp>(&hold, 1), now() + sendLimitNs);
+        if (result != DeviceResult::Ok) {
+            break;
+        }
+        left -= span;
+        // A short queue, so that a quit ends the note within a few packages.
+        for (;;) {
+            if (quitAsked()) {
+                cut = true;
+                break;
+            }
+            const std::int64_t nowNs = now();
+            const DeviceResult polled = device_->poll();
+            if (isClosed(polled)) {
+                result = polled;
+                break;
+            }
+            if (polled == DeviceResult::Ok
+                && device_->sentCycles() - device_->position() < testToneQueueCycles) {
+                break;
+            }
+            if (nowNs - startNs >= testToneLimitNs) {
+                result = DeviceResult::Timeout;
+                break;
+            }
+            std::this_thread::sleep_for(closePoll);
+        }
+    }
+    if (isClosed(result)) {
+        return result;
+    }
+    if (cut || result != DeviceResult::Ok) {
+        device_->abort();
+    }
+    SocketState state;
+    state.socket = socket;
+    state.control[0] = testToneControl;
+    const OpSequence silence =
+        silenceSequence(std::span<const SocketState>(&state, 1), VolumeRegister::Zero);
+    DeviceResult silenced = sendAll(silence.span(), now() + sendLimitNs);
+    // The silence is about 41 ms of the unit's time, behind what is left of the note.
+    for (const std::int64_t deadlineNs = now() + sendLimitNs; silenced == DeviceResult::Ok;) {
+        const DeviceResult polled = device_->poll();
+        if (isClosed(polled)) {
+            silenced = polled;
+        } else if (polled == DeviceResult::Ok && device_->queueEmpty()) {
+            break;
+        } else if (now() >= deadlineNs) {
+            silenced = DeviceResult::Timeout;
+        } else {
+            std::this_thread::sleep_for(closePoll);
+        }
+    }
+    if (silenced != DeviceResult::Ok) {
+        logWarn("sid out: the test tone's silence wasn't confirmed: %s", resultName(silenced));
+    }
+    return result != DeviceResult::Ok ? result : silenced;
+}
+
 // --- Status and log ---------------------------------------------------------------------
 
 void SidOutService::setState(ServiceState state, std::string message)
@@ -526,6 +785,9 @@ void SidOutService::publish()
     published_.scheduler = scheduler_ ? scheduler_->status() : SchedulerStatus{};
     published_.lostRecords = stream_->lostRecords();
     published_.opens = opens_;
+    if (!(published_.test == test_)) {
+        published_.test = test_;
+    }
     const std::int64_t spanNs = meterAnchored_ ? meterEndNs_ - meterAnchorNs_ : 0;
     if (spanNs >= 1'000'000'000) {
         published_.measuredSeconds = static_cast<double>(spanNs) / 1e9;

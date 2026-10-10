@@ -2738,7 +2738,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open, import and export dialogs': the last folder any of them used, #319), `panels` (open or closed by name), `window` (size, position, maximized) |
 | `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
-| `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four of "6581"/"8580"/"none"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and the generator, today file-local in `app_ultimate.cpp` and checking only the Ultimates, moves out and checks both (#309). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is stored and not used before #313. There is no switch for the whole group: libusb and its thread start only when an entry exists |
+| `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four; each "6581"/"8580"/"none", or since #309 `{id, name, chip}` for an installed SID with its own id and name, §7.3 "The Output tab as built"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and both generators check both lists (#309: `finishUsbSidDevices()` for USB SID entries and their SIDs, `newDeviceId()` in `app_ultimate.cpp` for Ultimates). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is stored and not used before #313. There is no switch for the whole group: libusb and its thread start only when an entry exists |
 
 - **Reading** is forgiving **[PROPOSED]**:
   - A missing member, or one of the wrong type or out of range, keeps its default and is
@@ -4073,7 +4073,7 @@ A future feature (user request 2026-10-10) **[PROPOSED]**:
   documentation: a 2-byte sequence number and 192 stereo 16-bit samples per packet) and
   the sample rates (about 48 kHz, tied to the PAL or NTSC clock).
 
-### 7.3 USB SID devices: HardSID 4U (#261, #262, #291–#316)
+### 7.3 USB SID devices: HardSID 4U (#261, #262, #291–#316, #329)
 
 #### Scope and status
 
@@ -4094,8 +4094,11 @@ stream (#295), the write tee (#296) and the player's side of both (#299, "The pl
 side as built" below); the scheduler, `SidDevice` and the first socket plan (#308, "The
 scheduler as built" below), tested against a simulated unit only; the settings group
 (#294), the service, the HardSID provider and the app's lifecycle (#262, "The service as
-built" below), tested with a fake provider and **not run on the hardware yet**. Not
-built: the Output tab's rows and editor (#309) and what the later tasks add.
+built" below), tested with a fake provider and **not run on the hardware yet**; the
+Output tab's rows, editor, Test buttons and health line (#309, "The Output tab as built"
+below), tested without a window, seen once in a screenshot with no entry ticked, and
+**not run on the hardware**.
+Not built: what the later tasks add.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
 driven by the host with cycle-stamped register writes:
@@ -4222,7 +4225,8 @@ settings switch and no separate "SID hardware" section.
 - **Other ways to compare chips**: "Compare with" a profile of the other model moves
   the tune to the other socket; "Play on" picks among chips of one model (the user's
   three 6581s).
-- Debug actions (debug builds only): `usbsid:on`, `usbsid:off`, `usbsid:test:<n>`.
+- Debug actions (debug builds only): `usbsid:on`, `usbsid:off`, `usbsid:test:<n>`; since
+  #309 also `usbsid:check`, `usbsid:new` and `usbsid:edit`.
 
 #### Modules and data flow
 
@@ -4633,13 +4637,13 @@ unit and a real `Player` on the null audio backend (`sidout_service_test.cpp`).
   its stream to the player and sets the configuration; the service then stays until
   quit. On quit: `shutdown()` right after the Ultimates', then the player, then the
   service with its stream. `~App` does the same.
-- **Switching it on before the Output tab exists (#309)**: by hand in `settings.json`
-  (`docs/hardsid-usb.md`, "Trying it in the app"), read at startup. Debug builds have
-  the actions `usbsid:on` and `usbsid:off`, which tick every entry. No command-line
-  switch: the command line has none for any setting.
+- **Switching it on**: the Output tab since #309 (below). By hand in `settings.json`
+  still works (`docs/hardsid-usb.md`, "Trying it in the app"), read at startup. Debug
+  builds have the actions `usbsid:on` and `usbsid:off`, which tick every entry. No
+  command-line switch: the command line has none for any setting.
 - **Pause and seek** are off while an entry is ticked, as "Device model" says, through
-  `App::sidOutActive()` beside `ultimateActive()`. The tooltips still name the Ultimate
-  only (#309).
+  `App::sidOutActive()` beside `ultimateActive()`. The tooltips name both kinds since
+  #309.
 
 Where it differs from the text above:
 
@@ -4656,6 +4660,142 @@ both lists and the texts that name both kinds (#309); lifting the pause and seek
 work already); the unplug notice and pausing the player, sleep, App Nap and the null
 audio device (#312), so today a tune needs a running audio device to play on the unit;
 `playOn` (#313: stored, not used).
+
+#### The Output tab as built (#309)
+
+Built on 2026-10-11 as view glue over the service, plus two test requests in it. Tested
+with doctest (the rows' texts, the list model, whole frames of the panel drawn without a
+window, the requests against the simulated unit). Seen on a screen once, in a debug
+build's screenshot with a scratch settings directory and no entry ticked: the list with
+both kinds and the editor. **Not seen**: a ticked row's states, the plan, the health
+line, a test result, the selection highlight. **Never run on the hardware**: checklist
+step 15 "again" is its first contact.
+
+- **One list**, "Output devices": Ultimates first, then USB SID entries
+  (`MainWindow::drawOutputDevices()`). "Add device..." opens a two-item menu for the
+  kind. The empty list's text, the "Play through this computer" tooltip and the pause
+  and seek tooltips name both kinds.
+- **A HardSID row**: checkbox, name ("HardSID 4U" when empty), state; the facts line
+  (`HardSID 4U, USB 0-1.2, sockets 6581 6581 - -`; the USB part once the unit was found,
+  by the service or by a Test); the service's reason in the error colour; the tune's
+  plan (`SID 1 (6581) on socket 1: R4AR 3789`); the health line while it plays; warnings
+  (a chip on a socket of the other model, a chip with no socket, no socket set, another
+  entry has the unit); the last test's result; Edit, Test, Remove.
+- **The health line** has the figures of the service's 5 s log line, read from
+  `SidOutStatus` every loop and drawn with the player's own frames: `Clock 999718.2 Hz
+  over 42 s, queue 98 ms, drift -120 cycles, trim 4; writes 123456, late 0, underruns 0,
+  busy 3, timeouts 0, aborts 1, dropped 0, lost 0`. "Dropped" is dropped records plus
+  backlog overflows; "lost" is the stream's.
+- **States**: the service's seven, for the entry it drives; "Waiting" for another ticked
+  entry, with "One unit plays at a time: X has it". Ticking stays free (the first ticked
+  entry drives, as the service decided); the UI doesn't untick the others.
+- **The editor** ("HardSID device", a modal on a copy): the name; per socket the chip
+  (Not used, 6581, 8580), the SID's own name and a Test button; Add or Save, Cancel. No
+  port, pitch or ppm field (#311 adds the last two); Save keeps those members.
+- **The row's Test** (`SidOutService::requestTest`, kind Status): with the unit open for
+  the ticked entry, one status read beside the scheduler's; otherwise the unit is opened
+  with no socket (so nothing is reset or written), read and closed. No sound in either
+  case. A test that passes also makes a ticked entry that was In use, Failed or Not
+  connected try its open again.
+- **A socket's Test** (kind Tone): off in the Add dialog, while the unit plays, while
+  another test runs and for a socket set to Not used; the button's tooltip says which.
+  The service refuses it too while a tune plays. It opens the unit with that socket alone
+  (which resets it), sends voice 1 as a sawtooth at A4 (Fn 7382) and volume 15, holds it
+  for 1,000,000 device cycles in 15 ms packages with at most 60 ms queued, then the
+  silence with `$18 = 0`, waits for the queue and closes. A unit open for the ticked
+  entry is let go of first (silence, close) and opened again afterwards. Every write
+  goes through `SidDevice::submit()`, 8 cycles apart. A quit cuts the note with an abort
+  and still sends the silence.
+- **The list's keys**: the rows are in a child window of the panel with a flattened
+  navigation scope, so Tab walks through it as before. While the focus is in it (a click
+  on a row, or Tab onto one of its controls): Up, Down, Page Up, Page Down, Home and End
+  move one selected row; Enter edits it and Delete or Backspace asks to remove it,
+  unless Tab has put the keyboard cursor on a button. A click anywhere on a row selects
+  it. After a removal the next row is selected, else the previous; a row just added is
+  selected. The Ultimates' rows get the same.
+- **Ids**: `finishUsbSidDevices()` gives a new entry its id, unique across both lists
+  and every installed SID; the Ultimates' generator checks both lists too.
+
+Named SIDs (user decision, 2026-10-11): **each installed SID has its own name and a
+stable id**, beside its socket's chip model.
+
+- **Purpose**: a named SID is a fixed, non-editable profile-like choice. A tune, a
+  subtune or a playlist entry override will be able to point at it ("always play this
+  with that SID"). That binding is task #329 ("Planned for #329" below) and isn't
+  built; nothing reads the ids yet.
+- **Settings**: `UsbSidDeviceSettings::sids[4]` of `{id, name}`, beside `sockets[4]`.
+  In the file a socket is `{"id", "name", "chip"}`; a socket with neither id nor name
+  stays the plain `"6581"`, and both forms are read (§4.5). Unknown members of a
+  socket's object follow its id, also to another socket.
+- **The id** **[PROPOSED]**: 8 hex digits from `std::random_device`, like a device's,
+  in the same id space as both device lists. It is given when a socket with a chip is
+  first saved from the Output tab and never changed afterwards: not by a rename, not by
+  setting the socket to Not used and back. A duplicate id read from the file is dropped
+  with a note and given again. "Never reused" rests on 32 random bits checked against
+  the ids that exist; a removed SID's id isn't remembered.
+- **[PROPOSED]** Entries made by hand in the old form get their SID ids at the first
+  change of the device list from the Output tab, not at startup: until then the file
+  stays readable by a build from before the names (which reads an object as "none").
+- **[OPEN]** The editor has no way to move a SID to another socket with its id (the
+  settings carry it; swapping two `sockets` and `sids` elements is the move). One unit
+  as two entries gives one physical chip two ids.
+- Shown: in the editor (the hint reads "Socket 2 (6581)" without a name) and in the
+  row's plan line. Names needn't be unique.
+
+Planned for #329 (user decisions, 2026-10-11; **not built**, no code in #309). Both
+refer to installed SIDs by the ids above, never by socket number or name, so a rename
+or a move to another socket keeps them:
+
+- **A named SID as an override target**: a tune, subtune or playlist entry override
+  says "always play this with that SID".
+  - The named SID isn't available (removed, its socket set to Not used, its entry not
+    the one driving the unit) but a HardSID entry is ticked: the tune still plays on the
+    HardSID by the normal socket plan, with a note.
+  - No HardSID entry is ticked at all: the override is ignored, and the tune plays on
+    the emulation with its normal defaults.
+  - **[PROPOSED]** On a multi-SID tune such an override pins the first SID only; the
+    others follow the plan.
+- **Socket preferences for multi-SID tunes**: a HardSID entry's settings hold four
+  optional choices, each picked from that entry's installed (named) SIDs.
+
+  | Case | Chosen |
+  |---|---|
+  | Dual 6581 | 2 SIDs |
+  | Triple 6581 | 3 SIDs |
+  | Dual 8580 | 2 SIDs |
+  | Triple 8580 | 3 SIDs |
+
+  - A choice whose chip models don't match its case is allowed, with a warning in the
+    editor.
+  - With nothing chosen: the first two or three installed SIDs whose model matches the
+    tune.
+  - If that isn't possible: the tune plays on the wrong model, with a warning in the
+    status bar.
+  - **[PROPOSED]** Mixed-model tunes (a 6581 and an 8580) have no preference row: each
+    SID takes the first free socket of its model, then any free one.
+- **The settings shape is ready for it**: every installed SID has an id that is unique
+  across all entries and both device lists, so a preference can be a list of two or
+  three SID ids in the entry (say `"prefer": {"dual6581": ["51d00001", "51d00002"]}`;
+  the member's name and form are #329's to settle, **[PROPOSED]**), and an override a
+  single SID id. An id that no longer resolves is the "not available" case above.
+- This replaces part of #313's "Play on" (one fixed socket) and of #303 (a per-profile
+  socket); how the three fit together is **[OPEN]**.
+
+Decided here, all **[PROPOSED]**:
+
+| Item | Built | Why |
+|---|---|---|
+| When the service starts | With the first ticked entry or the first Test. The stream is attached to the player (and the tee added) only when an entry is first ticked | A Test of an unticked entry must not recreate the playing session |
+| After a Test of an unticked entry | The USB host stays until quit; the unit is closed | Stopping it needs a provider restart path nothing else uses |
+| A Test of an entry on another port while a unit is open | Refused: "another HardSID entry has its unit open" | The provider keeps one transport; a second unit is #315 |
+| Row selection | One selected row, by id, for both kinds; no Shift range and no Alt move | The rows stay in the order added, which decides who drives the unit |
+| Enter and Delete | The list's only while no button has the keyboard cursor | A button focused by Tab keeps its own Enter |
+| The test result | Stays on the row until the next test | The Ultimate's Test leaves its product and firmware the same way |
+| "No socket has a chip set" | A dim warning on an unticked row; the service's Failed with that reason on a ticked one | The row said nothing before it was ticked |
+
+Not built: the row's facts don't list the SIDs' names; the health line isn't refreshed
+while the window shows no playing frames (it is as old as the last frame); the Ultimate
+editor's buttons have no tooltips (as before).
 
 #### Protocol as we will implement it
 
@@ -4956,7 +5096,9 @@ All doctest; none touches USB.
 | `sidout_service_test.cpp` | Built (#262). The service with a fake provider and the simulated unit on the real clock: nothing ticked (no provider start, one wait a second); no unit, an arrival, an unplug while idle; in use and failing opens with the backoff; no socket set, a USB layer that doesn't start, an unsupported model; a reopen for new sockets and none for a new clock; unticking in silence. With a real `Player` on the null backend: a tune's writes on the planned socket at the unit's tempo, pause and resume, an unplug and a re-plug mid-tune (a new epoch), a quit inside the budget with `$18 = 0` on all four sockets, a wedged unit. Also `chooseSidOut()` |
 | `engines_tee_test.cpp` | A bit-identical render with and without the tee, on all three engines; the records of a hand-made PSID; the filter-off mask; nothing when not live; the shadow after a reset; the session-create time |
 | `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch; the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
-| `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members; the mixed device list, its tooltips and its tab order |
+| `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members, both socket forms, SID ids that are taken, a SID's unknown members after a move; the mixed device list drawn headless: every control's tooltip, the keys and the selection after a removal and an add, the editor's socket Test buttons on and off, Save keeping the port, the ppm and the ids (#309). Tab order isn't tested |
+| `ui_device_list_test.cpp`, `sid_out_view_test.cpp` (#309) | The list model (each key, the ends, no selection, after a removal); the rows' texts: facts, every state, the plan with SID names, mismatch and dropped-chip warnings, the health line, test results, a waiting entry, the id generator |
+| `sidout_service_test.cpp`, `sidout_sequences_test.cpp` (#309) | The status test with no unit, a unit, in use, failing, unsupported, and on the open unit (no second open); the tone test's writes, its 1,000,024-cycle length, the write floor and the final `$18 = 0`; borrowing and giving back the ticked entry's unit; a quit mid-tone; refused while a tune plays |
 
 #### Bring-up checklist
 
@@ -5041,6 +5183,7 @@ test on the hardware with the checklist steps named above.
 | #312 | F: SID hardware failures: unplug, stall, in use, sleep, App Nap, no audio device | p1 | 6 | #309, #297 | yes |
 | #313 | F: SID hardware: all four sockets, 3SID tunes and a fixed "Play on" socket | p1 | 3 | #309 | yes |
 | #316 | F: SID hardware tuning: drift trim, queue depth, digis | p2 | 3 | #310 | yes |
+| #329 | F: Named SIDs as override targets, and socket preferences for multi-SID tunes ("The Output tab as built", "Planned for #329"; added 2026-10-11, not in the totals below; priority, hours and blockers as in TimeOnTrack) | – | – | #309 | yes |
 | #314 | F: HardSID setup on Linux (udev) and Windows (Zadig); libusb notice (#243) | p2 | 5 | #291, #262 | yes |
 
 - **First note from the probe**: libusb 4 + codec 6 + transport 6 + sequences 2 +
@@ -5834,6 +5977,20 @@ didn't decide, all **[PROPOSED]**:
   the first ticked entry; the first ticked entry plays whether or not its unit is
   there; a failed unit is reopened after 250 ms, 1 s and 4 s and then only on an event;
   an entry with no socket set reads Failed. None of it ran on the hardware yet.
+- The Output tab as built (#309, §7.3) **[PROPOSED]**: the service starts with the first
+  tick or the first Test, and attaches its stream at the first tick; one selected row
+  with the list keys, Enter and Delete; a test result stays on the row; the socket
+  Test's tone (A4 sawtooth, 1 s, volume 15); a Test on another port is refused while a
+  unit is open. Not run on the hardware; a ticked row was never seen on a screen.
+- Named SIDs (#309, user decision 2026-10-11): the id's format (8 hex digits, the
+  devices' id space) and when it is given (the first save from the Output tab, not at
+  startup) are **[PROPOSED]**; moving a SID between sockets in the editor and one chip
+  in two entries are **[OPEN]**. The override that points at a SID is #329.
+- Named SIDs as override targets and the multi-SID socket preferences (#329, §7.3
+  "Planned for #329"; user decisions 2026-10-11, not built). **[PROPOSED]**: a
+  mixed-model tune has no preference row; an override on a multi-SID tune pins the
+  first SID only; the settings member that holds the preferences. **[OPEN]**: how they
+  fit with "Play on" (#313) and a per-profile socket (#303).
 - The device list (#309, settings #294) **[PROPOSED]**: the heading "Output devices";
   Ultimates first, then USB devices; `usbSid.devices` beside `ultimate.devices`; a new
   entry's sockets unset;

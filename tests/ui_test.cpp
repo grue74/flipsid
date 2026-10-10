@@ -577,7 +577,13 @@ std::vector<Hoverable> sweepHoverables(ImGuiWindow& window, const Draw& draw)
             io.AddMousePosEvent(x, y);
             draw();
             const ImGuiContext& g = *ImGui::GetCurrentContext();
-            const ImGuiID id = g.HoveredWindow == &window ? g.HoveredId : 0;
+            // The window itself, or a child of it (the Output panel's device list).
+            const ImGuiWindow* hovered = g.HoveredWindow;
+            while (hovered != nullptr && hovered != &window &&
+                   (hovered->Flags & ImGuiWindowFlags_ChildWindow) != 0) {
+                hovered = hovered->ParentWindow;
+            }
+            const ImGuiID id = hovered == &window ? g.HoveredId : 0;
             if (id != 0 && std::ranges::find(found, id, &Hoverable::id) == found.end()) {
                 found.push_back({id, ImVec2(x, y)});
             }
@@ -692,7 +698,7 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
         }
     }
 
-    // The Output panel's last control (Add device, under the Ultimate devices). It's a tab
+    // The Output panel's last control (Add device, under the device list). It's a tab
     // beside Engine: bring it to the front, as a click on its tab would.
     ImGuiWindow* output = ImGui::FindWindowByName(outputPanelName);
     REQUIRE(output != nullptr);
@@ -709,7 +715,100 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
                        frame));
 }
 
-TEST_CASE("ui: the Output panel's Ultimate devices: every control has a tooltip")
+// Two Ultimates and two HardSID entries, as the Output panel gets them: the first of each
+// kind with everything a row can say.
+struct DeviceRows {
+    std::vector<UltimateDeviceSettings> ultimates{2};
+    std::vector<UsbSidDeviceSettings> usbSids{2};
+    std::vector<std::string> ultimateWarnings{"firmware 3.14e is older than 3.15a"};
+    std::vector<std::string> usbSidWarnings{
+        "SID 2 is a 8580 in the tune, and plays on the 6581 in socket 2."};
+    std::vector<OutputView::UltimateDevice> ultimateItems;
+    std::vector<OutputView::UsbSidDevice> usbSidItems;
+
+    DeviceRows()
+    {
+        ultimates[0].id = "a";
+        ultimates[0].name = "Party C64";
+        ultimates[0].host = "192.168.1.64";
+        ultimates[0].active = true;
+        ultimates[0].product = "Ultimate II+";
+        ultimates[0].firmware = "3.14e";
+        ultimates[1].id = "b";
+        ultimates[1].host = "u64.local";
+        usbSids[0].id = "c";
+        usbSids[0].name = "4U 6581";
+        usbSids[0].active = true;
+        usbSids[0].sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::None,
+                              UsbSidChip::None};
+        usbSids[1].id = "d";
+        usbSids[1].sockets = {UsbSidChip::None, UsbSidChip::None, UsbSidChip::Mos6581,
+                              UsbSidChip::Mos8580};
+        refresh();
+    }
+
+    // The views, after the settings changed.
+    void refresh()
+    {
+        ultimateItems.assign(ultimates.size(), {});
+        for (std::size_t i = 0; i < ultimates.size(); ++i) {
+            ultimateItems[i].settings = &ultimates[i];
+        }
+        if (!ultimateItems.empty()) {
+            ultimateItems[0].state = "Failed";
+            ultimateItems[0].message = "HTTP 403: Forbidden (password?)";
+            ultimateItems[0].warnings = ultimateWarnings;
+            ultimateItems[0].problem = true;
+        }
+        usbSidItems.assign(usbSids.size(), {});
+        for (std::size_t i = 0; i < usbSids.size(); ++i) {
+            usbSidItems[i].settings = &usbSids[i];
+            usbSidItems[i].facts = "HardSID 4U, sockets - - 6581 8580";
+        }
+        if (!usbSidItems.empty()) {
+            usbSidItems[0].state = "Playing";
+            usbSidItems[0].facts = "HardSID 4U, USB 0-1.2, sockets 6581 6581 - -";
+            usbSidItems[0].plan = "SID 1 (6581) on socket 1, SID 2 (8580) on socket 2";
+            usbSidItems[0].health = "Clock 999718.2 Hz over 42 s, queue 98 ms, drift -120 cycles, "
+                                    "trim 4; writes 123456, late 0, underruns 0, busy 3, timeouts "
+                                    "0, aborts 1, dropped 0, lost 0";
+            usbSidItems[0].warnings = usbSidWarnings;
+            usbSidItems[0].test = "Test: the unit answers.";
+        }
+    }
+
+    OutputView view()
+    {
+        OutputView output = openOutput();
+        output.ultimateDevices = ultimateItems;
+        output.usbSidDevices = usbSidItems;
+        output.ultimateActive = true;
+        return output;
+    }
+};
+
+// The Output panel's device list: a child window of the panel.
+ImGuiWindow* deviceListOf(const ImGuiWindow& panel)
+{
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if (window->ParentWindow == &panel && (window->Flags & ImGuiWindowFlags_ChildWindow) != 0 &&
+            std::string_view(window->Name).find("##outputDevices") != std::string_view::npos) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+
+// By rows, top first, and from the left within a row.
+std::vector<Hoverable> byRow(std::vector<Hoverable> items)
+{
+    std::sort(items.begin(), items.end(), [](const Hoverable& l, const Hoverable& r) {
+        return l.at.y != r.at.y ? l.at.y < r.at.y : l.at.x < r.at.x;
+    });
+    return items;
+}
+
+TEST_CASE("ui: the Output panel's devices: every control has a tooltip")
 {
     HeadlessImGui imgui;
     MainWindow window;
@@ -718,27 +817,8 @@ TEST_CASE("ui: the Output panel's Ultimate devices: every control has a tooltip"
     io.ConfigErrorRecoveryEnableAssert = false;
     io.ConfigErrorRecoveryEnableTooltip = true;
     const PlayerSnapshot snapshot = playingSnapshot();
-
-    std::vector<UltimateDeviceSettings> devices(2);
-    devices[0].id = "a";
-    devices[0].name = "Party C64";
-    devices[0].host = "192.168.1.64";
-    devices[0].active = true;
-    devices[0].product = "Ultimate II+";
-    devices[0].firmware = "3.14e";
-    devices[1].id = "b";
-    devices[1].host = "u64.local";
-    const std::vector<std::string> warnings{"firmware 3.14e is older than 3.15a"};
-    std::vector<OutputView::UltimateDevice> items(2);
-    items[0].settings = &devices[0];
-    items[0].state = "Failed";
-    items[0].message = "HTTP 403: Forbidden (password?)";
-    items[0].warnings = warnings;
-    items[0].problem = true;
-    items[1].settings = &devices[1];
-    OutputView output = openOutput();
-    output.ultimateDevices = items;
-    output.ultimateActive = true;
+    DeviceRows rows;
+    const OutputView output = rows.view();
 
     std::optional<Commands> last;
     const auto frame = [&] {
@@ -756,16 +836,339 @@ TEST_CASE("ui: the Output panel's Ultimate devices: every control has a tooltip"
         CHECK(frame() == 0);
     }
     CHECK(panel->ScrollMax.y == 0.0f);
+    // One list for both kinds, and it never scrolls by itself: the panel does.
+    ImGuiWindow* list = deviceListOf(*panel);
+    REQUIRE(list != nullptr);
+    CHECK(list->ScrollMax.y == 0.0f);
     const ImVec2 empty(panel->InnerRect.Min.x + 8.0f, panel->InnerRect.Min.y + 6.0f);
     const std::vector<Hoverable> found = sweepHoverables(*panel, frame);
     // Device, Volume, Mute, Stereo, Local output; per device the switch, Edit, Test,
     // Remove; Add device.
-    CHECK(found.size() >= 14);
+    CHECK(found.size() >= 22);
     for (const Hoverable& item : found) {
         CAPTURE(item.at.x);
         CAPTURE(item.at.y);
         CHECK(tooltipShows(item, empty, frame));
     }
+    // Hovering and resting asked for nothing.
+    CHECK_FALSE(last->usbSidDevices);
+    CHECK_FALSE(last->checkUsbSid);
+    CHECK_FALSE(last->ultimateDevices);
+}
+
+TEST_CASE("ui: the Output panel's device list: the keys, and the selection after a change")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+
+    // What the frames asked for since the last look.
+    std::optional<std::vector<UsbSidDeviceSettings>> usbSids;
+    std::optional<std::vector<UltimateDeviceSettings>> ultimates;
+    bool commandsSeen = false; // a test of a socket or a unit
+    const auto frame = [&] {
+        const Commands commands = imgui.frame(window, snapshot, rows.view(), ProfilesView{});
+        commandsSeen = commandsSeen || commands.testUsbSidSocket || commands.checkUsbSid;
+        if (commands.usbSidDevices) {
+            usbSids = commands.usbSidDevices;
+        }
+        if (commands.ultimateDevices) {
+            ultimates = commands.ultimateDevices;
+        }
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    const auto key = [&](ImGuiKey k) {
+        io.AddKeyEvent(k, true);
+        CHECK(frame() == 0);
+        io.AddKeyEvent(k, false);
+        CHECK(frame() == 0);
+    };
+    const auto click = [&](ImVec2 at) {
+        io.AddMousePosEvent(at.x, at.y);
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+    };
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(panel != nullptr);
+    ImGui::FocusWindow(panel);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    ImGuiWindow* list = deviceListOf(*panel);
+    REQUIRE(list != nullptr);
+    CHECK(window.selectedOutputDevice().empty());
+
+    // The keys are the list's only while it has the focus: the panel's other controls
+    // keep theirs.
+    key(ImGuiKey_DownArrow);
+    key(ImGuiKey_End);
+    CHECK(window.selectedOutputDevice().empty());
+
+    // A click on a row selects it and gives the list the focus. The last row's text line,
+    // clear of its buttons: the right half of the list, just above its bottom.
+    click(ImVec2(list->InnerRect.Max.x - 40.0f, list->InnerRect.Max.y - 12.0f));
+    CHECK(window.selectedOutputDevice() == "d");
+    CHECK(ImGui::IsWindowChildOf(ImGui::GetCurrentContext()->NavWindow, list, false, false));
+
+    // Both kinds are one list: Ultimates first.
+    key(ImGuiKey_Home);
+    CHECK(window.selectedOutputDevice() == "a");
+    key(ImGuiKey_UpArrow);
+    CHECK(window.selectedOutputDevice() == "a");
+    key(ImGuiKey_DownArrow);
+    CHECK(window.selectedOutputDevice() == "b");
+    key(ImGuiKey_DownArrow);
+    CHECK(window.selectedOutputDevice() == "c");
+    key(ImGuiKey_DownArrow);
+    key(ImGuiKey_DownArrow);
+    CHECK(window.selectedOutputDevice() == "d");
+    key(ImGuiKey_PageUp); // the whole list fits in a page
+    CHECK(window.selectedOutputDevice() == "a");
+    key(ImGuiKey_PageDown);
+    CHECK(window.selectedOutputDevice() == "d");
+    key(ImGuiKey_Home);
+    key(ImGuiKey_End);
+    CHECK(window.selectedOutputDevice() == "d");
+    // The keys asked for no change of the devices.
+    CHECK_FALSE(usbSids);
+    CHECK_FALSE(ultimates);
+
+    // Enter edits the selected row; Escape leaves it as it was.
+    key(ImGuiKey_Enter);
+    ImGuiWindow* editor = ImGui::FindWindowByName("HardSID device");
+    REQUIRE(editor != nullptr);
+    CHECK(editor->Active);
+    key(ImGuiKey_Escape);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK_FALSE(editor->Active);
+    CHECK_FALSE(usbSids);
+    CHECK(window.selectedOutputDevice() == "d");
+
+    // Delete asks first. The last row removed: the one before it is selected.
+    click(ImVec2(list->InnerRect.Max.x - 40.0f, list->InnerRect.Max.y - 12.0f));
+    key(ImGuiKey_Delete);
+    CHECK_FALSE(usbSids);
+    ImGuiWindow* popup = ImGui::GetCurrentContext()->NavWindow;
+    REQUIRE(popup != nullptr);
+    REQUIRE((popup->Flags & ImGuiWindowFlags_Popup) != 0);
+    {
+        const std::vector<Hoverable> buttons = byRow(sweepHoverables(*popup, frame));
+        REQUIRE(buttons.size() == 2); // Remove, Cancel
+        click(buttons[0].at);
+    }
+    REQUIRE(usbSids);
+    REQUIRE(usbSids->size() == 1);
+    CHECK(usbSids->front().id == "c");
+    CHECK(window.selectedOutputDevice() == "c");
+    rows.usbSids = *std::exchange(usbSids, std::nullopt);
+    rows.refresh();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK(window.selectedOutputDevice() == "c");
+
+    // A row in the middle removed: the next one is selected.
+    key(ImGuiKey_UpArrow);
+    CHECK(window.selectedOutputDevice() == "b");
+    key(ImGuiKey_Backspace);
+    popup = ImGui::GetCurrentContext()->NavWindow;
+    REQUIRE(popup != nullptr);
+    REQUIRE((popup->Flags & ImGuiWindowFlags_Popup) != 0);
+    {
+        const std::vector<Hoverable> buttons = byRow(sweepHoverables(*popup, frame));
+        REQUIRE(buttons.size() == 2);
+        click(buttons[0].at);
+    }
+    REQUIRE(ultimates);
+    REQUIRE(ultimates->size() == 1);
+    CHECK(ultimates->front().id == "a");
+    CHECK(window.selectedOutputDevice() == "c");
+    rows.ultimates = *std::exchange(ultimates, std::nullopt);
+    rows.refresh();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK(window.selectedOutputDevice() == "c");
+
+    // A device added is the selected one, once the app has given it its id.
+    window.addUsbSidDevice();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    editor = ImGui::FindWindowByName("HardSID device");
+    REQUIRE(editor != nullptr);
+    REQUIRE(editor->Active);
+    {
+        // Name; four sockets, each a chip, the SID's name and a Test (off for a device not
+        // added yet); Add and Cancel on the bottom row.
+        const std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
+        REQUIRE(items.size() == 15);
+        commandsSeen = false;
+        click(items[3].at); // socket 1's Test: off
+        CHECK_FALSE(commandsSeen);
+        click(items[13].at);
+    }
+    REQUIRE(usbSids);
+    REQUIRE(usbSids->size() == 2);
+    CHECK(usbSids->front().id == "c");
+    CHECK(usbSids->back().id.empty()); // the app's to give
+    CHECK_FALSE(usbSids->back().active);
+    CHECK(usbSids->back().sockets == std::array<UsbSidChip, usbSidSockets>{});
+    rows.usbSids = *std::exchange(usbSids, std::nullopt);
+    rows.usbSids.back().id = "e";
+    rows.refresh();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK(window.selectedOutputDevice() == "e");
+
+    // The only row removed leaves no selection.
+    rows.ultimates.clear();
+    rows.usbSids.erase(rows.usbSids.begin());
+    rows.refresh();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK(window.selectedOutputDevice() == "e");
+    rows.usbSids.clear();
+    rows.refresh();
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK(window.selectedOutputDevice().empty());
+}
+
+TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the tooltips")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    rows.usbSidItems[0].state = "Ready";
+    rows.usbSidItems[0].health = {};
+
+    std::optional<Commands::SocketTest> test;
+    std::optional<std::vector<UsbSidDeviceSettings>> usbSids;
+    const auto frame = [&] {
+        const Commands commands = imgui.frame(window, snapshot, rows.view(), ProfilesView{});
+        if (commands.testUsbSidSocket) {
+            test = commands.testUsbSidSocket;
+        }
+        if (commands.usbSidDevices) {
+            usbSids = commands.usbSidDevices;
+        }
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    const auto click = [&](ImVec2 at) {
+        io.AddMousePosEvent(at.x, at.y);
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+    };
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+
+    // A tab beside Engine: to the front, as a click on its tab would.
+    ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(panel != nullptr);
+    ImGui::FocusWindow(panel);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+
+    // A saved entry with sockets 1 and 2 set: Name; a chip, the SID's name and a Test for
+    // each socket (off for 3 and 4, which say why); Save and Cancel.
+    rows.usbSids[0].sids[0] = {"51d00001", "R4AR 3789"};
+    rows.usbSids[0].sids[1] = {"51d00002", ""};
+    window.editUsbSidDevice(rows.usbSids[0]);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    ImGuiWindow* editor = ImGui::FindWindowByName("HardSID device");
+    REQUIRE(editor != nullptr);
+    REQUIRE(editor->Active);
+    const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
+    std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
+    REQUIRE(items.size() == 15);
+    for (const Hoverable& item : items) {
+        CAPTURE(item.at.x);
+        CAPTURE(item.at.y);
+        CHECK(tooltipShows(item, empty, frame));
+    }
+    CHECK_FALSE(test);
+    click(items[6].at); // socket 2's Test
+    REQUIRE(test);
+    CHECK(test->id == "c");
+    CHECK(test->socket == 1);
+    test.reset();
+    CHECK_FALSE(usbSids); // a test saves nothing
+
+    // While the unit plays, and while a test runs, no socket can be tested.
+    rows.usbSidItems[0].playing = true;
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    click(items[6].at);
+    click(items[3].at);
+    click(items[9].at); // socket 3 is Not used: off whatever plays
+    CHECK_FALSE(test);
+    rows.usbSidItems[0].playing = false;
+    rows.usbSidItems[1].testRunning = true;
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    click(items[6].at);
+    CHECK_FALSE(test);
+    rows.usbSidItems[1].testRunning = false;
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+
+    // Save keeps what the editor doesn't show.
+    rows.usbSids[0].port = "0-1.2";
+    rows.usbSids[0].clockPpm = -282;
+    window.editUsbSidDevice(rows.usbSids[0]);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    items = byRow(sweepHoverables(*editor, frame));
+    REQUIRE(items.size() == 15);
+    // Socket 2's SID gets a name, typed with spaces around it.
+    click(items[5].at);
+    io.AddInputCharactersUTF8(" 6581R3 dark ");
+    frame();
+    click(items[13].at); // Save
+    REQUIRE(usbSids);
+    REQUIRE(usbSids->size() == 2);
+    // The ids, the port and the clock offset stay; the first SID's name too.
+    UsbSidDeviceSettings expected = rows.usbSids[0];
+    expected.sids[1].name = "6581R3 dark";
+    CHECK((*usbSids)[0] == expected);
+    CHECK((*usbSids)[0].sids[0] == UsbSidInstalled{"51d00001", "R4AR 3789"});
+    CHECK((*usbSids)[1] == rows.usbSids[1]);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(frame() == 0);
+    }
+    CHECK_FALSE(editor->Active);
 }
 
 TEST_CASE("ui: the Ultimate question asks, answers and has tooltips")

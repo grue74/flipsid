@@ -44,6 +44,7 @@ add_executable(flipsid_tests
     ui_player_frames_test.cpp
     ui_tab_strip_test.cpp
     ui_test.cpp
+    ui_device_list_test.cpp
     ui_theme_test.cpp
     ui_theme_file_test.cpp
     ui_theme_editor_test.cpp
@@ -81,6 +82,7 @@ add_executable(flipsid_tests
     sidout_plan_test.cpp
     sidout_scheduler_test.cpp
     sidout_service_test.cpp
+    sid_out_view_test.cpp
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
 )

@@ -8,6 +8,7 @@ add_library(flipsid_ui STATIC
     browser_panel.cpp
     browser_tree.cpp
     context.cpp
+    device_list.cpp
     engine_controls.cpp
     filter_curves_panel.cpp
     fonts.cpp

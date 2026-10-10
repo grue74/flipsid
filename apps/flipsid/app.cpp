@@ -1222,12 +1222,31 @@ void App::runDebugAction()
         }
         commands.ultimateDevices = std::move(devices);
     } else if (action == "usbsid:on" || action == "usbsid:off") {
-        for (UsbSidDeviceSettings& device : settings_.usbSidDevices) {
+        std::vector<UsbSidDeviceSettings> devices = settings_.usbSidDevices;
+        for (UsbSidDeviceSettings& device : devices) {
             device.active = action == "usbsid:on";
         }
-        applySidOutDevices();
-        settingsChanged();
-        scheduler_.requestFrame();
+        commands.usbSidDevices = std::move(devices);
+    } else if (action == "usbsid:new") {
+        mainWindow_.showOutputPanel();
+        mainWindow_.addUsbSidDevice();
+    } else if (action == "usbsid:check" || action == "usbsid:edit" ||
+               action.starts_with("usbsid:test:")) {
+        // The first entry's row: its Test, its editor, or a socket's Test in it.
+        if (settings_.usbSidDevices.empty()) {
+            logWarn("debug action: no USB SID entry");
+        } else if (action == "usbsid:check") {
+            commands.checkUsbSid = settings_.usbSidDevices.front().id;
+        } else if (action == "usbsid:edit") {
+            mainWindow_.showOutputPanel();
+            mainWindow_.editUsbSidDevice(settings_.usbSidDevices.front());
+        } else if (const int socket = std::atoi(action.c_str() + 12);
+                   socket >= 1 && socket <= static_cast<int>(usbSidSockets)) {
+            commands.testUsbSidSocket = ui::Commands::SocketTest{
+                settings_.usbSidDevices.front().id, static_cast<std::uint8_t>(socket - 1)};
+        } else {
+            logWarn("debug action: usbsid:test:<n> takes a socket from 1 to %zu", usbSidSockets);
+        }
     } else if (action.starts_with("answer:")) {
         std::string answer = action.substr(7);
         if (answer.ends_with(":remember")) {
@@ -1497,6 +1516,7 @@ void App::updatePlayer()
     logPlayerChanges(snapshot);
     updatePlaylist(snapshot);
     updateUltimate(snapshot);
+    updateSidOut();
     playerFrames_.setPlayingInterval(std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / std::max(settings_.playingFps, minPlayingFps))));
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);
@@ -1626,6 +1646,7 @@ ui::OutputView App::outputView() const
     view.error = outputError_;
     view.stereo = settings_.stereo;
     fillUltimateView(view);
+    fillSidOutView(view);
     return view;
 }
 
@@ -1731,6 +1752,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     applyProfileCommands(c);
     applyLengthCommands(c);
     applyUltimateCommands(c);
+    applySidOutCommands(c);
     applyThemeCommands(c);
     // What the panels change is kept for the next launch.
     if (c.volume || c.muted || c.device) {
