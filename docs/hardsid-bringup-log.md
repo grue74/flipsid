@@ -109,4 +109,20 @@ tool. libusb stays for Linux and Windows.
 - **Risk**: medium: a new kernel path (bulk OUT), and the firmware could wedge (then
   only its power switch recovers it).
 - **Journal**: `build/hardsid-bringup/logs/run5.log`; output in `run5.out`.
+- **Result: PASS**, no panic, no wedge. The 512-byte OUT was taken whole in 3.8 ms;
+  `sysMode` read 0x0081 3.2 ms later. After the block `playCursor` read 0x3E00
+  (`circBuffCursor` still 0x2000) and status bytes 0x20–0x3F echoed the head of the
+  block (`FF FF 01 00`, then zeros): the "echo" of the capture is the last package's
+  first bytes. Checklist step 5 passed.
+
+## Run 6 — 2026-10-10 — `hardsid_probe tail --seconds 5`
+
+- **Plan**: checklist step 6, shortened from 60 s to 5 s for the first try: silent
+  packages in shape A (one 5,000-cycle delay, `FF FF`, zeros), about 200 a second, sent
+  under the fill rule; the tool compares the device's consumed cycles with host time.
+  No SID write, no sound.
+- **Why**: shape A (short packages with an `FF FF` tail) is what our pacing is built on
+  and no known player sends it this way; a third-party note says the firmware can wedge.
+- **Risk**: medium: the firmware may wedge (power switch recovers it).
+- **Journal**: `build/hardsid-bringup/logs/run6.log`; output in `run6.out`.
 - **Result**: (pending)
