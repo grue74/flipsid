@@ -2446,6 +2446,25 @@ As built (M2, #192) **[PROPOSED]**:
 - Test tune: `/DEMOS/Commodore/Commodore_Users_Guide_PAL_BASIC.sid` (6 s): RMS 23 without
   ROMs (silent), 1002 with them. HVSC #85 has 589 RSIDs with the BASIC flag.
 
+### 4.7 Play history (#287; user request 2026-10-10) **[PROPOSED]**
+
+A future feature. A `history.json` in user data (§4.5) with a `schema` version, keyed by
+HVSC MD5 + subtune like everything else (§4.1): play count, first played, last played.
+
+- **Heard**: a subtune counts after 30 s of playback, or at its end if it is shorter.
+  Fast-forwarded time doesn't count. **[PROPOSED]**
+- **Recently Played**: a folder in the Browser next to Playlists, the last 100 subtunes,
+  newest first. Tunes the collection no longer has stay listed, greyed, as in Liked Songs.
+- **Heard counter**: "heard N of M tunes" for the collection in the status bar, and per
+  folder in Tune Info's folder summary. A tune counts when any of its subtunes was heard;
+  the subtune count is shown beside it.
+- **Search** (§5.4): a "heard / not heard" filter, and sortable Plays and Last played
+  columns in the results, the Browser and the playlists.
+- Saved off the UI thread, debounced. All of HVSC heard is about 60,000 tunes; the file's
+  size at that point is to be measured (a binary file if JSON is too slow).
+- #184 (rating, and play count as shown in Tune Info) uses the same file.
+- Tunes played on an Ultimate device count the same.
+
 ## 5. UI
 
 Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
@@ -2927,6 +2946,11 @@ The modes as built (#153, 2026-10-03) **[PROPOSED]**:
 - The Title column has more room than the Browser's names (4 : 1.2 against Author), for
   the STIL subtune names. The table's id changed with it, so widths saved before reset
   once.
+- *Future* (#288, user request 2026-10-10) **[PROPOSED]**: **Surprise me**, one action
+  (a top bar button, a Playback menu item and a shortcut) that plays a random tune from
+  the Browser's selected folder (the whole collection when nothing is selected), the
+  search results or the playlist, whichever panel has the focus. With the play history
+  (§4.7) an "unheard only" option.
 
 ### 5.3 Tune info viewer (v1)
 
@@ -2977,7 +3001,14 @@ Incremental search plus filters, over:
 - **Player routine** (e.g. "GoatTracker_V2.x", "Hubbard", "JCH_NewPlayer") identified with
   a SIDId signature database (`sidid.cfg`, the same approach DeepSID uses). It's bundled,
   and the user can point to a newer file.
-- *Future:* play count, rating and "last played", stored in user data.
+- *Future:* play count, rating and "last played", stored in user data (#184), and the
+  heard filter and columns from the play history (#287, §4.7).
+- *Future* (#289, user request 2026-10-10) **[PROPOSED]**: typo tolerance, so "commndo"
+  finds "Commando". A bounded edit distance (1 for words of 4–7 letters, 2 for 8 or
+  more; a swap of two neighbours counts as 1) against the index's distinct words, not
+  against every tune. Fuzzy hits rank below every exact hit and are marked as such. No
+  new dependency. The cost on the full index is to be measured against the 100 ms
+  throttle.
 - *Future* (#254): the filters as typed terms in the search text (`author:`, `title:`,
   `year:1985-1987`, `chip:6581`, `sids:2+`, `length:>3:00`, …), kept in sync with the
   filter tags, so a whole query is one line that can be saved or shared. A saved query is
@@ -3259,6 +3290,38 @@ not yet by the user)
   650 KB beside it, 596 KB of that ZOO 2026's fonts.
 - Not built: the effect role isn't used by any panel yet (big titles come with the
   visuals); ImPlot tokens are "auto" in every built-in theme.
+
+### 5.9 Visuals (#169, #285, #286; user request 2026-10-10) **[PROPOSED]**
+
+Future features, not in v1. All of them read **core/sidstate** (#167) or the rendered
+audio, never the engine directly, so they work the same for the emulation and for an
+Ultimate device playing (the emulation always runs, §7.1). They animate only while their panel is visible, at the capped rate (§5.1).
+
+- **Register panel** (#285): one block per SID chip.
+  - The 25 write registers `$D400`–`$D418` in hex, with a value that just changed
+    highlighted.
+  - Decoded per voice: frequency in Hz and as a note (by the tune's clock), pulse width,
+    waveform, the gate, sync, ring and test bits, and ADSR.
+  - Decoded for the chip: filter cutoff, resonance, routing and mode, and the volume.
+  - The read-back registers (OSC3, ENV3) come from the emulation.
+- **Per-voice visuals** (#169): a scope and a level meter for each voice.
+  - A chip has **three voices**. The "fourth channel" is samples played through the
+    volume register `$D418` (and other digi tricks); it gets its own scope when a tune
+    uses it, detected from the write rate to `$D418`.
+  - 2SID and 3SID tunes show three voices per chip, so up to nine.
+  - The per-voice signal is the oscillator times the envelope, before the filter, from
+    sidstate. The engines' filtered per-voice output isn't available without patching
+    reSIDfp. **[OPEN]** whether that is close enough, by eye.
+- **Combined output** (#286): an oscilloscope and a spectrum analyser of the final mix.
+  - The audio is read after the output stage through a lock-free tap ring; nothing is
+    allocated or locked on the audio thread.
+  - Spectrum: an FFT of 2048 samples with a log frequency axis. Our own small radix-2
+    FFT, no new dependency (about 100 lines; size to be measured).
+  - Per-voice spectra reuse it once #169 has per-voice signals.
+- **Note history**, an idea only (no task): a scrolling SIDdump-style table, one row per
+  frame and one column per voice (note, waveform, ADSR), as Phosphor's "tracker view"
+  has. It is decoded from the register writes, not from a real tracker's pattern data,
+  so it shows what the chip was told, not the composer's patterns.
 
 ## 6. Milestones (proposed)
 
@@ -3579,10 +3642,37 @@ nothing tested on hardware:
   move the driver problem out of flipSID, but users would have to install and run
   another program. Not the plan.
 
+**Audio streamed back from a U64** (#290; user request 2026-10-10) **[PROPOSED]**, a
+future feature:
+
+- A U64-class device can send its audio to the host: `PUT /v1/streams/audio:start` with
+  `ip[:port]` (UDP, default port 11001) and `:stop` (firmware 3.11+,
+  [ultimate-rest-api.md](ultimate-rest-api.md)). Cartridges don't have the streams.
+- flipSID receives it, absorbs network jitter in a short buffer, resamples to the output
+  device's rate and plays it through core/output, so the real machine is heard on the
+  computer's speakers. Per device: a "Listen on this computer" switch.
+- While it plays, the emulation's own audio is muted (it still runs, for the clock and
+  the visuals), or the two are A/B switched.
+- Second use: lining the device up with the emulation by cross-correlation, which gives
+  the start delay without a cable (the idea in ultimate-rest-api.md).
+- **Not for recording**: that stays on an audio interface (§8), since the user doesn't
+  trust the stream's quality. A wired network is expected; Wi-Fi drops packets.
+- To verify on the device: the packet format (unverified, from the Ultimate's
+  documentation: a 2-byte sequence number and 192 stereo 16-bit samples per packet) and
+  the sample rates (about 48 kHz, tied to the PAL or NTSC clock).
+
 ## 8. Future features (not in v1)
 
-- **Per-voice visuals**: scopes and meters for each voice, and a register view. Built on
-  core/sidstate.
+- **Visuals** (§5.9): a live register panel (#285), per-voice scopes and meters (#169),
+  and a spectrum analyser and oscilloscope of the mix (#286). Built on core/sidstate.
+- **Play history** (#287, §4.7): recently played, a heard counter, and filtering and
+  sorting by heard. **Surprise me** (#288, §5.2). **Typo-tolerant search** (#289, §5.4).
+- **U64 audio streamed back** to the host (#290, §7.1).
+- **Assembly64 search and download**, an idea only (no task) **[OPEN]**: its API
+  (`hackerswithstyle.se/leet`) wants a `client-id` header that the server checks against
+  a list of known clients (seen in Phosphor's source, 2026-10-10, which sends another
+  app's id; not tested by us). flipSID would need its own id from Assembly64's
+  maintainers before anything is built, and HTTPS (as #181).
 - **Multi-SID / stereo**: per-chip settings and stereo placement for 2SID/3SID (#179;
   they already play with shared settings, §2.4), and forced extra-SID addresses for
   tunes with wrong headers (#255). Multi-SID on the Ultimate output is #256 (§7.1).
@@ -4016,6 +4106,16 @@ most worth a look. Each names the section with the details.
 
 **UI**
 
+- Visuals (§5.9, #169, #285, #286): per-voice scopes from sidstate's unfiltered
+  oscillator × envelope, or patch the engines for the filtered voices? **[OPEN]** The
+  register panel's layout, the `$D418` sample channel as a fourth scope, and our own FFT.
+  **[PROPOSED]**
+- Play history (§4.7, #287): heard after 30 s, Recently Played holding 100, one
+  `history.json`. Surprise me's sources (§5.2, #288). Fuzzy search's distances and its
+  ranking below exact hits (§5.4, #289). **[PROPOSED]**
+- U64 audio streamed back (§7.1, #290): for listening and sync only, not recording.
+  **[PROPOSED]**
+- Assembly64 (§8): ask its maintainers for a client id, or leave it out? **[OPEN]**
 - Themes (§5.8): which of the four candidates (Graphite, Basic Blue, SID Chip, Paper)
   becomes the default, and whether the ZOO organisers allow shipping their banner
   artwork and ZOO Pixel. **[OPEN]**
