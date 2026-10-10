@@ -184,4 +184,19 @@ tool. libusb stays for Linux and Windows.
 - **Risk**: medium-low (200 packages a second is new).
 - **Journal**: none per call (the journal's sync would spoil the timing); output in
   `build/hardsid-bringup/logs/run9.out`.
+- **Result: PASS.** 1,000 packages (5,000,000 device cycles) in 5.002 s; 0 timeouts,
+  0 partial sends; `sysMode` stayed 0x0081; the play cursor moved 1,000 times by 0x200.
+  Rate: 999,284 device cycles per host second (−716 ppm, good to about ±1,700 ppm
+  only, from 5 s). Shape A (short packages, `FF FF`, zeros) at 200 packages a second
+  works. Checklist step 6 passed in its short form.
+
+## Run 10 — 2026-10-10 — `hardsid_probe note --socket 3`
+
+- **Plan**: checklist step 8, **the first sound**: the open sequence with our reset of
+  socket 3 (the 6581 on the cabled jack), a 1 s sawtooth A4 (Fn 7382), then our silence
+  sequence. Registers `$00`–`$18` of one socket only.
+- **Listen for**: one clean 1 s note, then silence (no drone, no thump).
+- **Risk**: medium: the first SID writes; our own reset and silence sequences have
+  never been heard. `hardsid_probe silence` is the emergency command.
+- **Journal**: `build/hardsid-bringup/logs/run10.log`; output in `run10.out`.
 - **Result**: (pending)
