@@ -411,4 +411,6 @@ the user on a 6581.
     rate on the unit.
   - The player's underrun counter stayed 0 in the spoilt run: it only counts once the
     lead was reached. To fix.
-- **How it sounded: for the user to say.**
+- **How it sounded (user)**: a first listen on several tunes sounded good on the small
+  speaker. The findings are written up in `docs/hardsid-usb.md`, "Correct playback:
+  what we found".

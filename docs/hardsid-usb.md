@@ -17,15 +17,20 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   descends from the vendor's client library) plus one third-party USB capture of ACID64
   driving a real 4U, which agrees with it, and now our own runs. What the status words
   mean was measured and differs from what we first assumed ("Status, as measured").
-- **Not run on the unit yet**: shapes B and vendor, the fill limit (`fill`), an abort of
-  a playing note, an underrun, the clock over 10 minutes, 4-cycle gaps, an unplug. The
-  driver changes made after the runs (the reckoning's corrections, the probe's new
-  verdicts) were run only against the mock and `--dry-run`.
+- **Music plays correctly (2026-10-10, runs 13–17)**: `tools/hardsid_play` played
+  several tunes on sockets 1 and 2, digi tunes at 11,700 writes a second included. The
+  user's first listen, on a small speaker: sounded good. "Correct playback: what we
+  found" below is the reference for it.
+- **Not run on the unit yet**: shapes B and vendor, the fill limit (`fill`), the clock
+  over 10 minutes, the `gap` test (is a close second write lost?), an unplug, sockets 3
+  and 4 (the 8580), a direct connection without the hub, 2SID tunes.
 - Implemented so far: the wire codec (`src/hardsid/protocol.*`), the USB transports
   (`transport_iokit.cpp` on macOS, `transport_libusb.cpp` elsewhere), the device logic
-  (`device.*`), our own silence and reset sequences (`src/core/sidout/sequences.*`) and
-  the probe (`tools/hardsid_probe/`). Not yet: the stream, the scheduler, the service
-  and anything in the app.
+  (`device.*`), the silence and reset sequences, the clock adapter and the write
+  conversion (`src/core/sidout/`), the write tee (`src/core/engines/write_tee.cpp`),
+  the probe (`tools/hardsid_probe/`) and the command-line player
+  (`tools/hardsid_play/`). Not yet: the stream, the scheduler, the service and
+  anything in the app.
 
 ## Setup
 
@@ -88,6 +93,107 @@ has the offsets.
   an abort (one 5,000-cycle delay) within 1.2 ms. The next package took its 5 ms. Either
   the first delay after an abort doesn't count or it was cut short; item 10 of DESIGN's
   list. The open sequence's reset starts with an 8-cycle gap, so it loses nothing by it.
+
+## Correct playback: what we found
+
+The reference for "why does it play right, and how do we know". Measured on the user's
+4U (three 6581s and an 8580, on a USB-C hub, macOS 26.6.2, arm64) on 2026-10-10. Runs
+are in `docs/hardsid-bringup-log.md`.
+
+### The chain that works
+
+1. The emulated C64 runs the tune. A tee on the SID builder hands out every register
+   write with its C64 cycle (`write_tee.cpp`). The emulation's sound isn't used.
+2. `ClockAdapter` turns C64 cycles into the unit's cycles and spaces the writes.
+3. `PackageEncoder` packs delays and writes into 512-byte packages, shape A.
+4. `HardSidDevice` sends a package only when the unit has room, by its two cursors.
+5. The player keeps the emulation about 100 ms ahead of the unit's position.
+
+### Rules, and where each comes from
+
+| Rule | Value | Why | Evidence |
+|---|---|---|---|
+| The unit's clock | 1,000,000 cycles a second, nominal | Its delays count its own cycles, not the C64's | Runs 9, 14–17 |
+| Tempo | Every delay × 1,000,000 / the tune's clock (PAL 985,248.6: × 1.01497) | Else a PAL tune plays 1.5 % fast | Arithmetic; by ear |
+| Pitch | Frequency registers × the tune's clock / 1,000,000 (PAL A4: 7493 → 7382) | Else a PAL tune is 26 cents sharp. `--raw` turns it off | Arithmetic; `pitch` by ear is still to do |
+| **Write floor** | **A write's whole delay is 6 cycles or more** | The unit runs 4 and 5 as 6. Unaccounted, it falls behind | **Runs 14–16, below** |
+| Bare delay floor | 4 cycles | The vendor's notes; exact on the unit | Run 16, variant c |
+| Fill | Packages in the unit + 1 ≤ 8, counted as (`circ` − `play`) / 0x200 | `pkgCount` is a running count, not a fill level | Runs 6–9 |
+| Package length | 15 ms of the timeline at most, or 254 words | Keeps the queue's granularity small | Runs 13, 17 |
+| Lead | 100 ms (5–7 packages in the unit) | Rides out the host's scheduling | Runs 13, 17; see "Host stalls" |
+| Pacing | By the unit's position, never by the host's clock alone | The two clocks differ by some hundred ppm | Run 17 |
+
+### The write floor (runs 14–16)
+
+Method: `hardsid_probe drift`, silent. Every package spans 15,000 cycles; the host
+time per package is compared with packages of one delay (variant a, mean of five runs
+14,991.6 µs, spread 14,985.6–14,997.2).
+
+| Package content | Host time per package | Per write |
+|---|---|---|
+| 126 × (4-cycle delay + write) | 15,232–15,236 µs | +1.9 µs |
+| 126 × (5-cycle delay + write) | 15,107 µs | +0.9 µs |
+| 126 × (6, 8, 12, 20, 50 or 100 cycles + write) | 14,991–15,004 µs | 0 |
+| (255, 256, 260, 300, 512 or 1,000 cycles + write) | 14,993–14,996 µs | 0 |
+| Delay words only, 4–300 cycles (variant c) | 14,988–14,999 µs | 0 |
+
+- **Reading**: delay + write takes max(delay, 6) cycles. It is the whole delay that
+  counts: `01 EF 04 EE` + write (260 cycles) is exact.
+- **What it did before the fix**: writes the C64 makes 4 or 5 cycles apart (two `STA`s
+  in a row) each put the unit 1–2 cycles behind. Run 13 read the unit about 1,090 ppm
+  slower than a delay-only run at 521 writes a second. The player followed the unit, so
+  nothing broke; the tune just ran that much slow.
+- **The fix**: `sidout::minWriteGap` = 6 (the adapter) and `hardsid::minWriteDelay` = 6
+  (the encoder's backstop). The cycles added are repaid from the next longer delay.
+- **What it doesn't change**: the unit already put such writes 6 cycles apart. A real
+  C64 has them 4 apart; the 2 µs difference is not something we expect to hear, and
+  it can't be avoided with this unit.
+- **Not known**: whether a write sent 4 cycles after another could be *lost*. None was
+  noticed. `hardsid_probe gap` is the test.
+
+### What was played
+
+| Tune | Writes a second | Packages a second | Result |
+|---|---|---|---|
+| Bionic Commando, subtune 6 (Follin) | 520 | 67 | Late 0, underruns 0 (runs 13, 17) |
+| Robocop 3 remake (Agemixer) | 910 | 67 | Played by the user |
+| Skate or Die intro (Hubbard), digi | 4,560 (peak 7,170) | 67 | Dry run only by us; played by the user |
+| Kapla Caves (Mahoney), digi | 11,700 | 93 | 30 s: late 0, underruns 0, 7 in the unit, lead 90–93 ms (run 17) |
+
+- **By ear** (user, small stereo speaker on the dry output of SIDs 1 and 2): several
+  tunes sounded good on a first listen. Robocop 3 "might have had some timing/filter
+  issues", or it was the speaker; that was before the write-floor fix, which should not
+  be audible either way.
+- **Not judged yet**: the filter against a known reference. 6581 filters differ from
+  chip to chip, so a recording from a real C64 is the comparison, not the emulation.
+- **Unit clock**: about +560 ppm against this Mac from 15–30 s runs, good to a few
+  hundred ppm. A 12-minute tune (`Tel_Jeroen/Kinetix.sid` subtune 1) or the 10-minute
+  `drift` gives a figure good to tens of ppm.
+
+### Traps we fell into
+
+| Trap | What happened | Rule |
+|---|---|---|
+| The USB journal | `FLIPSID_USB_JOURNAL` syncs every line to disk: a package took 15 ms to send and Kapla Caves ran 18 % slow, the unit starving | The journal is for bringing up new USB calls, never for playing |
+| Host stalls | Three silent runs read 17–40 % slow, with status reads 60 ms apart; each was exact when repeated | A 60 ms stall is close to an underrun at 100 ms of lead. Watch it; the lead may have to grow |
+| A short clock reading | 20 s of music gives the unit's clock to ±1,300–1,700 ppm only | Use minutes, or `drift` |
+| The probe timing itself | Run 9's "999,284 cycles a second" was the probe's own reckoning | A clock figure must come from cursor steps against host time |
+| libusb on macOS | Its interface claim panics the kernel (below) | IOKit only on macOS; no pipe property queries |
+
+### To measure it again
+
+```sh
+P=build/<dir>/tools/hardsid_probe/hardsid_probe
+$P drift --variant a --packages 2000                      # the clock, delays only (30 s)
+$P drift --variant b --socket 1 --gap 4 --packages 2000   # +1.9 us a write if the floor is real
+$P drift --variant b --socket 1 --gap 6 --packages 2000   # as variant a
+$P drift --variant c --gap 4 --packages 2000              # delay words alone: as variant a
+```
+
+All silent. Compare the "host time per 15000 device cycles" lines; the difference
+divided by the writes in a package (printed) is the cost of one. A run that reads many
+per cent slow with a "longest gap between two status reads" of tens of ms was a host
+stall: repeat it.
 
 ## Driver behaviour, as implemented
 
