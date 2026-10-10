@@ -6,6 +6,7 @@
 #include <flipsid/engines/lankila_builder.h>
 #include <flipsid/engines/lankila_presets.h>
 #include <flipsid/engines/resid_builder.h>
+#include <flipsid/engines/sid_write_sink.h>
 
 #include <sidplayfp/SidInfo.h>
 #include <sidplayfp/SidTuneInfo.h>
@@ -157,8 +158,10 @@ void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings
     // Only now are the chips' models known. The builder sets the strength on every chip it
     // made (they rebuild their pulldown tables, cached by libresidfp), and on any it makes
     // later.
+    // Behind a write tee the reSIDfp builder is the wrapped one.
     const auto* values = std::get_if<ReSidFpSettings>(&settings.sound.values);
-    if (auto* residfp = dynamic_cast<ReSIDfpBuilder*>(&builder); residfp != nullptr && values) {
+    if (auto* residfp = dynamic_cast<ReSIDfpBuilder*>(&innerBuilder(builder));
+        residfp != nullptr && values) {
         const SidInfo& info = engine.info();
         std::array<ChipModel, 3> chips{};
         const unsigned count = std::min<unsigned>(engine.installedSIDs(), chips.size());

@@ -20,6 +20,7 @@ add_executable(flipsid_tests
     engines_render_test.cpp
     engines_resid_rand_test.cpp
     engines_sid_sound_test.cpp
+    engines_write_tee_test.cpp
     library_buglist_test.cpp
     library_hvsc_test.cpp
     library_index_test.cpp
@@ -82,6 +83,7 @@ target_link_libraries(flipsid_tests PRIVATE
     ext::sidplayfp
     ext::resid # for resid/resid_rand.h
     ext::residfp2011 # for residfp2011/sid.h
+    ext::residfp_internal # for the noise index, engines_write_tee_test.cpp
     flipsid::common
     flipsid::output
     flipsid::engines
