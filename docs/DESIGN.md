@@ -3700,8 +3700,10 @@ weren't run.
 
 Built so far (2026-10-10; unit-tested with a mocked USB layer): the libusb wrapper
 (#291), the codec (#292), the transports and `HardSidDevice` (#298), the silence and
-reset sequences (#293) and `tools/hardsid_probe` with `docs/hardsid-usb.md` (#261). The
-stream, the tee, the scheduler, the service and everything in the app are not built.
+reset sequences (#293) and `tools/hardsid_probe` with `docs/hardsid-usb.md` (#261); the
+stream (#295), the write tee (#296) and the player's side of both (#299, "The player's
+side as built" below). The scheduler, the service and everything in the app are not
+built.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
 driven by the host with cycle-stamped register writes:
@@ -3851,7 +3853,7 @@ The USB transport stays inside `hardsid`: it has no second user.
 | Thread | New work | Rule |
 |---|---|---|
 | Render | The tee pushes records; markers; publishes the SID clock | Wait-free: no allocation, lock, I/O or log |
-| Worker | Puts the sink into `SessionParams`; asks for the reset when a subtune will start | No device calls |
+| Worker | Sets `SessionParams::sidTee` (the session owns its sink); asks for the reset when a subtune will start | No device calls |
 | SID-out service (new, one) | `Scheduler::tick()`, all USB I/O, open and close, hotplug | Priority raised like the render thread's (§3). A 2 ms tick while a stream runs; otherwise blocked in the USB host's hotplug wait |
 | UI | Status copies, configuration, notices | Never touches the device |
 
@@ -3981,6 +3983,55 @@ the sink's cycle is the engine's, and only the player knows the cycle at frame 0
   sessions and recreates the current one. On exit: the service's `shutdown()` (silence),
   then the player, then the stream. The service's destructor also aborts and silences,
   bounded, for the `~App` path.
+
+#### The player's side as built (#299)
+
+`Player::attachSidStream(SidStream*)` and `detachSidStream()`, on the UI thread. Both
+park the render thread, like `openOutput()`, and return when it has taken the change.
+
+- **Three holders of the pointer.** The render thread gets it in its `Attachment`. The
+  worker reads `Shared::sidStream` under a mutex, which the UI holds while it changes
+  it: a set pointer means "new sessions get the tee" and is where `requestReset()`
+  goes. So after `detachSidStream()` returns no thread touches the stream.
+- **The sink is the session's**, not the worker's: `SessionParams::sidTee` wraps the
+  builder, and `Session::setSidStream()` (render thread) points the sink at the stream
+  and sets the tee live. The sink subtracts the cycle at frame 0.
+- **Attach with a tune playing**: a session that has the tee joins at once, with a
+  `Begin`. One without is handed back as `Stale` (worker command and render message
+  `AddSidTee`, under a hold the worker takes) and recreated where it was heard, by the
+  code a device change at another rate uses. **Detach** recreates nothing: the session
+  keeps its tee, not live, until the tune's next session.
+- **Markers, beyond the table**:
+  - `Player::stop()` sends no `Stop`: its new session's `Begin` (cycle 0, not running)
+    ends the epoch, as for a load or a subtune change.
+  - `Stop` also goes out at `AddSidTee`, and to the old stream at a detach, with a last
+    clock that isn't running. That one `Stop` is tried once.
+  - `End`'s cycle is that of the frame where the audio ends; the engine has written up
+    to a chunk (5 ms) past it. An `End` is sent again after any `Begin` or `Sync` that
+    follows it while the end stands (a `Sync` for an overflow would otherwise revoke it).
+  - After a crossfade the new session joins once its engine is past the last cycle the
+    old one sent, at most a chunk later, so cycles never step back within an epoch. The
+    `Sync`'s snapshot stands for the writes in that gap.
+  - A marker's cycle is where the engine is, up to a chunk ahead of the first frame
+    still to be played.
+- **`SidClock`**: `hostNs` is `std::chrono::steady_clock`, in ns since its epoch, read
+  when the clock is published. The cycle is `sidCycleOfFrame()` at the read position
+  less the device latency (`StreamMap::locate()`), within the current lineage. Until
+  the device gets there it is the cycle of the lineage's first frame, with `running`
+  false. It never steps back between two flushes.
+  - `running` also needs the ring's flush applied. `park()` publishes it false before
+    it waits, and a paused render thread doesn't sleep until it has published false.
+  - **[PROPOSED]** Not smoothed: the read position moves a device period at a time
+    (10 ms on the null device), so the published cycle does too, against a timestamp
+    that is up to a period newer. The scheduler's device position is dead-reckoned, so
+    this should only move the release bound; not tried on hardware.
+- **Reset requests**: at the start of `Worker::load()` (also one that then fails), for
+  `Stop`, `Restart`, `SelectSubtune` and `StepSubtune`, and in `finishSubtune()` (the
+  advance, the stop after the last subtune, a seek past the end). Not for a seek, a
+  restore after a device change, `AddSidTee` or an engine switch.
+- **Linearity**, measured over 10 minutes at 48 kHz: the engine's cycle count is within
+  0.54 frames of frames × `cyclesPerFrame` on reSID and reSIDfp, 0.63 on Lankila, the
+  same as over the first minute. So `Clock` records need no frame marks.
 
 #### Scheduler, pacing and the running gate
 
@@ -4349,7 +4400,7 @@ All doctest; none touches USB.
 | `sidout_scheduler_test.cpp` | `Scheduler::tick()` with a mock device and injected time: the running gate, the release rule and filler, priming, abort and re-send, the two images, the reset request and its rate limit, a seek without a reset, `End` and its revoking, `Stop`, `Sync` with and without a new format, the trim both ways, a stale clock, the failure states |
 | `sidout_fake_device_test.cpp` | A simulated 16-slot ring that executes delays on a virtual clock: the executed timeline equals the input times the clock factor |
 | `engines_tee_test.cpp` | A bit-identical render with and without the tee, on all three engines; the records of a hand-made PSID; the filter-off mask; nothing when not live; the shadow after a reset; the session-create time |
-| `player_sidstream_test.cpp` | Null backend: `Begin` on play, nothing during a fast-forward, `End` and a revoked end, `Sync` on an engine switch, `running` across pause, stop, a hold and a park, an audible clock that never steps back across a switch, the reset request; the audible cycle against the session's own cycle count, under 1 frame of error over 10 minutes for each engine (the linear frame-to-cycle mapping is an assumption; if this fails, `Clock` records carry explicit frame and cycle marks); under TSan |
+| `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch; the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
 | `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members; the mixed device list, its tooltips and its tab order |
 
 #### Bring-up checklist

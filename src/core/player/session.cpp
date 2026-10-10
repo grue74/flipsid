@@ -2,6 +2,7 @@
 #include <flipsid/player/session.h>
 
 #include <flipsid/engines/engine_factory.h>
+#include <flipsid/engines/sid_write_sink.h>
 
 #include <sidplayfp/SidConfig.h>
 #include <sidplayfp/SidInfo.h>
@@ -83,7 +84,41 @@ ModelOrigin clockOrigin(SidTuneInfo::clock_t header, bool forced)
                     header == SidTuneInfo::CLOCK_ANY);
 }
 
+sidout::SidModel streamModel(ChipModel model)
+{
+    return model == ChipModel::Mos8580 ? sidout::SidModel::Mos8580 : sidout::SidModel::Mos6581;
+}
+
+static_assert(sidWriteRegisters == sidout::sidRegisterCount);
+static_assert(ChipMix::maxChips == sidout::maxChips);
+
 } // namespace
+
+// The write tee's sink: puts the engine's writes into the stream, on the stream's own
+// cycle count. The tee stamps a write with the engine's cycle, which doesn't start at
+// frame 0: libsidplayfp's reset has run by then.
+class Session::SidSink final : public SidWriteSink
+{
+public:
+    // Only while the tee is live, which it is while there's a stream (setSidStream()).
+    // A refused write is the stream's to count; the render loop sends a Sync for it.
+    void onWrite(unsigned chip, std::int64_t cycle, std::uint8_t reg,
+                 std::uint8_t value) noexcept override
+    {
+        if (stream != nullptr) {
+            sidout::SidStreamWriter(*stream).write(chip, streamCycle(cycle), reg, value);
+        }
+    }
+
+    std::uint64_t streamCycle(std::int64_t cycle) const noexcept
+    {
+        return cycle > frame0Cycle ? static_cast<std::uint64_t>(cycle - frame0Cycle) : 0;
+    }
+
+    sidout::SidStream* stream = nullptr;
+    std::int64_t frame0Cycle = 0;
+    sidout::StreamFormat format;
+};
 
 std::uint16_t powerOnDelayFor(std::string_view md5)
 {
@@ -169,6 +204,10 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
     if (!s.builder_) {
         return nullptr;
     }
+    if (params.sidTee) {
+        s.sidSink_ = std::make_unique<SidSink>();
+        s.builder_ = wrapWithWriteTee(std::move(s.builder_), *s.sidSink_);
+    }
     SidConfig config = makeSidConfig(settings, s.builder_.get());
     config.powerOnDelay = params.powerOnDelay;
 
@@ -183,6 +222,12 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
     }
     if (!s.engine_->config(config) || !s.engine_->load(s.tune_.get())) {
         error = s.engine_->error();
+        return nullptr;
+    }
+    // The tee takes its chips where it can't report a failure; one without is silent.
+    if (!teeHealthy(*s.builder_)) {
+        const char* reason = innerBuilder(*s.builder_).error();
+        error = reason != nullptr && *reason != '\0' ? reason : "the SID chip couldn't be set up";
         return nullptr;
     }
     applyAfterLoad(*s.engine_, *s.builder_, settings);
@@ -219,6 +264,17 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
                      .value_or(resolveClock(tuneInfo, params.settings.clock));
     info.clockOrigin = clockOrigin(tuneInfo.clockSpeed(), settings.clock != ClockMode::Auto);
     info.cyclesPerFrame = cyclesPerSample(settings, info.clock, params.sampleRate);
+    if (s.sidSink_) {
+        // Nothing has been rendered yet, so this is the cycle at frame 0.
+        s.sidSink_->frame0Cycle = teeCycle(*s.builder_);
+        sidout::StreamFormat& format = s.sidSink_->format;
+        format.clockMilliHz =
+            static_cast<std::uint32_t>(std::llround(cpuClockHz(info.clock) * 1000.0));
+        format.chips = static_cast<std::uint8_t>(info.sidCount);
+        for (std::uint32_t i = 0; i < info.sidCount; ++i) {
+            format.models[i] = streamModel(info.chips[i]);
+        }
+    }
     return session;
 }
 
@@ -264,10 +320,54 @@ bool Session::refill() noexcept
                                                          capacityFrames_);
         stage(frames);
         produced_ += frames;
+        if (sidSink_ && sidSink_->stream != nullptr) {
+            // How far the timeline got, also through a stretch without a write.
+            sidout::SidStreamWriter(*sidSink_->stream).clock(sidCycle());
+        }
         return true;
     }
     failed_ = true;
     return false;
+}
+
+void Session::setSidStream(sidout::SidStream* stream) noexcept
+{
+    if (!sidSink_) {
+        return;
+    }
+    // The sink has its stream for as long as the tee calls it.
+    if (stream != nullptr) {
+        sidSink_->stream = stream;
+        setTeeLive(*builder_, true);
+    } else {
+        setTeeLive(*builder_, false);
+        sidSink_->stream = nullptr;
+    }
+}
+
+bool Session::feedsSidStream() const noexcept
+{
+    return sidSink_ && sidSink_->stream != nullptr;
+}
+
+std::uint64_t Session::sidCycle() const noexcept
+{
+    return sidSink_ ? sidSink_->streamCycle(teeCycle(*builder_)) : 0;
+}
+
+sidout::StreamFormat Session::sidFormat() const noexcept
+{
+    return sidSink_ ? sidSink_->format : sidout::StreamFormat{};
+}
+
+void Session::sidSnapshot(std::span<sidout::RegisterImage, sidout::maxChips> out) const noexcept
+{
+    for (unsigned chip = 0; chip < sidout::maxChips; ++chip) {
+        out[chip].fill(0);
+        if (sidSink_ && chip < sidSink_->format.chips) {
+            teeShadow(*builder_, chip, out[chip]);
+        }
+    }
 }
 
 std::string Session::failure() const

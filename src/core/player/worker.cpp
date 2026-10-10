@@ -383,6 +383,10 @@ void Worker::handle(Command& command)
         }
         return;
     }
+    if (command.kind == Kind::AddSidTee) {
+        addSidTee();
+        return;
+    }
     if (!files_) {
         // Nothing loaded (yet, or the load failed): nothing to do but let the output go.
         releaseHold(command.hold);
@@ -392,14 +396,17 @@ void Worker::handle(Command& command)
     switch (command.kind) {
     case Kind::Stop:
     case Kind::Restart:
+        requestSidReset();
         replaceAt(subtune_, 0, command.hold, false);
         break;
     case Kind::SelectSubtune:
+        requestSidReset();
         replaceAt(std::clamp<std::uint32_t>(command.subtune, 1, subtunes), 0, command.hold, false);
         break;
     case Kind::StepSubtune:
         // The UI only sends steps it can't check itself (the tune is still loading), so
         // one that runs off the end restarts the first or last subtune.
+        requestSidReset();
         replaceAt(stepSubtune(command.step), 0, command.hold, false);
         break;
     case Kind::Seek: {
@@ -424,6 +431,8 @@ void Worker::load(Command& command)
     status_.activity = PlayerActivity::Loading;
     status_.progress = 0.0f;
     publish(true);
+    // The hold has silenced what played; the chips reset while this loads.
+    requestSidReset();
 
     auto files = std::make_unique<TuneFiles>();
     std::string error;
@@ -476,6 +485,7 @@ void Worker::load(Command& command)
         params.generation = out.generation;
         params.tuneId = tuneId;
         params.roms = roms_.get();
+        params.sidTee = sidTeeWanted();
         session = Session::create(params, error);
         ok = session != nullptr;
     }
@@ -1087,6 +1097,8 @@ void Worker::finishSubtune(SongEndReason reason, const char* why, std::optional<
     status_.lastEnd = reason;
     const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
     logInfo("Subtune %u of %u of \"%s\" ended (%s)", subtune_, subtunes, tune_->title.c_str(), why);
+    // Either way a subtune plays from its start next.
+    requestSidReset();
     if (endOptions_.advanceSubtunes && subtune_ < subtunes) {
         replaceAt(subtune_ + 1, 0, hold, false);
         return;
@@ -1121,7 +1133,40 @@ std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const Engine
     params.generation = out.generation;
     params.tuneId = tuneId_;
     params.roms = roms_.get();
+    params.sidTee = sidTeeWanted();
     return Session::create(params, error);
+}
+
+bool Worker::sidTeeWanted()
+{
+    std::lock_guard lock(s_.sidMutex);
+    return s_.sidStream != nullptr;
+}
+
+void Worker::requestSidReset()
+{
+    std::lock_guard lock(s_.sidMutex);
+    if (s_.sidStream != nullptr) {
+        s_.sidStream->requestReset();
+    }
+}
+
+void Worker::addSidTee()
+{
+    // A switch that waits for another try was made without the tee.
+    if (rejected_ && !rejected_->hasSidTee()) {
+        rejected_.reset();
+    }
+    if (!files_ || lineage_ == 0 || !sidTeeWanted()) {
+        return;
+    }
+    // Every session handed over so far is ahead of this in the render thread's queue. It
+    // answers with a Stale session, recreated like one a device change left behind
+    // (restore()), or lets the hold go when what plays has the tee already.
+    RenderMessage message;
+    message.kind = RenderMessage::Kind::AddSidTee;
+    message.hold = s_.output.hold();
+    send(std::move(message));
 }
 
 void Worker::setRoms(const std::string& directory)

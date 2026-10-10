@@ -44,6 +44,9 @@ struct Command {
         SetSongEnd,       // how subtunes end, for what plays and what comes
         SetLengthLookup,  // where their lengths come from
         SetSettingsLookup, // where each tune's emulation settings come from
+        // A SID stream was attached (Shared::sidStream): what plays gets a session with
+        // the write tee, if it hasn't one.
+        AddSidTee,
     };
     Kind kind = Kind::Stop;
     std::optional<std::uint32_t> hold; // the output hold the UI took for this command
@@ -81,9 +84,13 @@ struct RenderMessage {
         // it there loses nothing that would have been heard.
         Lend,
         SetEnd, // where what plays ends, changed (a Replace brings its own)
+        // A SID stream was attached: hand a session without the write tee back as Stale,
+        // with `hold`, for the worker to recreate it where it is heard. With nothing to
+        // hand back, the hold is released.
+        AddSidTee,
     };
     Kind kind = Kind::ReleaseHold;
-    std::optional<std::uint32_t> hold; // Replace, ReleaseHold
+    std::optional<std::uint32_t> hold; // Replace, ReleaseHold, AddSidTee
     std::unique_ptr<Session> session;  // Replace, Continue
     SongEnd end;                       // Replace, SetEnd
 };
@@ -234,6 +241,14 @@ struct Shared {
 
     std::mutex wakeMutex;
     std::function<void()> wake; // under wakeMutex
+
+    // The attached SID stream as the worker sees it (DESIGN §7.3): set, new sessions get
+    // the write tee, and the worker asks the stream for a chip reset when a subtune will
+    // start. Under the mutex, which the UI holds while it changes the pointer, so the
+    // stream can go as soon as a detach returns. The render thread has its own pointer,
+    // through its Attachment, and never takes this lock.
+    std::mutex sidMutex;
+    sidout::SidStream* sidStream = nullptr; // under sidMutex
 };
 
 } // namespace flipsid::player_detail

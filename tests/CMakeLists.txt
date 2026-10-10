@@ -49,6 +49,7 @@ add_executable(flipsid_tests
     player_file_name_subtune_test.cpp
     player_session_test.cpp
     player_song_end_test.cpp
+    player_sid_stream_test.cpp
     player_test.cpp
     profiles_test.cpp
     profiles_store_test.cpp

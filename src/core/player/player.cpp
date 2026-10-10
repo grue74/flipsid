@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <thread>
 #include <utility>
@@ -51,6 +52,7 @@ struct Player::Impl {
     };
     RingKey lastRing;
     AudioRing* ring = nullptr; // what the render thread renders into; null without a device
+    sidout::SidStream* sidStream = nullptr; // attachSidStream()
     std::uint32_t generation = 0;
     std::uint32_t latencyFrames = 0;
     bool paused = false;
@@ -104,7 +106,7 @@ void Player::Impl::attach(std::optional<std::uint32_t> hold)
     format.channels = lastRing.channels != 0 ? lastRing.channels : 2;
     format.generation = generation;
     shared.outputFormat.store(format.pack(), std::memory_order_release);
-    renderer.setAttachment({ring, format, latencyFrames, hold});
+    renderer.setAttachment({ring, format, latencyFrames, hold, sidStream});
 }
 
 void Player::Impl::park()
@@ -430,6 +432,29 @@ void Player::setMuted(bool muted)
 void Player::setLocalOutput(bool on)
 {
     impl_->shared.output.setLocalOutput(on);
+}
+
+void Player::attachSidStream(sidout::SidStream* stream)
+{
+    Impl& d = *impl_;
+    if (stream == d.sidStream) {
+        return;
+    }
+    d.sidStream = stream;
+    // The render thread first: it ends the old stream's epoch and writes to it no more.
+    d.park();
+    d.attach();
+    d.unpark();
+    {
+        // Then the worker, which may be asking the old one for a reset right now.
+        std::lock_guard lock(d.shared.sidMutex);
+        d.shared.sidStream = stream;
+    }
+    if (stream != nullptr) {
+        Command command;
+        command.kind = Command::Kind::AddSidTee;
+        d.send(std::move(command));
+    }
 }
 
 void Player::setSongEnd(const SongEndOptions& options)

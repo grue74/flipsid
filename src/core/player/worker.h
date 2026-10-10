@@ -65,6 +65,12 @@ private:
     void handle(Command& command);
     void load(Command& command);
     void setRoms(const std::string& directory);
+    // The SID stream (DESIGN §7.3): whether new sessions get the write tee, and the
+    // request to reset the chips, for a job that plays a subtune from its start.
+    bool sidTeeWanted();
+    void requestSidReset();
+    // AddSidTee: has the render thread hand back a session that plays without the tee.
+    void addSidTee();
     // SetSongEnd and SetLengthLookup, which any job takes in passing.
     void setSongEnd(Command& command);
     // Looks up the loaded tune's lengths again (lengths_).

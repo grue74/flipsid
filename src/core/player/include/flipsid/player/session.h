@@ -15,12 +15,15 @@
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/player/c64_roms.h>
 #include <flipsid/player/tune_files.h>
+#include <flipsid/sidout/sid_stream.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -72,6 +75,15 @@ struct SessionInfo {
 };
 static_assert(std::is_trivially_copyable_v<SessionInfo>);
 
+// The SID stream cycle (DESIGN §7.3) of a frame on a session's timeline: emulated CPU
+// cycles since the subtune's frame 0, the same count for every engine. Linear in the
+// frame, which the engines keep to within a frame (player_sid_stream_test.cpp).
+inline std::uint64_t sidCycleOfFrame(const SessionInfo& info, std::uint64_t frame) noexcept
+{
+    const auto own = static_cast<double>(static_cast<std::int64_t>(frame) - info.timelineOffset);
+    return own > 0.0 ? static_cast<std::uint64_t>(std::llround(own * info.cyclesPerFrame)) : 0;
+}
+
 struct SessionParams {
     const TuneFiles* files = nullptr;
     std::uint32_t subtune = 0; // 1-based; 0 = the tune's start song
@@ -86,6 +98,10 @@ struct SessionParams {
     // The C64 ROMs to install, or null for none. The engine copies them, so they only have
     // to live through create().
     const C64Roms* roms = nullptr;
+    // Wraps the engine's builder in the write tee (DESIGN §7.3), so that the session can
+    // feed a SID stream (setSidStream()). Off, the session is built and renders exactly
+    // as it does without USB SID devices.
+    bool sidTee = false;
 };
 
 // How the chips' outputs add up to the left and right channel, in float gains that also
@@ -170,10 +186,33 @@ public:
     // minus the mixing and conversion.
     FastForward fastForward(std::uint64_t target, const std::function<bool()>& keepGoing);
 
+    // The SID stream's side (DESIGN §7.3). Only a session made with SessionParams::sidTee
+    // has it; on any other, these do nothing and say so.
+    bool hasSidTee() const noexcept { return sidSink_ != nullptr; }
+    // From now on the tune's register writes go into `stream`, and a Clock record after
+    // each refill(); null stops that. On the thread that runs the engine, which must be
+    // the stream's one writer: the render thread, for its current session only. A session
+    // that isn't fed to a stream still keeps its register shadows, so it can start
+    // anywhere.
+    void setSidStream(sidout::SidStream* stream) noexcept;
+    bool feedsSidStream() const noexcept;
+    // The stream cycle the engine has run to: every write so far is at or before it. It
+    // is ahead of nextFrame()'s cycle by the staged frames.
+    std::uint64_t sidCycle() const noexcept;
+    // What a marker says of the tune: the clock, and the chips with their resolved models.
+    sidout::StreamFormat sidFormat() const noexcept;
+    // The chips' registers as the tune has last written them, for a marker's snapshot;
+    // zeros for a chip the tune hasn't got. On the engine's thread.
+    void sidSnapshot(std::span<sidout::RegisterImage, sidout::maxChips> out) const noexcept;
+
 private:
+    class SidSink;
+
     Session() = default;
     void stage(std::size_t frames) noexcept;
 
+    // Before the builder, which refers to it when it is a write tee.
+    std::unique_ptr<SidSink> sidSink_;
     // Declared in this order so they're destroyed in reverse: the engine refers to the
     // builder's chips and to the tune.
     std::unique_ptr<SidTune> tune_;

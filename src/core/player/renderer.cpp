@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <utility>
 
 #if defined(__APPLE__)
@@ -55,6 +56,13 @@ void raiseThreadPriority()
 #endif
 }
 
+std::int64_t hostNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
 // Modular "newer of two hold tokens".
 std::uint32_t newestHold(std::optional<std::uint32_t> a, std::uint32_t b)
 {
@@ -97,6 +105,9 @@ void Renderer::run()
             statusDirty_ = true;
         }
         publishPosition();
+        if (sid_ != nullptr) {
+            serviceSid();
+        }
         if (statusDirty_ || Clock::now() - lastPublish_ >= statusInterval) {
             publishStatus();
         }
@@ -126,23 +137,60 @@ void Renderer::applyAttachment()
         releaseFrames_ = std::min(releaseFrames_, ring_->capacity());
     }
     lastReadPosition_ = ring_ != nullptr ? ring_->readPosition() : 0;
+    latencyFrames_ = attachment.latencyFrames;
     if (formatChanged) {
         status_.map.clear();
         status_.generation = format_.generation;
         statusDirty_ = true;
     }
+    if (attachment.sidStream != sid_) {
+        changeSidStream(attachment.sidStream);
+    }
+}
+
+std::uint64_t Renderer::resumeFrame() const
+{
+    if (!current_) {
+        return 0;
+    }
+    if (ring_ != nullptr && !flushPending_) {
+        const auto position = status_.map.locate(ring_->readPosition());
+        if (position && position->segment->session.lineage == current_->info().lineage) {
+            return position->sessionFrame;
+        }
+    }
+    return current_->nextFrame();
+}
+
+void Renderer::makeStale(std::optional<std::uint32_t> hold, std::uint64_t resumeFrame)
+{
+    if (current_) {
+        retire(Retired::Reason::Stale, current_, hold, resumeFrame);
+    } else if (hold) {
+        s_.output.releaseHold(*hold);
+    }
+    if (next_) {
+        retire(Retired::Reason::Superseded, next_);
+    }
+    crossfading_ = false;
+    flushPending_ = false;
+    clearEnd();
+    // A Replace follows, with its Begin.
+    sidStop();
+    status_.hasSession = false;
+    statusDirty_ = true;
 }
 
 void Renderer::park()
 {
     // Where the listener is now, in case the ring is replaced and the worker has to
     // recreate the session there.
-    std::uint64_t resumeFrame = current_ ? current_->nextFrame() : 0;
-    if (ring_ != nullptr && current_ && !flushPending_) {
-        const auto position = status_.map.locate(ring_->readPosition());
-        if (position && position->segment->session.lineage == current_->info().lineage) {
-            resumeFrame = position->sessionFrame;
-        }
+    const std::uint64_t resume = resumeFrame();
+    if (sid_ != nullptr) {
+        // Nothing is published while parked, and the device may be gone meanwhile: the
+        // SID device waits, and plays on from where the clock is when it runs again.
+        sidRunning_ = false;
+        sidout::SidStreamWriter(*sid_).publishClock(false, sidClockCycle_, hostNowNs());
     }
 
     s_.parked.store(true, std::memory_order_release);
@@ -163,19 +211,7 @@ void Renderer::park()
             hold = newestHold(hold, *attachHold);
         }
         holdToRelease_.reset();
-        if (current_) {
-            retire(Retired::Reason::Stale, current_, hold, resumeFrame);
-        } else if (hold) {
-            s_.output.releaseHold(*hold);
-        }
-        if (next_) {
-            retire(Retired::Reason::Superseded, next_);
-        }
-        crossfading_ = false;
-        flushPending_ = false;
-        clearEnd();
-        status_.hasSession = false;
-        statusDirty_ = true;
+        makeStale(hold, resume);
     } else if (attachHold) {
         requestRelease(*attachHold);
     }
@@ -219,7 +255,16 @@ bool Renderer::processMessages()
             if (endReached_ && current_ && current_->nextFrame() < endFrame_ && !silenceReached()) {
                 // Later than it was (a longer length, play forever): the stream goes on.
                 clearEnd();
+                if (sid_ != nullptr && sidOpen_) {
+                    // A Sync takes the End back, if it went out.
+                    sidSyncDue_ = sidSyncDue_ || sidEndSent_;
+                    sidEndDue_ = false;
+                    sidEndSent_ = false;
+                }
             }
+            break;
+        case RenderMessage::Kind::AddSidTee:
+            addSidTee(message);
             break;
         }
         assert(!message.session); // never destroyed here
@@ -276,6 +321,24 @@ void Renderer::applyContinue(RenderMessage& message)
     s_.acceptedSerial.store(next_->info().serial, std::memory_order_release);
 }
 
+void Renderer::addSidTee(RenderMessage& message)
+{
+    // A session with the tee joins the stream by itself (changeSidStream(), sidStart()).
+    const bool lacksTee = current_ && (!current_->hasSidTee() || (next_ && !next_->hasSidTee()));
+    if (!lacksTee) {
+        if (message.hold) {
+            requestRelease(*message.hold);
+        }
+        return;
+    }
+    std::optional<std::uint32_t> hold = holdToRelease_;
+    if (message.hold) {
+        hold = newestHold(hold, *message.hold);
+    }
+    holdToRelease_.reset();
+    makeStale(hold, resumeFrame());
+}
+
 void Renderer::lend()
 {
     // An engine switch that's waiting for its frame or crossfading has the settings the
@@ -287,6 +350,11 @@ void Renderer::lend()
     } else {
         session = std::move(current_);
     }
+    // The worker runs it on from here, and nothing of that is for the SID device.
+    if (session) {
+        sidRelease(*session);
+    }
+    sidStop();
     crossfading_ = false;
     // A Replace not flushed yet: the seek's own Replace flushes instead.
     flushPending_ = false;
@@ -341,6 +409,9 @@ void Renderer::performFlush()
     ring_->requestFlush();
     flushPending_ = false;
     framesSinceFlush_ = 0;
+    if (sid_ != nullptr) {
+        sidStart();
+    }
 }
 
 std::size_t Renderer::renderAvailable()
@@ -371,6 +442,9 @@ std::size_t Renderer::renderAvailable()
 std::size_t Renderer::step(std::size_t budget)
 {
     while (current_ && !endReached_) {
+        if (sidSyncDue_ && !sidLive_) {
+            sidTakeOver();
+        }
         if (next_ && !crossfading_ && current_->nextFrame() == next_->nextFrame()) {
             beginCrossfade();
         }
@@ -389,6 +463,7 @@ std::size_t Renderer::step(std::size_t budget)
                 retire(Retired::Reason::Failed, current_);
                 current_ = std::move(next_);
                 crossfading_ = false;
+                sidHandOver();
                 continue;
             }
             if (to.stagedFrames() == 0 && !to.refill()) {
@@ -517,6 +592,12 @@ void Renderer::reachEnd(SongEndReason reason)
     releaseHoldNow();
     s_.songEnding.store(true, std::memory_order_release);
     statusDirty_ = true;
+    if (sid_ != nullptr && sidOpen_) {
+        // Where the audio ends; the engine has run a little further (the staged frames).
+        sidEndCycle_ = sidCycleOfFrame(current_->info(), current_->nextFrame());
+        sidEndDue_ = true;
+        sidSendEnd();
+    }
 }
 
 void Renderer::clearEnd()
@@ -555,6 +636,7 @@ void Renderer::endCrossfade()
     current_ = std::move(next_);
     crossfading_ = false;
     statusDirty_ = true;
+    sidHandOver();
 }
 
 void Renderer::failCurrent()
@@ -565,6 +647,7 @@ void Renderer::failCurrent()
         retire(Retired::Reason::Superseded, next_);
     }
     crossfading_ = false;
+    sidStop();
     // What's in the ring still plays; after that the silence is intended, not an underrun.
     ring_->markEndOfStream();
     releaseHoldNow();
@@ -591,6 +674,7 @@ void Renderer::retire(Retired::Reason reason, std::unique_ptr<Session>& session,
     if (!session) {
         return;
     }
+    sidRelease(*session);
     Retired retired;
     retired.reason = reason;
     retired.session = std::move(session);
@@ -667,8 +751,10 @@ void Renderer::sleep(bool afterActivity)
     const std::size_t readPosition = ring_->readPosition();
     // Only once the device has stopped reading (the pause's fade-out is over) and this
     // pass has published where it stopped: an engine switch while paused starts there.
+    // And once the SID clock has said so too: the pause may have come after this pass
+    // published it as running.
     if (s_.output.paused() && !transition && backlogCount_ == 0 &&
-        readPosition == lastReadPosition_) {
+        readPosition == lastReadPosition_ && !sidRunning_) {
         // A user pause: nothing is consumed until play() (or a command's message), and
         // both wake this thread, so sleep until then rather than wake a few times a
         // second for nothing (power, DESIGN §5.1). A transition in flight still polls: it
@@ -695,6 +781,207 @@ void Renderer::sleep(bool afterActivity)
         // quarter-second sleep would let the 150 ms ring run dry.
         backoff_ = minSleep;
     }
+}
+
+void Renderer::changeSidStream(sidout::SidStream* stream)
+{
+    if (sid_ != nullptr) {
+        // The stream is being detached: its epoch is over, and nothing more goes into
+        // it. Its owner may destroy it once the park that brought this ends.
+        if (current_) {
+            sidRelease(*current_);
+        }
+        sidout::SidStreamWriter writer(*sid_);
+        writer.publishClock(false, sidClockCycle_, hostNowNs());
+        if (sidOpen_ || sidStopDue_) {
+            writer.stop(); // no later loop to try again from; the clock says it too
+        }
+    }
+    sid_ = stream;
+    sidLive_ = false;
+    sidOpen_ = false;
+    sidBeginDue_ = false;
+    sidSyncDue_ = false;
+    sidEndDue_ = false;
+    sidEndSent_ = false;
+    sidStopDue_ = false;
+    sidFloorCycle_ = 0;
+    sidClockCycle_ = 0;
+    sidRunning_ = false;
+    // A session that plays already joins where it is, its Begin ahead of anything it
+    // sends; one that waits for its flush begins there (sidStart()).
+    if (sid_ != nullptr && current_ && current_->hasSidTee() && !flushPending_) {
+        current_->setSidStream(sid_);
+        sidLive_ = true;
+        sidOpen_ = true;
+        sidBeginDue_ = true;
+        if (endReached_) {
+            sidEndCycle_ = sidCycleOfFrame(current_->info(), current_->nextFrame());
+        }
+        sidMarker();
+    }
+}
+
+void Renderer::sidStart()
+{
+    // Nothing of the session has been played yet: the clock waits at its first frame.
+    sidClockCycle_ = sidCycleOfFrame(current_->info(), current_->nextFrame());
+    sidFloorCycle_ = 0;
+    sidSyncDue_ = false;
+    sidEndDue_ = false;
+    sidEndSent_ = false;
+    if (!current_->hasSidTee()) {
+        // Made before the stream was attached; the worker replaces it (AddSidTee).
+        sidStop();
+        return;
+    }
+    current_->setSidStream(sid_);
+    sidLive_ = true;
+    sidOpen_ = true;
+    sidBeginDue_ = true;
+    sidMarker();
+}
+
+void Renderer::sidHandOver()
+{
+    if (sid_ == nullptr || !sidOpen_) {
+        return;
+    }
+    if (!current_->hasSidTee()) {
+        sidStop();
+        return;
+    }
+    sidSyncDue_ = true;
+}
+
+void Renderer::sidTakeOver()
+{
+    // The two sessions stopped within a chunk of each other. Writes the new one made
+    // before the old one's last can't be told from those already sent, so it joins once
+    // it is past them, and the Sync's snapshot stands for the few ms in between.
+    if (!current_->hasSidTee()) {
+        sidSyncDue_ = false;
+        return;
+    }
+    if (current_->sidCycle() < sidFloorCycle_) {
+        return;
+    }
+    current_->setSidStream(sid_);
+    sidLive_ = true;
+    sidMarker();
+}
+
+void Renderer::sidMarker()
+{
+    sidout::SidStreamWriter writer(*sid_);
+    const bool begin = sidBeginDue_ || writer.beginOwed();
+    if (!begin && !sidSyncDue_ && !writer.syncOwed()) {
+        return;
+    }
+    std::array<sidout::RegisterImage, sidout::maxChips> images;
+    current_->sidSnapshot(images);
+    const sidout::StreamFormat format = current_->sidFormat();
+    const std::span<const sidout::RegisterImage> snapshots(images.data(), format.chips);
+    // A marker that finds no room stays owed in the stream, and comes round again.
+    sidBeginDue_ = false;
+    sidSyncDue_ = false;
+    if (begin) {
+        writer.begin(current_->sidCycle(), format, snapshots);
+        sidOpen_ = true;
+        sidStopDue_ = false;
+        sidFloorCycle_ = 0;
+    } else {
+        writer.sync(current_->sidCycle(), format, snapshots);
+    }
+    // An End from before isn't in a new epoch, and a Sync takes it back.
+    sidEndSent_ = false;
+    sidEndDue_ = endReached_;
+}
+
+void Renderer::sidSendEnd()
+{
+    if (sidout::SidStreamWriter(*sid_).end(sidEndCycle_)) {
+        sidEndDue_ = false;
+        sidEndSent_ = true;
+    }
+}
+
+void Renderer::sidStop()
+{
+    sidLive_ = false;
+    sidBeginDue_ = false;
+    sidSyncDue_ = false;
+    sidEndDue_ = false;
+    sidEndSent_ = false;
+    if (sid_ == nullptr || !sidOpen_) {
+        return;
+    }
+    sidOpen_ = false;
+    sidStopDue_ = !sidout::SidStreamWriter(*sid_).stop();
+}
+
+void Renderer::sidRelease(Session& session)
+{
+    if (!session.feedsSidStream()) {
+        return;
+    }
+    sidFloorCycle_ = std::max(sidFloorCycle_, session.sidCycle());
+    session.setSidStream(nullptr);
+    sidLive_ = false;
+}
+
+void Renderer::serviceSid()
+{
+    publishSidClock();
+    sidout::SidStreamWriter writer(*sid_);
+    if (sidStopDue_) {
+        sidStopDue_ = !writer.stop();
+    }
+    if (sidLive_) {
+        sidMarker();
+    } else {
+        // Nothing to take a snapshot of; the next session's marker carries everything.
+        writer.clearSyncOwed();
+    }
+    // Behind its Begin, when that is still owed: an End of an epoch that never began
+    // would be dropped.
+    if (sidEndDue_ && !writer.beginOwed()) {
+        sidSendEnd();
+    }
+}
+
+void Renderer::publishSidClock()
+{
+    sidout::SidStreamWriter writer(*sid_);
+    bool running = false;
+    std::uint64_t cycle = sidClockCycle_;
+    if (sidLive_ && ring_ != nullptr && !flushPending_ && !ring_->flushPending()) {
+        const std::uint32_t lineage = current_->info().lineage;
+        // What the listener hears: what the device has read, less what it still holds.
+        const std::size_t audible = ring_->readPosition() - latencyFrames_;
+        const auto position = status_.map.locate(audible);
+        if (position && position->segment->session.lineage == lineage &&
+            static_cast<std::ptrdiff_t>(audible - position->segment->streamStart) >= 0) {
+            cycle = sidCycleOfFrame(position->segment->session, position->sessionFrame);
+            running = !s_.output.paused() && !s_.output.held();
+        } else {
+            // Not there yet: the device still plays out what was before the flush. The
+            // clock waits where this lineage starts.
+            for (std::size_t i = status_.map.size(); i-- > 0;) {
+                const StreamSegment& segment = status_.map[i];
+                if (segment.session.lineage != lineage) {
+                    break;
+                }
+                cycle = sidCycleOfFrame(segment.session, segment.sessionFrame);
+            }
+        }
+        // Two engines' frames meet within half a frame at a switch (Worker::align()):
+        // the clock doesn't step back for that.
+        cycle = std::max(cycle, sidClockCycle_);
+    }
+    sidClockCycle_ = cycle;
+    sidRunning_ = running;
+    writer.publishClock(running, cycle, hostNowNs());
 }
 
 } // namespace flipsid::player_detail
