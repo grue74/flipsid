@@ -1059,8 +1059,10 @@ void App::handleEvent(const SDL_Event& event)
                     logInfo("%s dialog: closed without a file",
                             event.user.code == importDialogPurpose ? "import" : "export");
                 } else if (event.user.code == importDialogPurpose) {
+                    rememberFolderOf(files->front());
                     importPlaylists(*files);
                 } else if (exporting) {
+                    rememberFolderOf(files->front());
                     writePlaylistFile(exporting->playlist, exporting->fullPaths, files->front());
                 }
                 return;
@@ -1841,11 +1843,7 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     notice_.clear();
     logged_.seekRequested.reset();
     if (rememberFolder) {
-        lastDirectory_ = utf8FromPath(fsPath.parent_path());
-        if (lastDirectory_ != settings_.lastDirectory) {
-            settings_.lastDirectory = lastDirectory_;
-            settingsChanged();
-        }
+        rememberFolderOf(fullPath);
     }
     // A missing or bad file shows up as the player's error, and what plays keeps playing.
     if (player_) {
@@ -1853,6 +1851,15 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
         reopenForTransition();
         player_->load(fullPath, request, requestSource);
         holdForUltimate();
+    }
+}
+
+void App::rememberFolderOf(const std::string& file)
+{
+    lastDirectory_ = utf8FromPath(pathFromUtf8(file).parent_path());
+    if (lastDirectory_ != settings_.lastDirectory) {
+        settings_.lastDirectory = lastDirectory_;
+        settingsChanged();
     }
 }
 

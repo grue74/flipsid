@@ -120,10 +120,14 @@ private:
     ui::OutputView outputView() const;
     void updateVisibility();
     void updateContentScale();
-    // rememberFolder: the open dialog starts in the file's folder next time (not for tunes
+    // rememberFolder: the file dialogs start in the file's folder next time (not for tunes
     // played from the library).
     void openFile(const std::string& path, std::string_view source, int subtune = 0,
                   bool rememberFolder = true);
+    // The folder of a file (UTF-8) that File > Open, Import Playlist or Export Playlist
+    // took: where the next of them starts, whichever it is (#319). The Settings window's
+    // pickers start where their current choice is, and leave it alone.
+    void rememberFolderOf(const std::string& file);
 
     // The file dialogs: File > Open's, File > Import Playlist's (several files can be
     // picked), Export Playlist's (a save dialog), and the Settings window's pickers
@@ -337,7 +341,7 @@ private:
     Logged logged_;
 
     std::string iniPath_;
-    std::string lastDirectory_; // UTF-8, where the open dialog starts
+    std::string lastDirectory_; // UTF-8, where the open, import and export dialogs start
 
     std::unique_ptr<SettingsStore> settingsStore_; // null without a settings directory
     Settings settings_;      // what the app uses

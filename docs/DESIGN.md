@@ -2401,7 +2401,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused, its clock and stereo too |
 | `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before), `localOutput` (off: flipSID's audio muted while the emulation runs, for Ultimate output; #151) |
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
-| `ui` | `lastDirectory` (the open dialog's), `panels` (open or closed by name), `window` (size, position, maximized) |
+| `ui` | `lastDirectory` (the open, import and export dialogs': the last folder any of them used, #319), `panels` (open or closed by name), `window` (size, position, maximized) |
 | `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
 
 - **Reading** is forgiving **[PROPOSED]**:
@@ -2809,7 +2809,10 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
 - Tunes open from the command line (one file, `--subtune N`), by drag and drop, with
   File > Open (SID tunes: sid, psid, rsid, mus, str), or from the Browser and Search.
   The open dialog starts in the last folder it used, saved across restarts since M2;
-  playing from the library doesn't change it. Folders can't be opened yet. SDL takes a
+  playing from the library doesn't change it. Import Playlist and Export Playlist share
+  that folder and set it too (#319, the user's decision 2026-10-10: until then they
+  started there but never changed it, so a playlist saved elsewhere wasn't found again
+  by the next dialog). The Settings pickers don't: they start at their current choice. Folders can't be opened yet. SDL takes a
   start location without a trailing separator as a file, so until 2026-09-28 the dialog
   opened in that folder's parent; folders now get the separator (`dialogFolder()`), also
   for the Songlengths.md5 and STIL.txt pickers. The folder pickers still start in the
