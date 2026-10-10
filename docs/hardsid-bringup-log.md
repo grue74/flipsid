@@ -44,4 +44,18 @@ making it. After a panic, the last `BEGIN` line without an `END` names the call.
 - **Risk**: medium-low; libusb got through the same calls in run 0, though through the
   newer interface versions.
 - **Journal**: `build/hardsid-bringup/logs/run2.log`
+- **Result: PASS**, no panic. `GetConfiguration` read 0 (unconfigured), so
+  `SetConfiguration(1)` was sent and returned success; the interface appeared at once;
+  `USBInterfaceOpen` succeeded although Brave and Spotify hold device user clients;
+  `GetNumEndpoints` = 4; both closes returned success.
+
+## Run 3 — 2026-10-10 — `iokit_stage --upto 10 --skip-pipe-props --read-status`
+
+- **Plan**: as run 2, then one `ReadPipeTO` of 64 bytes from pipe 1 (bulk IN 0x81, from
+  the descriptor order), 250 ms timeouts: the unit's status. **No pipe property query
+  at all.** Nothing is sent to the unit.
+- **Why**: the first real transfer, by a path that never makes the call that panicked.
+- **Risk**: medium; a transfer on this pipe is new ground on this macOS.
+- **Expect**: 64 bytes; `sysMode` 0x0000 (cold) or 0x0081; `pkgCount` 0.
+- **Journal**: `build/hardsid-bringup/logs/run3.log`
 - **Result**: (pending)
