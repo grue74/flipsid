@@ -70,6 +70,8 @@ add_executable(flipsid_tests
     ultimate_service_test.cpp
     ultimate_sid_image_test.cpp
     sidout_sequences_test.cpp
+    sidout_clock_test.cpp
+    sidout_write_ops_test.cpp
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
 )

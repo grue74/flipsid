@@ -75,6 +75,7 @@ public:
     void setLive(bool live) noexcept { m_live.store(live, std::memory_order_relaxed); }
 
     bool healthy() const noexcept;
+    std::int64_t cycle() const noexcept;
     bool shadow(unsigned chip, std::span<std::uint8_t, sidWriteRegisters> out) const noexcept;
 
 protected:
@@ -106,6 +107,13 @@ public:
 
     unsigned chip() const noexcept { return m_chip; }
     bool hasInner() const noexcept { return m_inner != nullptr; }
+    // The scheduler is set while the chip is locked, which is as long as a tune is loaded.
+    std::int64_t cycle() const noexcept
+    {
+        return eventScheduler != nullptr
+                   ? eventScheduler->getTime(libsidplayfp::EVENT_CLOCK_PHI1)
+                   : -1;
+    }
     const std::array<std::uint8_t, sidWriteRegisters>& shadow() const noexcept { return m_shadow; }
 
     // c64sid
@@ -247,6 +255,12 @@ bool WriteTeeBuilder::healthy() const noexcept
     return true;
 }
 
+std::int64_t WriteTeeBuilder::cycle() const noexcept
+{
+    // Every chip of an engine is on the one scheduler.
+    return sidobjs.empty() ? -1 : static_cast<const WriteTeeEmu*>(*sidobjs.begin())->cycle();
+}
+
 bool WriteTeeBuilder::shadow(unsigned chip,
                              std::span<std::uint8_t, sidWriteRegisters> out) const noexcept
 {
@@ -304,6 +318,12 @@ bool teeShadow(const sidbuilder& tee, unsigned chip,
 {
     const auto* builder = dynamic_cast<const WriteTeeBuilder*>(&tee);
     return builder != nullptr && builder->shadow(chip, out);
+}
+
+std::int64_t teeCycle(const sidbuilder& tee) noexcept
+{
+    const auto* builder = dynamic_cast<const WriteTeeBuilder*>(&tee);
+    return builder != nullptr ? builder->cycle() : -1;
 }
 
 } // namespace flipsid

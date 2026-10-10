@@ -68,4 +68,10 @@ bool teeLive(const sidbuilder& tee) noexcept;
 bool teeShadow(const sidbuilder& tee, unsigned chip,
                std::span<std::uint8_t, sidWriteRegisters> out) noexcept;
 
+// The emulated CPU cycle (PHI1) the engine has reached, on the clock of the sink's stamps:
+// after sidplayfp::play() it is where that call stopped, so a sink's owner knows how far
+// the timeline got through a stretch with no write in it. -1 when the builder isn't a tee
+// or has no chip (no tune loaded). On the engine's thread only.
+std::int64_t teeCycle(const sidbuilder& tee) noexcept;
+
 } // namespace flipsid

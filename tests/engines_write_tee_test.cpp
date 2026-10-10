@@ -391,6 +391,12 @@ TEST_CASE("the sink gets the tune's writes in order, with their cycles")
         // not live, and the cycles count from the reset before it.
         CHECK(sink.writes.front().cycle > 0);
         CHECK(sink.writes.back().cycle < 10 * palFrameCycles);
+        // The engine's own cycle is on the same clock: past the last write, and about the
+        // quarter second rendered past where the tee went live.
+        const std::int64_t now = teeCycle(rig.builder());
+        CHECK(now > sink.writes.back().cycle);
+        CHECK(now > 12 * palFrameCycles);
+        CHECK(now < 30 * palFrameCycles);
         // Init is lda #, sta abs for each write: 2 + 4 cycles apart.
         const std::size_t first = sink.writes.size() - expected.size();
         for (std::size_t i = first + 1; i < sink.writes.size(); ++i) {
