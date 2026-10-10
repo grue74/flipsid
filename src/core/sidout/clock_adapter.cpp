@@ -99,7 +99,7 @@ DeviceOp ClockAdapter::emit(std::uint8_t socket, std::uint8_t reg, std::uint8_t 
     if (sinceWrite_ < minWriteGap) {
         delay = std::max<std::uint64_t>(delay, minWriteGap - sinceWrite_);
     }
-    // A HardSID takes no delay under 4 cycles at all: its driver would round 1-3 up and
+    // A HardSID takes a delay under the gap for the gap: its driver would round it up and
     // keep a debt of its own. Rounded here, there is one account.
     if (delay != 0 && delay < minWriteGap) {
         delay = minWriteGap;
@@ -137,7 +137,7 @@ std::size_t ClockAdapter::write(std::int64_t c64Cycle, unsigned chip, std::uint8
     const auto low = static_cast<std::uint8_t>(scaled & 0xFF);
     const auto base = static_cast<std::uint8_t>(voice * voiceStride);
     // The register the tune wrote always goes out, so the chip gets a write where the tune
-    // made one; the other byte only when scaling changed it. High first, 4 cycles apart
+    // made one; the other byte only when scaling changed it. High first, the write gap apart
     // (DESIGN §7.3); the pitch between the two is wrong for that long.
     const bool sendHigh = voiceReg == regFreqHi || high != (held >> 8);
     const bool sendLow = voiceReg == regFreqLo || low != (held & 0xFF);

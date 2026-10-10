@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The HardSID 4U's wire format (DESIGN §7.3, "Protocol as we will implement it"), on
-// hand-made byte vectors: delay words with the 4-cycle floor and its repayment, the
-// package shapes, the two command blocks and the status block. No USB anywhere. The
+// hand-made byte vectors: delay words with the 4-cycle floor, the 6-cycle floor of a
+// write's delay and their repayment, the package shapes, the two command blocks and the
+// status block. No USB anywhere. The
 // expected bytes follow the documented protocol, which wasn't tested on a device yet.
 
 #include <flipsid/hardsid/protocol.h>
@@ -241,6 +242,60 @@ TEST_CASE("hardsid: delay words")
     }
 }
 
+TEST_CASE("hardsid: a write's delay is never under 6 cycles")
+{
+    // Measured: the unit takes 6 cycles for a delay of 4 or 5 and its write, so that is
+    // what goes out, and the difference is on the books.
+    REQUIRE(hardsid::minWriteDelay == 6);
+    struct Case {
+        std::uint32_t delay;
+        std::vector<std::uint8_t> words;
+        std::uint64_t debt;
+    };
+    const std::vector<Case> cases = {
+        {1, {0x06, 0xEE}, 5},
+        {2, {0x06, 0xEE}, 4},
+        {3, {0x06, 0xEE}, 3},
+        {4, {0x06, 0xEE}, 2},
+        {5, {0x06, 0xEE}, 1},
+        {6, {0x06, 0xEE}, 0},
+        {7, {0x07, 0xEE}, 0},
+        {255, {0xFF, 0xEE}, 0},
+        {256, {0x01, 0xEF}, 0},
+        // Only the whole delay counts: 04 EE after an EF word is exact on the unit.
+        {0x0104, {0x01, 0xEF, 0x04, 0xEE}, 0},
+        {0x0105, {0x01, 0xEF, 0x05, 0xEE}, 0},
+        // The EE word's own floor is still 4.
+        {0x0102, {0x01, 0xEF, 0x04, 0xEE}, 2},
+        {65'540, {0xFF, 0xEF, 0x01, 0xEF, 0x04, 0xEE}, 0},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.delay);
+        const Single single = encodeOne(writeOp(c.delay, 2, 0x18, 0x0F));
+        std::vector<std::uint8_t> expected = c.words;
+        expected.insert(expected.end(), {0x0F, 0x58, 0xFF, 0xFF});
+        CHECK(single.package == packageOf(expected));
+        REQUIRE(single.info);
+        CHECK(single.info->words == c.words.size() / 2 + 1);
+        CHECK(single.info->writes == 1);
+        CHECK(single.info->cycles == c.delay + c.debt);
+        CHECK(single.debt == c.debt);
+    }
+
+    // With no write after it a delay word is exact from 4: nothing is added.
+    for (const std::uint32_t delay : {4u, 5u}) {
+        CAPTURE(delay);
+        const Single single = encodeOne(delayOp(delay));
+        CHECK(single.package == packageOf({static_cast<std::uint8_t>(delay), 0xEE, 0xFF, 0xFF}));
+        CHECK(single.debt == 0);
+    }
+
+    // A write the wire can't carry leaves its delay as it was sent: 6, and 3 owed.
+    const Single dropped = encodeOne(writeOp(3, 4, 0x00, 0x01));
+    CHECK(dropped.package == packageOf({0x06, 0xEE, 0xFF, 0xFF}));
+    CHECK(dropped.debt == 3);
+}
+
 TEST_CASE("hardsid: a delay of 0 sends nothing")
 {
     PackageEncoder encoder;
@@ -264,32 +319,50 @@ TEST_CASE("hardsid: the floor's padding is repaid from later delays")
 
     SUBCASE("at once, when the next delay has the room")
     {
-        encoder.add(writeOp(2, 0, 0x00, 0xA1));   // sent as 4: 2 owed
-        CHECK(encoder.debt() == 2);
-        encoder.add(writeOp(10, 0, 0x01, 0xA2));  // 10 - 2
+        encoder.add(writeOp(2, 0, 0x00, 0xA1));   // sent as 6: 4 owed
+        CHECK(encoder.debt() == 4);
+        encoder.add(writeOp(10, 0, 0x01, 0xA2));  // 10 - 4
         CHECK(encoder.debt() == 0);
         encoder.add(writeOp(10, 0, 0x02, 0xA3));  // nothing owed any more
         const auto info = encoder.take(package);
         REQUIRE(info);
-        CHECK(package == packageOf({0x04, 0xEE, 0xA1, 0x00, 0x08, 0xEE, 0xA2, 0x01, 0x0A, 0xEE,
+        CHECK(package == packageOf({0x06, 0xEE, 0xA1, 0x00, 0x06, 0xEE, 0xA2, 0x01, 0x0A, 0xEE,
                                     0xA3, 0x02, 0xFF, 0xFF}));
         CHECK(info->cycles == 22);
         CHECK(info->writes == 3);
     }
 
-    SUBCASE("never below 4 cycles: the gap between two writes stays legal")
+    SUBCASE("never below 6 cycles before a write: the gap between two writes stays legal")
     {
-        encoder.add(writeOp(1, 0, 0x00, 0xA1));    // 3 owed
-        encoder.add(writeOp(5, 0, 0x01, 0xA2));    // can give 1
-        CHECK(encoder.debt() == 2);
-        encoder.add(writeOp(4, 0, 0x02, 0xA3));    // can give nothing
+        encoder.add(writeOp(1, 0, 0x00, 0xA1));    // 5 owed
+        encoder.add(writeOp(7, 0, 0x01, 0xA2));    // can give 1
+        CHECK(encoder.debt() == 4);
+        encoder.add(writeOp(6, 0, 0x02, 0xA3));    // can give nothing
         encoder.add(writeOp(0, 0, 0x03, 0xA4));    // nor can no delay at all
-        CHECK(encoder.debt() == 2);
+        CHECK(encoder.debt() == 4);
         encoder.add(writeOp(100, 0, 0x04, 0xA5));  // the rest
         CHECK(encoder.debt() == 0);
         REQUIRE(encoder.take(package));
-        CHECK(package == packageOf({0x04, 0xEE, 0xA1, 0x00, 0x04, 0xEE, 0xA2, 0x01, 0x04, 0xEE,
-                                    0xA3, 0x02, 0xA4, 0x03, 0x62, 0xEE, 0xA5, 0x04, 0xFF, 0xFF}));
+        CHECK(package == packageOf({0x06, 0xEE, 0xA1, 0x00, 0x06, 0xEE, 0xA2, 0x01, 0x06, 0xEE,
+                                    0xA3, 0x02, 0xA4, 0x03, 0x60, 0xEE, 0xA5, 0x04, 0xFF, 0xFF}));
+    }
+
+    SUBCASE("a delay with no write gives down to 4 cycles, a write's delay down to 6")
+    {
+        encoder.add(writeOp(1, 0, 0x00, 0xA1));  // 5 owed
+        encoder.add(delayOp(7));                 // gives 3
+        CHECK(encoder.debt() == 2);
+        encoder.add(delayOp(4));                 // can give nothing
+        CHECK(encoder.debt() == 2);
+        encoder.add(writeOp(7, 0, 0x01, 0xA2));  // gives 1
+        CHECK(encoder.debt() == 1);
+        encoder.add(writeOp(5, 0, 0x02, 0xA3));  // under its floor itself: 1 more owed
+        CHECK(encoder.debt() == 2);
+        const auto info = encoder.take(package);
+        REQUIRE(info);
+        CHECK(package == packageOf({0x06, 0xEE, 0xA1, 0x00, 0x04, 0xEE, 0x04, 0xEE, 0x06, 0xEE,
+                                    0xA2, 0x01, 0x06, 0xEE, 0xA3, 0x02, 0xFF, 0xFF}));
+        CHECK(info->cycles == 1 + 7 + 4 + 7 + 5 + 2);
     }
 
     SUBCASE("debts add up, and a repaid delay is floored again if it must be")
@@ -312,10 +385,10 @@ TEST_CASE("hardsid: the floor's padding is repaid from later delays")
     {
         encoder.add(writeOp(3, 1, 0x00, 0x01));
         REQUIRE(encoder.take(package));
-        CHECK(encoder.debt() == 1);
+        CHECK(encoder.debt() == 3);
         encoder.add(writeOp(50, 1, 0x01, 0x02));
         REQUIRE(encoder.take(package));
-        CHECK(package == packageOf({0x31, 0xEE, 0x02, 0x21, 0xFF, 0xFF}));
+        CHECK(package == packageOf({0x2F, 0xEE, 0x02, 0x21, 0xFF, 0xFF}));
         CHECK(encoder.debt() == 0);
     }
 }
@@ -471,7 +544,7 @@ TEST_CASE("hardsid: a hi/lo delay pair never straddles two packages")
             std::uint32_t delay;
             Word word;
         };
-        for (const Case& c : {Case{0x0200, {0x02, 0xEF}}, Case{100, {0x64, 0xEE}}, Case{2, {0x04, 0xEE}}}) {
+        for (const Case& c : {Case{0x0200, {0x02, 0xEF}}, Case{100, {0x64, 0xEE}}, Case{2, {0x06, 0xEE}}}) {
             CAPTURE(c.delay);
             PackageEncoder encoder(PackageShape::A);
             fillTo253(encoder);
@@ -611,19 +684,20 @@ TEST_CASE("hardsid: shape B is always 256 words with no FF FF")
         CHECK(*info == PackageInfo{256, 1, 1020});
         CHECK(encoder.debt() == 1020);
 
-        // The next delay pays for it, down to the floor.
+        // The next delay pays for it, down to a write's floor.
         encoder.add(writeOp(1000, 3, 0x18, 0x00));
-        CHECK(encoder.debt() == 24);
+        CHECK(encoder.debt() == 1020 - (1000 - hardsid::minWriteDelay));
         encoder.add(writeOp(2048, 3, 0x18, 0x0F));
         CHECK(encoder.debt() == 0);
         info = encoder.take(package);
         REQUIRE(info);
-        // 04 EE, the write, then 2,024 as 07 EF E8 EE and the write; 251 words to add.
-        CHECK(package[0] == 0x04);
+        // 06 EE, the write, then 2,022 and the write (07 EF E6 EE before the fill splits
+        // it); 251 words to add.
+        CHECK(package[0] == 0x06);
         CHECK(package[1] == 0xEE);
         CHECK(package[2] == 0x00);
         CHECK(package[3] == 0x78);
-        CHECK(info->cycles == 4 + 2024);
+        CHECK(info->cycles == 6 + 2022);
         CHECK(encoder.debt() == 0);
     }
 }
@@ -917,15 +991,16 @@ TEST_CASE("hardsid: random streams decode to the ops, in every shape")
                 : 1;
             early += got.at < asked[i].at ? 1 : 0;
             worstLate = std::max(worstLate, got.at - asked[i].at);
-            // Two writes asked 4 cycles or more apart stay 4 or more apart.
-            if (i > 0 && askedGap[i] >= 4 && got.at - timeline.writes[i - 1].at < 4) {
+            // A write asked any time after the one before comes a write's floor after it
+            // or later, whatever was repaid in between.
+            if (i > 0 && askedGap[i] != 0 && got.at - timeline.writes[i - 1].at < hardsid::minWriteDelay) {
                 ++gapTooShort;
             }
         }
         CHECK(wrongWrite == 0);
         CHECK(early == 0);
         CHECK(gapTooShort == 0);
-        // The floor lends 3 cycles at most at a time; only shape B's fill lends more.
+        // The floors lend 5 cycles at most at a time; only shape B's fill lends more.
         if (shape != PackageShape::B) {
             CHECK(worstLate <= 64);
         }
@@ -1034,10 +1109,12 @@ TEST_CASE("hardsid: reset() forgets the open package, the held rest and the debt
         encoder.add(numberedWrite(i));
     }
     encoder.add(delayOp(1));                 // 04 EE in the last slot: 3 owed
-    encoder.add(writeOp(3, 1, 0x00, 0x42));  // no room: its delay and its write are held
+    // No room: its delay and its write are held. The delay is held as the 6 cycles it
+    // will go out as, and the 3 that adds are owed from now on, on top of the 3 above.
+    encoder.add(writeOp(3, 1, 0x00, 0x42));
     CHECK(encoder.full());
-    CHECK(encoder.debt() == 3);
-    CHECK(encoder.heldCycles() == 3);
+    CHECK(encoder.debt() == 3 + 3);
+    CHECK(encoder.heldCycles() == hardsid::minWriteDelay);
 
     encoder.reset();
     CHECK(encoder.empty());

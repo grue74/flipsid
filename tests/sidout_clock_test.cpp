@@ -2,7 +2,7 @@
 //
 // core/sidout's clock adapter (DESIGN §7.3, "Clock, tempo, pitch and drift"): the tempo
 // conversion is exact however the cycles arrive, frequency registers are rescaled to the
-// check values of the design, and two writes are never closer than 4 device cycles, with
+// check values of the design, and two writes are never closer than 6 device cycles, with
 // the padding taken back out of the delays after it.
 
 #include <flipsid/sidout/clock_adapter.h>
@@ -98,8 +98,9 @@ TEST_CASE("PAL delays add up exactly over a billion cycles")
     CHECK(exact == 1'014'972'250);
     CHECK(adapter.idealCycles() == exact);
     CHECK(delays == adapter.emittedCycles());
-    // What the last ops left: padding still owed, or under 4 cycles a filler kept back.
-    CHECK(delays + 4 > exact);
+    // What the last ops left: padding still owed, or what a filler kept back, which is
+    // less than the gap.
+    CHECK(delays + sidout::minWriteGap > exact);
     CHECK(delays <= exact + adapter.debt());
     CHECK(adapter.debt() <= sidout::minWriteGap);
     CHECK(adapter.cyclesBehind() == 0);
@@ -114,7 +115,7 @@ TEST_CASE("NTSC delays add up exactly over a billion cycles")
     CHECK(exact == 977'777'901);
     CHECK(adapter.idealCycles() == exact);
     CHECK(delays == adapter.emittedCycles());
-    CHECK(delays + 4 > exact);
+    CHECK(delays + sidout::minWriteGap > exact);
     CHECK(delays <= exact + adapter.debt());
 }
 
@@ -197,7 +198,7 @@ TEST_CASE("a frequency write sends the high byte before the low byte when it cha
     ops = all(adapter, 1010, 0x01, 0x1D);
     REQUIRE(ops.size() == 2);
     CHECK(ops[0] == sidout::writeOp(11, socket, 0x01, 0x1C));
-    CHECK(ops[1] == sidout::writeOp(4, socket, 0x00, 0xD6));
+    CHECK(ops[1] == sidout::writeOp(sidout::minWriteGap, socket, 0x00, 0xD6));
 
     // A low byte that carries into the scaled high byte: 0x1DFF is 7566 = 0x1D8E.
     ops = all(adapter, 2000, 0x00, 0xFF);
@@ -206,7 +207,7 @@ TEST_CASE("a frequency write sends the high byte before the low byte when it cha
     CHECK(ops[0].value == 0x1D);
     CHECK(ops[1].reg == 0x00);
     CHECK(ops[1].value == 0x8E);
-    CHECK(ops[1].delay == 4);
+    CHECK(ops[1].delay == sidout::minWriteGap);
 
     // A low byte that leaves the scaled high byte alone is one write.
     ops = all(adapter, 3000, 0x00, 0xF0);  // 0x1DF0 is 7551 = 0x1D7F
@@ -288,23 +289,28 @@ TEST_CASE("raw mode leaves the registers alone and still corrects the tempo")
     CHECK(one(ntsc, 1'022'727, 0x0F, 0xFF) == sidout::writeOp(999'999, socket, 0x0F, 0xFF));
 }
 
-TEST_CASE("two writes are never closer than 4 device cycles, and the padding is repaid")
+TEST_CASE("two writes are never closer than 6 device cycles, and the padding is repaid")
 {
+    REQUIRE(sidout::minWriteGap == 6);
     ClockAdapter adapter = adapterFor(C64Clock::Pal);
     // The first write of a timeline has nothing before it to keep clear of.
     CHECK(one(adapter, 0, regControl, 0x01).delay == 0);
     // Three more in the same cycle (two chips can be written 4 cycles apart at best, and a
     // tune's cycles shrink or grow on the way here).
-    CHECK(one(adapter, 0, regControl, 0x02).delay == 4);
-    CHECK(one(adapter, 0, regControl, 0x03, 1).delay == 4);
-    CHECK(one(adapter, 2, regControl, 0x04).delay == 4);
-    CHECK(adapter.debt() == 10);  // 12 handed out, cycle 2 is device cycle 2
+    CHECK(one(adapter, 0, regControl, 0x02).delay == 6);
+    CHECK(one(adapter, 0, regControl, 0x03, 1).delay == 6);
+    CHECK(one(adapter, 2, regControl, 0x04).delay == 6);
+    CHECK(adapter.debt() == 16);  // 18 handed out, cycle 2 is device cycle 2
 
-    // 20 C64 cycles on, device cycle 22: the delay gives back what it can and keeps 4...
-    CHECK(one(adapter, 22, regControl, 0x05).delay == 10);
+    // 20 C64 cycles on, device cycle 22, is 4 after the last write: the gap again, so 2
+    // of the debt stay...
+    CHECK(one(adapter, 22, regControl, 0x05).delay == 6);
+    CHECK(adapter.debt() == 2);
+    // ...and a delay with the room gives back all of it and keeps the rest.
+    CHECK(one(adapter, 40, regControl, 0x05).delay == 40 - 24);
     CHECK(adapter.debt() == 0);
-    // ...and from there the timeline is exact again.
-    CHECK(one(adapter, 1000, regControl, 0x06).delay == 1014 - 22);
+    // From there the timeline is exact again.
+    CHECK(one(adapter, 1000, regControl, 0x06).delay == 1014 - 40);
     CHECK(adapter.emittedCycles() == adapter.idealCycles());
 }
 
@@ -313,22 +319,22 @@ TEST_CASE("a debt larger than the next delay is repaid over several")
     ClockAdapter adapter = adapterFor(C64Clock::Pal);
     CHECK(one(adapter, 0, regControl, 1).delay == 0);
     for (int i = 0; i < 5; ++i) {
-        CHECK(one(adapter, 0, regControl, 2).delay == 4);
+        CHECK(one(adapter, 0, regControl, 2).delay == 6);
     }
-    CHECK(adapter.debt() == 20);
-    // Each is due 6 device cycles after the one before, and gets the floor instead.
-    CHECK(one(adapter, 6, regControl, 3).delay == 4);
-    CHECK(adapter.debt() == 18);
-    CHECK(one(adapter, 12, regControl, 3).delay == 4);
-    CHECK(adapter.debt() == 16);
+    CHECK(adapter.debt() == 30);
+    // Each is due 8 device cycles after the one before, and gets the floor instead.
+    CHECK(one(adapter, 8, regControl, 3).delay == 6);
+    CHECK(adapter.debt() == 28);
+    CHECK(one(adapter, 16, regControl, 3).delay == 6);
+    CHECK(adapter.debt() == 26);
     // A filler can't repay: it would have to go back.
     DeviceOp filler;
     CHECK_FALSE(adapter.fill(20, filler));
-    CHECK(one(adapter, 100, regControl, 4).delay == 101 - 28);
+    CHECK(one(adapter, 100, regControl, 4).delay == 101 - 42);
     CHECK(adapter.debt() == 0);
 }
 
-TEST_CASE("a delay of 1 to 3 cycles goes out as 4")
+TEST_CASE("a delay of 1 to 5 cycles goes out as 6")
 {
     ClockAdapter adapter = adapterFor(C64Clock::Pal);
     CHECK(one(adapter, 0, regControl, 1).delay == 0);
@@ -336,28 +342,34 @@ TEST_CASE("a delay of 1 to 3 cycles goes out as 4")
     REQUIRE(adapter.fill(1000, filler));
     CHECK(filler == sidout::delayOp(1014));
     // Due 3 device cycles after the filler: a HardSID has no delay that short.
-    CHECK(one(adapter, 1002, regControl, 2).delay == 4);
+    CHECK(one(adapter, 1002, regControl, 2).delay == 6);
+    CHECK(adapter.debt() == 3);
+    CHECK(one(adapter, 2000, regControl, 3).delay == 2029 - 1020);
+    // Due 5 after the write before, device cycle 2034: the unit would take 6 for that.
+    CHECK(one(adapter, 2004, regControl, 3).delay == 6);
     CHECK(adapter.debt() == 1);
-    CHECK(one(adapter, 2000, regControl, 3).delay == 2029 - 1018);
+    // And 6 are 6.
+    CHECK(one(adapter, 2011, regControl, 3).delay == 6);
+    CHECK(adapter.debt() == 0);
 
     // Right at the filler's end no delay is needed at all: the filler was the gap.
     REQUIRE(adapter.fill(3000, filler));
     CHECK(one(adapter, 3000, regControl, 4).delay == 0);
     // But a filler too short to be a gap doesn't count as one.
-    CHECK(one(adapter, 3001, regControl, 5).delay == 4);
+    CHECK(one(adapter, 3001, regControl, 5).delay == 6);
 }
 
-TEST_CASE("a filler brings the timeline up to its cycle, or waits for 4 cycles to do")
+TEST_CASE("a filler brings the timeline up to its cycle, or waits for 6 cycles to do")
 {
     ClockAdapter adapter = adapterFor(C64Clock::Pal);
     DeviceOp filler = sidout::writeOp(7, 1, 2, 3);
     CHECK_FALSE(adapter.fill(0, filler));
-    CHECK_FALSE(adapter.fill(3, filler));  // device cycle 3
+    CHECK_FALSE(adapter.fill(5, filler));  // device cycle 5
     CHECK(filler == sidout::writeOp(7, 1, 2, 3));  // untouched
-    REQUIRE(adapter.fill(4, filler));
-    CHECK(filler == sidout::delayOp(4));
+    REQUIRE(adapter.fill(6, filler));
+    CHECK(filler == sidout::delayOp(6));
     REQUIRE(adapter.fill(5000, filler));
-    CHECK(filler == sidout::delayOp(5074 - 4));
+    CHECK(filler == sidout::delayOp(5074 - 6));
     CHECK(adapter.emittedCycles() == 5074);
     // The next write is timed from its own cycle, so the filler shifted nothing.
     CHECK(one(adapter, 6000, regControl, 1).delay == 6089 - 5074);
@@ -372,10 +384,10 @@ TEST_CASE("a cycle that goes back is counted and taken as the one before it")
     CHECK(one(adapter, 4974, regControl, 1).delay == 0);
     CHECK(adapter.cyclesBehind() == 1);
     CHECK(adapter.worstBehind() == 26);
-    CHECK(one(adapter, 4980, regControl, 2).delay == 4);
+    CHECK(one(adapter, 4980, regControl, 2).delay == sidout::minWriteGap);
     CHECK(adapter.cyclesBehind() == 2);
     // Back in step once the cycles pass where the filler ended.
-    CHECK(one(adapter, 6000, regControl, 3).delay == 6089 - 5074 - 4);
+    CHECK(one(adapter, 6000, regControl, 3).delay == 6089 - 5074 - sidout::minWriteGap);
     CHECK(adapter.cyclesBehind() == 2);
 }
 

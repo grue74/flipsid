@@ -129,10 +129,17 @@ bool PackageEncoder::add(const sidout::DeviceOp& op) noexcept
         return false;
     }
     std::uint64_t delay = op.delay;
-    if (debt_ > 0 && delay > minDelay) {
-        // Repay from what this delay has above the floor: two writes that were 4 cycles
-        // or more apart stay that way.
-        const std::uint64_t paid = std::min<std::uint64_t>(debt_, delay - minDelay);
+    const std::uint64_t floor = op.write ? minWriteDelay : minDelay;
+    if (delay != 0 && delay < floor) {
+        // The unit would take the floor's time for it; sent as that, it is on the books.
+        // (1-3 cycles with no write get their floor in emitCarry().)
+        if (op.write) {
+            debt_ += floor - delay;
+            delay = floor;
+        }
+    } else if (debt_ > 0 && delay > floor) {
+        // Repay from what this delay has above the floor.
+        const std::uint64_t paid = std::min<std::uint64_t>(debt_, delay - floor);
         delay -= paid;
         debt_ -= paid;
     }

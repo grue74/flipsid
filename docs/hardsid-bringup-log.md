@@ -364,3 +364,37 @@ the user on a 6581.
   255, 256, 300, 1000; `c --gap` 300. `--gap` over 255 is new (fewer pairs a package).
 - **Risk**: low.
 - **Output**: `build/hardsid-bringup/logs/run16-*.out`
+- **Result: a delay and its write take 6 cycles at least.** Host time per package
+  against the mean of five `a` runs (14,991.6 µs; they spread 14,985.6–14,997.2):
+
+  | `b --gap` | µs a package | per write |
+  |---|---|---|
+  | 4 (runs 14, 15) | 15,235.8, 15,232.1 | +1.9 µs |
+  | 5 | 15,107.2 | +0.9 µs |
+  | 6, 8, 12, 20, 50, 100, 255 | 14,991.5–15,003.7 | 0 (within ±0.1) |
+  | 256, 260, 300, 512, 1000 (`EF` words) | 14,992.7–14,995.9 | 0 |
+
+  `c` (delay words, no writes) at 4, 6, 20, 50, 100, 255, 256 and 300 cycles:
+  14,988.1–14,999.0 µs. A delay word alone is exact, at 4 cycles too.
+- **Three runs were spoilt, not the unit**: `c --gap 4` and `c --gap 100` of run 15 and
+  the first `b --gap 256` read 17–40 % slow, each with status reads 60 ms apart. All
+  three were exact when repeated. The host stalled and the unit ran empty; with
+  100 ms of lead a 60 ms stall is close to an underrun in music too. **To watch.**
+- **Unit clock**: about +560 ppm against this Mac (a's mean), good to a few hundred.
+- **Fix**: `sidout::minWriteGap` 4 → 6 and `hardsid::minWriteDelay` 6 in the encoder.
+
+## More test tunes (user, 2026-10-10)
+
+| Tune | Why |
+|---|---|
+| `/MUSICIANS/T/Tel_Jeroen/Kinetix.sid` subtune 1 | Long: 12:23 (PAL, 6581; 3 subtunes, the default is 2) |
+
+## Run 17 — 2026-10-10 — `hardsid_play` with the 6-cycle write floor
+
+- **Plan**: the rebuilt player on socket 1: Bionic Commando subtune 6 for 20 s (run
+  13's command), then Kapla Caves for 30 s (11,700 writes a second, first time on the
+  unit). Audible.
+- **Expect**: the unit clock line reads about +560 ppm (run 16's `a`) for both, where
+  run 13 read −526 ppm. No late writes, no underruns.
+- **Risk**: low-medium; Kapla Caves needs 94 packages a second, new on the unit.
+- **Output**: `build/hardsid-bringup/logs/run17-bionic.out`, `run17-kapla.out`

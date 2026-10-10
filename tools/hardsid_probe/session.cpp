@@ -724,8 +724,8 @@ bool Session::send(const DeviceOp& op)
     while (spans && rest.delay != 0 && inPackage_ + rest.delay > span_) {
         const std::uint64_t room = span_ > inPackage_ ? span_ - inPackage_ : 0;
         if (room >= hardsid::minDelay) {
-            if (rest.delay - room < hardsid::minDelay) {
-                // Splitting would leave a remainder under 4 cycles, which the encoder would
+            if (rest.delay - room < (rest.write ? hardsid::minWriteDelay : hardsid::minDelay)) {
+                // Splitting would leave a remainder under the floor, which the encoder would
                 // have to pad: let this package run that little over instead.
                 break;
             }

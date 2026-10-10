@@ -58,7 +58,7 @@ TEST_CASE("writes of several chips keep their order and go to their sockets")
     const ChipSockets sockets = {0, 3, 1};
     const std::vector<TuneWrite> writes = {
         {100, 0, 0x18, 0x0F}, {106, 1, 0x18, 0x0F}, {112, 2, 0x18, 0x0F},
-        {2000, 1, regControl, 0x11}, {2000, 0, regControl, 0x21}, {2010, 2, 0x00, 0x45},
+        {2000, 1, regControl, 0x11}, {2000, 0, regControl, 0x21}, {2020, 2, 0x00, 0x45},
     };
     const Converted got = convert(adapter, sockets, writes, 5000);
 
@@ -80,9 +80,9 @@ TEST_CASE("writes of several chips keep their order and go to their sockets")
         }
     }
     // Two chips written in the same cycle: all sockets share one timeline, so the second
-    // waits out the gap, and the write after it gives the 4 cycles back.
+    // waits out the gap, and the write after it gives those cycles back.
     CHECK(got.ops[4].delay == sidout::minWriteGap);
-    CHECK(got.ops[5].delay == deviceCycle(2010) - deviceCycle(2000) - 4);
+    CHECK(got.ops[5].delay == deviceCycle(2020) - deviceCycle(2000) - sidout::minWriteGap);
     // The filler, to the end of the chunk.
     CHECK_FALSE(got.ops.back().write);
     CHECK(at + got.ops.back().delay == deviceCycle(5000));
@@ -159,7 +159,7 @@ TEST_CASE("the filler never carries the timeline past the next chunk's writes")
             }
         }
         CHECK(next == writes.size());
-        // After the filler the timeline is at the chunk's end, short by under 4 cycles
+        // After the filler the timeline is at the chunk's end, short by less than the gap
         // or ahead by what a late write still owes.
         CHECK(at + sidout::minWriteGap > deviceCycle(end));
         CHECK(at <= deviceCycle(end) + sidout::minWriteGap);
@@ -193,7 +193,7 @@ TEST_CASE("a pitch-corrected write may take two ops")
     REQUIRE(got.ops.size() == 4);
     CHECK(got.ops[0] == sidout::writeOp(101, 1, 0x00, 68));
     CHECK(got.ops[1] == sidout::writeOp(6, 1, 0x01, 0x1C));
-    CHECK(got.ops[2] == sidout::writeOp(4, 1, 0x00, 0xD6));
+    CHECK(got.ops[2] == sidout::writeOp(sidout::minWriteGap, 1, 0x00, 0xD6));
     CHECK_FALSE(got.ops[3].write);
     CHECK(sidout::totalDelay(got.ops) == deviceCycle(200));
 }

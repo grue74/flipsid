@@ -10,7 +10,7 @@
 // - Pitch, an option: the three frequency registers are rescaled by clockHz / deviceHz,
 //   which puts the notes back where the tune meant them (PAL would be 25.7 cents sharp at
 //   1 MHz, NTSC 38.9 cents flat). "Raw" passes the tune's own values through.
-// - The write gap: at least 4 device cycles between two writes, whatever their sockets.
+// - The write gap: at least 6 device cycles between two writes, whatever their sockets.
 //   What that adds is taken back out of later delays.
 //
 // Pure: no I/O, no allocation, no clock of its own. One thread uses an adapter.
@@ -42,9 +42,10 @@ enum class PitchMode : std::uint8_t {
 // A tune has up to three SIDs.
 inline constexpr unsigned maxChips = 3;
 inline constexpr unsigned voicesPerChip = 3;
-// The vendor's notes ask for 4 cycles between writes; whether 8 are needed is still to be
-// measured (DESIGN §7.3, item 11).
-inline constexpr std::uint32_t minWriteGap = 4;
+// Measured on a HardSID 4U (bring-up runs 14-16): a delay and its write take 6 cycles at
+// least. 4 cycles before a write, the vendor's minimum, run as 6, and 5 as 6; from 6 up
+// the unit is exact. Closer writes would put it behind by the difference, every time.
+inline constexpr std::uint32_t minWriteGap = 6;
 inline constexpr double defaultDeviceHz = 1'000'000.0;
 // What configure() accepts: a unit's calibrated rate is some hundred ppm off 1 MHz, and
 // the bounds keep the arithmetic inside 64 bits.
@@ -92,7 +93,7 @@ public:
 
     // Brings the device's timeline up to `c64Cycle` with a delay and no write, so that it
     // runs on through a stretch where the tune writes nothing. False, with `out`
-    // untouched, when fewer than 4 device cycles are missing: those go into the next op.
+    // untouched, when fewer than the write gap's device cycles are missing: those go into the next op.
     bool fill(std::int64_t c64Cycle, DeviceOp& out) noexcept;
 
     // A frequency register pair on the device's clock: min(0xFFFF, round(fn x clockHz /
@@ -101,7 +102,7 @@ public:
 
     // Where the timeline stands, in device cycles from start(): where the last cycle
     // given falls exactly, and the delays handed out so far. They differ by debt() while
-    // padding is owed, and by less than 4 cycles a fill() left for the next op.
+    // padding is owed, and by less than the write gap a fill() left for the next op.
     std::uint64_t idealCycles() const noexcept { return ideal_; }
     std::uint64_t emittedCycles() const noexcept { return emitted_; }
     // Device cycles the write gap has added that later delays haven't given back yet.

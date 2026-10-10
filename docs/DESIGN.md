@@ -4033,6 +4033,7 @@ paces nothing.
 | SID write | `command = (socket << 5) \| reg`, socket 0–3, reg 0x00–0x18 | Both |
 | Delay | 0: nothing. Below 256: `n EE`. Low byte 0: `hi EF`. Otherwise `hi EF` then `lo EE`. At most 65,535 a pair; longer delays are split | Vendor code |
 | Delay floor | Every `EE` word we send is at least 4 cycles, split remainders and the low word of a hi/lo pair included: 1–3 cycles are sent as 4 (0x0102 becomes `01 EF 04 EE`, not `01 EF 02 EE`) and the padding is repaid from later delays | Ours, from the vendor notes: "never use delays shorter than 4 cycles" |
+| Write floor | The whole delay before a write is at least 6 cycles: 1–5 are sent as 6 and repaid like any padding. `ClockAdapter` keeps writes 6 device cycles apart, so the encoder's rule is a backstop | Measured (runs 14–16): 4 cycles and a write run as 6, 5 as 6, 6 and more exactly; a delay word with no write after it is exact from 4; `01 EF 04 EE` and a write is exact |
 | Write gap | At least 4 device cycles between writes, whatever the sockets: all four share one timeline | Vendor notes |
 | Package | 512 B, one slot of the device's ring. A hi/lo delay pair never straddles two | Both |
 | Shape A | Up to 254 words, one `FF FF`, zeros | Ours. The vendor flushes a part-filled buffer this way, but rarely |
@@ -4121,7 +4122,10 @@ what the runs of 2026-10-10 settled; the rest is open:
 10. Whether a delay command costs a cycle itself; whether the first delay after idle counts.
     One hint, unverified: the play cursor left the first package after an abort (one
     5,000-cycle delay) within 1.2 ms (run 9). The priming's throwaway `04 EE` covers it.
-11. Whether 4 cycles between writes is enough, or 8.
+11. ~~Whether 4 cycles between writes is enough, or 8.~~ **Measured (runs 14–16): 6.**
+    A delay and its write take 6 cycles at least; closer writes put the unit behind by
+    the difference (2 ppm of tempo per write a second at 4 cycles). Whether a second
+    write 4 cycles after the first is *lost* is a different question, still for `gap`.
 12. The start latency, from the end of a bulk OUT to execution.
 13. The 40,000-cycle settle, and whether a reset between tunes is needed at all.
 14. Whether notes drone on after an unplug, or while the Mac sleeps (the unit has its own
@@ -4156,7 +4160,7 @@ what the runs of 2026-10-10 settled; the rest is open:
 | NTSC | 1,022,727.143 | × 0.9777779 | × 1.0227271 | −38.91 cents |
 
 - **How**: a 16-bit frequency shadow per voice. When the scaled high byte changes: high
-  byte, 4 cycles, low byte; the 4 cycles are repaid like any padding.
+  byte, 6 cycles (the write floor), low byte; the 6 cycles are repaid like any padding.
 - **Check values** (arithmetic): PAL A4, Fn 7493, becomes 7382, which is 440.00 Hz at
   1 MHz; uncorrected it is 446.6 Hz. NTSC Fn 64079 maps to 0xFFFF; higher values clamp.
 - **"Raw registers"** (correction off): the tune's own values, sharp or flat as above.

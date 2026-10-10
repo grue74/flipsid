@@ -758,8 +758,8 @@ bool Player::play(const DeviceOp& op)
     while (spans && rest.delay != 0 && inPackage_ + rest.delay > spanCycles_) {
         const std::uint64_t room = spanCycles_ > inPackage_ ? spanCycles_ - inPackage_ : 0;
         if (room >= hardsid::minDelay) {
-            if (rest.delay - room < hardsid::minDelay) {
-                // Splitting would leave a remainder under 4 cycles, which the encoder would
+            if (rest.delay - room < (rest.write ? hardsid::minWriteDelay : hardsid::minDelay)) {
+                // Splitting would leave a remainder under the floor, which the encoder would
                 // have to pad: let this package run that little over instead.
                 break;
             }
@@ -866,7 +866,8 @@ bool Player::run()
                 options_.seconds > 0.0 ? "" : " until stopped");
     // The unit is idle, and whether its first delay after idle counts isn't known (DESIGN
     // §7.3, item 10): a throwaway one goes first, as the scheduler's priming will send.
-    if (!play(sidout::delayOp(hardsid::minDelay))) {
+    // (Of the write floor's length: the tune's first write may follow it at once.)
+    if (!play(sidout::delayOp(hardsid::minWriteDelay))) {
         return !failed_;
     }
 

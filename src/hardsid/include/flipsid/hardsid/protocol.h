@@ -9,7 +9,7 @@
 // vendor's client library and one USB capture that agrees with it). Measured on a unit
 // since (docs/hardsid-bringup-log.md, 2026-10-10): the ids and endpoints, the status
 // words, the mode and abort blocks, shape A at 200 packages a second and SID writes. Not
-// run on a unit yet: shapes B and Stream, and the 4-cycle floor.
+// run on a unit yet: shapes B and Stream.
 //
 //     PackageEncoder encoder(PackageShape::A);
 //     Package package;
@@ -65,8 +65,12 @@ inline constexpr std::uint8_t commandDelayHigh = 0xEF;  // wait `data` * 256 cyc
 inline constexpr std::uint8_t commandEnd = 0xFF;        // FF FF: the end of a package
 
 // The vendor's notes: "never use delays shorter than 4 cycles". Every EE word the encoder
-// emits is at least this, and so is the gap it leaves between two writes when it repays.
+// emits is at least this.
 inline constexpr std::uint32_t minDelay = 4;
+// Measured (bring-up runs 14-16): the delay before a write runs as 6 cycles when it is
+// 4 or 5, and as itself from 6 up, an EF word before the EE one included. A delay word
+// with no write after it is exact from 4. So a write's whole delay is never under this.
+inline constexpr std::uint32_t minWriteDelay = 6;
 inline constexpr std::uint32_t maxPairDelay = 0xFFFF;  // one hi/lo pair
 
 constexpr std::uint8_t writeCommand(std::uint8_t socket, std::uint8_t reg) noexcept
@@ -123,8 +127,9 @@ struct PackageInfo {
 // - 0 sends nothing; below 256 `n EE`; a low byte of 0 `hi EF`; otherwise `hi EF`,
 //   `lo EE`. Above 65,535 `FF EF` words (65,280 cycles each) come first.
 // - Floor: an EE word is never under 4 cycles, so 1-3 cycles go out as 4 (0x0102 becomes
-//   `01 EF 04 EE`). The cycles added are a debt, repaid from later delays, which are
-//   shortened but never below 4: the gap between two writes stays legal.
+//   `01 EF 04 EE`). A write's delay of 1-5 cycles goes out as 6, which is what the unit
+//   takes for it anyway. The cycles added are a debt, repaid from later delays, which
+//   are shortened but never below their floor.
 // - A hi/lo pair never straddles two packages. With one word of room, the delay is split
 //   instead: one EE word here, and the rest, 4 cycles or more, opens the next package.
 //

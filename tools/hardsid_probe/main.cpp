@@ -134,7 +134,7 @@ bool parse(int argc, char* argv[], Options& options)
             ok = parseUnsigned(value, 10'000'000ul, number) && number >= 1;
             options.packages = static_cast<std::uint32_t>(number);
         } else if (arg == "--gap") {
-            ok = parseUnsigned(value, 255, number);
+            ok = parseUnsigned(value, 14996, number);  // each command checks its own range
             options.gap = static_cast<std::uint32_t>(number);
         } else if (arg == "--variant") {
             ok = value != nullptr;

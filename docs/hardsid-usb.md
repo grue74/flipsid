@@ -49,6 +49,7 @@ hand; the power switch is the last resort.
 | SID write | `command = (socket << 5) \| reg`, socket 0–3, reg `$00`–`$18` | `writeCommand()` | Both |
 | Delay | `n EE` (n cycles), `hi EF` (hi × 256); a pair for other values; above 65,535 `FF EF` words first | `PackageEncoder` | Vendor code |
 | Delay floor | No `EE` word under 4 cycles; the padding is repaid from later delays | `PackageEncoder` | Ours, from the vendor's notes |
+| Write floor | A write's whole delay is 6 cycles or more; 1–5 go out as 6 and are repaid | `PackageEncoder`, `ClockAdapter` (`minWriteGap`) | Measured, runs 14–16 |
 | Package | 512 bytes, one slot of the unit's 16-slot ring; a hi/lo pair never straddles two | `PackageEncoder` | Both |
 | Shape A | Up to 254 words, `FF FF`, zeros (the default) | `PackageShape::A` | Ours |
 | Shape B | Exactly 256 words, no `FF FF` | `PackageShape::B` | Ours |
@@ -256,9 +257,9 @@ What each command settles of DESIGN §7.3's "To verify on the hardware":
 | 6 (abort) | `abort` | Partly: 6–12 ms to `pkgCount` 0, mode stays 0x0081, harmless on an idle unit (runs 8, 10). Cutting a note with it is open |
 | 7 (`SET_CONFIGURATION`) | `open` | Answered for macOS: needed once on a cold unit, sticky after the close (runs 2, 3). Whether setting it again resets the unit is open |
 | 8 (no arming writes) | `note` | Answered for 6581s: notes from sockets 1 and 2 with none (run 11). The 8580 is open |
-| 9 (1 MHz, ppm) | `drift`, `pitch` | Open. Run 9's 999,284 cycles a second isn't a measurement (below); it only shows the unit isn't more than about 1,800 ppm slow |
-| 10 (cost of a delay; first delay after idle) | `drift` a and b | Open. One hint: the first delay after an abort seemed not to count (run 9, above) |
-| 11 (4 cycles between writes) | `gap` | Open |
+| 9 (1 MHz, ppm) | `drift`, `pitch` | Roughly +560 ppm against this Mac's clock (six 15–30 s runs of variant a: 14,985.6–14,997.2 µs per 15,000 cycles); the 10-minute run is still to do. Run 9's 999,284 cycles a second isn't a measurement (below); it only shows the unit isn't more than about 1,800 ppm slow |
+| 10 (cost of a delay; first delay after idle) | `drift` a and b | A delay word costs nothing extra (variant c, run 16); a write costs nothing from a 6-cycle delay up. First delay after idle: open. One hint: the first delay after an abort seemed not to count (run 9, above) |
+| 11 (4 cycles between writes) | `drift b --gap N` | **6.** Host time per 15,000-cycle package against delays only: gap 4 +1.87 µs a write, 5 +0.91, 6/8/12/20/50/100/255/256/260/300/512/1000 within ±0.1. Bare delay words (variant c) of 4–300 cycles: exact. Whether a write 4 cycles after another is lost: open (`gap`) |
 | 12 (start latency) | `note` | Open; a package sent to an idle unit showed as executing in the next status, 1–3 ms later |
 | 13 (the 40,000-cycle settle) | `note`, by ear | Open: "a beep" was heard, nothing was judged |
 | 14 (drone after an unplug) | `replug` | Open |
