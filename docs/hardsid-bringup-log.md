@@ -125,4 +125,22 @@ tool. libusb stays for Linux and Windows.
   and no known player sends it this way; a third-party note says the firmware can wedge.
 - **Risk**: medium: the firmware may wedge (power switch recovers it).
 - **Journal**: `build/hardsid-bringup/logs/run6.log`; output in `run6.out`.
+- **Result: FAIL, but no wedge and no panic.** Eight packages were taken (3–4 ms each),
+  then the fill rule stopped everything: `pkgCount` went 1, 2, … 8 as packages were
+  sent and **stayed at 8**, also seconds later, while the cursors showed the packages
+  done (`play` always one slot behind `circ`: 0x2E00 / 0x3000 at the end).
+- **So `pkgCount` isn't "packages pending"**: it looks like a count of packages received
+  (since the last abort or mode block?). The fill rule built on it is wrong; the vendor
+  code goes by the two cursors. Shape A itself was accepted.
+
+## Run 7 — 2026-10-10 — `iokit_queue --packages 4 --ms 250`
+
+- **Plan**: a new experiment tool (`tools/hardsid_probe/iokit_queue.c`): claim, status,
+  then 4 silent packages of 250 ms of delay each (delay words, `FF FF`, zeros), a status
+  read after each send, then a status read every 50 ms for 2 s. No SID write, no sound.
+- **Why**: see what `pkgCount`, `playCursor` and `circBuffCursor` do while packages
+  really wait in the unit: does `play` trail `circ` by the number queued, and does
+  `pkgCount` ever go down?
+- **Risk**: low; the same calls as runs 5 and 6, at most 4 packages in a ring of 16.
+- **Journal**: `build/hardsid-bringup/logs/run7.log`
 - **Result**: (pending)
