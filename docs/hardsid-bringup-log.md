@@ -398,3 +398,17 @@ the user on a 6581.
   run 13 read −526 ppm. No late writes, no underruns.
 - **Risk**: low-medium; Kapla Caves needs 94 packages a second, new on the unit.
 - **Output**: `build/hardsid-bringup/logs/run17-bionic.out`, `run17-kapla.out`
+- **Result: PASS, after one spoilt run.**
+  - Bionic Commando, 20 s: 1,339 packages, 10,455 writes, late 0, underruns 0; unit
+    clock −126 ppm (good to ±1,751 only; a 30 s repeat read −441).
+  - Kapla Caves with `FLIPSID_USB_JOURNAL` set: **18 % slow**, the unit down to one
+    package, lead 16 ms. The journal's `F_FULLFSYNC` per line made each package take
+    15 ms of host time against the 10.7 ms it plays for. The journal is for bring-up of
+    new USB calls, not for playing.
+  - Kapla Caves without the journal, 30 s: 2,802 packages (93 a second), 351,378
+    writes (11,678 a second), 7 packages in the unit, lead 90–93 ms, late 0, underruns
+    0, timeouts 0; unit clock **+140 ppm** (good to ±681). First digi tune at full
+    rate on the unit.
+  - The player's underrun counter stayed 0 in the spoilt run: it only counts once the
+    lead was reached. To fix.
+- **How it sounded: for the user to say.**
