@@ -291,4 +291,9 @@ the user on a 6581.
 - **Listen for**: the tune at the right speed and pitch, no stutter; silence at the end.
 - **Risk**: low-medium; the same packages and calls as runs 9–12.
 - **Output**: `build/hardsid-bringup/logs/run13.out`
-- **Result**: (pending)
+- **Result (tool side): PASS.** 20.1 s of the tune went to the real unit: 1,340
+  packages (66.7 a second), 10,466 writes (521 a second, 656 in the busiest second), 5–6
+  packages in the unit, lead 92–106 ms. Busy 0, late writes 0, underruns 0, overflows 0,
+  timeouts 0. Each OUT took about 1.3 ms on the hub. Silence at the end executed.
+  Unit clock over 20 s: 999,474 cycles a second (−526 ppm, good to about ±1,260 ppm
+  only). **How it sounded: for the user to say.**
