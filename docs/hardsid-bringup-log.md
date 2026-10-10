@@ -414,3 +414,27 @@ the user on a 6581.
 - **How it sounded (user)**: a first listen on several tunes sounded good on the small
   speaker. The findings are written up in `docs/hardsid-usb.md`, "Correct playback:
   what we found".
+
+## Run 18 — 2026-10-10 — flipSID itself, the first tune through the app (step 15)
+
+- **What is new on the unit**: everything above `HardSidDevice`. The scheduler (release
+  against the audible clock, abort and silence on a hold, restore, priming, the reset
+  at a tune start, the drift trim), the service thread with its 2 ms tick, the
+  provider's list-then-open in one process, and the IOKit hotplug notification
+  (`IOServiceAddMatchingNotification`), which never ran on this Mac. All of it was
+  tested against a simulated unit only.
+- **Plan** (the user runs it; the app is a GUI): the Release build
+  `build/wf-play-rel/apps/flipsid/flipSID.app` with the `usbSid` entry of
+  `docs/hardsid-usb.md`, "Trying it in the app" (sockets 1 and 2 as 6581). Play a tune,
+  stop, play another, change subtune, quit. Pause and seek are off by design (#310).
+- **Watch**: `~/Library/Application Support/flipSID/logs/flipsid.log`, lines starting
+  `sid out:`. The state should go NotConnected or Opening → Ready → Playing; every 5 s
+  a line with the measured clock, queue ms, drift, trim and counters.
+- **Expect**: the tune from the unit in step with the emulation's sound (the unit about
+  30 ms behind it); silence within a moment of stop and of quit; a few late writes at a
+  tune's first package at most; no underruns.
+- **Risks**: a kernel panic is not expected (no new pipe or endpoint queries; the
+  notification only reads the registry), but this is new IOKit contact. A stuck note:
+  `hardsid_probe silence` with the app closed, or the power switch. The quit and the
+  untick write silence to all four sockets, 3 and 4 included.
+- **No USB journal**: it would starve the unit (run 17). The app's own log is the record.

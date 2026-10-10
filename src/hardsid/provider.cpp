@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <flipsid/hardsid/provider.h>
+
+#include <flipsid/hardsid/device.h>
+#include <flipsid/hardsid/sid_device.h>
+#include <flipsid/hardsid/transport.h>
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace flipsid::hardsid {
+namespace {
+
+using Steady = std::chrono::steady_clock;
+
+// One hotplug wait is this long at most, so a wake() that the host missed (IOKit's only
+// stops a run loop that is running) costs a quarter of a second, not the whole wait.
+constexpr std::chrono::milliseconds pollChunk{250};
+
+class HardSidProvider final : public sidout::DeviceProvider {
+public:
+    ~HardSidProvider() override { stop(); }
+
+    bool start(std::string& error) override
+    {
+        std::unique_ptr<UsbHost> host = createUsbHost(error);
+        if (!host) {
+            return false;
+        }
+        std::lock_guard lock(mutex_);
+        host_ = std::move(host);
+        return true;
+    }
+
+    void stop() noexcept override
+    {
+        // The device closes its transport, and the transport must not outlive the host.
+        output_.reset();
+        device_.reset();
+        transport_.reset();
+        std::unique_ptr<UsbHost> host;
+        {
+            std::lock_guard lock(mutex_);
+            host = std::move(host_);
+        }
+    }
+
+    sidout::UnitInfo find(std::string_view port) override
+    {
+        sidout::UnitInfo unit;
+        if (!host_) {
+            return unit;
+        }
+        // From the descriptors the system holds: nothing is opened for this.
+        list_.clear();
+        if (host_->list(list_) != UsbResult::Ok) {
+            return unit;
+        }
+        const UsbDeviceInfo* found = nullptr;
+        const UsbDeviceInfo* other = nullptr;
+        for (const UsbDeviceInfo& info : list_) {
+            if (!port.empty() && info.location() != port) {
+                continue;
+            }
+            if (isSupportedProduct(info.productId)) {
+                found = &info;
+                break;
+            }
+            other = other != nullptr ? other : &info;
+        }
+        if (found == nullptr && other == nullptr) {
+            return unit;
+        }
+        const UsbDeviceInfo& info = found != nullptr ? *found : *other;
+        const char* name = productName(info.productId);
+        unit.description = std::string(name != nullptr ? name : "HardSID") + ", USB " + info.location();
+        if (found == nullptr) {
+            unit.presence = sidout::UnitPresence::Unsupported;
+            return unit;
+        }
+        if (!output_ || port_ != port) {
+            output_.reset();
+            device_.reset();
+            transport_.reset();
+            port_ = std::string(port);
+            // By the entry's port, empty or not, as the probe opens it: an empty one takes
+            // the first 4U at every open, wherever it was plugged in since.
+            transport_ = host_->transport(port_);
+            device_ = std::make_unique<HardSidDevice>(*transport_);
+            output_ = std::make_unique<HardSidOutput>(*device_);
+        }
+        unit.presence = sidout::UnitPresence::Present;
+        unit.device = output_.get();
+        return unit;
+    }
+
+    std::string failureText() override
+    {
+        if (!device_) {
+            return {};
+        }
+        switch (device_->state()) {
+        case DeviceState::NotConnected:
+            return std::string("not connected (USB: ") + usbResultName(device_->lastUsbResult()) + ")";
+        case DeviceState::InUse:
+            return std::string("another program has the unit (USB: ")
+                   + usbResultName(device_->lastUsbResult()) + ")";
+        case DeviceState::Failed:
+            return std::string(deviceFailureText(device_->failure())) + " (USB: "
+                   + usbResultName(device_->lastUsbResult()) + ")";
+        case DeviceState::Closed:
+        case DeviceState::Claimed:
+        case DeviceState::Ready:
+            break;
+        }
+        return {};
+    }
+
+    sidout::ProviderEvents wait(std::int64_t timeoutNs) override
+    {
+        const Steady::time_point deadline = Steady::now() + std::chrono::nanoseconds(timeoutNs);
+        sidout::ProviderEvents events;
+        for (;;) {
+            {
+                std::lock_guard lock(mutex_);
+                if (woken_) {
+                    woken_ = false;
+                    timeoutNs = 0;
+                }
+            }
+            const Steady::time_point before = Steady::now();
+            const auto left = timeoutNs <= 0 || before >= deadline
+                                  ? Steady::duration::zero()
+                                  : std::min<Steady::duration>(deadline - before, pollChunk);
+            // Rounded up: a 2 ms tick mustn't turn into a busy loop of 0 ms polls.
+            const auto ms = std::chrono::ceil<std::chrono::milliseconds>(left);
+            if (host_) {
+                const HotplugEvents seen = host_->pollHotplug(static_cast<unsigned>(ms.count()));
+                events.arrived = events.arrived || seen.arrived;
+                events.left = events.left || seen.left;
+            }
+            if (events.arrived || events.left || left == Steady::duration::zero()) {
+                return events;
+            }
+            // The host can return at once: without a host, when it couldn't set up its
+            // notifications, or after an event of another device. What is left of this
+            // chunk is slept here, where wake() still ends it.
+            const Steady::time_point until = before + left;
+            std::unique_lock lock(mutex_);
+            if (changed_.wait_until(lock, until, [this] { return woken_; })) {
+                woken_ = false;
+                return events;
+            }
+            lock.unlock();
+            if (Steady::now() >= deadline) {
+                return events;
+            }
+        }
+    }
+
+    void wake() noexcept override
+    {
+        std::lock_guard lock(mutex_);
+        woken_ = true;
+        changed_.notify_all();
+        if (host_) {
+            host_->wake();
+        }
+    }
+
+private:
+    // Guards host_ against wake() from another thread, and woken_.
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    bool woken_ = false;
+    std::unique_ptr<UsbHost> host_;
+
+    std::string port_;
+    std::unique_ptr<UsbTransport> transport_;
+    std::unique_ptr<HardSidDevice> device_;
+    std::unique_ptr<HardSidOutput> output_;
+    std::vector<UsbDeviceInfo> list_;
+};
+
+} // namespace
+
+std::unique_ptr<sidout::DeviceProvider> makeHardSidProvider()
+{
+    return std::make_unique<HardSidProvider>();
+}
+
+} // namespace flipsid::hardsid

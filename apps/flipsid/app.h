@@ -31,6 +31,7 @@
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
 #include <flipsid/settings/settings.h>
+#include <flipsid/sidout/sid_out_service.h>
 #include <flipsid/ui/frame_scheduler.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/player_frames.h>
@@ -303,6 +304,13 @@ private:
     bool ultimateActive() const;   // a device is an active output: no pause, no seek
     void fillUltimateView(ui::OutputView& view) const;
 
+    // USB SID hardware as an output (app_sid_out.cpp, DESIGN §7.3): the SID-out service,
+    // made when a HardSID entry is first ticked and kept until quit.
+    void applySidOutDevices();     // settings_ to the service; after the audio
+    void stopSidOut();             // on quit: silence and close, before the player goes
+    void releaseSidOut();          // after the player: the service owns the stream it wrote
+    bool sidOutActive() const;     // an entry is ticked: no pause, no seek (until #310)
+
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
     SDL_Window* window_ = nullptr;
@@ -373,6 +381,8 @@ private:
     std::unique_ptr<library::LibraryService> library_;
     std::unique_ptr<ultimate::UltimateService> ultimate_;
     std::vector<ultimate::DeviceStatus> ultimateStatus_; // as of the last updateUltimate()
+    std::unique_ptr<sidout::SidOutService> sidOut_;
+    bool sidOutActive_ = false;
     mutable std::vector<ui::OutputView::UltimateDevice> ultimateViews_; // outputView()'s
     // What was sent to the devices, and whether the emulation waits for them.
     struct UltimateSync {
@@ -485,6 +495,7 @@ private:
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
     // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), output (the Output
     // panel to the front), ultimate:on / ultimate:off (every Ultimate device's checkbox),
+    // usbsid:on / usbsid:off (every USB SID entry's, which claims or lets go of the unit),
     // answer:stop / answer:keep / answer:cancel (the Ultimate question; :remember after
     // stop or keep ticks "Remember this choice"), quit (File > Quit), playlistfilter (the
     // Playlist's filter box gets the focus), type:<text> (SDL text events, as typed),

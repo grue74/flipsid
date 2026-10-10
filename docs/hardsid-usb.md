@@ -29,8 +29,14 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   (`device.*`), the silence and reset sequences, the clock adapter and the write
   conversion (`src/core/sidout/`), the write tee (`src/core/engines/write_tee.cpp`),
   the probe (`tools/hardsid_probe/`) and the command-line player
-  (`tools/hardsid_play/`). Not yet: the stream, the scheduler, the service and
-  anything in the app.
+  (`tools/hardsid_play/`), the stream and the player's side of it, the scheduler, the
+  settings group `usbSid.devices`, the SID-out service with its HardSID provider, and
+  the app's lifecycle (start, play, stop, silent quit). Not yet: the Output tab's rows
+  and editor (#309), pause and seek on the unit (#310), the failure notices, sleep and
+  the null audio device (#312).
+- **The app's path has not run on the unit yet** (the scheduler, the service, the
+  hotplug notifications): tested against a simulated unit only. "Trying it in the app"
+  below is checklist step 15, its first contact.
 
 ## Setup
 
@@ -93,6 +99,74 @@ has the offsets.
   an abort (one 5,000-cycle delay) within 1.2 ms. The next package took its 5 ms. Either
   the first delay after an abort doesn't count or it was cut short; item 10 of DESIGN's
   list. The open sequence's reset starts with an 8-cycle gap, so it loses nothing by it.
+
+## Trying it in the app
+
+There is no Output tab entry yet (#309): the unit is switched on in the settings file.
+Checklist step 15; use a Release build (a Debug build's slow rendering can itself cause
+underruns). Have the power switch within reach and the speaker's gain low.
+
+1. Quit flipSID. Only one program can have the unit: no `hardsid_probe` or
+   `hardsid_play` beside it, and no second flipSID.
+2. Open `settings.json` in the settings directory: `~/Library/Application
+   Support/flipSID/` on macOS (`%APPDATA%\flipSID\` on Windows, `~/.local/share/flipSID/`
+   on Linux). Add this group at the top level, or replace its empty `"usbSid": {"devices":
+   []}`, with the sockets as cabled (here the speaker on the jack of sockets 1 and 2):
+
+   ```json
+   "usbSid": {
+     "devices": [
+       {
+         "id": "hardsid1",
+         "kind": "hardsid4u",
+         "name": "HardSID 4U",
+         "active": true,
+         "port": "",
+         "sockets": ["6581", "6581", "none", "none"],
+         "playOn": "auto",
+         "pitch": "corrected",
+         "clockPpm": 0
+       }
+     ]
+   }
+   ```
+
+   `id` is any text no other device has. `sockets` is what sockets 1–4 hold: `"6581"`,
+   `"8580"` or `"none"` (empty or not cabled: never written to). `port` empty takes the
+   first 4U found. `pitch` is `"corrected"` or `"raw"`. `clockPpm` (−2000 to 2000) is the
+   unit's clock against 1 MHz. `"active": false` leaves the unit alone.
+3. Start flipSID and follow the log (`scripts/watch-logs.sh`, or
+   `logs/flipsid.log` in the settings directory). Play a mono PAL 6581 tune.
+4. To switch it off: quit, set `"active": false`, start again. A Debug build also has
+   the debug actions `usbsid:on` and `usbsid:off`.
+
+What happens, with the log's lines (all start with `sid out:`):
+
+| When | The app | Log |
+|---|---|---|
+| Start, after the audio device opened | Starts the service thread and the USB host, reads the device list, opens the unit (configuration, claim, mode block, abort, reset of the set sockets) | `starting the service for ...`, `opening`, `opened HardSID 4U, USB ... : sockets 1 2 - - reset, clock ... Hz, pitch corrected`, `ready` |
+| No unit plugged in | Waits for it; opens it when it arrives | `not connected` |
+| A tune starts | The chips are reset while it loads; it plays 30 ms behind the emulation, with 100 ms queued | `tune N: 985248.611 Hz, SID 1 (6581) on socket 1`, `playing`, `scheduler ... -> playing` |
+| While it plays | A line every 5 s | `playing: 999718.4 device cycles/s over 25 s; queue 98 ms, drift ..., trim ...; writes ..., late 0, underruns 0, ...` |
+| Late writes, underruns, overflows, timeouts | A warning, once a second at most | `since the last such line: late writes +N (total), underruns +N (total), ...` |
+| Stop, a song end, the next tune | Silence (the gate bits, 40 ms, then the registers); a reset before the next start | `ready`, `scheduler playing -> held` (or `-> ended`) |
+| Pause and seek | Off while the entry is ticked (#310 turns them on); Stop works | `pause: off while a HardSID plays` |
+| Unplugged | Not connected; the emulation plays on. Plugged in again: the open sequence, and the tune joins where it is | `the unit was unplugged`, `not connected`, `opening`, ... |
+| The unit stops answering | Failed. Reopened after 250 ms, 1 s and 4 s, then only after a re-plug or at the next tune start | `lost the unit: ...`, `failed: not responding: switch the HardSID off and on` |
+| Another program has it | In use; tried again at the next tune start | `in use: another program has the unit` |
+| Quit | Abort, silence on all four sockets with `$18 = 0`, the wait for the queue (about 45 ms), close | `quitting (...)`, `closed ..., every socket silent with $18 = 0 (45 ms)` |
+
+If the last line reads `closed ... WITHOUT a confirmed silence`, or a note still sounds
+after a crash: `hardsid_probe silence`, or the power switch.
+
+Pass for step 15: the tune plays; after 30 s the `device cycles/s` figure is within
+0.1 % of the unit's clock; `underruns 0`; late writes only in a tune's first moment;
+stop and quit are silent.
+
+Limits of this first version: one unit; a tune needs a running audio device ("Play
+through this computer" may be off: the device still runs, muted); "Play through this
+computer" on gives the emulation 30 ms ahead of the unit; volume and mute don't reach
+the unit.
 
 ## Correct playback: what we found
 
@@ -460,7 +534,10 @@ link map (before the review fixes of the same day, which add a few hundred bytes
 | `flipsid::hardsid` | 17,748 B | 15,977 B |
 | `flipsid::sidout` | 3,572 B | 3,572 B |
 
-The app doesn't link `flipsid::hardsid` yet, so its size is unchanged. An estimate from
+The app links `flipsid::hardsid` since #262. The Release arm64 app is 4,498,712 B with
+it; what it added wasn't measured against a build without (the driver, the IOKit
+transport, the scheduler and the service are about 78 KB of code in their objects before
+dead-stripping). Written before that: An estimate from
 the dead-stripped column: about 65 KB per architecture when it does on Linux and Windows
 (libusb, the driver and the sequences; the scheduler and the service come on top), and
 about 20 KB plus the IOKit transport on macOS (unverified).

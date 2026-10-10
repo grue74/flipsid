@@ -78,6 +78,7 @@ add_executable(flipsid_tests
     sidout_write_ops_test.cpp
     sidout_plan_test.cpp
     sidout_scheduler_test.cpp
+    sidout_service_test.cpp
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
 )

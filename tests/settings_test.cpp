@@ -95,6 +95,13 @@ Settings unusualSettings()
          .product = "Ultimate 64 Elite", .firmware = "3.15a"},
         {.id = "ffff0000", .name = "", .host = "u2plus.local:8080"},
     };
+    s.usbSidDevices = {
+        {.id = "5eed0001", .kind = UsbSidKind::HardSid4U, .name = "Lainassa \"4U\"", .active = true,
+         .port = "0-1.2",
+         .sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::None, UsbSidChip::Mos8580},
+         .playOn = 4, .pitch = UsbSidPitch::Raw, .clockPpm = -282},
+        {.id = "5eed0002"},
+    };
     return s;
 }
 
@@ -247,6 +254,142 @@ TEST_CASE("settings: a device's unknown members are kept by id when the list cha
     REQUIRE(again.settings.ultimateDevices.size() == 1);
     CHECK(again.settings.ultimateDevices[0].name == "Theirs");
     CHECK(again.settings.volume == 0.5f);
+}
+
+TEST_CASE("settings: USB SID devices use the documented names")
+{
+    // Written even when empty, like the Ultimates' list, and nothing else of the group.
+    std::string text = serializeSettings(Settings{});
+    CHECK(contains(text, "\"usbSid\": {\n    \"devices\": []\n  }"));
+
+    Settings settings;
+    settings.usbSidDevices.push_back({.id = "5eed0001", .clockPpm = 99999});
+    settings.usbSidDevices.push_back(
+        {.id = "5eed0002", .name = "4U", .active = true, .port = "0-1.2",
+         .sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos8580, UsbSidChip::None, UsbSidChip::None},
+         .playOn = 2, .pitch = UsbSidPitch::Raw, .clockPpm = -282});
+    text = serializeSettings(settings);
+    for (const char* member : {"\"id\": \"5eed0001\"", "\"kind\": \"hardsid4u\"", "\"name\": \"\"",
+                               "\"active\": false", "\"port\": \"\"", "\"playOn\": \"auto\"",
+                               "\"pitch\": \"corrected\"", "\"clockPpm\": 2000",
+                               "\"active\": true", "\"port\": \"0-1.2\"", "\"playOn\": 2",
+                               "\"pitch\": \"raw\"", "\"clockPpm\": -282"}) {
+        CAPTURE(member);
+        CHECK(contains(text, member));
+    }
+    const SettingsRead read = parse(text);
+    CHECK(read.notes.empty());
+    REQUIRE(read.settings.usbSidDevices.size() == 2);
+    CHECK(read.settings.usbSidDevices[0].clockPpm == maxUsbSidClockPpm);
+    // A new entry: no socket has a chip, so it can't play yet.
+    CHECK(read.settings.usbSidDevices[0].sockets == std::array<UsbSidChip, usbSidSockets>{});
+    settings.usbSidDevices[0].clockPpm = maxUsbSidClockPpm;
+    CHECK(read.settings == settings);
+
+    // What a user types by hand: the fewest members that play.
+    const SettingsRead byHand = parse(R"({"schema": 1, "usbSid": {"devices": [
+        {"id": "hardsid1", "active": true, "sockets": ["6581", "6581"]}]}})");
+    CHECK(byHand.notes.empty());
+    REQUIRE(byHand.settings.usbSidDevices.size() == 1);
+    const UsbSidDeviceSettings& device = byHand.settings.usbSidDevices[0];
+    CHECK(device.kind == UsbSidKind::HardSid4U);
+    CHECK(device.active);
+    CHECK(device.port.empty());
+    CHECK(device.sockets == std::array<UsbSidChip, usbSidSockets>{UsbSidChip::Mos6581, UsbSidChip::Mos6581,
+                                                                  UsbSidChip::None, UsbSidChip::None});
+    CHECK(device.playOn == 0);
+    CHECK(device.pitch == UsbSidPitch::Corrected);
+    CHECK(device.clockPpm == 0);
+    // Without the group nothing is there: no USB code runs.
+    CHECK(parse(R"({"schema": 1})").settings.usbSidDevices.empty());
+}
+
+TEST_CASE("settings: bad USB SID devices are noted and skipped, the rest is read")
+{
+    const SettingsRead read = parse(R"({"schema": 1,
+        "ultimate": {"devices": [{"id": "aaaa0001", "host": "u64"}]},
+        "usbSid": {"devices": [
+            {"id": "bbbb0001", "sockets": ["6581", "sid", 8580, "8580", "6581"], "playOn": 5,
+             "pitch": "flat", "clockPpm": 5000, "active": 1, "port": 3},
+            7,
+            {"name": "no id"},
+            {"id": "bbbb0001", "name": "taken"},
+            {"id": "aaaa0001", "name": "an Ultimate's"},
+            {"id": "bbbb0002", "kind": "usbsidpico"},
+            {"id": "bbbb0003", "kind": "HardSID4U", "sockets": "6581", "playOn": "left"},
+            {"id": "bbbb0004", "playOn": "auto", "pitch": "RAW", "clockPpm": -2000}
+        ]}})");
+    const auto& devices = read.settings.usbSidDevices;
+    REQUIRE(devices.size() == 3);
+    CHECK(devices[0].id == "bbbb0001");
+    CHECK(devices[0].sockets == std::array<UsbSidChip, usbSidSockets>{UsbSidChip::Mos6581, UsbSidChip::None,
+                                                                      UsbSidChip::None, UsbSidChip::Mos8580});
+    CHECK(devices[0].playOn == 0);
+    CHECK(devices[0].pitch == UsbSidPitch::Corrected);
+    CHECK(devices[0].clockPpm == 0);
+    CHECK_FALSE(devices[0].active);
+    CHECK(devices[0].port.empty());
+    CHECK(devices[1].id == "bbbb0003");
+    CHECK(devices[1].sockets == std::array<UsbSidChip, usbSidSockets>{});
+    CHECK(devices[2].id == "bbbb0004");
+    CHECK(devices[2].pitch == UsbSidPitch::Raw);
+    CHECK(devices[2].clockPpm == -2000);
+    for (const char* key : {"usbSid.devices[0].sockets: socket 2:", "usbSid.devices[0].sockets: socket 3:",
+                            "usbSid.devices[0].sockets: more than 4 sockets",
+                            "usbSid.devices[0].playOn:", "usbSid.devices[0].pitch:",
+                            "usbSid.devices[0].clockPpm:", "usbSid.devices[0].active:",
+                            "usbSid.devices[0].port:", "usbSid.devices[1]: expected an object",
+                            "usbSid.devices[2]: no id", "usbSid.devices[3]: the id \"bbbb0001\" is taken",
+                            "usbSid.devices[4]: the id \"aaaa0001\" is taken",
+                            "usbSid.devices[5]: a kind this version doesn't know",
+                            "usbSid.devices[6].sockets: expected an array",
+                            "usbSid.devices[6].playOn:"}) {
+        CAPTURE(key);
+        CHECK(anyNoteMentions(read.notes, key));
+    }
+    // The Ultimate with that id is untouched.
+    REQUIRE(read.settings.ultimateDevices.size() == 1);
+
+    const SettingsRead notList = parse(R"({"schema": 1, "usbSid": {"devices": 4}})");
+    CHECK(notList.settings.usbSidDevices.empty());
+    CHECK(anyNoteMentions(notList.notes, "usbSid.devices: expected an array"));
+    CHECK(anyNoteMentions(parse(R"({"schema": 1, "usbSid": []})").notes, "usbSid: expected an object"));
+}
+
+TEST_CASE("settings: a USB SID device's unknown members are kept by id when the list changes")
+{
+    const std::string file = R"({"schema": 1, "usbSid": {"futureGroup": 1, "devices": [
+        {"id": "bbbb0001", "name": "4U", "sockets": ["6581", "6581", "none", "none"],
+         "futureKnob": {"level": 3}},
+        {"id": "bbbb0002", "name": "Other", "futureKnob": "gone with it"}
+    ]}})";
+    const SettingsRead read = parse(file);
+    REQUIRE(read.settings.usbSidDevices.size() == 2);
+    Settings ours = read.settings;
+    ours.usbSidDevices[0].active = true;
+    ours.usbSidDevices.erase(ours.usbSidDevices.begin() + 1);
+
+    const std::string saved = serializeSettings(ours, file, &read.settings);
+    CHECK(parse(saved).settings == ours);
+    CHECK(contains(saved, "\"level\": 3"));
+    CHECK(contains(saved, "\"futureGroup\": 1"));
+    CHECK_FALSE(contains(saved, "gone with it")); // removed here: stays removed
+
+    // Unchanged here: the file's list as it is, as when the user edits it while flipSID runs.
+    const std::string theirs = R"({"schema": 1, "usbSid": {"devices": [
+        {"id": "bbbb0001", "name": "Theirs", "active": true, "sockets": ["8580"]}]}})";
+    Settings volumeOnly = read.settings;
+    volumeOnly.volume = 0.5f;
+    const SettingsRead again = parse(serializeSettings(volumeOnly, theirs, &read.settings));
+    REQUIRE(again.settings.usbSidDevices.size() == 1);
+    CHECK(again.settings.usbSidDevices[0].name == "Theirs");
+    CHECK(again.settings.usbSidDevices[0].active);
+    CHECK(again.settings.usbSidDevices[0].sockets[0] == UsbSidChip::Mos8580);
+    CHECK(again.settings.volume == 0.5f);
+
+    // A file from before the group existed gets it, empty, when it is next written.
+    const std::string old = R"({"schema": 1, "output": {"volume": 1}})";
+    CHECK(contains(serializeSettings(Settings{}, old, nullptr), "\"usbSid\""));
 }
 
 TEST_CASE("settings: missing members keep their defaults")

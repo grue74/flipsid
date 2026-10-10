@@ -10,9 +10,12 @@
 
 # What the app decides without a window or device (the command line, when to run the audio
 # device, one file dialog at a time), on its own so the tests can link it.
-add_library(flipsid_cli STATIC command_line.cpp device_policy.cpp file_dialogs.cpp)
+add_library(flipsid_cli STATIC command_line.cpp device_policy.cpp file_dialogs.cpp
+    sid_out_config.cpp)
 add_library(flipsid::cli ALIAS flipsid_cli)
 target_include_directories(flipsid_cli PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+# sid_out_config: from the settings' USB SID entries to the SID-out service's configuration.
+target_link_libraries(flipsid_cli PUBLIC flipsid::settings flipsid::sidout)
 flipsid_configure_target(flipsid_cli)
 
 add_executable(flipsid
@@ -22,6 +25,7 @@ add_executable(flipsid
     app_playlist.cpp
     app_profiles.cpp
     app_settings.cpp
+    app_sid_out.cpp
     app_song_end.cpp
     app_theme.cpp
     app_ultimate.cpp
@@ -32,6 +36,7 @@ add_executable(flipsid
 target_link_libraries(flipsid PRIVATE
     flipsid::cli
     flipsid::common
+    flipsid::hardsid
     flipsid::library
     flipsid::log
     flipsid::output
@@ -39,6 +44,7 @@ target_link_libraries(flipsid PRIVATE
     flipsid::playlist
     flipsid::profiles
     flipsid::settings
+    flipsid::sidout
     flipsid::ui
     flipsid::ultimate
     flipsid::version

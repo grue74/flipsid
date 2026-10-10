@@ -2534,7 +2534,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open, import and export dialogs': the last folder any of them used, #319), `panels` (open or closed by name), `window` (size, position, maximized) |
 | `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
-| `usbSid` | Planned (§7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four of "6581"/"8580"/"none"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the generator, today file-local in `app_ultimate.cpp` and checking only the Ultimates, moves out and checks both. There is no switch for the whole group: libusb and its thread start only when an entry exists |
+| `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four of "6581"/"8580"/"none"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and the generator, today file-local in `app_ultimate.cpp` and checking only the Ultimates, moves out and checks both (#309). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is stored and not used before #313. There is no switch for the whole group: libusb and its thread start only when an entry exists |
 
 - **Reading** is forgiving **[PROPOSED]**:
   - A missing member, or one of the wrong type or out of range, keeps its default and is
@@ -3872,8 +3872,10 @@ Built so far (2026-10-10; unit-tested with a mocked USB layer): the libusb wrapp
 reset sequences (#293) and `tools/hardsid_probe` with `docs/hardsid-usb.md` (#261); the
 stream (#295), the write tee (#296) and the player's side of both (#299, "The player's
 side as built" below); the scheduler, `SidDevice` and the first socket plan (#308, "The
-scheduler as built" below), tested against a simulated unit only. The service and
-everything in the app are not built.
+scheduler as built" below), tested against a simulated unit only; the settings group
+(#294), the service, the HardSID provider and the app's lifecycle (#262, "The service as
+built" below), tested with a fake provider and **not run on the hardware yet**. Not
+built: the Output tab's rows and editor (#309) and what the later tasks add.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
 driven by the host with cycle-stamped register writes:
@@ -4285,7 +4287,7 @@ paces nothing.
 
 `Scheduler` (`scheduler.h`), `planSockets` (`socket_plan.h`) and `SidDevice` are built
 and tested against a simulated unit (`tests/sidout_sim_device.h`); nothing of it ran on
-the hardware yet. `SidOutService`, the thread, is not built.
+the hardware yet. `SidOutService`, the thread, is the next section.
 
 - **How the thread drives it**: `configure(config)` (sockets, the unit's clock, pitch);
   after `SidDevice::open()` gave Ok, `deviceOpened(nowNs)`; then `tick(nowNs)` in a
@@ -4348,6 +4350,92 @@ Where it differs from the text above, or decides what that left open:
 Not covered yet: a start latency (bulk OUT to execution) is taken as 0 and left to the
 trim; `planSockets` has no "Play on" (#313); a re-prime after an underrun rewrites the
 frequency registers, which is inaudible but shows in a register trace.
+
+#### The service as built (#262)
+
+`SidOutService` and `DeviceProvider` (`sidout/sid_out_service.h`), the HardSID provider
+(`hardsid/provider.h`), `chooseSidOut()` (`apps/flipsid/sid_out_config.h`) and
+`apps/flipsid/app_sid_out.cpp` are built, and tested with a fake provider, the simulated
+unit and a real `Player` on the null audio backend (`sidout_service_test.cpp`).
+**Nothing of it ran on the hardware yet**: checklist step 15 is its first contact.
+
+| Call | Thread | Does |
+|---|---|---|
+| `SidOutService(provider, onChange, clock)` | UI | Allocates the stream. No thread, no USB |
+| `start()` | UI | Starts the thread, which blocks until a configuration is active |
+| `stream()` | any | The `SidStream` the player gets; it lives as long as the service |
+| `setConfig({active, id, name, port, scheduler})` | UI | The ticked entry, or none |
+| `status()` | any | A copy: state, message, the unit's description, `SchedulerStatus`, lost stream records, opens, the measured clock |
+| `shutdown(budget = 1 s)` | UI | Abort, silence on all four sockets with `$18 = 0`, the wait for the queue, close; joins the thread. The destructor calls it |
+| `DeviceProvider`: `start`, `stop`, `find(port)`, `failureText`, `wait(ns)` | service | The USB host, the unit as a `SidDevice`, and the hotplug wait |
+| `DeviceProvider::wake()` | any | Ends a `wait()` |
+
+- **The provider** makes the USB host in `start()`, on the service thread: the IOKit
+  host and its transports are bound to the run loop of the thread that uses them.
+  `find()` reads the host's device list (cached descriptors, nothing opened) before
+  every open, so an absent unit costs no open, and a UPlay or Uno is reported "isn't
+  supported yet". One transport, `HardSidDevice` and `HardSidOutput` are kept and
+  reopened; another `port` makes new ones, and the service a new `Scheduler` (bound to
+  its device).
+- **The loop**: take a configuration change; open if it is time; `tick()`; publish the
+  status; `wait()` until `nextWakeNs()`. Not open, it waits a second at a time (the
+  host's own waits are 250 ms at most, because IOKit's `wake()` only stops a run loop
+  that is running and can be lost). The clock is `steady_clock`, the one the player
+  stamps `SidClock::hostNs` with.
+- **States**: Inactive, Not connected, Opening, Ready, Playing (the scheduler is
+  Starting, Playing or Ending), In use, Failed, as in "Device model". Each change is
+  logged and calls `onChange`.
+
+| Event | The service |
+|---|---|
+| No unit in the list | Not connected. Tried again on a hotplug arrival, and every 2 s (a list read, no open): an arrival between the list and the first wait would be missed otherwise |
+| `open()` says in use | In use. Tried again when the configuration changes, on an arrival and when a tune starts (the stream's reset counter, seen within a second). Never by time |
+| `open()` fails, or the scheduler reports `NoDevice` (a failed call, or wedged) | Failed with the driver's reason (wedged: "not responding: switch the HardSID off and on"). Reopened after 250 ms, 1 s and 4 s, then no more until an arrival, a tune start or a configuration change. A unit that stayed open for 10 s starts that count again **[PROPOSED]** |
+| Unplugged while playing | The next device call says `Gone`: Not connected. While nothing plays the scheduler calls nothing, so a hotplug "left" makes the service read the status once |
+| Other sockets with a chip, or another port | Silence, close, the whole open sequence again: the open resets only the sockets it is given |
+| Another clock or pitch mode | `Scheduler::configure()`; the unit stays open |
+| No socket has a chip | Failed, "no socket has a chip set", with no USB at all **[PROPOSED]** (a state of its own may suit the row better) |
+| Unticked, or quit | `quiesce()` until it reports Ok, then status reads every 3 ms until the queue is empty, then close: about 45 ms on the simulated unit. Past the budget it closes anyway and logs that the silence wasn't confirmed. One transfer timing out (250 ms) can run over the budget |
+
+- **The log** (the service thread writes it; it is not a real-time thread): every state
+  change; the open with the unit, its sockets and clock; each tune's socket plan; each
+  scheduler state change; while a tune plays a line every 5 s with the measured clock,
+  the queue in ms, drift, trim and the counters; and a warning when late writes,
+  underruns, backlog overflows, timeouts or lost stream records moved, once a second at
+  most.
+- **The measured clock**: device cycles between two steps of `position()` over the host
+  time between them, within one primed timeline (an abort, a prime or an underrun
+  starts over). A position is good to one package, so the figure is good to 0.1 % after
+  about 30 s: what checklist step 15 reads.
+- **The app** (`app_sid_out.cpp`): nothing exists while no entry is ticked: no USB
+  host, no thread, no stream, no tee. `applySidOutDevices()`, after the audio starts and
+  before the first tune loads, makes the service for the first ticked entry, attaches
+  its stream to the player and sets the configuration; the service then stays until
+  quit. On quit: `shutdown()` right after the Ultimates', then the player, then the
+  service with its stream. `~App` does the same.
+- **Switching it on before the Output tab exists (#309)**: by hand in `settings.json`
+  (`docs/hardsid-usb.md`, "Trying it in the app"), read at startup. Debug builds have
+  the actions `usbsid:on` and `usbsid:off`, which tick every entry. No command-line
+  switch: the command line has none for any setting.
+- **Pause and seek** are off while an entry is ticked, as "Device model" says, through
+  `App::sidOutActive()` beside `ultimateActive()`. The tooltips still name the Ultimate
+  only (#309).
+
+Where it differs from the text above:
+
+| Item | Built | Why |
+|---|---|---|
+| When the service starts **[PROPOSED]** | With the first *ticked* entry, not the first entry | An entry that isn't ticked only watches for its unit, and nothing shows that before the row exists (#309) |
+| Which entry plays **[PROPOSED]** | The first ticked one, whether or not its unit is there; the others are named in the log | "The first whose unit is present" needs a find per entry; with one unit it is the same |
+| `onChange` | The app passes none | Nothing in the UI reads the status yet (#309) |
+| Priority | `QOS_CLASS_USER_INTERACTIVE` on macOS, `THREAD_PRIORITY_HIGHEST` on Windows, a copy of the render thread's few lines | No shared helper exists |
+
+Left to their tasks: the rows, editor, Test buttons, health line, the id generator for
+both lists and the texts that name both kinds (#309); lifting the pause and seek gate
+(#310); `clockPpm` from the probe and the pitch option in the UI (#311: both settings
+work already); the unplug notice and pausing the player, sleep, App Nap and the null
+audio device (#312), so today a tune needs a running audio device to play on the unit;
+`playOn` (#313: stored, not used).
 
 #### Protocol as we will implement it
 
@@ -4645,6 +4733,7 @@ All doctest; none touches USB.
 | `sidout_scheduler_test.cpp` | Built (#308). `Scheduler::tick()` with the simulated device and injected time: the running gate, the release rule and filler, priming, abort and re-send, the images, the reset request and its rate limit, a reset in flight at the start, a seek without a reset, `End` and its revoking, `Stop`, `Sync` with and without a new format, a lost `Begin`, a marker split across drains, the trim both ways over 10 and 2 virtual minutes, a stale clock, a busy device, an underrun, a digi's 12,000 writes a second, every write at audible + P, the failure states |
 | `sidout_sim_device.h` (tested in the file above) | The simulated unit (was `sidout_fake_device_test.cpp`): packages of 254 words, 8 pending at most, execution on a virtual clock at a settable rate, abort, every executed write with its device cycle and host time |
 | `hardsid_device_test.cpp` (one case) | The scheduler through `HardSidOutput` and the real `HardSidDevice` into the running-unit model: 5 s of 5,000 writes a second and the tune's end, no underrun and no late write. That model has no abort, so pause isn't covered on this path |
+| `sidout_service_test.cpp` | Built (#262). The service with a fake provider and the simulated unit on the real clock: nothing ticked (no provider start, one wait a second); no unit, an arrival, an unplug while idle; in use and failing opens with the backoff; no socket set, a USB layer that doesn't start, an unsupported model; a reopen for new sockets and none for a new clock; unticking in silence. With a real `Player` on the null backend: a tune's writes on the planned socket at the unit's tempo, pause and resume, an unplug and a re-plug mid-tune (a new epoch), a quit inside the budget with `$18 = 0` on all four sockets, a wedged unit. Also `chooseSidOut()` |
 | `engines_tee_test.cpp` | A bit-identical render with and without the tee, on all three engines; the records of a hand-made PSID; the filter-off mask; nothing when not live; the shadow after a reset; the session-create time |
 | `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch; the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
 | `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members; the mixed device list, its tooltips and its tab order |
@@ -5514,6 +5603,10 @@ didn't decide, all **[PROPOSED]**:
     0x8582 are reported as "not supported yet".
   - The Settings checkbox question is gone: a HardSID is an entry in the device list
     (user decision, 2026-10-10).
+- The SID-out service (#262, §7.3 "The service as built") **[PROPOSED]**: it starts with
+  the first ticked entry; the first ticked entry plays whether or not its unit is
+  there; a failed unit is reopened after 250 ms, 1 s and 4 s and then only on an event;
+  an entry with no socket set reads Failed. None of it ran on the hardware yet.
 - The device list (#309, settings #294) **[PROPOSED]**: the heading "Output devices";
   Ultimates first, then USB devices; `usbSid.devices` beside `ultimate.devices`; a new
   entry's sockets unset;

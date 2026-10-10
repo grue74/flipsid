@@ -396,7 +396,10 @@ App::~App()
     ultimate_.reset();
     library_.reset();
     browserFilter_.reset();
+    // The hardware goes silent first; the stream the player writes outlives the player.
+    stopSidOut();
     stopAudio();
+    releaseSidOut();
     shutdownVideo();
 }
 
@@ -484,12 +487,16 @@ int App::run(const CommandLine& commandLine)
     }
     // Before SDL goes: their threads wake the loop through SDL's event queue.
     stopUltimate();
+    // SID hardware is silenced at once; its service goes after the player, whose render
+    // thread writes the service's stream until then (DESIGN §7.3).
+    stopSidOut();
     library_.reset();
     browserFilter_.reset();
     noteWindowPlacement();
     notePanels();
     saveSettings();
     stopAudio();
+    releaseSidOut();
     logInfo("quit after %llu frames", static_cast<unsigned long long>(framesRendered_));
     shutdownVideo();
     SDL_Quit();
@@ -969,6 +976,8 @@ void App::runLoop()
             startLibrary(prefDir_);
             startAudio();
             startUltimate();
+            // Before the first tune, so its session has the write tee from the start.
+            applySidOutDevices();
             if (pendingOpen_) {
                 openFile(pendingOpen_->path, "command line", pendingOpen_->subtune);
                 pendingOpen_.reset();
@@ -1212,6 +1221,13 @@ void App::runDebugAction()
             device.active = action == "ultimate:on";
         }
         commands.ultimateDevices = std::move(devices);
+    } else if (action == "usbsid:on" || action == "usbsid:off") {
+        for (UsbSidDeviceSettings& device : settings_.usbSidDevices) {
+            device.active = action == "usbsid:on";
+        }
+        applySidOutDevices();
+        settingsChanged();
+        scheduler_.requestFrame();
     } else if (action.starts_with("answer:")) {
         std::string answer = action.substr(7);
         if (answer.ends_with(":remember")) {
@@ -1714,11 +1730,13 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     // Ultimate devices can neither pause nor seek (DESIGN §7.1); the UI doesn't offer it,
     // and nothing else gets through either.
-    const bool external = ultimateActive();
+    // The same for SID hardware until its transport task (#310, DESIGN §7.3).
+    const bool external = ultimateActive() || sidOutActive();
+    const char* externalName = ultimateActive() ? "an Ultimate device" : "a HardSID";
     if (c.playPause) {
         if (s.state == PlayState::Playing) {
             if (external) {
-                logInfo("pause: off while an Ultimate device plays");
+                logInfo("pause: off while %s plays", externalName);
             } else {
                 player_->pause();
             }
@@ -1743,7 +1761,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         holdForUltimate();
     }
     if (c.seekMs && external) {
-        logInfo("seek: off while an Ultimate device plays");
+        logInfo("seek: off while %s plays", externalName);
     } else if (c.seekMs) {
         logInfo("seek: to %s", ui::formatTime(*c.seekMs).c_str());
         logged_.seekRequested = Clock::now();
