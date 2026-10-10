@@ -296,4 +296,20 @@ the user on a 6581.
   packages in the unit, lead 92–106 ms. Busy 0, late writes 0, underruns 0, overflows 0,
   timeouts 0. Each OUT took about 1.3 ms on the hub. Silence at the end executed.
   Unit clock over 20 s: 999,474 cycles a second (−526 ppm, good to about ±1,260 ppm
-  only). **How it sounded: for the user to say.**
+  only).
+- **How it sounded (user, small speaker)**: promising. Robocop 3 remake, played by the
+  user afterwards, "might have had some timing/filter issues", or it was the speaker.
+
+## Run 14 — 2026-10-10 — `hardsid_probe drift`, a then b (does a write cost time?)
+
+- **Why**: run 13 read the unit 526 ppm slow while sending 521 writes a second. If a
+  write costs the unit one cycle beyond its delay word, that is the same number. The
+  reading was only good to ±1,260 ppm, so this run measures it.
+- **Plan**: `drift --variant a --packages 2000` (30 s, delays only), then
+  `drift --variant b --socket 1 --packages 2000` (30 s, 126 writes of 0 to $02 a
+  package, each after a 4-cycle delay: 8,400 writes a second). Both silent.
+- **Expect**: a gives the unit's clock. If a write is free, b reads the same; one cycle
+  a write would make b 8,400 ppm slower.
+- **Risk**: low; the same packages and calls as runs 9–13.
+- **Output**: `build/hardsid-bringup/logs/run14a.out`, `run14b.out`
+
