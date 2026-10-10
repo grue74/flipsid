@@ -3871,8 +3871,9 @@ Built so far (2026-10-10; unit-tested with a mocked USB layer): the libusb wrapp
 (#291), the codec (#292), the transports and `HardSidDevice` (#298), the silence and
 reset sequences (#293) and `tools/hardsid_probe` with `docs/hardsid-usb.md` (#261); the
 stream (#295), the write tee (#296) and the player's side of both (#299, "The player's
-side as built" below). The scheduler, the service and everything in the app are not
-built.
+side as built" below); the scheduler, `SidDevice` and the first socket plan (#308, "The
+scheduler as built" below), tested against a simulated unit only. The service and
+everything in the app are not built.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
 driven by the host with cycle-stamped register writes:
