@@ -138,7 +138,8 @@ Safety:
 - `fill` never sends more than 8 packages. No command writes to a full ring. `tail`
   takes no package shorter than 4,000 cycles (250 a second, twice the scheduler's
   fastest), and a busy unit is polled every 2 ms.
-- The speaker is on the jack of sockets 3 and 4. Keep its gain low the first time.
+- The speaker is on the jack of sockets 1 and 2 (two 6581s; corrected 2026-10-10, so
+  use `--socket 1` or `2` where the table below says 3, until the plug is moved). Keep its gain low the first time.
 
 Global options: `--dry-run`, `--shape a|b|vendor`, `--chips 6581,6581,6581,8580` (for
 the texts only; nothing detects a chip), `--port P` (as `list` prints it), `--verbose`.

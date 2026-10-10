@@ -3720,8 +3720,11 @@ driven by the host with cycle-stamped register writes:
   through libusb; no vendor `hardsid_usb.dll` (closed, and its licence doesn't fit the
   GPL). No helper server that users would have to install and run.
 - **The user's unit** (user, 2026-10-10): sockets 1, 2 and 3 hold 6581s, socket 4 an
-  8580. The speaker is on the dry output jack of SIDs 3 and 4; nothing is connected to
-  the jack of SIDs 1 and 2 for now, and the user moves the 3.5 mm plug to hear those.
+  8580. **Corrected by the user after the first notes (2026-10-10): the speaker is on
+  the dry output jack of SIDs 1 and 2**, two 6581s, which were heard to beep; nothing is
+  on the jack of SIDs 3 and 4, and the user moves the 3.5 mm plug to hear those (the
+  8580 in socket 4 among them). Text below that says "sockets 3 and 4 are heard" was
+  written before this and means the cabled pair.
   (The user's first message was read the other way round; this is their own
   clarification.) The speaker is stereo, but too small to tell left from right. The
   user's direction: start with two SIDs at a time and make it general a bit later.
@@ -4156,8 +4159,11 @@ paces nothing.
   one cabled pair: rules 1, 3 and 4 on two sockets, which covers mono and 2SID tunes.
   Then the general plan (#313): all four sockets, the pair preference, 3SID tunes and
   "Play on".
-- **On the user's unit now**: sockets 3 (6581) and 4 (8580) are heard, and 1 and 2 are
-  set to "not used" while their jack has no plug. A 6581 tune plays on socket 3 and an
+- **On the user's unit now** (corrected 2026-10-10): sockets 1 and 2 (both 6581) are
+  heard, and 3 and 4 are set to "not used" while their jack has no plug. A 6581 tune
+  plays on socket 1; an 8580 tune has no match and plays on a 6581 with the mismatch
+  warning, until the plug is moved (then 3 = 6581 and 4 = 8580 are heard, both models).
+  What follows describes that other jack: A 6581 tune plays on socket 3 and an
   8580 tune on socket 4, its only match, so both models are heard without replugging. A
   2SID tune takes both: its first chip gets the socket of its model and the second is
   mismatched, with the warning. A 3SID tune plays two chips and drops the third. With
@@ -4255,8 +4261,9 @@ The Mac can't capture the 4U's audio (user decision, 2026-10-10: no USB sound ca
 a microphone picks up too much else), so every step passes or fails **by ear on the
 user's speaker, or by a status poll**. No step needs a recording or an FFT. The first
 session runs with the user present, the power switch within reach and the speaker's gain
-low. The speaker is on the jack of SIDs 3 and 4, so sockets 1 and 2 are heard only with
-the plug moved. `probe` is `tools/hardsid_probe`. Steps 15–23 are done by hand in a
+low. The speaker is on the jack of SIDs 1 and 2 (corrected 2026-10-10), so sockets 3 and
+4 are heard only with the plug moved: read "3 and 4" in the steps below as "1 and 2"
+until then. `probe` is `tools/hardsid_probe`. Steps 15–23 are done by hand in a
 Release build: debug actions exist only in debug builds, whose slow rendering can itself
 cause underruns.
 
@@ -5045,7 +5052,8 @@ didn't decide, all **[PROPOSED]**:
   capacitor values we have are from the manual as read through a summariser: check them
   against the printed manual or the board first. **[OPEN]**
 - Answered by the user on 2026-10-10, no longer open: the speaker is on the dry jack of
-  SIDs 3 and 4 (a 6581 and the 8580), with nothing on the jack of SIDs 1 and 2, so the
+  SIDs 1 and 2 (two 6581s; first said to be 3 and 4, corrected once notes were heard),
+  with nothing on the jack of SIDs 3 and 4, so the
   first version plays two SIDs at a time on that pair; libusb is mirrored as
   `extlib/libusb`.
 - Left and right of the dry jacks can't be judged on the user's small speaker, and

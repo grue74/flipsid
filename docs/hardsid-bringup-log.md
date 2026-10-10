@@ -6,6 +6,7 @@ tool journals every call to `build/hardsid-bringup/logs/` with `F_FULLFSYNC` bef
 making it. After a panic, the last `BEGIN` line without an `END` names the call.
 
 - Unit: HardSID 4U (on loan), 6581 in sockets 1–3, 8580 in socket 4, on a USB-C hub.
+  The speaker is on the dry jack of sockets 1 and 2 (found in run 11).
 - Host: Mac mini (Mac14,3), macOS 26.6.2 (25G83), arm64.
 - Tool: `tools/hardsid_probe/iokit_stage.c` (IOKit directly, one call per step; it never
   writes to the unit). Build line in its header.
@@ -201,4 +202,13 @@ tool. libusb stays for Linux and Windows.
 - **Journal**: `build/hardsid-bringup/logs/run10.log`; output in `run10.out`.
 - **Result (tool side): ran to its end**, exit 0, no panic: abort block, reset of
   socket 3, note on, 1 s, silence sequence, queue empty; every OUT taken whole.
-  **What was heard: to be confirmed by the user.**
+  **Heard: nothing from socket 3, because the speaker turned out to be on the jack of
+  sockets 1 and 2.**
+
+## Run 11 — 2026-10-10 — the user's own `note --socket 1` and `--socket 2`
+
+- Run by the user in a terminal. **Result: PASS, the first sound: "they make a beep".**
+  Both are 6581s. So the open sequence, our reset and silence sequences, the write
+  encoding and the socket bits (wire index = socket − 1) work on the unit.
+- Correction to the cabling: the speaker is on the dry jack of SIDs 1 and 2. Sockets 3
+  and 4 (the 8580) need the plug moved.
