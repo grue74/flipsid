@@ -41,10 +41,12 @@ REPOS=(
 	# a second clone of the same mirror, at an old tag.
 	"residfp-2011|git@gitlab.com:dahliazone/pc/extlib/libsidplayfp.git|0.1.1"
 	"doctest|git@gitlab.com:dahliazone/pc/extlib/doctest.git|v2.5.2"
+	# USB access for the HardSID 4U (DESIGN §7.3).
+	"libusb|git@gitlab.com:dahliazone/pc/extlib/libusb.git|v1.0.30"
 	"trompeloeil|git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git|v49"
 )
 
-EXPECTED_DIRS=(SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 doctest trompeloeil)
+EXPECTED_DIRS=(SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil)
 
 usage() { sed -n '/^#!/d; /^set /q; s/^# \{0,1\}//p' "$SELF"; }
 
