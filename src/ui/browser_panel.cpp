@@ -313,7 +313,24 @@ std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
     return picked;
 }
 
-std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t chip, std::string_view profile)
+std::uint16_t headerChipOf(const LibraryView& library, const library::Md5& md5)
+{
+    if (library.index) {
+        for (const std::uint32_t t : library.index->findMd5(md5)) {
+            return headerChip(library.index->tune(t));
+        }
+    }
+    return 0;
+}
+
+std::uint16_t entryBaseChipOf(const LibraryView& library, const library::Md5& md5)
+{
+    return entryBaseChip(headerChipOf(library, md5),
+                         library.tuneOverrides ? library.tuneOverrides->find(md5) : nullptr);
+}
+
+std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t chip, std::string_view profile,
+                                    std::uint16_t baseChip)
 {
     std::optional<SoundPick> pick;
     if (ImGui::BeginMenu("Chip")) {
@@ -321,9 +338,14 @@ std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t ch
             pick = SoundPick{std::uint16_t{0}, std::nullopt};
         }
         for (const std::uint16_t model : {std::uint16_t{6581}, std::uint16_t{8580}}) {
-            if (ImGui::MenuItem(std::string(chipOverrideName(model)).c_str(), nullptr, chip == model) &&
+            // The chip it plays as anyway is no override.
+            const bool same = model == baseChip && chip != model;
+            if (ImGui::MenuItem(std::string(chipOverrideName(model)).c_str(), nullptr, chip == model, !same) &&
                 chip != model) {
                 pick = SoundPick{model, std::string()};
+            }
+            if (same) {
+                ImGui::SetItemTooltip("It plays as a %s already", std::string(chipOverrideName(model)).c_str());
             }
         }
         ImGui::EndMenu();
@@ -430,7 +452,8 @@ void overrideEverywhereMenu(const LibraryView& library, const PlayerSnapshot* pl
     // One tune: what it has. Several: nothing ticked, and a pick is all of theirs.
     const TuneOverride* now = tunes.size() == 1 ? library.tuneOverrides->find(tunes.front().md5) : nullptr;
     if (const auto pick = soundMenus(library, now != nullptr ? now->chip : std::uint16_t{0},
-                                     now != nullptr ? std::string_view(now->profile) : std::string_view())) {
+                                     now != nullptr ? std::string_view(now->profile) : std::string_view(),
+                                     tunes.size() == 1 ? headerChipOf(library, tunes.front().md5) : std::uint16_t{0})) {
         for (const TuneRef& tune : tunes) {
             changes.sounds.push_back(TuneSound{tune.md5, tune.hvscPath, pick->chip, pick->profile});
         }
@@ -452,10 +475,10 @@ void overrideEverywhereMenu(const LibraryView& library, const PlayerSnapshot* pl
             const bool users = library.userLengths->lengthMs(tune.md5, s).has_value();
             const auto ms = lengthInUse(library, tune, s);
             const bool plays = playingPositionMs(player, tune.md5, s).has_value();
-            char item[64];
-            std::snprintf(item, sizeof(item), "%u  %s%s%s###%u", s, ms ? formatSongLength(*ms).c_str() : "",
-                          users ? "*" : "", plays ? "  (current)" : "", s);
-            if (ImGui::BeginMenu(item)) {
+            const std::string item = subtuneLabel(library.index.get(), tune.md5, tune.hvscPath, s) + "   " +
+                                     (ms ? formatSongLength(*ms) : std::string()) + (users ? "*" : "") +
+                                     (plays ? "  (current)" : "") + "###" + std::to_string(s);
+            if (ImGui::BeginMenu(item.c_str())) {
                 lengthEverywhereItems(library, player, tune, s, true, changes);
                 ImGui::EndMenu();
             }
@@ -765,7 +788,9 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
         selection.clear(); // not something of the library's
     } else if (cursor_->kind == BrowserRow::Kind::PlaylistEntry) {
         if (const PlaylistEntry* entry = playlistEntryOf(*cursor_)) {
-            selection.select({entry->md5, entry->hvscPath, entry->subtune}, SelectionModel::Source::Browser);
+            selection.select({entry->md5, entry->hvscPath, entry->subtune, false,
+                              tree_.playlists()[cursor_->list], cursor_->item},
+                             SelectionModel::Source::Browser);
         } else {
             selection.clear();
         }
@@ -907,13 +932,18 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
     }
     if (ImGui::BeginMenu("Play Subtune", playable && t.songs > 1)) {
         for (std::uint32_t s = 1; s <= t.songs; ++s) {
-            char label[48];
-            std::snprintf(label, sizeof(label), "%u%s", s, s == t.startSong ? "  (start)" : "");
+            // Its STIL name, and the length it plays for: the user's with its mark.
+            const std::string label =
+                subtuneLabel(&index, t.md5, t.path, s) + (s == t.startSong ? "  (start)" : "");
             std::string length;
-            if (const auto ms = index.lengthMs(t, s)) {
-                length = formatSongLength(*ms);
+            if (const auto ms = library_->lengthMs(t, s)) {
+                const bool users = library_->userLengths && library_->userLengths->lengthMs(t.md5, s);
+                length = formatSongLength(*ms) + (users ? "*" : "");
             }
-            if (ImGui::MenuItem(label, length.c_str())) {
+            ImGui::PushID(static_cast<int>(s));
+            const bool picked = ImGui::MenuItem(label.c_str(), length.c_str());
+            ImGui::PopID();
+            if (picked) {
                 commands.playFile = PlayRequest{file, s};
             }
         }
@@ -1227,7 +1257,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
                 library_->userLengths && subtune != 0 ? library_->userLengths->lengthMs(e.md5, subtune) : std::nullopt;
             const auto ownMs = everywhereMs ? everywhereMs : t != nullptr ? index.lengthMs(*t, subtune) : std::nullopt;
             if (ImGui::BeginMenu("Override in This Playlist")) {
-                if (const auto pick = soundMenus(*library_, e.chip, e.profile)) {
+                if (const auto pick = soundMenus(*library_, e.chip, e.profile, entryBaseChipOf(*library_, e.md5))) {
                     commands.setEntrySound = Commands::EntrySound{id, {row.item}, pick->chip, pick->profile};
                 }
                 if (ImGui::BeginMenu("Length", e.subtune != 0)) {

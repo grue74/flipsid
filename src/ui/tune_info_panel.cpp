@@ -371,7 +371,8 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     if constexpr (showPlayerRoutine) {
         ImGui::SeparatorText("Player");
     }
-    // What the user chose for it (#321): everywhere, and in the playlist it plays from.
+    // What the user chose for it (#321): everywhere, and in the playlist it was picked in,
+    // else the one it plays from.
     // Made each frame: a menu changes it without the selection changing.
     if (!details_.folder) {
         const bool inIndex = details_.tune != TuneDetails::noTune && index_ != nullptr;
@@ -382,13 +383,21 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         } else if (showsPlaying_ && player.tune) {
             md5 = library::Md5::fromHex(player.tune->md5);
         }
-        const PlaylistItem* playingFrom =
-            library.playingList == PlayList::Playlist ? library.findPlaylist(library.playingPlaylist) : nullptr;
+        const PlaylistItem* playingFrom = nullptr;
         const PlaylistEntry* entry = nullptr;
-        if (md5 && playingFrom != nullptr && !playingFrom->liked() && playingFrom->playlist &&
-            library.playingEntry && *library.playingEntry < playingFrom->playlist->entries.size() &&
-            playingFrom->playlist->entries[*library.playingEntry].md5 == *md5) {
-            entry = &playingFrom->playlist->entries[*library.playingEntry];
+        const auto entryOf = [&](const std::string& id, std::size_t row) {
+            const PlaylistItem* item = library.findPlaylist(id);
+            if (md5 && item != nullptr && !item->liked() && item->playlist &&
+                row < item->playlist->entries.size() && item->playlist->entries[row].md5 == *md5) {
+                playingFrom = item;
+                entry = &item->playlist->entries[row];
+            }
+        };
+        if (const auto& selected = selection.selected(); selected && !selected->playlist.empty()) {
+            entryOf(selected->playlist, selected->entry);
+        }
+        if (entry == nullptr && library.playingList == PlayList::Playlist && library.playingEntry) {
+            entryOf(library.playingPlaylist, *library.playingEntry);
         }
         const TuneOverride* everywhere =
             md5 && library.tuneOverrides ? library.tuneOverrides->find(*md5) : nullptr;
@@ -399,14 +408,17 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
             }
         }
         if (everywhere != nullptr || entry != nullptr || userLengths != nullptr) {
-            const std::vector<DetailRow> rows = overrideRows(
-                everywhere, entry, entry != nullptr ? playlistName(*playingFrom) : std::string(),
-                library.profiles.get(), t != nullptr ? shortChipText(*t) : std::string(), userLengths,
-                t != nullptr ? index_->lengthsMs(*t) : std::span<const std::uint32_t>(),
+            const OverrideRows rows = overrideRows(
+                everywhere, entry, library.profiles.get(), t != nullptr ? shortChipText(*t) : std::string(),
+                userLengths, t != nullptr ? index_->lengthsMs(*t) : std::span<const std::uint32_t>(),
                 library.defaultSongLengthMs);
-            if (!rows.empty()) {
-                ImGui::SeparatorText("Overrides");
-                drawDetailRows("overrides", rows, labels);
+            if (!rows.global.empty()) {
+                ImGui::SeparatorText("Global overrides");
+                drawDetailRows("overrides", rows.global, labels);
+            }
+            if (!rows.playlist.empty()) {
+                ImGui::SeparatorText(("Playlist \"" + playlistName(*playingFrom) + "\" overrides").c_str());
+                drawDetailRows("playlistOverrides", rows.playlist, labels);
             }
         }
     }

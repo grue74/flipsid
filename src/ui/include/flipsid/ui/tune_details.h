@@ -95,20 +95,20 @@ TuneDetails playingDetails(const TuneInfo& tune, const library::LibraryIndex* in
 // when it's whole seconds). Minutes don't roll over into hours.
 std::string formatSongLength(std::uint32_t ms);
 
-// What a list says of a length the user chose (DESIGN §4.4 "Overrides", #320, #143): the
-// playlist entry's own, the user's for the tune everywhere, and what it would be without:
-// "1:23 in this playlist; 2:00 everywhere; 3:05 from Songlengths", or "...; Songlengths
-// doesn't know it (the default is 3:00)". entryMs or everywhereMs, or both, are set.
+// What a list's tooltip says of a length the user chose (DESIGN §4.4 "Overrides", #320,
+// #143), a line a level: "This playlist: 1:23\nEverywhere: 2:00\nSonglengths: 3:05", or
+// "...\nSonglengths: unknown (the default is 3:00)". entryMs or everywhereMs, or both,
+// are set.
 std::string lengthOverrideNote(std::optional<std::uint32_t> entryMs, std::optional<std::uint32_t> everywhereMs,
                                std::optional<std::uint32_t> hvscMs, std::uint32_t defaultLengthMs);
 
 // What a tune plays with when the user chose it (#158): the playlist entry's choice, else
 // the tune's everywhere; in each a profile before a chip, as the player resolves them
 // (resolveProfile()), a profile that's gone being passed over. `chip` is what a Chip
-// column shows ("8580"), `note` says whose choice it is and what the tune itself says:
-// "8580 in this playlist; the tune says 6581", "\"Warm\" (8580) everywhere; the tune says
-// 6581". nullopt when nothing is chosen. entry, tune and profiles may be null; tuneChip is
-// the header's as the lists show it, empty when unknown.
+// column shows ("8580"), `note` is the tooltip, a line a level: "This playlist:
+// 6581\nEverywhere: 8580\nThe tune: 6581", a profile as "\"Warm\" (8580)". nullopt when
+// nothing is chosen. entry, tune and profiles may be null; tuneChip is the header's as
+// the lists show it, empty when unknown.
 struct SoundOverrideText {
     std::string chip;
     std::string note;
@@ -116,15 +116,18 @@ struct SoundOverrideText {
 std::optional<SoundOverrideText> soundOverrideText(const PlaylistEntry* entry, const TuneOverride* tune,
                                                    const ProfileSet* profiles, std::string_view tuneChip);
 
-// Tune Info's Overrides rows (DESIGN §5.3, #321): what the user chose for the tune
-// everywhere, then what the playlist entry it plays from has of its own (entry null when
-// it doesn't play from one; playlistName is that playlist's). Each says what it replaces:
+// Tune Info's override rows (DESIGN §5.3, #321), a section each: what the user chose for
+// the tune everywhere ("Global overrides"), and what the playlist entry it was picked in
+// or plays from has of its own ("Playlist "<name>" overrides"; entry null without one). Each says what it replaces:
 // tuneChip as the lists show it, hvscLengths the tune's from Songlengths (subtune 1
 // first, SongLengths::unknownLength for the ones it doesn't know; empty for none).
 // userLengths: the user's own for the tune everywhere (null for none), a row a subtune.
 // Empty when nothing is chosen. A profile is named; one that's gone is said to be.
-std::vector<DetailRow> overrideRows(const TuneOverride* everywhere, const PlaylistEntry* entry,
-                                    std::string_view playlistName, const ProfileSet* profiles,
+struct OverrideRows {
+    std::vector<DetailRow> global;
+    std::vector<DetailRow> playlist;
+};
+OverrideRows overrideRows(const TuneOverride* everywhere, const PlaylistEntry* entry, const ProfileSet* profiles,
                                     std::string_view tuneChip,
                                     const library::UserSongLengths::Tune* userLengths,
                                     std::span<const std::uint32_t> hvscLengths,

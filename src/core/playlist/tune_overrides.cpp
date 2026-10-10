@@ -32,6 +32,23 @@ void writeKnown(json::Writer& writer, const library::Md5& md5, const TuneOverrid
 
 } // namespace
 
+std::uint16_t headerChip(const library::LibraryTune& tune)
+{
+    using library::SidModel;
+    const auto only = [&tune](SidModel model) {
+        return tune.hasHeader && tune.sidModels == (1u << static_cast<unsigned>(model));
+    };
+    return only(SidModel::Mos6581) ? 6581 : only(SidModel::Mos8580) ? 8580 : 0;
+}
+
+std::uint16_t entryBaseChip(std::uint16_t headerChip, const TuneOverride* everywhere)
+{
+    if (everywhere != nullptr && !everywhere->profile.empty()) {
+        return 0;
+    }
+    return everywhere != nullptr && everywhere->chip != 0 ? everywhere->chip : headerChip;
+}
+
 const TuneOverride* TuneOverrides::find(const library::Md5& md5) const
 {
     const auto it = tunes_.find(md5);

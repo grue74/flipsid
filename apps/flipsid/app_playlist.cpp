@@ -600,9 +600,17 @@ void App::applyPlaylistCommands(const ui::Commands& c)
             std::size_t changed = 0;
             for (const std::size_t row : c.setEntryLength->rows) {
                 // A whole tune has a length per subtune: not one of its own.
-                if (row < playlist.entries.size() && playlist.entries[row].subtune != 0 &&
-                    playlist.entries[row].lengthMs != c.setEntryLength->ms) {
-                    playlist.entries[row].lengthMs = c.setEntryLength->ms;
+                if (row >= playlist.entries.size() || playlist.entries[row].subtune == 0) {
+                    continue;
+                }
+                PlaylistEntry& entry = playlist.entries[row];
+                // The length it plays for anyway is no override (user decision 2026-10-11).
+                std::optional<std::uint32_t> ms = c.setEntryLength->ms;
+                if (ms && ms == lengthEverywhere(entry.md5, entry.subtune, true)) {
+                    ms.reset();
+                }
+                if (entry.lengthMs != ms) {
+                    entry.lengthMs = ms;
                     ++changed;
                 }
             }
@@ -632,6 +640,11 @@ void App::applyPlaylistCommands(const ui::Commands& c)
                 const PlaylistEntry before = entry;
                 entry.chip = c.setEntrySound->chip.value_or(entry.chip);
                 entry.profile = c.setEntrySound->profile.value_or(entry.profile);
+                // The chip it plays as anyway is no override.
+                if (entry.profile.empty()) {
+                    entry.chip = chipOverride(entry.chip, entryBaseChip(headerChipOf(entry.md5),
+                                                                        tuneOverrides_->find(entry.md5)));
+                }
                 changed += entry != before ? 1 : 0;
             }
             if (changed != 0) {

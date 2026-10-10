@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <flipsid/library/library_index.h>
 #include <flipsid/library/md5.h>
 #include <flipsid/settings/json_file.h>
 
@@ -53,6 +54,23 @@ public:
 private:
     std::map<library::Md5, TuneOverride> tunes_;
 };
+
+// An override that changes nothing isn't one (user decision 2026-10-11): a 6581 tune
+// "played as a 6581", or a length set to the one it has anyway. These say what a choice is
+// measured against; the menus leave such a choice out and the app doesn't store it.
+//
+// The chip a tune's header asks for when it's one of the two for every SID: 6581 or 8580.
+// 0 when it says either or nothing, or its SIDs differ: there a chip is a real choice.
+std::uint16_t headerChip(const library::LibraryTune& tune);
+// The chip an entry of the tune plays as without a chip of its own: the tune's chip
+// everywhere, else its header's. 0 when the tune has a profile everywhere (a chip on the
+// entry then plays that chip's default instead, a real change) or the header names none.
+std::uint16_t entryBaseChip(std::uint16_t headerChip, const TuneOverride* everywhere);
+// The chip to store for a choice: 0 when it's the base's.
+inline std::uint16_t chipOverride(std::uint16_t chip, std::uint16_t base)
+{
+    return chip == base ? std::uint16_t{0} : chip;
+}
 
 inline constexpr int tuneOverridesSchemaVersion = 1;
 

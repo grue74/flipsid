@@ -35,6 +35,34 @@ TEST_CASE("tune overrides: set, find, and nothing chosen is no override")
     CHECK(overrides.tunes().size() == 1);
 }
 
+TEST_CASE("tune overrides: a choice that changes nothing isn't one")
+{
+    library::LibraryTune tune;
+    tune.hasHeader = true;
+    tune.sidModels = 1u << static_cast<unsigned>(library::SidModel::Mos6581);
+    CHECK(headerChip(tune) == 6581);
+    tune.sidModels = 1u << static_cast<unsigned>(library::SidModel::Mos8580);
+    CHECK(headerChip(tune) == 8580);
+    // Either, unknown, or SIDs that differ: any chip is a choice.
+    tune.sidModels = 1u << static_cast<unsigned>(library::SidModel::Both);
+    CHECK(headerChip(tune) == 0);
+    tune.sidModels = (1u << static_cast<unsigned>(library::SidModel::Mos6581)) |
+                     (1u << static_cast<unsigned>(library::SidModel::Mos8580));
+    CHECK(headerChip(tune) == 0);
+    tune.hasHeader = false;
+    CHECK(headerChip(tune) == 0);
+
+    CHECK(chipOverride(6581, 6581) == 0);
+    CHECK(chipOverride(8580, 6581) == 8580);
+    CHECK(chipOverride(8580, 0) == 8580);
+    // An entry is measured against the tune's chip everywhere, then the header's.
+    const TuneOverride as8580{8580, "", "", ""};
+    const TuneOverride withProfile{0, "9f1c", "", ""};
+    CHECK(entryBaseChip(6581, nullptr) == 6581);
+    CHECK(entryBaseChip(6581, &as8580) == 8580);
+    CHECK(entryBaseChip(6581, &withProfile) == 0);
+}
+
 TEST_CASE("overrides.json: round trip, read forgivingly")
 {
     TuneOverrides overrides;

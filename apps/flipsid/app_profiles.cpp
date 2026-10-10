@@ -285,6 +285,10 @@ void App::applyProfileCommands(const ui::Commands& c)
             TuneOverride now = was != nullptr ? *was : TuneOverride{};
             now.chip = change.chip.value_or(now.chip);
             now.profile = change.profile.value_or(now.profile);
+            // The chip its header names is no override (user decision 2026-10-11).
+            if (now.profile.empty()) {
+                now.chip = chipOverride(now.chip, headerChipOf(change.md5));
+            }
             if (!change.hvscPath.empty()) {
                 now.hvscPath = change.hvscPath;
             }

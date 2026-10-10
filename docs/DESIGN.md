@@ -2102,8 +2102,11 @@ it plays, from the right-click menus.
   "2:00 everywhere; 3:05 from Songlengths" (under an entry's own: "1:23 in this playlist;
   2:00 everywhere; 3:05 from Songlengths"), and a row a subtune in Tune Info's Overrides
   section.
+- **Subtune menus** (user request 2026-10-11): the Browser's Play Subtune, the playlist's
+  Change Subtune and Override Everywhere ▸ Length list each subtune with its STIL name
+  ("#4 The Street (in-game)") and the length it plays for, the user's as "0:05*".
 - **Not yet** (#157 and others): Tune Info's lengths grid still shows Songlengths' (the
-  user's are in the Overrides section above it); the Browser's subtune menus, Search's
+  user's are in the Overrides section above it); the Like and Add to Playlist subtune menus, Search's
   length filter and sort, and an exported `.m3u`'s `#EXTINF` use Songlengths' too; the
   Browser marks only the start subtune's; no editor for all of a tune's subtunes at once.
 - Checked 2026-10-10 with the debug action `tunelength:<row>:<ms>` on a copy of the
@@ -2508,6 +2511,26 @@ is how the user reaches them and sees them.
   Everywhere. What's chosen is ticked. **A chip takes the profile away and a profile the
   chip**, since only one of them plays; the file may hold both (a hand edit), and then
   the profile plays. With several rows selected a pick is all of theirs.
+- **An override that changes nothing isn't one** (user decision 2026-10-11, #328): a
+  6581 tune can't be "played as a 6581", nor a length set to the one it has anyway.
+  - Chip everywhere is measured against the header (`headerChip()`: 6581 or 8580 when
+    every SID says that; a tune that says either, nothing, or whose SIDs differ has no
+    chip to compare with, so both are choices). An entry's chip is measured against the
+    tune's chip everywhere, else the header (`entryBaseChip()`); when the tune has a
+    profile everywhere, any chip on the entry is a change.
+  - Length everywhere is measured against Songlengths.md5's; an entry's against the
+    user's everywhere, else Songlengths'. A length equal to the default (Settings) is
+    kept: the default can change.
+  - The menus show that chip's item off ("It plays as a 6581 already"), and the app
+    stores nothing for such a choice whoever asks (`chipOverride()`, the handlers).
+  - A profile is always a choice, the default one too: it pins the tune to it.
+  - Not done: an override that becomes the same later (an entry's 6581 after the tune's
+    8580 everywhere is taken back) stays, with its mark, until it's reset. Files written
+    before this may hold such overrides too.
+  - Checked 2026-10-11 with the debug actions on Last Ninja 2 (6581): `tunechip` and
+    `entrychip` 6581 stored nothing; with 8580 everywhere, the entry's 8580 stored
+    nothing and its 6581 was stored; an entry length equal to the user's 2:00 everywhere
+    stored nothing. Test: `tests/tune_overrides_test.cpp`.
 - **Reset Override ▸** lists what the rows have: Length, Chip in This Playlist, Profile
   in This Playlist, Chip Everywhere, Profile Everywhere (with a count for several rows),
   and All when there's more than one kind.
@@ -2516,10 +2539,27 @@ is how the user reaches them and sees them.
   whose it is and what the tune says: "8580 in this playlist; the tune says 6581",
   "\"Warm\" (8580) everywhere; the tune says 6581". A profile shows there as its chip.
   Search has no Chip column, so no mark there.
-- **Tune Info** has an **Overrides** section after the header: the tune's choices
+- **Tune Info** has two sections after the header (split by user request 2026-10-11;
+  one "Overrides" section before), each only when it has rows: **Global overrides** and
+  **Playlist "<name>" overrides**: the tune's choices
   everywhere, then, when it plays from a playlist, that entry's ("8580 everywhere; the
   tune says 6581", "1:23.5 in \"Random\"; 3:05 from Songlengths"). A profile that's
-  gone is said to be. (User spec: the playlist's only while the tune plays from it.)
+  gone is said to be. The entry's rows show when the tune is **selected in a playlist**
+  (its tab, or its row under the playlist in the Browser: `LibrarySelection::playlist`
+  and `entry`), else when it plays from one (user request 2026-10-11; before, only while
+  it played).
+- **The tooltips are a line a level** (user request 2026-10-11, for reading):
+  "This playlist: 6581 / Everywhere: 8580 / The tune: 6581" for a chip, "This playlist:
+  1:23 / Everywhere: 2:00 / Songlengths: 3:05" for a length, only the levels that are
+  set and what's under them. (The one-line texts quoted elsewhere in this section are
+  the earlier wording.)
+- **The Chip tooltip names every level** (same request): an entry's choice says the
+  tune's everywhere behind it, "6581 in this playlist; 8580 everywhere; the tune says
+  6581", as the Length tooltip does.
+- **One level holds a chip or a profile, never both** from the menus: picking one takes
+  the other away, so "8580 with a 6581 profile" can't be set on one entry or one tune.
+  Across levels they can differ (an entry's 8580 over the tune's 6581 profile
+  everywhere): the entry's wins, and the tooltip says both.
 - **Liked Songs** has Override Everywhere only (its entries hold nothing of their own).
 - Override Everywhere has the song's **length** too since #143 (§4.3, "The user's
   lengths as built"), and Reset Override its "Length Everywhere"; the entry's is "Length

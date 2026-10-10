@@ -158,13 +158,43 @@ void App::saveUserLengths()
     }
 }
 
+std::uint16_t App::headerChipOf(const library::Md5& md5) const
+{
+    if (const auto index = library_ ? library_->index() : nullptr) {
+        for (const std::uint32_t tune : index->findMd5(md5)) {
+            return headerChip(index->tune(tune));
+        }
+    }
+    return 0;
+}
+
+std::optional<std::uint32_t> App::lengthEverywhere(const library::Md5& md5, std::uint32_t subtune,
+                                                   bool withUsers) const
+{
+    if (withUsers) {
+        if (const auto ms = userLengths_->lengthMs(md5, subtune)) {
+            return ms;
+        }
+    }
+    if (const auto index = library_ ? library_->index() : nullptr) {
+        for (const std::uint32_t tune : index->findMd5(md5)) {
+            return index->lengthMs(index->tune(tune), subtune);
+        }
+    }
+    return std::nullopt;
+}
+
 void App::applyLengthCommands(const ui::Commands& c)
 {
     if (c.tunes.lengths.empty()) {
         return;
     }
     library::UserSongLengths lengths = *userLengths_;
-    for (const ui::TuneLength& change : c.tunes.lengths) {
+    for (ui::TuneLength change : c.tunes.lengths) {
+        // Songlengths' own length is no override (user decision 2026-10-11).
+        if (change.ms && change.ms == lengthEverywhere(change.md5, change.subtune, false)) {
+            change.ms.reset();
+        }
         lengths.set(change.md5, change.subtune, change.ms, change.hvscPath);
         logInfo("song lengths: %s subtune %u: %s", change.md5.hex().c_str(), change.subtune,
                 change.ms ? (std::to_string(*change.ms) + " ms everywhere").c_str()
