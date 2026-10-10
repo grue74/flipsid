@@ -27,4 +27,21 @@ making it. After a panic, the last `BEGIN` line without an `END` names the call.
 - **Why**: get the real endpoint descriptors (are the isochronous ones odd?).
 - **Risk**: low; libusb did the same at start-up in run 0 before the claim.
 - **Journal**: `build/hardsid-bringup/logs/run1.log`
+- **Result: PASS**, no panic. The configuration descriptor (46 bytes):
+  `09 02 2e 00 01 01 00 c0 69 | 09 04 00 00 04 ff 00 ff 00 | 07 05 81 02 40 00 00 |
+  07 05 02 02 40 00 00 | 07 05 83 01 40 00 01 | 07 05 04 01 00 02 01`
+  - One interface, alternate 0 only, class FF/00/FF, self-powered, 210 mA.
+  - Endpoints in order (so pipes 1–4): 0x81 bulk IN 64; 0x02 bulk OUT 64; 0x83
+    isochronous IN 64, interval 1; 0x04 isochronous OUT **512**, interval 1.
+  - Nothing malformed at first sight; the 512-byte isochronous OUT is the odd one.
+
+## Run 2 — 2026-10-10 — `iokit_stage --upto 8`
+
+- **Plan**: steps 4–8: `USBDeviceOpen`, `GetConfiguration` and `SetConfiguration(1)` if
+  needed, interface plug-in, `USBInterfaceOpen`, `GetNumEndpoints`; then close both.
+  No pipe query, no transfer.
+- **Why**: confirm our own open path up to the point where libusb panicked.
+- **Risk**: medium-low; libusb got through the same calls in run 0, though through the
+  newer interface versions.
+- **Journal**: `build/hardsid-bringup/logs/run2.log`
 - **Result**: (pending)
