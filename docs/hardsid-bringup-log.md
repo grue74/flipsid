@@ -199,4 +199,6 @@ tool. libusb stays for Linux and Windows.
 - **Risk**: medium: the first SID writes; our own reset and silence sequences have
   never been heard. `hardsid_probe silence` is the emergency command.
 - **Journal**: `build/hardsid-bringup/logs/run10.log`; output in `run10.out`.
-- **Result**: (pending)
+- **Result (tool side): ran to its end**, exit 0, no panic: abort block, reset of
+  socket 3, note on, 1 s, silence sequence, queue empty; every OUT taken whole.
+  **What was heard: to be confirmed by the user.**
