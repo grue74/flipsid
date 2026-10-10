@@ -10,8 +10,11 @@
 #include <flipsid/library/library_service.h>
 #include <flipsid/library/search.h>
 #include <flipsid/library/tree_filter.h>
+#include <flipsid/library/user_song_lengths.h>
 #include <flipsid/playlist/liked_songs.h>
 #include <flipsid/playlist/playlist.h>
+#include <flipsid/playlist/tune_overrides.h>
+#include <flipsid/profiles/profile_store.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -42,6 +45,66 @@ struct LikeRequest {
     std::uint32_t subtune = 1; // 1-based
     bool liked = true;
     std::string file; // UTF-8
+};
+
+// What a tune plays with everywhere (overrides.json, #158): the chip it's played as (6581
+// or 8580; 0: the tune's) and the profile (its id; empty: none). nullopt leaves that one
+// as it is.
+struct TuneSound {
+    library::Md5 md5;
+    std::string hvscPath; // a hint for the file; empty: as it was
+    std::optional<std::uint16_t> chip;
+    std::optional<std::string> profile;
+};
+
+// A subtune's length everywhere (songlengths.user.md5, #143); nullopt takes it back.
+struct TuneLength {
+    library::Md5 md5;
+    std::string hvscPath; // a hint for the file
+    std::uint32_t subtune = 1;
+    std::optional<std::uint32_t> ms;
+};
+
+// What the tunes' Override Everywhere and Reset Override menus ask for.
+struct TuneChanges {
+    std::vector<TuneSound> sounds;
+    std::vector<TuneLength> lengths;
+    // "Enter…": ask for this subtune's length (the Playlist panel has the question),
+    // starting with ms.
+    std::optional<TuneLength> askLength;
+
+    void take(TuneChanges&& other)
+    {
+        for (TuneSound& sound : other.sounds) {
+            sounds.push_back(std::move(sound));
+        }
+        for (TuneLength& length : other.lengths) {
+            lengths.push_back(std::move(length));
+        }
+        if (other.askLength) {
+            askLength = std::move(other.askLength);
+        }
+    }
+};
+
+// What a tune's Show menu asks for (MainWindow shows them).
+struct ShowRequests {
+    std::optional<std::uint32_t> inBrowser; // the index's tune, selected in the Browser
+    std::optional<std::string> author;      // Search: the author filter
+    std::optional<std::string> folder;      // Search: this folder, "/MUSICIANS/H/Hubbard_Rob"
+
+    void take(ShowRequests&& other)
+    {
+        if (other.inBrowser) {
+            inBrowser = other.inBrowser;
+        }
+        if (other.author) {
+            author = std::move(other.author);
+        }
+        if (other.folder) {
+            folder = std::move(other.folder);
+        }
+    }
 };
 
 // Liked Songs as a playlist (DESIGN §4.4): its id. It's liked.json, not a file in
@@ -116,6 +179,23 @@ struct LibraryView {
             }
         }
         return nullptr;
+    }
+    // The profiles, for the menus that choose one for a tune (#158), and what's chosen for
+    // tunes everywhere. Null in the unit tests that don't show any.
+    std::shared_ptr<const ProfileSet> profiles;
+    std::shared_ptr<const TuneOverrides> tuneOverrides;
+    // The user's own song lengths (#143), in front of the index's; null in the unit tests.
+    std::shared_ptr<const library::UserSongLengths> userLengths;
+    // A subtune's length everywhere it plays: the user's, else the index's
+    // (Songlengths.md5), else nullopt (the default plays).
+    std::optional<std::uint32_t> lengthMs(const library::LibraryTune& tune, std::uint32_t subtune) const
+    {
+        if (userLengths) {
+            if (const auto ms = userLengths->lengthMs(tune.md5, subtune)) {
+                return ms;
+            }
+        }
+        return index ? index->lengthMs(tune, subtune) : std::nullopt;
     }
     PlayModes playModes; // how it plays (the top bar's mode buttons)
     // Liked Songs; null when there are none to show (the unit tests).

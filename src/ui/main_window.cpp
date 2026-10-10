@@ -237,6 +237,8 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         if (search.like) {
             commands.like = std::move(search.like);
         }
+        commands.tunes.take(std::move(search.tunes));
+        commands.show.take(std::move(search.show));
         if (search.addToPlaylist) {
             commands.addToPlaylist = std::move(search.addToPlaylist);
         }
@@ -254,6 +256,12 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     if (commands.askDeletePlaylist) {
         playlist_.askDelete(*commands.askDeletePlaylist);
     }
+    if (commands.tunes.askLength) {
+        playlist_.askTuneLength(*std::exchange(commands.tunes.askLength, std::nullopt));
+    }
+    if (const auto ask = std::exchange(commands.askEntryLength, std::nullopt); ask && !ask->rows.empty()) {
+        playlist_.askEntryLength(ask->playlist, ask->rows.front(), ask->ms.value_or(1));
+    }
     // "Add to > New Playlist" too: the name first.
     if (commands.addToPlaylist && commands.addToPlaylist->newPlaylist) {
         commands.askNewPlaylist = std::move(commands.addToPlaylist->entries);
@@ -266,8 +274,24 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     {
         PlaylistSides sides{sideShown(Side::Library), sideShown(Side::Info)};
         playlist_.draw(library, player, selection_, sides, commands);
-        if (const auto tune = playlist_.takeShowInBrowser()) {
-            showInBrowser(*tune);
+        // Its own rows' "Enter…" for a length everywhere, asked after the hand-over above.
+        if (commands.tunes.askLength) {
+            playlist_.askTuneLength(*std::exchange(commands.tunes.askLength, std::nullopt));
+        }
+        // The Show menus, the Browser's and Search's too.
+        const ShowRequests show = std::exchange(commands.show, {});
+        if (show.inBrowser) {
+            showInBrowser(*show.inBrowser);
+        }
+        if (show.author || show.folder) {
+            // Just that filter, and no words: all of them.
+            library::SearchFilters filters;
+            filters.folder = show.folder.value_or(std::string());
+            filters.author = show.author.value_or(std::string());
+            showSearch_ = true;
+            search_.focus();
+            search_.setText({});
+            search_.setFilters(std::move(filters));
         }
         if (sides.toggleLibrary) {
             toggleSide(Side::Library);

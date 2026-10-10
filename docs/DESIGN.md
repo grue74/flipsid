@@ -1804,7 +1804,8 @@ emulates them) but headers only say PAL or NTSC, so they'd be advanced choices l
 
 - `resolve.h`: `resolveProfile(profiles, request)` takes the header's chip and clock
   (SID 1's; Auto for unknown, either or both) and the optional more specific choices
-  (playlist entry, subtune, tune; the last two come with #158). A choice whose profile
+  (playlist entry, subtune, tune; the entry's and the tune's are passed since #158, §4.4
+  "Overrides", and a choice may name a chip instead of a profile). A choice whose profile
   is gone is passed over. It returns the profile (overrides applied), where it came from,
   the clock and where that came from, and the `EngineSettings` to play with: the
   profile's chip, and the clock left Auto when it's the header's (so libsidplayfp follows
@@ -1847,10 +1848,11 @@ they take any member a profile has, unknown ones included. **[PROPOSED]**
 
 - **Live overrides**: while a tune plays, the chip, clock and engine settings can be
   switched. That changes the playing tune only and shows "modified" (status bar, #210),
-  with actions to drop it, save it as a new profile, save it for this tune or subtune,
-  or keep it in the playlist entry. **[PROPOSED]**
+  with actions to drop it, save it as a new profile, save it for this tune, or keep it
+  in the playlist entry. **[PROPOSED]**
 - **Overrides are stored in both places.** A playlist entry can hold its own, and a
-  "save for this tune everywhere" action writes a tune/subtune assignment.
+  "save for this tune everywhere" action writes a tune assignment (the whole SID
+  file's, never one subtune's: user decision 2026-10-11, §4.4 "Overrides").
 
 #### One profile, one sound (#241, 2026-10-07)
 
@@ -2063,7 +2065,7 @@ just a name or ID:
   "entries": [
     { "md5": "5f08a730b280e54fd1e75a7046b93fdc", "subtune": 1,
       "path": "/MUSICIANS/G/Galway_Martin/Delta.sid",
-      "profile": "9f1c…", "length": null }
+      "profile": "9f1c…", "lengthMs": 83500 }
   ]
 }
 ```
@@ -2106,6 +2108,54 @@ state button like shuffle/repeat, disables both the length and silence limits.
 Editing: set the length from the current play position, type it in, or clear it.
 Individual subtunes can be edited. *Future:* export entries in the format used for HVSC
 submissions.
+
+#### The user's lengths as built (#143, 2026-10-10)
+
+Asked for by the user with the overrides (§4.4 "Overrides"): a song's length everywhere
+it plays, from the right-click menus.
+
+- **`songlengths.user.md5`** in the settings folder (`library::UserSongLengths`,
+  `core/library/user_song_lengths.h`), a valid Songlengths.md5:
+
+  ```
+  [Database]
+  ; /MUSICIANS/G/Gray_Matt/Last_Ninja_2.sid
+  ; user 69ecd5a4c3632079159df4205cb22055=4 11
+  69ecd5a4c3632079159df4205cb22055=4:27 5:38 5:03 0:05 3:57 6:08 3:46 5:04 3:48 4:36 2:00
+  ```
+
+  The format has a length for every subtune up to the last one set, so the ones the
+  user didn't set are **filled in when the file is written**, with HVSC's length or the
+  default: another player can use the file as its database. The **`; user <md5>=4 11`**
+  comment (ours) says which are the user's; the filler isn't read back, so it never
+  becomes an override, and a corrected HVSC length shows through again. An entry without
+  that comment (written by hand, or by another player) is the user's in every length.
+  **[PROPOSED]** (the comment and the filling in).
+- **Lookup**: the playing playlist entry's own (§4.4) → the user's → Songlengths.md5 →
+  the default. Set on what plays, it counts at once. Saved with the settings; a file
+  that's there but can't be read isn't replaced that session.
+- **Menus**: in a playlist, Override Everywhere ▸ Length of Subtune N ▸ (N is the
+  entry's subtune) has Set to Current Position (while that subtune plays or is paused)
+  and Enter… (starts with the position, else the length in use). In the Browser and
+  Search a tune with several subtunes has **Length ▸ one submenu per subtune**
+  ("4  0:05*", "(current)" on the one that plays or is paused), each with those two
+  items and Reset (user request 2026-10-11; before, only the playing or start subtune
+  could be set there). Reset Override ▸ Length Everywhere takes an entry's subtune's
+  back; from the Browser and Search it's all of the tune's ("Lengths Everywhere, 3
+  subtunes").
+- **Shown**: "2:00*" in the playlist's and the Browser's Length column with the tooltip
+  "2:00 everywhere; 3:05 from Songlengths" (under an entry's own: "1:23 in this playlist;
+  2:00 everywhere; 3:05 from Songlengths"), and a row a subtune in Tune Info's Overrides
+  section.
+- **Not yet** (#157 and others): Tune Info's lengths grid still shows Songlengths' (the
+  user's are in the Overrides section above it); the Browser's subtune menus, Search's
+  length filter and sort, and an exported `.m3u`'s `#EXTINF` use Songlengths' too; the
+  Browser marks only the start subtune's; no editor for all of a tune's subtunes at once.
+- Checked 2026-10-10 with the debug action `tunelength:<row>:<ms>` on a copy of the
+  user's files: a subtune set to 5 s while it played ended 5 s from its start, the rows
+  showed "0:05*" and "2:00*", and the file came out as above. The menus and the field
+  need the mouse: for the user to try. Tests: `tests/library_user_song_lengths_test.cpp`,
+  the texts in `tests/ui_tune_details_test.cpp`.
 
 #### As built in M2 (#137, #154; the overlay is M5)
 
@@ -2223,6 +2273,20 @@ subtune**. **[PROPOSED]**
   Copy as lines); Change Subtune shows for one only. **Show in Browser** (user request
   2026-10-08, #281) selects the right-clicked entry's tune in the Browser, which comes to
   the front; it's off for an entry that isn't in the collection.
+- **The Show menu** (user request 2026-10-11, #324) took Show in Browser's place in the
+  playlist's, the Browser's (tunes and Liked Songs) and Search's row menus:
+  - **In Browser**: with one file of that MD5 in the collection, an item; with several
+    (a copy elsewhere in the collection), a submenu of their paths, HVSC's own folders
+    first (`LibraryIndex::findMd5()`'s order). Only the collection's files: never a row
+    of the Browser's Liked Songs or Playlists folders.
+  - **All by Author**: Search with the author filter (§5.4) and no text: the tunes whose
+    header names that author, and nothing that only mentions them.
+  - **All in Same Folder**: Search with the folder filter and no text. From a tune with
+    several copies it's the row's own copy's folder, else HVSC's.
+  - Off ("It isn't in the collection") for a tune the collection doesn't have.
+  - The file manager's Reveal and the copies stay where they were. A separator comes
+    before the Override menus.
+  - Not driven by me (the menus need the mouse): for the user to try.
 - **Drops go where they're dropped**, from the app or the file manager: in front of the
   row (or after it, on its lower half), with a line showing where while dragging (SDL's
   drop position events); dropped elsewhere on the window, at the end.
@@ -2276,6 +2340,19 @@ Asked for by the user; the details below are **[PROPOSED]**.
   opening it when it isn't open; Enter and "Open Playlist" too. A playlist's menu (its
   row's and its tab's) has Rename Playlist, Delete Playlist, "Add to" another playlist
   (all its entries), Remove Duplicates and New Playlist; the folder's, New Playlist.
+- **Playlists open in the Browser too** (user request 2026-10-11, #326; before, only
+  Liked Songs did): a playlist's arrow lists its entries under its row, closed until
+  opened and remembered by id for the session (not saved). An entry's row is a liked
+  song's: title, subtune, author, songs, length and chip, with the `*` marks of the
+  entry's own and the tune's overrides, the playing mark when that entry plays, dim when
+  the collection doesn't have it. Enter or a double click plays it **as that playlist's
+  entry** (the playlist goes on from there); it drags like a tune. Its menu: Play, Open
+  Playlist, Add to, Show ▸, **Override in This Playlist**, Override Everywhere and Reset
+  Override as in the playlist's tab (user request 2026-10-11: they're playlist entries),
+  the copies. Moving and removing stay in the playlist's tab. With a Browser filter playlists
+  aren't listed, as before. Checked 2026-10-11 with the debug action
+  `browserplaylist:<n>` and a screenshot; the arrow, the keys and the menu weren't
+  driven. Test: `tests/ui_browser_tree_test.cpp`.
 - **Duplicates** (#238): entries for a song (tune and subtune) that's in the playlist
   already. The status line counts them ("452 entries · 3 duplicates"), and Remove
   Duplicates takes them out, the first of each staying. **Cmd/Ctrl+A** selects every
@@ -2340,7 +2417,8 @@ in HVSC). `.m3u` and `.m3u8` files become new playlists; export (below) writes t
 
   The file is UTF-8 with LF line ends: `#EXTM3U`, `#PLAYLIST:<name>`, then per entry
   `#EXTINF:<seconds>,<author> - <title>` (the length from Songlengths, -1 when unknown),
-  `#PHOSPHOR:song=<N>` and the path. The tune is looked up as it is for playing (by MD5),
+  `#FLIPSID:{…}` (since #322: the entry's MD5 and what it has of its own, see "One
+  playlist format or two"), `#PHOSPHOR:song=<N>` and the path. The tune is looked up as it is for playing (by MD5),
   so a moved file is written where it is now.
   - **The subtune is a comment, never a suffix on the path**: a player that doesn't know
     `#PHOSPHOR` still finds the file and plays its default subtune, where `Tune.sid?3`
@@ -2374,10 +2452,15 @@ is how the user reaches them and sees them.
 
 | Override | In one playlist entry | For the tune everywhere ("collection") | Task |
 |---|---|---|---|
-| Chip (6581 or 8580) | `"overrides": {"model": "8580"}` in the entry, on the profile it resolves to | the same in the tune's or subtune's assignment | #158 |
-| Profile | `"profile": "<id>"` in the entry | a tune or subtune assignment | #158 |
-| Length | `"length": "1:23.500"` in the entry (Songlengths' spelling) | the user overlay (§4.3) | #320, #143, #157 |
+| Chip (6581 or 8580) | `"chip": "8580"` in the entry | `"chip"` for the tune in `overrides.json` | #158 (built) |
+| Profile | `"profile": "<id>"` in the entry | `"profile"` for the tune in `overrides.json` | #158 (built) |
+| Length | `"lengthMs": 83500` in the entry | the subtune's in `songlengths.user.md5` (§4.3) | #320, #143 (built); #157 for the rest of the editor |
 
+- **A chip override plays that chip's default profile** (the user's decision,
+  2026-10-10): the tune is taken for an 8580 tune, as if its header said so, and a
+  default profile changed later changes these tunes too. Not §4.2's sparse
+  `{"overrides": {"model": "8580"}}`, which keeps the 6581 profile's engine with the chip
+  switched; that form stays for single settings (#211).
 - **What wins**: the playlist entry, then the collection's override, then the tune's own
   (the header's chip, HVSC's length), then the defaults. For lengths: entry → user
   overlay → Songlengths.md5 → the default length. §4.2 has the profile's order.
@@ -2393,9 +2476,8 @@ is how the user reaches them and sees them.
   them all.
 - **In the playlist** an overridden value has a mark after it, `*` (the user's choice): the
   Length column's "1:23*". Its tooltip says both values and where the override is:
-  "1:23 in this playlist; 3:05 from Songlengths". The chip and the profile have no column
-  today: a Chip column (hidden by default) and a `*` after the title when a hidden
-  column's value is overridden, with the same tooltip. A collection
+  "1:23 in this playlist; 3:05 from Songlengths". The chip and a profile show in the
+  Chip column, as the chip they play as, with the same kind of tooltip. A collection
   override is marked too, in every list, since it changes what plays there, with the
   same `*`; the tooltip says which of the two it is.
 - **Tune Info** (§5.3) gets an Overrides section: the collection's overrides whenever
@@ -2406,6 +2488,99 @@ is how the user reaches them and sees them.
   lengths are a subtune's by nature.
 - **Live overrides** (#211) end in the same places: "keep in this playlist entry" and
   "save for this tune everywhere".
+
+**The entry's own length as built (#320, 2026-10-10):**
+
+- `PlaylistEntry::lengthMs`, written as `"lengthMs"` (1 ms to 24 h; whole milliseconds
+  rather than Songlengths' "1:23.5", so nothing is parsed and nothing rounds). `null` or
+  absent is none; a value that can't be a length is noted and left out. No new schema
+  number: an older flipSID keeps the member as one it doesn't know.
+- **Playing**: the app's length lookup for the player answers the playing entry's own
+  length first, for that tune's subtune only (`App::setEntryLength()`), then
+  Songlengths. It's set before the entry loads and again when the entry changes, so a
+  length set on what plays counts at once: "Set to Current Position" ends the song there
+  and the playlist moves on. Another subtune picked in the top bar isn't the entry's and
+  gets its own length. The player still calls the source "Songlengths".
+- **The menu** (a playlist row): Override in This Playlist ▸ Length ▸ Set to Current
+  Position (with the position, "1:23.456"; only while that entry plays or is paused) and
+  Enter…, a small field that starts with the position then, else with the length in use;
+  it takes what "go to" takes ("1:30", "90", "1:30.250"). Reset Override ▸ Length says
+  what it goes back to, or for several rows how many have one.
+- (Its menu grew with #158, below.)
+- **The Length column** shows "1:23*", whole seconds like every length there; the
+  tooltip has both exactly: "1:23.5 in this playlist; 3:05 from Songlengths", or
+  "…; Songlengths doesn't know it (the default is 3:00)".
+- **Not for** Liked Songs (liked.json holds likes, not entries: the menus aren't there)
+  nor a whole-tune entry (a length per subtune; none are made any more). An entry copied
+  to another playlist takes its length along; liked from a playlist, it doesn't.
+- `App::setEntryLength()` became `setEntryOverrides()` with #158: one record of what the
+  playing entry has of its own, for both of the player's lookups.
+- Exported `.m3u` files write it as the `#EXTINF` seconds for other players, and
+  exactly in the `#FLIPSID` line, which is what an import reads (#322, below).
+- Checked 2026-10-10 on a copy of the user's files with the debug actions
+  `entrylength:<row>:<ms>` and `playentry:<row>`: an entry set to 5 s ended after 5.1 s
+  and the playlist went on; the next, set to 4 s while it played, ended 4 s from its
+  start; the column showed "0:05*". The menus and the Enter field weren't driven (they
+  need the mouse): for the user to try. Tests: the JSON in `tests/playlist_test.cpp`,
+  the tooltip's text in `tests/ui_tune_details_test.cpp`.
+
+**Chip and profile as built (#158, with #321's marks and Tune Info, 2026-10-10):**
+
+- **In a playlist entry**: `PlaylistEntry::chip` (6581, 8580, or 0 for the tune's) and
+  `profile` (an id), written as `"chip": "8580"` and `"profile": "<id>"`. They ride in
+  the `.m3u` file's `#FLIPSID` line like the length.
+- **For the collection**: `overrides.json` in the settings folder (`TuneOverrides`,
+  `core/playlist/tune_overrides.h`), by MD5:
+  `{"schema": 1, "tunes": [{"md5": "…", "path": "/MUSICIANS/…", "chip": "8580",
+  "profile": "<id>"}]}`. `path` is a hint for whoever reads it. Read forgivingly, unknown
+  members kept, saved with the settings (1 s after a change, and on quit). A tune with
+  nothing chosen isn't written. **Whole tunes only**, decided by the user 2026-10-11: chip,
+  profile and (when built) clock everywhere are one choice per SID file, which is
+  easier to manage and understand; only lengths are per subtune. (The resolver still
+  takes §4.2's subtune assignments; nothing makes them.)
+- **Resolving** (`resolveProfile()`): a `ProfileChoice` has a chip beside its profile.
+  Entry, then tune: the first with a playable profile plays it; else the first with a
+  chip plays that chip's default; a profile that's gone is passed over, so the chip
+  beside it, or the next choice, plays. `App::resolveFor()` is the one place both the
+  player's lookup and the panels resolve, with the playing entry's choice (its tune and
+  subtune only) and the tune's.
+- A change is heard at once on what plays (the usual crossfade), and the log and the
+  status bar say whose it is: `profile: "reSIDfp · SOASC 8580R5" (the playlist
+  entry's)`, `(the tune's)`.
+- **The menus**: a playlist row has **Override in This Playlist ▸** Chip ▸ (As the Tune
+  Says, 6581, 8580), Profile ▸ (None, then every profile with its chip), Length ▸; and
+  **Override Everywhere ▸** Chip ▸, Profile ▸. Browser and Search rows have Override
+  Everywhere. What's chosen is ticked. **A chip takes the profile away and a profile the
+  chip**, since only one of them plays; the file may hold both (a hand edit), and then
+  the profile plays. With several rows selected a pick is all of theirs.
+- **Reset Override ▸** lists what the rows have: Length, Chip in This Playlist, Profile
+  in This Playlist, Chip Everywhere, Profile Everywhere (with a count for several rows),
+  and All when there's more than one kind.
+- **The mark**: the Chip column shows what it plays as, "8580*", in the playlist (the
+  entry's choice, else the tune's) and in the Browser (the tune's); the tooltip says
+  whose it is and what the tune says: "8580 in this playlist; the tune says 6581",
+  "\"Warm\" (8580) everywhere; the tune says 6581". A profile shows there as its chip.
+  Search has no Chip column, so no mark there.
+- **Tune Info** has an **Overrides** section after the header: the tune's choices
+  everywhere, then, when it plays from a playlist, that entry's ("8580 everywhere; the
+  tune says 6581", "1:23.5 in \"Random\"; 3:05 from Songlengths"). A profile that's
+  gone is said to be. (User spec: the playlist's only while the tune plays from it.)
+- **Liked Songs** has Override Everywhere only (its entries hold nothing of their own).
+- Override Everywhere has the song's **length** too since #143 (§4.3, "The user's
+  lengths as built"), and Reset Override its "Length Everywhere"; the entry's is "Length
+  in This Playlist" there.
+- Not built: single settings on top of a profile (`"overrides"`, #211), per-tune clocks
+  (no task yet beyond #158's line; per tune, not per subtune, like the chip), the profiles embedded in a playlist (#159: until then a profile id means
+  something only on this computer, and an imported entry whose profile isn't here plays
+  as if it had none).
+- Not verified: a chip override on a multi-SID tune (the profile's chip is every SID's).
+- Checked 2026-10-10 on a copy of the user's files with the debug actions
+  `entrychip:<row>:<chip>` and `tunechip:<row>:<chip>`: Last Ninja 2 (6581) went to the
+  8580 default and back as the entry's choice, then to it as the tune's; the rows showed
+  "8580*", and "6581*" for an entry set against it; `overrides.json` was written. The
+  menus themselves need the mouse: for the user to try. Tests:
+  `tests/profiles_resolve_test.cpp` (chip choices), `tests/tune_overrides_test.cpp`,
+  `tests/playlist_test.cpp`, the texts in `tests/ui_tune_details_test.cpp`.
 
 #### One playlist format or two (2026-10-10)
 
@@ -2449,6 +2624,32 @@ a migration of the files in `playlists/` and a reader for the old ones kept for 
   store stays JSON.
 - Against: two files to describe, and a user can't hand-edit `playlists/` in another
   player. Exported files can be.
+
+**As built (#322, 2026-10-10)**, without the profiles, which come with #159:
+
+- Per entry `#EXTINF`, `#FLIPSID:{"md5":"…","lengthMs":83500}`, `#PHOSPHOR:song=N`, the
+  path: ours goes before Phosphor's tag, which stays right before the path. The object
+  has the MD5, the entry's own length and the members this version only carries (a
+  newer flipSID's `profile`, `overrides`); not the subtune, paths, title or author, which
+  the file's lines say and another player may have edited. About 55 bytes an entry.
+- One codec: `readEntry()`/`writeEntry()` in `playlist.cpp` read and write an entry for
+  `playlists/<id>.json` and, through `m3uEntryJson()`/`parseM3uEntryJson()`, for the
+  line. `core/playlist/m3u.h` only carries the line's text.
+- **Import finds the tune** by the path in the collection, then **by the MD5 in the
+  collection** (new: a moved or renamed tune, or a playlist from a collection laid out
+  differently), then the file, then the path from HVSC's folders on. The path goes
+  first so that a line another player changed means what it says; the length and the
+  carried members are the entry's either way. A line that isn't a JSON object with an
+  MD5 is passed over. A tune that's nowhere is still left out: the MD5 alone doesn't
+  play.
+- A file exported before this has no such lines and imports as it did. A re-exported
+  Phosphor file now differs from the original by a `#FLIPSID` line per entry as well.
+- Tests: the round trip (`tests/ui_playlist_m3u_test.cpp`) has entries with a length, in
+  and outside the collection, and with carried members, and they come back equal with
+  either kind of path; a moved tune by its MD5; a changed path; lines that aren't
+  entries. The line's text in `tests/playlist_m3u_test.cpp`, the object in
+  `tests/playlist_test.cpp`. Not verified: that Phosphor or any other player passes the
+  line over.
 
 #### Liked Songs (#214, 2026-10-03)
 
@@ -2513,6 +2714,9 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   and so does reSID's `residExternalFilter` (2026-10-07): missing ones read as the
   defaults, and an older flipSID keeps them as extras.
 - #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`.
+- #143 adds `songlengths.user.md5` (the user's own song lengths, §4.3).
+- #158 adds `overrides.json` (the chip or profile chosen for a tune everywhere, §4.4
+  "Overrides") and `overrides.json.bad`.
 - Planned: `assignments`, `songlengths.user.md5` and `playlists/`.
 - **The index cache** isn't kept there but in the per-user cache folder, which Windows'
   roaming profiles don't copy and backups may leave out (it's rebuilt when missing): a
@@ -3234,8 +3438,14 @@ routine, "has a user song length" and "has a profile assignment" (#209, blocked 
     BUGlist 1, times ×4 for a whole field, ×2 at the start of a word, ×1 inside one. STIL
     and BUGlist count only when no other field has the word. STIL's search text is all
     fields of the tune's own entry (not its folder's); BUGlist's includes the reporters.
-  - Observed, not changed: "galway" ranks tunes titled "Galway" above Martin Galway's own
-    (a whole title scores 40, an author's word start 16); "martin galway" finds his first.
+  - **The author's own tunes first** (user request 2026-10-11, #325): a tune with every
+    word in its author field is ranked before all others (score + 2^20), so "matt gray"
+    lists Matt Gray's tunes, then titles with the words, then the covers whose STIL entry
+    names him. Before, "galway" ranked tunes titled "Galway" above Martin Galway's own (a
+    whole title scores 40, an author's word start 16). Checked 2026-10-11 on
+    HVSC #85 with the debug actions: "matt gray" finds 143 tunes, his 62 first; the
+    filter `author=Matt Gray` alone finds those 62 (11 ms each, debug build). Test:
+    `tests/library_search_test.cpp`.
   - An empty query without filters finds nothing; filters alone list every tune that
     passes, in browser order.
   - Narrowing while typing (`IncrementalSearch`) is used only when the last results are
@@ -3243,7 +3453,15 @@ routine, "has a user song length" and "has a profile assignment" (#209, blocked 
 - **Filters** **[PROPOSED]**: bit sets. A chip filter matches any of a tune's SIDs (an extra
   SID of unknown model counts as SID 1's); a speed filter matches any song; a length range
   matches any known subtune length. Header filters leave out tunes without a header; the
-  subtune count then comes from Songlengths.md5. A folder filter takes a path. Range
+  subtune count then comes from Songlengths.md5. A folder filter takes a path. An **author filter** (#325)
+  takes text and passes the tunes whose header author contains it, folded like the
+  search's words: "Matt Gray" finds "Matt Gray & …" too, and none of the 74 HVSC #85
+  tunes by others whose STIL entry names him. It has a tag ("By Matt Gray") to clear it
+  `author=` in the filter spec, and an **Author** field in the Filters popup (user
+  request 2026-10-11); the Show menu sets it too. A **released filter** (user
+  request 2026-10-11, #327) does the same for the header's released field, the copyright:
+  "System 3" finds what that publisher released; tag "Released System 3", `released=`,
+  and a Released field in the popup. Range
   fields take `2-10`, `5+`, `-3` and `7`; a length's upper end in whole seconds includes
   that second (`3:00` is 3:00.000–3:00.999).
 - **Sorting** is part of `SearchQuery` and runs on the search thread: text sorts folded,
@@ -3572,20 +3790,22 @@ Ultimate device playing (the emulation always runs, §7.1). They animate only wh
      moving between playlists.
    - M3U import and export (#155, #317, 2026-10-10, §4.4): File > Import Playlist…, dropped
      `.m3u` files, and Export Playlist in the File menu and the playlists' menus.
-   - Next: M3U files that carry an entry's overrides and MD5 (#322, §4.4 "One playlist
-     format or two").
+   - M3U files carry an entry's MD5 and its own length in `#FLIPSID:` lines (#322,
+     2026-10-10, §4.4 "One playlist format or two"); the embedded profiles with #159.
    - Not built: "Add Files…" in a file dialog; folders
      dropped from outside the collection are read on the UI thread.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
    - Built: the profile model and `profiles.json` (#144, 2026-09-29), and the resolution
      with the Engine panel as the profile editor (#150, 2026-10-03), §4.2; what plays in
      the status bar (#210).
-   - Next: per-entry overrides and tune assignments (#158: chip and profile, from the
-     right-click menu), the marks, tooltips, Tune Info section and reset for them (#321),
-     live overrides (#211), the editor's A/B preview and gain (#156), portable profiles
+   - Built 2026-10-10 (§4.4 "Overrides"): a chip or a profile per playlist entry and
+     per tune everywhere, from the right-click menus (#158), with the `*` marks, the
+     tooltips, Tune Info's Overrides section and Reset Override (#321).
+   - Next: live overrides (#211), the editor's A/B preview and gain (#156), portable profiles
      in playlists (#159). §4.4 "Overrides".
-5. **User song lengths**: overlay, editor; a length per playlist entry (#320, §4.4
-   "Overrides").
+5. **User song lengths**: overlay, editor. Built 2026-10-10: a length per playlist entry
+   (#320, §4.4 "Overrides") and the overlay with its right-click menus (#143, §4.3).
+   Next: the rest of the editor (#157).
 6. **Polish**: theme, platform integration, packaging (DMG, zip/installer, AppImage).
    - Transport (#257): hold to fast-forward (1–5× playback while held, back to 1× on
      release), a seek-time display, and ±5 s jumps from the keyboard.
@@ -5455,6 +5675,13 @@ most worth a look. Each names the section with the details.
   clock is global since #241.
 - Overrides as a profile plus sparse settings in the profile's JSON spellings, for
   playlist entries, tune assignments and live switching (§4.2). **[PROPOSED]**
+- A chip override plays that chip's default profile (§4.4 "Overrides"), the user's
+  choice 2026-10-10, over the same profile with its chip switched.
+- `songlengths.user.md5` filling in the subtunes the user didn't set and marking the
+  user's with a `; user` comment (§4.3). **[PROPOSED]**
+- Chip, profile and clock everywhere are per tune (SID file), never per subtune; only
+  lengths are per subtune (§4.4 "Overrides"), the user's decision 2026-10-11. A clock
+  override itself isn't built.
 - Overrides in use (§4.4 "Overrides"), confirmed by the user 2026-10-10: the Override
   and Reset Override submenus, `*` after an overridden value (one mark for playlist and
   collection overrides), entry → overlay → Songlengths → default for lengths, and

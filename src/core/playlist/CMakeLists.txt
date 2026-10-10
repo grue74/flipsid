@@ -5,6 +5,7 @@ add_library(flipsid_playlist STATIC
     liked_songs.cpp
     m3u.cpp
     playlist.cpp
+    tune_overrides.cpp
 )
 add_library(flipsid::playlist ALIAS flipsid_playlist)
 

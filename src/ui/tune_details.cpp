@@ -320,6 +320,118 @@ std::string formatSongLength(std::uint32_t ms)
     return result;
 }
 
+std::string lengthOverrideNote(std::optional<std::uint32_t> entryMs, std::optional<std::uint32_t> everywhereMs,
+                               std::optional<std::uint32_t> hvscMs, std::uint32_t defaultLengthMs)
+{
+    std::string note;
+    if (entryMs) {
+        note += formatSongLength(*entryMs) + " in this playlist; ";
+    }
+    if (everywhereMs) {
+        note += formatSongLength(*everywhereMs) + " everywhere; ";
+    }
+    if (hvscMs) {
+        note += formatSongLength(*hvscMs) + " from Songlengths";
+    } else {
+        note += "Songlengths doesn't know it (the default is " + formatSongLength(defaultLengthMs) + ")";
+    }
+    return note;
+}
+
+std::optional<SoundOverrideText> soundOverrideText(const PlaylistEntry* entry, const TuneOverride* tune,
+                                                   const ProfileSet* profiles, std::string_view tuneChip)
+{
+    struct Choice {
+        std::uint16_t chip;
+        std::string_view profile;
+        std::string_view where;
+    };
+    const Choice choices[] = {
+        {entry != nullptr ? entry->chip : std::uint16_t{0},
+         entry != nullptr ? std::string_view(entry->profile) : std::string_view(), "in this playlist"},
+        {tune != nullptr ? tune->chip : std::uint16_t{0},
+         tune != nullptr ? std::string_view(tune->profile) : std::string_view(), "everywhere"},
+    };
+    const std::string says = tuneChip.empty() ? std::string("the tune doesn't say")
+                                              : "the tune says " + std::string(tuneChip);
+    for (const Choice& choice : choices) {
+        const Profile* profile =
+            profiles != nullptr && !choice.profile.empty() ? profiles->playable(choice.profile) : nullptr;
+        if (profile != nullptr) {
+            const std::string chip(chipName(profile->model));
+            return SoundOverrideText{chip, "\"" + profile->name + "\" (" + chip + ") " +
+                                               std::string(choice.where) + "; " + says};
+        }
+        if (choice.chip != 0) {
+            const std::string chip(chipOverrideName(choice.chip));
+            return SoundOverrideText{chip, chip + " " + std::string(choice.where) + "; " + says};
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<DetailRow> overrideRows(const TuneOverride* everywhere, const PlaylistEntry* entry,
+                                    std::string_view playlistName, const ProfileSet* profiles,
+                                    std::string_view tuneChip,
+                                    const library::UserSongLengths::Tune* userLengths,
+                                    std::span<const std::uint32_t> hvscLengths,
+                                    std::uint32_t defaultLengthMs)
+{
+    std::vector<DetailRow> rows;
+    const std::string says = tuneChip.empty() ? std::string("the tune doesn't say")
+                                              : "the tune says " + std::string(tuneChip);
+    const auto add = [&](std::uint16_t chip, std::string_view profile, const std::string& where) {
+        if (chip != 0) {
+            rows.push_back({"Chip", std::string(chipOverrideName(chip)) + " " + where + "; " + says});
+        }
+        if (!profile.empty()) {
+            const Profile* found = profiles != nullptr ? profiles->playable(profile) : nullptr;
+            rows.push_back({"Profile", found != nullptr
+                                           ? "\"" + found->name + "\" " + where
+                                           : "one that's gone (" + std::string(profile) + ") " + where +
+                                                 ": not used"});
+        }
+    };
+    const auto hvsc = [&](std::uint32_t subtune) -> std::optional<std::uint32_t> {
+        if (subtune == 0 || subtune > hvscLengths.size() ||
+            hvscLengths[subtune - 1] == library::SongLengths::unknownLength) {
+            return std::nullopt;
+        }
+        return hvscLengths[subtune - 1];
+    };
+    const auto without = [&](std::uint32_t subtune) {
+        const auto ms = hvsc(subtune);
+        return ms ? formatSongLength(*ms) + " from Songlengths"
+                  : "Songlengths doesn't know it (the default is " + formatSongLength(defaultLengthMs) + ")";
+    };
+    const auto user = [&](std::uint32_t subtune) -> std::optional<std::uint32_t> {
+        if (userLengths == nullptr || subtune == 0 || subtune > userLengths->ms.size() ||
+            userLengths->ms[subtune - 1] == 0) {
+            return std::nullopt;
+        }
+        return userLengths->ms[subtune - 1];
+    };
+    if (everywhere != nullptr) {
+        add(everywhere->chip, everywhere->profile, "everywhere");
+    }
+    for (std::uint32_t s = 1; userLengths != nullptr && s <= userLengths->ms.size(); ++s) {
+        if (const auto ms = user(s)) {
+            rows.push_back({"Length", "subtune " + std::to_string(s) + ": " + formatSongLength(*ms) +
+                                          " everywhere; " + without(s)});
+        }
+    }
+    if (entry != nullptr) {
+        const std::string where = "in \"" + std::string(playlistName) + "\"";
+        add(entry->chip, entry->profile, where);
+        if (entry->lengthMs && entry->subtune != 0) {
+            const auto mine = user(entry->subtune);
+            rows.push_back({"Length", formatSongLength(*entry->lengthMs) + " " + where + "; " +
+                                          (mine ? formatSongLength(*mine) + " everywhere" : without(entry->subtune))});
+        }
+    }
+    return rows;
+}
+
 std::string speedRuns(const library::TuneInfo& info)
 {
     const std::uint32_t songs = std::max<std::uint32_t>(info.songs, 1);

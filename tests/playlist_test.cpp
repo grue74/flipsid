@@ -153,11 +153,110 @@ TEST_CASE("playlist.json: round trip, whole tunes and subtunes")
     CHECK(read.playlist == p);
 }
 
+TEST_CASE("playlist.json: an entry's own length (#320)")
+{
+    Playlist p;
+    p.entries.push_back(entry('a', 2));
+    p.entries.push_back(entry('b', 3));
+    p.entries[1].lengthMs = 83'500;
+    const std::string text = serializePlaylist(p);
+    CHECK(contains(text, "\"lengthMs\": 83500"));
+    // Only the entry that has one.
+    CHECK(text.find("\"lengthMs\"") == text.rfind("\"lengthMs\""));
+    PlaylistRead read;
+    REQUIRE(parsePlaylist(text, read));
+    CHECK(read.notes.empty());
+    CHECK(read.playlist == p);
+    // Not an extra: this version knows it.
+    CHECK(read.playlist.entries[1].extra.empty());
+
+    SUBCASE("null is none; one that can't be a length is noted and left out")
+    {
+        const std::string file = R"({"schema": 1, "entries": [
+            {"md5": "cccccccccccccccccccccccccccccccc", "subtune": 1, "lengthMs": null},
+            {"md5": "dddddddddddddddddddddddddddddddd", "subtune": 1, "lengthMs": 0},
+            {"md5": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "subtune": 1, "lengthMs": "1:23"},
+            {"md5": "ffffffffffffffffffffffffffffffff", "subtune": 1, "lengthMs": 86400001}]})";
+        PlaylistRead odd;
+        REQUIRE(parsePlaylist(file, odd));
+        REQUIRE(odd.playlist.entries.size() == 4);
+        for (const PlaylistEntry& e : odd.playlist.entries) {
+            CHECK_FALSE(e.lengthMs.has_value());
+        }
+        CHECK(odd.notes.size() >= 3); // not the null
+    }
+}
+
+TEST_CASE("playlist.json: an entry's own chip and profile (#158)")
+{
+    Playlist p;
+    p.entries.push_back(entry('a', 2));
+    p.entries.push_back(entry('b', 3));
+    p.entries.push_back(entry('c', 1));
+    p.entries[1].chip = 8580;
+    p.entries[2].profile = "9f1c";
+    const std::string text = serializePlaylist(p);
+    CHECK(contains(text, "\"chip\": \"8580\""));
+    CHECK(contains(text, "\"profile\": \"9f1c\""));
+    CHECK(text.find("\"chip\"") == text.rfind("\"chip\""));
+    PlaylistRead read;
+    REQUIRE(parsePlaylist(text, read));
+    CHECK(read.notes.empty());
+    CHECK(read.playlist == p);
+
+    // A chip that isn't one is noted, and the tune's own plays.
+    PlaylistRead odd;
+    REQUIRE(parsePlaylist(R"({"entries": [
+        {"md5": "cccccccccccccccccccccccccccccccc", "subtune": 1, "chip": "6582"},
+        {"md5": "dddddddddddddddddddddddddddddddd", "subtune": 1, "chip": null, "profile": null}]})", odd));
+    REQUIRE(odd.playlist.entries.size() == 2);
+    CHECK(odd.playlist.entries[0].chip == 0);
+    CHECK(odd.playlist.entries[1].chip == 0);
+    CHECK(odd.playlist.entries[1].profile.empty());
+    CHECK(odd.notes.size() == 1);
+
+    CHECK(chipOverrideName(6581) == "6581");
+    CHECK(chipOverrideName(0).empty());
+    CHECK(chipOverrideFromName("8580") == 8580);
+    CHECK(chipOverrideFromName("auto") == 0);
+}
+
+TEST_CASE("an entry as an .m3u file's #FLIPSID line (#322)")
+{
+    PlaylistEntry e = entry('b', 3);
+    e.hvscPath = "/MUSICIANS/G/Galway_Martin/Wizball.sid";
+    e.file = "/Users/me/Wizball.sid";
+    e.title = "Wizball";
+    e.author = "Martin Galway";
+    // Only what the file's own lines don't say.
+    CHECK(m3uEntryJson(e) == R"({"md5":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"})");
+    e.lengthMs = 83'500;
+    e.chip = 8580;
+    e.profile = "9f1c";
+    e.extra = R"({"rating":5})";
+    const std::string line = m3uEntryJson(e);
+    CHECK(line == R"({"md5":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","lengthMs":83500,"chip":"8580","profile":"9f1c","rating":5})");
+    CHECK(line.find('\n') == std::string::npos);
+
+    const auto back = parseM3uEntryJson(line);
+    REQUIRE(back);
+    CHECK(back->md5 == e.md5);
+    CHECK(back->lengthMs == 83'500);
+    CHECK(back->chip == 8580);
+    CHECK(back->profile == "9f1c");
+    CHECK(back->extra == e.extra);
+    CHECK(back->subtune == 0);
+
+    CHECK_FALSE(parseM3uEntryJson("").has_value());
+    CHECK_FALSE(parseM3uEntryJson("[]").has_value());
+    CHECK_FALSE(parseM3uEntryJson(R"({"lengthMs":1})").has_value()); // no MD5
+}
+
 TEST_CASE("playlist.json: read forgivingly, keeping what this version doesn't know")
 {
     const std::string file = R"({"schema": 3, "name": "", "sort": "title",
         "entries": [
-            {"md5": "cccccccccccccccccccccccccccccccc", "subtune": 0, "profile": "9f1c"},
+            {"md5": "cccccccccccccccccccccccccccccccc", "subtune": 0, "rating": 5},
             {"md5": "x"},
             {"md5": "dddddddddddddddddddddddddddddddd", "subtune": null},
             7]})";
@@ -166,12 +265,12 @@ TEST_CASE("playlist.json: read forgivingly, keeping what this version doesn't kn
     REQUIRE(read.playlist.entries.size() == 2);
     CHECK(read.playlist.name == "Playlist");
     CHECK(read.playlist.entries[0].subtune == 0); // out of range: the whole tune
-    CHECK(read.playlist.entries[0].extra == R"({"profile":"9f1c"})");
+    CHECK(read.playlist.entries[0].extra == R"({"rating":5})");
     CHECK(read.playlist.entries[1].subtune == 0);
     const std::string saved = serializePlaylist(read.playlist, file);
     CHECK(contains(saved, "\"schema\": 3"));
     CHECK(contains(saved, "\"sort\": \"title\""));
-    CHECK(contains(saved, "\"profile\": \"9f1c\""));
+    CHECK(contains(saved, "\"rating\": 5"));
 
     PlaylistRead bad;
     CHECK_FALSE(parsePlaylist("[]", bad));

@@ -109,6 +109,39 @@ TEST_CASE("resolve: a profile's draft plays instead of it")
     CHECK(resolveProfile(f.set, request).profile.sound == draft.sound);
 }
 
+TEST_CASE("resolve: a choice of chip plays that chip's default profile (#158)")
+{
+    Fixture f;
+    ResolveRequest request;
+    request.header.chip = ChipModel::Mos6581;
+    ProfileChoice tune;
+    tune.chip = ChipModel::Mos8580;
+    request.tune = &tune;
+    ResolvedProfile r = resolveProfile(f.set, request);
+    CHECK(r.profile.id == f.set.defaultFor(ChipModel::Mos8580).id);
+    CHECK(r.source == ProfileSource::Tune);
+    CHECK(r.engine.chip == ChipModel::Mos8580);
+
+    // The playlist entry's goes first, a chip as well as a profile.
+    ProfileChoice entry;
+    entry.chip = ChipModel::Mos6581;
+    request.playlistEntry = &entry;
+    r = resolveProfile(f.set, request);
+    CHECK(r.profile.id == f.set.defaultFor(ChipModel::Mos6581).id);
+    CHECK(r.source == ProfileSource::PlaylistEntry);
+
+    // A profile wins over the chip beside it; one that's gone leaves the chip.
+    entry.profileId = f.mine8580;
+    CHECK(resolveProfile(f.set, request).profile.id == f.mine8580);
+    entry.profileId = "gone";
+    CHECK(resolveProfile(f.set, request).profile.id == f.set.defaultFor(ChipModel::Mos6581).id);
+
+    // Nothing chosen in a choice: the next one.
+    const ProfileChoice nothing;
+    request.playlistEntry = &nothing;
+    CHECK(resolveProfile(f.set, request).source == ProfileSource::Tune);
+}
+
 TEST_CASE("resolve: the clock")
 {
     Fixture f;

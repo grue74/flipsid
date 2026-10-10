@@ -191,6 +191,17 @@ TEST_CASE("search: ranking")
     CHECK(results.hits[2].score == 12);
     CHECK(results.hits[3].score == 8);
     CHECK(results.hits[4].score == 4);
+    // Every word in the author field: before a whole title with them (40).
+    test::TuneSpec tribute;
+    tribute.path = "MUSICIANS/D/Def/Tribute.sid";
+    tribute.title = "Someone Else";
+    tribute.author = "Fan";
+    tribute.released = "1993 Nobody";
+    tribute.dataByte = 24;
+    tunes.push_back(tribute);
+    FakeCollection more(tunes);
+    const SearchResults byAuthor = library::search(buildIndex(more), {"someone else", {}});
+    CHECK(names(byAuthor) == std::vector<std::string>{"Wave.sid", "Tribute.sid"});
     // A file name's whole stem, a whole folder name.
     CHECK(library::search(index, {"oceanic", {}}).hits.at(0).score == 24);
     CHECK(library::search(index, {"cde", {}}).hits.at(0).score == 12);
@@ -243,6 +254,10 @@ TEST_CASE("search: filters")
     CHECK(only([](SearchFilters& f) { f.folder = "/musicians/h"; }) ==
           Names{"Commando.sid", "Delta.sid"});
     CHECK(only([](SearchFilters& f) { f.folder = "/nowhere"; }).empty());
+    // The header's author, folded; not a mention elsewhere.
+    CHECK(only([](SearchFilters& f) { f.author = "rob HUBBARD"; }) == Names{"Commando.sid", "Delta.sid"});
+    CHECK(only([](SearchFilters& f) { f.author = "nobody at all"; }).empty());
+    CHECK(only([](SearchFilters& f) { f.released = "OCEAN"; }) == Names{"Wizball.sid"});
     // Filters and words together.
     SearchFilters cia;
     cia.speeds = bit(SongSpeed::Cia);

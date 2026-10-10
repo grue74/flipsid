@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -96,6 +97,58 @@ void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Com
 // two ways an .m3u file can name its tunes.
 void exportPlaylistMenu(std::string_view id, bool enabled, Commands& commands);
 
+// Overrides in the tunes' menus (DESIGN §4.4 "Overrides", #158).
+// The Chip and Profile submenus of an Override menu, with what's chosen now ticked (chip:
+// 6581, 8580 or 0; profile: an id or empty). What was picked: a chip takes the profile
+// away and a profile the chip, since one of them plays; "As the Tune Says" and "None"
+// take just their own.
+struct SoundPick {
+    std::optional<std::uint16_t> chip;
+    std::optional<std::string> profile;
+};
+std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t chip, std::string_view profile);
+// A tune for "Override Everywhere".
+struct TuneRef {
+    library::Md5 md5;
+    std::string hvscPath;
+    // The subtune whose length the menus are about (#143): a playlist entry's, or a whole
+    // tune's start subtune. 0: none.
+    std::uint32_t subtune = 0;
+    // A whole tune (Browser, Search): how many subtunes it has, each with its own length
+    // in the menus. 0 for a playlist entry, which is the one subtune.
+    std::uint32_t songs = 0;
+};
+// Where the player is in that subtune of that tune, when it's what plays or is paused: a
+// length to set. player may be null.
+std::optional<std::uint32_t> playingPositionMs(const PlayerSnapshot* player, const library::Md5& md5,
+                                               std::uint32_t subtune);
+// The "Override Everywhere" submenu for these tunes: their chip or profile wherever they
+// play (overrides.json, the whole tune's), and for one tune its subtunes' lengths
+// (songlengths.user.md5): from the player's position, or typed (TuneChanges::askLength).
+void overrideEverywhereMenu(const LibraryView& library, const PlayerSnapshot* player,
+                            std::span<const TuneRef> tunes, TuneChanges& changes);
+// For a "Reset Override" menu: how many of the tunes have a chip and a profile, and how
+// many of their subtunes a length, chosen everywhere, and the items that take them back (none for a
+// count of 0).
+struct EverywhereCounts {
+    std::size_t chips = 0;
+    std::size_t profiles = 0;
+    std::size_t lengths = 0;
+    std::size_t kinds() const { return (chips != 0) + (profiles != 0) + (lengths != 0); }
+};
+EverywhereCounts everywhereCounts(const LibraryView& library, std::span<const TuneRef> tunes);
+void resetEverywhereItems(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes);
+// A whole "Reset Override" menu of just those, for lists without overrides of their own.
+void resetEverywhereMenu(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes);
+// Takes back everything the tunes have everywhere ("All").
+void resetEverywhere(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes);
+
+// The "Show" submenu of a tune's menu: In Browser (every file of the collection with that
+// MD5 when there are several, HVSC's own first; never a playlist's row), All by Author and
+// All in Same Folder (Search). hvscPath says which of several copies a row is.
+void showMenu(const LibraryView& library, const library::Md5& md5, std::string_view hvscPath,
+              ShowRequests& show);
+
 // The "Add to Playlist" items of a tune's menu: one item for a tune with one subtune; for
 // more, all its subtunes, its start one, or one picked from a submenu. Returns what was
 // picked: for the playlist in front (PlaylistAdd::playlist empty).
@@ -117,6 +170,9 @@ public:
               SelectionModel& selection, Commands& commands);
     // Opens a tune's folders, selects it and scrolls to it (e.g. from Tune info).
     void reveal(std::uint32_t tune) { pendingReveal_ = tune; }
+    // Lists a playlist's entries under its row, as its arrow does (place: among the
+    // Playlists folder's playlists).
+    void openPlaylistHere(std::uint32_t place) { tree_.setOpen({BrowserRow::Kind::Playlist, 1, place}, true); }
     // What the filter box shows; the caller runs the filter.
     void setFilterText(std::string_view text);
     // Tab's stops (MainWindow): the keys go to the filter box, or to the list, next frame.
@@ -143,7 +199,11 @@ private:
     void drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
                                 std::optional<std::size_t>& clicked);
     void drawPlaylistRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
-                         std::optional<std::size_t>& clicked);
+                         std::optional<std::size_t>& clicked, std::optional<BrowserRow>& toggled);
+    // A playlist's entry under its row, and the entry itself (null when it's gone).
+    void drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
+                              std::optional<std::size_t>& clicked, std::optional<std::size_t>& activated);
+    const PlaylistEntry* playlistEntryOf(const BrowserRow& row) const;
     // Every tune below a folder (with a filter, the matching ones), whole (subtune 0, for
     // the playlist to ask about), or as entries: all their subtunes, or each one's start
     // subtune; and every liked song shown.
@@ -157,6 +217,7 @@ private:
 
     BrowserTree tree_;
     const LibraryView* library_ = nullptr; // this frame's
+    const PlayerSnapshot* player_ = nullptr; // this frame's
     std::array<char, 256> filterText_{};
     // The selected row, as the tree's rows have it (not a row number: rows move).
     std::optional<BrowserRow> cursor_;

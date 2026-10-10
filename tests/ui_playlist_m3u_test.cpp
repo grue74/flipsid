@@ -92,6 +92,14 @@ struct Fixture {
             entry("/GAMES/A-F/Ace.sid", 1),
             entry("/MUSICIANS/H/Hubbard_Rob/Commando.sid", 3), // again
         };
+        // What M3U has no line for (#322): an entry's own length, in and outside the
+        // collection, and a member this version only carries.
+        p.entries[0].lengthMs = 83'500;
+        p.entries[5].lengthMs = 12'345;
+        p.entries[3].extra = R"({"overrides":{"engine":{"filter":false}}})";
+        // What it plays with here (#158).
+        p.entries[3].profile = "9f1c";
+        p.entries[4].chip = 8580;
         return p;
     }
 };
@@ -163,6 +171,15 @@ TEST_CASE("an exported .m3u file names its tunes as asked")
                         f.outsideEntry(3, f.index.get())};
     const std::string outside = fileio::utf8FromPath(f.outside);
 
+    SUBCASE("an entry's own length is the one written (#320)")
+    {
+        Playlist own = playlist;
+        own.entries[0].lengthMs = 83'500;
+        const M3uExport exported = tracksForM3u(own, f.index.get(), false);
+        REQUIRE(exported.tracks.size() == 4);
+        CHECK(exported.tracks[0].seconds == 84);
+        CHECK(exported.tracks[1].seconds == 330);
+    }
     SUBCASE("collection paths: as Phosphor has them, the whole path only outside it")
     {
         const M3uExport exported = tracksForM3u(playlist, f.index.get(), false);
@@ -170,14 +187,18 @@ TEST_CASE("an exported .m3u file names its tunes as asked")
               "#EXTM3U\n"
               "#PLAYLIST:Three\n"
               "#EXTINF:61,Rob Hubbard - Commando\n" // 1:01.288
+              "#FLIPSID:{\"md5\":\"" + playlist.entries[0].md5.hex() + "\"}\n"
               "#PHOSPHOR:song=2\n"
               "MUSICIANS/H/Hubbard_Rob/Commando.sid\n"
               "#EXTINF:330,Martin Galway - Wizball\n" // one subtune: no tag
+              "#FLIPSID:{\"md5\":\"" + playlist.entries[1].md5.hex() + "\"}\n"
               "MUSICIANS/G/Galway_Martin/Wizball.sid\n"
               "#EXTINF:10,Jeroen Tel - Late Start\n" // subtune 1 is said: it starts on 2
+              "#FLIPSID:{\"md5\":\"" + playlist.entries[2].md5.hex() + "\"}\n"
               "#PHOSPHOR:song=1\n"
               "MUSICIANS/T/Tel_Jeroen/Late_Start.sid\n"
               "#EXTINF:-1,Somebody - Outside\n" // no length known
+              "#FLIPSID:{\"md5\":\"" + playlist.entries[3].md5.hex() + "\"}\n"
               "#PHOSPHOR:song=3\n" +
                   outside + "\n");
     }
@@ -191,6 +212,57 @@ TEST_CASE("an exported .m3u file names its tunes as asked")
         }
         CHECK(exported.tracks[0].subtune == 2);
         CHECK(exported.tracks[1].subtune == 0);
+    }
+}
+
+TEST_CASE("an .m3u file's #FLIPSID lines bring back what M3U has no line for (#322)")
+{
+    const Fixture f;
+    const test::TempDir saved{"flipsid-m3u-saved"};
+    const PlaylistEntry delta = f.entry("/MUSICIANS/H/Hubbard_Rob/Delta.sid", 2);
+    const std::string md5 = delta.md5.hex();
+
+    SUBCASE("a tune that was moved is found by its MD5")
+    {
+        const M3uImport imported = entriesFromM3u(
+            parseM3u("#FLIPSID:{\"md5\":\"" + md5 + "\",\"lengthMs\":4000}\n"
+                     "#PHOSPHOR:song=2\n"
+                     "Old Folder/Renamed.sid\n"),
+            f.index.get(), saved.path());
+        CHECK(imported.notFound.empty());
+        REQUIRE(imported.entries.size() == 1);
+        PlaylistEntry expected = delta;
+        expected.lengthMs = 4000;
+        CHECK(imported.entries[0] == expected);
+    }
+    SUBCASE("the path wins when it leads to a tune: another player may have edited the line")
+    {
+        const M3uImport imported = entriesFromM3u(
+            parseM3u("#FLIPSID:{\"md5\":\"" + md5 + "\",\"lengthMs\":4000}\n"
+                     "MUSICIANS/G/Galway_Martin/Wizball.sid\n"),
+            f.index.get(), saved.path());
+        REQUIRE(imported.entries.size() == 1);
+        CHECK(imported.entries[0].hvscPath == "/MUSICIANS/G/Galway_Martin/Wizball.sid");
+        CHECK(imported.entries[0].lengthMs == 4000);
+    }
+    SUBCASE("a line that isn't an entry is passed over, the tune still found by its path")
+    {
+        for (const char* line : {"#FLIPSID:not json\n", "#FLIPSID:{\"lengthMs\":4000}\n", "#FLIPSID:[1]\n"}) {
+            CAPTURE(line);
+            const M3uImport imported = entriesFromM3u(
+                parseM3u(std::string(line) + "#PHOSPHOR:song=2\nMUSICIANS/H/Hubbard_Rob/Delta.sid\n"),
+                f.index.get(), saved.path());
+            REQUIRE(imported.entries.size() == 1);
+            CHECK(imported.entries[0] == delta);
+        }
+    }
+    SUBCASE("without the tune anywhere, the MD5 alone isn't an entry")
+    {
+        const M3uImport imported = entriesFromM3u(
+            parseM3u("#FLIPSID:{\"md5\":\"" + std::string(32, 'e') + "\"}\nGone.sid\n"), f.index.get(),
+            saved.path());
+        CHECK(imported.entries.empty());
+        CHECK(imported.notFound == std::vector<std::string>{"Gone.sid"});
     }
 }
 

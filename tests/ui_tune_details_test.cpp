@@ -64,6 +64,73 @@ TEST_CASE("tune details: formatting")
     CHECK(formatSongLength(3'500) == "0:03.5");
     CHECK(formatSongLength(100) == "0:00.1");
     CHECK(formatSongLength(65'000) == "1:05");
+    // A playlist entry's own length (#320), and what it replaces.
+    CHECK(lengthOverrideNote(83'500, std::nullopt, 185'000, 180'000) ==
+          "1:23.5 in this playlist; 3:05 from Songlengths");
+    CHECK(lengthOverrideNote(83'000, std::nullopt, std::nullopt, 180'000) ==
+          "1:23 in this playlist; Songlengths doesn't know it (the default is 3:00)");
+    // The user's for the tune everywhere (#143), alone and under an entry's.
+    CHECK(lengthOverrideNote(std::nullopt, 120'000, 185'000, 180'000) == "2:00 everywhere; 3:05 from Songlengths");
+    CHECK(lengthOverrideNote(83'000, 120'000, 185'000, 180'000) ==
+          "1:23 in this playlist; 2:00 everywhere; 3:05 from Songlengths");
+
+    // What the user chose a tune to play with (#158): the entry's before the tune's, a
+    // profile before a chip.
+    const ProfileSet profiles;
+    const Profile& warm = profiles.defaultFor(ChipModel::Mos8580);
+    PlaylistEntry entry;
+    TuneOverride everywhere;
+    CHECK_FALSE(soundOverrideText(&entry, &everywhere, &profiles, "6581").has_value());
+    CHECK_FALSE(soundOverrideText(nullptr, nullptr, nullptr, "6581").has_value());
+    everywhere.chip = 8580;
+    auto text = soundOverrideText(&entry, &everywhere, &profiles, "6581");
+    REQUIRE(text);
+    CHECK(text->chip == "8580");
+    CHECK(text->note == "8580 everywhere; the tune says 6581");
+    entry.chip = 6581;
+    text = soundOverrideText(&entry, &everywhere, &profiles, "");
+    REQUIRE(text);
+    CHECK(text->note == "6581 in this playlist; the tune doesn't say");
+    entry.profile = warm.id;
+    text = soundOverrideText(&entry, &everywhere, &profiles, "6581");
+    REQUIRE(text);
+    CHECK(text->chip == "8580");
+    CHECK(text->note == "\"" + warm.name + "\" (8580) in this playlist; the tune says 6581");
+    // A profile that's gone is passed over: the chip beside it, as the player does.
+    entry.profile = "gone";
+    text = soundOverrideText(&entry, &everywhere, &profiles, "6581");
+    REQUIRE(text);
+    CHECK(text->note == "6581 in this playlist; the tune says 6581");
+
+    // Tune Info's rows (#321): everywhere first, then the playlist it plays from.
+    CHECK(overrideRows(nullptr, nullptr, "", &profiles, "6581", nullptr, {}, 180'000).empty());
+    const std::vector<std::uint32_t> hvscLengths = {60'000, 185'000, library::SongLengths::unknownLength};
+    entry.profile = warm.id;
+    entry.chip = 0;
+    entry.subtune = 2;
+    entry.lengthMs = 83'500;
+    const std::vector<DetailRow> rows =
+        overrideRows(&everywhere, &entry, "Random", &profiles, "6581", nullptr, hvscLengths, 180'000);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].label == "Chip");
+    CHECK(rows[0].value == "8580 everywhere; the tune says 6581");
+    CHECK(rows[1].label == "Profile");
+    CHECK(rows[1].value == "\"" + warm.name + "\" in \"Random\"");
+    CHECK(rows[2].label == "Length");
+    CHECK(rows[2].value == "1:23.5 in \"Random\"; 3:05 from Songlengths");
+    entry.profile = "gone";
+    CHECK(overrideRows(nullptr, &entry, "Random", &profiles, "", nullptr, {}, 180'000)[0].value ==
+          "one that's gone (gone) in \"Random\": not used");
+
+    // The user's lengths everywhere (#143): a row a subtune, and what the entry's replaces.
+    const library::UserSongLengths::Tune mine{{0, 120'000, 45'000}, ""};
+    entry.profile.clear();
+    const std::vector<DetailRow> lengths =
+        overrideRows(nullptr, &entry, "Random", &profiles, "6581", &mine, hvscLengths, 180'000);
+    REQUIRE(lengths.size() == 3);
+    CHECK(lengths[0].value == "subtune 2: 2:00 everywhere; 3:05 from Songlengths");
+    CHECK(lengths[1].value == "subtune 3: 0:45 everywhere; Songlengths doesn't know it (the default is 3:00)");
+    CHECK(lengths[2].value == "1:23.5 in \"Random\"; 2:00 everywhere");
     CHECK(formatSongLength(4'503'000) == "75:03");
     CHECK(hexAddress(0xD400) == "$D400");
     CHECK(hexAddress(0x0801) == "$0801");

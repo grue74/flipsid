@@ -35,6 +35,9 @@ struct ProfileChoice {
     // A JSON object in a profile's own spellings, e.g. {"engine":{"filter":false}};
     // empty for none.
     std::string overrides;
+    // The chip the tune is played as (Mos6581 or Mos8580) when no profile is chosen: that
+    // chip's default profile, as if the header said so (#158). Auto: the header's.
+    ChipModel chip = ChipModel::Auto;
 
     bool operator==(const ProfileChoice&) const = default;
 };

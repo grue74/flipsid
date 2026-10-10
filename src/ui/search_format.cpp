@@ -475,6 +475,12 @@ std::vector<FilterTag> filterTags(const SearchFilters& f)
     if (!f.folder.empty()) {
         tags.push_back({FilterKind::Folder, "In " + f.folder});
     }
+    if (!f.author.empty()) {
+        tags.push_back({FilterKind::Author, "By " + f.author});
+    }
+    if (!f.released.empty()) {
+        tags.push_back({FilterKind::Released, "Released " + f.released});
+    }
     return tags;
 }
 
@@ -516,6 +522,12 @@ void clearFilter(SearchFilters& f, FilterKind kind)
         break;
     case FilterKind::Folder:
         f.folder.clear();
+        break;
+    case FilterKind::Author:
+        f.author.clear();
+        break;
+    case FilterKind::Released:
+        f.released.clear();
         break;
     }
 }
@@ -580,6 +592,12 @@ bool applyFilterSpec(SearchFilters& filters, std::string_view spec)
         }
     } else if (name == "folder") {
         f.folder = std::string(value);
+        ok = true;
+    } else if (name == "author") {
+        f.author = std::string(value);
+        ok = true;
+    } else if (name == "released") {
+        f.released = std::string(value);
         ok = true;
     }
     if (ok) {

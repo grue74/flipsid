@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// What the user has chosen for a tune everywhere it plays (DESIGN §4.2's tune assignments,
+// §4.4 "Overrides", #158): the chip it's played as, or one profile. Known by the tune's
+// HVSC MD5, like everything else about a tune. A playlist entry's own choice goes in
+// front of it (playlist.h); a song's length everywhere is the user's Songlengths overlay
+// (§4.3), not here.
+//
+// overrides.json in the settings directory:
+//   { "schema": 1,
+//     "tunes": [ { "md5": "<32 hex digits>", "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",
+//                  "chip": "8580", "profile": "<id>" } ] }
+// "path" is for whoever reads the file. A tune with neither a chip nor a profile isn't
+// written. Members this version doesn't know are kept, with their tune or at the top.
+//
+// Thread-safety: none; the app hands the player an immutable copy.
+
+#pragma once
+
+#include <flipsid/library/md5.h>
+#include <flipsid/settings/json_file.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace flipsid {
+
+struct TuneOverride {
+    std::uint16_t chip = 0; // 6581 or 8580; 0: as the tune's header says
+    std::string profile;    // a profile's id; empty: none. It wins over the chip.
+    std::string hvscPath;   // where the tune was when this was set; a hint
+    // Members this version doesn't know, as compact JSON with sorted keys; empty for none.
+    std::string extra;
+
+    bool any() const { return chip != 0 || !profile.empty(); }
+    bool operator==(const TuneOverride&) const = default;
+};
+
+class TuneOverrides {
+public:
+    // The tune's, or null when it has none.
+    const TuneOverride* find(const library::Md5& md5) const;
+    // Sets it; one that chooses nothing (any() is false) takes the tune out.
+    void set(const library::Md5& md5, TuneOverride override);
+    const std::map<library::Md5, TuneOverride>& tunes() const { return tunes_; }
+
+    bool operator==(const TuneOverrides&) const = default;
+
+private:
+    std::map<library::Md5, TuneOverride> tunes_;
+};
+
+inline constexpr int tuneOverridesSchemaVersion = 1;
+
+// Reads the document; false, with nothing read, when the text isn't a JSON object. What
+// couldn't be used is noted ("tunes[3].md5: ...").
+bool parseTuneOverrides(std::string_view json, TuneOverrides& overrides,
+                        std::vector<std::string>& notes);
+// With `preserve`, top-level members this version doesn't know are carried over, as is a
+// newer schema number.
+std::string serializeTuneOverrides(const TuneOverrides& overrides, std::string_view preserve = {});
+
+// overrides.json: loaded once, saved whole when it changes.
+class TuneOverridesStore {
+public:
+    using Status = json::FileStatus;
+
+    explicit TuneOverridesStore(std::filesystem::path file);
+
+    const std::filesystem::path& path() const { return path_; }
+    // Never fails: without a usable file, none.
+    TuneOverrides load(std::vector<std::string>& notes, Status* status = nullptr);
+    // Refused after an Unreadable load. On failure returns false with the reason in error.
+    bool save(const TuneOverrides& overrides, std::string& error);
+
+private:
+    std::filesystem::path path_;
+    std::string preserved_;
+    bool saveRefused_ = false;
+};
+
+} // namespace flipsid

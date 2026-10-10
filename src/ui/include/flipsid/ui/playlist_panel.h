@@ -75,6 +75,11 @@ public:
     // New Playlist: asks for its name (a free one offered, selected), then makes it with
     // `entries` and opens it.
     void askNewPlaylist(std::vector<PlaylistEntry> entries);
+    // "Enter…" for a subtune's length everywhere (#143): asks for it, starting with
+    // length.ms (a little field at the mouse).
+    void askTuneLength(const TuneLength& length);
+    // The same for one entry's length in its playlist, starting with startMs.
+    void askEntryLength(const std::string& playlist, std::size_t row, std::uint32_t startMs);
 
     // It can't be closed: it's what the sides are around.
     void draw(const LibraryView& library, const PlayerSnapshot& player,
@@ -90,8 +95,6 @@ public:
     // The selected entries, in playlist order.
     std::vector<std::size_t> selectedRows() const;
 
-    // Show in Browser from an entry's menu: the index's tune, once (MainWindow shows it).
-    std::optional<std::uint32_t> takeShowInBrowser() { return std::exchange(showInBrowser_, std::nullopt); }
 
     // Files dragged from the file manager (SDL's drop events, in ImGui's screen
     // coordinates): where they're over now, for the insertion line (nullopt: not dragging),
@@ -121,6 +124,17 @@ private:
     // The state below belongs to the tab in front; the others' wait here.
     void showTab(const std::string& id);
     void drawMenu(std::size_t row, Commands& commands);
+    // The menu's overrides (DESIGN §4.4 "Overrides"): the entry's own length (#320), and
+    // taking it back.
+    void drawOverrideMenus(std::size_t row, const std::vector<std::size_t>& rows, Commands& commands);
+    void drawLengthQuestion(Commands& commands);
+    // Whether `row` is what plays or is paused, its own subtune: its position is a length.
+    bool playsNow(std::size_t row) const;
+    // What an entry plays without a length of its own: the user's for the tune everywhere,
+    // else Songlengths', else nullopt. And those two apart.
+    std::optional<std::uint32_t> ownLength(const PlaylistEntry& entry) const;
+    std::optional<std::uint32_t> everywhereLength(const PlaylistEntry& entry) const;
+    std::optional<std::uint32_t> hvscLength(const PlaylistEntry& entry) const;
     void drawHowToAdd(Commands& commands);
     // Asks to remove `rows`, and picks the row to select once they're gone: the one after
     // them, else the one before, else none (an empty playlist).
@@ -146,7 +160,7 @@ private:
     std::string fileOf(const PlaylistEntry& entry) const;
 
     const LibraryView* library_ = nullptr; // this frame's
-    std::optional<std::uint32_t> showInBrowser_;
+    const PlayerSnapshot* player_ = nullptr; // this frame's
     std::shared_ptr<const Playlist> playlist_;
     std::set<std::size_t> selected_;
     std::optional<std::size_t> anchor_; // where a Shift-click's range starts
@@ -202,6 +216,20 @@ private:
         std::optional<std::pair<float, float>> at;
     };
     std::optional<HowToAdd> howToAdd_;
+    // "Enter…" for an entry's length: the entry asked about, known by its tune too, since
+    // the playlist can change under the question.
+    struct LengthQuestion {
+        std::string playlist;
+        std::size_t row = 0;
+        library::Md5 md5;
+        std::uint32_t subtune = 0;
+        // For the tune everywhere instead (#143): no playlist or row then.
+        bool everywhere = false;
+        std::string hvscPath;
+    };
+    std::optional<LengthQuestion> lengthQuestion_;
+    std::array<char, 32> lengthText_{};
+    bool openLengthQuestion_ = false;
     bool openHowToAdd_ = false;
     // The rows drawn last frame (screen y) and the panel, for drops from the file manager.
     struct RowSpan {

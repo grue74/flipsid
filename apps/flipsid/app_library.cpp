@@ -184,6 +184,9 @@ ui::LibraryView App::libraryView()
         view.playlists.push_back(ui::PlaylistItem{slot->id, slot->playlist});
     }
     view.playingPlaylist = playingPlaylist_;
+    view.profiles = profiles_;
+    view.tuneOverrides = tuneOverrides_;
+    view.userLengths = userLengths_;
     view.playingEntry = playingEntry_;
     view.playModes = settings_.playModes;
     if (library_) {

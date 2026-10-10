@@ -9,6 +9,9 @@
 // order mark is skipped. Understood:
 //   #PLAYLIST:<name>            the playlist's name
 //   #PHOSPHOR:song=<N>          Phosphor: the subtune of the next path (1-based)
+//   #FLIPSID:<JSON object>      ours (#322): what the next path's entry has that M3U has no
+//                               line for (its MD5, its own length; m3uEntryJson()), kept as
+//                               text for the importer
 //   <path>                      as written: relative (to the collection or the file's
 //                               folder, the importer tries both) or absolute
 //   file:///<path>              a URL, its %XX escapes decoded
@@ -22,6 +25,7 @@
 //
 // Written (serializeM3u()): UTF-8 without a byte order mark, LF line ends, and per tune
 //   #EXTINF:<seconds>,<title>   what every player shows before it has read the tune
+//   #FLIPSID:<JSON object>      when the track has one
 //   #PHOSPHOR:song=<N>          right before the path, where Phosphor has it
 //   <path>
 // The subtune is a comment so that a player that doesn't know it still finds the file: a
@@ -41,6 +45,7 @@ namespace flipsid {
 struct M3uEntry {
     std::string path;          // UTF-8, with '/' between folders
     std::uint32_t subtune = 0; // 1-based; 0: the file doesn't say
+    std::string flipsid;       // its #FLIPSID line's JSON, as written; empty without one
 
     bool operator==(const M3uEntry&) const = default;
 };
@@ -58,6 +63,7 @@ struct M3uTrack {
     std::uint32_t subtune = 0; // 1-based; 0: no #PHOSPHOR line
     std::string title;         // for #EXTINF; with no title and no length, no #EXTINF line
     std::optional<std::uint32_t> seconds; // its length; unknown is -1 in the file
+    std::string flipsid;       // one line of JSON for #FLIPSID; empty: no such line
 };
 
 // The playlist as a file's text: "#EXTM3U", "#PLAYLIST:<name>" when there's a name, then

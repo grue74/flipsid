@@ -101,6 +101,14 @@ M3uImport entriesFromM3u(const M3u& m3u, const library::LibraryIndex* index,
         if (!path.is_absolute()) {
             inCollection(line.path);
         }
+        // Ours (#322): the tune by its MD5, wherever the collection has it now.
+        const std::optional<PlaylistEntry> carried =
+            line.flipsid.empty() ? std::nullopt : parseM3uEntryJson(line.flipsid);
+        if (!tune && carried && index != nullptr) {
+            if (const auto found = index->findMd5(carried->md5); !found.empty()) {
+                tune = wholeTune(*index, found.front());
+            }
+        }
         if (!tune && !path.empty()) {
             tune = wholeTuneFromFile(index, (path.is_absolute() ? path : folder / path).lexically_normal());
         }
@@ -125,6 +133,15 @@ M3uImport entriesFromM3u(const M3u& m3u, const library::LibraryIndex* index,
             subtune = valid(tune->startSong) ? tune->startSong : 1;
         }
         tune->entry.subtune = subtune;
+        if (carried) {
+            // What the entry had of its own. The tune is the one found: a path that leads
+            // to another file than the MD5 says is the file's line edited, or a newer
+            // version of the tune.
+            tune->entry.lengthMs = carried->lengthMs;
+            tune->entry.chip = carried->chip;
+            tune->entry.profile = carried->profile;
+            tune->entry.extra = carried->extra;
+        }
         result.entries.push_back(std::move(tune->entry));
     }
     return result;
@@ -164,12 +181,15 @@ M3uExport tracksForM3u(const Playlist& playlist, const library::LibraryIndex* in
         const std::string& title = now.title.empty() ? entry.title : now.title;
         const std::string& author = now.author.empty() ? entry.author : now.author;
         track.title = author.empty() || title.empty() ? author + title : author + " - " + title;
-        if (tune) {
+        if (entry.lengthMs && entry.subtune != 0) {
+            track.seconds = (*entry.lengthMs + 500) / 1000; // what it plays here (#320)
+        } else if (tune) {
             const library::LibraryTune& t = index->tune(*tune);
             if (const auto ms = index->lengthMs(t, entry.subtune != 0 ? entry.subtune : t.startSong)) {
                 track.seconds = (*ms + 500) / 1000;
             }
         }
+        track.flipsid = m3uEntryJson(entry);
         result.tracks.push_back(std::move(track));
     }
     return result;

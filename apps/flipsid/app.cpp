@@ -1287,6 +1287,47 @@ void App::runDebugAction()
         const bool full = action.starts_with("exportfull:");
         writePlaylistFile(mainWindow_.playlistPanel().activePlaylist(), full,
                           action.substr(full ? 11 : 7));
+    } else if (action.starts_with("playentry:")) {
+        commands.playEntry = ui::Commands::EntryRef{mainWindow_.playlistPanel().activePlaylist(),
+                                                    static_cast<std::size_t>(std::atoi(action.c_str() + 10))};
+    } else if (action.starts_with("entrylength:")) {
+        // entrylength:<row>:<ms>, 0 ms: back to the tune's own.
+        const std::size_t colon = action.find(':', 12);
+        const int ms = colon != std::string::npos ? std::atoi(action.c_str() + colon + 1) : 0;
+        commands.setEntryLength = ui::Commands::EntryLength{
+            mainWindow_.playlistPanel().activePlaylist(),
+            {static_cast<std::size_t>(std::atoi(action.c_str() + 12))},
+            ms > 0 ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(ms)) : std::nullopt};
+    } else if (action.starts_with("entrychip:") || action.starts_with("tunechip:")) {
+        // <row>:<6581, 8580 or 0>: the row's entry in the playlist in front, or its tune
+        // everywhere.
+        const bool entry = action.starts_with("entrychip:");
+        const std::size_t at = entry ? 10 : 9;
+        const std::size_t colon = action.find(':', at);
+        const auto row = static_cast<std::size_t>(std::atoi(action.c_str() + at));
+        const auto chip = static_cast<std::uint16_t>(
+            colon != std::string::npos ? std::atoi(action.c_str() + colon + 1) : 0);
+        const std::string& id = mainWindow_.playlistPanel().activePlaylist();
+        const auto playlist = playlistOf(id);
+        if (entry) {
+            commands.setEntrySound = ui::Commands::EntrySound{id, {row}, chip, std::string()};
+        } else if (playlist && row < playlist->entries.size()) {
+            commands.tunes.sounds.push_back(ui::TuneSound{playlist->entries[row].md5,
+                                                           playlist->entries[row].hvscPath, chip,
+                                                           std::string()});
+        }
+    } else if (action.starts_with("tunelength:")) {
+        // tunelength:<row>:<ms>: that row's song everywhere, 0 ms to take it back.
+        const std::size_t colon = action.find(':', 11);
+        const auto row = static_cast<std::size_t>(std::atoi(action.c_str() + 11));
+        const int ms = colon != std::string::npos ? std::atoi(action.c_str() + colon + 1) : 0;
+        const auto playlist = playlistOf(mainWindow_.playlistPanel().activePlaylist());
+        if (playlist && row < playlist->entries.size() && playlist->entries[row].subtune != 0) {
+            const PlaylistEntry& entry = playlist->entries[row];
+            commands.tunes.lengths.push_back(ui::TuneLength{
+                entry.md5, entry.hvscPath, entry.subtune,
+                ms > 0 ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(ms)) : std::nullopt});
+        }
     } else if (action.starts_with("drop:")) {
         addFilesToPlaylist({action.substr(5)}, settings_.playDropped, std::nullopt, std::nullopt);
     } else if (action == "settings") {
@@ -1371,6 +1412,10 @@ void App::runDebugAction()
             mainWindow_.showInBrowser(*tune);
             scheduler_.requestFrame();
         }
+    } else if (action.starts_with("browserplaylist:")) {
+        // As the arrow of the Browser's n-th playlist row would.
+        mainWindow_.browserPanel().openPlaylistHere(static_cast<std::uint32_t>(std::atoi(action.c_str() + 16)));
+        scheduler_.requestFrame();
     } else if (action.starts_with("search:")) {
         // As Cmd/Ctrl+F and typing would: Search shares the Browser's tabs.
         mainWindow_.searchPanel().focus();
@@ -1684,6 +1729,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     applyLibraryCommands(c);
     applyProfileCommands(c);
+    applyLengthCommands(c);
     applyUltimateCommands(c);
     applyThemeCommands(c);
     // What the panels change is kept for the next launch.
@@ -1829,6 +1875,8 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     scheduler_.requestFrame();
     // Opened, dropped or from the command line: the library's, unless a list says otherwise.
     playingList_ = ui::PlayList::Library;
+    // Before the load, so the tune gets it at once; none unless a playlist entry has one.
+    setEntryOverrides(std::exchange(nextEntryOverrides_, std::nullopt));
     // A whole tune, as the playlist plays them: all its subtunes, or only its start one.
     if (advanceSubtunes_ != settings_.playModes.allSubtunes) {
         advanceSubtunes_ = settings_.playModes.allSubtunes;

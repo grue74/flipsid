@@ -317,6 +317,21 @@ TEST_CASE("browser tree: Liked Songs first in the Playlists folder, newest first
     REQUIRE(tree.rows().size() == 11);
     CHECK(tree.rows()[5] == BrowserRow{Kind::Playlist, 1, 0});
     CHECK(tree.rows()[6] == BrowserRow{Kind::Playlist, 1, 1});
+    // A playlist opens to its entries, and stays open by its id.
+    tree.setPlaylists({"b2", "a1"}, {0, 2});
+    CHECK(tree.rows().size() == 11);
+    tree.setOpen(tree.rows()[6], true);
+    REQUIRE(tree.rows().size() == 13);
+    CHECK(tree.rows()[7] == BrowserRow{Kind::PlaylistEntry, 2, 0, 1});
+    CHECK(tree.rows()[8] == BrowserRow{Kind::PlaylistEntry, 2, 1, 1});
+    CHECK(tree.parentRow(8) == std::size_t{6});
+    CHECK(tree.findRow({Kind::PlaylistEntry, 0, 1, 1}) == std::size_t{8});
+    tree.setPlaylists({"a1", "b2"}, {3, 0});
+    REQUIRE(tree.rows().size() == 14);
+    CHECK(tree.rows()[6] == BrowserRow{Kind::PlaylistEntry, 2, 0, 0});
+    tree.setOpen(tree.rows()[5], false);
+    CHECK(tree.rows().size() == 11);
+    tree.setPlaylists({"b2", "a1"});
     tree.setOpen(playlists, false);
     CHECK(tree.rows().size() == 5); // it and the collection's four top folders
     tree.setOpen(playlists, true);

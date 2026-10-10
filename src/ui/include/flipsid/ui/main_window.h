@@ -183,6 +183,31 @@ struct Commands {
         std::uint32_t subtune = 1;
     };
     std::optional<SubtuneChange> changeEntrySubtune;
+    // Entries' own length in their playlist (DESIGN §4.4 "Overrides", #320); nullopt: back
+    // to the tune's own.
+    struct EntryLength {
+        std::string playlist;
+        std::vector<std::size_t> rows;
+        std::optional<std::uint32_t> ms;
+    };
+    std::optional<EntryLength> setEntryLength;
+    // What entries play with in their playlist (#158): the chip they're played as (6581
+    // or 8580; 0: the tune's) and the profile (its id; empty: none). nullopt leaves that
+    // one as it is.
+    struct EntrySound {
+        std::string playlist;
+        std::vector<std::size_t> rows;
+        std::optional<std::uint16_t> chip;
+        std::optional<std::string> profile;
+    };
+    std::optional<EntrySound> setEntrySound;
+    // "Enter…" for an entry's length from outside its tab (the Browser's playlist rows):
+    // the Playlist panel asks, starting with ms.
+    std::optional<EntryLength> askEntryLength;
+    // The same for tunes everywhere they play (overrides.json), and their lengths
+    // everywhere (songlengths.user.md5).
+    TuneChanges tunes;
+    ShowRequests show; // the tunes' Show menus (MainWindow answers them itself)
     // A new playlist (a unique name made from `name`), with these entries, opened in a tab.
     struct NewPlaylist {
         std::string name;
@@ -268,6 +293,7 @@ public:
     void showInBrowser(std::uint32_t tune);
     // Types a filter into the Browser's box; the app runs it (Commands::browserFilter).
     void setBrowserFilter(std::string_view text);
+    BrowserPanel& browserPanel() { return browser_; }
 
     // Which panels are open, by panel name, for the settings file; and opening or closing
     // them from it (names it doesn't know are ignored, panels it doesn't list keep their

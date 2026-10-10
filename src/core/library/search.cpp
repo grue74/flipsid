@@ -22,6 +22,9 @@ constexpr std::uint32_t weightReleased = 4;
 constexpr std::uint32_t weightFolder = 3;
 constexpr std::uint32_t weightStil = 2;
 constexpr std::uint32_t weightBug = 1;
+// On top of the sum when every word is in the author field: more than any sum of the
+// weights, so a search for an author lists their tunes first (user request 2026-10-11).
+constexpr std::uint32_t authorBonus = 1u << 20;
 constexpr std::uint32_t factorWhole = 4;
 constexpr std::uint32_t factorWordStart = 2;
 constexpr std::uint32_t factorInside = 1;
@@ -193,7 +196,15 @@ std::uint32_t scoreTune(const LibraryIndex& index, std::uint32_t tune,
         }
         total += score;
     }
-    return total;
+    // By that author: before the tunes that have the words in a title or mention them.
+    const auto& bounds = index.textBounds(tune);
+    const char* text = index.searchText().data();
+    const char* author = text + bounds[static_cast<std::size_t>(TextField::Author)];
+    const char* authorEnd = text + bounds[static_cast<std::size_t>(TextField::Author) + 1] - 1;
+    const bool byAuthor = !terms.empty() && std::all_of(terms.begin(), terms.end(), [&](const Term& term) {
+        return findTerm(author, authorEnd, term) != nullptr;
+    });
+    return total + (byAuthor ? authorBonus : 0);
 }
 
 void addUnique(std::vector<std::string>& terms, std::string term)
@@ -403,8 +414,18 @@ SearchResults runSearch(std::shared_ptr<const LibraryIndex> indexPointer, const 
         }
         return results.cancelled;
     };
+    const std::string author = foldForSearch(filters.author);
+    const std::string released = foldForSearch(filters.released);
     const auto consider = [&](std::uint32_t tune) {
         if (!passesFilters(index, index.tune(tune), filters)) {
+            return;
+        }
+        if (!author.empty() &&
+            foldedField(index, tune, TextField::Author).find(author) == std::string_view::npos) {
+            return;
+        }
+        if (!released.empty() &&
+            foldedField(index, tune, TextField::Released).find(released) == std::string_view::npos) {
             return;
         }
         const std::uint32_t score = terms.empty() ? 0 : scoreTune(index, tune, terms);
