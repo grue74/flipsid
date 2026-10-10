@@ -143,4 +143,27 @@ tool. libusb stays for Linux and Windows.
   `pkgCount` ever go down?
 - **Risk**: low; the same calls as runs 5 and 6, at most 4 packages in a ring of 16.
 - **Journal**: `build/hardsid-bringup/logs/run7.log`
+- **Result: PASS**, and the status is understood now:
+  - Each 512-byte OUT took 3–4 ms. `circBuffCursor` moved 0x200 per package at once
+    (0x3000 → 0x3800 for four).
+  - `playCursor` is **the slot of the package that is executing (or was executed
+    last)**: 0x3000 right after the first send, then 0x3200, 0x3400, 0x3600 at about
+    270, 540 and 810 ms, i.e. one step per 250 ms package, and it then stays on the last
+    slot (0x3600 with `circ` 0x3800) for good. So an idle unit reads "one slot apart",
+    and a cold one reads both at 0x2000.
+  - Packages in the unit, the executing one included = (`circ` − `play`) / 0x200.
+  - `pkgCount` is a **running count of packages received** (8 → 12), never going down.
+  - The unit executes delays in real time; the echo at 0x20 still showed run 6's last
+    package head, so it isn't simply "the last package".
+
+## Run 8 — 2026-10-10 — `iokit_queue --abort-first --packages 0`
+
+- **Plan**: on the idle unit (`pkgCount` 12), send the vendor's abort block
+  (`FF FF FF FF` + 508 zeros) and read the status every 10 ms for 200 ms. No packages
+  after it, no SID write.
+- **Why**: what does an abort do to `pkgCount` and the cursors? The driver's abort and
+  open sequence poll `pkgCount` back to 0.
+- **Risk**: medium: the abort block is known from one source lineage only, and was
+  never sent to an idle unit by the vendor code when `pkgCount` was 0 (here it is 12).
+- **Journal**: `build/hardsid-bringup/logs/run8.log`
 - **Result**: (pending)
