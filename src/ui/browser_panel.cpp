@@ -313,6 +313,272 @@ std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
     return picked;
 }
 
+std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t chip, std::string_view profile)
+{
+    std::optional<SoundPick> pick;
+    if (ImGui::BeginMenu("Chip")) {
+        if (ImGui::MenuItem("As the Tune Says", nullptr, chip == 0) && chip != 0) {
+            pick = SoundPick{std::uint16_t{0}, std::nullopt};
+        }
+        for (const std::uint16_t model : {std::uint16_t{6581}, std::uint16_t{8580}}) {
+            if (ImGui::MenuItem(std::string(chipOverrideName(model)).c_str(), nullptr, chip == model) &&
+                chip != model) {
+                pick = SoundPick{model, std::string()};
+            }
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::SetItemTooltip("Plays it as a tune for that chip: with your default profile for it");
+    if (ImGui::BeginMenu("Profile", library.profiles != nullptr)) {
+        if (ImGui::MenuItem("None", nullptr, profile.empty()) && !profile.empty()) {
+            pick = SoundPick{std::nullopt, std::string()};
+        }
+        ImGui::Separator();
+        for (const Profile& p : library.profiles->profiles()) {
+            ImGui::PushID(p.id.c_str());
+            if (ImGui::MenuItem(p.name.c_str(), std::string(chipName(p.model)).c_str(), profile == p.id) &&
+                profile != p.id) {
+                pick = SoundPick{std::uint16_t{0}, p.id};
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndMenu();
+    }
+    return pick;
+}
+
+std::optional<std::uint32_t> playingPositionMs(const PlayerSnapshot* player, const library::Md5& md5,
+                                               std::uint32_t subtune)
+{
+    if (player == nullptr || !player->tune || !marksPlaying(*player) || !player->tuneHeard ||
+        subtune == 0 || player->subtune != subtune || player->tune->md5 != md5.hex()) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint32_t>(std::clamp<std::uint64_t>(player->positionMs, 1, maxEntryLengthMs));
+}
+
+namespace {
+
+// The subtunes a tune's lengths everywhere are about: each of a whole tune's, or the one.
+std::pair<std::uint32_t, std::uint32_t> lengthSubtunes(const TuneRef& tune)
+{
+    return tune.songs > 1 ? std::pair<std::uint32_t, std::uint32_t>{1, tune.songs}
+                          : std::pair<std::uint32_t, std::uint32_t>{tune.subtune, tune.subtune};
+}
+
+// What a subtune plays for now, the user's first: where a typed length starts.
+std::optional<std::uint32_t> lengthInUse(const LibraryView& library, const TuneRef& tune, std::uint32_t subtune)
+{
+    if (const auto ms = library.userLengths->lengthMs(tune.md5, subtune)) {
+        return ms;
+    }
+    if (library.index) {
+        for (const std::uint32_t t : library.index->findMd5(tune.md5)) {
+            return library.index->lengthMs(library.index->tune(t), subtune);
+        }
+    }
+    return std::nullopt;
+}
+
+// One subtune's length everywhere: from the player, typed, and for a whole tune's list
+// (reset) the way back, since its Reset Override menu takes all of them.
+void lengthEverywhereItems(const LibraryView& library, const PlayerSnapshot* player, const TuneRef& tune,
+                           std::uint32_t subtune, bool reset, TuneChanges& changes)
+{
+    const auto position = playingPositionMs(player, tune.md5, subtune);
+    if (ImGui::MenuItem("Set to Current Position", position ? formatSongLength(*position).c_str() : nullptr,
+                        false, position.has_value())) {
+        changes.lengths.push_back(TuneLength{tune.md5, tune.hvscPath, subtune, position});
+    }
+    if (!position) {
+        ImGui::SetItemTooltip("While this subtune plays or is paused");
+    }
+    if (ImGui::MenuItem("Enter\xE2\x80\xA6")) {
+        // The position while it plays, else what it plays now.
+        const auto start = position ? position : lengthInUse(library, tune, subtune);
+        changes.askLength =
+            TuneLength{tune.md5, tune.hvscPath, subtune, start.value_or(library.defaultSongLengthMs)};
+    }
+    if (reset) {
+        ImGui::Separator();
+        if (ImGui::MenuItem("Reset", nullptr, false, library.userLengths->lengthMs(tune.md5, subtune).has_value())) {
+            changes.lengths.push_back(TuneLength{tune.md5, {}, subtune, std::nullopt});
+        }
+    }
+}
+
+void resetLengths(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes)
+{
+    for (const TuneRef& tune : tunes) {
+        const auto [first, last] = lengthSubtunes(tune);
+        for (std::uint32_t s = first; library.userLengths && s != 0 && s <= last; ++s) {
+            if (library.userLengths->lengthMs(tune.md5, s)) {
+                changes.lengths.push_back(TuneLength{tune.md5, {}, s, std::nullopt});
+            }
+        }
+    }
+}
+
+} // namespace
+
+void overrideEverywhereMenu(const LibraryView& library, const PlayerSnapshot* player,
+                            std::span<const TuneRef> tunes, TuneChanges& changes)
+{
+    if (!ImGui::BeginMenu("Override Everywhere", !tunes.empty() && library.tuneOverrides != nullptr)) {
+        return;
+    }
+    // One tune: what it has. Several: nothing ticked, and a pick is all of theirs.
+    const TuneOverride* now = tunes.size() == 1 ? library.tuneOverrides->find(tunes.front().md5) : nullptr;
+    if (const auto pick = soundMenus(library, now != nullptr ? now->chip : std::uint16_t{0},
+                                     now != nullptr ? std::string_view(now->profile) : std::string_view())) {
+        for (const TuneRef& tune : tunes) {
+            changes.sounds.push_back(TuneSound{tune.md5, tune.hvscPath, pick->chip, pick->profile});
+        }
+    }
+    // One song's length: a whole tune lists its subtunes.
+    const bool one = tunes.size() == 1 && tunes.front().subtune != 0 && library.userLengths != nullptr;
+    const bool list = one && tunes.front().songs > 1;
+    char label[48] = "Length";
+    if (one && !list) {
+        std::snprintf(label, sizeof(label), "Length of Subtune %u", tunes.front().subtune);
+    }
+    if (ImGui::BeginMenu(label, one)) {
+        const TuneRef& tune = tunes.front();
+        if (!list) {
+            lengthEverywhereItems(library, player, tune, tune.subtune, false, changes);
+        }
+        for (std::uint32_t s = 1; list && s <= tune.songs; ++s) {
+            // As the Length column shows it: the user's with its mark.
+            const bool users = library.userLengths->lengthMs(tune.md5, s).has_value();
+            const auto ms = lengthInUse(library, tune, s);
+            const bool plays = playingPositionMs(player, tune.md5, s).has_value();
+            char item[64];
+            std::snprintf(item, sizeof(item), "%u  %s%s%s###%u", s, ms ? formatSongLength(*ms).c_str() : "",
+                          users ? "*" : "", plays ? "  (current)" : "", s);
+            if (ImGui::BeginMenu(item)) {
+                lengthEverywhereItems(library, player, tune, s, true, changes);
+                ImGui::EndMenu();
+            }
+        }
+        ImGui::EndMenu();
+    }
+    ImGui::EndMenu();
+}
+
+EverywhereCounts everywhereCounts(const LibraryView& library, std::span<const TuneRef> tunes)
+{
+    EverywhereCounts counts;
+    for (const TuneRef& tune : tunes) {
+        if (const TuneOverride* now = library.tuneOverrides ? library.tuneOverrides->find(tune.md5) : nullptr) {
+            counts.chips += now->chip != 0 ? 1 : 0;
+            counts.profiles += !now->profile.empty() ? 1 : 0;
+        }
+        const auto [first, last] = lengthSubtunes(tune);
+        for (std::uint32_t s = first; library.userLengths && s != 0 && s <= last; ++s) {
+            counts.lengths += library.userLengths->lengthMs(tune.md5, s) ? 1 : 0;
+        }
+    }
+    return counts;
+}
+
+void resetEverywhereItems(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes)
+{
+    const EverywhereCounts counts = everywhereCounts(library, tunes);
+    const auto reset = [&](bool chip) {
+        for (const TuneRef& tune : tunes) {
+            changes.sounds.push_back(TuneSound{tune.md5, {}, chip ? std::optional<std::uint16_t>(0) : std::nullopt,
+                                               chip ? std::nullopt : std::optional<std::string>(std::string())});
+        }
+    };
+    const auto tunesText = [&](std::size_t count, const char* one, const char* more) {
+        return tunes.size() == 1 ? std::string() : std::to_string(count) + (count == 1 ? one : more);
+    };
+    // A whole tune may have several: then the count says so.
+    const bool lengths = counts.lengths > 1 && tunes.size() == 1;
+    if (counts.lengths != 0 &&
+        ImGui::MenuItem(lengths ? "Lengths Everywhere" : "Length Everywhere",
+                        lengths ? (std::to_string(counts.lengths) + " subtunes").c_str()
+                                : tunesText(counts.lengths, " song", " songs").c_str())) {
+        resetLengths(library, tunes, changes);
+    }
+    if (counts.chips != 0 && ImGui::MenuItem("Chip Everywhere", tunesText(counts.chips, " tune", " tunes").c_str())) {
+        reset(true);
+    }
+    if (counts.profiles != 0 &&
+        ImGui::MenuItem("Profile Everywhere", tunesText(counts.profiles, " tune", " tunes").c_str())) {
+        reset(false);
+    }
+}
+
+void resetEverywhere(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes)
+{
+    for (const TuneRef& tune : tunes) {
+        if (library.tuneOverrides && library.tuneOverrides->find(tune.md5) != nullptr) {
+            changes.sounds.push_back(TuneSound{tune.md5, {}, std::uint16_t{0}, std::string()});
+        }
+    }
+    resetLengths(library, tunes, changes);
+}
+
+void resetEverywhereMenu(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes)
+{
+    const EverywhereCounts counts = everywhereCounts(library, tunes);
+    if (ImGui::BeginMenu("Reset Override", counts.kinds() != 0)) {
+        resetEverywhereItems(library, tunes, changes);
+        if (counts.kinds() > 1) {
+            ImGui::Separator();
+            if (ImGui::MenuItem("All")) {
+                resetEverywhere(library, tunes, changes);
+            }
+        }
+        ImGui::EndMenu();
+    }
+}
+
+void showMenu(const LibraryView& library, const library::Md5& md5, std::string_view hvscPath,
+              ShowRequests& show)
+{
+    const LibraryIndex* index = library.index.get();
+    const auto tunes = index != nullptr ? index->findMd5(md5) : std::span<const std::uint32_t>();
+    if (!ImGui::BeginMenu("Show", !tunes.empty())) {
+        if (tunes.empty()) {
+            ImGui::SetItemTooltip("It isn't in the collection");
+        }
+        return;
+    }
+    if (tunes.size() == 1) {
+        if (ImGui::MenuItem("In Browser")) {
+            show.inBrowser = tunes.front();
+        }
+    } else if (ImGui::BeginMenu("In Browser")) {
+        for (const std::uint32_t t : tunes) {
+            if (ImGui::MenuItem(std::string(index->tune(t).path).c_str())) {
+                show.inBrowser = t;
+            }
+        }
+        ImGui::EndMenu();
+    }
+    // The row's own copy, else HVSC's.
+    std::uint32_t own = tunes.front();
+    for (const std::uint32_t t : tunes) {
+        if (index->tune(t).path == hvscPath) {
+            own = t;
+        }
+    }
+    const LibraryTune& tune = index->tune(own);
+    if (ImGui::MenuItem("All by Author", std::string(tune.author).c_str(), false, !tune.author.empty())) {
+        show.author = std::string(tune.author);
+    }
+    std::string_view folder = index->folders()[tune.folder].path;
+    if (folder.ends_with('/')) {
+        folder.remove_suffix(1);
+    }
+    if (ImGui::MenuItem("All in Same Folder", nullptr, false, !folder.empty())) {
+        show.folder = std::string(folder);
+    }
+    ImGui::EndMenu();
+}
+
 void exportPlaylistMenu(std::string_view id, bool enabled, Commands& commands)
 {
     if (!ImGui::BeginMenu("Export Playlist", enabled)) {
@@ -497,6 +763,12 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
     } else if (cursor_->kind == BrowserRow::Kind::PlaylistsFolder ||
                cursor_->kind == BrowserRow::Kind::Playlist) {
         selection.clear(); // not something of the library's
+    } else if (cursor_->kind == BrowserRow::Kind::PlaylistEntry) {
+        if (const PlaylistEntry* entry = playlistEntryOf(*cursor_)) {
+            selection.select({entry->md5, entry->hvscPath, entry->subtune}, SelectionModel::Source::Browser);
+        } else {
+            selection.clear();
+        }
     } else if (cursor_->kind == BrowserRow::Kind::Liked) {
         // The song's tune, at its subtune; one the collection doesn't have by its MD5 alone.
         const LikedSong& song = tree_.liked()->songs()[cursor_->item];
@@ -534,6 +806,12 @@ void BrowserPanel::activate(std::size_t row, Commands& commands)
     }
     if (r.isFolder()) {
         tree_.setOpen(r, !tree_.isOpen(r));
+        return;
+    }
+    if (r.kind == BrowserRow::Kind::PlaylistEntry) {
+        if (r.list < tree_.playlists().size()) {
+            commands.playEntry = Commands::EntryRef{tree_.playlists()[r.list], r.item};
+        }
         return;
     }
     if (r.kind == BrowserRow::Kind::Liked) {
@@ -653,6 +931,13 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
         })) {
         commands.addToPlaylist = std::move(add);
     }
+    showMenu(*library_, t.md5, t.path, commands.show);
+    ImGui::Separator();
+    {
+        const TuneRef ref{t.md5, std::string(t.path), std::max<std::uint32_t>(t.startSong, 1), t.songs};
+        overrideEverywhereMenu(*library_, player_, {&ref, 1}, commands.tunes);
+        resetEverywhereMenu(*library_, {&ref, 1}, commands.tunes);
+    }
     ImGui::Separator();
     if (ImGui::MenuItem(revealLabel, nullptr, false, playable)) {
         commands.reveal = file;
@@ -771,7 +1056,7 @@ void BrowserPanel::drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, 
 }
 
 void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
-                                   std::optional<std::size_t>& clicked)
+                                   std::optional<std::size_t>& clicked, std::optional<BrowserRow>& toggled)
 {
     if (row.item >= tree_.playlists().size()) {
         return;
@@ -782,13 +1067,18 @@ void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool se
         return;
     }
     const std::string name = playlistName(*item);
+    // As Liked Songs: the arrow opens it here, a click on its name in a tab.
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
-                               ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_LabelSpanAllColumns;
+                               ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_LabelSpanAllColumns;
     if (selected) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
+    const bool open = tree_.isOpen(row);
+    ImGui::SetNextItemOpen(open, ImGuiCond_Always);
     const ImVec2 start = ImGui::GetCursorScreenPos();
-    ImGui::TreeNodeEx("##playlist", flags, "%s", name.c_str());
+    if (ImGui::TreeNodeEx("##playlist", flags, "%s", name.c_str()) != open) {
+        toggled = row;
+    }
     {
         const std::string count = grouped(item->playlist ? item->playlist->entries.size() : 0);
         const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() + ImGui::CalcTextSize(name.c_str()).x +
@@ -798,14 +1088,15 @@ void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool se
                                             count.c_str());
         ImGui::TablePopBackgroundChannel();
     }
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+    if ((ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) ||
+        ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         clicked = r;
     }
-    // A click brings its tab to the front, opening it if it isn't open.
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+    // A click (not on the arrow) brings its tab to the front, opening it if it isn't open.
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
         commands.openPlaylist = id;
     }
-    ImGui::SetItemTooltip("Click to show it in a tab; drop tunes on it to add them");
+    ImGui::SetItemTooltip("Click to show it in a tab, the arrow to list it here; drop tunes on it to add them");
     if (ImGui::BeginDragDropTarget()) {
         acceptPlaylistDrop(id, tree_.index().get(), commands);
         ImGui::EndDragDropTarget();
@@ -830,11 +1121,227 @@ void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool se
     }
 }
 
+const PlaylistEntry* BrowserPanel::playlistEntryOf(const BrowserRow& row) const
+{
+    if (row.list >= tree_.playlists().size()) {
+        return nullptr;
+    }
+    const PlaylistItem* item = library_->findPlaylist(tree_.playlists()[row.list]);
+    return item != nullptr && item->playlist && row.item < item->playlist->entries.size()
+               ? &item->playlist->entries[row.item]
+               : nullptr;
+}
+
+void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
+                                        std::optional<std::size_t>& clicked,
+                                        std::optional<std::size_t>& activated)
+{
+    const PlaylistEntry* found = playlistEntryOf(row);
+    if (found == nullptr) {
+        return;
+    }
+    const PlaylistEntry& e = *found;
+    const std::string& id = tree_.playlists()[row.list];
+    const LibraryIndex& index = *tree_.index();
+    // The collection's tune, the entry's own path first.
+    const LibraryTune* t = nullptr;
+    for (const std::uint32_t tune : index.findMd5(e.md5)) {
+        if (t == nullptr || index.tune(tune).path == e.hvscPath) {
+            t = &index.tune(tune);
+        }
+    }
+    const std::string_view path = !e.file.empty() ? e.file : e.hvscPath;
+    const std::size_t slash = path.find_last_of("/\\");
+    const std::string name = t != nullptr       ? tuneTitle(*t)
+                             : !e.title.empty() ? e.title
+                                                : std::string(path.substr(slash == std::string_view::npos ? 0 : slash + 1));
+    const bool playing = marking_ && library_->playsEntry(id, row.item);
+
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                               ImGuiTreeNodeFlags_Leaf;
+    if (selected) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    // As a liked song's row: playing in the playing colour, dim when the collection doesn't
+    // have it.
+    const bool dim = t == nullptr;
+    if (playing) {
+        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+    } else if (dim) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    }
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float columnRight = start.x + ImGui::GetContentRegionAvail().x;
+    const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
+    ImGui::TreeNodeEx("##entry", flags, "%s", name.c_str());
+    if (dim && !playing) {
+        ImGui::PopStyleColor();
+    }
+    if (playing) {
+        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y);
+    }
+    if (e.subtune != 0) {
+        const std::string label = subtuneLabel(&index, e.md5, e.hvscPath, e.subtune);
+        const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
+                        std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) + ImGui::GetStyle().ItemSpacing.x;
+        ImGui::TablePushBackgroundChannel();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->PushClipRect(ImVec2(x, start.y), ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()), true);
+        draw->AddText(ImVec2(x, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), label.c_str());
+        draw->PopClipRect();
+        ImGui::TablePopBackgroundChannel();
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        clicked = r;
+    }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        activated = r;
+    }
+    if (dim) {
+        ImGui::SetItemTooltip("Not in the collection%s%s", e.file.empty() ? "" : ": plays from ", e.file.c_str());
+    }
+    dragTunes([&] { return std::vector<PlaylistEntry>{e}; }, name.c_str());
+    if (ImGui::BeginPopupContextItem("menu")) {
+        // Moving and removing are in the playlist's tab.
+        if (ImGui::MenuItem("Play", "Enter")) {
+            commands.playEntry = Commands::EntryRef{id, row.item};
+        }
+        if (ImGui::MenuItem("Open Playlist")) {
+            commands.openPlaylist = id;
+        }
+        if (ImGui::MenuItem("Add to Playlist")) {
+            commands.addToPlaylist = PlaylistAdd{{e}, std::nullopt};
+        }
+        if (auto add = addToPlaylistsMenu(*library_, [&] { return std::vector<PlaylistEntry>{e}; })) {
+            commands.addToPlaylist = std::move(add);
+        }
+        showMenu(*library_, e.md5, e.hvscPath, commands.show);
+        ImGui::Separator();
+        {
+            // The entry's own and the tune's, as in the playlist's tab (one entry here).
+            const std::uint32_t subtune = e.subtune != 0 ? e.subtune : t != nullptr ? t->startSong : 0;
+            const TuneRef ref{e.md5, e.hvscPath, subtune};
+            const std::span<const TuneRef> tunes(&ref, t != nullptr ? 1 : 0);
+            const auto everywhereMs =
+                library_->userLengths && subtune != 0 ? library_->userLengths->lengthMs(e.md5, subtune) : std::nullopt;
+            const auto ownMs = everywhereMs ? everywhereMs : t != nullptr ? index.lengthMs(*t, subtune) : std::nullopt;
+            if (ImGui::BeginMenu("Override in This Playlist")) {
+                if (const auto pick = soundMenus(*library_, e.chip, e.profile)) {
+                    commands.setEntrySound = Commands::EntrySound{id, {row.item}, pick->chip, pick->profile};
+                }
+                if (ImGui::BeginMenu("Length", e.subtune != 0)) {
+                    const bool now = playing && player_ != nullptr && player_->tuneHeard &&
+                                     player_->subtune == e.subtune;
+                    const std::uint32_t position =
+                        now ? static_cast<std::uint32_t>(
+                                  std::clamp<std::uint64_t>(player_->positionMs, 1, maxEntryLengthMs))
+                            : 0;
+                    if (ImGui::MenuItem("Set to Current Position", now ? formatSongLength(position).c_str() : nullptr,
+                                        false, now)) {
+                        commands.setEntryLength = Commands::EntryLength{id, {row.item}, position};
+                    }
+                    if (!now) {
+                        ImGui::SetItemTooltip("While this entry plays or is paused");
+                    }
+                    if (ImGui::MenuItem("Enter\xE2\x80\xA6")) {
+                        const std::uint32_t from =
+                            now ? position : e.lengthMs.value_or(ownMs.value_or(library_->defaultSongLengthMs));
+                        commands.askEntryLength = Commands::EntryLength{id, {row.item}, from};
+                    }
+                    ImGui::EndMenu();
+                }
+                ImGui::EndMenu();
+            }
+            overrideEverywhereMenu(*library_, player_, tunes, commands.tunes);
+            const EverywhereCounts everywhere = everywhereCounts(*library_, tunes);
+            const std::size_t kinds = (e.lengthMs ? 1 : 0) + (e.chip != 0 ? 1 : 0) + (!e.profile.empty() ? 1 : 0) +
+                                      everywhere.kinds();
+            if (ImGui::BeginMenu("Reset Override", kinds != 0)) {
+                const auto resetSound = [&](bool chip, bool profile) {
+                    commands.setEntrySound = Commands::EntrySound{
+                        id, {row.item}, chip ? std::optional<std::uint16_t>(0) : std::nullopt,
+                        profile ? std::optional<std::string>(std::string()) : std::nullopt};
+                };
+                const auto resetLength = [&] {
+                    commands.setEntryLength = Commands::EntryLength{id, {row.item}, std::nullopt};
+                };
+                if (e.lengthMs &&
+                    ImGui::MenuItem("Length in This Playlist",
+                                    ("back to " + formatSongLength(ownMs.value_or(library_->defaultSongLengthMs)))
+                                        .c_str())) {
+                    resetLength();
+                }
+                if (e.chip != 0 && ImGui::MenuItem("Chip in This Playlist")) {
+                    resetSound(true, false);
+                }
+                if (!e.profile.empty() && ImGui::MenuItem("Profile in This Playlist")) {
+                    resetSound(false, true);
+                }
+                resetEverywhereItems(*library_, tunes, commands.tunes);
+                if (kinds > 1) {
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("All")) {
+                        if (e.lengthMs) {
+                            resetLength();
+                        }
+                        if (e.chip != 0 || !e.profile.empty()) {
+                            resetSound(e.chip != 0, !e.profile.empty());
+                        }
+                        resetEverywhere(*library_, tunes, commands.tunes);
+                    }
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
+        }
+        if (ImGui::MenuItem("Copy HVSC Path", nullptr, false, !e.hvscPath.empty())) {
+            ImGui::SetClipboardText(e.hvscPath.c_str());
+        }
+        if (ImGui::MenuItem("Copy MD5")) {
+            ImGui::SetClipboardText(e.md5.hex().c_str());
+        }
+        ImGui::EndPopup();
+    }
+    if (ImGui::TableNextColumn()) {
+        ImGui::TextUnformatted(t != nullptr ? std::string(t->author).c_str() : e.author.c_str());
+    }
+    if (ImGui::TableNextColumn() && t != nullptr && t->songs > 0) {
+        textRight(std::to_string(t->songs));
+    }
+    if (ImGui::TableNextColumn() && t != nullptr) {
+        // What it plays for: the entry's own, else the tune's everywhere.
+        const std::uint32_t subtune = e.subtune != 0 ? e.subtune : t->startSong;
+        const auto everywhere = library_->userLengths ? library_->userLengths->lengthMs(e.md5, subtune) : std::nullopt;
+        const auto hvsc = index.lengthMs(*t, subtune);
+        const auto own = e.subtune != 0 ? e.lengthMs : std::nullopt;
+        if (own || everywhere) {
+            textRight(formatTime(own ? *own : *everywhere) + "*");
+            ImGui::SetItemTooltip(
+                "%s", lengthOverrideNote(own, everywhere, hvsc, library_->defaultSongLengthMs).c_str());
+        } else if (hvsc) {
+            textRight(formatTime(*hvsc));
+        }
+    }
+    if (ImGui::TableNextColumn() && t != nullptr) {
+        const std::string chip = shortChipText(*t);
+        const TuneOverride* chosen = library_->tuneOverrides ? library_->tuneOverrides->find(t->md5) : nullptr;
+        if (const auto override = soundOverrideText(&e, chosen, library_->profiles.get(), chip)) {
+            ImGui::TextUnformatted((override->chip + "*").c_str());
+            ImGui::SetItemTooltip("%s", override->note.c_str());
+        } else {
+            ImGui::TextUnformatted(chip.c_str());
+        }
+    }
+    if (playing) {
+        ImGui::PopStyleColor(2);
+    }
+}
+
 void BrowserPanel::drawLikedMenu(std::uint32_t song, Commands& commands)
 {
     const LikedSong& s = tree_.liked()->songs()[song];
     const std::string file = likedFile(song);
-    const auto tune = tree_.likedTune(song);
     if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
         commands.playFile = PlayRequest{file, s.subtune, PlayList::LikedSongs};
     }
@@ -849,9 +1356,7 @@ void BrowserPanel::drawLikedMenu(std::uint32_t song, Commands& commands)
     if (ImGui::MenuItem("Remove from Liked Songs", "L")) {
         commands.like = LikeRequest{s.md5, s.subtune, false, {}};
     }
-    if (ImGui::MenuItem("Show in Browser", nullptr, false, tune.has_value())) {
-        pendingReveal_ = *tune;
-    }
+    showMenu(*library_, s.md5, s.hvscPath, commands.show);
     ImGui::Separator();
     if (ImGui::MenuItem(revealLabel, nullptr, false, !file.empty())) {
         commands.reveal = file;
@@ -951,7 +1456,16 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
         }
     }
     if (ImGui::TableNextColumn() && t != nullptr) {
-        ImGui::TextUnformatted(shortChipText(*t).c_str());
+        const std::string chip = shortChipText(*t);
+        const TuneOverride* chosen = library_->tuneOverrides ? library_->tuneOverrides->find(t->md5) : nullptr;
+        if (const auto override = chosen != nullptr
+                                      ? soundOverrideText(nullptr, chosen, library_->profiles.get(), chip)
+                                      : std::nullopt) {
+            ImGui::TextUnformatted((override->chip + "*").c_str());
+            ImGui::SetItemTooltip("%s", override->note.c_str());
+        } else {
+            ImGui::TextUnformatted(chip.c_str());
+        }
     }
     if (playing) {
         ImGui::PopStyleColor(2);
@@ -1013,6 +1527,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     std::optional<std::size_t> activated;
     std::optional<std::uint32_t> toggled;
     bool likedToggled = false;
+    std::optional<BrowserRow> playlistToggled;
 
     std::optional<std::size_t> scrollRow;
     if (scrollToCursor_ && cursor_) {
@@ -1034,9 +1549,10 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
             const auto r = static_cast<std::size_t>(i);
             const BrowserRow& row = rows[r];
             const bool folder = row.kind == BrowserRow::Kind::Folder;
-            const bool selected = cursor_ && cursor_->kind == row.kind && cursor_->item == row.item;
+            const bool selected = cursor_ && cursor_->same(row);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
+            ImGui::PushID(static_cast<int>(row.list));
             ImGui::PushID(static_cast<int>(row.item * 8 + static_cast<std::uint32_t>(row.kind)));
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent * row.depth);
             if (row.kind == BrowserRow::Kind::Liked) {
@@ -1044,6 +1560,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 if (scrollRow == r) {
                     ImGui::ScrollToItem(scrollFlags);
                 }
+                ImGui::PopID();
                 ImGui::PopID();
                 continue;
             }
@@ -1053,13 +1570,19 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     ImGui::ScrollToItem(scrollFlags);
                 }
                 ImGui::PopID();
+                ImGui::PopID();
                 continue;
             }
-            if (row.kind == BrowserRow::Kind::Playlist) {
-                drawPlaylistRow(r, row, selected, commands, clicked);
+            if (row.kind == BrowserRow::Kind::Playlist || row.kind == BrowserRow::Kind::PlaylistEntry) {
+                if (row.kind == BrowserRow::Kind::Playlist) {
+                    drawPlaylistRow(r, row, selected, commands, clicked, playlistToggled);
+                } else {
+                    drawPlaylistEntryRow(r, row, selected, commands, clicked, activated);
+                }
                 if (scrollRow == r) {
                     ImGui::ScrollToItem(scrollFlags);
                 }
+                ImGui::PopID();
                 ImGui::PopID();
                 continue;
             }
@@ -1128,6 +1651,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 if (scrollRow == r) {
                     ImGui::ScrollToItem(scrollFlags);
                 }
+                ImGui::PopID();
                 ImGui::PopID();
                 continue;
             }
@@ -1245,10 +1769,31 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     textRight(text.songs);
                 }
                 if (ImGui::TableNextColumn()) {
-                    textRight(text.length);
+                    // The user's own for the start subtune (#143): marked.
+                    const auto mine = library_->userLengths
+                                          ? library_->userLengths->lengthMs(tune.md5, tune.startSong)
+                                          : std::nullopt;
+                    if (mine) {
+                        textRight(formatTime(*mine) + "*");
+                        ImGui::SetItemTooltip("%s", lengthOverrideNote(std::nullopt, mine,
+                                                                       index.lengthMs(tune, tune.startSong),
+                                                                       library_->defaultSongLengthMs)
+                                                        .c_str());
+                    } else {
+                        textRight(text.length);
+                    }
                 }
                 if (ImGui::TableNextColumn()) {
-                    if (tune.sidModel == library::SidModel::Unknown) {
+                    const TuneOverride* chosen =
+                        library_->tuneOverrides ? library_->tuneOverrides->find(tune.md5) : nullptr;
+                    const auto override = chosen != nullptr
+                                              ? soundOverrideText(nullptr, chosen, library_->profiles.get(), text.chip)
+                                              : std::nullopt;
+                    if (override) {
+                        // Chosen by the user: marked, with what the tune itself says.
+                        ImGui::TextUnformatted((override->chip + "*").c_str());
+                        ImGui::SetItemTooltip("%s", override->note.c_str());
+                    } else if (tune.sidModel == library::SidModel::Unknown) {
                         widgets::textDim(text.chip);
                     } else {
                         ImGui::TextUnformatted(text.chip.c_str());
@@ -1265,6 +1810,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     ImGui::EndTooltip();
                 }
             }
+            ImGui::PopID();
             ImGui::PopID();
         }
     }
@@ -1284,6 +1830,9 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     if (likedToggled) {
         const BrowserRow folder{BrowserRow::Kind::LikedFolder, 1, 0};
         tree_.setOpen(folder, !tree_.isOpen(folder));
+    }
+    if (playlistToggled) {
+        tree_.setOpen(*playlistToggled, !tree_.isOpen(*playlistToggled));
     }
     if (clicked) {
         select(*clicked, selection);
@@ -1389,15 +1938,18 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         return;
     }
     library_ = &library;
+    player_ = &player;
     {
         // The Playlists folder's playlists (Liked Songs has its own row), by name.
         std::vector<std::string> ids;
+        std::vector<std::uint32_t> sizes;
         for (const PlaylistItem& item : library.playlists) {
             if (!item.liked()) {
                 ids.push_back(item.id);
+                sizes.push_back(item.playlist ? static_cast<std::uint32_t>(item.playlist->entries.size()) : 0);
             }
         }
-        tree_.setPlaylists(std::move(ids));
+        tree_.setPlaylists(std::move(ids), std::move(sizes));
     }
 
     if (library.index != tree_.index()) {

@@ -273,6 +273,7 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
                                  SelectionModel& selection)
 {
     library_ = &library;
+    player_ = &player;
     SearchCommands commands;
     const double now = ImGui::GetTime();
     liked_ = library.liked;
@@ -576,6 +577,16 @@ void SearchPanel::syncRangeFields()
         (*fields[i])[size] = '\0';
         rangeInvalid_[i] = false;
     }
+    if (!authorEditing_) {
+        const std::size_t size = std::min(f.author.size(), authorText_.size() - 1);
+        std::memcpy(authorText_.data(), f.author.data(), size);
+        authorText_[size] = '\0';
+    }
+    if (!releasedEditing_) {
+        const std::size_t size = std::min(f.released.size(), releasedText_.size() - 1);
+        std::memcpy(releasedText_.data(), f.released.data(), size);
+        releasedText_[size] = '\0';
+    }
 }
 
 void SearchPanel::drawFiltersPopup()
@@ -687,6 +698,25 @@ void SearchPanel::drawFiltersPopup()
                  f.minYear = static_cast<std::uint16_t>(r.min);
                  f.maxYear = static_cast<std::uint16_t>(r.max);
              });
+
+    rowLabel("Author", true);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputTextWithHint("##author", "e.g. Matt Gray (the header's, not STIL's)", authorText_.data(),
+                                 authorText_.size())) {
+        f.author = authorText_.data();
+    }
+    authorEditing_ = ImGui::IsItemActive();
+    ImGui::SetItemTooltip("Tunes whose author has this text in it, so collaborations too");
+
+    rowLabel("Released", true);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputTextWithHint("##released", "e.g. System 3 (the header's copyright)", releasedText_.data(),
+                                 releasedText_.size())) {
+        f.released = releasedText_.data();
+    }
+    releasedEditing_ = ImGui::IsItemActive();
+    ImGui::SetItemTooltip("Tunes whose released field has this text in it: a publisher, a group, "
+                          "or a year with it (\"1988 System 3\")");
 
     rowLabel("Category", true);
     const Toggle categories[] = {
@@ -930,6 +960,14 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                                            std::max<std::uint32_t>(tune.songs, 1));
                     })) {
                     commands.addToPlaylist = std::move(add);
+                }
+                showMenu(*library_, tune.md5, tune.path, commands.show);
+                ImGui::Separator();
+                {
+                    const TuneRef ref{tune.md5, std::string(tune.path),
+                                      std::max<std::uint32_t>(tune.startSong, 1), tune.songs};
+                    overrideEverywhereMenu(*library_, player_, {&ref, 1}, commands.tunes);
+                    resetEverywhereMenu(*library_, {&ref, 1}, commands.tunes);
                 }
                 ImGui::Separator();
                 if (ImGui::MenuItem("Copy Path")) {

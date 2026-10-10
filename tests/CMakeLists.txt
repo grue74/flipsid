@@ -24,6 +24,7 @@ add_executable(flipsid_tests
     library_hvsc_test.cpp
     library_index_test.cpp
     library_md5_test.cpp
+    library_user_song_lengths_test.cpp
     library_scan_hvsc_test.cpp
     library_scan_test.cpp
     library_search_test.cpp
@@ -55,6 +56,7 @@ add_executable(flipsid_tests
     liked_songs_test.cpp
     playlist_test.cpp
     playlist_m3u_test.cpp
+    tune_overrides_test.cpp
     render_options_test.cpp
     settings_test.cpp
     c64_roms_test.cpp

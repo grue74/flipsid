@@ -22,6 +22,10 @@
 //   | STIL entry         | 2      |   STIL and BUGlist count only for a word found in
 //   | BUGlist entry      | 1      |   none of the other fields.
 //
+// A tune with every word in its author field goes before all the others, whatever their
+// sums (score + 2^20): "matt gray" lists Matt Gray's tunes, then a tune called "Tribute
+// to Matt Gray", then the covers whose STIL entry names him.
+//
 // Ties keep browser order. So "hubbard" puts tunes by Rob Hubbard (author, word start:
 // 16) above tunes that only mention him in STIL (STIL, word start: 4).
 //
@@ -72,6 +76,13 @@ struct SearchFilters {
     // Only tunes in this folder and below, as LibraryIndex::findFolder() takes it:
     // "/MUSICIANS/H/Hubbard_Rob". A folder the index doesn't have matches nothing.
     std::string folder;
+    // Only tunes whose header names this author: the text is somewhere in the author
+    // field, folded as the search's words are, so "Matt Gray" finds "Matt Gray & Rob
+    // Hubbard" too but not a tune whose STIL entry mentions him.
+    std::string author;
+    // The same for the header's released field (the copyright: "1988 System 3"), so
+    // "System 3" finds what that publisher released and "1988 System 3" that year's.
+    std::string released;
 
     bool any() const { return *this != SearchFilters{}; }
     bool operator==(const SearchFilters&) const = default;

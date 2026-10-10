@@ -105,6 +105,11 @@ bool BrowserTree::isOpen(const BrowserRow& row) const
     if (row.kind == BrowserRow::Kind::LikedFolder) {
         return filter_ != nullptr ? !likedClosedWhileFiltering_ : likedOpen_;
     }
+    if (row.kind == BrowserRow::Kind::Playlist) {
+        return row.item < playlists_.size() &&
+               std::find(openPlaylists_.begin(), openPlaylists_.end(), playlists_[row.item]) !=
+                   openPlaylists_.end();
+    }
     return row.kind == BrowserRow::Kind::Folder && isOpen(row.item);
 }
 
@@ -125,6 +130,15 @@ void BrowserTree::setOpen(const BrowserRow& row, bool open)
                 likedClosedWhileFiltering_ = !open;
             } else {
                 likedOpen_ = open;
+            }
+            stale_ = true;
+        }
+    } else if (row.kind == BrowserRow::Kind::Playlist) {
+        if (row.item < playlists_.size() && isOpen(row) != open) {
+            if (open) {
+                openPlaylists_.push_back(playlists_[row.item]);
+            } else {
+                std::erase(openPlaylists_, playlists_[row.item]);
             }
             stale_ = true;
         }
@@ -181,10 +195,16 @@ std::uint32_t BrowserTree::likedCount() const
     return count;
 }
 
-void BrowserTree::setPlaylists(std::vector<std::string> ids)
+void BrowserTree::setPlaylists(std::vector<std::string> ids, std::vector<std::uint32_t> sizes)
 {
-    if (ids != playlists_) {
+    sizes.resize(ids.size());
+    if (ids != playlists_ || sizes != playlistSizes_) {
         playlists_ = std::move(ids);
+        playlistSizes_ = std::move(sizes);
+        // A deleted playlist's id isn't kept: one made later doesn't start open.
+        std::erase_if(openPlaylists_, [this](const std::string& id) {
+            return std::find(playlists_.begin(), playlists_.end(), id) == playlists_.end();
+        });
         stale_ = true;
     }
 }
@@ -208,7 +228,11 @@ void BrowserTree::addPlaylists()
     }
     if (filter_ == nullptr) {
         for (std::uint32_t i = 0; i < playlists_.size(); ++i) {
-            rows_.push_back({BrowserRow::Kind::Playlist, 1, i});
+            const BrowserRow playlist{BrowserRow::Kind::Playlist, 1, i};
+            rows_.push_back(playlist);
+            for (std::uint32_t e = 0; isOpen(playlist) && e < playlistSizes_[i]; ++e) {
+                rows_.push_back({BrowserRow::Kind::PlaylistEntry, 2, e, i});
+            }
         }
     }
 }
@@ -260,7 +284,7 @@ std::optional<std::size_t> BrowserTree::findRow(const BrowserRow& row)
 {
     const auto all = rows();
     for (std::size_t i = 0; i < all.size(); ++i) {
-        if (all[i].kind == row.kind && all[i].item == row.item) {
+        if (all[i].same(row)) {
             return i;
         }
     }

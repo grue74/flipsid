@@ -253,6 +253,15 @@ TEST_CASE("search format: filter specs")
     CHECK(f.hasBug == false);
     CHECK(applyFilterSpec(f, "folder=/MUSICIANS/G"));
     CHECK(f.folder == "/MUSICIANS/G");
+    CHECK(applyFilterSpec(f, "author=Matt Gray"));
+    CHECK(f.author == "Matt Gray");
+    CHECK(filterTags(f).back() == FilterTag{FilterKind::Author, "By Matt Gray"});
+    clearFilter(f, FilterKind::Author);
+    CHECK(f.author.empty());
+    CHECK(applyFilterSpec(f, "released=System 3"));
+    CHECK(filterTags(f).back() == FilterTag{FilterKind::Released, "Released System 3"});
+    clearFilter(f, FilterKind::Released);
+    CHECK(f.released.empty());
 
     // Anything else changes nothing.
     const SearchFilters before = f;

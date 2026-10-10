@@ -128,6 +128,7 @@ M3u parseM3u(std::string_view text)
         text.remove_prefix(3);
     }
     std::uint32_t tagged = 0; // #PHOSPHOR's, for the next path
+    std::string flipsid;      // #FLIPSID's, likewise
     while (!text.empty()) {
         const std::size_t end = text.find('\n');
         std::string_view line = trimmed(text.substr(0, end));
@@ -138,8 +139,11 @@ M3u parseM3u(std::string_view text)
         if (line.front() == '#') {
             constexpr std::string_view playlist = "#PLAYLIST:";
             constexpr std::string_view phosphor = "#PHOSPHOR:";
+            constexpr std::string_view ours = "#FLIPSID:";
             if (startsWithNoCase(line, playlist)) {
                 m3u.name = trimmed(line.substr(playlist.size()));
+            } else if (startsWithNoCase(line, ours)) {
+                flipsid = trimmed(line.substr(ours.size()));
             } else if (startsWithNoCase(line, phosphor)) {
                 // "song=3"; other keys may come, separated by commas.
                 std::string_view rest = line.substr(phosphor.size());
@@ -157,6 +161,7 @@ M3u parseM3u(std::string_view text)
 
         M3uEntry entry;
         entry.subtune = std::exchange(tagged, 0);
+        entry.flipsid = std::exchange(flipsid, {});
         if (const std::size_t at = subtuneSuffixAt(line); at != std::string_view::npos) {
             if (const auto subtune = subtuneOfSuffix(line.substr(at))) {
                 entry.subtune = *subtune;
@@ -210,6 +215,11 @@ std::string serializeM3u(std::string_view name, std::span<const M3uTrack> tracks
             out += track.seconds ? std::to_string(*track.seconds) : "-1";
             out += ',';
             appendLine(out, track.title);
+            out += '\n';
+        }
+        if (!track.flipsid.empty()) {
+            out += "#FLIPSID:";
+            appendLine(out, track.flipsid);
             out += '\n';
         }
         if (track.subtune != 0) {

@@ -119,6 +119,72 @@ void App::loadProfiles(const std::string& prefDir)
     saveProfiles();
 }
 
+void App::loadTuneOverrides(const std::string& prefDir)
+{
+    if (prefDir.empty()) {
+        return; // nothing is saved
+    }
+    std::filesystem::path file;
+    try {
+        file = fileio::pathFromUtf8(prefDir) / "overrides.json";
+    } catch (const std::exception&) {
+        return; // loadProfiles() said so
+    }
+    tuneOverridesStore_ = std::make_unique<TuneOverridesStore>(std::move(file));
+    std::vector<std::string> notes;
+    TuneOverridesStore::Status status{};
+    TuneOverrides overrides = tuneOverridesStore_->load(notes, &status);
+    const std::string name = fileio::utf8FromPath(tuneOverridesStore_->path());
+    for (const std::string& note : notes) {
+        logWarn("tune overrides: %s: %s", name.c_str(), note.c_str());
+    }
+    if (status == TuneOverridesStore::Status::Loaded) {
+        logInfo("tune overrides: %zu tunes, from %s", overrides.tunes().size(), name.c_str());
+    } else if (status == TuneOverridesStore::Status::Unreadable) {
+        logError("tune overrides: %s couldn't be read; it isn't replaced this session", name.c_str());
+    }
+    savedTuneOverrides_ = overrides;
+    tuneOverrides_ = std::make_shared<const TuneOverrides>(std::move(overrides));
+}
+
+void App::saveTuneOverrides()
+{
+    if (!tuneOverridesStore_ || *tuneOverrides_ == savedTuneOverrides_) {
+        return;
+    }
+    std::string error;
+    if (tuneOverridesStore_->save(*tuneOverrides_, error)) {
+        savedTuneOverrides_ = *tuneOverrides_;
+        logInfo("tune overrides: saved, %zu tunes", tuneOverrides_->tunes().size());
+    } else {
+        // Tried again with the next change.
+        logError("tune overrides: couldn't save: %s", error.c_str());
+    }
+}
+
+ResolvedProfile App::resolveFor(const ProfileSet& profiles, const TuneOverrides& tunes,
+                                const std::optional<EntryOverrides>& entry,
+                                const SettingsQuery& query, const PlaybackOptions& playback)
+{
+    ResolveRequest request;
+    request.header = {query.chip, query.clock};
+    request.playback = playback;
+    if (entry && entry->subtune == query.subtune && entry->md5 == query.md5) {
+        request.playlistEntry = &entry->choice;
+    }
+    ProfileChoice tune;
+    if (const auto md5 = library::Md5::fromHex(query.md5)) {
+        if (const TuneOverride* chosen = tunes.find(*md5)) {
+            tune.profileId = chosen->profile;
+            tune.chip = chosen->chip == 6581   ? ChipModel::Mos6581
+                        : chosen->chip == 8580 ? ChipModel::Mos8580
+                                               : ChipModel::Auto;
+            request.tune = &tune;
+        }
+    }
+    return resolveProfile(profiles, request);
+}
+
 void App::saveProfiles()
 {
     if (!profileStore_ || *profiles_ == savedProfiles_) {
@@ -145,11 +211,9 @@ void App::installProfiles()
     // The set is immutable and the lambda keeps it alive, with copies of the rest: safe on
     // the player's worker.
     player_->setSettingsLookup([profiles = profiles_, compare = compareProfile_,
+                                tunes = tuneOverrides_, entry = entryOverrides_,
                                 playback = playbackOptions()](const SettingsQuery& query) {
-        ResolveRequest request;
-        request.header = {query.chip, query.clock};
-        request.playback = playback;
-        const ResolvedProfile resolved = resolveProfile(*profiles, request);
+        const ResolvedProfile resolved = resolveFor(*profiles, *tunes, entry, query, playback);
         // Compared: that profile's sound, with the tune's clock as resolved. A compared
         // profile deleted since plays as the tune's own.
         if (const Profile* other = compare ? profiles->playable(*compare) : nullptr) {
@@ -181,10 +245,7 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
     }
     // The same resolution the player's lookup made, for what's heard.
     const SettingsQuery query = settingsQuery(*snapshot.tune, snapshot.subtune);
-    ResolveRequest request;
-    request.header = {query.chip, query.clock};
-    request.playback = playbackOptions();
-    playingProfile_ = resolveProfile(*profiles_, request);
+    playingProfile_ = resolveFor(*profiles_, *tuneOverrides_, entryOverrides_, query, playbackOptions());
     // Comparing with the profile that plays anyway is no comparison (the next tune's
     // default is it): back to the tune's own.
     if (compareProfile_ && *compareProfile_ == playingProfile_.profile.id) {
@@ -217,6 +278,32 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
 
 void App::applyProfileCommands(const ui::Commands& c)
 {
+    if (!c.tunes.sounds.empty()) {
+        TuneOverrides overrides = *tuneOverrides_;
+        for (const ui::TuneSound& change : c.tunes.sounds) {
+            const TuneOverride* was = overrides.find(change.md5);
+            TuneOverride now = was != nullptr ? *was : TuneOverride{};
+            now.chip = change.chip.value_or(now.chip);
+            now.profile = change.profile.value_or(now.profile);
+            if (!change.hvscPath.empty()) {
+                now.hvscPath = change.hvscPath;
+            }
+            logInfo("tune overrides: %s (%s): chip %s, profile %s", change.md5.hex().c_str(),
+                    now.hvscPath.c_str(), now.chip == 0 ? "the tune's" : std::string(chipOverrideName(now.chip)).c_str(),
+                    now.profile.empty() ? "none" : now.profile.c_str());
+            overrides.set(change.md5, std::move(now));
+        }
+        if (overrides != *tuneOverrides_) {
+            tuneOverrides_ = std::make_shared<const TuneOverrides>(std::move(overrides));
+            logged_.engineRequested = ui::FrameScheduler::Clock::now();
+            if (player_) {
+                wakeDevice(); // what plays may switch over
+            }
+            installProfiles();
+            settingsChanged();
+            scheduler_.requestFrame();
+        }
+    }
     const bool change = c.profileDraft || c.saveProfile || c.saveProfileAs || c.revertProfile ||
                         c.removeProfile || c.restoreProfiles || c.defaultProfile ||
                         c.unknownChipDefault || c.preferredClock;

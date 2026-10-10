@@ -371,6 +371,45 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     if constexpr (showPlayerRoutine) {
         ImGui::SeparatorText("Player");
     }
+    // What the user chose for it (#321): everywhere, and in the playlist it plays from.
+    // Made each frame: a menu changes it without the selection changing.
+    if (!details_.folder) {
+        const bool inIndex = details_.tune != TuneDetails::noTune && index_ != nullptr;
+        const library::LibraryTune* t = inIndex ? &index_->tune(details_.tune) : nullptr;
+        std::optional<library::Md5> md5;
+        if (t != nullptr) {
+            md5 = t->md5;
+        } else if (showsPlaying_ && player.tune) {
+            md5 = library::Md5::fromHex(player.tune->md5);
+        }
+        const PlaylistItem* playingFrom =
+            library.playingList == PlayList::Playlist ? library.findPlaylist(library.playingPlaylist) : nullptr;
+        const PlaylistEntry* entry = nullptr;
+        if (md5 && playingFrom != nullptr && !playingFrom->liked() && playingFrom->playlist &&
+            library.playingEntry && *library.playingEntry < playingFrom->playlist->entries.size() &&
+            playingFrom->playlist->entries[*library.playingEntry].md5 == *md5) {
+            entry = &playingFrom->playlist->entries[*library.playingEntry];
+        }
+        const TuneOverride* everywhere =
+            md5 && library.tuneOverrides ? library.tuneOverrides->find(*md5) : nullptr;
+        const library::UserSongLengths::Tune* userLengths = nullptr;
+        if (md5 && library.userLengths) {
+            if (const auto it = library.userLengths->tunes().find(*md5); it != library.userLengths->tunes().end()) {
+                userLengths = &it->second;
+            }
+        }
+        if (everywhere != nullptr || entry != nullptr || userLengths != nullptr) {
+            const std::vector<DetailRow> rows = overrideRows(
+                everywhere, entry, entry != nullptr ? playlistName(*playingFrom) : std::string(),
+                library.profiles.get(), t != nullptr ? shortChipText(*t) : std::string(), userLengths,
+                t != nullptr ? index_->lengthsMs(*t) : std::span<const std::uint32_t>(),
+                library.defaultSongLengthMs);
+            if (!rows.empty()) {
+                ImGui::SeparatorText("Overrides");
+                drawDetailRows("overrides", rows, labels);
+            }
+        }
+    }
     if (!details_.library.empty()) {
         ImGui::SeparatorText("Library");
         drawDetailRows("library", details_.library, labels);

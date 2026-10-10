@@ -130,6 +130,13 @@ ResolvedProfile resolveProfile(const ProfileSet& profiles, const ResolveRequest&
             chosen = true;
             break;
         }
+        // No profile of its own (or one that's gone), but a chip: that chip's default.
+        if (choice->chip != ChipModel::Auto) {
+            resolved.profile = profiles.defaultFor(choice->chip);
+            resolved.source = source;
+            chosen = true;
+            break;
+        }
     }
     if (!chosen) {
         resolved.profile = profiles.defaultFor(request.header.chip);

@@ -39,6 +39,94 @@ void writeKnown(json::Writer& writer, const PlaylistEntry& entry)
     if (!entry.author.empty()) {
         writer.string("author", entry.author);
     }
+    if (entry.lengthMs) {
+        writer.integer("lengthMs", *entry.lengthMs);
+    }
+    if (entry.chip != 0) {
+        writer.string("chip", chipOverrideName(entry.chip));
+    }
+    if (!entry.profile.empty()) {
+        writer.string("profile", entry.profile);
+    }
+}
+
+// One entry from its JSON object; nullopt (noted) without a usable MD5.
+std::optional<PlaylistEntry> readEntry(yyjson_val* value, const std::string& path,
+                                       std::vector<std::string>& notes)
+{
+    // What an entry has in this version, to tell the members it doesn't know.
+    const json::MutDoc known(yyjson_mut_doc_new(nullptr));
+    yyjson_mut_val* knownEntry = yyjson_mut_obj(known.get());
+    {
+        json::Writer writer(known.get(), knownEntry);
+        PlaylistEntry all;
+        all.subtune = 1;
+        all.hvscPath = all.file = all.title = all.author = "-";
+        all.lengthMs = 1;
+        all.chip = 6581;
+        all.profile = "-";
+        writeKnown(writer, all);
+    }
+    const json::Reader reader(value, path, &notes);
+    PlaylistEntry entry;
+    const auto md5 = reader.string("md5");
+    const auto parsed = md5 ? library::Md5::fromHex(*md5) : std::nullopt;
+    if (!parsed) {
+        reader.note("md5", "missing or not 32 hex digits; skipped");
+        return std::nullopt;
+    }
+    entry.md5 = *parsed;
+    if (reader.get("subtune") != nullptr && !yyjson_is_null(reader.get("subtune"))) {
+        if (const auto subtune = reader.integer("subtune", 1, 256)) {
+            entry.subtune = static_cast<std::uint32_t>(*subtune);
+        } else {
+            reader.note("subtune", "playing the whole tune instead");
+        }
+    }
+    if (const auto hvscPath = reader.string("path")) {
+        entry.hvscPath = *hvscPath;
+    }
+    if (const auto file = reader.string("file")) {
+        entry.file = *file;
+    }
+    if (const auto title = reader.string("title")) {
+        entry.title = *title;
+    }
+    if (const auto author = reader.string("author")) {
+        entry.author = *author;
+    }
+    if (reader.get("lengthMs") != nullptr && !yyjson_is_null(reader.get("lengthMs"))) {
+        if (const auto length = reader.integer("lengthMs", 1, maxEntryLengthMs)) {
+            entry.lengthMs = static_cast<std::uint32_t>(*length);
+        } else {
+            reader.note("lengthMs", "playing the tune's own length instead");
+        }
+    }
+    if (const auto chip = reader.string("chip"); chip && !chip->empty()) {
+        entry.chip = chipOverrideFromName(*chip);
+        if (entry.chip == 0) {
+            reader.note("chip", "expected \"6581\" or \"8580\"; playing the tune's own chip");
+        }
+    }
+    if (const auto profile = reader.string("profile")) {
+        entry.profile = *profile;
+    }
+    if (yyjson_mut_val* extra = json::missingMembers(known.get(), value, knownEntry)) {
+        entry.extra = json::writeCompact(json::sortedCopy(known.get(), extra));
+    }
+    return entry;
+}
+
+// The entry's members into `object`: the known ones, then the ones it only carries.
+void writeEntry(yyjson_mut_doc* doc, yyjson_mut_val* object, const PlaylistEntry& entry)
+{
+    json::Writer writer(doc, object);
+    writeKnown(writer, entry);
+    if (!entry.extra.empty()) {
+        std::string error;
+        const json::Doc extra = json::parse(entry.extra, error);
+        json::mergeMissing(doc, object, extra ? yyjson_doc_get_root(extra.get()) : nullptr);
+    }
 }
 
 std::vector<std::size_t> sortedUnique(std::span<const std::size_t> rows, std::size_t size)
@@ -55,6 +143,16 @@ std::vector<std::size_t> sortedUnique(std::span<const std::size_t> rows, std::si
 }
 
 } // namespace
+
+std::string_view chipOverrideName(std::uint16_t chip)
+{
+    return chip == 6581 ? "6581" : chip == 8580 ? "8580" : "";
+}
+
+std::uint16_t chipOverrideFromName(std::string_view name)
+{
+    return name == "6581" ? 6581 : name == "8580" ? 8580 : 0;
+}
 
 std::vector<std::size_t> movedOrder(std::size_t size, std::span<const std::size_t> rows,
                                     std::size_t before)
@@ -148,17 +246,6 @@ bool parsePlaylist(std::string_view text, PlaylistRead& read)
         read.playlist.name = *name;
     }
 
-    // What an entry has in this version, to tell the members it doesn't know.
-    const json::MutDoc known(yyjson_mut_doc_new(nullptr));
-    yyjson_mut_val* knownEntry = yyjson_mut_obj(known.get());
-    {
-        json::Writer writer(known.get(), knownEntry);
-        PlaylistEntry all;
-        all.subtune = 1;
-        all.hvscPath = all.file = all.title = all.author = "-";
-        writeKnown(writer, all);
-    }
-
     yyjson_val* entries = top.get("entries");
     if (entries != nullptr && !yyjson_is_arr(entries)) {
         top.note("entries", "expected an array");
@@ -172,38 +259,9 @@ bool parsePlaylist(std::string_view text, PlaylistRead& read)
             read.notes.push_back(path + ": expected an object");
             continue;
         }
-        const json::Reader reader(value, path, &read.notes);
-        PlaylistEntry entry;
-        const auto md5 = reader.string("md5");
-        const auto parsed = md5 ? library::Md5::fromHex(*md5) : std::nullopt;
-        if (!parsed) {
-            reader.note("md5", "missing or not 32 hex digits; skipped");
-            continue;
+        if (auto entry = readEntry(value, path, read.notes)) {
+            read.playlist.entries.push_back(std::move(*entry));
         }
-        entry.md5 = *parsed;
-        if (reader.get("subtune") != nullptr && !yyjson_is_null(reader.get("subtune"))) {
-            if (const auto subtune = reader.integer("subtune", 1, 256)) {
-                entry.subtune = static_cast<std::uint32_t>(*subtune);
-            } else {
-                reader.note("subtune", "playing the whole tune instead");
-            }
-        }
-        if (const auto hvscPath = reader.string("path")) {
-            entry.hvscPath = *hvscPath;
-        }
-        if (const auto file = reader.string("file")) {
-            entry.file = *file;
-        }
-        if (const auto title = reader.string("title")) {
-            entry.title = *title;
-        }
-        if (const auto author = reader.string("author")) {
-            entry.author = *author;
-        }
-        if (yyjson_mut_val* extra = json::missingMembers(known.get(), value, knownEntry)) {
-            entry.extra = json::writeCompact(json::sortedCopy(known.get(), extra));
-        }
-        read.playlist.entries.push_back(std::move(entry));
     }
     return true;
 }
@@ -236,16 +294,41 @@ std::string serializePlaylist(const Playlist& playlist, std::string_view preserv
     for (const PlaylistEntry& entry : playlist.entries) {
         yyjson_mut_val* object = yyjson_mut_obj(doc.get());
         yyjson_mut_arr_append(list, object);
-        json::Writer writer(doc.get(), object);
-        writeKnown(writer, entry);
-        if (!entry.extra.empty()) {
-            std::string error;
-            const json::Doc extra = json::parse(entry.extra, error);
-            json::mergeMissing(doc.get(), object, extra ? yyjson_doc_get_root(extra.get()) : nullptr);
-        }
+        writeEntry(doc.get(), object, entry);
     }
     json::mergeMissing(doc.get(), root, oldRoot);
     return json::write(doc.get());
+}
+
+std::string m3uEntryJson(const PlaylistEntry& entry)
+{
+    // What the file's own lines say stays out: they're what another player reads, and may
+    // be edited there.
+    PlaylistEntry carried;
+    carried.md5 = entry.md5;
+    carried.lengthMs = entry.lengthMs;
+    carried.chip = entry.chip;
+    carried.profile = entry.profile;
+    carried.extra = entry.extra;
+    const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
+    if (!doc) {
+        return {};
+    }
+    yyjson_mut_val* object = yyjson_mut_obj(doc.get());
+    writeEntry(doc.get(), object, carried);
+    return json::writeCompact(object);
+}
+
+std::optional<PlaylistEntry> parseM3uEntryJson(std::string_view text)
+{
+    std::string error;
+    const json::Doc doc = json::parse(text, error);
+    yyjson_val* root = doc ? yyjson_doc_get_root(doc.get()) : nullptr;
+    if (!yyjson_is_obj(root)) {
+        return std::nullopt;
+    }
+    std::vector<std::string> notes;
+    return readEntry(root, "", notes);
 }
 
 PlaylistStore::PlaylistStore(std::filesystem::path file) : path_(std::move(file)) {}

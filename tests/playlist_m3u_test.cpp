@@ -76,6 +76,27 @@ TEST_CASE("parseM3u reads the #PHOSPHOR tag forgivingly")
           Entries{{"A.sid", 2}, {"B.sid", 0}});
 }
 
+TEST_CASE("parseM3u keeps a #FLIPSID line for the next path (#322)")
+{
+    const M3u m3u = parseM3u("#EXTM3U\n"
+                             "#EXTINF:5,x\n"
+                             "#FLIPSID: {\"md5\":\"ab\",\"lengthMs\":5000} \n"
+                             "#PHOSPHOR:song=2\n"
+                             "A.sid\n"
+                             "B.sid\n"
+                             "#flipsid:{}\n"
+                             "C.sid\n");
+    CHECK(m3u.entries == Entries{{"A.sid", 2, "{\"md5\":\"ab\",\"lengthMs\":5000}"},
+                                 {"B.sid", 0, ""},
+                                 {"C.sid", 0, "{}"}});
+
+    // Written before #PHOSPHOR, which stays right before the path.
+    const std::vector<M3uTrack> tracks = {{"A.sid", 2, "T", 5, "{\"md5\":\"ab\"}"}};
+    CHECK(serializeM3u("", tracks) ==
+          "#EXTM3U\n#EXTINF:5,T\n#FLIPSID:{\"md5\":\"ab\"}\n#PHOSPHOR:song=2\nA.sid\n");
+    CHECK(parseM3u(serializeM3u("", tracks)).entries == Entries{{"A.sid", 2, "{\"md5\":\"ab\"}"}});
+}
+
 TEST_CASE("parseM3u reads a subtune written after the tune's extension")
 {
     CHECK(parseM3u("M/Delta.sid?12\n").entries == Entries{{"M/Delta.sid", 12}});

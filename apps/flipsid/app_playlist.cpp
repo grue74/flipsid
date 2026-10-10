@@ -318,6 +318,11 @@ void App::changePlaylist(const std::string& id, Playlist playlist,
     if (playingPlaylist_ == id) {
         followPlaying(oldOf);
         playOrder_.update(oldOf, playingEntry_);
+        // What the playing entry has of its own may be new, or gone (#320, #158).
+        if (playingList_ == ui::PlayList::Playlist && playingEntry_ &&
+            *playingEntry_ < slot->playlist->entries.size()) {
+            setEntryOverrides(entryOverridesOf(slot->playlist->entries[*playingEntry_]));
+        }
     }
     settingsChanged();
     scheduler_.requestFrame();
@@ -363,6 +368,7 @@ void App::playEntry(const std::string& id, std::size_t row, bool byHand)
     }
     logInfo("playlists: playing \"%s\" entry %zu of %zu", playlist->name.c_str(), row + 1,
             playlist->entries.size());
+    nextEntryOverrides_ = entryOverridesOf(entry);
     openFile(file, "playlist", static_cast<int>(entry.subtune), false);
     // After openFile(), which says the library.
     const bool samePlaylist = playingPlaylist_ == id;
@@ -586,6 +592,63 @@ void App::applyPlaylistCommands(const ui::Commands& c)
                 same[i] = i;
             }
             changePlaylist(c.changeEntrySubtune->playlist, std::move(playlist), same);
+        }
+    }
+    if (c.setEntryLength && c.setEntryLength->playlist != ui::likedPlaylistId) {
+        if (const auto current = playlistOf(c.setEntryLength->playlist)) {
+            Playlist playlist = *current;
+            std::size_t changed = 0;
+            for (const std::size_t row : c.setEntryLength->rows) {
+                // A whole tune has a length per subtune: not one of its own.
+                if (row < playlist.entries.size() && playlist.entries[row].subtune != 0 &&
+                    playlist.entries[row].lengthMs != c.setEntryLength->ms) {
+                    playlist.entries[row].lengthMs = c.setEntryLength->ms;
+                    ++changed;
+                }
+            }
+            if (changed != 0) {
+                logInfo("playlists: \"%s\": %zu entr%s %s", current->name.c_str(), changed,
+                        changed == 1 ? "y" : "ies",
+                        c.setEntryLength->ms
+                            ? ("plays " + std::to_string(*c.setEntryLength->ms) + " ms here").c_str()
+                            : "back to the tune's own length");
+                std::vector<std::optional<std::size_t>> same(playlist.entries.size());
+                for (std::size_t i = 0; i < same.size(); ++i) {
+                    same[i] = i;
+                }
+                changePlaylist(c.setEntryLength->playlist, std::move(playlist), same);
+            }
+        }
+    }
+    if (c.setEntrySound && c.setEntrySound->playlist != ui::likedPlaylistId) {
+        if (const auto current = playlistOf(c.setEntrySound->playlist)) {
+            Playlist playlist = *current;
+            std::size_t changed = 0;
+            for (const std::size_t row : c.setEntrySound->rows) {
+                if (row >= playlist.entries.size() || playlist.entries[row].subtune == 0) {
+                    continue;
+                }
+                PlaylistEntry& entry = playlist.entries[row];
+                const PlaylistEntry before = entry;
+                entry.chip = c.setEntrySound->chip.value_or(entry.chip);
+                entry.profile = c.setEntrySound->profile.value_or(entry.profile);
+                changed += entry != before ? 1 : 0;
+            }
+            if (changed != 0) {
+                logInfo("playlists: \"%s\": %zu entr%s: chip %s, profile %s", current->name.c_str(),
+                        changed, changed == 1 ? "y" : "ies",
+                        !c.setEntrySound->chip ? "as it was"
+                        : *c.setEntrySound->chip == 0 ? "the tune's"
+                                                      : std::string(chipOverrideName(*c.setEntrySound->chip)).c_str(),
+                        !c.setEntrySound->profile ? "as it was"
+                        : c.setEntrySound->profile->empty() ? "none"
+                                                            : c.setEntrySound->profile->c_str());
+                std::vector<std::optional<std::size_t>> same(playlist.entries.size());
+                for (std::size_t i = 0; i < same.size(); ++i) {
+                    same[i] = i;
+                }
+                changePlaylist(c.setEntrySound->playlist, std::move(playlist), same);
+            }
         }
     }
     if (c.removeFromPlaylist) {

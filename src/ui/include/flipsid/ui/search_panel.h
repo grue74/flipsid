@@ -65,6 +65,8 @@ struct SearchCommands {
     std::optional<PlayRequest> play;
     std::optional<LikeRequest> like; // Liked Songs, from a row's menu
     std::optional<PlaylistAdd> addToPlaylist;
+    TuneChanges tunes; // a row's Override Everywhere (#158, #143)
+    ShowRequests show; // a row's Show menu
     bool openSettings = false;
     // Draw again after this many seconds even without input (a query held back).
     std::optional<double> redrawIn;
@@ -106,6 +108,7 @@ public:
 
 private:
     const LibraryView* library_ = nullptr; // this frame's
+    const PlayerSnapshot* player_ = nullptr; // this frame's
     struct Selected {
         std::shared_ptr<const library::LibraryIndex> index;
         std::uint32_t tune = 0;
@@ -157,6 +160,11 @@ private:
     std::array<char, 32> yearText_{};
     std::array<bool, 3> rangeInvalid_{};
     std::array<bool, 3> rangeEditing_{};
+    // The author and released filters' fields, and whether they're being typed in.
+    std::array<char, 128> authorText_{};
+    bool authorEditing_ = false;
+    std::array<char, 128> releasedText_{};
+    bool releasedEditing_ = false;
 
     // The playing tune's MD5, looked up once per tune.
     std::shared_ptr<const TuneInfo> playingTune_;

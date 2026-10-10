@@ -79,6 +79,8 @@ enum class FilterKind : std::uint8_t {
     Stil,
     Bug,
     Folder,
+    Author,
+    Released,
 };
 
 struct FilterTag {
@@ -95,7 +97,7 @@ void clearFilter(library::SearchFilters& filters, FilterKind kind);
 //   chip=6581|8580|either|unknown   clock=pal|ntsc|either|unknown   format=psid|rsid
 //   speed=vbi|cia   category=musicians|games|demos|other   (several joined with '+')
 //   sids=, subtunes=, year=, length= a range as above   stil=, bug= yes|no|any
-//   folder=/MUSICIANS/H   and "clear" for none at all.
+//   folder=/MUSICIANS/H   author=Matt Gray   released=System 3   and "clear" for none at all.
 // Returns false, changing nothing, for anything else.
 bool applyFilterSpec(library::SearchFilters& filters, std::string_view spec);
 

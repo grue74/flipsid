@@ -24,10 +24,12 @@
 #include <flipsid/library/library_service.h>
 #include <flipsid/library/song_lengths.h>
 #include <flipsid/library/tree_filter.h>
+#include <flipsid/library/user_song_lengths.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/player/player.h>
 #include <flipsid/playlist/liked_songs.h>
 #include <flipsid/playlist/playlist.h>
+#include <flipsid/playlist/tune_overrides.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
 #include <flipsid/settings/settings.h>
@@ -185,6 +187,25 @@ private:
     // song-end settings, for the player.
     void takeSongLengths(const library::LibraryIndex* index); // a new index's, if new
     void installSongLengths(); // gives the player the database (or none)
+    // songlengths.user.md5 (user_song_lengths.h, #143): the user's own lengths, in front
+    // of the database.
+    void loadUserLengths(const std::string& prefDir);
+    void saveUserLengths();
+    void applyLengthCommands(const ui::Commands& commands);
+    // What the playing playlist entry has of its own (DESIGN §4.4 "Overrides"): its
+    // length (#320), in front of the database, and its chip or profile (#158), in front
+    // of the tune's and the defaults. For that tune's subtune only.
+    struct EntryOverrides {
+        std::string md5; // 32 lowercase hex digits, as the player asks
+        std::uint32_t subtune = 0;
+        std::optional<std::uint32_t> lengthMs;
+        ProfileChoice choice; // nothing chosen: no profile id, chip Auto
+        bool operator==(const EntryOverrides&) const = default;
+    };
+    // nullopt for an entry with none.
+    static std::optional<EntryOverrides> entryOverridesOf(const PlaylistEntry& entry);
+    // Hands the player's lookups what's new of them.
+    void setEntryOverrides(std::optional<EntryOverrides> overrides);
     SongEndOptions songEndOptions() const;
     void applySongEnd();       // the settings' song ends, to the player and the UI
 
@@ -258,6 +279,14 @@ private:
     // tune's profile and clock; what the Engine panel shows and asks for.
     void loadProfiles(const std::string& prefDir);
     void saveProfiles();
+    // overrides.json (tune_overrides.h, #158): what the user chose for tunes everywhere.
+    void loadTuneOverrides(const std::string& prefDir);
+    void saveTuneOverrides();
+    // What a subtune resolves to, the playing entry's and the tune's choices included: the
+    // same on the player's worker (installProfiles()) and for the panels.
+    static ResolvedProfile resolveFor(const ProfileSet& profiles, const TuneOverrides& tunes,
+                                      const std::optional<EntryOverrides>& entry,
+                                      const SettingsQuery& query, const PlaybackOptions& playback);
     void installProfiles(); // gives the player a lookup over the current profiles
     void changeProfiles(ProfileSet profiles); // the panel's edits: used at once, saved later
     // What plays now resolves to, for the panel and the log.
@@ -428,6 +457,12 @@ private:
     PlayerSnapshot beforePlayer_;
 
     std::shared_ptr<const library::SongLengths> songLengths_; // the player's lookup's
+    std::shared_ptr<const library::UserSongLengths> userLengths_ =
+        std::make_shared<const library::UserSongLengths>();
+    library::UserSongLengths savedUserLengths_;
+    std::filesystem::path userLengthsFile_; // empty: not saved
+    std::optional<EntryOverrides> entryOverrides_;     // the playing entry's, in the lookups
+    std::optional<EntryOverrides> nextEntryOverrides_; // playEntry()'s, for the openFile() it calls
 
     std::unique_ptr<LikedSongsStore> likedStore_; // null without a settings directory
     // Immutable once made: the panels hold it through the frame.
@@ -454,6 +489,9 @@ private:
     LikedSongs savedLiked_; // what the file has
 
     std::unique_ptr<ProfileStore> profileStore_; // null without a settings directory
+    std::unique_ptr<TuneOverridesStore> tuneOverridesStore_; // likewise
+    std::shared_ptr<const TuneOverrides> tuneOverrides_ = std::make_shared<const TuneOverrides>();
+    TuneOverrides savedTuneOverrides_;
     // Whether settings.json had playback.clock and output.stereo: a converted schema-1
     // profiles.json brings its clock and stereo only when it hadn't.
     bool settingsHadClock_ = false;
@@ -477,7 +515,11 @@ private:
     // seek:<ms>, device:default, device:<part of a device name>, open (File > Open),
     // drop:<file path> (as if dropped on the window), import (File > Import Playlist),
     // export:<file path> and exportfull:<file path> (the playlist in front as an .m3u
-    // file, with collection or full paths), settings (open the window), forever
+    // file, with collection or full paths), playentry:<row> (the playlist in front,
+    // from 0), entrylength:<row>:<ms> (its own length there, 0 for none),
+    // entrychip:<row>:<6581|8580|0> and tunechip:<row>:<6581|8580|0> (the chip it's played
+    // as there, or its tune's everywhere), tunelength:<row>:<ms> (that row's song everywhere,
+    // 0 for none), settings (open the window), forever
     // (toggle play forever), browserfilter:<text> (the Browser's filter), reveal:<HVSC
     // path> (select a tune in the Browser), play:<HVSC path>, search:<text> (as if typed),
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or

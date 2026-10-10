@@ -16,7 +16,13 @@
 //     "entries": [ { "md5": "<32 hex digits>", "subtune": 3,      (absent: the whole tune)
 //                    "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",
 //                    "file": "/Users/me/C64Music/MUSICIANS/H/...",
-//                    "title": "Commando", "author": "Rob Hubbard" } ] }
+//                    "title": "Commando", "author": "Rob Hubbard",
+//                    "lengthMs": 83500,                           (absent: the tune's own)
+//                    "chip": "8580", "profile": "<id>" } ] }      (absent: the tune's own)
+// "chip" and "profile" are the entry's own too (#158): the chip it's played as (that
+// chip's default profile), or one profile.
+// "lengthMs" is the entry's own length (#320): how long it plays in this playlist,
+// whatever Songlengths says.
 // Title and author are kept so a tune the collection doesn't have still shows by name.
 // Profile overrides (DESIGN §4.2, #158) and the embedded "profiles" table (#159) come
 // later; members this version doesn't know are kept, with their entry or at the top.
@@ -48,6 +54,13 @@ struct PlaylistEntry {
     std::string file;          // the local file, UTF-8; empty when unknown
     std::string title;         // as shown when the tune was added
     std::string author;
+    // Its length in this playlist (#320), in front of every other length; nullopt: the
+    // tune's own. For a subtune entry only: a whole tune has a length per subtune.
+    std::optional<std::uint32_t> lengthMs;
+    // What it plays with in this playlist (#158): as a 6581 or an 8580 tune (the number;
+    // 0: as its header says), or with one profile (its id; empty: none). A profile wins.
+    std::uint16_t chip = 0;
+    std::string profile;
     // Members this version doesn't know, as compact JSON with sorted keys; empty for none.
     std::string extra;
 
@@ -92,7 +105,14 @@ std::vector<std::string> playlistIdsIn(const std::filesystem::path& folder);
 // case). An empty `wanted` is "Playlist".
 std::string uniquePlaylistName(std::string_view wanted, std::span<const std::string> taken);
 
+// A chip override as files spell it, "6581" or "8580" (a profile's "model" spellings);
+// empty for 0. And back: 0 for anything else.
+std::string_view chipOverrideName(std::uint16_t chip);
+std::uint16_t chipOverrideFromName(std::string_view name);
+
 inline constexpr int playlistSchemaVersion = 1;
+// An entry's own length: 1 ms to 24 h (the default length's limit).
+inline constexpr std::uint32_t maxEntryLengthMs = 24 * 60 * 60 * 1000;
 
 struct PlaylistRead {
     Playlist playlist;
@@ -107,6 +127,15 @@ bool parsePlaylist(std::string_view json, PlaylistRead& read);
 // The playlist as a document; with `preserve`, top-level members this version doesn't know
 // are carried over, as is a newer schema number. Empty only if yyjson runs out of memory.
 std::string serializePlaylist(const Playlist& playlist, std::string_view preserve = {});
+
+// What an .m3u file carries of an entry beside its own lines, in a "#FLIPSID:" comment
+// (m3u.h, DESIGN §4.4, #322): the entry's JSON object as above, on one line, without the
+// subtune, the paths, the title and the author, which the file's lines say. So the MD5,
+// the entry's own length and every member this version only carries.
+std::string m3uEntryJson(const PlaylistEntry& entry);
+// The entry such a line holds (whatever members it has); nullopt when it isn't a JSON
+// object with an MD5.
+std::optional<PlaylistEntry> parseM3uEntryJson(std::string_view json);
 
 // playlist.json: loaded once, saved whole when it changes (the last of two flipSIDs to save
 // wins).
