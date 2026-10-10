@@ -313,3 +313,20 @@ the user on a 6581.
 - **Risk**: low; the same packages and calls as runs 9–13.
 - **Output**: `build/hardsid-bringup/logs/run14a.out`, `run14b.out`
 
+- **Result: a write costs the unit time that we don't count.**
+
+  | Variant | Host time per 15,000-cycle package | Unit clock as read |
+  |---|---|---|
+  | a, delays only | 14,991.5 µs | 1,000,568 /s (+568 ppm, good to ±2,071) |
+  | b, 126 writes a package | 15,235.8 µs | 984,523 /s (−15,477 ppm, good to ±1,444) |
+
+  (b − a) / 126 = **1.94 µs a write**, good to about ±0.2: two cycles. Run 13 agrees:
+  521 writes a second × 2 = 1,042 ppm, and it read 1,093 ppm slower than variant a.
+  The probe printed FAIL for b because it expects 1 MHz; the unit behaved.
+- **Not yet separated**: whether the 2 cycles belong to every write, or to a write
+  after a short (4-cycle) delay. A b-run with longer delays would tell.
+- **Effect today**: the unit plays 2 ppm slow per write a second: Bionic Commando
+  0.1 %, Robocop 3 0.18 %, Kapla Caves 2.3 % (tempo and digi pitch). Writes in a
+  burst land 2 cycles later each. The player follows the unit, so nothing overflows.
+- **Fix (to do)**: the encoder counts a write as 2 device cycles and takes them off
+  the delay that follows.
