@@ -123,11 +123,13 @@ GlFunctions gl;
 // File dialog results arrive on whatever thread the platform's dialog uses (Windows and
 // Linux: not the main one), and possibly after the App is gone, so the callback only
 // touches these and the SDL event queue. The event's code says what the dialog was for:
-// openDialogPurpose, or pickerPurposes + a ui::SettingsPath.
+// openDialogPurpose, importDialogPurpose, or pickerPurposes + a ui::SettingsPath. Its
+// data1 is the files picked (a std::vector<std::string>, UTF-8), null without any.
 std::atomic<std::uint32_t> fileDialogEvent = 0;
 FileDialogGate fileDialogs;
 constexpr std::uint8_t openDialogPurpose = 0;
 constexpr std::uint8_t pickerPurposes = 1;
+constexpr std::uint8_t importDialogPurpose = 255; // above every picker
 // For the status bar when macOS doesn't show a dialog.
 constexpr const char* openDialogFailed =
     "The open dialog didn't appear. Try again, or drop a tune on the window.";
@@ -225,8 +227,9 @@ void SDLCALL onFileDialogResult(void* userdata, const char* const* files, int)
 {
     if (!files) {
         logError("%s failed: %s",
-                 dialogPurpose(userdata) == openDialogPurpose ? "open dialog"
-                                                              : "settings: file dialog",
+                 dialogPurpose(userdata) == openDialogPurpose     ? "open dialog"
+                 : dialogPurpose(userdata) == importDialogPurpose ? "import dialog"
+                                                                  : "settings: file dialog",
                  SDL_GetError());
     }
     // An event for every result, a cancel too: the UI thread raises the window again. On
@@ -235,9 +238,16 @@ void SDLCALL onFileDialogResult(void* userdata, const char* const* files, int)
     SDL_Event event{};
     event.type = fileDialogEvent.load();
     event.user.code = dialogPurpose(userdata);
-    event.user.data1 = files && files[0] ? new std::string(files[0]) : nullptr;
+    std::vector<std::string>* picked = nullptr;
+    if (files && files[0]) {
+        picked = new std::vector<std::string>;
+        for (const char* const* file = files; *file; ++file) {
+            picked->emplace_back(*file);
+        }
+    }
+    event.user.data1 = picked;
     if (event.type == 0 || !SDL_PushEvent(&event)) {
-        delete static_cast<std::string*>(event.user.data1);
+        delete picked;
     }
     fileDialogs.release(dialogTicket(userdata));
 }
@@ -1034,12 +1044,26 @@ void App::handleEvent(const SDL_Event& event)
             return;
         }
         if (event.type == fileDialogEvent.load()) {
-            const std::unique_ptr<std::string> path(static_cast<std::string*>(event.user.data1));
+            const std::unique_ptr<std::vector<std::string>> files(
+                static_cast<std::vector<std::string>*>(event.user.data1));
+            if (event.user.code == importDialogPurpose) {
+                // The window and its keys back, as onFileDialogClosed() does.
+                if (window_) {
+                    SDL_RaiseWindow(window_);
+                }
+                scheduler_.noteInput();
+                if (files) {
+                    importPlaylists(*files);
+                } else {
+                    logInfo("import dialog: closed without a file");
+                }
+                return;
+            }
             std::optional<ui::SettingsPath> picker;
             if (event.user.code >= pickerPurposes) {
                 picker = static_cast<ui::SettingsPath>(event.user.code - pickerPurposes);
             }
-            onFileDialogClosed(picker, path.get());
+            onFileDialogClosed(picker, files ? &files->front() : nullptr);
             return;
         }
 #ifndef NDEBUG
@@ -1233,6 +1257,8 @@ void App::runDebugAction()
         commands.previousSubtune = true;
     } else if (action == "open") {
         commands.openFile = true;
+    } else if (action == "import") {
+        commands.importPlaylist = true;
     } else if (action.starts_with("drop:")) {
         addFilesToPlaylist({action.substr(5)}, settings_.playDropped, std::nullopt, std::nullopt);
     } else if (action == "settings") {
@@ -1617,6 +1643,9 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     if (c.openFile) {
         showOpenDialog();
     }
+    if (c.importPlaylist) {
+        showImportDialog();
+    }
     if (c.openSettings) {
         checkSettingsPaths();
         settingsWindow_.open();
@@ -1825,11 +1854,21 @@ void App::showOpenDialog()
                    dialogFolder(lastDirectory_));
 }
 
+void App::showImportDialog()
+{
+    static const SDL_DialogFileFilter filters[] = {
+        {"Playlists", "m3u;m3u8"},
+        {"All files", "*"},
+    };
+    showFileDialog(std::nullopt, false, filters, static_cast<int>(std::size(filters)),
+                   dialogFolder(lastDirectory_), true);
+}
+
 void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
                          const SDL_DialogFileFilter* filters, int filterCount,
-                         const std::string& start)
+                         const std::string& start, bool importPlaylists)
 {
-    const char* what = picker ? "settings: file dialog" : "open dialog";
+    const char* what = picker ? "settings: file dialog" : importPlaylists ? "import dialog" : "open dialog";
     if (notice_ == openDialogFailed || notice_ == pickerFailed) {
         notice_.clear(); // this try replaces the last one's
     }
@@ -1850,14 +1889,15 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
     }
     const std::uint8_t purpose =
         picker ? static_cast<std::uint8_t>(pickerPurposes + static_cast<std::uint8_t>(*picker))
-               : openDialogPurpose;
+        : importPlaylists ? importDialogPurpose
+                          : openDialogPurpose;
     void* userdata = packDialogUserdata(ticket, purpose);
     const char* location = start.empty() ? nullptr : start.c_str();
     if (folder) {
         SDL_ShowOpenFolderDialog(onFileDialogResult, userdata, window_, location, false);
     } else {
         SDL_ShowOpenFileDialog(onFileDialogResult, userdata, window_, filters, filterCount,
-                               location, false);
+                               location, importPlaylists);
     }
     // SDL reports its own failures by calling back at once, which has released the gate.
     // macOS attaches the sheet before the call returns; with none attached, AppKit couldn't

@@ -2113,7 +2113,7 @@ submissions.
 
 A native JSON format (see the example in §4.2). Each entry stores md5 + subtune + path
 hint + an optional profile override (referring to the embedded `profiles` table, plus
-sparse setting overrides on top of it, §4.2) + an optional song-length override. Playlists can also import and export `.m3u` (paths only).
+sparse setting overrides on top of it, §4.2) + an optional song-length override. Playlists can also be imported from `.m3u` files (#155, built 2026-10-10, see "M3U import" below); export is a "maybe" (#317).
 
 When a tune is loaded, the path hint is tried first. If the file is missing or its MD5
 doesn't match, the tune is looked up by MD5 in the HVSC index.
@@ -2248,6 +2248,44 @@ Asked for by the user; the details below are **[PROPOSED]**.
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
   debug actions.
+
+#### M3U import (#155, 2026-10-10)
+
+Asked for by the user, to bring in Phosphor's playlists (35 files, 718 entries, all found
+in HVSC). `.m3u` and `.m3u8` files become new playlists; nothing is written back (export
+is #317, a "maybe").
+
+- **How**: File > Import Playlist… (several files can be picked), or drop the files on
+  the window. Each file is a new playlist named after its `#PLAYLIST:` line, else its
+  file name (underscores as spaces: "HVSC Favorite Top 100"), made unique as any new
+  playlist's name is. No name is asked for: 35 files would be 35 questions. The first
+  opens in a tab, the rest are in the Browser's Playlists folder. The status bar says how
+  many entries came in and how many tunes weren't found; the log names each of those.
+- **The file** (`core/playlist/m3u.h`, unit-tested without HVSC): LF or CRLF, a UTF-8
+  byte order mark, `#EXTM3U`, `#EXTINF` and unknown comments passed over (titles and
+  lengths come from the tune and Songlengths). A path is relative or absolute, with `/`
+  or `\`, or a `file://` URL with `%XX` escapes.
+- **Finding the tune**, in this order: the path in the collection (how Phosphor writes
+  them, `MUSICIANS/H/Hubbard_Rob/Delta.sid`, no file is read); the file itself, from the
+  playlist's folder when the path is relative (read for its MD5 when it's outside the
+  collection); the path from HVSC's own folder on (`…/MUSICIANS/…`, `/GAMES/`, `/DEMOS/`),
+  so a playlist written on another computer finds its tunes. Tunes not found are left
+  out: an entry needs its tune's MD5, so without a collection only paths that lead to
+  files import.
+- **The subtune** (playlists hold subtunes only): Phosphor's `#PHOSPHOR:song=N` on the
+  line before the path; or after the tune's extension, `Tune.sid?N`, `?#N`, `#N`,
+  `?subtune=N`, `?song=N`; or the file's name, `Tune.3.sid` (#208). All 1-based. Without
+  one, or with one the tune doesn't have (logged), **the tune's start subtune** (user
+  decision, 2026-10-10).
+- Not verified: which players write which subtune suffix (Audacious and ZXTune are the
+  ones known of; the forms above are read whoever wrote them), and what Phosphor itself
+  plays for an entry without a tag. In its files a tune whose start subtune is 2 appears
+  both tagged `song=2` and untagged, which suggests subtune 1; the start subtune was
+  chosen anyway, and it differs for 3 of the 718 entries.
+- Debug actions: `drop:<file.m3u>` imports as a drop does, `import` opens the dialog.
+  Run 2026-10-10 on a copy of the user's files: Top 100 (100 of 100) and the Epic
+  collection (210 of 210) imported, as did a hand-made file of Windows, absolute, URL
+  and relative paths with a missing tune. The user hand-tested the dialog and drag and drop the same day: both work.
 
 #### Liked Songs (#214, 2026-10-03)
 
@@ -3299,7 +3337,8 @@ not yet by the user)
    - Several playlists (#235-#237, 2026-10-06, §4.4): files in playlists/, tabs, the
      Browser's Playlists folder, Liked Songs as a playlist, Add to menus, copying and
      moving between playlists.
-   - Not built: M3U import and export (#155, now a "maybe", 2026-10-07), "Add Files…" in a file dialog; folders
+   - M3U import (#155, 2026-10-10, §4.4): File > Import Playlist… and dropped `.m3u` files.
+   - Not built: M3U export (#317, a "maybe"), "Add Files…" in a file dialog; folders
      dropped from outside the collection are read on the UI thread.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
    - Built: the profile model and `profiles.json` (#144, 2026-09-29), and the resolution

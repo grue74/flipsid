@@ -125,13 +125,15 @@ private:
     void openFile(const std::string& path, std::string_view source, int subtune = 0,
                   bool rememberFolder = true);
 
-    // The file dialogs: File > Open's, and the Settings window's pickers (picker: which
-    // one; none for File > Open). One at a time (FileDialogGate); a request while one shows
-    // is logged and dropped. start: where it opens (UTF-8), empty for the system's choice.
+    // The file dialogs: File > Open's, File > Import Playlist's (importPlaylists: several
+    // files can be picked), and the Settings window's pickers (picker: which one). One at
+    // a time (FileDialogGate); a request while one shows is logged and dropped. start:
+    // where it opens (UTF-8), empty for the system's choice.
     void showOpenDialog();
+    void showImportDialog();
     void showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
                         const SDL_DialogFileFilter* filters, int filterCount,
-                        const std::string& start);
+                        const std::string& start, bool importPlaylists = false);
     // A dialog closed, with a file or folder (UTF-8), or without one.
     void onFileDialogClosed(std::optional<ui::SettingsPath> picker, const std::string* path);
 
@@ -229,10 +231,16 @@ private:
     void updatePlaylist(const PlayerSnapshot& snapshot);
     // Files and folders dropped on the window, in front of entry `before` (nullopt: at the
     // end); `play`: the first of them plays too. A single tune with several subtunes is
-    // asked about, by a menu at `at`.
+    // asked about, by a menu at `at`. Playlist files (.m3u) among them are imported.
     void addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
                             std::optional<std::size_t> before,
                             std::optional<std::pair<float, float>> at);
+    // A tune file as a playlist entry: from the index when it's in the collection, else
+    // read for its MD5 and names. nullopt when it can't be read or isn't a SID tune.
+    std::optional<ui::WholeTune> tuneFromFile(const std::filesystem::path& file) const;
+    // .m3u files (UTF-8 paths, #155) as new playlists, each named after its file; the
+    // first one opens in a tab. Tunes that aren't found are left out and counted.
+    void importPlaylists(const std::vector<std::string>& paths);
 
     // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
     // settings and saved with them; the player's settings lookup, which resolves each

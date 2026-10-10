@@ -100,6 +100,7 @@ struct DefaultProfile {
 // Requests from the UI that the app carries out after the frame.
 struct Commands {
     bool openFile = false; // show the open-file dialog
+    bool importPlaylist = false; // show the dialog for playlist files (.m3u) to import
     bool openSettings = false; // show the Settings window
     bool quit = false;
 
