@@ -2319,6 +2319,92 @@ in HVSC). `.m3u` and `.m3u8` files become new playlists; export (below) writes t
   was run the same way (Top 100 in, out with full paths, in again, out: as above); its
   save dialog wasn't hand-tested.
 
+#### Overrides: in a playlist and for the collection (user spec 2026-10-10; not built)
+
+The user confirmed this section and the next the same day ("sounds good"), and chose `*`
+as the mark.
+
+What can be overridden, and where it's kept. The mechanisms are §4.2's and §4.3's; this
+is how the user reaches them and sees them.
+
+| Override | In one playlist entry | For the tune everywhere ("collection") | Task |
+|---|---|---|---|
+| Chip (6581 or 8580) | `"overrides": {"model": "8580"}` in the entry, on the profile it resolves to | the same in the tune's or subtune's assignment | #158 |
+| Profile | `"profile": "<id>"` in the entry | a tune or subtune assignment | #158 |
+| Length | `"length": "1:23.500"` in the entry (Songlengths' spelling) | the user overlay (§4.3) | #320, #143, #157 |
+
+- **What wins**: the playlist entry, then the collection's override, then the tune's own
+  (the header's chip, HVSC's length), then the defaults. For lengths: entry → user
+  overlay → Songlengths.md5 → the default length. §4.2 has the profile's order.
+- **The right-click menu** of a tune (a playlist row, a Browser or Search row) gets an
+  **Override** submenu: Chip ▸ (6581, 8580), Profile ▸ (the profiles), Length ▸. In a
+  playlist the submenu is there twice, "In This Playlist" and "Everywhere"; in the
+  Browser and Search only the collection's.
+- **Length ▸** has "Set to Current Position (1:23)" when that tune and subtune is the one
+  playing or paused, and "Enter…", a field that starts with the current position then,
+  else with the length in use.
+- **Reset Override ▸** in the same menu: one item per override the tune has ("Length
+  (1:23 → 3:05)", "Chip", "Profile"), and "All". With several rows selected it resets
+  them all.
+- **In the playlist** an overridden value has a mark after it, `*` (the user's choice): the
+  Length column's "1:23*". Its tooltip says both values and where the override is:
+  "1:23 in this playlist; 3:05 from Songlengths". The chip and the profile have no column
+  today: a Chip column (hidden by default) and a `*` after the title when a hidden
+  column's value is overridden, with the same tooltip. A collection
+  override is marked too, in every list, since it changes what plays there, with the
+  same `*`; the tooltip says which of the two it is.
+- **Tune Info** (§5.3) gets an Overrides section: the collection's overrides whenever
+  the tune has any; the playlist entry's when the tune is playing from that playlist (or
+  is selected in it), each as the default and what it's overridden with. #321.
+- Playlists hold subtunes only, so an entry's override is one subtune's. A collection
+  override of chip or profile made from a subtune's row is the **whole tune's**;
+  lengths are a subtune's by nature.
+- **Live overrides** (#211) end in the same places: "keep in this playlist entry" and
+  "save for this tune everywhere".
+
+#### One playlist format or two (2026-10-10)
+
+The user's question: both the playlists' own JSON and M3U should carry the overrides;
+could the playlists themselves be `.m3u`, so only one format is kept up?
+
+**M3U can carry all of it**, since anything may be a comment, but none of it is M3U's
+own. What a playlist needs, and what M3U gives:
+
+| Needed | In M3U |
+|---|---|
+| The tune's MD5 (what an entry *is*, §4.1) | a comment of ours; paths are M3U's identity |
+| Subtune | `#PHOSPHOR:song=N` (built) |
+| Title, author for a tune that's missing | `#EXTINF`, as one text (two with a comment of ours) |
+| Length override | `#EXTINF`'s seconds are whole seconds and say "length", not "overridden": a comment of ours |
+| Profile, sparse overrides | a comment of ours, holding JSON (overrides *are* profile JSON, §4.2) |
+| Embedded profiles (#159) | comments of ours, holding each profile's JSON |
+| `schema`, members a newer flipSID wrote | a comment of ours; other tools' comments would have to be kept in place too |
+
+So an M3U that holds everything is JSON in comment lines. The parser for that JSON stays
+(profiles, settings and Liked Songs use it anyway), and what would go is
+`parsePlaylist()`/`serializePlaylist()`, about 150 of `playlist.cpp`'s 466 lines (most
+of them the per-entry reading that comment lines would need just the same), against
+a migration of the files in `playlists/` and a reader for the old ones kept for a while.
+
+**Decided: keep `playlists/<id>.json`, and make M3U lossless** (#322):
+
+- Export writes one `#FLIPSID:{…}` line before each path: **the entry's own JSON
+  object**, as `playlists/<id>.json` has it (`md5`, `length`, `profile`, `overrides`,
+  unknown members), without what the M3U lines already say. Embedded profiles are
+  `#FLIPSID-PROFILE:{…}` lines at the top. Import reads them, and prefers the MD5 to the
+  path, so a playlist survives its tunes being moved.
+- **One entry codec for both files**: a new override is added once, in the entry's JSON,
+  and both formats have it. That's the upkeep the question is after; what's left double
+  is two small envelopes.
+- Other players pass the lines over (as they should any comment; not verified per
+  player) and still play the file. A player that *rewrites* an M3U drops them: that
+  loses the overrides in an exchanged file, and would lose them in our own store if the
+  store were M3U and the user pointed another player at it. That, and the store staying
+  one plain document that's read forgivingly like every other file of ours, is why the
+  store stays JSON.
+- Against: two files to describe, and a user can't hand-edit `playlists/` in another
+  player. Exported files can be.
+
 #### Liked Songs (#214, 2026-10-03)
 
 Like Spotify's Liked Songs: the songs the user has liked, newest first, in a virtual
@@ -3020,6 +3106,9 @@ not (it follows the selection in the browser, search or playlist):
   by position, and no single name in the lists; Tune Info lists them all.
 - Player routine (§5.4).
 - The resolved SID profile and why it was chosen (override / assignment / auto).
+- An Overrides section (#321, user spec 2026-10-10; §4.4 "Overrides"): the tune's
+  collection overrides, and the playlist entry's when the tune plays from that playlist,
+  each with the default it replaces.
 
 **Built in M2** (#148), except the player routine (hidden until SIDId, #142) and the
 resolved profile (M4) **[PROPOSED]**:
@@ -3374,15 +3463,20 @@ not yet by the user)
      moving between playlists.
    - M3U import and export (#155, #317, 2026-10-10, §4.4): File > Import Playlist…, dropped
      `.m3u` files, and Export Playlist in the File menu and the playlists' menus.
+   - Next: M3U files that carry an entry's overrides and MD5 (#322, §4.4 "One playlist
+     format or two").
    - Not built: "Add Files…" in a file dialog; folders
      dropped from outside the collection are read on the UI thread.
 4. **Profiles**: profile editor, chip auto-detection, per-tune and per-entry assignments.
    - Built: the profile model and `profiles.json` (#144, 2026-09-29), and the resolution
      with the Engine panel as the profile editor (#150, 2026-10-03), §4.2; what plays in
      the status bar (#210).
-   - Next: per-entry overrides and tune assignments (#158), live overrides (#211), the
-     editor's A/B preview and gain (#156), portable profiles in playlists (#159).
-5. **User song lengths**: overlay, editor.
+   - Next: per-entry overrides and tune assignments (#158: chip and profile, from the
+     right-click menu), the marks, tooltips, Tune Info section and reset for them (#321),
+     live overrides (#211), the editor's A/B preview and gain (#156), portable profiles
+     in playlists (#159). §4.4 "Overrides".
+5. **User song lengths**: overlay, editor; a length per playlist entry (#320, §4.4
+   "Overrides").
 6. **Polish**: theme, platform integration, packaging (DMG, zip/installer, AppImage).
    - Transport (#257): hold to fast-forward (1–5× playback while held, back to 1× on
      release), a seek-time display, and ±5 s jumps from the keyboard.
@@ -4151,6 +4245,12 @@ most worth a look. Each names the section with the details.
   clock is global since #241.
 - Overrides as a profile plus sparse settings in the profile's JSON spellings, for
   playlist entries, tune assignments and live switching (§4.2). **[PROPOSED]**
+- Overrides in use (§4.4 "Overrides"), confirmed by the user 2026-10-10: the Override
+  and Reset Override submenus, `*` after an overridden value (one mark for playlist and
+  collection overrides), entry → overlay → Songlengths → default for lengths, and
+  `playlists/<id>.json` staying the store with M3U carrying the same entry JSON in
+  `#FLIPSID:` lines (#322). The wording of the menus and tooltips is for review once
+  built.
 **Profiles as one sound (#241, §4.2, "One profile, one sound")**: the details the user
 didn't decide, all **[PROPOSED]**:
 
