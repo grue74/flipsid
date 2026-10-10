@@ -44,6 +44,10 @@
 
 namespace flipsid {
 
+namespace sidout {
+class SidStream;
+}
+
 // Where a load's subtune comes from, so the log and the UI can say why it plays.
 enum class SubtuneSource : std::uint8_t {
     None,     // nothing asked for: the header's start subtune
@@ -271,6 +275,22 @@ public:
     // SongEndOptions::defaultLengthMs. Call again when the database changes: the lengths of
     // what's loaded are looked up again.
     void setSongLengthLookup(SongLengthLookup lookup);
+
+    // Attaches the stream that carries the tunes' SID register writes to a USB SID device
+    // (DESIGN §7.3, sidout/sid_stream.h), or detaches it with null. The player is the
+    // stream's writer; its owner reads it on a thread of its own.
+    //
+    // Attached, every session runs behind the write tee. What plays joins the stream
+    // where it is heard (a Begin with the registers as they are): at once when its session
+    // has the tee, else once the worker has recreated it, as after a device change (about
+    // 1/20 of the elapsed time with reSIDfp, under a hold). Without a stream there is no
+    // tee and nothing of this runs.
+    //
+    // Both return once the render thread has taken the change, like openOutput(). After a
+    // detach (the stream gets a Stop) the player doesn't touch the stream again, so it
+    // can be destroyed; an attached stream must outlive the player or be detached first.
+    void attachSidStream(sidout::SidStream* stream);
+    void detachSidStream() { attachSidStream(nullptr); }
 
     // Reads the C64 ROMs from a folder (UTF-8; loadC64Roms()) on the worker, and gives
     // them to every session made after that: the next load, subtune change, seek or engine

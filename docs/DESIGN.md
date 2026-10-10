@@ -44,7 +44,7 @@ worth a look are listed in [Open questions](#open-questions).
 | License | **GPL-2.0-or-later** | Same as libsidplayfp; "or later" lets anyone use it under GPL-3 as well |
 | Graphs | **ImPlot** (MIT), pinned commit | The filter curve graphs (§5.7, #248). About 210 KB |
 | Loudness analysis | **libebur128** (MIT), vendored | EBU R128 integrated loudness + true peak, for auto-normalize and recording level checks |
-| Hardware SID | Later, but designed for from the start: **1541 Ultimate-II+ and Ultimate 64 / C64 Ultimate** only | See §7 |
+| Hardware SID | Later, but designed for from the start: **1541 Ultimate-II+ and Ultimate 64 / C64 Ultimate** (§7.1). Planned **[PROPOSED]**: a HardSID 4U over USB (§7.3), through IOKit directly on macOS and libusb 1.0.30 on Linux and Windows | See §7 |
 | Settings / profiles / playlists | **JSON** via **yyjson**, wrapped in thin C++ helpers | Human-readable, diffable, versioned schemas |
 | Player-routine detection | SIDId, with a **bundled** `sidid.cfg` | The user can point to a newer file |
 | Minimum OS | **Windows 10, macOS 11 (universal: Intel + Apple Silicon), Linux distros from ~2020** (X11 and Wayland) | |
@@ -59,7 +59,9 @@ with `SPDX-License-Identifier: GPL-2.0-or-later` (three older test files don't y
 ported files keep their upstream copyright headers) **[PROPOSED]**. No copyright holder
 line yet **[OPEN]**. A third-party notices file (SDL: zlib; ImGui, ImPlot, yyjson,
 libebur128: MIT; miniaudio: MIT-0; the fonts: OFL; the measured filter curves' credits,
-§5.7) comes with packaging (M6, #243).
+§5.7; libusb: LGPL-2.1-or-later, for the Linux and Windows builds once USB SID output
+is built, §7.3: the macOS build doesn't link it) comes with
+packaging (M6, #243).
 
 ### 2.1 Audio output library
 
@@ -105,9 +107,11 @@ recording feature (§8) will need.
 - **Device ids** are `"<backend>:<native id>"` (e.g. `coreaudio:BuiltInSpeakerDevice`),
   matched by listing the devices again at `open()`. An empty id follows the system
   default; an unknown one falls back to it with a `DeviceNotFound` event. The real
-  backends never fall back to miniaudio's null device (tests ask for it explicitly). A
-  reopen with the same rate, channels and ring size keeps the ring, so switching devices
-  keeps the buffered audio (reopen 55–75 ms, 0 underruns, measured on macOS).
+  backends never fall back to miniaudio's null device (tests ask for it explicitly).
+  Planned with USB SID output (§7.3) **[PROPOSED]**: an explicit null-device open, only
+  while a HardSID entry is ticked and no audio device opens. A reopen with the same
+  rate, channels and ring size keeps the ring, so switching devices keeps the buffered
+  audio (reopen 55–75 ms, 0 underruns, measured on macOS).
 - **Events** (`pollEvents()`): `DeviceNotFound`, `Rerouted`, `DeviceLost`. Some backends
   stop without telling anyone, which polling detects, so the UI polls while playing. The
   wake callback may run on miniaudio's threads, never inside the data callback. The app
@@ -204,6 +208,11 @@ recording feature (§8) will need.
   Since: resid-fp from libsidplayfp's `0.1.1` tag (`lib/residfp-2011`, a second clone of
   the same mirror, #240, 2026-10-06) and ImPlot at master `09e2ba7` (2026-09-18;
   `extlib/epezent-implot`, #248, 2026-10-07).
+  Approved for USB SID output (§7.3; user decision, 2026-10-10): libusb 1.0.30 (tag
+  `v1.0.30`, commit `87a5563`; `extlib/libusb`), in `lib/libusb/` and in both fetch
+  scripts, with its wrapper `lib/cmake/libusb/` (#291). Since 2026-10-10 only the Linux
+  and Windows builds of `flipsid::hardsid` link it: macOS uses IOKit directly (§7.3,
+  §10). The library is still compiled on macOS, unused.
 - Each library has one tracked wrapper `lib/cmake/<lib>/CMakeLists.txt` that defines a
   static or interface target (`ext::<lib>`). The clones in `lib/<name>/` are never modified.
 - **libsidplayfp and libresidfp use autotools**, so they get their own CMake build: their
@@ -360,14 +369,17 @@ recording feature (§8) will need.
 - Every feature is a **static library with a narrow interface** (core/common, core/log,
   core/settings, core/engines, core/player, core/output, core/library, core/songlengths,
   core/profiles, core/playlist, core/sidstate, ultimate, recording, visuals, ui,
-  platform; §3). This keeps boundaries clean without a plugin interface.
+  platform; §3). This keeps boundaries clean without a plugin interface. Planned for
+  USB SID output (§7.3) **[PROPOSED]**: core/sidout and hardsid.
 - **No compile-time feature flags for now.** Every feature is always built. Advanced
   features stay out of the basic player's way in the UI: they appear only after they're
   enabled or configured (e.g. an Ultimate device added in settings). Flags can be added
   later if a minimal build is ever wanted.
 - **Ultimate control is core**: it's small and it's an output target.
 - Estimated extra size: Ultimate control ~50–100 KB, recording ~0.4–0.5 MB (mostly
-  libFLAC).
+  libFLAC), USB SID output ~120–140 KB per architecture (libusb
+  80–100 KB plus about 40 KB of ours; an estimate, §7.3). On macOS libusb's part goes
+  and an IOKit transport of ours comes instead (not measured).
 
 ### 2.4 Emulation engines
 
@@ -1212,6 +1224,18 @@ Release, stripped, in bytes:
   arm64 is now 4.11 MB, 82 % of the 5 MB budget. The x86_64 slice and the other platforms
   weren't measured (expect about +270 KB each). Not done: storing the curves as a binary
   table (about 25 KB instead of 54), which would trade the original text for 29 KB.
+- **What USB SID output will add** (§7.3, #291; an **estimate**, nothing is built):
+
+  | Part | Per architecture | Basis |
+  |---|---|---|
+  | libusb 1.0.30, static, logging off | 80–100 KB | Homebrew's arm64 build has 98,304 B of text with logging on; not measured in our build |
+  | core/sidout, hardsid, the write tee, the UI | about 40 KB | A guess from modules of similar size |
+
+  macOS arm64 would go from the last recorded 4,114,344 B to about 4.25 MB (85 % of the
+  budget), and the universal file up by 240–280 KB. Windows and Linux aren't estimated.
+  The measured before and after replace this with the libusb task. **Out of date for
+  macOS since 2026-10-10**: the macOS build doesn't link libusb (§7.3), so the first row
+  is replaced there by our IOKit transport, about 700 lines of source, not measured.
 - **Optimisation level** (MinGW, same sources): `-O3` 5,454,336 B, `-O2` 4,367,360 B,
   `-Os` 3,436,032 B. Most of what `-O2` saves is in SDL (1.95 → 1.48 MB of code in its
   archive), Dear ImGui (1.24 → 1.07 MB) and miniaudio; the emulators barely change
@@ -1290,9 +1314,21 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
   `ReSIDBuilder` (§2.4); `TpdfDither`; `cyclesPerSample()`, each engine's exact rate; and
   `sameSound()`, whether two settings sound the same (everything but the sample rate; a
   profile's name isn't in them, so renaming one restarts nothing). Only the reSID and
-  Lankila builders see libsidplayfp's private headers.
+  Lankila builders see libsidplayfp's private headers. Planned (§7.3) **[PROPOSED]**: a
+  write tee, a builder that wraps any of the three and hands each SID write on, for USB
+  SID output; it needs the private headers too.
 - **core/sidstate**: the per-voice SID state (oscillator, envelope, registers) that feeds
   visuals. It's fed by the player's SID writes, whatever the output.
+- **core/sidout** (planned, §7.3) **[PROPOSED]**: host-driven SID hardware output, with
+  no USB or libsidplayfp type in it: the stream of SID writes from the render thread,
+  the scheduler that releases them against the audible clock, tempo and pitch
+  correction, the socket plan, the device interface, and one service thread (priority
+  raised like the render thread's) that does all device I/O.
+- **hardsid** (planned, §7.3) **[PROPOSED]**: the HardSID 4U driver behind core/sidout's
+  device interface: the protocol codec, the status parser and the USB transport, which
+  is IOKit directly on macOS (`transport_iokit.cpp`) and libusb on Linux and Windows
+  (`transport_libusb.cpp`, the only code that includes `libusb.h`).
+  `tools/hardsid_probe` is its bring-up tool.
 - **core/player** (`Player`): plays tunes into core/output. Every call comes from the UI
   thread and returns at once, unless the command queue is full: then it waits up to 2 s,
   drops the command and logs it. The UI reads a `PlayerSnapshot` each frame. Two threads
@@ -1386,6 +1422,11 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
     past its end still makes libsidplayfp read past its buffer (§2.4). Suggested fix: run
     `library::parseTuneHeader()` first and refuse `BadDataOffset`, which makes
     core/player depend on core/library. **[OPEN]**
+  - **SID hardware** (planned, §7.3) **[PROPOSED]**: once a USB SID device is
+    configured, every session gets the write tee. The render thread pushes the current
+    session's SID writes and its markers (begin, sync, end, stop) into core/sidout's
+    stream and publishes the audible cycle with a running flag. The stream reaches the
+    render thread through its attachment, under park, like the ring.
 - **core/library** (M2): the HVSC library: tune identity, headers, Songlengths.md5,
   STIL.txt and BUGlist.txt, the scan and its cache, the index, search, and a service that
   runs them in the background. It uses no SDL, ImGui, yyjson or libsidplayfp, only
@@ -1421,7 +1462,10 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
     `setPanelVisibility()` for its open state to be saved.
 - **core/output**: `AudioOutput` (the miniaudio device, the ring, device events) and
   `OutputStage` (the callback's work, testable without a device); the contract is in
-  §2.1. Later also the hardware target (Ultimate over the network, §7.1).
+  §2.1. The hardware targets aren't here: the Ultimate is the `ultimate` module (§7.1),
+  and USB SID devices are planned as core/sidout and hardsid (§7.3). Planned with those
+  **[PROPOSED]**: a null-device open path in `AudioOutput`, so the ring is still
+  consumed in real time when SID hardware plays and no audio device is open.
 - **apps/flipsid**: the SDL window, GL context and event loop; the command line
   (`flipsid::cli`); and the device policies (`DeviceIdlePolicy`, `ReopenPolicy`,
   `RatePolicy`), unit-tested without a device, with the time passed in. The mapping from UI
@@ -1623,8 +1667,8 @@ As built (M2):
 ### 4.2 SID profiles
 
 A profile is a named set of emulation and output settings. The **output target**
-(emulation vs. an Ultimate device) is **not** part of a profile; it's a separate global
-switch (§7.1).
+(emulation, an Ultimate device or, planned, USB SID hardware) is **not** part of a
+profile; it's chosen in the Output tab (§7.1, §7.3).
 
 #### All possible profile settings
 
@@ -1662,6 +1706,7 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | Stereo | Headphone crossfeed | | |
 | Voices | Per-voice mute defaults | | Mostly useful for debugging and study |
 | Ultimate | UltiSID filter profile, SID socket/chip selection | | Used only when the output target is an Ultimate (§7.1) |
+| SID hardware | None in the first version; a per-profile socket later, with #189 | | Planned (§7.3) **[PROPOSED]**. On USB SID hardware only three settings reach the chip: the model (it picks the socket), filter on/off, and the clock (tempo and pitch factors). The engine and its values, chip preset, sampling, dither, passband, external filter, digi boost, gain and the stereo mix are ignored there; they still shape the emulation that runs alongside |
 
 Ready-made profiles (since #241, below): the engines' Defaults for each chip, SOASC's
 fitted chips for reSIDfp and resid-fp's community presets for Lankila, 34 in all, seeded
@@ -2733,6 +2778,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open, import and export dialogs': the last folder any of them used, #319), `panels` (open or closed by name), `window` (size, position, maximized) |
 | `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
+| `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four of "6581"/"8580"/"none"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and the generator, today file-local in `app_ultimate.cpp` and checking only the Ultimates, moves out and checks both (#309). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is stored and not used before #313. There is no switch for the whole group: libusb and its thread start only when an entry exists |
 
 - **Reading** is forgiving **[PROPOSED]**:
   - A missing member, or one of the wrong type or out of range, keeps its default and is
@@ -2846,6 +2892,25 @@ As built (M2, #192) **[PROPOSED]**:
 - Test tune: `/DEMOS/Commodore/Commodore_Users_Guide_PAL_BASIC.sid` (6 s): RMS 23 without
   ROMs (silent), 1002 with them. HVSC #85 has 589 RSIDs with the BASIC flag.
 
+### 4.7 Play history (#287; user request 2026-10-10) **[PROPOSED]**
+
+A future feature. A `history.json` in user data (§4.5) with a `schema` version, keyed by
+HVSC MD5 + subtune like everything else (§4.1): play count, first played, last played.
+
+- **Heard**: a subtune counts after 30 s of playback, or at its end if it is shorter.
+  Fast-forwarded time doesn't count. **[PROPOSED]**
+- **Recently Played**: a folder in the Browser next to Playlists, the last 100 subtunes,
+  newest first. Tunes the collection no longer has stay listed, greyed, as in Liked Songs.
+- **Heard counter**: "heard N of M tunes" for the collection in the status bar, and per
+  folder in Tune Info's folder summary. A tune counts when any of its subtunes was heard;
+  the subtune count is shown beside it.
+- **Search** (§5.4): a "heard / not heard" filter, and sortable Plays and Last played
+  columns in the results, the Browser and the playlists.
+- Saved off the UI thread, debounced. All of HVSC heard is about 60,000 tunes; the file's
+  size at that point is to be measured (a binary file if JSON is too slow).
+- #184 (rating, and play count as shown in Tune Info) uses the same file.
+- Tunes played on an Ultimate device count the same.
+
 ## 5. UI
 
 Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
@@ -2908,7 +2973,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. First, "Defaults", open (the user, 2026-10-07: which profile a tune gets is the first thing to set): the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes); then "Profiles", closed at first (the user: Defaults open, Profiles closed), a collapsible section holding the profile editor, with "Advanced" indented inside it (the user, 2026-10-07): the profile picker (6581s, then 8580s, a header each; a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. After it, for reSIDfp and reSID, a collapsed **"Experimental"**, indented like Advanced (the user, 2026-10-07: every engine's power-user values in one section of their own, so most won't bother with them), which no preset sets: a dim note that these are for experimenting and most people won't need them; reSIDfp's adds that fitting the presets found no chip-specific difference in them (DAC leakage 0.06 dB at most, the 6581 offset 0.02–0.09 dB; the DC blocker wasn't tried) and has DAC leakage, the 6581 offset (6581 profiles; the DAC code beside the value) and the DC blocker (its kΩ and cutoff beside it); reSID's has the resampler's **Passband** (Hz) and **Gain** (%), greyed out unless the sound resamples (#247, under Advanced until then), and **External filter** ("The C64's output stage", on by default, §2.4). Lankila has none yet (#245). Sliders like Advanced's (Cmd/Ctrl+click types) [PROPOSED]. **Tooltips** on every control (the user, 2026-10-07; below). Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
-| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1) |
+| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1). Since #151 also "Play through this computer" and the list of Ultimate devices (§7.1). Planned **[PROPOSED]**: that list becomes "Output devices" and holds USB SID devices too (§7.3) |
 | Status bar | State, what plays (since #210: profile · chips · clock · engine, the reasons in its tooltip, a click shows the profile; see below), sample rate (its tooltip: the device's rate when miniaudio converts), underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
 
@@ -3330,6 +3395,11 @@ The modes as built (#153, 2026-10-03) **[PROPOSED]**:
 - The Title column has more room than the Browser's names (4 : 1.2 against Author), for
   the STIL subtune names. The table's id changed with it, so widths saved before reset
   once.
+- *Future* (#288, user request 2026-10-10) **[PROPOSED]**: **Surprise me**, one action
+  (a top bar button, a Playback menu item and a shortcut) that plays a random tune from
+  the Browser's selected folder (the whole collection when nothing is selected), the
+  search results or the playlist, whichever panel has the focus. With the play history
+  (§4.7) an "unheard only" option.
 
 ### 5.3 Tune info viewer (v1)
 
@@ -3383,7 +3453,14 @@ Incremental search plus filters, over:
 - **Player routine** (e.g. "GoatTracker_V2.x", "Hubbard", "JCH_NewPlayer") identified with
   a SIDId signature database (`sidid.cfg`, the same approach DeepSID uses). It's bundled,
   and the user can point to a newer file.
-- *Future:* play count, rating and "last played", stored in user data.
+- *Future:* play count, rating and "last played", stored in user data (#184), and the
+  heard filter and columns from the play history (#287, §4.7).
+- *Future* (#289, user request 2026-10-10) **[PROPOSED]**: typo tolerance, so "commndo"
+  finds "Commando". A bounded edit distance (1 for words of 4–7 letters, 2 for 8 or
+  more; a swap of two neighbours counts as 1) against the index's distinct words, not
+  against every tune. Fuzzy hits rank below every exact hit and are marked as such. No
+  new dependency. The cost on the full index is to be measured against the 100 ms
+  throttle.
 - *Future* (#254): the filters as typed terms in the search text (`author:`, `title:`,
   `year:1985-1987`, `chip:6581`, `sids:2+`, `length:>3:00`, …), kept in sync with the
   filter tags, so a whole query is one line that can be saved or shared. A saved query is
@@ -3680,6 +3757,38 @@ not yet by the user)
 - Not built: the effect role isn't used by any panel yet (big titles come with the
   visuals); ImPlot tokens are "auto" in every built-in theme.
 
+### 5.9 Visuals (#169, #285, #286; user request 2026-10-10) **[PROPOSED]**
+
+Future features, not in v1. All of them read **core/sidstate** (#167) or the rendered
+audio, never the engine directly, so they work the same for the emulation and for an
+Ultimate device playing (the emulation always runs, §7.1). They animate only while their panel is visible, at the capped rate (§5.1).
+
+- **Register panel** (#285): one block per SID chip.
+  - The 25 write registers `$D400`–`$D418` in hex, with a value that just changed
+    highlighted.
+  - Decoded per voice: frequency in Hz and as a note (by the tune's clock), pulse width,
+    waveform, the gate, sync, ring and test bits, and ADSR.
+  - Decoded for the chip: filter cutoff, resonance, routing and mode, and the volume.
+  - The read-back registers (OSC3, ENV3) come from the emulation.
+- **Per-voice visuals** (#169): a scope and a level meter for each voice.
+  - A chip has **three voices**. The "fourth channel" is samples played through the
+    volume register `$D418` (and other digi tricks); it gets its own scope when a tune
+    uses it, detected from the write rate to `$D418`.
+  - 2SID and 3SID tunes show three voices per chip, so up to nine.
+  - The per-voice signal is the oscillator times the envelope, before the filter, from
+    sidstate. The engines' filtered per-voice output isn't available without patching
+    reSIDfp. **[OPEN]** whether that is close enough, by eye.
+- **Combined output** (#286): an oscilloscope and a spectrum analyser of the final mix.
+  - The audio is read after the output stage through a lock-free tap ring; nothing is
+    allocated or locked on the audio thread.
+  - Spectrum: an FFT of 2048 samples with a log frequency axis. Our own small radix-2
+    FFT, no new dependency (about 100 lines; size to be measured).
+  - Per-voice spectra reuse it once #169 has per-voice signals.
+- **Note history**, an idea only (no task): a scrolling SIDdump-style table, one row per
+  frame and one column per voice (note, waveform, ADSR), as Phosphor's "tracker view"
+  has. It is decoded from the register writes, not from a real tracker's pattern data,
+  so it shows what the chip was told, not the composer's patterns.
+
 ## 6. Milestones (proposed)
 
 1. **Skeleton** (**built**, 2026-09): CMake, SDL3 + ImGui window, libsidplayfp plays a
@@ -3800,7 +3909,8 @@ firmware, the TCP command socket on port 64. As an output target, the player:
   drops the device to inactive if so.
 - **Output tab**: one or several devices marked active, and a "Local audio output"
   switch. Off mutes flipSID's audio to the OS only: the emulation always runs, for the
-  clock, the visuals and the fades.
+  clock, the visuals and the fades. USB SID devices are planned as entries in the same
+  list (§7.3; user decision, 2026-10-10).
 - **Starting a tune** (play, next, previous, subtune, automatic next): `runners:sidplay`
   with `songnr` to all active devices in parallel. It resets the machine itself (its
   player cartridge) and answers after loading, so there's no separate reset. flipSID
@@ -3976,42 +4086,1057 @@ mirrored in github.com/MichaelTroelsen/SIDDetector-II under `docs/SIDFX API docs
   power-on. Nothing documents an API command that saves, so a mode set by software is
   presumably live only until reset, with no flash wear (inferred, not verified).
 
-#### USB SID devices (research, #261, #262)
+#### USB SID devices
 
-Besides the Ultimate, which plays the uploaded tune itself, SID hardware can be driven
-by the host with cycle-stamped register writes. Researched from sources on 2026-10-07,
-nothing tested on hardware:
+Host-driven SID hardware, the HardSID 4U first, is designed in **§7.3** (#261, #262),
+which also has the comparison of device families that stood here. Unlike an Ultimate,
+which plays the uploaded tune itself, such a device gets cycle-stamped register writes
+from the host. Its entries share the Output tab's device list with the Ultimates.
 
-| Device | Link | Notes |
+#### Audio streamed back from a U64 (#290)
+
+A future feature (user request 2026-10-10) **[PROPOSED]**:
+
+- A U64-class device can send its audio to the host: `PUT /v1/streams/audio:start` with
+  `ip[:port]` (UDP, default port 11001) and `:stop` (firmware 3.11+,
+  [ultimate-rest-api.md](ultimate-rest-api.md)). Cartridges don't have the streams.
+- flipSID receives it, absorbs network jitter in a short buffer, resamples to the output
+  device's rate and plays it through core/output, so the real machine is heard on the
+  computer's speakers. Per device: a "Listen on this computer" switch.
+- While it plays, the emulation's own audio is muted (it still runs, for the clock and
+  the visuals), or the two are A/B switched.
+- Second use: lining the device up with the emulation by cross-correlation, which gives
+  the start delay without a cable (the idea in ultimate-rest-api.md).
+- **Not for recording**: that stays on an audio interface (§8), since the user doesn't
+  trust the stream's quality. A wired network is expected; Wi-Fi drops packets.
+- To verify on the device: the packet format (unverified, from the Ultimate's
+  documentation: a 2-byte sequence number and 192 stereo 16-bit samples per packet) and
+  the sample rates (about 48 kHz, tied to the PAL or NTSC clock).
+
+### 7.3 USB SID devices: HardSID 4U (#261, #262, #291–#316)
+
+#### Scope and status
+
+A **[PROPOSED]** design, planned on 2026-10-10 from source reading, one USB capture and
+two reviews. What is marked "user decision, 2026-10-10" is decided.
+
+**On the hardware since 2026-10-10** (the user's 4U; `docs/hardsid-bringup-log.md`, runs
+0–11): checklist steps 1–6 and 8 passed, up to the first notes from sockets 1 and 2.
+What the status words mean was measured and differs from the first assumption (the
+protocol table below has it), and macOS needed a transport of its own ("USB transport
+and per-platform setup"). Everything else is still a starting value: steps 7 and 9–24
+weren't run.
+
+Built so far (2026-10-10; unit-tested with a mocked USB layer): the libusb wrapper
+(#291), the codec (#292), the transports and `HardSidDevice` (#298), the silence and
+reset sequences (#293) and `tools/hardsid_probe` with `docs/hardsid-usb.md` (#261); the
+stream (#295), the write tee (#296) and the player's side of both (#299, "The player's
+side as built" below); the scheduler, `SidDevice` and the first socket plan (#308, "The
+scheduler as built" below), tested against a simulated unit only; the settings group
+(#294), the service, the HardSID provider and the app's lifecycle (#262, "The service as
+built" below), tested with a fake provider and **not run on the hardware yet**. Not
+built: the Output tab's rows and editor (#309) and what the later tasks add.
+
+Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
+driven by the host with cycle-stamped register writes:
+
+| Device | Link | Here |
 |---|---|---|
-| HardSID 4U (UPlay, Uno) | USB, 4 sockets | No vendor driver on macOS/Linux; the protocol is known from open implementations (2-byte write/delay commands, 8 KB FIFO with back-pressure). libsidplayfp 3.0 dropped its HardSID builder. Probably second-hand only |
-| USBSID-Pico | USB, 1–2 SIDs | Active; libsidplayfp 3.x has a builder, but its driver is GPL-3.0-or-later |
-| exSID, SIDBlaster | USB (FTDI) | Smaller user bases |
+| HardSID 4U | USB, 4 sockets | **This section.** No vendor driver on macOS or Linux; libsidplayfp 3.0 dropped its builder. Probably second-hand only |
+| HardSID UPlay, Uno | USB, 2 and 1 SIDs | The same family with other write and power commands. Recognised (PID 0x8581, 0x8582) and reported "not supported yet"; p3 |
+| USBSID-Pico | USB, 1–2 SIDs | Active; libsidplayfp 3.x has a builder, but its driver is GPL-3.0-or-later. A driver of our own is p3 |
+| exSID, SIDBlaster | USB (FTDI) | Smaller user bases; research only, p3 |
 | Network SID Device (SID-Device, JSIDDevice) | TCP 6581 | Emulated SID servers (NetSID protocol); little value as an output, since flipSID emulates already |
 
-- **Shape** **[PROPOSED]**: one hardware-output interface (cycle-stamped writes,
-  back-pressure, flush/abort, per-socket model and clock), with the Ultimate as a
-  separate "device plays the tune" path. A sidbuilder emits the writes on the render
-  thread, which the device paces; a USB I/O thread owns libusb, fed by a lock-free ring;
-  a muted emulation alongside drives the visuals.
-- **Dependency**: libusb-1.0 (LGPL-2.1) as a pinned clone, about 100–200 KB
-  (unverified). To be discussed in #261, with the USBSID-Pico licence question.
-- **Windows** (user direction, 2026-10-08): WinUSB bound with Zadig, through libusb,
-  reportedly the only route that works on Windows 11 (unverified). No vendor
-  `hardsid_usb.dll`: it's closed source and its licence doesn't fit the GPL.
-- **Clock**: the HardSID runs its SIDs at 1 MHz, between PAL (985,248 Hz, so about
-  +1.5 % or +26 cents sharp) and NTSC (1,022,727 Hz, about −2.2 % flat). ACID64
-  reportedly corrects the pitch (unverified); likely by rescaling the frequency
-  registers on write while the host keeps the timing in C64 cycles. Envelope rates and
-  the filter can't be rescaled. To work out in #261.
-- **No helper server**: a network SID server that drives the USB devices for us would
-  move the driver problem out of flipSID, but users would have to install and run
-  another program. Not the plan.
+- **In scope**: HardSID 4U output, macOS first; two SIDs at a time on one cabled pair of
+  sockets to begin with, then 1–3 SIDs on all four; play, stop, pause, seek, subtune,
+  song end; tempo and pitch correction; the Output tab; tests without hardware; a probe
+  tool. **Not now (p3)**: native 1 MHz, UPlay and Uno, other devices, several units at
+  once, a per-profile socket, a `$D418` fade. Recording the 4U's audio has no task yet
+  (Open questions).
+- **Evidence**: the wire protocol has a **single origin**. Every implementation found
+  descends from the vendor's client library (Sandor Téli's code: JSIDPlay2's `hardsid.js`
+  port and its Java and Android ports), and one third-party USB capture of ACID64 driving
+  a real 4U agrees with it. libsidplayfp 2.x and ACID64 call the closed vendor DLL. There
+  is no independent second source, so the hardware list below has the last word.
+- **Licence**: an independent implementation from protocol facts, not a translation (and
+  not "clean-room": both sources were read). `hardsid.js` has no licence header and the
+  vendor code's licence is unverified; ACID64 is GPL-3.0-or-later.
+- **Decided earlier** (user direction, 2026-10-08): on Windows, WinUSB bound with Zadig,
+  through libusb; no vendor `hardsid_usb.dll` (closed, and its licence doesn't fit the
+  GPL). No helper server that users would have to install and run.
+- **The user's unit** (user, 2026-10-10): sockets 1, 2 and 3 hold 6581s, socket 4 an
+  8580. **Corrected by the user after the first notes (2026-10-10): the speaker is on
+  the dry output jack of SIDs 1 and 2**, two 6581s, which were heard to beep; nothing is
+  on the jack of SIDs 3 and 4, and the user moves the 3.5 mm plug to hear those (the
+  8580 in socket 4 among them). Text below that says "sockets 3 and 4 are heard" was
+  written before this and means the cabled pair.
+  (The user's first message was read the other way round; this is their own
+  clarification.) The speaker is stereo, but too small to tell left from right. The
+  user's direction: start with two SIDs at a time and make it general a bit later.
+- A new `docs/hardsid-usb.md` (#261) gets the protocol inventory with its evidence, the
+  bring-up results and the setup notes for users.
+
+#### Device model and the Output tab
+
+A HardSID is **one kind of output device, in the same list as the Ultimates** (user
+decision, 2026-10-10). The user adds any number and ticks the ones in use, so the
+emulation, an Ultimate and a HardSID can be compared by toggling. There is no separate
+settings switch and no separate "SID hardware" section.
+
+- **The list**: the Output tab's "Ultimate devices" section becomes "Output devices".
+  A row keeps today's shape (`drawUltimateDevices()` in `src/ui/player_panels.cpp`):
+  checkbox, name, state, facts line, message, warnings, Edit, Test, Remove. A HardSID's
+  facts read e.g. `HardSID 4U, USB 1-2, sockets 6581 6581 6581 8580`; while it plays a
+  health line follows (queue ms, late writes, overflows, underruns). "Add device..."
+  asks for the kind. Ultimates come first, then USB devices, each in the order added.
+  The row's Test opens the unit and reads its status, with no sound, like the
+  Ultimate's ("Doesn't touch what it plays").
+- **The editor** (a modal, like the Ultimate's): name; the chip in each socket (6581,
+  8580, not used) with a Test button that plays a 1 s tone there; "Correct pitch for the
+  1 MHz clock"; the clock offset in ppm; and, with the general socket plan (below),
+  "Play on": Auto, by chip model, or one fixed socket.
+  - The editor works on a copy, as the Ultimate's does, and a new entry has no id (and
+    perhaps no service yet) until it is added. So the socket Test buttons work only on
+    a saved entry: they are off in the Add dialog, and while the unit plays.
+  - No port field in the first version: `port` is written `""`, and the facts line
+    shows where the unit was found.
+- **Settings**: `usbSid.devices[]` beside `ultimate.devices[]` (§4.5), merged by `id`
+  with the same code (`mergeUnknownDeviceMembers()` in `settings.cpp`, today hard-coded
+  to the Ultimates, gets a group parameter). The group is always written, even empty,
+  so a removed entry stays removed. `ultimate.devices` keeps its name, so built
+  versions' files load.
+- **Starting up**: the USB host (IOKit on macOS, libusb elsewhere) is initialised, the
+  service thread started and the 256 KB
+  stream allocated only once a HardSID entry exists (from the settings at startup, or
+  when the first is added); all three go with the last entry. From then on the write tee
+  is in every session, so ticking an entry mid-tune is `Begin` + snapshot at the audible
+  position, with no restart. Adding the *first* entry while a tune plays recreates the
+  session once (about 1/20 of the elapsed time under a hold, §3).
+- An entry that isn't ticked only watches for its unit. The interface is claimed while
+  the entry is ticked, and for the length of a Test (the row's or a socket's), so
+  another program can use the unit meanwhile.
+- **States**, shown like `ultimate::DeviceState`'s: Inactive, Not connected, Opening,
+  Ready, Playing, In use (another program has it), Failed (the message says why).
+- **With an Ultimate active too**, the Ultimate's rules win: pause and seek are off; a
+  tune start waits for the Ultimates with the emulation paused, so the HardSID is silent
+  and starts with the emulation; tunes an Ultimate can't play are skipped on every
+  output (§7.1). The two then run on their own clocks and drift apart.
+- **"Play through this computer"** keeps its meaning. On, the emulation is heard too,
+  with the hardware 30 ms (P, below) behind it.
+- **Pause and seek** work on a HardSID. Until the transport task (#310) lands, an
+  active HardSID turns them off as an Ultimate does: `App::ultimateActive()`
+  (`apps/flipsid/app_ultimate.cpp`), which gates the commands in `app.cpp` and feeds
+  `externalPlayback_` (`src/ui/main_window.cpp`), covers it too. That task lifts the
+  gate, and checklist step 17 verifies it.
+- **Texts that must name both kinds**: the pause and seek tooltips in
+  `src/ui/top_bar.cpp`; the "Play through this computer" tooltip ("for listening to an
+  Ultimate device only") and the empty list's text, both in `player_panels.cpp`.
+- **Volume and Mute** don't reach the hardware; the tooltips say so. Voice mutes (#258)
+  and "filter off" do: libsidplayfp masks those writes before the tee sees them.
+- **One unit at a time in the first version**: the service drives the first ticked
+  entry whose unit is present, and the other ticked entries say so. Several at once is
+  p3.
+- **Telling two units apart**: the 4U has no USB serial string, so an entry can only
+  name a USB port location (a bus and port path such as `0-1.2`, as `probe list` prints
+  it). An empty `port` takes the first
+  unit found; a unit moved to another port looks like a new one. **[OPEN]**
+- **Hubs and direct connection both work** (user decision, 2026-10-10): the unit may sit
+  on a hub or on a port of the computer. The user's own unit is on a USB-C hub (seen
+  2026-10-10: full speed, location 0x00120000 under a "USB2.1 Hub"). Nothing in the
+  design depends on the topology, but a full-speed device behind a high-speed hub goes
+  through the hub's transaction translator, so transfer timing may differ: the bring-up
+  measures both (step 24).
+- **Known-good reference** (reported by the unit's owner, 2026-10-10; not seen by us):
+  this unit, which is on loan, plays as it should with ACID64 on Windows 11 through the
+  WinUSB driver and a USB 2 hub. So a hub is not expected to be a problem, WinUSB is a
+  working route on Windows 11, and the chips, jumpers and capacitors are in a working
+  state. It is also the sound to compare ours against.
+- **One unit as several entries** (say "4U 6581" with only socket 3 set and "4U 8580"
+  with only socket 4): allowed in the first version **[PROPOSED]**. It needs nothing
+  new: two entries with an empty `port` find the same unit, each has its own socket
+  table, and ticking one at a time switches between them mid-tune (`Begin` + snapshot),
+  which compares the chips on any tune. With both ticked, the first drives the unit and
+  the other says so. Driving one unit from two ticked entries at once (a tune mirrored
+  onto two sockets) is p3. **[OPEN]**
+- **Other ways to compare chips**: "Compare with" a profile of the other model moves
+  the tune to the other socket; "Play on" picks among chips of one model (the user's
+  three 6581s).
+- Debug actions (debug builds only): `usbsid:on`, `usbsid:off`, `usbsid:test:<n>`.
+
+#### Modules and data flow
+
+Dependencies: `core/engines` (the tee) ← `core/player` → `core/sidout` ← `hardsid` →
+IOKit (macOS) or `ext::libusb` (Linux, Windows). No libsidplayfp or USB type enters
+`core/sidout`.
+
+| Module | Contents | Links |
+|---|---|---|
+| `src/core/engines` (touched) | Object library `flipsid_engines_tee`: `WriteTeeBuilder`, `WriteTeeEmu`, `sid_write_sink.h` | `ext::sidplayfp`, privately `ext::sidplayfp_internal`, like `flipsid_engines_resid` |
+| `src/core/sidout` (new, `flipsid::sidout`) | `SidRecord`, `SidStream`, `SidStreamWriter`, `SidClock`, `Scheduler`, `SidOutService`, `SidDevice`, `DeviceProvider`, `ClockAdapter`, the silence and reset sequences, `planSockets()` | common (since the stream, #295), log, Threads |
+| `src/hardsid` (new, `flipsid::hardsid`) | `protocol` (codec, status parser), `UsbTransport` with `transport_iokit.cpp` (macOS) and `transport_libusb.cpp` (elsewhere; the only file that includes `libusb.h`), `HardSidDevice`, the provider | sidout; privately IOKit and CoreFoundation on macOS, `ext::libusb` elsewhere |
+| `src/core/player` (touched) | Stream attach and detach, markers, the published SID clock | + `flipsid::sidout` |
+| `src/core/output` (touched) | A null-device open path in `AudioOutput` | |
+| `apps/flipsid/app_sid_out.cpp` (new) | Lifecycle and view glue, shaped like `app_ultimate.cpp` | |
+| `tools/hardsid_probe/` (new) | The bring-up CLI over `flipsid::hardsid`, built with the tests | hardsid |
+
+The USB transport stays inside `hardsid`: it has no second user.
+
+| Thread | New work | Rule |
+|---|---|---|
+| Render | The tee pushes records; markers; publishes the SID clock | Wait-free: no allocation, lock, I/O or log |
+| Worker | Sets `SessionParams::sidTee` (the session owns its sink); asks for the reset when a subtune will start | No device calls |
+| SID-out service (new, one) | `Scheduler::tick()`, all USB I/O, open and close, hotplug | Priority raised like the render thread's (§3). A 2 ms tick while a stream runs; otherwise blocked in the USB host's hotplug wait |
+| UI | Status copies, configuration, notices | Never touches the device |
+
+Flow: tune write → `sidemu::writeReg` (mutes, filter off) → `WriteTeeEmu::write` →
+`SidStream` ring → `Scheduler` (running gate, release rule, `ClockAdapter`, socket map,
+write spacing) → `HardSidDevice::submit` (512-byte packages) → bulk OUT 0x02; the status
+comes back on bulk IN 0x81. The same records can later feed core/sidstate (#167).
+
+`SidDevice` is the boundary between `core/sidout` and a driver: `open`, `close`,
+`submit(ops)`, `flush`, `abort` and `position` (executed device cycles, good to one
+package), each bounded by a timeout and called on the service thread only. A `DeviceOp`
+is `{delay, socket, reg, value}` in device cycles. `Scheduler` is pure logic with the
+time passed in; `SidOutService` is the thread around it, shaped like `UltimateService`.
+`HardSidDevice` has these calls already (#298), as a concrete class over `UsbTransport`.
+The interface is built (#308, `sid_device.h`): besides the six calls it has `poll` (a
+status read), `sentCycles`, `statusSerial`, `queueEmpty`, `stalledUs`, `abortTookUs`,
+`ready` and `socketCount`. `HardSidDevice` stays concrete for the probe;
+`hardsid::HardSidOutput` (`hardsid/sid_device.h`) is the thin adapter the scheduler gets.
+`DeviceResult` and `SubmitResult` moved to `core/sidout`, and `hardsid` aliases them.
+
+#### The write tee
+
+A `WriteTeeBuilder` wraps whichever builder the factory made, so reSIDfp (upstream
+code), reSID and Lankila all work, and the emulation keeps running for the clock, the
+visuals, register reads and local audio. From the headers; not built.
+
+```cpp
+// flipsid/engines/sid_write_sink.h: no libsidplayfp types
+class SidWriteSink {              // called on the thread that owns the session; wait-free
+public:
+    virtual void onWrite(unsigned chip, std::int64_t cycle, std::uint8_t reg,
+                         std::uint8_t value) noexcept = 0;
+protected:
+    ~SidWriteSink() = default;
+};
+std::unique_ptr<sidbuilder> wrapWithWriteTee(std::unique_ptr<sidbuilder> inner, SidWriteSink&);
+sidbuilder& innerBuilder(sidbuilder& maybeTee) noexcept;
+bool teeHealthy(const sidbuilder& tee) noexcept;
+bool teeShadow(const sidbuilder& tee, unsigned chip, std::span<std::uint8_t, 25> out) noexcept;
+```
+
+| Part | Rule |
+|---|---|
+| Chip index | `usedDevices()` at `create()`, as `ReSIDBuilder` does |
+| Inner chip | Taken in `model()` with the real model, through the inner builder's public `lock()`, so reSIDfp builds its tables once. `model()` can't report a failure, so `Session::create()` checks `teeHealthy()` after the load. (Taking it in `lock()` with a placeholder model is simpler but builds the tables twice; the test times both) |
+| `write()` | Stamps the write with `getTime(EVENT_CLOCK_PHI1)`, updates a 25-byte shadow, calls the sink for registers up to `$18` while the session is live, then pokes the inner chip. `sidemu::writeReg` has already masked the data |
+| `read()` | Peeks the inner chip, so OSC3 and ENV3 come from the emulation |
+| Every inner access (write, read, clock) | Carries `bufferpos` in and out: the inner chip's own `write()` and `read()` clock it, and libsidplayfp resets only the outer one |
+| `sampling()` | Forwards, then takes the inner chip's buffer |
+| `reset(volume)` | Resets the inner chip, clears the shadow and sets its `$18` to the volume, which libsidplayfp sets inside the chip, past `write()` |
+| `unlock()`, destructor | Hand the inner chip back through the inner builder: `sidbuilder::remove()` deletes chips without unlocking them |
+| `applyAfterLoad()` | Gets the `innerBuilder()` from `Session::create()`; its `dynamic_cast<ReSIDfpBuilder*>` would miss the tee |
+| Live | The render thread's current session only. Nothing is forwarded from the power-on run, a fast-forward (the same session, on the worker thread) or the incoming session of a crossfade |
+
+Without a USB SID entry there is no tee and the render path is as today. With it the
+output must stay bit-identical; a test gates the player work.
+
+#### Stream and markers
+
+```cpp
+enum class RecordKind : std::uint8_t { Write, Clock, Begin, Snapshot, Sync, End, Stop };
+struct SidRecord { std::uint64_t cycle; RecordKind kind; std::uint8_t chip, reg, value; std::uint32_t arg; }; // 16 B
+struct StreamFormat { std::uint32_t clockMilliHz; std::uint8_t chips; std::array<SidModel, 3> models; };
+struct SidClock { std::uint32_t epoch; bool running; std::uint64_t cycle; std::int64_t hostNs; };
+```
+
+Built (#295, `sid_stream.h`). `SidModel` (unknown, 6581, 8580) is the module's own type:
+`ChipModel` lives in core/engines, which `core/sidout` doesn't see. The player maps one
+to the other, and adapts the tee's `SidWriteSink` to `SidStreamWriter::write()` (#299):
+the sink's cycle is the engine's, and only the player knows the cycle at frame 0.
+
+| Kind | `cycle` | `chip` | `reg` | `value` | `arg` |
+|---|---|---|---|---|---|
+| `Write` | of the write | 0–2 | `$00`–`$18` | data | epoch |
+| `Clock` | rendered up to | | | | epoch |
+| `Begin`, `Sync` | of the snapshot | chips (1–3) | models, 2 bits a chip, chip 0 lowest | | epoch |
+| `Snapshot` | as its marker's | 0–2 | `$00`–`$18` | data | the format's `clockMilliHz` |
+| `End` | the end | | | | epoch |
+| `Stop` | | | | | epoch |
+
+- **The packing** **[PROPOSED]**: the epoch is in every record the scheduler acts on by
+  itself. A format needs 40 bits and a marker's own record has 24 beside the epoch, so
+  the clock rides in the `arg` of the `Snapshot` records, which mean nothing away from
+  their marker. Hence a marker has at least one chip. `readMarker()` unpacks one into
+  `{kind, epoch, cycle, format, registers}`.
+- **A marker goes in whole or not at all** (1 + 25 a chip: 26, 51 or 76 records), so
+  the scheduler can wait for a marker's tail without a timeout.
+- **Epoch 0** is "no `Begin` yet". `begin()` raises the epoch even when its marker finds
+  no room, and stays owed; the retry is another epoch. So the scheduler can meet
+  records, or a `Sync`, of an epoch whose `Begin` it never got: it drops such records
+  and takes such a `Sync` as a `Begin`.
+
+- **Absolute 64-bit cycles**, so a dropped record can't shift the timeline. Stream cycle
+  = scheduler cycle − the cycle at frame 0, taken at the end of `Session::create()`: an
+  exact integer, the same for every engine.
+- **Ring**: `SpscQueue<SidRecord, 16384>` (262,144 B), render thread to service thread:
+  a 150 ms burst at 64,000 writes/s (the worst write rate is unverified). The scheduler
+  drains it into its own bounded backlog (65,536 records); `SpscQueue` has no peek.
+- **A full ring** blocks nothing. Writes are refused while fewer than 128 slots are free,
+  so a marker (up to 76 records with its snapshot) always fits; the writer counts the
+  loss and the renderer sends a `Sync` at its next loop. The epoch also travels in
+  `SidClock`, so even a lost marker can't leave the scheduler on the old tune.
+  - The reserve holds one long marker, not two: a second one before the service has
+    drained (a `Sync` owed twice, a `Begin` right behind a `Sync`) is refused, counted
+    and stays owed (`syncOwed()`, `beginOwed()`). `End` and `Stop` use the reserve too
+    and fail only on a ring with no slot left; the renderer sends those again itself.
+  - `Clock` records keep out of the reserve like writes; a dropped one isn't a loss.
+  - One counter, `lostRecords()`: refused writes plus the records of refused markers.
+- **Counters on the stream**, plain atomics that only go up; each reader keeps the value
+  it last acted on. `requestBegin()` (service) raises the generation, which the writer
+  compares at `beginOwed()`: any `Begin` queued after the request answers it, since each
+  carries the whole state. `requestReset()` (worker) raises the count the scheduler
+  compares.
+- **`SidClock`** is published by the render thread beside `publishPosition()`, through a
+  `TripleBuffer`, so the reader gets one consistent record. `running` is false while
+  the output is paused or held, and until the read position has passed the segment's
+  start by the device latency. There is no "paused" flag of ours to keep in step.
+
+| Marker | Sent by the render thread | The scheduler |
+|---|---|---|
+| `Begin{format}` + 25 `Snapshot` per chip | After `performFlush()` for the new current session; when the unit (re)connects or an entry is ticked (the service bumps a generation on the stream) | New epoch: drops older records, plans the sockets, waits for `running` |
+| `Sync{format}` + snapshot | `endCrossfade()` (engine switch, Compare); after an overflow; when a `SetEnd` revokes a reached end (in `processMessages()`, not at every `clearEnd()`: `park()`, `applyReplace()`, `lend()` and `failCurrent()` call that too, where `Stop` or `Begin` apply) | Same models and clock: writes only what differs from what the chip holds. Otherwise it plans the sockets again, silences those it leaves and writes the whole snapshot to the new ones, without a reset |
+| `End(cycle)` | `reachEnd()` | Drops records after `cycle`; silence when the device gets there. A later `Sync` revokes it, restoring the registers if the silence already ran |
+| `Stop` | `lend()`, `failCurrent()`, the stale branch of `park()` (a `Replace` follows), the stream being detached | The epoch is over: drops its records, aborts, silence |
+| `Clock(cycle)` | `Session::refill()`, after it has counted the chunk's frames | Raises the "rendered up to" bound for filler delays |
+
+- Nothing is sent at an ordinary `park()` (every audio device open or close): the
+  session lives on, and the running gate covers the gap.
+- **Lifetime**: the stream pointer reaches the render thread through the `Attachment`
+  under park, as the ring does; a worker command only switches the tee on for new
+  sessions and recreates the current one. On exit: the service's `shutdown()` (silence),
+  then the player, then the stream. The service's destructor also aborts and silences,
+  bounded, for the `~App` path.
+
+#### The player's side as built (#299)
+
+`Player::attachSidStream(SidStream*)` and `detachSidStream()`, on the UI thread. Both
+park the render thread, like `openOutput()`, and return when it has taken the change.
+
+- **Three holders of the pointer.** The render thread gets it in its `Attachment`. The
+  worker reads `Shared::sidStream` under a mutex, which the UI holds while it changes
+  it: a set pointer means "new sessions get the tee" and is where `requestReset()`
+  goes. So after `detachSidStream()` returns no thread touches the stream.
+- **The sink is the session's**, not the worker's: `SessionParams::sidTee` wraps the
+  builder, and `Session::setSidStream()` (render thread) points the sink at the stream
+  and sets the tee live. The sink subtracts the cycle at frame 0.
+- **Attach with a tune playing**: a session that has the tee joins at once, with a
+  `Begin`. One without is handed back as `Stale` (worker command and render message
+  `AddSidTee`, under a hold the worker takes) and recreated where it was heard, by the
+  code a device change at another rate uses. **Detach** recreates nothing: the session
+  keeps its tee, not live, until the tune's next session.
+- **Markers, beyond the table**:
+  - `Player::stop()` sends no `Stop`: its new session's `Begin` (cycle 0, not running)
+    ends the epoch, as for a load or a subtune change.
+  - `Stop` also goes out at `AddSidTee`, and to the old stream at a detach, with a last
+    clock that isn't running. That one `Stop` is tried once.
+  - `End`'s cycle is that of the frame where the audio ends; the engine has written up
+    to a chunk (5 ms) past it. An `End` is sent again after any `Begin` or `Sync` that
+    follows it while the end stands (a `Sync` for an overflow would otherwise revoke it).
+  - After a crossfade the new session joins once its engine is past the last cycle the
+    old one sent, at most a chunk later, so cycles never step back within an epoch. The
+    `Sync`'s snapshot stands for the writes in that gap.
+  - A marker's cycle is where the engine is, up to a chunk ahead of the first frame
+    still to be played.
+- **`SidClock`**: `hostNs` is `std::chrono::steady_clock`, in ns since its epoch, read
+  when the clock is published. The cycle is `sidCycleOfFrame()` at the read position
+  less the device latency (`StreamMap::locate()`), within the current lineage. Until
+  the device gets there it is the cycle of the lineage's first frame, with `running`
+  false. It never steps back between two flushes.
+  - `running` also needs the ring's flush applied. `park()` publishes it false before
+    it waits, and a paused render thread doesn't sleep until it has published false.
+  - **[PROPOSED]** Not smoothed: the read position moves a device period at a time
+    (10 ms on the null device), so the published cycle does too, against a timestamp
+    that is up to a period newer. The scheduler's device position is dead-reckoned, so
+    this should only move the release bound; not tried on hardware.
+- **Reset requests**: at the start of `Worker::load()` (also one that then fails), for
+  `Stop`, `Restart`, `SelectSubtune` and `StepSubtune`, and in `finishSubtune()` (the
+  advance, the stop after the last subtune, a seek past the end). Not for a seek, a
+  restore after a device change, `AddSidTee` or an engine switch.
+- **Linearity**, measured over 10 minutes at 48 kHz: the engine's cycle count is within
+  0.54 frames of frames × `cyclesPerFrame` on reSID and reSIDfp, 0.63 on Lankila, the
+  same as over the first minute. So `Clock` records need no frame marks.
+
+#### Scheduler, pacing and the running gate
+
+The audio ring stays the only pacer (§2.1): the emulation runs up to 150 ms ahead, in
+bursts, and the scheduler releases its writes against the audible clock. The device
+paces nothing.
+
+| Constant | Value | Meaning |
+|---|---|---|
+| P | 30 ms | Presentation delay: the device executes cycle C when the audible clock reads C + P |
+| D | 100 ms | Device queue target. The first draft's 60 ms was too thin: a busy machine can keep a thread off the CPU longer |
+| Package span | 15 ms or 254 words | About 67 packages/s for sparse music, 125/s for a 16 kHz digi |
+| Pending cap | 8 packages | Send only while the unit then holds at most 8 by its two cursors, the executing one included: the vendor reports busy above 8 of 16. It binds before D at digi rates |
+| Tick | 2 ms | While a stream runs |
+| Stale clock | 50 ms | No fresh `SidClock` while running: silence |
+| Silence | 40,000 cycles (40 ms) + 18 writes a socket | One wait for all sockets; the writes add about 0.6 ms on four sockets |
+| Reset | The silence, unless the chips are silent already; then 15 writes a socket | About 41 ms from the hold when a tune was sounding, under 1 ms after a stop or a pause (arithmetic, not measured) |
+| Reset rate | 1 per 250 ms | Requests while the chips are reset and untouched do nothing |
+| Shutdown budget | 1 s | Abort, silence, close: two transfer timeouts and a poll |
+
+1. **Audible clock**: `(sessionFrame − timelineOffset) × cyclesPerFrame` of the audible
+   segment (`StreamMap::locateAudible()`), for any segment of the current lineage, so
+   it runs on across an engine switch. The render thread publishes it once a loop (every
+   1–10 ms) with a host timestamp; the scheduler extrapolates from that, by 20 ms at most.
+   That frames map to cycles linearly is an assumption; a test checks it over 10 minutes
+   for each engine (below).
+2. **Running gate**: `running` going false (a pause, any hold, a stop, a transition)
+   means abort and silence at once; going true means restore and prime. This one rule
+   replaces separate cases for pause, holds, stop and a lost audio device.
+3. **Release rule**: while running, send the records with
+   `cycle <= min(audible − P + D, rendered)`, then a filler delay up to that bound, so
+   the device's timeline never idles through a silence in the music.
+4. **Backlog and two images**: the scheduler keeps every record until the device has
+   executed it, and two 25-byte images per socket: `tune` (the tune's registers at the
+   device's position) and `chip` (what the chip last got, silence and reset included).
+   After an abort it writes `tune` over `chip`, control registers last, and sends again
+   what the abort dropped. The same restore serves a resume, a seek, a revoked `End` and
+   the return from a stale-clock silence.
+5. **Priming**: an epoch's first package starts with a throwaway `04 EE` (the first
+   delay after idle may not count), then the restore, then the delay that puts its first
+   cycle at audible + P.
+6. **Two-phase start**. *Reset*, while the worker loads: when the worker starts a job
+   that plays a subtune from its start (load, stop, subtune change, restart, the advance
+   at a song end) it bumps a counter on the stream, and the scheduler resets every
+   socket that has a chip set, once: the new tune's `Begin{format}` hasn't arrived, so
+   there is no socket plan to go by yet. The hold has already turned `running` off and
+   started the silence; the reset waits for that silence to finish and doesn't run a
+   second one. *Start*, when `running` goes true: the snapshot (100–300 cycles) and the
+   priming. A seek, a pause and an engine switch never reset: silence, then restore.
+   - **The budget**: from the hold to the first due write there is the load time plus
+     32–42 ms plus the output latency (from the code, not measured), against about
+     41 ms for a reset after a sounding tune. So a reset can still be in flight when
+     `running` goes true. It finishes first; records late by then go out with the
+     minimum gap and are counted. So late writes can occur in an epoch's first package
+     at a tune start; none are expected after it.
+7. **Device position**: dead-reckoned from the priming time and the calibrated clock,
+   and corrected from the status block, which is read only when a package is due
+   (67–125 times a second), not every tick. The cursors move in whole packages, so a
+   reading is good to one package (up to 15 ms); the drift trim allows for that.
+8. **Latency**: the hardware trails the UI's position by P plus the start latency (not
+   measured), constant within an epoch; the status reports it, for sidstate (#167). If
+   #264 shrinks the audio ring below about 120 ms, D − P has to be looked at again.
+
+| Action | On the hardware |
+|---|---|
+| Pause | Abort (if anything is queued) and silence, within one render loop plus a tick (up to about 12 ms: `running` is published once a loop, and `Player::pause()` doesn't wake the render thread). The volume register is left alone |
+| Resume | Restore, send again, prime. Sounding notes restart from their attack (a hardware limit) |
+| Seek | Silence at the hold; the fast-forward isn't live; `Begin` + snapshot at the target. No reset |
+| Stop, subtune, load | Silence at the hold, one reset while loading, the start when `running` returns. A stopped tune leaves the chips reset and silent |
+| Song end | `End(cycle)`, then silence: a release of a few ms, no fade |
+| Engine switch, Compare | `Sync` at `endCrossfade()`; another model or clock plans the sockets again |
+| No audio device, or it is lost | `App::openOutput()` and the device-lost handler open `AudioOutput`'s null device (a new `OpenParams::nullDevice`, with a second miniaudio context), so the ring is consumed in real time and the hardware plays on. Only while a HardSID entry is ticked. A `Backend` swap can't do it: the backend is fixed at construction and the player is bound to one output |
+| Quit | `shutdown()`: abort, silence all four sockets with `$18 = 0`, wait for the queue to empty, close |
+| After a crash | The chips keep their last registers and may drone until the next start, which aborts and resets. `hardsid_probe silence` is the remedy by hand. No USB I/O is tried from a signal handler |
+
+#### The scheduler as built (#308)
+
+`Scheduler` (`scheduler.h`), `planSockets` (`socket_plan.h`) and `SidDevice` are built
+and tested against a simulated unit (`tests/sidout_sim_device.h`); nothing of it ran on
+the hardware yet. `SidOutService`, the thread, is the next section.
+
+- **How the thread drives it**: `configure(config)` (sockets, the unit's clock, pitch);
+  after `SidDevice::open()` gave Ok, `deviceOpened(nowNs)`; then `tick(nowNs)` in a
+  loop, sleeping until `nextWakeNs()` or a hotplug event. State `NoDevice` in `status()`
+  means a device call failed: reopen and call `deviceOpened()` again. `quiesce(nowNs)`
+  on quit (abort, silence on all four sockets with `$18 = 0`); the thread then waits for
+  the queue and closes. `status()` is the scheduler thread's own struct: the service
+  publishes copies.
+- **One tick**: take the stream's records; read the clock and the reset counter; the
+  gate (abort and silence, or restore and prime); release; look at the device.
+- **The timeline**: the scheduler counts the device cycles it hands over ("X"). A prime
+  starts a mapping from stream cycles to X behind whatever is still queued (a silence, a
+  reset): the throwaway `04 EE`, the restore 16 C64 cycles later (so its first write has a
+  whole write gap), then the records through `ClockAdapter`. If something is in flight,
+  the start is put where the device will be when it gets there, and records due before
+  that go out with the write gap alone and count as late.
+- **Reckoned position**: X executed, carried on at the calibrated rate and never past
+  what was sent. A status read corrects it: the device is at the start of the executing
+  package or further, and when that reading has just moved, it wasn't there yet at the
+  read before. So the estimate is good to the time between two status reads (a package).
+- **Drift trim**: the error is reckoned position minus where audible − P maps to.
+  Outside ±500 cycles the tail of the timeline is moved by at most 2,000 ppm of the time
+  gone by, by adding to or cutting delays (never under the write gap). Stated tolerance:
+  one package (15 ms) and a tick. Tested at +560 ppm for 10 virtual minutes (worst error
+  9 ms) and at −700 ppm. **[PROPOSED]**: the two numbers; #316 tunes them on the unit.
+- **Underrun**: the reckoning reaches the end of what was sent while playing; one status
+  read confirms (`queueEmpty`). Counted, and the timeline is primed again without an abort.
+- **Images**: `tune` is kept per chip of the tune (the plan maps chips to sockets),
+  `chip` per socket, plus a third per chip, `head`: the registers after the last record
+  taken from the stream, which a same-format `Sync` is compared with. After an abort the
+  sockets that had writes in flight count as unknown and get the whole `tune` image at
+  the next restore. Frequency registers are always restored, because the adapter starts
+  a timeline with its frequency shadow at 0.
+- **Packages**: the scheduler closes one (a `flush`) when it would span more than 15 ms,
+  splitting a long delay there; when the unit holds less than 15 ms; and after every
+  sequence. The driver closes one at 254 words.
+- **A late write** is one scheduled 1,000 device cycles or more after its own time
+  (1 ms). The write gap alone delays a burst by less. **[PROPOSED]**
+- **Landing accuracy**: a write lands at audible + P to within the write gap: a filler
+  delay can end 1–5 cycles before a write, which then waits a whole gap. Tested to 7
+  cycles (PAL and NTSC, a digi's 12,000 writes a second).
+
+Where it differs from the text above, or decides what that left open:
+
+| Item | Built | Why |
+|---|---|---|
+| `Sync` with another format **[PROPOSED]** | Like a `Begin` in the same epoch, when it is read: abort, silence the sockets that sounded, plan again, restore from the snapshot. No reset. Up to D of queued sound is cut and the restore waits for the 40 ms silence | "Silences those it leaves" in mid-timeline needs a second silence path with its own 40 ms wait inside the tune's timeline. An engine switch that changes the model is rare |
+| `End` inside what is already queued **[PROPOSED]** | Nothing is recalled: the tune plays to the end of what was queued (up to D − P past the end), then the silence. Records after the end stay in the backlog unreleased, so a revoking `Sync` finds them in order | The player sends `End` when the *renderer* reaches the end, 150 ms before it is audible, so the end is normally ahead of the queue. A recall would cost an abort and a restore, which restarts the notes |
+| Reset inside 250 ms of the last one **[PROPOSED]** | The request waits for the interval; if the tune starts first, the start takes the request with it (counted as skipped) | A reset that held the start back would make late writes; the chips were reset a moment ago |
+| Reset with no hold before it | Waits until the gate shuts; it never interrupts a playing tune | The worker's hold comes first by design |
+| Backlog full (65,536) | The record is dropped and counted, and the render thread is asked for a `Begin` once | The registers are no longer the tune's; a snapshot puts that right |
+| A tune with no socket to play on | Its records are drained and dropped, state Idle | Nothing would take them out of the backlog |
+| Device open or reopen | The scheduler asks for a `Begin` itself (`requestBegin()`), and drops every record until one arrives | It holds nothing of the tune |
+| Configuration change while playing | Abort, silence, and a `Begin` is asked for | The plan and the adapter belong to the old settings |
+| Tick **[PROPOSED]** | `nextWakeNs()`: 2 ms while primed or anything is in flight; 10 ms while an epoch is held (paused) or ended; 50 ms with nothing to play | The stream has no wake-up, so a pause is polled. 10 ms keeps a resume inside P; 2 ms for hours of pause would cost power |
+| Abort timing | `abortTookUs()` moves the reckoning's start: the abort block and its poll take 6–12 ms inside one tick | Otherwise the silence behind it is taken to start that much too early |
+| Wedged unit | `stalledUs()` of 500 ms or more: state `NoDevice` with `wedged` set | The table in "Failures" |
+| Shutdown | `quiesce()` skips the abort block when nothing is in flight by the reckoning | No USB traffic for an idle unit |
+
+Not covered yet: a start latency (bulk OUT to execution) is taken as 0 and left to the
+trim; `planSockets` has no "Play on" (#313); a re-prime after an underrun rewrites the
+frequency registers, which is inaudible but shows in a register trace.
+
+#### The service as built (#262)
+
+`SidOutService` and `DeviceProvider` (`sidout/sid_out_service.h`), the HardSID provider
+(`hardsid/provider.h`), `chooseSidOut()` (`apps/flipsid/sid_out_config.h`) and
+`apps/flipsid/app_sid_out.cpp` are built, and tested with a fake provider, the simulated
+unit and a real `Player` on the null audio backend (`sidout_service_test.cpp`).
+**Nothing of it ran on the hardware yet**: checklist step 15 is its first contact.
+
+| Call | Thread | Does |
+|---|---|---|
+| `SidOutService(provider, onChange, clock)` | UI | Allocates the stream. No thread, no USB |
+| `start()` | UI | Starts the thread, which blocks until a configuration is active |
+| `stream()` | any | The `SidStream` the player gets; it lives as long as the service |
+| `setConfig({active, id, name, port, scheduler})` | UI | The ticked entry, or none |
+| `status()` | any | A copy: state, message, the unit's description, `SchedulerStatus`, lost stream records, opens, the measured clock |
+| `shutdown(budget = 1 s)` | UI | Abort, silence on all four sockets with `$18 = 0`, the wait for the queue, close; joins the thread. The destructor calls it |
+| `DeviceProvider`: `start`, `stop`, `find(port)`, `failureText`, `wait(ns)` | service | The USB host, the unit as a `SidDevice`, and the hotplug wait |
+| `DeviceProvider::wake()` | any | Ends a `wait()` |
+
+- **The provider** makes the USB host in `start()`, on the service thread: the IOKit
+  host and its transports are bound to the run loop of the thread that uses them.
+  `find()` reads the host's device list (cached descriptors, nothing opened) before
+  every open, so an absent unit costs no open, and a UPlay or Uno is reported "isn't
+  supported yet". One transport, `HardSidDevice` and `HardSidOutput` are kept and
+  reopened; another `port` makes new ones, and the service a new `Scheduler` (bound to
+  its device).
+- **The loop**: take a configuration change; open if it is time; `tick()`; publish the
+  status; `wait()` until `nextWakeNs()`. Not open, it waits a second at a time (the
+  host's own waits are 250 ms at most, because IOKit's `wake()` only stops a run loop
+  that is running and can be lost). The clock is `steady_clock`, the one the player
+  stamps `SidClock::hostNs` with.
+- **States**: Inactive, Not connected, Opening, Ready, Playing (the scheduler is
+  Starting, Playing or Ending), In use, Failed, as in "Device model". Each change is
+  logged and calls `onChange`.
+
+| Event | The service |
+|---|---|
+| No unit in the list | Not connected. Tried again on a hotplug arrival, and every 2 s (a list read, no open): an arrival between the list and the first wait would be missed otherwise |
+| `open()` says in use | In use. Tried again when the configuration changes, on an arrival and when a tune starts (the stream's reset counter, seen within a second). Never by time |
+| `open()` fails, or the scheduler reports `NoDevice` (a failed call, or wedged) | Failed with the driver's reason (wedged: "not responding: switch the HardSID off and on"). Reopened after 250 ms, 1 s and 4 s, then no more until an arrival, a tune start or a configuration change. A unit that stayed open for 10 s starts that count again **[PROPOSED]** |
+| Unplugged while playing | The next device call says `Gone`: Not connected. While nothing plays the scheduler calls nothing, so a hotplug "left" makes the service read the status once |
+| Other sockets with a chip, or another port | Silence, close, the whole open sequence again: the open resets only the sockets it is given |
+| Another clock or pitch mode | `Scheduler::configure()`; the unit stays open |
+| No socket has a chip | Failed, "no socket has a chip set", with no USB at all **[PROPOSED]** (a state of its own may suit the row better) |
+| Unticked, or quit | `quiesce()` until it reports Ok, then status reads every 3 ms until the queue is empty, then close: about 45 ms on the simulated unit. Past the budget it closes anyway and logs that the silence wasn't confirmed. One transfer timing out (250 ms) can run over the budget |
+
+- **The log** (the service thread writes it; it is not a real-time thread): every state
+  change; the open with the unit, its sockets and clock; each tune's socket plan; each
+  scheduler state change; while a tune plays a line every 5 s with the measured clock,
+  the queue in ms, drift, trim and the counters; and a warning when late writes,
+  underruns, backlog overflows, timeouts or lost stream records moved, once a second at
+  most.
+- **The measured clock**: device cycles between two steps of `position()` over the host
+  time between them, within one primed timeline (an abort, a prime or an underrun
+  starts over). A position is good to one package, so the figure is good to 0.1 % after
+  about 30 s: what checklist step 15 reads.
+- **The app** (`app_sid_out.cpp`): nothing exists while no entry is ticked: no USB
+  host, no thread, no stream, no tee. `applySidOutDevices()`, after the audio starts and
+  before the first tune loads, makes the service for the first ticked entry, attaches
+  its stream to the player and sets the configuration; the service then stays until
+  quit. On quit: `shutdown()` right after the Ultimates', then the player, then the
+  service with its stream. `~App` does the same.
+- **Switching it on before the Output tab exists (#309)**: by hand in `settings.json`
+  (`docs/hardsid-usb.md`, "Trying it in the app"), read at startup. Debug builds have
+  the actions `usbsid:on` and `usbsid:off`, which tick every entry. No command-line
+  switch: the command line has none for any setting.
+- **Pause and seek** are off while an entry is ticked, as "Device model" says, through
+  `App::sidOutActive()` beside `ultimateActive()`. The tooltips still name the Ultimate
+  only (#309).
+
+Where it differs from the text above:
+
+| Item | Built | Why |
+|---|---|---|
+| When the service starts **[PROPOSED]** | With the first *ticked* entry, not the first entry | An entry that isn't ticked only watches for its unit, and nothing shows that before the row exists (#309) |
+| Which entry plays **[PROPOSED]** | The first ticked one, whether or not its unit is there; the others are named in the log | "The first whose unit is present" needs a find per entry; with one unit it is the same |
+| `onChange` | The app passes none | Nothing in the UI reads the status yet (#309) |
+| Priority | `QOS_CLASS_USER_INTERACTIVE` on macOS, `THREAD_PRIORITY_HIGHEST` on Windows, a copy of the render thread's few lines | No shared helper exists |
+
+Left to their tasks: the rows, editor, Test buttons, health line, the id generator for
+both lists and the texts that name both kinds (#309); lifting the pause and seek gate
+(#310); `clockPpm` from the probe and the pitch option in the UI (#311: both settings
+work already); the unplug notice and pausing the player, sleep, App Nap and the null
+audio device (#312), so today a tune needs a running audio device to play on the unit;
+`playOn` (#313: stored, not used).
+
+#### Protocol as we will implement it
+
+"Both" is the vendor-derived code and the capture; "Ours" is this design's own choice;
+"Measured" is the user's unit on 2026-10-10 (`docs/hardsid-bringup-log.md`).
+
+| Item | Value | From |
+|---|---|---|
+| Identity | VID 0x6581; PID 0x8580 (4U), 0x8581 (UPlay), 0x8582 (Uno) | Vendor code, the driver's `.inf` |
+| Descriptors | bcdUSB 2.00 at full speed, class 0xFF/0x00/0xFF, 1 configuration, interface 0, bcdDevice 0x0001, no serial string, self-powered, 210 mA | Capture |
+| Endpoints | Bulk OUT 0x02 and bulk IN 0x81, 64-byte packets. Isochronous 0x04 and 0x83 unused | Both |
+| Word | 2 bytes: data, then command | Both |
+| SID write | `command = (socket << 5) \| reg`, socket 0–3, reg 0x00–0x18 | Both |
+| Delay | 0: nothing. Below 256: `n EE`. Low byte 0: `hi EF`. Otherwise `hi EF` then `lo EE`. At most 65,535 a pair; longer delays are split | Vendor code |
+| Delay floor | Every `EE` word we send is at least 4 cycles, split remainders and the low word of a hi/lo pair included: 1–3 cycles are sent as 4 (0x0102 becomes `01 EF 04 EE`, not `01 EF 02 EE`) and the padding is repaid from later delays | Ours, from the vendor notes: "never use delays shorter than 4 cycles" |
+| Write floor | The whole delay before a write is at least 6 cycles: 1–5 are sent as 6 and repaid like any padding. `ClockAdapter` keeps writes 6 device cycles apart, so the encoder's rule is a backstop | Measured (runs 14–16): 4 cycles and a write run as 6, 5 as 6, 6 and more exactly; a delay word with no write after it is exact from 4; `01 EF 04 EE` and a write is exact |
+| Write gap | At least 4 device cycles between writes, whatever the sockets: all four share one timeline | Vendor notes |
+| Package | 512 B, one slot of the device's ring. A hi/lo delay pair never straddles two | Both |
+| Shape A | Up to 254 words, one `FF FF`, zeros | Ours. The vendor flushes a part-filled buffer this way, but rarely |
+| Shape B | Exactly 256 words and no `FF FF`: delays are split into words of 4 cycles or more to fill it (so 1,024 cycles at least) | Ours |
+| First word | Never `FF FF`, except in the two blocks below: at the start it is a command (`FF FF 00 00` means "set mode 0"), elsewhere an end marker | Vendor code |
+| Mode block | `FF FF 01 00` + zeros; poll the status word at 0x1E for 0x0081. Skipped when `(sysMode & 0x0F) == 1`. When it is sent and `pkgCount != 0`, the abort goes first: the vendor's `setmode` aborts before the block, so a mode block never enters a queue that isn't empty | Both. Measured: 0x0081 read 3.2 ms after the block |
+| Abort | `FF FF FF FF` + zeros, **only when `pkgCount != 0`**; then poll `pkgCount` to 0, with a timeout. `pkgCount != 0` means "something was received since the last abort or mode block", so an idle warm unit gets the block too | Both. Measured: 0xFFFF at once, 0 after 6–12 ms, the mode stays 0x0081, harmless on an idle unit |
+| Status (64 B, little-endian) | 0x18 `pkgCount`, 0x1A `playCursor`, 0x1C `circBuffCursor` (both 0x2000–0x3E00, in steps of 0x200), 0x1E `sysMode` | Both |
+| Status, what the words mean | `pkgCount`: a **running count** of packages received since the last abort or mode block; it never goes down by itself. `playCursor`: the slot of the package that is **executing, or was executed last** (it stays there when the unit runs empty). `circBuffCursor`: where the next package lands; it moves at once. A cold unit reads both cursors 0x2000; a unit that ever received anything reads one slot apart when idle, for good. The abort block takes a slot itself, and after the mode block on a cold unit `play` read 0x3E00 with `circ` 0x2000 | Measured (runs 5–10). The first draft took `pkgCount` for the packages pending, and run 6 stopped at 8 for good |
+| Packages in the unit | `((circ − play) & 0x1FFF) / 0x200`, the executing one included. 1 means "one executing, or none": only time tells those apart | Measured |
+| Device ring | 8,192 B = 16 packages. Free: `play < circ → play + 0x2000 − circ`; `play > circ → play − circ`; equal → 0x2000, so full reads as empty | Vendor code |
+| Fill rule | Send `n` packages only while packages in the unit + `n` ≤ 8 (the vendor's busy threshold), never while `pkgCount` reads 0xFFFF, and while the queue is under D. A 2,048-byte transfer is four packages: only with 4 or fewer in the unit. An idle unit counts as holding one, and the first package takes that place | Ours, on the measured cursors (changed 2026-10-10; it went by `pkgCount` ≤ 7) |
+| Reckoning | Each package sent gets an end time on the host clock as if the unit ran at 1 MHz. It tells an idle unit from one executing its last package ("queue empty" is at most one in the unit and nothing pending by the reckoning), and it is a second fill limit: nothing is sent while 8 are pending by that count. The cursors' distance is taken modulo the ring, so a status that read low couldn't otherwise be told from room (item 17). On by default; `OpenParams::reckonGuard` (added with #298). Every status read corrects the end times by the cursors, since the unit isn't at exactly 1 MHz: later without limit when it is behind, earlier by at most 1/128 of the time since the read before (2 ms at most) when it is ahead, so one wrong status can't talk the limit away (added 2026-10-10; shown by tests, not on the unit). The count starts from nothing at every claim: a unit that was power-cycled while closed shows only as a fresh device, and an old count of 8 against a unit that reads empty would hold the open sequence's reset back | Ours |
+| Partial send | A transfer that stops after 1–511 bytes: send exactly the rest of that package. If that fails: Failed, close, and reopen with the whole open sequence. A transfer that reports its whole length is complete whatever its result (a timeout can fire as the last packet is acknowledged), so the rest is never empty: no zero-length packet is ever sent, since no source shows what the unit does with one. Whether macOS needs a clear-halt after a timeout is unverified | Ours |
+| Timeouts | 250 ms a transfer, 500 ms a poll loop, 2 ms between two polls. Reading and setting the configuration and the claim have none: neither libusb's calls nor IOKit's take a timeout (#298) | Ours |
+| Vendor-shape flush | Full packages go four to a 2,048-byte transfer; a flush sends what is closed as a shorter transfer (512–1,536 bytes) with no padding. What the vendor pads a flush with is unknown (#298). A flush at 255 words is filled to 256 as in shape B, so `FF FF` is never a package's last word (item 1 below: it may swallow the word after it) | Ours |
+
+- **Which shape**: the probe decides (checklist step 6). Shape A first. If it misbehaves
+  at our rates, shape B; if that does too, the vendor's way: 2,048-byte transfers with
+  `FF FF` only on a flush, and a larger P and D. The codec has all three from the start.
+- **Opening**: read the configuration and set it to 1 only if it isn't; claim interface
+  0 (never detach a kernel driver; `ACCESS` means another program has it and isn't
+  retried, and neither is `BUSY`, which Linux reports for the same thing; any other
+  claim error is tried 3 times, 20 ms apart: #298); read the status; if the mode isn't
+  1, abort when `pkgCount != 0` and then send the mode block (the vendor's order; changed
+  2026-10-10 after a review, the first draft sent the mode block first); abort if
+  `pkgCount != 0` (still, or with the mode set already); reset every socket that has a
+  chip set. The reset is tried again after Busy or a lone timeout, for the 500 ms of a
+  poll loop.
+- **Silence and reset are our own** (user decision, 2026-10-10), derived from how the
+  SID works, so the binary stays GPL-2.0-or-later. Not tried by ear yet:
+  - *Silence*, per voice: attack/decay and sustain/release to 0 (the fastest rates: a
+    release of about 6 ms), then the control register with only its gate bit cleared,
+    so the envelope ramps down instead of clicking. 40,000 cycles later: frequency 0
+    and control 0, which stops a 6581 leaking the waveform at envelope 0. The volume
+    register `$18` is left alone, because a volume step clicks on a 6581; it is zeroed
+    only on quit and when a unit is opened.
+  - *Why 40,000 cycles*: the envelope's rate counter has 15 bits, so after a rate
+    change it can run up to 32,768 cycles before it matches again (the ADSR delay bug);
+    plus about 6,000 for the release, rounded up.
+  - *Reset*, once per new subtune: the silence, unless the `chip` image says the
+    socket is silent already (after a stop or a pause, or because the hold has just run
+    it); then per voice the test bit (`$08` in the control register), which zeroes the
+    oscillator so that every start has the same phase, as the emulation's has; pulse
+    width and the filter registers `$15`–`$17` to 0; control 0. That is 15 writes a
+    socket.
+  - *Why no second wait*: the test bit zeroes the oscillator at once, and it stays set
+    for the 9 pulse-width and filter writes anyway (72 cycles or more). The one thing a longer
+    hold could do is restore a noise register that a tune locked, and by reSID's model
+    that takes about 58,000 cycles on a 6581 and 9.8 s on an 8580: too long for a tune
+    start. So a locked noise register isn't restored. (The draft waited another 40,000
+    cycles here, which bought nothing and made the reset 80 ms or more.)
+  - Registers `$19`–`$1F` are never written, by flipSID or by the probe; writes are 8
+    cycles apart; neither sequence is pitch-corrected.
+  - Using ACID64's sequences instead is a possible later option (#307). ACID64 is
+    GPL-3.0-or-later, so that has a licence question to settle first.
+
+**To verify on the hardware** (Open questions points here; 17 items). **Answered** marks
+what the runs of 2026-10-10 settled; the rest is open:
+
+1. `FF FF`: an end marker, or an escape that swallows the next word, even across packages.
+   **Answered**: an end marker in shape A (`FF FF`, then zeros), 1,000 packages (run 9).
+   `FF FF` as a package's last word was never sent.
+2. Shape A at 67–125 packages a second: a third-party note reports a wedge that only the
+   power switch cleared, with repeated `FF FF` padding. **Answered for 5 s**: 200
+   packages a second, no wedge (run 9). The 60 s and 10 min runs are open.
+3. The cursor step (0x200 in the capture, 0x100 in third-party notes); what `pkgCount` counts.
+   **Answered**: 0x200 a package; `pkgCount` is a running count of packages received
+   (runs 6–8).
+4. Whether a status read is live, or a packet armed earlier. **Answered**: live; a read
+   right after a send shows `circBuffCursor` moved (run 7).
+5. Underrun: notes hang, timing resumes, nothing wedges.
+6. Abort: its time, and the mode afterwards. Never sent to an idle device.
+   **Answered in part**: 6–12 ms until `pkgCount` reads 0; the mode stays 0x0081; an
+   idle unit takes it without harm, and gets it at nearly every open (runs 8, 10).
+   Cutting a sounding note with it is open (step 10).
+7. Whether the first claim needs `SET_CONFIGURATION` (libusb's Darwin claim sets it
+   itself), and whether setting it resets the unit. **Answered for macOS**: a cold unit
+   is unconfigured and needs it once; the setting outlives the close (runs 2, 3).
+   Whether setting it again resets the unit is open: we never do.
+8. No "arming" writes for MOS chips: the capture's are ACID64's ARMSID and FPGASID setup.
+   **Answered for 6581s**: sockets 1 and 2 sounded with none (run 11). The 8580 in
+   socket 4 wasn't heard yet.
+9. That the SIDs run at 1 MHz, and this unit's offset in ppm. Open: run 9's figure isn't
+   a measurement (`docs/hardsid-usb.md`, "Run 9's clock figure").
+10. Whether a delay command costs a cycle itself; whether the first delay after idle counts.
+    One hint, unverified: the play cursor left the first package after an abort (one
+    5,000-cycle delay) within 1.2 ms (run 9). The priming's throwaway `04 EE` covers it.
+11. ~~Whether 4 cycles between writes is enough, or 8.~~ **Measured (runs 14–16): 6.**
+    A delay and its write take 6 cycles at least; closer writes put the unit behind by
+    the difference (2 ppm of tempo per write a second at 4 cycles). Whether a second
+    write 4 cycles after the first is *lost* is a different question, still for `gap`.
+12. The start latency, from the end of a bulk OUT to execution.
+13. The 40,000-cycle settle, and whether a reset between tunes is needed at all.
+14. Whether notes drone on after an unplug, or while the Mac sleeps (the unit has its own
+    supply).
+15. Status bytes 0x12 (0x2000) and 0x16 (0x07D0), and the echo at 0x20–0x3F. 0x12 and
+    0x16 never changed. 0x20–0x3F fit the first 32 bytes of the ring's first slot in
+    every dump (0xFF when cold and after an abort): inferred, not tested on purpose.
+16. Which channel each socket is on (manual: SIDs 1 and 3 right, 2 and 4 left). Not
+    checkable on the user's speaker; it needs headphones.
+17. **Not tested**: a bulk OUT to a full ring. The fill rule never gets there, and it
+    could execute garbage as writes, or wedge.
+
+#### Clock, tempo, pitch and drift
+
+- **Device clock**: 1 MHz, fixed, with no command to select another. Not measured on the
+  user's unit yet (step 12). The capture
+  measured 999,718 delay cycles a second (−282 ppm) on someone else's unit: a rough
+  figure, from 42 packages over 7.8 s with single packages between 984,000 and
+  1,002,000. So the
+  device's `clockHz` is a **calibrated value**, 1,000,000 × (1 + ppm/10⁶), with the ppm
+  stored per entry and seeded by the probe. That the SIDs' clock pin runs at the same
+  rate as the delays is unverified.
+- **Tempo is always corrected**: `deviceCycles = c64Cycles × clockHz / c64Hz`, with an
+  exact 64-bit fractional accumulator. Uncorrected, the device would get through PAL
+  time 1.5 % faster than the emulation makes it.
+- **Pitch correction**, an option, on by default: `Fn' = min(0xFFFF, round(Fn × c64Hz /
+  clockHz))`, from the exact rationals (PAL 17,734,475/18, NTSC 14,318,180/14).
+
+| Clock | Hz | Delay factor | Frequency factor | Pitch uncorrected |
+|---|---|---|---|---|
+| PAL | 985,248.611 | × 1.0149723 | × 0.9852486 | +25.73 cents |
+| NTSC | 1,022,727.143 | × 0.9777779 | × 1.0227271 | −38.91 cents |
+
+- **How**: a 16-bit frequency shadow per voice. When the scaled high byte changes: high
+  byte, 6 cycles (the write floor), low byte; the 6 cycles are repaid like any padding.
+- **Check values** (arithmetic): PAL A4, Fn 7493, becomes 7382, which is 440.00 Hz at
+  1 MHz; uncorrected it is 446.6 Hz. NTSC Fn 64079 maps to 0xFFFF; higher values clamp.
+- **"Raw registers"** (correction off): the tune's own values, sharp or flat as above.
+- **Not corrected**: envelope rates (PAL 1.5 % fast, NTSC 2.2 % slow); the ADSR bug and
+  hard-restart timing relative to the writes; test-bit and oscillator-phase digis; the
+  brief wrong pitch between the two frequency bytes; up to 1 LSB of rounding.
+- **Right with correction on**: the filter cutoff relative to the notes, pulse width,
+  noise pitch, the `$D418` digi sample rate.
+- **Drift** (in the first version): the audio device's clock and the 4U's crystal
+  differ. The scheduler compares where the device should be (audible − P) with where
+  its status says it is, and trims the next delays by a bounded amount, in **both**
+  directions, ignoring errors inside one package. The calibrated ppm keeps that trim
+  small; a later task (#316) only tunes it. Every `Begin` and every underrun primes
+  again.
+- **Native 1 MHz** (cycle-exact, PAL tempo +1.5 %) doesn't fit ring pacing. **[OPEN]**
+
+#### Sockets, chips and profiles
+
+- **Nothing detects the chips**, in any source: the user sets each socket to 6581, 8580
+  or not used (empty, or not cabled). A new entry has all four unset and can't play
+  until they are set. The user's unit: 6581, 6581, 6581, 8580 (user decision,
+  2026-10-10).
+- **Outputs**, from the manual (read through a summariser, not checked word for word):
+  the mixed output is a mono sum of all SIDs; dry jack 1 carries SID 1 on the right and
+  SID 2 on the left; dry jack 2 carries SID 3 on the right and SID 4 on the left.
+- **`planSockets(chips, sockets, playOn)`**, a pure function giving each chip's socket,
+  and warnings. The first step is built (#308) as `planSockets(chips, sockets)`: it
+  plays on one pair, the first of 1+2 and 3+4 that has a socket set, and has no
+  `playOn` yet (#313 adds it). A chip of an unknown model takes the lowest unused socket
+  and is no mismatch. The full rules:
+  1. One chip: the fixed "Play on" socket; otherwise the lowest socket of its model;
+     with none of its model, the lowest set socket, with a "model mismatch" warning.
+  2. Two chips: both sockets of one jack (1+2 or 3+4) when the models allow, with chip 1
+     on the left one (socket 2 or 4), as in the emulation's stereo mix. On the mono
+     output the order makes no difference.
+  3. Otherwise each chip, in creation order, takes the lowest unused socket of its
+     model, then any other unused socket with a "model mismatch" warning.
+  4. More chips than sockets: those that fit play, the rest are dropped, and a 30 s
+     notice says so. The tune isn't skipped.
+- **In two steps** (the user, 2026-10-10: two SIDs at a time first). First the plan for
+  one cabled pair: rules 1, 3 and 4 on two sockets, which covers mono and 2SID tunes.
+  Then the general plan (#313): all four sockets, the pair preference, 3SID tunes and
+  "Play on".
+- **On the user's unit now** (corrected 2026-10-10): sockets 1 and 2 (both 6581) are
+  heard, and 3 and 4 are set to "not used" while their jack has no plug. A 6581 tune
+  plays on socket 1; an 8580 tune has no match and plays on a 6581 with the mismatch
+  warning, until the plug is moved (then 3 = 6581 and 4 = 8580 are heard, both models).
+  What follows describes that other jack: A 6581 tune plays on socket 3 and an
+  8580 tune on socket 4, its only match, so both models are heard without replugging. A
+  2SID tune takes both: its first chip gets the socket of its model and the second is
+  mismatched, with the warning. A 3SID tune plays two chips and drops the third. With
+  the plug moved to the other jack (1 and 2 set, 3 and 4 not used): 6581s only, a 2SID
+  6581 tune on both, and 8580 tunes mismatched.
+- **Left and right** can't be judged on the user's speaker, so the probe plays one
+  socket at a time and names it.
+- **Profiles**: the profile's model picks the socket, through the forced chip model. No
+  new profile field in the first version; a per-profile socket can follow #189.
+
+| Profile or output setting | On SID hardware |
+|---|---|
+| Model | Used: picks the socket |
+| Filter on/off | Used: the masked `$17` reaches the chip |
+| Clock (global, or the header's) | Used: the tempo and pitch factors |
+| Engine and its values, chip preset, sampling, dither, passband, external filter | Ignored; they still shape the emulation |
+| Digi boost, gain, the stereo mix | Ignored |
+| Volume and Mute | Ignored |
+
+#### USB transport and per-platform setup
+
+- **macOS uses IOKit directly, not libusb** (decided 2026-10-10 after run 3; §10).
+  libusb 1.0.30's interface claim panicked the macOS 26.6.2 kernel with the 4U: a data
+  abort in IOUSBHostFamily at `GetEndpointPropertiesV3`, which libusb calls for every
+  endpoint when it claims an interface (run 0). `src/hardsid/transport_iokit.cpp`
+  implements the same seam (`UsbTransport`, `UsbHost`) on IOUSBLib:
+  - No pipe property query of any kind; pipe numbers come from the order of the
+    endpoint descriptors (pipe 1 = 0x81, pipe 2 = 0x02). This must stay so.
+  - Asynchronous transfers with kernel timeouts, so a timed-out send still reports its
+    byte count (the partial-send rule).
+  - The device list comes from IOKit's cached descriptors and opens nothing; only the
+    HardSID is ever opened. Matching is on every USB device with the vendor checked by
+    us (a dictionary with `idVendor` alone finds nothing).
+  - `FLIPSID_USB_JOURNAL=<file>` journals every IOKit call with a full sync, as a crash
+    trail for bring-up; never on a playing path.
+  - So the macOS binary doesn't link libusb. Which endpoint the query fails on, and
+    whether other macOS versions panic too, isn't known.
+- **libusb 1.0.30** on Linux and Windows, LGPL-2.1-or-later, linked statically
+  (approved: user decision, 2026-10-10). Tag `v1.0.30`, commit `87a5563`,
+  cloned into `lib/libusb/` and pinned in both fetch scripts from the user's mirror
+  `extlib/libusb` (rows added 2026-10-10).
+- **Done** (#291, 2026-10-10): the wrapper `lib/cmake/libusb/CMakeLists.txt` (target
+  `ext::libusb`) with one hand-written `generated/config.h` that picks the platform per
+  compilation (the universal build compiles both slices in one configure); logging off;
+  the root `CMakeLists.txt` entries; a note in `lib/info.txt`; the size measurement
+  (below). Built on macOS only, arm64 and x86_64.
+- **Still to do**: the externals named in `tests/smoke_test.cpp` and the inert
+  `.gitlab-ci.yml`. The licence notice comes with #243. Not libusb-cmake (a community
+  build that vendors libusb and checks at configure time), and no system package.
+
+| Platform | Sources beside `core.c descriptor.c hotplug.c io.c strerror.c sync.c` | Link | User setup |
+|---|---|---|---|
+| macOS (no libusb: `transport_iokit.cpp`) | The wrapper still compiles `os/darwin_usb.c os/events_posix.c os/threads_posix.c`, unused | IOKit, CoreFoundation | None: a vendor-class device and an unsandboxed app (verified on macOS 26.6.2). Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
+| Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (unverified on a distro) |
+| Windows (not compiled yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
+
+Read in libusb 1.0.30's source, not run. The Darwin rows no longer describe flipSID on
+macOS; they stay as the record of what libusb would do there:
+
+| Fact | So |
+|---|---|
+| The Darwin backend starts a thread of its own at init (`org.libusb.device-hotplug`), blocked in a run loop | One more reason to initialise libusb only when an entry exists |
+| Hotplug callbacks can fire inside a synchronous bulk transfer, on the service thread | A callback only sets a flag; the thread acts on it afterwards |
+| `libusb_open` succeeds while another process holds the device; the refusal comes at the claim, as `LIBUSB_ERROR_ACCESS` | "Opened" doesn't mean "available"; `ACCESS` isn't retried |
+| On Darwin a bulk transfer that times out reports the bytes it did send, and cancelling aborts the whole pipe | The partial-send rule |
+| `libusb_interrupt_event_handler` wakes the event wait; it probably doesn't cancel a synchronous transfer (unverified) | The 1 s shutdown budget |
+| The only entitlement libusb looks at is for capture and detaching a kernel driver | We use neither |
+| A BOS descriptor is for bcdUSB 0x0201 and up; the 4U says 2.00 and is full speed, where the request would stall | We never send it |
+| On Darwin, when libusb finds a device (at init, and on every hotplug arrival) `darwin_cache_device_descriptor()` opens it (`USBDeviceOpenSeize`), asks for its device descriptor by a control request with one retry, unsuspends it if that fails, sets configuration 1 if the descriptor looks invalid, and closes it. Every device on the bus, a HardSID included. Whether IOKit puts the request on the wire or answers from its cache is unverified | Starting libusb is not "no contact" with the unit: `probe list`, the second process of step 3 and a list made while another program streams all do this. One more reason to initialise libusb only when an entry exists; the probe's texts say so |
+| On Darwin `libusb_get_configuration` returns the value cached when the device was found | In a long-lived process (#262) "set it only if it isn't 1" can go by a stale value, and send `SET_CONFIGURATION` to a unit another program has configured meanwhile, or skip it for one that lost its configuration. To settle with the service |
+| On Linux a transfer that libusb cancels on a timeout can still complete in full (`linux_usbfs.c`, the surplus-data path), and Darwin adds a timed-out transfer's bytes | A timeout may report the whole length: that is a complete send, not a partial one |
+
+**Size** (measured 2026-10-10, Release, arm64, from the probe's link map with
+`-dead_strip`): libusb 45,237 B, `flipsid::hardsid` 15,977 B, `flipsid::sidout` 3,572 B,
+so about 65 KB per architecture for what exists; the scheduler, the service, the tee and
+the UI come on top. The earlier estimate was 120–140 KB (§2.5). Details in
+`docs/hardsid-usb.md`. Measured before the IOKit transport: on macOS libusb's 45 KB goes
+and that transport comes instead (not re-measured).
+
+#### Failures
+
+| Event | Seen by | Result |
+|---|---|---|
+| Unplugged mid-tune | `Gone` from a transfer, or the hotplug flag | Not connected, with a 30 s notice: "re-plug it, or switch it off if a note still sounds". The player pauses only when nothing else is audible (local output off and no Ultimate active); otherwise the rest plays on. A re-plug joins with `Begin` + snapshot |
+| Wedged device | 3 timeouts in a row, with status reads and sends counted separately (a unit that answers its status while refusing every package is wedged too: #298); or more than one package in the unit with a still play cursor for 500 ms (an idle unit's cursor rests for good, so one package doesn't count), which the device only measures (`cursorStillUs()`) and the scheduler judges, since only it knows how long its packages are | Failed: "not responding: switch the HardSID off and on" (third-party notes: only the power switch recovers it) |
+| In use | `ACCESS` at the claim: another program, or a second flipSID | In use. Tried again when the entry is ticked, on a re-plug and at a tune start. Never hangs |
+| Stream overflow | A refused write | Counted, `Sync`, shown in the health line |
+| Late write | A record older than the device's position | Sent with the minimum gap; counted |
+| Stale clock | No fresh `SidClock` for 50 ms while running | Silence; restore when it returns |
+| System sleep | The OS's will-sleep notice (macOS: `IORegisterForSystemPower`; unverified) | Silence and close before the sleep; the wake counts as a re-plug |
+| App Nap, idle sleep | With the null device no audio stream keeps the app awake | An activity assertion while a hardware stream runs. That macOS would otherwise throttle the 2 ms tick is unverified; step 20 checks |
+
+#### Tests without hardware
+
+All doctest; none touches USB.
+
+| File | Covers |
+|---|---|
+| `hardsid_protocol_test.cpp` | Delays of 0, 4, 255, 256, 0x0102 (a low byte of 1–3), 0x1234, 0x4C1E, 65,535 and more; the 4-cycle floor and its repayment, no `EE` word under 4; no straddling; shapes A and B and the 2,048-byte transfer, byte for byte; the first word never `FF FF`; the mode and abort blocks; the status parser on the capture's values and on the real unit's blocks of runs 3, 5, 8 and 10; packages in the unit for every cursor pair; the fill rule by the cursors; free space with play == circ |
+| `hardsid_device_test.cpp` | A trompeloeil `UsbTransport`: the open sequence, the mode block skipped at 0x0081, the abort before the mode block, `ACCESS` not retried, abort only with `pkgCount != 0` (also on an idle unit, with run 8's words) and its poll timeout, the reset tried again after Busy or a lone timeout and failing after the poll time, three timeouts, Gone, the pending cap (a send with 7 in the unit, none with 8, also across the ring's wrap), the reckoning and its restart at a reopen, the partial-send rule, a timeout that reports the whole length (no zero-length transfer), the vendor-shape flush of 2–3 packages. The mock's statuses follow the measured words (a small unit model). Also: the position by the play cursor and never stepping back, "queue empty" with one slot left, the still cursor with one and with more packages, a unit another process left busy, and a simulated unit 0.5 % fast and slow over 2,000 packages (the reckoning's corrections) |
+| `sidout_stream_test.cpp` | The ring, the 128-slot headroom, overflow counting, markers and their packing, epochs, the clock record, the two request counters; two threads, for TSan (**not run under TSan yet**: on the development Mac, macOS 26, every TSan binary segfaults at start, a one-line program included) |
+| `sidout_clock_test.cpp` | The delay sum exact over 1e9 cycles, PAL and NTSC; Fn 7493 → 7382; NTSC 64079 and 64080; a ppm offset; high byte before low; floor and repayment |
+| `sidout_plan_test.cpp` | `planSockets`, the first step (built, #308): mono, 2SID on one pair, a mismatch, an unknown model, unused sockets, a chip too many, the user's unit with sockets 1 and 2, with 3 and 4, and with all four set. With #313: left and right of a pair, 3SID, a fixed socket |
+| `sidout_scheduler_test.cpp` | Built (#308). `Scheduler::tick()` with the simulated device and injected time: the running gate, the release rule and filler, priming, abort and re-send, the images, the reset request and its rate limit, a reset in flight at the start, a seek without a reset, `End` and its revoking, `Stop`, `Sync` with and without a new format, a lost `Begin`, a marker split across drains, the trim both ways over 10 and 2 virtual minutes, a stale clock, a busy device, an underrun, a digi's 12,000 writes a second, every write at audible + P, the failure states |
+| `sidout_sim_device.h` (tested in the file above) | The simulated unit (was `sidout_fake_device_test.cpp`): packages of 254 words, 8 pending at most, execution on a virtual clock at a settable rate, abort, every executed write with its device cycle and host time |
+| `hardsid_device_test.cpp` (one case) | The scheduler through `HardSidOutput` and the real `HardSidDevice` into the running-unit model: 5 s of 5,000 writes a second and the tune's end, no underrun and no late write. That model has no abort, so pause isn't covered on this path |
+| `sidout_service_test.cpp` | Built (#262). The service with a fake provider and the simulated unit on the real clock: nothing ticked (no provider start, one wait a second); no unit, an arrival, an unplug while idle; in use and failing opens with the backoff; no socket set, a USB layer that doesn't start, an unsupported model; a reopen for new sockets and none for a new clock; unticking in silence. With a real `Player` on the null backend: a tune's writes on the planned socket at the unit's tempo, pause and resume, an unplug and a re-plug mid-tune (a new epoch), a quit inside the budget with `$18 = 0` on all four sockets, a wedged unit. Also `chooseSidOut()` |
+| `engines_tee_test.cpp` | A bit-identical render with and without the tee, on all three engines; the records of a hand-made PSID; the filter-off mask; nothing when not live; the shadow after a reset; the session-create time |
+| `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch; the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
+| `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members; the mixed device list, its tooltips and its tab order |
+
+#### Bring-up checklist
+
+The Mac can't capture the 4U's audio (user decision, 2026-10-10: no USB sound card, and
+a microphone picks up too much else), so every step passes or fails **by ear on the
+user's speaker, or by a status poll**. No step needs a recording or an FFT. The first
+session runs with the user present, the power switch within reach and the speaker's gain
+low. The speaker is on the jack of SIDs 1 and 2 (corrected 2026-10-10), so sockets 3 and
+4 are heard only with the plug moved: read "3 and 4" in the steps below as "1 and 2"
+until then. **Done on 2026-10-10: steps 1–6 (step 6 for 5 s only) and 8 on sockets 1 and
+2**; the results are in `docs/hardsid-usb.md`. `probe` is `tools/hardsid_probe`. Steps 15–23 are done by hand in a
+Release build: debug actions exist only in debug builds, whose slow rendering can itself
+cause underruns.
+
+Each step belongs to the task that ends in `verifying` with it:
+
+| Steps | Task | Notes |
+|---|---|---|
+| 0a–14 | #261, the bring-up | The probe; it also exercises the USB transport task's code (#298) |
+| 15 | #262, the first tune | No Output tab yet: the entry is made by hand in `settings.json` (`usbSid.devices`, with `active` and the sockets set), and the figures come from the log, where the app writes the service's status every few seconds while a stream runs |
+| 15 again, briefly | #309, the Output devices list | The same tune from a ticked row; the health line shows the same figures |
+| 16 | #311, pitch correction | |
+| 17, 18 | #310, transport | Lifts the pause and seek gate |
+| 20, 21 | #312, failures | |
+| 23 | #313, all four sockets | |
+| 19, 22 | #316, tuning (p2) | |
+
+| # | Step | Pass |
+|---|---|---|
+| 0a | **Before power**, the unit unplugged, with the user: for each socket the chip, its orientation, the voltage jumper (manual: left for an 8580, right for a 6581) and the two filter capacitors (470 pF for a 6581, 22 nF for an 8580). **These jumper sides and capacitor values are from the manual (pp. 8–9) as read through a summariser, not checked word for word**: check them against the printed manual or the board's markings before moving anything, and never change a jumper on this table's word alone | Every jumper and capacitor pair matches its chip (sockets 1–3 as 6581, 4 as 8580). **Gates every later step.** That a wrong jumper harms an 8580 is our inference from the two supply voltages, not the manual's words |
+| 0b | Power on, with USB still unplugged. The supply, from the manual (p. 6, read the same way, so check the unit's own label): 12 V DC, 1 A or more, centre positive | The DC LED is green (manual: red means reversed polarity) |
+| 1 | `ioreg -p IOUSB -l` | 6581:8580, bcdDevice 0x0001 |
+| 2 | `probe list`: the descriptors and the port location. No claim, no BOS or MS OS request; on macOS from IOKit's cache, with no device opened | Class 0xFF and four endpoints, as in the protocol table |
+| 3 | `probe open --hold 20`, then `probe open` from a second process meanwhile. `open` stops after the claim: no mode block, no abort, no reset writes | Claimed (noting whether the configuration had to be set); the second gets "in use" at once |
+| 4 | `probe status`, twice back to back | `sysMode` 0x0000 cold or 0x0081 warm, at most one package in the unit by the cursors, and both reads the same (`pkgCount` may read anything on a warm unit) |
+| 5 | `probe mode` | 0x0081 within 500 ms |
+| 6 | `probe tail`, silent (delays only): shape A packages of one 5,000-cycle delay for 60 s, then of 15,000 cycles for 10 min, by the fill rule (at most 8 in the unit by the cursors) | `sysMode` stays 0x0081, the unit is never found idle while sending, and the play cursor's moves give 1 MHz ± 0.1 %. If not: power-cycle, then shape B, then 2,048-byte transfers. **Gates the scheduler's constants** |
+| 7 | `probe fill`, silent: up to the fill rule's 8 packages in the unit and no further | After each send `circ` is one slot on and `pkgCount` one up; all eight are executed. No overfill. (The cursor step and `pkgCount`'s meaning are known since runs 6–8) |
+| 8 | `probe note --socket N`, one socket at a time and naming it: reset, a 1 s note, silence; no arming writes. Sockets 3 and 4 first; 1 and 2 with the plug moved | A clean note from each socket, a 6581's from 3 and an 8580's from 4, then silence. The time from the send to a moving play cursor is written down |
+| 9 | `probe pitch`: A4 on a socket while the Mac plays a 440 Hz sine | With Fn 7382 the beat is slower than 1 Hz; with Fn 7493 about 6.6 Hz. Beats counted over 30 s give the size of the clock offset to about 100 ppm, not its sign: that comes from step 12 (a) |
+| 10 | `probe abort`: a note whose note-off is queued 5 s later; abort after 1 s; status twice | The note stops at 1 s; `pkgCount` is 0 (its time written down), one slot between the cursors (the abort's own); the mode is still 0x0081 |
+| 11 | `probe underrun`: a note-on and nothing after it, then a silence package | The note holds, then stops. No wedge |
+| 12 | `probe drift` and `probe drift --variant b --socket N`, two 10-minute runs with the same package count (40,000) and the same nominal span: (a) packages of one 15,000-cycle delay; (b) packages of 126 × (a 4-cycle delay + a write of 0 to `$02`, which is 0 after the reset) plus one delay that brings each to 15,000 cycles (254 words, a full shape A) | (a): device cycles per host second give the ppm setting, with its sign. ((b) − (a)) ÷ (packages × 126): what a delay and write pair costs, expected 0 |
+| 13 | `probe gap`: gate on, then off 4 cycles later, 10 times a second for 10 s; then off-on. Then `probe digi`: a synthetic 8 kHz `$D418` tone | Silence, then a steady tone: a lost second write is heard as the opposite. The digi tone is clean. If not, again with 8 cycles |
+| 14 | `probe replug`: unplug and re-plug during a held note | Gone within 250 ms; the re-plug is seen and reopens; whether the note drones is written down |
+| 15 | flipSID: a mono PAL 6581 tune | It plays; the service's status (in the log for #262, in the health line once the list exists) shows device cycles per second within 0.1 % of the calibrated clock and no underruns; stop and quit are silent |
+| 16 | The pitch option on and off, with "Play through this computer" on | Corrected: a slow beat against the emulation. Raw: plainly sharp, about 6.6 Hz at A4 |
+| 17 | Pause, resume, seek, subtune, song end, next tune; Compare a 6581 profile with an 8580 one | Each goes silent or carries on as it should; late writes stay 0 after the first package of an epoch, and the count at each tune start is written down; the row shows the socket change |
+| 18 | A 2SID tune, on sockets 3 and 4 | Both chips are heard; the row shows the plan and the mismatch warning |
+| 19 | A `$D418` digi tune, then a pulse-width or test-bit digi tune | Judged by ear; no overflow; late writes written down |
+| 20 | Unplug mid-tune; a second flipSID; the Mac's audio device taken away; the window hidden for 5 min | The results in "Failures"; the tune carries on with the null device; no underruns while hidden |
+| 21 | Sleep and wake mid-tune | Silent while asleep; plays again after the wake |
+| 22 | A 30-minute soak | The position error stays within one package (± 15 ms) and its 1-minute mean doesn't grow; no underruns or overflows |
+| 23 | With the general socket plan: the plug on the jack of SIDs 1 and 2 (those sockets set), a 6581 tune and a 2SID 6581 tune; "Play on" each 6581 in turn; a 3SID tune once both jacks are cabled | Heard as planned; the row shows the sockets |
+| 24 | The unit on a port of the Mac instead of the hub: steps 3, 6, 12 and 15 again | The same results as on the hub; the differences in transfer time and position error are written down |
+
+#### Effort and task list
+
+`F:` tasks, at p1 for the HardSID path on this Mac **[PROPOSED]**, all `scope_origin`
+change. #261 and #262 are re-scoped into this graph (user decision, 2026-10-10), and
+#262's "(or the vendor DLL)" goes. HW: the task ends in `verifying`, for the user to
+test on the hardware with the checklist steps named above.
+
+| Task | Title | Prio | h | Blocked by | HW |
+|---|---|---|---|---|---|
+| #291 | F: libusb 1.0.30 as a pinned external (wrapper, config.h, size; mirror and fetch rows done) | p1 | 4 | – | no |
+| #292 | F: HardSID protocol codec and status parser | p1 | 6 | – | no |
+| #298 | F: HardSID USB transport over libusb: open, claim, hotplug, partial sends (macOS: over IOKit instead since 2026-10-10, scope added during #261; no task of its own yet) | p1 | 6 | #291, #292 | no (verified through #261) |
+| #293 | F: core/sidout: own silence and reset sequences (register lists) | p1 | 2 | – | no (heard through #261) |
+| #261 | F: HardSID 4U bring-up on this Mac: hardsid_probe, checklist steps 0a–14, docs/hardsid-usb.md (was 8 h) | p1 | 8 | #298, #293 | yes |
+| #294 | F: Settings: USB SID device entries (usbSid.devices) | p1 | 2 | – | no |
+| #295 | F: core/sidout: SID record stream, writer and clock record | p1 | 4 | – | no |
+| #296 | F: Write tee: SID writes from any engine | p1 | 6 | – | no |
+| #299 | F: Player: SID stream attach, markers, running gate and audible clock | p1 | 12 | #295, #296 | no |
+| #300 | F: core/sidout: clock adapter and socket plan for one pair | p1 | 3 | #295 | no |
+| #308 | F: core/sidout scheduler: running gate, release rule, restore, drift trim, simulated device | p1 | 14 | #295, #300, #293, #261 | no |
+| #262 | F: HardSID 4U device, service and app lifecycle: first tune (play, stop, silent quit) (was 32 h) | p1 | 12 | #292, #298, #261, #294, #299, #308 | yes |
+| #309 | F: Output devices list: HardSID entries beside the Ultimates (Output tab, editor, health line) | p1 | 8 | #262 | yes |
+| #310 | F: SID hardware transport: pause, seek, subtune, song end, engine switch, 2SID | p1 | 5 | #309 | yes |
+| #311 | F: HardSID pitch correction option, raw registers and clock calibration | p1 | 3 | #309 | yes |
+| #297 | F: core/output: null-device open path in AudioOutput | p1 | 3 | – | no |
+| #312 | F: SID hardware failures: unplug, stall, in use, sleep, App Nap, no audio device | p1 | 6 | #309, #297 | yes |
+| #313 | F: SID hardware: all four sockets, 3SID tunes and a fixed "Play on" socket | p1 | 3 | #309 | yes |
+| #316 | F: SID hardware tuning: drift trim, queue depth, digis | p2 | 3 | #310 | yes |
+| #314 | F: HardSID setup on Linux (udev) and Windows (Zadig); libusb notice (#243) | p2 | 5 | #291, #262 | yes |
+
+- **First note from the probe**: libusb 4 + codec 6 + transport 6 + sequences 2 +
+  #261 8 = **26 h**.
+- **First tune**: + settings 2, stream 4, tee 6, player 12, clock adapter 3, scheduler
+  14, #262 12 = **79 h**.
+- **All p1**: + list 8, transport 5, pitch 3, null device 3, failures 6, all four
+  sockets 3 = **107 h** (18 tasks).
+- **Total**: + p2 8 = **115 h** (20 tasks), against 40 h before (#261 8 h + #262 32 h)
+  and 82 h in the first draft. Of the 33 h more, 31 are the review fixes (the running
+  gate with abort and re-send, two package shapes, the drift trim in the first version,
+  the null-device path, the mixed device list, sleep and App Nap, a longer probe) and 2
+  the socket plan built in two steps.
+- **Why #262 has the app lifecycle**: without `app_sid_out.cpp` nothing constructs the
+  service or attaches the stream, so no tune could play at #262. It gets the lifecycle
+  and the silence on quit (2 h, taken from the list task); the list task keeps the view
+  glue, the rows, the editor and the health line.
+- **Why the sequences are a task of their own**: the probe plays "reset, a note,
+  silence" in steps 8, 10 and 11, long before the scheduler exists. They are plain
+  register lists in core/sidout with no stream dependency (2 h, taken from the clock
+  adapter task).
+- The codec, sequences, settings, stream, tee, player, clock adapter and null-device
+  tasks need no hardware. The USB transport has no hardware test of its own: the probe
+  in #261 is what runs it. The scheduler waits for #261, so that step 6 picks the
+  package shape first.
+- CLAUDE.md's stack and module lists get libusb, core/sidout and hardsid when the first
+  of them lands.
+
+Future, p3 (37 h, not in the totals). The first draft's "crisp pause by abort and
+replay" isn't among them any more: the running gate does it in the first version.
+
+| Task | Title | h |
+|---|---|---|
+| #301 | F: HardSID native 1 MHz mode | 6 |
+| #302 | F: `$D418` fade at a song end on SID hardware | 3 |
+| #303 | F: Per-profile socket on SID hardware (with #189) | 3 |
+| #304 | F: HardSID UPlay and Uno | 4 |
+| #305 | F: USBSID-Pico driver of our own | 10 |
+| #306 | F: Research: exSID and SIDBlaster output | 4 |
+| #315 | F: Several HardSID units at once; one unit driven by two ticked entries (mirroring) | 5 |
+| #307 | F: Optionally use ACID64's silence and reset sequences (ACID64 is GPL-3.0-or-later: settle the licence question first) | 2 |
 
 ## 8. Future features (not in v1)
 
-- **Per-voice visuals**: scopes and meters for each voice, and a register view. Built on
-  core/sidstate.
+- **Visuals** (§5.9): a live register panel (#285), per-voice scopes and meters (#169),
+  and a spectrum analyser and oscilloscope of the mix (#286). Built on core/sidstate.
+- **Play history** (#287, §4.7): recently played, a heard counter, and filtering and
+  sorting by heard. **Surprise me** (#288, §5.2). **Typo-tolerant search** (#289, §5.4).
+- **U64 audio streamed back** to the host (#290, §7.1).
+- **USB SID output**: a HardSID 4U as an output device, beside the Ultimates (#261,
+  #262, §7.3).
+- **Assembly64 search and download**, an idea only (no task) **[OPEN]**: its API
+  (`hackerswithstyle.se/leet`) wants a `client-id` header that the server checks against
+  a list of known clients (seen in Phosphor's source, 2026-10-10, which sends another
+  app's id; not tested by us). flipSID would need its own id from Assembly64's
+  maintainers before anything is built, and HTTPS (as #181).
 - **Multi-SID / stereo**: per-chip settings and stereo placement for 2SID/3SID (#179;
   they already play with shared settings, §2.4), and forced extra-SID addresses for
   tunes with wrong headers (#255). Multi-SID on the Ultimate output is #256 (§7.1).
@@ -4326,6 +5451,81 @@ render). The details are **[PROPOSED]** (§2.4, "The Lankila engine"; §5):
   `residExternalFilter`, written at its default (reSID hashes changed once more); the
   Experimental note's wording; the two-part tooltips.
 
+**USB SID output: HardSID 4U** (§7.3, planned 2026-10-10; the driver and the probe are
+built, and the first notes were heard that day). Decided by the user on 2026-10-10:
+libusb 1.0.30 as the USB dependency; a HardSID is one kind of output device, in the
+Ultimates' list; silence and reset sequences of our own; #261 and #262 re-scoped into a
+finer task graph. Decided on 2026-10-10 during the bring-up: **macOS uses IOKit
+directly** (`transport_iokit.cpp`) and libusb stays for Linux and Windows only; the fill
+rule, the position and "queue empty" go by the two cursors, since `pkgCount` turned out
+to be a running count. The rest is **[PROPOSED]**. Rejected:
+
+- **libusb on macOS** (rejected 2026-10-10): its interface claim panicked the macOS
+  26.6.2 kernel with the 4U attached (IOUSBHostFamily, at the `GetEndpointPropertiesV3`
+  call libusb makes for every endpoint of an interface it claims). A user-space library
+  that can restart the machine by opening a device isn't shippable, and libusb has no
+  option to skip the query. Our own transport makes no pipe query at all and passed
+  every run since. Cost: one more backend to keep working, about 700 lines.
+- **A fill rule by `pkgCount`** (the first draft: send while it is ≤ 7): it counts
+  packages received, not pending, so sending stopped for good after 8 (run 6).
+
+- **The device as the pacing master** (the earlier "which the device paces"): the
+  position, song ends and seeks all count frames taken from the audio ring, which would
+  need a substitute consumer, and local audio couldn't play alongside.
+- **A pure hardware sidemu**, as libsidplayfp's exSID and USBSID builders are: it makes
+  no samples, which `Session::refill()` takes for a stopped engine, and it leaves no
+  emulation for the clock, the visuals and register reads.
+- **A second engine instance** as the muted emulation: twice the CPU, and two timelines
+  to keep together.
+- **Catching the writes only in our own emus** (reSID, Lankila): leaves out reSIDfp, the
+  default engine, whose emu is upstream code.
+- **Our own WinUSB and usbfs code too**, instead of libusb on every platform: saves
+  80–100 KB per architecture and costs three backends to keep working (libusb 1.0.29 and
+  1.0.30 both fixed macOS breakage). IOKit alone was forced on us, above; the other two
+  stay with libusb unless they fail the same way.
+- **libusb-cmake**: a community build that vendors libusb and checks at configure time.
+  Our wrapper is about 40 lines over the pinned upstream clone.
+- **Copying or translating ACID64's code** (GPL-3.0-or-later): binaries would become
+  GPL-3. Its silence and reset sequences as an option is a future task, with that
+  licence question first. Calling ours "clean-room" is rejected too: both sources were
+  read.
+- **Delta-cycle stream records**: one dropped record would shift the whole timeline.
+  Absolute 64-bit cycles cost 8 bytes a record more.
+- **A separate `src/usb` module**: it would have no second user.
+- **The vendor DLL, and a helper server**: ruled out before (2026-10-08).
+- **A Settings checkbox "USB SID devices" and a "SID hardware" section of its own** (the
+  first draft): superseded by the shared device list.
+- **One `output.devices[]` array with a kind** for both families: it would rename the
+  built `ultimate.devices`. Two arrays shown as one list do the same.
+- **A `paused` flag copied from `Player::pause()`**: three other places pause or
+  unpause the output. One `running` state published by the render thread can't go stale.
+- **Swapping to `Backend::Null` when no audio device opens**: the backend is fixed when
+  `AudioOutput` is constructed, and the player is bound to that output for life.
+- **One fixed package shape**: nothing read sends part-filled 512-byte packages at our
+  rate, so the codec has two shapes and the vendor's 2,048-byte transfer, and the probe
+  picks.
+- **A fixed 1,000,000 Hz device clock with a one-way depth trim**: a capture measured
+  −282 ppm (17 ms a minute; a rough figure, from 7.8 s on someone else's unit), and
+  the fill rule keeps that trim from ever firing.
+- **A full reset at every `Begin`**: it doesn't fit the 32–42 ms before the first write
+  is due, and dragging the seek bar would repeat it.
+- **A second 40,000-cycle wait in the reset, with the test bit held**: the oscillator
+  is zeroed at once, and no wait that short restores a locked noise register. It made
+  the reset 80 ms or more.
+- **A write to register 0x1E as the probe's dummy** (ACID64's choice): 0x1D–0x1F are
+  configuration registers on ARMSID and FPGASID replacements. The probe writes 0 to
+  `$02` instead.
+- **Stream markers at every `park()`**: the session survives an audio device change, so
+  the hardware would go silent with nothing to start it again.
+- **Finding the chips by ear, and checks that need a recording or an FFT**: each
+  socket's jumper and capacitors must match its chip before power-on, and this Mac
+  can't capture the 4U's audio.
+- **Overfilling the device's ring, or asking for BOS descriptors, to see what happens**:
+  either could wedge firmware that only the power switch recovers.
+- **A `$D418` fade at a song end** in the first version: a volume step clicks on a
+  6581. A p3
+  listening test.
+
 ## Open questions
 
 The review list after M1 and M2: every **[OPEN]** item, and the **[PROPOSED]** decisions
@@ -4445,6 +5645,16 @@ most worth a look. Each names the section with the details.
 
 **UI**
 
+- Visuals (§5.9, #169, #285, #286): per-voice scopes from sidstate's unfiltered
+  oscillator × envelope, or patch the engines for the filtered voices? **[OPEN]** The
+  register panel's layout, the `$D418` sample channel as a fourth scope, and our own FFT.
+  **[PROPOSED]**
+- Play history (§4.7, #287): heard after 30 s, Recently Played holding 100, one
+  `history.json`. Surprise me's sources (§5.2, #288). Fuzzy search's distances and its
+  ranking below exact hits (§5.4, #289). **[PROPOSED]**
+- U64 audio streamed back (§7.1, #290): for listening and sync only, not recording.
+  **[PROPOSED]**
+- Assembly64 (§8): ask its maintainers for a client id, or leave it out? **[OPEN]**
 - Themes (§5.8): which of the four candidates (Graphite, Basic Blue, SID Chip, Paper)
   becomes the default, and whether the ZOO organisers allow shipping their banner
   artwork and ZOO Pixel. **[OPEN]**
@@ -4603,6 +5813,104 @@ didn't decide, all **[PROPOSED]**:
 - Smart playlists (#263, §8): wanted (user decision, 2026-10-08), now that search has
   filters. How a smart playlist looks and is edited so that it's understandable is
   still to design. **[OPEN]**
+
+**Hardware output (§7.3, planned 2026-10-10; nothing tested on hardware)**
+
+- For the user: do the voltage jumper and the filter capacitors of each socket match
+  its chip (6581, 6581, 6581, 8580), or does the unit have to be opened to see? It
+  gates the first power-on with flipSID (checklist step 0a). The jumper sides and
+  capacitor values we have are from the manual as read through a summariser: check them
+  against the printed manual or the board first. **[OPEN]**
+- Answered by the user on 2026-10-10, no longer open: the speaker is on the dry jack of
+  SIDs 1 and 2 (two 6581s; first said to be 3 and 4, corrected once notes were heard),
+  with nothing on the jack of SIDs 3 and 4, so the
+  first version plays two SIDs at a time on that pair; libusb is mirrored as
+  `extlib/libusb`.
+- Left and right of the dry jacks can't be judged on the user's small speaker, and
+  sockets 1 and 2 are heard only with the plug moved: the general socket plan (all
+  four sockets, 3SID tunes, "Play on") is its own, later task (#313). **[PROPOSED]**
+- The record stream's packing (§7.3, "Stream and markers"; built in #295): the epoch in
+  every record's `arg`, the format's clock in the `arg` of the `Snapshot` records, and a
+  `begin()` that burns an epoch when its marker finds no room. The alternative keeps
+  the clock in the marker and reads its epoch off the records behind it. **[PROPOSED]**
+- **The hardware verification list** (§7.3, "To verify on the hardware", 17 items;
+  settled by the bring-up, #261). Answered on 2026-10-10: what `FF FF` means in shape
+  A, the cursor step and `pkgCount`, that the status is live, the abort's time and the
+  mode after it, `SET_CONFIGURATION` on macOS, no arming writes for a 6581. Still open:
+  part-filled packages at our rate for longer than 5 s, underrun, an abort that cuts a
+  note, the 1 MHz clock and this unit's ppm, what a delay command costs (and whether
+  the first delay after an abort counts), the write gap, the start latency, the reset's
+  settle time, notes droning after an unplug or in sleep, the unknown status bytes, the
+  8580 in socket 4, and each socket's channel. A full device ring is deliberately not
+  tested. **[OPEN]**
+- The IOKit transport for macOS (decided 2026-10-10, §10) has no task of its own and no
+  size measurement yet; whether the libusb claim panics on other macOS versions or with
+  other devices isn't known, and it wasn't reported upstream. **[OPEN]**
+- Left unanswered from the plan, each with its default **[PROPOSED]**:
+  - Priority p1 with the `F:` prefix, no new milestone.
+  - The first bring-up runs with the user present, not unattended (sound from the
+    speaker, perhaps a power cycle).
+  - Pitch correction on by default, the tempo always corrected, "raw registers" as the
+    option.
+  - Pause and seek on for a HardSID from the transport task (#310) on (checklist step
+    17 verifies them); until then an active HardSID turns them off, as an Ultimate does.
+    Pause is by abort, within a render loop plus a tick (up to about 12 ms).
+  - A tune that needs more chips than there are sockets, or a model that isn't fitted:
+    play what fits, with a notice, and don't skip.
+  - Volume and Mute don't reach the hardware (the tooltips say so); voice mutes and
+    filter off do.
+  - Unplugged mid-tune: a 30 s notice and no Ask/Stop/Keep question. The player pauses
+    only when nothing else is audible; the first draft always paused, which no longer
+    fits several outputs in one list.
+  - A song end is a hard stop by the silence sequence; a `$D418` fade is a p3 listening
+    test (#302).
+  - Windows and Linux later (p2, #314); those tasks stay `verifying` until a machine
+    with the 4U is at hand.
+  - UPlay, Uno, USBSID-Pico and exSID not now (#304, #305, #306); PIDs 0x8581 and
+    0x8582 are reported as "not supported yet".
+  - The Settings checkbox question is gone: a HardSID is an entry in the device list
+    (user decision, 2026-10-10).
+- The SID-out service (#262, §7.3 "The service as built") **[PROPOSED]**: it starts with
+  the first ticked entry; the first ticked entry plays whether or not its unit is
+  there; a failed unit is reopened after 250 ms, 1 s and 4 s and then only on an event;
+  an entry with no socket set reads Failed. None of it ran on the hardware yet.
+- The device list (#309, settings #294) **[PROPOSED]**: the heading "Output devices";
+  Ultimates first, then USB devices; `usbSid.devices` beside `ultimate.devices`; a new
+  entry's sockets unset;
+  one unit driven at a time in the first version; the first entry added mid-tune
+  recreates the session once; no port field in the editor yet; the socket Test buttons
+  work only on a saved entry.
+- **Telling two units apart**: by USB port location only, since the 4U has no serial
+  string; a unit moved to another port looks new. Several units at once: #315.
+  **[OPEN]**
+- **One unit as several entries** ("4U 6581" with only socket 3 set, "4U 8580" with
+  only socket 4): allowed in the first version, ticked one at a time, since two entries
+  with an empty `port` find the same unit anyway. It compares the chips on any tune.
+  **[PROPOSED]** Both ticked at once (one tune mirrored onto two sockets): recommended
+  not yet, p3 (#315). **[OPEN]**
+- Every constant **[PROPOSED]**: P 30 ms, D 100 ms, 15 ms packages, at most 8 pending,
+  a 2 ms tick, the 50 ms stale-clock limit, the 128-slot headroom, the timeouts.
+- Silence and reset sequences of our own, not tried by ear: 40,000 cycles of settling
+  in the silence and none in the reset (about 41 ms from the hold at a tune change, so
+  late writes in a tune's first package are possible and counted); a noise register a
+  tune locked isn't restored; and `$18` left alone except on open and quit, which
+  trades a click for possible hiss from a stopped 6581. **[PROPOSED]**
+- A native 1 MHz mode (#301; cycle-exact, PAL tempo +1.5 %): it doesn't fit ring
+  pacing. **[OPEN]**
+- Hardened runtime: whether a notarised build needs an entitlement to open the device
+  through IOKit (the macOS transport since 2026-10-10). **[OPEN]**
+- ACID64's silence and reset sequences as an option: ACID64 is GPL-3.0-or-later. May
+  its register sequences go into a GPL-2.0-or-later binary? To settle before that task
+  (#307). **[OPEN]**
+- USBSID-Pico: its driver is GPL-3.0-or-later; a driver of our own (#305), or leave it
+  out. **[OPEN]**
+- Windows: whether the 4U has MS OS descriptors (without them Zadig is needed), and
+  whether the vendor driver really fails on Windows 11 (unverified). Checked in #314.
+  **[OPEN]**
+- Recording from the 4U's audio output: §8's recording covers only the Ultimate.
+  **[OPEN]**
+- The null-device path (#297) opens only while a HardSID entry is ticked. Use it without SID
+  hardware too, for the "Playing 0:00" item under UI? **[OPEN]**
 
 **Process**
 

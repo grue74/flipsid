@@ -719,7 +719,8 @@ void App::fillUltimateView(ui::OutputView& view) const
     }
     view.ultimateDevices = ultimateViews_;
     view.localOutput = settings_.localOutput;
-    view.ultimateActive = ultimateActive();
+    // Pause and seek are off for SID hardware too, until #310 (DESIGN §7.3).
+    view.ultimateActive = ultimateActive() || sidOutActive();
     view.ultimateQuestion = ultimateQuestion_ ? &*ultimateQuestion_ : nullptr;
 }
 

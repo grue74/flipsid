@@ -20,6 +20,7 @@ add_executable(flipsid_tests
     engines_render_test.cpp
     engines_resid_rand_test.cpp
     engines_sid_sound_test.cpp
+    engines_write_tee_test.cpp
     library_buglist_test.cpp
     library_hvsc_test.cpp
     library_index_test.cpp
@@ -49,6 +50,7 @@ add_executable(flipsid_tests
     player_file_name_subtune_test.cpp
     player_session_test.cpp
     player_song_end_test.cpp
+    player_sid_stream_test.cpp
     player_test.cpp
     profiles_test.cpp
     profiles_store_test.cpp
@@ -72,6 +74,15 @@ add_executable(flipsid_tests
     ultimate_http_test.cpp
     ultimate_service_test.cpp
     ultimate_sid_image_test.cpp
+    sidout_sequences_test.cpp
+    sidout_clock_test.cpp
+    sidout_stream_test.cpp
+    sidout_write_ops_test.cpp
+    sidout_plan_test.cpp
+    sidout_scheduler_test.cpp
+    sidout_service_test.cpp
+    hardsid_protocol_test.cpp
+    hardsid_device_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE
@@ -83,6 +94,7 @@ target_link_libraries(flipsid_tests PRIVATE
     ext::sidplayfp
     ext::resid # for resid/resid_rand.h
     ext::residfp2011 # for residfp2011/sid.h
+    ext::residfp_internal # for the noise index, engines_write_tee_test.cpp
     flipsid::common
     flipsid::output
     flipsid::engines
@@ -96,6 +108,8 @@ target_link_libraries(flipsid_tests PRIVATE
     flipsid::profiles
     flipsid::playlist
     flipsid::ultimate
+    flipsid::sidout
+    flipsid::hardsid
 )
 
 # Where the HVSC tests start looking for C64Music/ (see hvsc_songlengths_test.cpp).

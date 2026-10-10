@@ -12,6 +12,8 @@ DESIGN section before starting a task.
 - libsidplayfp **3.x** (reSIDfp) + **classic reSID 1.0** and Antti Lankila's original
   **resid-fp** (libsidplayfp 0.1.1, patched copies) through our own sidbuilders.
 - miniaudio for audio output/capture. **Not** SDL audio.
+- HardSID 4U output (DESIGN §7.3): IOKit directly on macOS, libusb 1.0.30 on Linux and
+  Windows. Never libusb on macOS: its interface claim panics the kernel there.
 - yyjson for JSON, libebur128 for loudness, libFLAC (recording), bundled `sidid.cfg`.
 - License: **GPL-2.0-or-later**.
 - Minimum OS: Windows 10, macOS 11 (universal binary), Linux distros from ~2020.
@@ -46,7 +48,8 @@ DESIGN section before starting a task.
   `.clang-format` lands, use 4-space indents, `PascalCase` types, `camelCase`
   functions and variables, `snake_case` file names, and `namespace flipsid`.
 - Modules live under `src/` as static libraries (core/player, core/library,
-  core/songlengths, core/profiles, core/playlist, core/sidstate, core/output, ultimate,
+  core/songlengths, core/profiles, core/playlist, core/sidstate, core/output, core/sidout,
+  hardsid, ultimate,
   recording, visuals, ui, platform), plus `apps/flipsid`. Keep
   UI code out of core libraries.
 - Tunes are identified by **HVSC MD5** (+ subtune), and paths are only hints.

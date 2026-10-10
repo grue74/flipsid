@@ -3,3 +3,7 @@ Our CMake wrappers for them live in cmake/<lib>/ (tracked in git).
 
 residfp-2011 is a second clone of the libsidplayfp mirror, at tag 0.1.1: Antti Lankila's
 original resid-fp, the Lankila engine (cmake/residfp-2011/).
+
+libusb is at v1.0.30 and built by our own wrapper (cmake/libusb/), not by its autotools,
+Xcode or MSBuild projects: static, logging off, with one hand-written config.h for all
+platforms (cmake/libusb/generated/). It is LGPL-2.1-or-later, for USB SID devices.

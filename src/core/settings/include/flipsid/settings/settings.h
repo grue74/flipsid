@@ -29,6 +29,8 @@
 #include <flipsid/settings/json_file.h>
 #include <flipsid/settings/play_modes.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -75,6 +77,35 @@ struct UltimateDeviceSettings {
     std::string firmware;
 
     bool operator==(const UltimateDeviceSettings&) const = default;
+};
+
+// A USB SID device the user added (DESIGN §7.3): hardware that flipSID feeds with the
+// tune's register writes. Only the HardSID 4U for now.
+enum class UsbSidKind : std::uint8_t { HardSid4U };
+// What the user says a socket holds; nothing can detect it.
+enum class UsbSidChip : std::uint8_t { None, Mos6581, Mos8580 };
+// Corrected: the frequency registers are scaled for the unit's 1 MHz clock. Raw: the
+// tune's own values, 26 cents sharp for a PAL tune.
+enum class UsbSidPitch : std::uint8_t { Corrected, Raw };
+
+inline constexpr std::size_t usbSidSockets = 4;
+
+struct UsbSidDeviceSettings {
+    std::string id;       // stable, like an Ultimate's, and unique across both lists
+    UsbSidKind kind = UsbSidKind::HardSid4U;
+    std::string name;
+    bool active = false;  // an output: the unit is claimed and plays the tune
+    // The USB port location ("0-1.2", as hardsid_probe list prints it); empty takes the
+    // first unit found.
+    std::string port;
+    // All None in a new entry, which can't play until they are set.
+    std::array<UsbSidChip, usbSidSockets> sockets{};
+    std::uint8_t playOn = 0;  // 0: auto; 1-4: that socket (#313; not used before it)
+    UsbSidPitch pitch = UsbSidPitch::Corrected;
+    // The unit's clock against 1 MHz, in parts per million, as the probe measures it.
+    std::int32_t clockPpm = 0;
+
+    bool operator==(const UsbSidDeviceSettings&) const = default;
 };
 
 struct Settings {
@@ -142,6 +173,8 @@ struct Settings {
     // request, and how long a request may then go without progress.
     std::uint32_t ultimateConnectTimeoutMs = 3000;
     std::uint32_t ultimateRequestTimeoutMs = 15000;
+    // USB SID devices, in the order the user added them. Empty: no USB code runs at all.
+    std::vector<UsbSidDeviceSettings> usbSidDevices;
 
     bool operator==(const Settings&) const = default;
 };
@@ -157,6 +190,7 @@ inline constexpr std::uint32_t minUltimateConnectTimeoutMs = 500;
 inline constexpr std::uint32_t maxUltimateConnectTimeoutMs = 30 * 1000;
 inline constexpr std::uint32_t minUltimateRequestTimeoutMs = 1000;
 inline constexpr std::uint32_t maxUltimateRequestTimeoutMs = 60 * 1000;
+inline constexpr std::int32_t maxUsbSidClockPpm = 2000;
 
 // What parseSettings() and SettingsStore::load() found.
 struct SettingsRead {

@@ -130,6 +130,18 @@ endforeach()
 flipsid_residfp_forward(sidversion.h "${residfpGenerated}/src/residfp/sidversion.h")
 target_include_directories(ext_residfp SYSTEM INTERFACE "${residfpInclude}")
 
+# Private headers, for tests that have to reach into the library (the shared dither noise
+# index, tests/engines_write_tee_test.cpp). C++20 because siddefs-fp.h picks features by
+# __cplusplus, and the classes must come out as they do in the library.
+add_library(ext_residfp_internal INTERFACE)
+add_library(ext::residfp_internal ALIAS ext_residfp_internal)
+target_include_directories(ext_residfp_internal SYSTEM INTERFACE
+    "${residfpGenerated}/src"
+    "${residfpDir}/src"
+)
+target_compile_features(ext_residfp_internal INTERFACE cxx_std_20)
+target_link_libraries(ext_residfp_internal INTERFACE ext::residfp)
+
 # The 6581 and 8580 filter tables are built on worker threads (std::jthread in C++20).
 find_package(Threads REQUIRED)
 target_link_libraries(ext_residfp PRIVATE Threads::Threads)

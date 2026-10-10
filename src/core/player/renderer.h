@@ -7,6 +7,10 @@
 // render (it sleeps on the Wakeup's mutex only when there's nothing to do). Sessions are
 // never destroyed here: every one it lets go of goes back to the worker through the
 // retired queue, or, if that's full, a fixed backlog.
+//
+// With a SID stream attached (DESIGN §7.3) it is also the stream's writer: the current
+// session's write tee feeds it, and this thread sends the markers and publishes the
+// audible clock. Without one, none of that runs.
 
 #pragma once
 
@@ -52,6 +56,9 @@ public:
         OutputFormat format;
         std::uint32_t latencyFrames = 0; // the device's own buffering, at format.sampleRate
         std::optional<std::uint32_t> hold;
+        // Where the tune's SID writes go, or null. Must stay alive until a later
+        // attachment without it has been applied.
+        sidout::SidStream* sidStream = nullptr;
     };
     void setAttachment(const Attachment& attachment) { pending_ = attachment; }
 
@@ -64,6 +71,11 @@ private:
     void applyReplace(RenderMessage& message);
     void applyContinue(RenderMessage& message);
     void lend();
+    // Where the listener is in the current session's lineage, for recreating it.
+    std::uint64_t resumeFrame() const;
+    // Hands the current session back as Stale, to be recreated at `resumeFrame`.
+    void makeStale(std::optional<std::uint32_t> hold, std::uint64_t resumeFrame);
+    void addSidTee(RenderMessage& message);
     void requestRelease(std::uint32_t hold);
     bool readyToRelease() const;
     void performFlush();
@@ -94,6 +106,25 @@ private:
     void publishPosition();
     void publishStatus();
     void sleep(bool afterActivity);
+
+    // The SID stream. Called only while sid_ is set, except sidRelease() and sidStop().
+    void changeSidStream(sidout::SidStream* stream);
+    // The current session, new after a flush, starts an epoch: Begin.
+    void sidStart();
+    // The current session took over from another one of its lineage: Sync, once it has
+    // run past what that one sent.
+    void sidHandOver();
+    void sidTakeOver();
+    // Sends the Begin or the Sync that is due, with the current session's registers.
+    void sidMarker();
+    void sidSendEnd();
+    // The epoch is over: Stop.
+    void sidStop();
+    // Before a session leaves this thread: it stops feeding the stream.
+    void sidRelease(Session& session);
+    // Once a loop: the audible clock, and whatever is owed.
+    void serviceSid();
+    void publishSidClock();
 
     Shared& s_;
     Attachment pending_;
@@ -134,6 +165,24 @@ private:
     bool statusDirty_ = true;
     Clock::time_point lastPublish_{};
     double load_ = 0.0;
+
+    sidout::SidStream* sid_ = nullptr;
+    std::size_t latencyFrames_ = 0; // the device's own buffering (Attachment)
+    bool sidLive_ = false;     // current_ feeds the stream
+    bool sidOpen_ = false;     // a Begin was sent, or is owed, and no Stop since
+    bool sidBeginDue_ = false;
+    bool sidSyncDue_ = false;
+    bool sidEndDue_ = false;   // the End, or it again after a marker
+    bool sidEndSent_ = false;
+    bool sidStopDue_ = false;  // a Stop the ring had no slot for
+    std::uint64_t sidEndCycle_ = 0;
+    // Up to here a session that has since left sent its writes; its successor's start
+    // after that, so that the stream's cycles never step back within an epoch.
+    std::uint64_t sidFloorCycle_ = 0;
+    // The clock as last published. The cycle starts over where a flush does (sidStart())
+    // and never steps back in between.
+    std::uint64_t sidClockCycle_ = 0;
+    bool sidRunning_ = false;
 
     std::size_t lastReadPosition_ = 0;
     std::chrono::microseconds backoff_{1000};

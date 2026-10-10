@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// A HardSidDevice as core/sidout's SidDevice (DESIGN §7.3, "Modules and data flow"): the
+// scheduler's side of the driver. A thin adapter, so that HardSidDevice stays the concrete
+// class the bring-up tools call step by step.
+//
+//     HardSidDevice device(transport);
+//     HardSidOutput output(device);
+//     sidout::Scheduler scheduler(stream, output);
+//     if (output.open(sockets) == DeviceResult::Ok) { scheduler.deviceOpened(nowNs); }
+
+#pragma once
+
+#include <flipsid/hardsid/device.h>
+#include <flipsid/sidout/sid_device.h>
+
+namespace flipsid::hardsid {
+
+class HardSidOutput final : public sidout::SidDevice {
+public:
+    // `params` gives the package shape and the reckoning guard for every open(); its
+    // sockets are replaced by the ones open() is given.
+    explicit HardSidOutput(HardSidDevice& device, const OpenParams& params = {}) noexcept
+        : device_(device), params_(params)
+    {
+    }
+
+    // A 4U's. The UPlay and the Uno have fewer; they aren't supported yet.
+    unsigned socketCount() const noexcept override { return sidout::maxSockets; }
+
+    DeviceResult open(const sidout::SocketMask& sockets) override;
+    void close() noexcept override { device_.close(); }
+    bool ready() const noexcept override { return device_.state() == DeviceState::Ready; }
+
+    SubmitResult submit(std::span<const sidout::DeviceOp> ops) override { return device_.submit(ops); }
+    DeviceResult flush() override { return device_.flush(); }
+    DeviceResult abort() override { return device_.abort(); }
+    std::int64_t abortTookUs() const noexcept override
+    {
+        return device_.lastAbortUs() > 0 ? device_.lastAbortUs() : 0;
+    }
+    DeviceResult poll() override;
+
+    std::uint64_t position() const noexcept override { return device_.position(); }
+    std::uint64_t sentCycles() const noexcept override { return device_.stats().cyclesSent; }
+    std::uint64_t statusSerial() const noexcept override { return device_.stats().statusReads; }
+    bool queueEmpty() const noexcept override { return device_.queueEmpty(); }
+    std::int64_t stalledUs() const noexcept override { return device_.cursorStillUs(); }
+
+    HardSidDevice& device() noexcept { return device_; }
+
+private:
+    HardSidDevice& device_;
+    OpenParams params_;
+};
+
+} // namespace flipsid::hardsid
