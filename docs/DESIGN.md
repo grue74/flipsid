@@ -3867,8 +3867,12 @@ comes back on bulk IN 0x81. The same records can later feed core/sidstate (#167)
 package), each bounded by a timeout and called on the service thread only. A `DeviceOp`
 is `{delay, socket, reg, value}` in device cycles. `Scheduler` is pure logic with the
 time passed in; `SidOutService` is the thread around it, shaped like `UltimateService`.
-`HardSidDevice` has these calls already (#298), as a concrete class over `UsbTransport`;
-the `SidDevice` interface itself comes with the scheduler (#308).
+`HardSidDevice` has these calls already (#298), as a concrete class over `UsbTransport`.
+The interface is built (#308, `sid_device.h`): besides the six calls it has `poll` (a
+status read), `sentCycles`, `statusSerial`, `queueEmpty`, `stalledUs`, `abortTookUs`,
+`ready` and `socketCount`. `HardSidDevice` stays concrete for the probe;
+`hardsid::HardSidOutput` (`hardsid/sid_device.h`) is the thin adapter the scheduler gets.
+`DeviceResult` and `SubmitResult` moved to `core/sidout`, and `hardsid` aliases them.
 
 #### The write tee
 
@@ -4107,6 +4111,74 @@ paces nothing.
 | Quit | `shutdown()`: abort, silence all four sockets with `$18 = 0`, wait for the queue to empty, close |
 | After a crash | The chips keep their last registers and may drone until the next start, which aborts and resets. `hardsid_probe silence` is the remedy by hand. No USB I/O is tried from a signal handler |
 
+#### The scheduler as built (#308)
+
+`Scheduler` (`scheduler.h`), `planSockets` (`socket_plan.h`) and `SidDevice` are built
+and tested against a simulated unit (`tests/sidout_sim_device.h`); nothing of it ran on
+the hardware yet. `SidOutService`, the thread, is not built.
+
+- **How the thread drives it**: `configure(config)` (sockets, the unit's clock, pitch);
+  after `SidDevice::open()` gave Ok, `deviceOpened(nowNs)`; then `tick(nowNs)` in a
+  loop, sleeping until `nextWakeNs()` or a hotplug event. State `NoDevice` in `status()`
+  means a device call failed: reopen and call `deviceOpened()` again. `quiesce(nowNs)`
+  on quit (abort, silence on all four sockets with `$18 = 0`); the thread then waits for
+  the queue and closes. `status()` is the scheduler thread's own struct: the service
+  publishes copies.
+- **One tick**: take the stream's records; read the clock and the reset counter; the
+  gate (abort and silence, or restore and prime); release; look at the device.
+- **The timeline**: the scheduler counts the device cycles it hands over ("X"). A prime
+  starts a mapping from stream cycles to X behind whatever is still queued (a silence, a
+  reset): the throwaway `04 EE`, the restore 16 C64 cycles later (so its first write has a
+  whole write gap), then the records through `ClockAdapter`. If something is in flight,
+  the start is put where the device will be when it gets there, and records due before
+  that go out with the write gap alone and count as late.
+- **Reckoned position**: X executed, carried on at the calibrated rate and never past
+  what was sent. A status read corrects it: the device is at the start of the executing
+  package or further, and when that reading has just moved, it wasn't there yet at the
+  read before. So the estimate is good to the time between two status reads (a package).
+- **Drift trim**: the error is reckoned position minus where audible − P maps to.
+  Outside ±500 cycles the tail of the timeline is moved by at most 2,000 ppm of the time
+  gone by, by adding to or cutting delays (never under the write gap). Stated tolerance:
+  one package (15 ms) and a tick. Tested at +560 ppm for 10 virtual minutes (worst error
+  9 ms) and at −700 ppm. **[PROPOSED]**: the two numbers; #316 tunes them on the unit.
+- **Underrun**: the reckoning reaches the end of what was sent while playing; one status
+  read confirms (`queueEmpty`). Counted, and the timeline is primed again without an abort.
+- **Images**: `tune` is kept per chip of the tune (the plan maps chips to sockets),
+  `chip` per socket, plus a third per chip, `head`: the registers after the last record
+  taken from the stream, which a same-format `Sync` is compared with. After an abort the
+  sockets that had writes in flight count as unknown and get the whole `tune` image at
+  the next restore. Frequency registers are always restored, because the adapter starts
+  a timeline with its frequency shadow at 0.
+- **Packages**: the scheduler closes one (a `flush`) when it would span more than 15 ms,
+  splitting a long delay there; when the unit holds less than 15 ms; and after every
+  sequence. The driver closes one at 254 words.
+- **A late write** is one scheduled 1,000 device cycles or more after its own time
+  (1 ms). The write gap alone delays a burst by less. **[PROPOSED]**
+- **Landing accuracy**: a write lands at audible + P to within the write gap: a filler
+  delay can end 1–5 cycles before a write, which then waits a whole gap. Tested to 7
+  cycles (PAL and NTSC, a digi's 12,000 writes a second).
+
+Where it differs from the text above, or decides what that left open:
+
+| Item | Built | Why |
+|---|---|---|
+| `Sync` with another format **[PROPOSED]** | Like a `Begin` in the same epoch, when it is read: abort, silence the sockets that sounded, plan again, restore from the snapshot. No reset. Up to D of queued sound is cut and the restore waits for the 40 ms silence | "Silences those it leaves" in mid-timeline needs a second silence path with its own 40 ms wait inside the tune's timeline. An engine switch that changes the model is rare |
+| `End` inside what is already queued **[PROPOSED]** | Nothing is recalled: the tune plays to the end of what was queued (up to D − P past the end), then the silence. Records after the end stay in the backlog unreleased, so a revoking `Sync` finds them in order | The player sends `End` when the *renderer* reaches the end, 150 ms before it is audible, so the end is normally ahead of the queue. A recall would cost an abort and a restore, which restarts the notes |
+| Reset inside 250 ms of the last one **[PROPOSED]** | The request waits for the interval; if the tune starts first, the start takes the request with it (counted as skipped) | A reset that held the start back would make late writes; the chips were reset a moment ago |
+| Reset with no hold before it | Waits until the gate shuts; it never interrupts a playing tune | The worker's hold comes first by design |
+| Backlog full (65,536) | The record is dropped and counted, and the render thread is asked for a `Begin` once | The registers are no longer the tune's; a snapshot puts that right |
+| A tune with no socket to play on | Its records are drained and dropped, state Idle | Nothing would take them out of the backlog |
+| Device open or reopen | The scheduler asks for a `Begin` itself (`requestBegin()`), and drops every record until one arrives | It holds nothing of the tune |
+| Configuration change while playing | Abort, silence, and a `Begin` is asked for | The plan and the adapter belong to the old settings |
+| Tick **[PROPOSED]** | `nextWakeNs()`: 2 ms while primed or anything is in flight; 10 ms while an epoch is held (paused) or ended; 50 ms with nothing to play | The stream has no wake-up, so a pause is polled. 10 ms keeps a resume inside P; 2 ms for hours of pause would cost power |
+| Abort timing | `abortTookUs()` moves the reckoning's start: the abort block and its poll take 6–12 ms inside one tick | Otherwise the silence behind it is taken to start that much too early |
+| Wedged unit | `stalledUs()` of 500 ms or more: state `NoDevice` with `wedged` set | The table in "Failures" |
+| Shutdown | `quiesce()` skips the abort block when nothing is in flight by the reckoning | No USB traffic for an idle unit |
+
+Not covered yet: a start latency (bulk OUT to execution) is taken as 0 and left to the
+trim; `planSockets` has no "Play on" (#313); a re-prime after an underrun rewrites the
+frequency registers, which is inaudible but shows in a register trace.
+
 #### Protocol as we will implement it
 
 "Both" is the vendor-derived code and the capture; "Ours" is this design's own choice;
@@ -4275,7 +4347,10 @@ what the runs of 2026-10-10 settled; the rest is open:
   the mixed output is a mono sum of all SIDs; dry jack 1 carries SID 1 on the right and
   SID 2 on the left; dry jack 2 carries SID 3 on the right and SID 4 on the left.
 - **`planSockets(chips, sockets, playOn)`**, a pure function giving each chip's socket,
-  and warnings:
+  and warnings. The first step is built (#308) as `planSockets(chips, sockets)`: it
+  plays on one pair, the first of 1+2 and 3+4 that has a socket set, and has no
+  `playOn` yet (#313 adds it). A chip of an unknown model takes the lowest unused socket
+  and is no mismatch. The full rules:
   1. One chip: the fixed "Play on" socket; otherwise the lowest socket of its model;
      with none of its model, the lowest set socket, with a "model mismatch" warning.
   2. Two chips: both sockets of one jack (1+2 or 3+4) when the models allow, with chip 1
@@ -4396,9 +4471,10 @@ All doctest; none touches USB.
 | `hardsid_device_test.cpp` | A trompeloeil `UsbTransport`: the open sequence, the mode block skipped at 0x0081, the abort before the mode block, `ACCESS` not retried, abort only with `pkgCount != 0` (also on an idle unit, with run 8's words) and its poll timeout, the reset tried again after Busy or a lone timeout and failing after the poll time, three timeouts, Gone, the pending cap (a send with 7 in the unit, none with 8, also across the ring's wrap), the reckoning and its restart at a reopen, the partial-send rule, a timeout that reports the whole length (no zero-length transfer), the vendor-shape flush of 2–3 packages. The mock's statuses follow the measured words (a small unit model). Also: the position by the play cursor and never stepping back, "queue empty" with one slot left, the still cursor with one and with more packages, a unit another process left busy, and a simulated unit 0.5 % fast and slow over 2,000 packages (the reckoning's corrections) |
 | `sidout_stream_test.cpp` | The ring, the 128-slot headroom, overflow counting, markers and their packing, epochs, the clock record, the two request counters; two threads, for TSan (**not run under TSan yet**: on the development Mac, macOS 26, every TSan binary segfaults at start, a one-line program included) |
 | `sidout_clock_test.cpp` | The delay sum exact over 1e9 cycles, PAL and NTSC; Fn 7493 → 7382; NTSC 64079 and 64080; a ppm offset; high byte before low; floor and repayment |
-| `sidout_sockets_test.cpp` | `planSockets`: mono, the 2SID pairs and their left and right, 3SID, a mismatch, unused sockets, a fixed socket, the user's 6581/6581/6581/8580 unit with only sockets 3 and 4 in use and with all four |
-| `sidout_scheduler_test.cpp` | `Scheduler::tick()` with a mock device and injected time: the running gate, the release rule and filler, priming, abort and re-send, the two images, the reset request and its rate limit, a seek without a reset, `End` and its revoking, `Stop`, `Sync` with and without a new format, the trim both ways, a stale clock, the failure states |
-| `sidout_fake_device_test.cpp` | A simulated 16-slot ring that executes delays on a virtual clock: the executed timeline equals the input times the clock factor |
+| `sidout_plan_test.cpp` | `planSockets`, the first step (built, #308): mono, 2SID on one pair, a mismatch, an unknown model, unused sockets, a chip too many, the user's unit with sockets 1 and 2, with 3 and 4, and with all four set. With #313: left and right of a pair, 3SID, a fixed socket |
+| `sidout_scheduler_test.cpp` | Built (#308). `Scheduler::tick()` with the simulated device and injected time: the running gate, the release rule and filler, priming, abort and re-send, the images, the reset request and its rate limit, a reset in flight at the start, a seek without a reset, `End` and its revoking, `Stop`, `Sync` with and without a new format, a lost `Begin`, a marker split across drains, the trim both ways over 10 and 2 virtual minutes, a stale clock, a busy device, an underrun, a digi's 12,000 writes a second, every write at audible + P, the failure states |
+| `sidout_sim_device.h` (tested in the file above) | The simulated unit (was `sidout_fake_device_test.cpp`): packages of 254 words, 8 pending at most, execution on a virtual clock at a settable rate, abort, every executed write with its device cycle and host time |
+| `hardsid_device_test.cpp` (one case) | The scheduler through `HardSidOutput` and the real `HardSidDevice` into the running-unit model: 5 s of 5,000 writes a second and the tune's end, no underrun and no late write. That model has no abort, so pause isn't covered on this path |
 | `engines_tee_test.cpp` | A bit-identical render with and without the tee, on all three engines; the records of a hand-made PSID; the filter-off mask; nothing when not live; the shadow after a reset; the session-create time |
 | `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch; the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
 | `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members; the mixed device list, its tooltips and its tab order |

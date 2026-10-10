@@ -9,7 +9,9 @@
 
 #include <flipsid/hardsid/device.h>
 #include <flipsid/hardsid/protocol.h>
+#include <flipsid/hardsid/sid_device.h>
 #include <flipsid/hardsid/transport.h>
+#include <flipsid/sidout/scheduler.h>
 #include <flipsid/sidout/sequences.h>
 
 #include <doctest/doctest.h>
@@ -17,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -2012,6 +2015,97 @@ TEST_CASE("hardsid: transport: locations and product names")
     CHECK(hardsid::productName(hardsid::productIdUPlay) != nullptr);
     CHECK_FALSE(hardsid::isSupportedProduct(hardsid::productIdUPlay));
     CHECK_FALSE(hardsid::isSupportedProduct(hardsid::productIdUno));
+}
+
+// --- The scheduler on the real driver ----------------------------------------------------
+
+TEST_CASE("hardsid: device: core/sidout's scheduler plays through the driver into a running unit")
+{
+    // The whole chain short of USB: stream, scheduler, HardSidOutput, HardSidDevice, the
+    // package encoder, and a unit that executes on the test's clock. The scheduler's own
+    // tests use a simulated SidDevice; this one checks that the driver means the same by
+    // position, sentCycles and Busy.
+    constexpr double c64Hz = 17'734'475.0 / 18.0;
+    constexpr std::int64_t period = 197;  // a write every 197 cycles: 5,000 a second
+    FakeClock clock;
+    RunningUnit usb(clock, 1.0);
+    HardSidDevice device(usb, clock);
+    hardsid::HardSidOutput output(device);
+    CHECK(output.socketCount() == 4);
+    CHECK_FALSE(output.ready());
+
+    const auto stream = std::make_unique<sidout::SidStream>();
+    sidout::SidStreamWriter writer(*stream);
+    sidout::Scheduler scheduler(*stream, output);
+    sidout::SchedulerConfig config;
+    config.sockets = {sidout::SocketChip::Mos6581, sidout::SocketChip::Mos6581,
+                      sidout::SocketChip::NotUsed, sidout::SocketChip::NotUsed};
+    scheduler.configure(config);
+
+    REQUIRE(output.open({true, true, false, false}) == DeviceResult::Ok);
+    CHECK(output.ready());
+    scheduler.deviceOpened(clock.now * 1000);
+    CHECK(writer.beginOwed());
+
+    const sidout::StreamFormat format{985'248'611, 1, {sidout::SidModel::Mos6581}};
+    sidout::RegisterImage image{};
+    image[0x01] = 0x1D;
+    image[0x04] = 0x41;
+    image[0x06] = 0xA0;
+    image[0x18] = 0x0F;
+    REQUIRE(writer.begin(0, format, std::span<const sidout::RegisterImage>(&image, 1)));
+
+    const std::int64_t startUs = clock.now + 20'000;  // running from here
+    std::int64_t nextWrite = period;
+    std::uint64_t written = 0;
+    const auto step = [&] {
+        clock.now += 2'000;
+        const bool running = clock.now >= startUs;
+        const std::int64_t audible =
+            running ? std::llround(static_cast<double>(clock.now - startUs) * c64Hz / 1e6) : 0;
+        const std::int64_t rendered = audible + std::llround(0.150 * c64Hz);
+        for (; nextWrite <= rendered; nextWrite += period) {
+            REQUIRE(writer.write(0, static_cast<std::uint64_t>(nextWrite), 0x18,
+                                 static_cast<std::uint8_t>(written++ & 0x0F)));
+        }
+        writer.clock(static_cast<std::uint64_t>(rendered));
+        writer.publishClock(running, static_cast<std::uint64_t>(audible), clock.now * 1000);
+        scheduler.tick(clock.now * 1000);
+        usb.run();
+    };
+
+    for (int i = 0; i < 2'500; ++i) {  // five seconds
+        step();
+    }
+    const sidout::SchedulerStatus& status = scheduler.status();
+    CHECK(status.state == sidout::SchedulerState::Playing);
+    CHECK(status.underruns == 0);
+    CHECK(status.lateWrites == 0);
+    CHECK(status.droppedRecords == 0);
+    CHECK(status.aborts == 0);
+    CHECK(status.primes == 1);
+    CHECK(usb.mostInUnit <= hardsid::maxPendingPackages);
+    CHECK(usb.mostInUnit >= 6);
+    // The unit is where the audible clock wants it, to a package.
+    CHECK(std::abs(status.driftCycles) <= 16'000);
+    // Everything up to audible - P + D went to the unit, bar the open package.
+    const double audible = static_cast<double>(clock.now - startUs) * c64Hz / 1e6;
+    const double handedOver = (audible + 0.070 * c64Hz) / static_cast<double>(period);
+    CHECK(static_cast<double>(device.stats().writesSent) > handedOver - 100.0);
+    CHECK(static_cast<double>(device.stats().writesSent) < handedOver + 100.0);
+
+    // The tune's end, past what is queued: the silence follows it, with no abort.
+    REQUIRE(writer.end(static_cast<std::uint64_t>(audible + 0.120 * c64Hz)));
+    for (int i = 0; i < 200; ++i) {
+        step();
+    }
+    CHECK(status.state == sidout::SchedulerState::Ended);
+    CHECK(status.silences == 1);
+    CHECK(status.aborts == 0);
+    CHECK(usb.unit.live == 0);
+    REQUIRE(output.poll() == DeviceResult::Ok);
+    CHECK(output.queueEmpty());
+    CHECK(output.position() == output.sentCycles());
 }
 
 } // namespace

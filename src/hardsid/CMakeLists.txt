@@ -1,7 +1,7 @@
 # hardsid: the HardSID 4U driver (DESIGN §7.3). `protocol` is the wire format (constants,
 # package encoder, status parser) with no I/O; `transport` is the thin USB seam; `device`
-# is the open sequence, the fill rule and the failure rules over that seam. The provider
-# for core/sidout lands here later.
+# is the open sequence, the fill rule and the failure rules over that seam; `sid_device` is
+# that device as core/sidout's SidDevice, for the scheduler. The provider lands here later.
 #
 # The seam has two real sides. macOS uses IOKit directly (transport_iokit.cpp): libusb's
 # interface claim panicked the macOS 26.6.2 kernel with a 4U (docs/hardsid-usb.md).
@@ -11,6 +11,7 @@ add_library(flipsid_hardsid STATIC
     protocol.cpp
     transport.cpp
     device.cpp
+    sid_device.cpp
 )
 if(APPLE)
     target_sources(flipsid_hardsid PRIVATE transport_iokit.cpp)

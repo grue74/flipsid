@@ -2,14 +2,16 @@
 # writes (DESIGN §7.3). For now the device-independent pieces the bring-up tools need:
 # DeviceOp, our own silence and reset sequences, the clock adapter (tempo, pitch, the write
 # gap), the step from a tune's writes to device ops, and the record stream from the render
-# thread (it uses common's SpscQueue and TripleBuffer). The scheduler and the service land
-# here later, and bring log and Threads with them. No libsidplayfp or USB type enters this
-# module.
+# thread (it uses common's SpscQueue and TripleBuffer), the SidDevice boundary, the socket
+# plan and the scheduler (pure logic, the time passed in). The service thread lands here
+# later, and brings log and Threads with it. No libsidplayfp or USB type enters this module.
 
 add_library(flipsid_sidout STATIC
     clock_adapter.cpp
+    scheduler.cpp
     sequences.cpp
     sid_stream.cpp
+    socket_plan.cpp
     write_ops.cpp
 )
 add_library(flipsid::sidout ALIAS flipsid_sidout)

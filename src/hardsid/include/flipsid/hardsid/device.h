@@ -31,6 +31,7 @@
 #include <flipsid/hardsid/protocol.h>
 #include <flipsid/hardsid/transport.h>
 #include <flipsid/sidout/device_op.h>
+#include <flipsid/sidout/sid_device.h>
 
 #include <array>
 #include <cstddef>
@@ -62,15 +63,12 @@ enum class DeviceState : std::uint8_t {
     Failed         // see failure(); reopen with the whole open sequence
 };
 
-enum class DeviceResult : std::uint8_t {
-    Ok,
-    Busy,     // the fill rule says no: nothing was sent, try again later
-    Timeout,  // one transfer timed out and nothing went out; the unit is still open
-    Gone,     // unplugged; the device is closed
-    InUse,    // the claim was refused; the device is closed
-    Failed,   // the device is closed; failure() says why
-    NotOpen   // the call needs a claimed or ready device
-};
+// The results every SID device driver gives (sidout's SidDevice): Ok, Busy (the fill rule
+// says no: nothing was sent, try again later), Timeout (one transfer timed out and
+// nothing went out; the unit is still open), Gone (unplugged; closed), InUse (the claim
+// was refused; closed), Failed (closed; failure() says why) and NotOpen (the call needs a
+// claimed or ready device).
+using sidout::DeviceResult;
 
 enum class DeviceFailure : std::uint8_t {
     None,
@@ -117,13 +115,9 @@ struct OpenParams {
     bool reckonGuard = true;
 };
 
-struct SubmitResult {
-    DeviceResult result = DeviceResult::Ok;
-    // Ops taken from the front of the span. They are never handed back, also when the
-    // result is Busy: go on from here once the unit has room.
-    std::size_t accepted = 0;
-    bool operator==(const SubmitResult&) const = default;
-};
+// How far a submit() got: the ops it took are never handed back, also when the result is
+// Busy.
+using sidout::SubmitResult;
 
 struct DeviceStats {
     std::uint64_t packagesSent = 0;
