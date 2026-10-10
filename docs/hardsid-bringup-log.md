@@ -330,3 +330,15 @@ the user on a 6581.
   burst land 2 cycles later each. The player follows the unit, so nothing overflows.
 - **Fix (to do)**: the encoder counts a write as 2 device cycles and takes them off
   the delay that follows.
+
+## Run 15 — 2026-10-10 — `drift` with longer delays, and delay words without writes
+
+- **Why**: run 14 can't tell "every write costs 2 cycles" from "a write after a
+  4-cycle delay costs 2" or "a delay word costs time".
+- **Plan**: 2,000 packages (30 s) each, all silent, `--socket 1` where it writes:
+  `a`; `b --gap 4`; `b --gap 100`; `c --gap 4`; `c --gap 100`. Variant c (new) is b's
+  126 delay words a package without the writes.
+- **Expect**: per-write cost = (b − a) / 126 for each gap; per-delay-word cost =
+  (c − a) / 126.
+- **Risk**: low; run 14's packages with other delay values.
+- **Output**: `build/hardsid-bringup/logs/run15-*.out`

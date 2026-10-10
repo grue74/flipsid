@@ -579,8 +579,18 @@ int commandTail(const Options& options)
 int commandDrift(const Options& options)
 {
     const bool withWrites = options.variant == "b";
-    if (!withWrites && options.variant != "a") {
-        std::fprintf(stderr, "drift: --variant is a or b.\n");
+    // c: b's delay words without its writes, to tell what a delay word costs from what a
+    // write costs.
+    const bool manyDelays = options.variant == "c";
+    constexpr unsigned pairs = 126;
+    if (!withWrites && !manyDelays && options.variant != "a") {
+        std::fprintf(stderr, "drift: --variant is a, b or c.\n");
+        return exitUsage;
+    }
+    const std::uint32_t gap = options.gap;
+    if (gap < hardsid::minDelay || gap > 255 || pairs * gap + hardsid::minDelay > packageSpan) {
+        std::fprintf(stderr, "drift: --gap is 4 to %u cycles.\n",
+                     static_cast<unsigned>((packageSpan - hardsid::minDelay) / pairs));
         return exitUsage;
     }
     if (withWrites && !haveSocket(options)) {
@@ -593,13 +603,19 @@ int commandDrift(const Options& options)
     run.tolerance = 0.01;
 
     if (withWrites) {
-        run.name = "drift b (126 x [4-cycle delay + write of 0 to $02], then one delay up to "
-                   "15,000 cycles)";
+        run.name = "drift b (126 x [--gap cycles of delay + write of 0 to $02], then one delay up "
+                   "to 15,000 cycles)";
         std::printf("Writes 0 to $02 (pulse width low) of ");
         announce(options, "voice 1");
         std::printf("The register is 0 after the reset, so nothing should be heard.\n\n");
+    } else if (manyDelays) {
+        run.name = "drift c (126 delay words of --gap cycles, then one delay up to 15,000 "
+                   "cycles; silent, no SID write)";
     } else {
         run.name = "drift a (one 15,000-cycle delay a package; silent, no SID write)";
+    }
+    if (withWrites || manyDelays) {
+        std::printf("--gap %u cycles.\n", static_cast<unsigned>(gap));
     }
 
     Session session(options);
@@ -611,17 +627,16 @@ int commandDrift(const Options& options)
         return conclude(session, false);
     }
     const std::uint8_t socket = withWrites ? wireIndex(options) : std::uint8_t{0};
-    const int code = runTimed(session, run, [&session, withWrites, socket] {
-        if (!withWrites) {
+    const int code = runTimed(session, run, [&session, withWrites, manyDelays, socket, gap] {
+        if (!withWrites && !manyDelays) {
             return session.send(delayOp(packageSpan));
         }
-        constexpr unsigned pairs = 126;
         for (unsigned i = 0; i < pairs; ++i) {
-            if (!session.send(writeOp(hardsid::minDelay, socket, regPulseLo, 0x00))) {
+            if (!session.send(withWrites ? writeOp(gap, socket, regPulseLo, 0x00) : delayOp(gap))) {
                 return false;
             }
         }
-        return session.send(delayOp(packageSpan - pairs * hardsid::minDelay));
+        return session.send(delayOp(packageSpan - pairs * gap));
     });
     std::printf("Step 12: (a) gives the unit's clock, with its sign. With the same --packages for "
                 "both,\n((b) host time per 15000 cycles - (a) host time per 15000 cycles) / 126 is "
@@ -1240,7 +1255,7 @@ void printUsage()
         "  abort --socket N          10  a note with its note-off 5 s away, aborted at 1 s\n"
         "  underrun --socket N [--hold S]\n"
         "                            11  a note-on and nothing after it (2 s), then silence\n"
-        "  drift [--variant a|b] [--socket N] [--packages N]\n"
+        "  drift [--variant a|b|c] [--socket N] [--packages N] [--gap C]\n"
         "                            12  the clock: a is silent; b writes 0 to $02 of a socket\n"
         "  gap --socket N [--gap C] [--seconds S]\n"
         "                            13  two writes 4 cycles apart (3 s a phase)\n"
