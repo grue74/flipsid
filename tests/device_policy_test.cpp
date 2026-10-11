@@ -95,6 +95,62 @@ TEST_CASE("ReopenPolicy reopens a lost device unless it was just reopened")
     CHECK(policy.deviceLost(t0 + 10s) == ReopenPolicy::Action::Reopen);
 }
 
+TEST_CASE("NullDevicePolicy opens the null device only for SID hardware, or when forced")
+{
+    CHECK_FALSE(NullDevicePolicy::wanted(false, false));
+    CHECK(NullDevicePolicy::wanted(true, false));
+    CHECK(NullDevicePolicy::wanted(false, true));
+}
+
+TEST_CASE("NullDevicePolicy looks for a real device every 2 s while the null device runs")
+{
+    NullDevicePolicy policy;
+    CHECK_FALSE(policy.probeDue(true)); // no null device: nothing to look for
+
+    policy.opened(t0, {"b", "a (default)"});
+    REQUIRE(policy.probeDue(true));
+    CHECK(*policy.probeDue(true) == t0 + 2s);
+    // Stopped while nothing plays: the app doesn't wake for it.
+    CHECK_FALSE(policy.probeDue(false));
+
+    // The same list, in any order: the open would fail as it did.
+    CHECK_FALSE(policy.probed(t0 + 2s, {"a (default)", "b"}));
+    CHECK(*policy.probeDue(true) == t0 + 4s);
+
+    SUBCASE("a new device is worth a try")
+    {
+        CHECK(policy.probed(t0 + 4s, {"a (default)", "b", "c"}));
+        // Once: the app's open closes or reopens the policy, but if it didn't, the same
+        // list again is no news.
+        CHECK_FALSE(policy.probed(t0 + 6s, {"a (default)", "b", "c"}));
+    }
+    SUBCASE("so is another default")
+    {
+        CHECK(policy.probed(t0 + 4s, {"a", "b (default)"}));
+    }
+    SUBCASE("a device that went away isn't, nor an empty list")
+    {
+        CHECK_FALSE(policy.probed(t0 + 4s, {"a (default)"}));
+        CHECK_FALSE(policy.probed(t0 + 6s, {}));
+        // Back again: new against the list as it was last.
+        CHECK(policy.probed(t0 + 8s, {"a (default)"}));
+    }
+    SUBCASE("a real device opened: no more looking")
+    {
+        policy.closed();
+        CHECK_FALSE(policy.probeDue(true));
+        CHECK_FALSE(policy.probed(t0 + 4s, {"c"}));
+    }
+}
+
+TEST_CASE("NullDevicePolicy: no device at all at the open, then one appears")
+{
+    NullDevicePolicy policy;
+    policy.opened(t0, {});
+    CHECK_FALSE(policy.probed(t0 + 2s, {}));
+    CHECK(policy.probed(t0 + 4s, {"usb (default)"}));
+}
+
 TEST_CASE("RatePolicy opens at the device's own rate when that interrupts nothing")
 {
     CHECK(RatePolicy::openRate(48000, true) == 0);

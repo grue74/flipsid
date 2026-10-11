@@ -773,7 +773,17 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         ImGui::SetItemTooltip("%s", playing.details.c_str());
 
         statusSeparator();
-        if (output.open) {
+        if (output.silent) {
+            ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+            if (ImGui::Selectable("No audio device", false, ImGuiSelectableFlags_None,
+                                  ImGui::CalcTextSize("No audio device"))) {
+                showOutputPanel();
+            }
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("This computer is silent: no audio device could be opened, and "
+                                  "the tune plays on the SID hardware only. Click for the "
+                                  "Output panel, which has Try again.");
+        } else if (output.open) {
             ImGui::TextUnformatted(sampleRateText(output.sampleRate).c_str());
             if (output.deviceSampleRate != 0 && output.deviceSampleRate != output.sampleRate) {
                 ImGui::SetItemTooltip("The sample rate. The device runs at %s, and miniaudio "

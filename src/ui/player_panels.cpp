@@ -1487,12 +1487,15 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         rowLabel("Device", true);
         std::string current = "System default";
         if (output.selectedDevice.empty()) {
-            if (output.open && !output.deviceName.empty()) {
+            if (output.silent) {
+                current += " (not available)";
+            } else if (output.open && !output.deviceName.empty()) {
                 current += " (" + std::string(output.deviceName) + ")";
             }
         } else {
-            current = output.deviceName.empty() ? std::string("Unavailable device")
-                                                : std::string(output.deviceName);
+            current = output.deviceName.empty() || output.silent
+                          ? std::string("Unavailable device")
+                          : std::string(output.deviceName);
             for (const AudioDeviceInfo& device : output.devices) {
                 if (device.id == output.selectedDevice) {
                     current = device.name;
@@ -1577,7 +1580,24 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
     }
 
     ImGui::Spacing();
-    if (output.open) {
+    if (output.silent) {
+        // Not an error: the tune plays, on the hardware. But the user should know why the
+        // computer says nothing, and how to get its sound back.
+        ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+        textWrapped("No audio device: this computer is silent, and the tune plays on the SID "
+                    "hardware only.");
+        ImGui::PopStyleColor();
+        if (!output.error.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            textWrapped(output.error);
+            ImGui::PopStyleColor();
+        }
+        if (ImGui::Button("Try again")) {
+            commands.reopenOutput = true;
+        }
+        itemTooltip("Opens the audio device again. flipSID does that by itself when the "
+                    "system's list of audio devices changes.");
+    } else if (output.open) {
         char line[160];
         std::snprintf(line, sizeof(line), "%.*s, %u Hz, %u channel%s",
                       static_cast<int>(output.backend.size()), output.backend.data(),

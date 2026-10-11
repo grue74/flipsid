@@ -856,6 +856,71 @@ TEST_CASE("ui: the Output panel's devices: every control has a tooltip")
     CHECK_FALSE(last->ultimateDevices);
 }
 
+// What a frame draws as text, by ImGui's own log capture.
+std::string drawnText(HeadlessImGui& imgui, MainWindow& window, const PlayerSnapshot& player,
+                      const OutputView& output)
+{
+    ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+    ImGui::NewFrame();
+    ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+    window.draw(player, output, {}, {}, {});
+    const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::Render();
+    (void)imgui;
+    return text;
+}
+
+TEST_CASE("ui: the null audio device shows as a silent computer, not as an error or a device")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 2000.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    OutputView output = openOutput();
+    output.deviceName = "NULL Playback Device";
+    output.backend = "Null";
+    output.deviceSampleRate = 48000;
+    output.silent = true;
+    output.error = "opening the audio device failed: No such device";
+
+    const auto show = [&] {
+        for (int i = 0; i < 3; ++i) {
+            imgui.frame(window, snapshot, output, ProfilesView{});
+            CHECK(ImGui::GetCurrentContext()->ErrorCountCurrentFrame == 0);
+        }
+        ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
+        REQUIRE(panel != nullptr);
+        ImGui::FocusWindow(panel);
+        imgui.frame(window, snapshot, output, ProfilesView{});
+        return drawnText(imgui, window, snapshot, output);
+    };
+    std::string text = show();
+    // The status bar and the panel say it; the null device's name and figures don't show.
+    CHECK(text.find("No audio device") != std::string::npos);
+    CHECK(text.find("this computer is silent") != std::string::npos);
+    CHECK(text.find("opening the audio device failed: No such device") != std::string::npos);
+    CHECK(text.find("Try again") != std::string::npos);
+    CHECK(text.find("System default (not available)") != std::string::npos);
+    CHECK(text.find("NULL Playback Device") == std::string::npos);
+    CHECK(text.find("device latency") == std::string::npos);
+    CHECK(text.find("No audio output") == std::string::npos);
+
+    // A chosen device that didn't open.
+    output.selectedDevice = "gone";
+    text = show();
+    CHECK(text.find("Unavailable device") != std::string::npos);
+    CHECK(text.find("NULL Playback Device") == std::string::npos);
+
+    // A real device again.
+    output = openOutput();
+    text = show();
+    CHECK(text.find("No audio device") == std::string::npos);
+    CHECK(text.find("device latency") != std::string::npos);
+}
+
 TEST_CASE("ui: the Output panel's device list: the keys, and the selection after a change")
 {
     HeadlessImGui imgui;

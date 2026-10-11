@@ -33,8 +33,18 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   settings group `usbSid.devices`, the SID-out service with its HardSID provider, and
   the app's lifecycle (start, play, stop, silent quit), the Output tab's rows and editor
   (#309), the transport (#310), and the pitch option, the clock offset and its
-  measurement in the editor (#311). Not yet: the failure notices, sleep and the null
-  audio device (#312).
+  measurement in the editor (#311), and the null audio device (#297). Not yet: the
+  failure notices, sleep and App Nap (#312).
+- **No audio device (#297, 2026-10-11): built, not tried with the unit.** When no audio
+  device opens (or it is lost twice in a row) while a HardSID entry is ticked, flipSID
+  opens a null audio device: the computer is silent, the player keeps its time and the
+  unit plays on. The status bar says "No audio device" and the Output panel has Try
+  again; flipSID goes back to a real device by itself when the system's list of audio
+  devices gains one. Tested by doctest and by the `nulldevice:on` / `nulldevice:once` /
+  `nulldevice:off` debug actions with a working audio device and no entry ticked:
+  30,310 ms of playback in 30,313 ms. The null device's callbacks come 10–15 ms apart
+  (Core Audio: every 10.0 ms), so the clock the scheduler follows wobbles by −10 to
+  +5 ms; what that does on the unit is step 20 of the checklist, not run.
 - **Pitch and clock offset (#311, 2026-10-11): built and tested against the simulated
   unit only.** The unit was in use by another flipSID for the whole task, so the
   editor's Measure has never run on the 4U and the pitch option was never heard. "What

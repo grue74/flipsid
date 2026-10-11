@@ -100,8 +100,17 @@ private:
     void startAudio();
     void stopAudio();
     // Opens the device at its own rate, or at the stream's while a rate change would
-    // interrupt the tune (RatePolicy).
-    bool openOutput(std::string deviceId);
+    // interrupt the tune (RatePolicy). If it doesn't open and SID hardware is ticked, the
+    // null device opens in its place (unless nullFallback is off): false all the same.
+    bool openOutput(std::string deviceId, bool nullFallback = true);
+    // The null device (DESIGN §7.3): this computer stays silent, the player keeps its
+    // clock and the SID hardware plays on. reason: why no real device is open, for the UI.
+    bool openNullOutput(std::string reason);
+    bool nullOutputWanted() const;
+    // Once a loop: opens the null device when a HardSID entry gets ticked with no device
+    // open, lets go of it when the last one is unticked, and goes back to a real device
+    // when the system's list has a new one (NullDevicePolicy).
+    void updateNullOutput();
     // After an open or a reroute: whether the stream should move to the device's rate, now
     // (only if mayReopen) or at the next transition.
     void checkDeviceRate(bool mayReopen);
@@ -353,7 +362,7 @@ private:
     void fillSidOutView(ui::OutputView& view) const;
     void stopSidOut();             // on quit: silence and close, before the player goes
     void releaseSidOut();          // after the player: the service owns the stream it wrote
-    bool sidOutActive() const;     // an entry is ticked (no caller since #310; #312 asks)
+    bool sidOutActive() const;     // an entry is ticked: the null audio device may open
 
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
@@ -379,6 +388,15 @@ private:
     AudioOutput::ActiveDevice activeDevice_;
     bool outputOpen_ = false;
     std::string outputError_;
+    // The null device is what's open: this computer is silent on purpose.
+    bool outputSilent_ = false;
+    std::string silentReason_; // why no real device is open
+    NullDevicePolicy nullDevice_;
+    bool nullWanted_ = false;       // nullOutputWanted() at the last updateNullOutput()
+    // The nulldevice debug actions: as if a HardSID entry were ticked, and how many opens
+    // of a real device "fail" from now on (-1: all of them).
+    bool debugSidHardware_ = false;
+    int debugFailOpens_ = 0;
     ReopenPolicy reopen_;
     RatePolicy ratePolicy_;
     // Nothing loaded, or stopped at the start of a subtune: the rate can change for free.
@@ -570,7 +588,11 @@ private:
     // answer:stop / answer:keep / answer:cancel (the Ultimate question; :remember after
     // stop or keep ticks "Remember this choice"), quit (File > Quit), playlistfilter (the
     // Playlist's filter box gets the focus), type:<text> (SDL text events, as typed),
-    // textoff (SDL's text input turned off, #282).
+    // textoff (SDL's text input turned off, #282), nulldevice:on / nulldevice:off (as if
+    // no audio device opened: the null device, with or without a HardSID entry, #297),
+    // nulldevice:once (only the next open fails, with no device listed: flipSID finds the
+    // devices 2 s later and goes back by itself), status (logs the state, the position
+    // and the device against the clock).
     void runDebugAction();
     int debugActions_ = 0;
     std::string typed_; // the debug action type:'s text, alive while SDL's event is queued

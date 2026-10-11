@@ -107,11 +107,25 @@ recording feature (§8) will need.
 - **Device ids** are `"<backend>:<native id>"` (e.g. `coreaudio:BuiltInSpeakerDevice`),
   matched by listing the devices again at `open()`. An empty id follows the system
   default; an unknown one falls back to it with a `DeviceNotFound` event. The real
-  backends never fall back to miniaudio's null device (tests ask for it explicitly).
-  Planned with USB SID output (§7.3) **[PROPOSED]**: an explicit null-device open, only
-  while a HardSID entry is ticked and no audio device opens. A reopen with the same
+  backends never fall back to miniaudio's null device by themselves (tests ask for it
+  explicitly, and so does the app: the next bullet). A reopen with the same
   rate, channels and ring size keeps the ring, so switching devices keeps the buffered
   audio (reopen 55–75 ms, 0 underruns, measured on macOS).
+- **The null device** (#297, built 2026-10-11) **[PROPOSED]**: `OpenParams::nullDevice`
+  opens miniaudio's null device from an output on the real backends. It takes the
+  ring's audio in real time and plays nothing, so the player keeps its clock. The app
+  asks for it only when no audio device opens while a HardSID entry is ticked (§7.3,
+  "The null audio device as built", which also has its measured timing).
+  - A second miniaudio context, made at the first such open: a context is one backend.
+    The null backend was compiled in all along (the tests use it, and the wrapper sets
+    no `MA_ENABLE_ONLY_SPECIFIC_BACKENDS` or `MA_NO_NULL`), so this adds no miniaudio
+    code.
+  - `deviceId` is ignored and no `DeviceNotFound` is posted. A `sampleRate` of 0 means
+    `fallbackRate`: the null device has no rate of its own. Nothing converts.
+  - `ActiveDevice::null` says the null device is what's open (also on `Backend::Null`).
+    Its `latencyFrames` is **one period** (10 ms), not period × 3: the null device has
+    no buffer behind its callback. That holds for the tests' `Backend::Null` too, which
+    reported 30 ms before.
 - **Events** (`pollEvents()`): `DeviceNotFound`, `Rerouted`, `DeviceLost`. Some backends
   stop without telling anyone, which polling detects, so the UI polls while playing. The
   wake callback may run on miniaudio's threads, never inside the data callback. The app
@@ -1463,8 +1477,8 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
 - **core/output**: `AudioOutput` (the miniaudio device, the ring, device events) and
   `OutputStage` (the callback's work, testable without a device); the contract is in
   §2.1. The hardware targets aren't here: the Ultimate is the `ultimate` module (§7.1),
-  and USB SID devices are planned as core/sidout and hardsid (§7.3). Planned with those
-  **[PROPOSED]**: a null-device open path in `AudioOutput`, so the ring is still
+  and USB SID devices are planned as core/sidout and hardsid (§7.3). For those,
+  `AudioOutput` has a null-device open path (#297, §2.1), so the ring is still
   consumed in real time when SID hardware plays and no audio device is open.
 - **apps/flipsid**: the SDL window, GL context and event loop; the command line
   (`flipsid::cli`); and the device policies (`DeviceIdlePolicy`, `ReopenPolicy`,
@@ -4142,7 +4156,9 @@ song end, engine switch and 2SID tunes, tested against the simulated unit and ru
 unit by debug actions with the speaker off (runs 21 and 22), so **nothing of it was
 heard yet**; the pitch choice, the clock offset and its measurement in the editor (#311,
 "Pitch and calibration as built" below), tested against the simulated unit and **not
-run on the hardware yet**.
+run on the hardware yet**; the null audio device (#297, "The null audio device as
+built" below), tested by doctest and by debug actions, with **no unit and no audio
+device that really failed**.
 Not built: what the later tasks add.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
@@ -4477,7 +4493,8 @@ park the render thread, like `openOutput()`, and return when it has taken the ch
   - **[PROPOSED]** Not smoothed: the read position moves a device period at a time
     (10 ms on the null device), so the published cycle does too, against a timestamp
     that is up to a period newer. The scheduler's device position is dead-reckoned, so
-    this should only move the release bound; not tried on hardware.
+    this should only move the release bound; not tried on hardware. The null device's
+    periods come unevenly (measured in "The null audio device as built").
 - **Reset requests**: at the start of `Worker::load()` (also one that then fails), for
   `Stop`, `Restart`, `SelectSubtune` and `StepSubtune`, and in `finishSubtune()` (the
   advance, the stop after the last subtune, a seek past the end). Not for a seek, a
@@ -4556,7 +4573,7 @@ paces nothing.
 | Stop, subtune, load | Silence at the hold, one reset while loading, the start when `running` returns. A stopped tune leaves the chips reset and silent |
 | Song end | `End(cycle)`, then silence: a release of a few ms, no fade |
 | Engine switch, Compare | `Sync` at `endCrossfade()`; another model or clock plans the sockets again |
-| No audio device, or it is lost | `App::openOutput()` and the device-lost handler open `AudioOutput`'s null device (a new `OpenParams::nullDevice`, with a second miniaudio context), so the ring is consumed in real time and the hardware plays on. Only while a HardSID entry is ticked. A `Backend` swap can't do it: the backend is fixed at construction and the player is bound to one output |
+| No audio device, or it is lost | Built (#297, "The null audio device as built"): `App::openOutput()` and the device-lost handler open `AudioOutput`'s null device (`OpenParams::nullDevice`, with a second miniaudio context), so the ring is consumed in real time and the hardware plays on. Only while a HardSID entry is ticked. A `Backend` swap can't do it: the backend is fixed at construction and the player is bound to one output |
 | Quit | `shutdown()`: abort, silence all four sockets with `$18 = 0`, wait for the queue to empty, close |
 | After a crash | The chips keep their last registers and may drone until the next start, which aborts and resets. `hardsid_probe silence` is the remedy by hand. No USB I/O is tried from a signal handler |
 
@@ -4709,8 +4726,9 @@ Where it differs from the text above:
 Left to their tasks: the rows, editor, Test buttons, health line, the id generator for
 both lists and the texts that name both kinds (#309); lifting the pause and seek gate
 (#310, done); `clockPpm` and the pitch option in the UI (#311, done: "Pitch and
-calibration as built"); the unplug notice and pausing the player, sleep, App Nap and the null
-audio device (#312), so today a tune needs a running audio device to play on the unit;
+calibration as built"); the null audio device (#297, done: "The null audio device as
+built"), so a tune no longer needs an audio device to play on the unit; the unplug
+notice and pausing the player, sleep and App Nap (#312);
 `playOn` (#313: stored, not used).
 
 #### The Output tab as built (#309)
@@ -4961,7 +4979,8 @@ Not built, or not verified:
 - Not run on the unit: a Release build; a Compare that moves the tune to a socket of
   the other model (tested against the simulated unit only: the entry on the unit has
   sockets 3 and 4 as "not used"); a tune change from a playlist; a 3SID tune.
-- `App::sidOutActive()` has no caller now; #312 (the null audio device) will ask.
+- `App::sidOutActive()` had no caller after this task; the null audio device (#297)
+  asks it now.
 
 #### Pitch and calibration as built (#311)
 
@@ -5050,6 +5069,113 @@ Decided here, all **[PROPOSED]**:
 - **Binary size**: `clock_calibration.o` is 3.3 KB of code (Release, arm64); the editor
   rows, the texts and the service's part weren't measured apart. The Release arm64 app is
   4,697,624 B with them.
+
+#### The null audio device as built (#297)
+
+Built 2026-10-11. Verified by doctest and, in the Debug app, by debug actions with a
+working audio device and no HardSID entry. **Not verified**: an audio device that really
+fails to open or is unplugged; the path with a ticked entry in the app (the unit was in
+use by another flipSID for the whole task); anything on the unit (checklist step 20).
+All of it is **[PROPOSED]** unless marked otherwise.
+
+- **What it is**: `AudioOutput::OpenParams::nullDevice` (§2.1) opens miniaudio's null
+  device. Its thread takes the ring's audio in real time and drops it, so the read
+  position, the audible clock and `SidClock` move as with a real device and the
+  scheduler keeps releasing writes.
+- **When it opens** (`App::openOutput()`, `App::openNullOutput()`): a real device
+  didn't open (the chosen one, and for a lost device also the system default), or was
+  lost twice within 2 s (`ReopenPolicy`'s "leave it to the user"), **and** a HardSID
+  entry is ticked (`App::sidOutActive()`, whether or not its unit is connected). Also
+  when an entry gets ticked while no device is open. It opens at the stream's rate, so
+  the ring and the session stay; with no stream yet, at 48 kHz.
+- **When it closes**:
+  - The user picks a device or presses Try again: every open tries the real device
+    first.
+  - The system's device list has something new. While the null device runs, the app
+    lists the real devices every **2 s** (0.3 ms a time on Core Audio, measured) and
+    tries the real device again when the list has a device, or a default, that it
+    hadn't at the last look (`NullDevicePolicy`, unit-tested with the time passed in).
+    Not on a timer: an open that fails again parks the render thread, which the
+    hardware hears as a silence and a restart of its notes. Not while paused: the null
+    device is idle-stopped after 5 s like any device, and a stopped one isn't looked
+    for, so a paused app doesn't wake every 2 s.
+  - The last HardSID entry is unticked: the real device is tried, and if it still
+    fails the output is closed with its error, as before this task. A tune that "plays"
+    with no sound anywhere is the state §2.1 avoids.
+- **What the UI shows**: nothing in the error colour, since the tune plays.
+  - Status bar: **No audio device** in the warning colour where the sample rate is,
+    with a tooltip ("This computer is silent: no audio device could be opened, and the
+    tune plays on the SID hardware only…"); a click opens the Output panel.
+  - Output panel: the Device box reads "System default (not available)" or
+    "Unavailable device"; under it "No audio device: this computer is silent, and the
+    tune plays on the SID hardware only." in the warning colour, the open's error in
+    dim text, and **Try again**. The null device's name, backend, rate and latency are
+    not shown.
+  - The log has a warning with the reason, and a line when a real device is tried again.
+- **Latency**: reported as one period, 10 ms (480 frames at 48 kHz). By miniaudio's
+  code the callback for period k runs when the device's clock reads about (k − 1) × 10
+  ms, so the read position leads that clock by 10–20 ms. Nothing is heard on the
+  computer, so there is nothing to line this up with; what counts is that the unit
+  still sounds P = 30 ms (plus its start latency) after the position the UI shows, the
+  same as with a real device. A real device reports 30 ms here (§2.1), so the audible
+  clock is 20 ms earlier against the read position on the null device; a switch
+  between the two parks the render thread anyway, which shuts the running gate.
+- **Timing, measured** (Mac mini M2, macOS 26, 2026-10-11; `AudioOutput` with a
+  producer keeping the ring full, the read position sampled every 50 µs for 60 s; the
+  built-in speakers at volume 0 for comparison, 15 s):
+
+  | | Null device | Core Audio |
+  |---|---|---|
+  | Frames a callback | 480 (10 ms) | 480 |
+  | Time between callbacks | 10.0–15.1 ms, median 13.3; then two back to back (0.1 ms apart) to catch up, at least 30 times in 4,591 | 8.6–11.4 ms, median 10.0, sd 0.06 |
+  | Longest gap | 15.1 ms | 11.4 ms |
+  | Read position against a straight line | −9.5 to +5.3 ms, rms 2.9 ms | −1.4 to +0.1 ms, rms 0.05 ms |
+  | Rate | 48,000 Hz within 9 ppm (the fit's noise) | within 1 ppm |
+  | Underruns | 0 | 0 |
+
+  - **Why it is coarse**: miniaudio's null device waits for each period in
+    `ma_sleep(10)` steps, which overshoot by 0–5 ms here, and makes up for it from its
+    timer with a period that comes at once. So the rate is right and the times aren't.
+  - Its timer is the host's monotonic clock, the one the scheduler reckons the unit's
+    position with. A real audio device has a crystal of its own (tens of ppm off is
+    common, not measured here), so on the null device the drift trim sees only the
+    unit's own clock offset.
+  - **What it does to the audible clock**: on top of the 10 ms steps any device gives
+    it, the clock wobbles by about −10 to +5 ms, changing direction every 10–30 ms.
+    The release bound (audible − P + D) moves by as much, out of a D − P of 70 ms. The
+    longest gap, 15 ms, is well inside the stale-clock limit of 50 ms. The drift trim's
+    band is ±0.5 ms, so the trim acts most of the time, but by at most 2,000 ppm of
+    the time gone by (20 µs in 10 ms), so it can't follow the wobble and the unit's
+    timeline stays near the mean. This is **reasoned from the scheduler's numbers, not
+    measured**; the scheduler and service tests with a real `Player` have always run on
+    this same null device (`Backend::Null`) against the simulated unit.
+  - **[OPEN]**: a device thread of our own that sleeps to absolute deadlines (about 40
+    lines in `AudioOutput`, no miniaudio device) would bring the wobble down to the
+    OS's timer accuracy, if #316 finds on the unit that it matters.
+- **In the app** (Debug, Commando muted, the debug actions below): 30,310 ms of
+  position in 30,313 ms of the steady clock (31 samples a second apart; position minus
+  clock within 23 ms, the position moving in 10 ms steps). The switch to the null
+  device mid-tune took 43–55 ms and the one back 30–46 ms, with the ring kept and 0
+  underruns. Pause, the idle stop after 5 s, the start for Play (0 ms) and a seek to
+  1:00 all ran on it. With `nulldevice:once` the real device was back 2.0 s later.
+- **Debug actions** (`FLIPSID_DEBUG_ACTIONS`, Debug builds): `nulldevice:on` (every
+  open of a real device "fails", and the null device opens whether or not a HardSID
+  entry is ticked), `nulldevice:off`, `nulldevice:once` (only the next open fails, as
+  if the machine listed no device, so the 2 s look finds them and goes back by itself)
+  and `status` (logs the state, the position, the steady clock, the device and its
+  latency, the frames played and the underruns).
+- **Tests**: `audio_output_test.cpp` (the null device from an output on the real
+  backends: the device asked for is ignored, the rate rule, the latency, the ring kept
+  across a reopen, real-time consumption, stop and start; none of it opens the
+  machine's audio), `device_policy_test.cpp` (`NullDevicePolicy`), `player_test.cpp` (a
+  player with no device doesn't move; on the null device its position follows the
+  clock within 40 ms over 1.5 s), `ui_test.cpp` (what the status bar and the Output
+  panel say, read back through ImGui's log capture).
+- **Binary size**: the Release arm64 app went from 4,697,624 B to 4,697,640 B (+16 B;
+  the new code fits in the segments' padding). No miniaudio code was added.
+- **Not built, left to #312**: the activity assertion against App Nap and idle sleep
+  (with the null device no audio stream keeps the app awake: "Failures"); pausing the
+  player when the unit is unplugged while the null device is the only "output".
 
 #### Protocol as we will implement it
 
@@ -5354,7 +5480,7 @@ All doctest; none touches USB.
 | `sidout_service_test.cpp` | Built (#262). The service with a fake provider and the simulated unit on the real clock: nothing ticked (no provider start, one wait a second); no unit, an arrival, an unplug while idle; in use and failing opens with the backoff; no socket set, a USB layer that doesn't start, an unsupported model; a reopen for new sockets and none for a new clock; unticking in silence. With a real `Player` on the null backend: a tune's writes on the planned socket at the unit's tempo, pause and resume, an unplug and a re-plug mid-tune (a new epoch), a quit inside the budget with `$18 = 0` on all four sockets, a wedged unit. Also `chooseSidOut()`. The transport (#310), each from the player's command to the unit's executed writes, with a tune whose `$D400` counts its frames: a seek forward and backward (silence, the target's registers, no reset, nothing of the fast-forward), a subtune change and next (one reset), stop and play, a song end (nothing past the end, `$18` kept), an engine switch on the same chip (no abort, silence or prime; the count runs on) and to the other model (the other socket, no reset), a 2SID tune on two sockets with pause and resume, and two 8580s on two 6581s |
 | `engines_tee_test.cpp` | A bit-identical render with and without the tee, on all three engines; the records of a hand-made PSID; the filter-off mask; nothing when not live; the shadow after a reset; the session-create time |
 | `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch, and keeps running through it (#310); a prepared player joining a stream attached later without a recreated session (#310); the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
-| `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members, both socket forms, SID ids that are taken, a SID's unknown members after a move; the mixed device list drawn headless: every control's tooltip, the keys and the selection after a removal and an add, the editor's socket Test buttons on and off, Save keeping the port, the ppm and the ids (#309). Tab order isn't tested |
+| `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path (built, #297, with `device_policy_test.cpp` and a case in `player_test.cpp`); the `usbSid` group and its unknown members, both socket forms, SID ids that are taken, a SID's unknown members after a move; the mixed device list drawn headless: every control's tooltip, the keys and the selection after a removal and an add, the editor's socket Test buttons on and off, Save keeping the port, the ppm and the ids (#309). Tab order isn't tested |
 | `ui_device_list_test.cpp`, `sid_out_view_test.cpp` (#309) | The list model (each key, the ends, no selection, after a removal); the rows' texts: facts, every state, the plan with SID names, mismatch and dropped-chip warnings, the health line, test results, a waiting entry, the id generator; the status bar's plan warning (#310) |
 | `sidout_calibration_test.cpp` (#311) | `ClockMeter`: the figure and the bound from reads of a known width; steps the play cursor didn't show; a 60 ms read at each end not deciding the bound. `ClockCalibration` against the simulated unit on a virtual clock: 3 minutes at −46, 0, +282 and −1,500 ppm, each inside its bound and under ±20 ppm, delays only, 12,000 packages, never more than 8 in the unit, the unit never idle; 30 s too rough to store; a 60 ms stall at the end of the run; a 300 ms stall (the unit runs empty, the timing starts over, the result is rougher and not storable); Busy and a timeout waited out, Gone ending the run; the length kept to its range |
 | `sidout_service_test.cpp` (#311) | A pitch mode and a clock offset changed mid-tune, from a real `Player`: a new epoch, the frequencies scaled or not, no reopen. The calibration request on the real clock: no unit; a unit 400 ppm fast measured inside its bound in 1.5 s, with no write, 100 packages, no socket reset and the unit closed and empty; a cancel inside a second and a quit inside the budget, each with one abort; a cancel with nothing running not cancelling the next run; a unit that takes no package given up after 2 s; the ticked entry's idle unit borrowed and given back; refused while a tune plays, allowed while it is paused, and the tune going on afterwards. `sidOutConfigOf()`: the offset in Hz, clamped, and the pitch mode |
@@ -5440,7 +5566,7 @@ test on the hardware with the checklist steps named above.
 | #309 | F: Output devices list: HardSID entries beside the Ultimates (Output tab, editor, health line) | p1 | 8 | #262 | yes |
 | #310 | F: SID hardware transport: pause, seek, subtune, song end, engine switch, 2SID | p1 | 5 | #309 | yes |
 | #311 | F: HardSID pitch correction option, raw registers and clock calibration | p1 | 3 | #309 | yes |
-| #297 | F: core/output: null-device open path in AudioOutput | p1 | 3 | – | no |
+| #297 | F: core/output: null-device open path in AudioOutput (built 2026-10-11, with the app's side of it) | p1 | 3 | – | no |
 | #312 | F: SID hardware failures: unplug, stall, in use, sleep, App Nap, no audio device | p1 | 6 | #309, #297 | yes |
 | #313 | F: SID hardware: all four sockets, 3SID tunes and a fixed "Play on" socket | p1 | 3 | #309 | yes |
 | #316 | F: SID hardware tuning: drift trim, queue depth, digis | p2 | 3 | #310 | yes |
@@ -5832,6 +5958,14 @@ to be a running count. The rest is **[PROPOSED]**. Rejected:
   every run since. Cost: one more backend to keep working, about 700 lines.
 - **A fill rule by `pkgCount`** (the first draft: send while it is ≤ 7): it counts
   packages received, not pending, so sending stopped for good after 8 (run 6).
+- **With no audio device** (#297, 2026-10-11, **[PROPOSED]**): miniaudio's null device
+  opened through `OpenParams::nullDevice`, so the ring stays the pacer. Rejected: a
+  `Backend` swap (the backend is fixed at construction, and the player is bound to one
+  output); a pacer of the scheduler's own (the position, song ends and seeks all count
+  frames taken from the ring); the null device as a general fallback (a machine with no
+  audio and no SID hardware would "play" in silence); trying the real device again on a
+  timer (each failed open costs the hardware a silence). Still open: a device thread of
+  our own, for steadier timing than the null device's 10–15 ms callbacks.
 
 - **The device as the pacing master** (the earlier "which the device paces"): the
   position, song ends and seeks all count frames taken from the audio ring, which would
@@ -6331,8 +6465,19 @@ didn't decide, all **[PROPOSED]**:
   **[OPEN]**
 - Recording from the 4U's audio output: §8's recording covers only the Ultimate.
   **[OPEN]**
-- The null-device path (#297) opens only while a HardSID entry is ticked. Use it without SID
-  hardware too, for the "Playing 0:00" item under UI? **[OPEN]**
+- The null audio device as built (#297, §7.3; verified by doctest and by debug actions,
+  **not with a failing audio device, a ticked entry or the unit**). **[PROPOSED]**: it
+  opens when no real device opens (or one is lost twice within 2 s) while a HardSID
+  entry is ticked, connected or not; it reports 10 ms of latency (one period); the real
+  device is tried again when the system's device list gains a device or another
+  default, looked at every 2 s while the null device runs, and not on a timer;
+  unticking the last entry closes it and shows the device's error; the status bar's
+  "No audio device" and the Output panel's line in the warning colour, with Try again;
+  `OpenParams::nullDevice` with a rate of 0 meaning the fallback rate. **[OPEN]**: a
+  device thread of our own instead of miniaudio's null device, whose callbacks come
+  10–15 ms apart (the audible clock wobbles by −10 to +5 ms); trying the real device
+  again at every tune start as well; use the null device without SID hardware too, for
+  the "Playing 0:00" item under UI?
 
 **Process**
 

@@ -54,7 +54,10 @@ struct OutputView {
     std::uint32_t channels = 0;
     std::uint32_t latencyMs = 0;              // the device's own buffering
     std::uint32_t bufferMs = 0;               // the ring the player renders into
-    std::string_view error;                   // why the output isn't open
+    std::string_view error;                   // why no real device is open
+    // The null device stands in (DESIGN §7.3): open, but this computer is silent and SID
+    // hardware plays the tune. error says why.
+    bool silent = false;
     bool stereo = true;                       // multi-SID tunes mixed in stereo (Settings)
     bool localOutput = true;                  // false: muted to the OS, for Ultimate output
 

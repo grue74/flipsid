@@ -808,20 +808,107 @@ void App::stopAudio()
     output_.reset();
 }
 
-bool App::openOutput(std::string deviceId)
+bool App::openOutput(std::string deviceId, bool nullFallback)
 {
     outputParams_.deviceId = std::move(deviceId);
     AudioOutput::OpenParams params = outputParams_;
     params.sampleRate = RatePolicy::openRate(output_->sampleRate(), rateChangeFree_);
+    if (debugFailOpens_ != 0) {
+        const bool once = debugFailOpens_ > 0;
+        debugFailOpens_ -= once ? 1 : 0;
+        if (nullFallback && openNullOutput("No audio device opens (a nulldevice debug action).")) {
+            // Once: as if the machine had no device, so the next look finds them all new.
+            // Always: no look, a real device is never tried.
+            nullDevice_.closed();
+            if (once) {
+                nullDevice_.opened(Clock::now(), {});
+            }
+        }
+        return false;
+    }
     // Player::openOutput() logs the device it got, its rate, or why it failed. It starts
     // the device, which updateDeviceIdle() stops again if nothing plays.
     const bool ok = player_->openOutput(params);
     deviceIdle_.deviceOpened();
     refreshOutputInfo();
+    nullDevice_.closed();
     if (ok) {
         checkDeviceRate(false);
+    } else if (nullFallback && nullOutputWanted()) {
+        openNullOutput(outputError_);
     }
     return ok;
+}
+
+bool App::nullOutputWanted() const
+{
+    return NullDevicePolicy::wanted(sidOutActive(), debugSidHardware_);
+}
+
+namespace {
+
+// One string a device for NullDevicePolicy: its id, marked when it's the default.
+std::vector<std::string> deviceKeys(const std::vector<AudioDeviceInfo>& devices)
+{
+    std::vector<std::string> keys;
+    keys.reserve(devices.size());
+    for (const AudioDeviceInfo& device : devices) {
+        keys.push_back(device.id + (device.isDefault ? " (default)" : ""));
+    }
+    return keys;
+}
+
+} // namespace
+
+bool App::openNullOutput(std::string reason)
+{
+    AudioOutput::OpenParams params = outputParams_;
+    params.nullDevice = true;
+    // The rate the stream has: the null device runs at any, and another one would make
+    // the player recreate what plays. Before the first stream, AudioOutput's fallback.
+    params.sampleRate = output_->sampleRate();
+    const bool ok = player_->openOutput(params);
+    deviceIdle_.deviceOpened();
+    refreshOutputInfo();
+    if (!ok) {
+        nullDevice_.closed();
+        return false;
+    }
+    silentReason_ = std::move(reason);
+    logWarn("audio output: no audio device, so this computer is silent and the tune plays on "
+            "the SID hardware only; the null device keeps the player's time (%s)",
+            silentReason_.c_str());
+    checkDeviceRate(false); // nothing converts now: a rate change that was put off is void
+    nullDevice_.opened(Clock::now(), deviceKeys(output_->enumerateDevices()));
+    scheduler_.requestFrame();
+    return true;
+}
+
+void App::updateNullOutput()
+{
+    const bool wanted = nullOutputWanted();
+    if (wanted != nullWanted_) {
+        nullWanted_ = wanted;
+        if (wanted && !outputOpen_) {
+            logInfo("audio output: SID hardware is an output and no audio device is open; "
+                    "trying it again");
+            openOutput(outputParams_.deviceId);
+        } else if (!wanted && outputSilent_) {
+            // Nothing would be heard anywhere: back to the device, or to its error.
+            logInfo("audio output: no SID hardware is an output any more; closing the null device");
+            openOutput(outputParams_.deviceId);
+        }
+    }
+    const auto now = Clock::now();
+    const bool running = output_->stats().state == AudioOutput::DeviceState::Running;
+    if (const auto due = nullDevice_.probeDue(running); due && now >= *due) {
+        if (nullDevice_.probed(now, deviceKeys(output_->enumerateDevices()))) {
+            logInfo("audio output: the system's audio devices changed; trying %s again",
+                    outputParams_.deviceId.empty() ? "the system default"
+                                                   : outputParams_.deviceId.c_str());
+            openOutput(outputParams_.deviceId);
+        }
+    }
 }
 
 void App::checkDeviceRate(bool mayReopen)
@@ -866,6 +953,7 @@ void App::refreshOutputInfo()
                   (state == AudioOutput::DeviceState::Running ||
                    state == AudioOutput::DeviceState::Stopped);
     activeDevice_ = outputOpen_ ? output_->activeDevice() : AudioOutput::ActiveDevice{};
+    outputSilent_ = outputOpen_ && activeDevice_.null;
     if (outputOpen_) {
         outputError_.clear();
     } else if (output_ && !output_->lastError().empty()) {
@@ -899,11 +987,16 @@ void App::pollOutputEvents()
         case AudioOutput::Event::DeviceLost: {
             logWarn("audio output: %s stopped", activeDevice_.name.c_str());
             if (reopen_.deviceLost(Clock::now()) == ReopenPolicy::Action::LeaveToUser) {
-                // Lost again right away: leave it to the user (Output > Try again).
+                // Lost again right away: leave it to the user (Output > Try again). SID
+                // hardware plays on meanwhile, through the null device.
                 refreshOutputInfo();
+                if (nullOutputWanted()) {
+                    openNullOutput("The audio device stopped twice in a row.");
+                }
                 break;
             }
-            if (!openOutput(outputParams_.deviceId) && !outputParams_.deviceId.empty()) {
+            const bool chosen = !outputParams_.deviceId.empty();
+            if (!openOutput(outputParams_.deviceId, !chosen) && chosen) {
                 logWarn("audio output: trying the system default instead");
                 openOutput(std::string());
             }
@@ -924,6 +1017,12 @@ void App::runLoop()
         if (const auto stopAt = deviceIdle_.stopDue()) {
             const Clock::duration untilIdle = std::max(*stopAt - now, Clock::duration::zero());
             wait = wait ? std::min(*wait, untilIdle) : untilIdle;
+        }
+        // Nor is the look for a real audio device while the null device stands in.
+        if (const auto probeAt = nullDevice_.probeDue(
+                output_ && output_->stats().state == AudioOutput::DeviceState::Running)) {
+            const Clock::duration untilProbe = std::max(*probeAt - now, Clock::duration::zero());
+            wait = wait ? std::min(*wait, untilProbe) : untilProbe;
         }
         // Nor are the Ultimate devices' waits: the emulation is held for them.
         if (ultimateWakeAt_) {
@@ -1311,6 +1410,26 @@ void App::runDebugAction()
         typed_ = action.substr(5);
         event.text.text = typed_.c_str();
         SDL_PushEvent(&event);
+    } else if (action == "nulldevice:on" || action == "nulldevice:off" ||
+               action == "nulldevice:once") {
+        // As if no audio device opened (or one does again): the null device stands in
+        // without a HardSID entry, so the path runs with no unit at hand.
+        debugSidHardware_ = !action.ends_with(":off");
+        debugFailOpens_ = action.ends_with(":on") ? -1 : action.ends_with(":once") ? 1 : 0;
+        openOutput(outputParams_.deviceId);
+    } else if (action == "status") {
+        const PlayerSnapshot& s = player_->snapshot();
+        const AudioOutput::Stats stats = output_->stats();
+        logInfo("debug status: %s at %llu ms, clock %lld ms; %s%s, %u Hz, latency %u frames, "
+                "%llu frames played, %u underruns",
+                s.state == PlayState::Playing ? "playing" : "not playing",
+                static_cast<unsigned long long>(s.positionMs),
+                static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           Clock::now().time_since_epoch()).count()),
+                outputOpen_ ? activeDevice_.name.c_str() : "no device",
+                outputSilent_ ? " (the null device)" : "", output_->sampleRate(),
+                activeDevice_.latencyFrames,
+                static_cast<unsigned long long>(stats.framesPlayed), stats.underrunEvents);
     } else if (action == "output") {
         mainWindow_.showOutputPanel();
         scheduler_.requestFrame();
@@ -1553,6 +1672,7 @@ void App::updatePlayer()
         openOutput(outputParams_.deviceId);
     }
     pollOutputEvents();
+    updateNullOutput();
     logPlayerChanges(snapshot);
     updatePlaylist(snapshot);
     updateUltimate(snapshot);
@@ -1683,7 +1803,8 @@ ui::OutputView App::outputView() const
     view.channels = output_ ? output_->channels() : 0;
     view.latencyMs = view.sampleRate != 0 ? activeDevice_.latencyFrames * 1000 / view.sampleRate : 0;
     view.bufferMs = outputParams_.bufferMs;
-    view.error = outputError_;
+    view.silent = outputSilent_;
+    view.error = outputSilent_ ? silentReason_ : outputError_;
     view.stereo = settings_.stereo;
     fillUltimateView(view);
     fillSidOutView(view);
