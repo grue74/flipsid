@@ -186,6 +186,11 @@ UsbSidCalibrationText describeCalibration(const sidout::SidOutTestResult& test)
     const sidout::ClockEstimate& estimate = run.estimate;
     // A bound is a promise, so it is rounded up.
     const double bound = std::ceil(estimate.boundPpm);
+    // "46 ppm slow" reads plainer than a signed figure.
+    const long rounded = std::lround(estimate.ppm);
+    char offset[48];
+    std::snprintf(offset, sizeof(offset), "%ld ppm %s", std::labs(rounded),
+                  rounded < 0 ? "slow" : rounded > 0 ? "fast" : "off");
     char text[320];
     if (test.state == SidOutTestState::Running) {
         out.running = true;
@@ -194,8 +199,8 @@ UsbSidCalibrationText describeCalibration(const sidout::SidOutTestResult& test)
                            : 0.0f;
         if (estimate.valid) {
             std::snprintf(text, sizeof(text),
-                          "Measuring the clock: %.0f of %.0f s. So far %+.0f ppm, good to %.0f ppm.",
-                          run.sentSeconds, run.totalSeconds, estimate.ppm, bound);
+                          "Measuring the clock: %.0f of %.0f s. So far: %s (±%.0f ppm).",
+                          run.sentSeconds, run.totalSeconds, offset, bound);
         } else {
             std::snprintf(text, sizeof(text), "Measuring the clock: %.0f of %.0f s.",
                           run.sentSeconds, run.totalSeconds);
@@ -220,20 +225,20 @@ UsbSidCalibrationText describeCalibration(const sidout::SidOutTestResult& test)
         // Not a crystal's offset: something else was measured.
         out.failed = true;
         std::snprintf(text, sizeof(text),
-                      "Measured %+.0f ppm, good to %.0f ppm: outside the %d ppm a clock offset "
-                      "can be, so it isn't offered.%s",
-                      estimate.ppm, bound, maxUsbSidClockPpm, stalls);
+                      "The unit's clock measured %s (±%.0f ppm): outside the %d ppm a "
+                      "clock offset can be, so it isn't offered.%s",
+                      offset, bound, maxUsbSidClockPpm, stalls);
     } else if (!sidout::calibrationStorable(estimate)) {
         std::snprintf(text, sizeof(text),
-                      "Measured %+.0f ppm against 1 MHz, but only good to %.0f ppm: too rough "
-                      "to store (%.0f ppm or better is). Measure again.%s",
-                      estimate.ppm, bound, sidout::calibrationMaxBoundPpm, stalls);
+                      "The unit's clock measured %s, but only to ±%.0f ppm: too rough "
+                      "to store (±%.0f ppm or better is). Measure again.%s",
+                      offset, bound, sidout::calibrationMaxBoundPpm, stalls);
     } else {
         out.offer = static_cast<std::int32_t>(std::lround(estimate.ppm));
         std::snprintf(text, sizeof(text),
-                      "Measured %+d ppm against 1 MHz, good to %.0f ppm (%.0f s timed, against "
-                      "this computer's clock).%s",
-                      *out.offer, bound, estimate.seconds, stalls);
+                      "The unit's clock runs %s (±%.0f ppm), timed over %.0f s against "
+                      "this computer's clock.%s",
+                      offset, bound, estimate.seconds, stalls);
     }
     out.text = text;
     return out;

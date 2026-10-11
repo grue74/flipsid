@@ -437,7 +437,7 @@ TEST_CASE("sid out view: a clock measurement says how far it is, then the figure
     test.calibration.sentSeconds = 45.0;
     test.calibration.estimate = {true, 999'954.2, -45.8, 71.2, 44.9, 44'900'000};
     text = describeCalibration(test);
-    CHECK(text.text == "Measuring the clock: 45 of 180 s. So far -46 ppm, good to 72 ppm.");
+    CHECK(text.text == "Measuring the clock: 45 of 180 s. So far: 46 ppm slow (±72 ppm).");
     CHECK(text.progress == doctest::Approx(0.25));
     CHECK_FALSE(text.offer);  // nothing is offered before the end
     // The row says the same, and counts as a running test.
@@ -451,8 +451,8 @@ TEST_CASE("sid out view: a clock measurement says how far it is, then the figure
     test.calibration.sentSeconds = 180.0;
     test.calibration.estimate = {true, 999'954.2, -45.8, 17.1, 179.93, 179'925'000};
     text = describeCalibration(test);
-    CHECK(text.text == "Measured -46 ppm against 1 MHz, good to 18 ppm (180 s timed, against this "
-                       "computer's clock).");
+    CHECK(text.text == "The unit's clock runs 46 ppm slow (±18 ppm), timed over 180 s against "
+                       "this computer's clock.");
     CHECK(text.offer == std::optional<std::int32_t>(-46));
     CHECK_FALSE(text.running);
     CHECK_FALSE(text.failed);
@@ -467,8 +467,8 @@ TEST_CASE("sid out view: a clock measurement says how far it is, then the figure
     test.calibration.estimate.boundPpm = 50.01;
     test.calibration.estimate.ppm = 560.4;
     text = describeCalibration(test);
-    CHECK(text.text == "Measured +560 ppm against 1 MHz, but only good to 51 ppm: too rough to "
-                       "store (50 ppm or better is). Measure again.");
+    CHECK(text.text == "The unit's clock measured 560 ppm fast, but only to ±51 ppm: too "
+                       "rough to store (±50 ppm or better is). Measure again.");
     CHECK_FALSE(text.offer);
     CHECK_FALSE(text.failed);
     test.calibration.restarts = 2;
@@ -483,8 +483,8 @@ TEST_CASE("sid out view: a clock measurement says how far it is, then the figure
     CHECK(describeCalibration(test).offer == std::optional<std::int32_t>(-1995));
     test.calibration.estimate.boundPpm = 6.0;
     text = describeCalibration(test);
-    CHECK(text.text == "Measured -1995 ppm, good to 6 ppm: outside the 2000 ppm a clock offset "
-                       "can be, so it isn't offered.");
+    CHECK(text.text == "The unit's clock measured 1995 ppm slow (±6 ppm): outside the 2000 ppm "
+                       "a clock offset can be, so it isn't offered.");
     CHECK_FALSE(text.offer);
     CHECK(text.failed);
 

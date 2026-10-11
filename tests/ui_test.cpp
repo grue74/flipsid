@@ -1306,8 +1306,8 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     // While it runs: its text and a bar, and the button cancels. No second run.
     rows.usbSidItems[0].calibrating = true;
     rows.usbSidItems[0].testRunning = true;
-    rows.usbSidItems[0].calibration = "Measuring the clock: 45 of 180 s. So far -46 ppm, good to "
-                                      "72 ppm.";
+    rows.usbSidItems[0].calibration = "Measuring the clock: 45 of 180 s. So far: 46 ppm slow (±"
+                                      "72 ppm).";
     rows.usbSidItems[0].calibrationProgress = 0.25f;
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
@@ -1334,15 +1334,15 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].playing = false;
 
     // Too rough a result is shown and offers nothing.
-    rows.usbSidItems[0].calibration = "Measured +560 ppm against 1 MHz, but only good to 130 ppm: "
-                                      "too rough to store (50 ppm or better is). Measure again.";
+    rows.usbSidItems[0].calibration = "The unit's clock measured 560 ppm fast, but only to ±130 ppm: "
+                                      "too rough to store (±50 ppm or better is). Measure again.";
     frames(3);
     CHECK(byRow(sweepHoverables(*editor, frame)).size() == 18);
 
     // A good one offers its figure: a button between the fields and Save. It fills the
     // field; Save stores it.
-    rows.usbSidItems[0].calibration = "Measured -46 ppm against 1 MHz, good to 18 ppm (180 s "
-                                      "timed, against this computer's clock).";
+    rows.usbSidItems[0].calibration = "The unit's clock runs 46 ppm slow (±18 ppm), timed over 180 s "
+                                      "against this computer's clock.";
     rows.usbSidItems[0].calibrationOffer = -46;
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
