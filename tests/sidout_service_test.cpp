@@ -1060,10 +1060,9 @@ TEST_CASE("sidout: service: a 2SID tune plays on two sockets, and pauses and res
                                    SocketChip::NotUsed};
     bool wrongModel = false;
     SUBCASE("two 6581s on the cabled pair") {}
-    SUBCASE("two 8580s wanted and one installed: both on 6581s, and the plan says so")
+    SUBCASE("two 8580s wanted and none installed: both on 6581s, and the plan says so")
     {
         options.flags = palTwoMos8580;
-        sockets = {SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::Mos8580};
         wrongModel = true;
     }
     r.service().setConfig(rawConfig(sockets));

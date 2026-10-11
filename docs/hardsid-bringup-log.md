@@ -677,3 +677,14 @@ for the next free moment; it gets the next run number when it runs.
   afterwards; the paused measurement passing, then `playing` again.
 - **Risk**: low. Delays only, as run 19's 10 minutes; the pitch change makes the device
   calls of a pause and a resume (abort, silence, restore), which ran in runs 21 and 22.
+
+## User's hands-on results — 2026-10-11 (their own build, speaker on)
+
+- **Clock Measure**: −45 ppm, agreeing with run 19's −46. The probe does not read fast.
+- **Unplug and replug, and power off and on, mid-tune**: flipSID saw the unit come
+  back each time and played on "seamlessly" (user's word). Checklist step 20's unplug
+  part passes by ear. Not reported: the notice text, the pause rule with the computer's
+  output off, whether a note droned while unplugged.
+- **A 2 × 8580 tune** played on sockets 1 and 2 (6581s) though socket 4 holds an 8580:
+  the plan put a one-model tune wholly on the other model when its own ran short. The
+  user wants the 8580 used. Changed: each SID takes its own model first, then any.

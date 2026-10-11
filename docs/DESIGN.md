@@ -5000,14 +5000,11 @@ Each operation, as it runs (times from the log of a Debug build, action to log l
 preference settings and the named-SID override are #329 and aren't built).
 `planSockets(chips, sockets)` now looks at all four sockets, not at one pair:
 
-1. A tune whose SIDs are all one model: the lowest sockets of that model, when there
-   are enough.
-2. Too few of that model, and enough of the other: every SID on the other model, on its
-   lowest sockets, each marked mismatched. **[PROPOSED]**: not one SID on the right
-   chip and one on the wrong one (two 8580s wanted, the user's unit has one: both play
-   on 6581s), since that is neither the tune nor a pair that sounds alike.
-3. Otherwise (models that differ, or too few of either): each SID, in order, takes the
-   lowest unused socket of its model, then any unused socket, mismatched.
+Each SID of the tune, in order, takes the lowest unused socket of its own model, then
+any unused socket, marked mismatched. So as many SIDs as can be are on the right chip
+(user decision, 2026-10-11, after hearing the first plan: two 8580s wanted and one
+installed gives SID 1 the 8580 and SID 2 a 6581, with the warning). The first plan put
+the whole tune on the other model when its own ran short; that is gone.
 4. SIDs beyond the set sockets are dropped, and said so.
 
 - **[PROPOSED]** This drops #308's "plays on one pair" step: a socket of the other jack

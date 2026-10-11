@@ -138,22 +138,21 @@ TEST_CASE("sidout: plan: the first installed SIDs of the tune's model, on any so
     CHECK(plan({SidModel::Mos8580}, second).sockets[0] == 3);
 }
 
-TEST_CASE("sidout: plan: too few of the tune's model: the whole tune on the other model")
+TEST_CASE("sidout: plan: too few of the tune's model: as many on it as there are")
 {
-    // Two 8580s wanted and one installed: both play on 6581s, not one of each.
+    // Two 8580s wanted and one installed: SID 1 gets it, SID 2 a 6581.
     const SocketChips unit = {old, old, old, neu};
     const SocketPlan two = plan({SidModel::Mos8580, SidModel::Mos8580}, unit);
-    CHECK(two.sockets == sidout::ChipSockets{0, 1, noSocket});
-    CHECK(two.mismatch[0]);
+    CHECK(two.sockets == sidout::ChipSockets{3, 0, noSocket});
+    CHECK_FALSE(two.mismatch[0]);
     CHECK(two.mismatch[1]);
     CHECK(two.placed == 2);
     CHECK(two.dropped == 0);
 
-    // The matching socket is passed over even when it is the lowest.
-    const SocketPlan passed = plan({SidModel::Mos8580, SidModel::Mos8580}, {neu, old, old, none});
-    CHECK(passed.sockets == sidout::ChipSockets{1, 2, noSocket});
-    CHECK(passed.mismatch[0]);
-    CHECK(passed.mismatch[1]);
+    const SocketPlan low = plan({SidModel::Mos8580, SidModel::Mos8580}, {neu, old, old, none});
+    CHECK(low.sockets == sidout::ChipSockets{0, 1, noSocket});
+    CHECK_FALSE(low.mismatch[0]);
+    CHECK(low.mismatch[1]);
 
     // Too few of either: each chip takes what there is, its own model first.
     const SocketPlan either =
