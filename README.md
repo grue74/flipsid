@@ -10,10 +10,41 @@ through real SID chips: Ultimate devices over the network and the HardSID 4U ove
 
 ## Special thanks
 
-The HardSID 4U has no published protocol. flipSID's driver is its own code, but what it
-knows about the wire protocol was learnt from the work of others:
+flipSID stands on a great deal of work by others.
 
+**The music**
+
+- The **High Voltage SID Collection** crew, past and present, for collecting,
+  correcting and documenting more than 60,000 tunes, with their song lengths and STIL.
+- Everyone who measured the filter curves of their own SID chips for Antti Lankila's
+  resid-fp; flipSID's chip presets carry their names.
+
+**SID emulation**
+
+- **Dag Lem**, for reSID.
+- **Antti Lankila**, for resid-fp: the distortion model and the combined waveforms.
+- **Leandro Nini**, for reSIDfp and libsidplayfp.
+- **Simon White** and **Michael Schwendt**, for libsidplay2 and the libsidplay it grew
+  from.
+- **Ken Händel**, for JSIDPlay2.
+- The **VICE** team, whose C64 emulation libsidplayfp builds on.
+
+**Real SID hardware**
+
+- **Gideon Zweijtzer**, for the Ultimate cartridges and the Ultimate 64, and everyone
+  who contributes to their firmware.
 - **Sandor Téli**, for the HardSID client library, and **Ken Händel**, for its Java and
-  JavaScript ports in [JSIDPlay2](https://sourceforge.net/projects/jsidplay2/).
+  JavaScript ports in [JSIDPlay2](https://sourceforge.net/projects/jsidplay2/). The
+  HardSID 4U has no published protocol; flipSID's driver is its own code, but what it
+  knows about the wire protocol was learnt from their work.
 - **pjthulin**, for [hardsid4u](https://github.com/pjthulin/hardsid4u): the protocol
   written down, with USB captures of a real unit.
+
+**Libraries**
+
+- **Sam Lantinga**, **Ryan C. Gordon** and the SDL contributors, for SDL.
+- **Omar Cornut**, for Dear ImGui, and **Evan Pezent**, for ImPlot.
+- **David Reid**, for miniaudio.
+- **YaoYuan**, for yyjson; **Jan Kokemüller**, for libebur128; the **libusb** project.
+- **Viktor Kirilov**, for doctest, and **Björn Fahller**, for trompeloeil.
+- **Rasmus Andersson**, for the Inter typeface, and **JetBrains**, for JetBrains Mono.
