@@ -23,13 +23,14 @@ flipSID stands on a great deal of work by others.
 **SID emulation**
 
 - **Dag Lem**, for reSID.
-- **Antti Lankila**, for resid-fp: the distortion model and the combined waveforms.
+- **Antti Lankila** (Alankila), for resid-fp, the original engine of sidplayfp: the
+  distortion model, the combined waveforms and the filter curve presets.
 - **Leandro Nini**, for reSIDfp and libsidplayfp.
 - **Simon White** and **Michael Schwendt**, for libsidplay2 and the libsidplay it grew
   from.
 - **Ken Händel**, for JSIDPlay2.
 - The **VICE** team, whose C64 emulation libsidplayfp builds on.
-- **Alankila**, **Grue**, **KruLLo**, **Lord Nightmare**, **Nata**, **Trurl** and
+- **Antti Lankila**, **Grue**, **KruLLo**, **Lord Nightmare**, **Nata**, **Trurl** and
   **ZrX**, who measured the filter curves of their own SID chips; flipSID's chip presets
   carry their names.
 - **Jens-Christian Huus**, for DeepSID: inspiration, and ideas for the filter.
