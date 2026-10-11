@@ -10,10 +10,10 @@ through real SID chips: Ultimate devices over the network and the HardSID 4U ove
 
 ## Special thanks
 
-flipSID is built on the shoulders of giants: more than forty years of work on the SID,
-from the chip itself in 1982, through the emulators, the players and the collection
-that people have kept building since the 1990s, to the hardware that plays real chips
-today. Thank you.
+flipSID is built on the shoulders of giants: more than thirty years of SID emulation
+work, begun in the early 1990s and carried on ever since by the people behind the
+emulators, the players, the collection and the hardware that plays real chips today.
+Thank you.
 
 **The music**
 
