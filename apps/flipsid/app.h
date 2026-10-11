@@ -342,10 +342,11 @@ private:
     void testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::uint8_t socket);
     bool ensureSidOut();           // the service, made for the first ticked entry or test
     void updateSidOut();           // the service's status, for the rows; once a loop
+    void noteSidOutPlan();         // a status bar notice when a tune gets the wrong chips
     void fillSidOutView(ui::OutputView& view) const;
     void stopSidOut();             // on quit: silence and close, before the player goes
     void releaseSidOut();          // after the player: the service owns the stream it wrote
-    bool sidOutActive() const;     // an entry is ticked: no pause, no seek (until #310)
+    bool sidOutActive() const;     // an entry is ticked (no caller since #310; #312 asks)
 
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
@@ -423,6 +424,7 @@ private:
     std::string sidOutDriven_;           // the entry the service plays through; empty: none
     std::string sidOutDriver_;           // and its name, for the entries that wait
     sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
+    std::string sidOutPlanNoticed_;      // the plan warning the status bar last showed
     // outputView()'s: the rows' texts, and the views that point into them.
     mutable std::vector<UsbSidRowText> sidOutRows_;
     mutable std::vector<ui::OutputView::UsbSidDevice> sidOutViews_;

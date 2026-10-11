@@ -22,8 +22,8 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   user's first listen, on a small speaker: sounded good. "Correct playback: what we
   found" below is the reference for it.
 - **Not run on the unit yet**: shapes B and vendor, the fill limit (`fill`), the clock
-  over 10 minutes, the `gap` test (is a close second write lost?), an unplug, sockets 3
-  and 4 (the 8580), a direct connection without the hub, 2SID tunes.
+  over 10 minutes with writes, the `gap` test (is a close second write lost?), an
+  unplug, sockets 3 and 4 (the 8580), a direct connection without the hub.
 - Implemented so far: the wire codec (`src/hardsid/protocol.*`), the USB transports
   (`transport_iokit.cpp` on macOS, `transport_libusb.cpp` elsewhere), the device logic
   (`device.*`), the silence and reset sequences, the clock adapter and the write
@@ -31,12 +31,17 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   the probe (`tools/hardsid_probe/`) and the command-line player
   (`tools/hardsid_play/`), the stream and the player's side of it, the scheduler, the
   settings group `usbSid.devices`, the SID-out service with its HardSID provider, and
-  the app's lifecycle (start, play, stop, silent quit). Not yet: the Output tab's rows
-  and editor (#309), pause and seek on the unit (#310), the failure notices, sleep and
-  the null audio device (#312).
+  the app's lifecycle (start, play, stop, silent quit), the Output tab's rows and editor
+  (#309) and the transport (#310). Not yet: the failure notices, sleep and the null
+  audio device (#312), the pitch option and the clock offset in the editor (#311).
 - **The app's path ran on the unit** (2026-10-11, bring-up log run 18): 24 tune starts
   in 3 minutes, 91,667 writes, no late write, underrun, timeout or lost record. Not yet
   covered there: quit and untick, a tune played to its end, long play, replug.
+- **The transport works in the app (#310, 2026-10-11, runs 21 and 22)**: pause, resume,
+  seek, subtune and tune changes, the song end, switching the emulation engine mid-tune,
+  and 2SID tunes on sockets 1 and 2, one at 23,000 writes a second. Run by debug
+  actions in a Debug build with the speaker off: **the log says each works; nobody has
+  heard them yet**. "What to listen for" below is the list for the first listen.
 
 ## Setup
 
@@ -102,8 +107,8 @@ has the offsets.
 
 ## Trying it in the app
 
-The unit is added and switched on in the Output tab (#309; built 2026-10-11, **not yet
-run on the unit**: only unticked rows and the editor were seen on a screen). Checklist step 15; use a Release build (a Debug
+The unit is added and switched on in the Output tab (#309; run on the unit by debug
+actions on 2026-10-11, run 20, not yet by hand). Checklist step 15; use a Release build (a Debug
 build's slow rendering can itself cause underruns). Have the power switch within reach
 and the speaker's gain low. Only one program can have the unit: no `hardsid_probe` or
 `hardsid_play` beside it, and no second flipSID with a ticked entry.
@@ -124,7 +129,8 @@ and the speaker's gain low. Only one program can have the unit: no `hardsid_prob
 
 A Debug build also has the debug actions `usbsid:on`, `usbsid:off`, `usbsid:check` (the
 first entry's Test), `usbsid:test:<n>` (a tone on its socket n), `usbsid:new` and
-`usbsid:edit`.
+`usbsid:edit`; and for the transport `play`, `pause`, `stop`, `next`, `previous`,
+`seek:<ms>`, `subtune:<n>`, `engine` (the next engine), `ab` (Compare) and `clock`.
 
 **By hand, as a fallback.** Quit flipSID and open `settings.json` in the settings
 directory: `~/Library/Application Support/flipSID/` on macOS (`%APPDATA%\flipSID\` on
@@ -169,7 +175,13 @@ What happens, with the log's lines (all start with `sid out:`):
 | While it plays | A line every 5 s | `playing: 999718.4 device cycles/s over 25 s; queue 98 ms, drift ..., trim ...; writes ..., late 0, underruns 0, ...` |
 | Late writes, underruns, overflows, timeouts | A warning, once a second at most | `since the last such line: late writes +N (total), underruns +N (total), ...` |
 | Stop, a song end, the next tune | Silence (the gate bits, 40 ms, then the registers); a reset before the next start | `ready`, `scheduler playing -> held` (or `-> ended`) |
-| Pause and seek | Off while the entry is ticked (#310 turns them on); Stop works | `pause: off while a HardSID plays` |
+| Pause | Abort and silence within about 15 ms; `$18` is left as it is | `ready`, `scheduler playing -> held` |
+| Resume | The registers are written back (control registers last) and the tune goes on. Sounding notes restart from their attack: the chip can't be put back into the middle of an envelope. A few late writes are normal here | `playing`, `scheduler held -> playing` |
+| Seek | Silence at once; nothing is sent while the emulation runs forward to the target (about 20–30 times real time in an optimised build, so a minute of music takes 2–3 s); then the registers of the target and the tune from there. No reset | `scheduler playing -> idle`, `tune N: ...`, `scheduler held -> playing` |
+| A song end | The tune up to its end, then the silence: a hard stop, no fade | `scheduler playing -> ending` |
+| The engine or a profile changed mid-tune | Same chip model and clock: the unit plays on untouched. Another model or clock: about 40 ms of silence, the sockets are chosen again and the registers written to them | nothing; or `scheduler playing -> starting`, `-> playing` |
+| A 2SID tune | Each SID on a socket of its own: the first installed SIDs of the tune's model, on any socket. Too few of that model: all of them on the other model, with a warning on the row and in the status bar | `tune N: ..., SID 1 (6581) on socket 1, SID 2 (6581) on socket 2`; `... (other model)` and a `WARN` line |
+| The row is ticked while a tune plays | The tune joins where it is heard, within about 60 ms | `tune N: ...`, `scheduler ... -> playing` |
 | Unplugged | Not connected; the emulation plays on. Plugged in again: the open sequence, and the tune joins where it is | `the unit was unplugged`, `not connected`, `opening`, ... |
 | The unit stops answering | Failed. Reopened after 250 ms, 1 s and 4 s, then only after a re-plug or at the next tune start | `lost the unit: ...`, `failed: not responding: switch the HardSID off and on` |
 | Another program has it | In use; tried again at the next tune start | `in use: another program has the unit` |
@@ -185,7 +197,26 @@ stop and quit are silent.
 Limits of this first version: one unit; a tune needs a running audio device ("Play
 through this computer" may be off: the device still runs, muted); "Play through this
 computer" on gives the emulation 30 ms ahead of the unit; volume and mute don't reach
-the unit.
+the unit. With an Ultimate device ticked too, pause and seek are off, as the Ultimate
+needs.
+
+### What to listen for (#310, checklist steps 17 and 18)
+
+Runs 21 and 22 had the speaker off, so all of this is still unheard. With "Play through
+this computer" on, the emulation is the reference, 30 ms ahead of the unit.
+
+| Do | Listen for |
+|---|---|
+| Pause, on a held note and on a loud passage | Silence at once, with no click or thump beyond a short release; no hiss or leaking tone while paused (a 6581 may hiss: `$18` keeps the tune's volume) |
+| Resume | The tune goes on where the emulation does. Held notes start again from their attack: expected. Wrong would be a stuck note, a missing voice, a filter left open or shut, or a burst of noise (on a digi tune a burst of about 4 ms is known, see DESIGN §7.3 "The transport as built") |
+| Seek forward and back, also by dragging | Silence while it seeks, then the right place in the tune, in step with the emulation; no leftover note from before the seek |
+| Next and previous subtune, the next tune of a playlist, Stop | A clean cut and a clean start; nothing of the old tune sounds into the new one; silence after Stop |
+| Let a tune run to its end | A hard stop together with the emulation's end (the unit runs 30 ms behind and loses that last bit), no fade, no stuck note |
+| Change the engine in the Engine panel mid-tune (same chip) | Nothing at all from the unit: no gap, no restarted note |
+| Compare with a profile of the other chip model | A gap of about 40 ms, then the tune from the other socket (or the same one, with the warning, when that model isn't installed) |
+| A 2SID 6581 tune (`MUSICIANS/M/Mahoney/Stereophonik_6581_2SID.sid` is a hard one: digis on both chips) | Both chips, in step with each other and with the emulation; on the dry jack SID 1 on one side and SID 2 on the other |
+| A 2SID 8580 tune (`MUSICIANS/J/Jammer/Two_Times_Better_2SID.sid`) with only 6581s set | It plays on the two 6581s, and the status bar and the row say so |
+| Tick the row while a tune plays | The unit joins within a moment, in step |
 
 ## Correct playback: what we found
 

@@ -54,6 +54,11 @@ std::string sidOutHealthLine(const sidout::SidOutStatus& status, double deviceHz
 std::string sidOutPlanText(const sidout::SchedulerStatus& scheduler,
                            const UsbSidDeviceSettings* device = nullptr);
 
+// For the status bar when a tune starts on chips that aren't its own: "HardSID: SID 1
+// (8580) plays on the 6581 in socket 1." and "SID 3 isn't played: no socket is left for
+// it." Empty when every SID has a socket of its model, and with no tune.
+std::string sidOutPlanWarning(const sidout::SchedulerStatus& scheduler);
+
 // `status` is null before the service exists. `driver` names the entry that has the
 // unit, for a Waiting one.
 UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole role,

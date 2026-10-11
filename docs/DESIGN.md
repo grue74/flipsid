@@ -4096,8 +4096,11 @@ scheduler as built" below), tested against a simulated unit only; the settings g
 (#294), the service, the HardSID provider and the app's lifecycle (#262, "The service as
 built" below), tested with a fake provider and **not run on the hardware yet**; the
 Output tab's rows, editor, Test buttons and health line (#309, "The Output tab as built"
-below), tested without a window, seen once in a screenshot with no entry ticked, and
-**not run on the hardware**.
+below), tested without a window and run on the unit by debug actions (bring-up log, run
+20); the transport (#310, "The transport as built" below): pause, resume, seek, subtune,
+song end, engine switch and 2SID tunes, tested against the simulated unit and run on the
+unit by debug actions with the speaker off (runs 21 and 22), so **nothing of it was
+heard yet**.
 Not built: what the later tasks add.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
@@ -4175,7 +4178,9 @@ settings switch and no separate "SID hardware" section.
   when the first is added); all three go with the last entry. From then on the write tee
   is in every session, so ticking an entry mid-tune is `Begin` + snapshot at the audible
   position, with no restart. Adding the *first* entry while a tune plays recreates the
-  session once (about 1/20 of the elapsed time under a hold, §3).
+  session once (about 1/20 of the elapsed time under a hold, §3). (As built: the tee
+  comes with the first entry, the service, host and stream with the first tick or Test:
+  "The transport as built".)
 - An entry that isn't ticked only watches for its unit. The interface is claimed while
   the entry is ticked, and for the length of a Test (the row's or a socket's), so
   another program can use the unit meanwhile.
@@ -4187,14 +4192,13 @@ settings switch and no separate "SID hardware" section.
   output (§7.1). The two then run on their own clocks and drift apart.
 - **"Play through this computer"** keeps its meaning. On, the emulation is heard too,
   with the hardware 30 ms (P, below) behind it.
-- **Pause and seek** work on a HardSID. Until the transport task (#310) lands, an
-  active HardSID turns them off as an Ultimate does: `App::ultimateActive()`
-  (`apps/flipsid/app_ultimate.cpp`), which gates the commands in `app.cpp` and feeds
-  `externalPlayback_` (`src/ui/main_window.cpp`), covers it too. That task lifts the
-  gate, and checklist step 17 verifies it.
-- **Texts that must name both kinds**: the pause and seek tooltips in
-  `src/ui/top_bar.cpp`; the "Play through this computer" tooltip ("for listening to an
-  Ultimate device only") and the empty list's text, both in `player_panels.cpp`.
+- **Pause and seek** work on a HardSID (since #310; checklist step 17 verifies them by
+  ear). The gate that turns them off is the Ultimates' alone again:
+  `App::ultimateActive()` (`apps/flipsid/app_ultimate.cpp`), which gates the commands in
+  `app.cpp` and feeds `externalPlayback_` (`src/ui/main_window.cpp`).
+- **Texts that name both kinds**: the "Play through this computer" tooltip and the
+  empty list's text, both in `player_panels.cpp`. The pause and seek tooltips in
+  `src/ui/top_bar.cpp` name the Ultimate only, since #310.
 - **Volume and Mute** don't reach the hardware; the tooltips say so. Voice mutes (#258)
   and "filter off" do: libsidplayfp masks those writes before the tee sees them.
 - **One unit at a time in the first version**: the service drives the first ticked
@@ -4226,7 +4230,8 @@ settings switch and no separate "SID hardware" section.
   the tune to the other socket; "Play on" picks among chips of one model (the user's
   three 6581s).
 - Debug actions (debug builds only): `usbsid:on`, `usbsid:off`, `usbsid:test:<n>`; since
-  #309 also `usbsid:check`, `usbsid:new` and `usbsid:edit`.
+  #309 also `usbsid:check`, `usbsid:new` and `usbsid:edit`; since #310 `seek:<ms>` and
+  `subtune:<n>`, for any output.
 
 #### Modules and data flow
 
@@ -4401,6 +4406,9 @@ park the render thread, like `openOutput()`, and return when it has taken the ch
   `AddSidTee`, under a hold the worker takes) and recreated where it was heard, by the
   code a device change at another rate uses. **Detach** recreates nothing: the session
   keeps its tee, not live, until the tune's next session.
+  - `Player::prepareSidStream(bool)` (#310): new sessions get the tee although no
+    stream is attached, so a later attach finds one that joins at once. The app sets it
+    while the device list has a HardSID entry ("The transport as built").
 - **Markers, beyond the table**:
   - `Player::stop()` sends no `Stop`: its new session's `Begin` (cycle 0, not running)
     ends the epoch, as for a load or a subtune change.
@@ -4421,6 +4429,8 @@ park the render thread, like `openOutput()`, and return when it has taken the ch
   false. It never steps back between two flushes.
   - `running` also needs the ring's flush applied. `park()` publishes it false before
     it waits, and a paused render thread doesn't sleep until it has published false.
+  - It stays true through an engine switch's hand-over, where no session feeds the
+    stream for up to a chunk (#310; it went false there, which silenced the unit).
   - **[PROPOSED]** Not smoothed: the read position moves a device period at a time
     (10 ms on the null device), so the published cycle does too, against a timestamp
     that is up to a period newer. The scheduler's device position is dead-reckoned, so
@@ -4641,9 +4651,8 @@ unit and a real `Player` on the null audio backend (`sidout_service_test.cpp`).
   still works (`docs/hardsid-usb.md`, "Trying it in the app"), read at startup. Debug
   builds have the actions `usbsid:on` and `usbsid:off`, which tick every entry. No
   command-line switch: the command line has none for any setting.
-- **Pause and seek** are off while an entry is ticked, as "Device model" says, through
-  `App::sidOutActive()` beside `ultimateActive()`. The tooltips name both kinds since
-  #309.
+- **Pause and seek** were off while an entry was ticked, through `App::sidOutActive()`
+  beside `ultimateActive()`, until #310 lifted that.
 
 Where it differs from the text above:
 
@@ -4656,7 +4665,7 @@ Where it differs from the text above:
 
 Left to their tasks: the rows, editor, Test buttons, health line, the id generator for
 both lists and the texts that name both kinds (#309); lifting the pause and seek gate
-(#310); `clockPpm` from the probe and the pitch option in the UI (#311: both settings
+(#310, done); `clockPpm` from the probe and the pitch option in the UI (#311: both settings
 work already); the unplug notice and pausing the player, sleep, App Nap and the null
 audio device (#312), so today a tune needs a running audio device to play on the unit;
 `playOn` (#313: stored, not used).
@@ -4771,6 +4780,7 @@ or a move to another socket keeps them:
     tune.
   - If that isn't possible: the tune plays on the wrong model, with a warning in the
     status bar.
+  - These two are built (#310, "The transport as built"), for one SID too.
   - **[PROPOSED]** Mixed-model tunes (a 6581 and an 8580) have no preference row: each
     SID takes the first free socket of its model, then any free one.
 - **The settings shape is ready for it**: every installed SID has an id that is unique
@@ -4785,7 +4795,7 @@ Decided here, all **[PROPOSED]**:
 
 | Item | Built | Why |
 |---|---|---|
-| When the service starts | With the first ticked entry or the first Test. The stream is attached to the player (and the tee added) only when an entry is first ticked | A Test of an unticked entry must not recreate the playing session |
+| When the service starts | With the first ticked entry or the first Test. The stream is attached to the player only when an entry is first ticked. (The tee no longer waits for that: since #310 sessions get it while the list has an entry, "The transport as built") | A Test of an unticked entry must not recreate the playing session |
 | After a Test of an unticked entry | The USB host stays until quit; the unit is closed | Stopping it needs a provider restart path nothing else uses |
 | A Test of an entry on another port while a unit is open | Refused: "another HardSID entry has its unit open" | The provider keeps one transport; a second unit is #315 |
 | Row selection | One selected row, by id, for both kinds; no Shift range and no Alt move | The rows stay in the order added, which decides who drives the unit |
@@ -4796,6 +4806,118 @@ Decided here, all **[PROPOSED]**:
 Not built: the row's facts don't list the SIDs' names; the health line isn't refreshed
 while the window shows no playing frames (it is as old as the last frame); the Ultimate
 editor's buttons have no tooltips (as before).
+
+#### The transport as built (#310)
+
+Built on 2026-10-11. Most of it existed: the markers (#299) and the scheduler's gate,
+restore, `End`, `Stop` and `Sync` handling (#308) were written for these operations and
+tested against the simulated unit. This task switched them on in the app, tested each
+operation from a real `Player` through the service into the simulated unit, ran them on
+the unit, and fixed what that showed. **Verified by doctest and by the unit's log
+(bring-up runs 21 and 22, a Debug build, the speaker off). Nothing was heard.**
+
+What was missing, and is built:
+
+| Item | Built |
+|---|---|
+| The gate | `App::sidOutActive()` no longer turns pause and seek off: the command path in `app.cpp`, `OutputView::ultimateActive` and the two tooltips are the Ultimates' alone. With an Ultimate active too, its gate still holds for both |
+| Debug actions | `seek:<ms>` and `subtune:<n>`, beside `play`, `pause`, `stop`, `next`, `previous`, `engine`, `ab` and `clock` |
+| The socket plan's default | `planSockets()` uses all four sockets (below) |
+| The wrong-model warning | A `WARN` line from the service, the row's warnings (they existed) and a 30 s status bar notice, `sidOutPlanWarning()`: "HardSID: SID 1 (8580) plays on the 6581 in socket 1." |
+| The write tee ahead of the tick | `Player::prepareSidStream()` (below) |
+| A log line for a recreated session | "Recreated the session at 15.0 s in 498 ms (30x real time)", from the worker, for a restore that isn't a seek |
+
+Faults the unit showed, each with a test that fails without its fix:
+
+| Fault | Cause | Fix |
+|---|---|---|
+| An engine switch on the same chip went `playing -> held -> starting -> playing`: an abort, 37 ms of silence and a restore, so every note restarted (run 21) | Between the two sessions of a switch neither feeds the stream for up to a chunk (`sidTakeOver()`), and the render thread published `SidClock::running` false there | `Renderer::publishSidClock()`: the clock runs on while a hand-over's `Sync` is due |
+| A tick mid-tune started the tune twice, 8 ms apart, with an abort between (run 22) | The stream held the `Begin` of the attach when the unit opened; the open asked for another | `Scheduler::deviceOpened()` drops what the stream holds before it asks. Records written between that and the request can still do it: a window of microseconds **[PROPOSED]** |
+| After a restart in the tick of its abort the unit ran 33 ms behind, and the trim took 15 s to bring it back (run 22: drift -23,680 cycles, queue 124 ms, busy 2,392 in 5 s) | `prime()` placed the timeline by the tick's clock; the abort before it had taken the difference | `prime()` starts from the reckoning's clock, which `abortTookUs()` has moved. Measured after it: within 10 ms (trim 3,294 and -9,144 cycles in the first 5 s) |
+
+Each operation, as it runs (times from the log of a Debug build, action to log line):
+
+| Operation | On the unit | Measured |
+|---|---|---|
+| Pause | `running` false: abort, the silence. `$18` is left alone | held 7–17 ms after the command (the line is written once the abort has run) |
+| Resume | Restore (control registers last), the records the abort took back, prime | playing after 13–34 ms. 0, 4, 13 and 728 late writes (below) |
+| Seek | The hold shuts the gate and `Stop` ends the epoch (idle); nothing of the fast-forward is sent; `Begin` + snapshot at the target; no reset | idle after 10–12 ms; then the emulation's own time (below) plus 60–130 ms |
+| Subtune, next, previous, a new tune | Silence at the hold, one reset while the worker loads, `Begin` at cycle 0, the start | playing 154–162 ms after the command |
+| Stop | The same, and the new session waits for play(): the chips stay reset and silent | held after 14–18 ms |
+| Song end | `End(cycle)`: the tune up to it, then the silence. The hold of what follows (the next subtune, or the stop) comes when the *audio* has ended, P before the unit gets there, so it cuts the unit's last 30 ms and aborts the end's silence for one of its own | `playing -> ending`, the player's "ended" 41–46 ms later, the next subtune playing 168–209 ms after that |
+| Engine switch, Compare: the same chips and clock | `Sync`: only the registers that differ. No abort, no silence, no prime | aborts unchanged across four switches and a Compare |
+| Engine switch, Compare, forced clock: another model or clock | A `Sync` with another format: abort, silence, the sockets planned again, the whole snapshot. No reset | `playing -> starting -> playing` in 34–40 ms |
+| 2SID | Each chip on its own socket; pause, resume and seek act on both | `SID 1 (6581) on socket 1, SID 2 (6581) on socket 2`; 23,000 writes a second (a digi tune on both chips): late 0, underruns 0, the queue at 22–25 ms because the 8-package cap binds |
+| Tick mid-tune | `Begin` + snapshot where the tune is heard | the `tune` line 17–20 ms after the tick, playing after 56–60 ms (4.9 s before, run 20) |
+| Quit while playing | `shutdown()` | closed and silent in 45–63 ms |
+
+- **Late writes at a resume**: the unit runs P behind the audio, so a pause cuts it
+  about 30 ms of the tune short of where the audio stops. At the resume those records
+  are older than the new timeline's start, go out behind the restore with the write gap
+  alone and count as late: 4 and 13 on Commando, 728 on a 23,000-writes-a-second digi
+  (a burst of about 4 ms). Merging them into the restore's image instead would send no
+  burst; that changes the scheduler's "late" accounting and its tests, so it is left to
+  the tuning task (#316). **[OPEN]**
+- **The song end's last 30 ms** (the table): accepted, since the end is a hard stop
+  anyway. Holding the next start back by P would play them. **[PROPOSED]**: leave it.
+
+**The tick-while-playing delay** (run 20: 4.9 s at 0:15 in a Debug build).
+
+- **Cause**: until an entry was first ticked no session had the write tee, so the tick
+  handed the playing session back as stale and the worker recreated it: a new session
+  from 0:00, emulated forward to the position, under a hold (silent on every output).
+  The time is the position over the emulation's speed. A seek costs the same per
+  second of music, from the playing position (forward) or from 0:00 (backward).
+- **Speed, measured** (Commando, 48 kHz, this Mac mini). Debug: 3–4x real time with
+  reSIDfp, 2x with two chips. Optimised (`-O3`; asserts on, because the debug actions
+  that drive the measurement need a build without `NDEBUG`): reSID 30x, Lankila 31x,
+  reSIDfp 21x. So a tick or a backward seek at 0:15 costs 0.5 s (reSID) to 0.7 s
+  (reSIDfp) there, at 3:00 6 to 9 s; in Debug 4 to 5 s at 0:15, as seen. The player's
+  header says "about 1/20 of the elapsed time with reSIDfp", which this confirms. Not
+  measured in a build with `NDEBUG`, and not on the unit in an optimised build.
+- **Fix for the tick** **[PROPOSED]**: `Player::prepareSidStream(true)` while
+  `usbSid.devices` has an entry (ticked or not), from `applySidOutDevices()`: new
+  sessions get the tee with no stream attached, so the first tick finds a session that
+  joins at once. Cost while no entry is ticked: one forwarded call and a 25-byte shadow
+  write per SID register write, no thread, no stream, no USB. This is the first
+  design's "from then on the write tee is in every session"; #309's rule that a Test
+  recreates nothing still holds. What stays slow: an entry *added* while a tune plays
+  and ticked in that same tune (its session predates the list's first entry), once.
+- **A seek isn't faster**: its cost is the emulation's and the same without a HardSID.
+  The unit is silent for that time, as the local output is.
+
+**The socket plan's default** (user decision 2026-10-11, "Planned for #329"; the
+preference settings and the named-SID override are #329 and aren't built).
+`planSockets(chips, sockets)` now looks at all four sockets, not at one pair:
+
+1. A tune whose SIDs are all one model: the lowest sockets of that model, when there
+   are enough.
+2. Too few of that model, and enough of the other: every SID on the other model, on its
+   lowest sockets, each marked mismatched. **[PROPOSED]**: not one SID on the right
+   chip and one on the wrong one (two 8580s wanted, the user's unit has one: both play
+   on 6581s), since that is neither the tune nor a pair that sounds alike.
+3. Otherwise (models that differ, or too few of either): each SID, in order, takes the
+   lowest unused socket of its model, then any unused socket, mismatched.
+4. SIDs beyond the set sockets are dropped, and said so.
+
+- **[PROPOSED]** This drops #308's "plays on one pair" step: a socket of the other jack
+  that is set is used. With sockets 3 and 4 "not used", as the user's entry has them
+  while that jack has no plug, nothing changes. With all four set, an 8580 tune now goes
+  to socket 4 and a 3SID 6581 tune plays on sockets 1 to 3. #313 keeps the left and
+  right of a pair and "Play on".
+- **The warning**: the service logs it at `WARN`; the row shows a line per SID; the
+  status bar shows `sidOutPlanWarning()` for 30 s when it begins to apply, and not again
+  for the next epochs with the same warning (a seek, the next 8580 tune) **[PROPOSED]**.
+
+Not built, or not verified:
+
+- **Not heard**: the speaker was off in every run. Whether a pause clicks, how a resume
+  sounds (notes restart from their attack), the gap of a model switch, the level of two
+  chips: checklist steps 17 and 18, by ear.
+- Not run on the unit: a Release build; a Compare that moves the tune to a socket of
+  the other model (tested against the simulated unit only: the entry on the unit has
+  sockets 3 and 4 as "not used"); a tune change from a playlist; a 3SID tune.
+- `App::sidOutActive()` has no caller now; #312 (the null audio device) will ask.
 
 #### Protocol as we will implement it
 
@@ -4965,10 +5087,11 @@ what the runs of 2026-10-10 settled; the rest is open:
   the mixed output is a mono sum of all SIDs; dry jack 1 carries SID 1 on the right and
   SID 2 on the left; dry jack 2 carries SID 3 on the right and SID 4 on the left.
 - **`planSockets(chips, sockets, playOn)`**, a pure function giving each chip's socket,
-  and warnings. The first step is built (#308) as `planSockets(chips, sockets)`: it
-  plays on one pair, the first of 1+2 and 3+4 that has a socket set, and has no
-  `playOn` yet (#313 adds it). A chip of an unknown model takes the lowest unused socket
-  and is no mismatch. The full rules:
+  and warnings. Built as `planSockets(chips, sockets)`: first on one pair (#308), since
+  #310 on all four sockets by the default of "The transport as built", which is what
+  runs. It has no `playOn` and no pair preference yet (#313). A chip of an unknown
+  model takes the lowest unused socket and is no mismatch. The first plan's full rules,
+  of which 2 isn't built and 1 and 3 differ as that section says:
   1. One chip: the fixed "Play on" socket; otherwise the lowest socket of its model;
      with none of its model, the lowest set socket, with a "model mismatch" warning.
   2. Two chips: both sockets of one jack (1+2 or 3+4) when the models allow, with chip 1
@@ -5089,15 +5212,15 @@ All doctest; none touches USB.
 | `hardsid_device_test.cpp` | A trompeloeil `UsbTransport`: the open sequence, the mode block skipped at 0x0081, the abort before the mode block, `ACCESS` not retried, abort only with `pkgCount != 0` (also on an idle unit, with run 8's words) and its poll timeout, the reset tried again after Busy or a lone timeout and failing after the poll time, three timeouts, Gone, the pending cap (a send with 7 in the unit, none with 8, also across the ring's wrap), the reckoning and its restart at a reopen, the partial-send rule, a timeout that reports the whole length (no zero-length transfer), the vendor-shape flush of 2–3 packages. The mock's statuses follow the measured words (a small unit model). Also: the position by the play cursor and never stepping back, "queue empty" with one slot left, the still cursor with one and with more packages, a unit another process left busy, and a simulated unit 0.5 % fast and slow over 2,000 packages (the reckoning's corrections) |
 | `sidout_stream_test.cpp` | The ring, the 128-slot headroom, overflow counting, markers and their packing, epochs, the clock record, the two request counters; two threads, for TSan (**not run under TSan yet**: on the development Mac, macOS 26, every TSan binary segfaults at start, a one-line program included) |
 | `sidout_clock_test.cpp` | The delay sum exact over 1e9 cycles, PAL and NTSC; Fn 7493 → 7382; NTSC 64079 and 64080; a ppm offset; high byte before low; floor and repayment |
-| `sidout_plan_test.cpp` | `planSockets`, the first step (built, #308): mono, 2SID on one pair, a mismatch, an unknown model, unused sockets, a chip too many, the user's unit with sockets 1 and 2, with 3 and 4, and with all four set. With #313: left and right of a pair, 3SID, a fixed socket |
-| `sidout_scheduler_test.cpp` | Built (#308). `Scheduler::tick()` with the simulated device and injected time: the running gate, the release rule and filler, priming, abort and re-send, the images, the reset request and its rate limit, a reset in flight at the start, a seek without a reset, `End` and its revoking, `Stop`, `Sync` with and without a new format, a lost `Begin`, a marker split across drains, the trim both ways over 10 and 2 virtual minutes, a stale clock, a busy device, an underrun, a digi's 12,000 writes a second, every write at audible + P, the failure states |
+| `sidout_plan_test.cpp` | `planSockets` (#308, #310): mono, 2SID on one pair, a mismatch, an unknown model, unused sockets, a chip too many, the user's unit with sockets 1 and 2, with 3 and 4, and with all four set (an 8580 tune on socket 4, 3SID on 1 to 3); too few of the tune's model (all on the other); models that differ. With #313: left and right of a pair, a fixed socket |
+| `sidout_scheduler_test.cpp` | Built (#308). `Scheduler::tick()` with the simulated device and injected time: the running gate, the release rule and filler, priming, abort and re-send, the images, the reset request and its rate limit, a reset in flight at the start, a seek without a reset, `End` and its revoking, `Stop`, `Sync` with and without a new format, a lost `Begin`, a marker split across drains, the trim both ways over 10 and 2 virtual minutes, a stale clock, a busy device, an underrun, a digi's 12,000 writes a second, every write at audible + P, the failure states; a restart in the tick of its abort, and the open dropping what the stream held (#310) |
 | `sidout_sim_device.h` (tested in the file above) | The simulated unit (was `sidout_fake_device_test.cpp`): packages of 254 words, 8 pending at most, execution on a virtual clock at a settable rate, abort, every executed write with its device cycle and host time |
 | `hardsid_device_test.cpp` (one case) | The scheduler through `HardSidOutput` and the real `HardSidDevice` into the running-unit model: 5 s of 5,000 writes a second and the tune's end, no underrun and no late write. That model has no abort, so pause isn't covered on this path |
-| `sidout_service_test.cpp` | Built (#262). The service with a fake provider and the simulated unit on the real clock: nothing ticked (no provider start, one wait a second); no unit, an arrival, an unplug while idle; in use and failing opens with the backoff; no socket set, a USB layer that doesn't start, an unsupported model; a reopen for new sockets and none for a new clock; unticking in silence. With a real `Player` on the null backend: a tune's writes on the planned socket at the unit's tempo, pause and resume, an unplug and a re-plug mid-tune (a new epoch), a quit inside the budget with `$18 = 0` on all four sockets, a wedged unit. Also `chooseSidOut()` |
+| `sidout_service_test.cpp` | Built (#262). The service with a fake provider and the simulated unit on the real clock: nothing ticked (no provider start, one wait a second); no unit, an arrival, an unplug while idle; in use and failing opens with the backoff; no socket set, a USB layer that doesn't start, an unsupported model; a reopen for new sockets and none for a new clock; unticking in silence. With a real `Player` on the null backend: a tune's writes on the planned socket at the unit's tempo, pause and resume, an unplug and a re-plug mid-tune (a new epoch), a quit inside the budget with `$18 = 0` on all four sockets, a wedged unit. Also `chooseSidOut()`. The transport (#310), each from the player's command to the unit's executed writes, with a tune whose `$D400` counts its frames: a seek forward and backward (silence, the target's registers, no reset, nothing of the fast-forward), a subtune change and next (one reset), stop and play, a song end (nothing past the end, `$18` kept), an engine switch on the same chip (no abort, silence or prime; the count runs on) and to the other model (the other socket, no reset), a 2SID tune on two sockets with pause and resume, and two 8580s on two 6581s |
 | `engines_tee_test.cpp` | A bit-identical render with and without the tee, on all three engines; the records of a hand-made PSID; the filter-off mask; nothing when not live; the shadow after a reset; the session-create time |
-| `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch; the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
+| `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch, and keeps running through it (#310); a prepared player joining a stream attached later without a recreated session (#310); the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
 | `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members, both socket forms, SID ids that are taken, a SID's unknown members after a move; the mixed device list drawn headless: every control's tooltip, the keys and the selection after a removal and an add, the editor's socket Test buttons on and off, Save keeping the port, the ppm and the ids (#309). Tab order isn't tested |
-| `ui_device_list_test.cpp`, `sid_out_view_test.cpp` (#309) | The list model (each key, the ends, no selection, after a removal); the rows' texts: facts, every state, the plan with SID names, mismatch and dropped-chip warnings, the health line, test results, a waiting entry, the id generator |
+| `ui_device_list_test.cpp`, `sid_out_view_test.cpp` (#309) | The list model (each key, the ends, no selection, after a removal); the rows' texts: facts, every state, the plan with SID names, mismatch and dropped-chip warnings, the health line, test results, a waiting entry, the id generator; the status bar's plan warning (#310) |
 | `sidout_service_test.cpp`, `sidout_sequences_test.cpp` (#309) | The status test with no unit, a unit, in use, failing, unsupported, and on the open unit (no second open); the tone test's writes, its 1,000,024-cycle length, the write floor and the final `$18 = 0`; borrowing and giving back the ticked entry's unit; a quit mid-tone; refused while a tune plays |
 
 #### Bring-up checklist
@@ -5121,7 +5244,7 @@ Each step belongs to the task that ends in `verifying` with it:
 | 15 | #262, the first tune | No Output tab yet: the entry is made by hand in `settings.json` (`usbSid.devices`, with `active` and the sockets set), and the figures come from the log, where the app writes the service's status every few seconds while a stream runs |
 | 15 again, briefly | #309, the Output devices list | The same tune from a ticked row; the health line shows the same figures |
 | 16 | #311, pitch correction | |
-| 17, 18 | #310, transport | Lifts the pause and seek gate |
+| 17, 18 | #310, transport | Lifts the pause and seek gate. Run by debug actions with the speaker off (bring-up runs 21 and 22): the log's part passes; the part by ear is still to do |
 | 20, 21 | #312, failures | |
 | 23 | #313, all four sockets | |
 | 19, 22 | #316, tuning (p2) | |
@@ -5628,6 +5751,17 @@ to be a running count. The rest is **[PROPOSED]**. Rejected:
 - **A `$D418` fade at a song end** in the first version: a volume step clicks on a
   6581. A p3
   listening test.
+- **The write tee only from the first tick** (#309's rule, changed in #310): the first
+  tick of a run mid-tune then recreates the session and emulates it forward in silence,
+  4.9 s at 0:15 in a Debug build and 0.5–0.7 s in an optimised one. The tee comes with
+  the list's first entry instead. **[PROPOSED]**
+- **Recreating the session behind the playing one at a tick** (as an engine switch
+  does, so the emulation plays on): the unit would join just as late, and it needs a
+  crossfade between two identical sessions in the worker. Not needed once the tee is
+  there ahead of the tick.
+- **One SID on its own model and one on the other**, when a tune's two or three SIDs
+  are one model and too few of it are installed (#310): all of them go to the other
+  model. **[PROPOSED]**
 
 ## Open questions
 
@@ -5917,7 +6051,7 @@ didn't decide, all **[PROPOSED]**:
   filters. How a smart playlist looks and is edited so that it's understandable is
   still to design. **[OPEN]**
 
-**Hardware output (§7.3, planned 2026-10-10; nothing tested on hardware)**
+**Hardware output (§7.3, planned 2026-10-10; on the hardware since then, see its "Scope and status")**
 
 - For the user: do the voltage jumper and the filter capacitors of each socket match
   its chip (6581, 6581, 6581, 8580), or does the unit have to be opened to see? It
@@ -5930,8 +6064,9 @@ didn't decide, all **[PROPOSED]**:
   first version plays two SIDs at a time on that pair; libusb is mirrored as
   `extlib/libusb`.
 - Left and right of the dry jacks can't be judged on the user's small speaker, and
-  sockets 1 and 2 are heard only with the plug moved: the general socket plan (all
-  four sockets, 3SID tunes, "Play on") is its own, later task (#313). **[PROPOSED]**
+  sockets 1 and 2 are heard only with the plug moved: the general socket plan (the
+  pair preference, "Play on") is its own, later task (#313). All four sockets and 3SID
+  tunes came with #310's default plan. **[PROPOSED]**
 - The record stream's packing (§7.3, "Stream and markers"; built in #295): the epoch in
   every record's `arg`, the format's clock in the `arg` of the `Snapshot` records, and a
   `begin()` that burns an epoch when its marker finds no room. The alternative keeps
@@ -5955,9 +6090,10 @@ didn't decide, all **[PROPOSED]**:
     speaker, perhaps a power cycle).
   - Pitch correction on by default, the tempo always corrected, "raw registers" as the
     option.
-  - Pause and seek on for a HardSID from the transport task (#310) on (checklist step
-    17 verifies them); until then an active HardSID turns them off, as an Ultimate does.
-    Pause is by abort, within a render loop plus a tick (up to about 12 ms).
+  - Pause and seek on for a HardSID from the transport task (#310) on (built; checklist
+    step 17 verifies them by ear, still to do).
+    Pause is by abort, within a render loop plus a tick (up to about 12 ms; measured
+    7–17 ms from the command to the log line, which follows the abort).
   - A tune that needs more chips than there are sockets, or a model that isn't fitted:
     play what fits, with a notice, and don't skip.
   - Volume and Mute don't reach the hardware (the tooltips say so); voice mutes and
@@ -5982,6 +6118,15 @@ didn't decide, all **[PROPOSED]**:
   with the list keys, Enter and Delete; a test result stays on the row; the socket
   Test's tone (A4 sawtooth, 1 s, volume 15); a Test on another port is refused while a
   unit is open. Not run on the hardware; a ticked row was never seen on a screen.
+- The transport as built (#310, §7.3; verified by doctest and by the unit's log, **not
+  heard**). **[PROPOSED]**: the write tee in every session while the device list has a
+  HardSID entry (`Player::prepareSidStream()`); `planSockets()` on all four sockets
+  instead of one pair, and a tune of one model that finds too few of it playing wholly
+  on the other model; the wrong-model notice shown once per change of warning, not per
+  epoch; the song end losing the unit's last 30 ms to the next hold; the scheduler
+  dropping what the stream holds when the unit opens. **[OPEN]**: the late writes at a
+  resume (4 to 728: the 30 ms the unit was cut short by) could be merged into the
+  restore (#316); the status bar text is long for a 2SID tune.
 - Named SIDs (#309, user decision 2026-10-11): the id's format (8 hex digits, the
   devices' id space) and when it is given (the first save from the Output tab, not at
   startup) are **[PROPOSED]**; moving a SID between sockets in the editor and one chip

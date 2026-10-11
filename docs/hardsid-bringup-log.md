@@ -503,3 +503,123 @@ the user on a 6581.
   build, tune at 0:15). Probably the session being rebuilt and run forward to the
   position; to be measured in the Release build under #310 (seek on the unit).
 - **Not covered**: by ear (speaker off), the editor by hand, keyboard in the list.
+
+## Run 21 — 2026-10-11 — the transport on the unit (#310): pause, seek, subtune, engine, song end
+
+- **What is new on the unit**: nothing below the scheduler. New in the app: the pause and
+  seek gate no longer covers a HardSID, so the scheduler's pause (abort and silence),
+  resume (restore and prime), seek (`Stop`, then `Begin` + snapshot), `End` and `Sync`
+  paths run on the hardware for the first time. No new USB call.
+- **Plan**: the Debug build, `FLIPSID_PREF_DIR` in the session scratchpad, entry
+  "4U 6581" (sockets 1 and 2 as 6581), Commando on the command line. Actions by SIGUSR2
+  to our own pid: `usbsid:on` at 0:03 (the tick-while-playing delay again), `pause`,
+  `play`, `seek:60000` (forward), `seek:10000` (backward), `subtune:2`, `next`, `engine`
+  (an engine switch, same model), `seek:175000` and a wait across the 3:00 default
+  length (song end, then the next subtune), `stop`, `quit`. Speaker off (user): the
+  record is the scratch log's `sid out:` lines.
+- **Expect**: `playing -> held` within about 12 ms of each pause and a `held -> playing`
+  after each resume; one abort per hold; after each seek and subtune a new `tune N` line
+  and playing again; `playing -> ending -> ended` at the song end; late writes only at
+  a start, underruns 0, timeouts 0; "every socket silent" at the quit.
+- **Risk**: low. A stuck note: `hardsid_probe silence`.
+- **Result** (02:31–02:32): PASS, with one fault found. No warning line; final counters
+  late 0, underruns 0, timeouts 0, dropped 0, lost 0, aborts 9 (one per hold with
+  packages in the unit), busy 31 (retried).
+  - Tick at 0:02: the tune reached the unit 0.87 s later (`tune 1` line), playing 81 ms
+    after that. The session was recreated and run forward (a Debug build emulates at
+    3–4 times real time).
+  - Pause: `playing -> held` logged 12–13 ms after the action. Resume: playing 14 ms
+    after it. Stop: held after 14 ms.
+  - Seek forward (0:15 to 0:25): unit idle 10 ms after the action, playing again after
+    2,585 ms, of which 2,499 ms were the emulation running forward (4x real time in
+    Debug). Backward to 0:02: 638 ms. No reset in either.
+  - Subtune change and next: held after 11–13 ms, the new tune's line 58 ms later,
+    playing 154–162 ms after the action.
+  - Song end (the 0:30 default length, and twice by the silence detector): `playing ->
+    ending`, the player's "ended" 41–46 ms later, the next subtune playing 168–209 ms
+    after the end.
+  - **Fault: the engine switch (reSIDfp to reSID, same chip) went `playing -> held ->
+    starting -> playing` in 37 ms**: an abort, the silence and a restore, so every note
+    restarts. Cause: between the two sessions of a switch neither feeds the stream for up
+    to a chunk, and the render thread published the SID clock as not running there.
+    Fixed in the player (the clock runs on through the hand-over); run 22 checks it.
+  - Quit while playing: "closed, every socket silent with $18 = 0" in 47 ms.
+- **Not covered**: by ear (speaker off), 2SID, a model change, the Release build.
+
+## Run 22 — 2026-10-11 — engine switch again, a tick mid-tune, 2SID tunes (#310)
+
+- **What is new on the unit**: a tune with two SIDs, on sockets 1 and 2 at once. The
+  rest is run 21's paths after two fixes: the SID clock runs on through an engine
+  switch, and sessions get the write tee while the list has a HardSID entry, so a tick
+  mid-tune joins without recreating the session. No new USB call.
+- **Plan**: the Debug build, the scratch settings, three launches.
+  - a: Commando; `usbsid:on` at 0:15 (run 20 measured 4.9 s here); `engine` three times
+    (reSID, Lankila, reSIDfp in turn); `ab` twice (Compare and back); `pause`, `play`;
+    `quit`.
+  - b: `MUSICIANS/M/Mahoney/Stereophonik_6581_2SID.sid` (two 6581s, PAL); `pause`,
+    `play`, `seek:20000`, a screenshot of the Output tab, `stop`, `quit`.
+  - c: `MUSICIANS/J/Jammer/Two_Times_Better_2SID.sid` (two 8580s, PAL): both must land on the 6581s of sockets 1 and 2, with
+    the warning in the log, on the row and in the status bar (screenshot).
+- **Expect**: a: the `tune` line within about 0.1 s of the tick; no `held` at an engine
+  switch, aborts unchanged across it. b: `SID 1 (6581) on socket 1, SID 2 (6581) on
+  socket 2`, late 0, underruns 0. c: `(other model)` twice and a WARN line.
+- **Risk**: low. Two sockets double the write rate at most; run 17 had 11,700 writes a
+  second on one.
+- **Result, a** (02:48–02:49): the two fixes PASS, and two more faults found.
+  - Tick at 0:15: the `tune` line 17 ms after the tick (7 ms of it the open), playing
+    60 ms after it. Run 20 took 4.9 s here.
+  - Three engine switches and a Compare (same chip model): no `held`, aborts unchanged
+    (1), queue 100–104 ms, late 0, underruns 0.
+  - Pause: held 7 ms after the action. Resume: playing after 13 ms, with **4 late
+    writes** (the records between where the unit was cut and where the audio stopped,
+    sent in one burst behind the restore; not a fault, but a resume isn't always 0).
+  - Quit: closed and silent in 63 ms.
+  - **Fault 1: the tune started twice at the tick**: `tune 1`, and `tune 2` 8 ms later
+    with an abort. The stream held the Begin of the attach; the open then asked for
+    another. Fixed: the scheduler drops what the stream holds when the unit opens.
+  - **Fault 2: after that second start the unit ran 33 ms behind** (`drift -23680
+    cycles` at 5 s with `trim -10079`; `queue 124 ms`, `busy 2392`), and the trim needed
+    15 s to bring it back. The restart came in the tick of its abort, and the timeline
+    was placed by the tick's clock, not allowing for the time the abort took. Fixed in
+    `Scheduler::prime()`; the launch below checks it with a forced clock change (a Sync
+    with another format restarts in the tick of its abort too).
+- **Plan, a again**: as a, plus `clock` three times (Auto, PAL, NTSC, Auto) after the
+  engine switches. Expect one `tune` line at the tick, and a drift within a package
+  (15,000 cycles) in the first 5 s line after each restart, with `busy` not climbing.
+- **Result, a again** (02:53–02:54, two launches): PASS.
+  - Tick at 0:15: one `tune` line, 20 ms after the tick; playing 56 ms after it; the
+    first 5 s line reads drift -1992 cycles, trim -1386, busy 0, aborts 0.
+  - A restart in the tick of its abort (the forced clock PAL to NTSC and back, each a
+    Sync with another format): `playing -> starting -> playing` in 34–40 ms, which is
+    the silence. The 5 s line after it: drift -847 cycles with trim +3294, and drift
+    +1632 with trim -9144; busy +4, late 0, underruns 0. So the start is within about
+    10 ms now (33 ms before), inside the one package the position is good to.
+  - A resume counted 13 late writes this time (4 in a).
+  - In a Debug build an engine or clock switch at 0:35 is heard 12 s later: the new
+    session is run forward from 0:00 at 3 times real time while the old one plays on.
+- **Result, b** (02:55): PASS. `tune 1: 985248.611 Hz, SID 1 (6581) on socket 1, SID 2
+  (6581) on socket 2`; the row shows the same plan with the SID's name, and Pause and
+  the seek bar are enabled with the entry ticked (screenshot).
+  - Stereophonik is a digi tune on both chips: **23,000 writes a second** (115,264 in
+    the first 5 s; run 17's Kapla Caves had 11,700 on one socket). Late 0, underruns 0,
+    timeouts 0, lost 0 while it plays. The 8-package cap binds, as the design says it
+    does at digi rates: queue 22–25 ms, not 100, and `busy` rises by about 500 a second
+    (a send that waits for a slot, retried).
+  - Pause: held after 11 ms. Resume: playing after 34 ms, with **728 late writes**:
+    the 30 ms of the tune between where the unit was cut (it runs P behind) and where
+    the audio stopped, sent in one burst of about 4 ms behind the restore.
+  - Seek 0:15 to 0:20: unit idle after 12 ms; the emulation ran forward for 2,286 ms
+    (2x real time in Debug with two chips); playing 2,419 ms after the action. Drift
+    -644 cycles in the 5 s line after it.
+  - Stop: held after 18 ms. Quit: closed and silent in 45 ms.
+- **Result, c** (02:56): PASS. `tune 1: 985248.611 Hz, SID 1 (8580) on socket 1 (other
+  model), SID 2 (8580) on socket 2 (other model)`, the WARN line "tune 1 doesn't get the
+  chips it asks for: 2 of its SIDs on the other model, 0 without a socket", both
+  warnings on the row, and the status bar reads "HardSID: SID 1 (8580) plays on the
+  6581 in socket 1. SID 2 (8580) plays on the 6581 in socket 2." (screenshot). Queue
+  100–102 ms, late 0 (also after the resume here), underruns 0, busy 0.
+- **Not covered in runs 21 and 22**: by ear (the speaker is off, so nothing was heard:
+  not the pause's silence, not the restart of notes at a resume, not the 2SID balance);
+  the Release build; a Compare with a profile of the other chip model on a unit that has
+  both models set (sockets 3 and 4 are "not used" in the scratch entry); a tune change
+  from a playlist; a 3SID tune.

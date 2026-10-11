@@ -748,6 +748,15 @@ TEST_CASE("Player sends a Sync when an engine switch has crossfaded")
     checkClocksBoundWrites(events);
     CHECK_FALSE(r.tap.clockSteppedBack());
     CHECK(r.stream.resetRequests() == resets);
+    // The clock ran on through the hand-over, where neither session feeds the stream for
+    // up to a chunk: a clock that stopped there would silence the SID device mid-tune.
+    {
+        const std::vector<SidClock> changes = r.tap.clockChanges();
+        const auto started = std::find_if(changes.begin(), changes.end(),
+                                          [](const SidClock& c) { return c.running; });
+        REQUIRE(started != changes.end());
+        CHECK(std::none_of(started, changes.end(), [](const SidClock& c) { return !c.running; }));
+    }
 
     // The sweep goes on across the switch: a write of $D400 a frame, each one more. The
     // Sync's snapshot stands for the few a hand-over may skip.
@@ -1221,6 +1230,55 @@ TEST_CASE("Player stops the stream when it is detached, and joins it again mid-t
         CHECK(count(tap.events(), RecordKind::Begin) == begins); // nothing more in the first
         player.detachSidStream();
     }
+}
+
+TEST_CASE("Player prepared for a stream: what plays joins one attached later without being recreated")
+{
+    SidStream stream;
+    SidStream second;
+    Rig rig;
+    Player& player = *rig.player;
+    RingSink sink(rig.output.ring(), 4.0);
+    player.setEngineSettings(resid());
+    // No stream yet, but sessions get the tee from here on.
+    player.prepareSidStream(true);
+    player.load(makeSweepPsid());
+    REQUIRE(sink.waitForFrames(rate / 2));
+    const std::uint64_t position = player.snapshot().positionFrames;
+
+    const Detach detach{player};
+    player.attachSidStream(&stream);
+    // The Begin is in the stream when the call returns: the render thread wrote it while
+    // it took the stream. A session made without the tee would come back from the worker
+    // first, recreated and run forward to here.
+    std::array<SidRecord, 64> first{};
+    REQUIRE(stream.drain(first) >= 1 + sidout::sidRegisterCount);
+    CHECK(first[0].kind == RecordKind::Begin);
+    CHECK(first[0].cycle > 0);
+    CHECK(player.snapshot().state == PlayState::Playing);
+
+    Tap tap(stream);
+    REQUIRE(tap.waitForClock([](const SidClock& c) { return c.running; }));
+    REQUIRE(sink.waitForFrames(sink.framesRead() + rate / 4));
+    const std::vector<Event> events = tap.events();
+    CHECK(count(events, RecordKind::Begin) == 0);  // no second one
+    CHECK(count(events, RecordKind::Stop) == 0);
+    CHECK(writesOf(events).size() > 5);
+    CHECK(stream.resetRequests() == 0);
+    CHECK(player.snapshot().positionFrames >= position);
+
+    // Not prepared any more, and detached: the next session has no tee again.
+    player.detachSidStream();
+    player.prepareSidStream(false);
+    player.selectSubtune(2);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.subtune == 2 && !s.busy; }));
+    REQUIRE(sink.waitForFrames(sink.framesRead() + rate / 4));
+    player.attachSidStream(&second);
+    std::array<SidRecord, 64> none{};
+    CHECK(second.drain(none) == 0);  // it comes once the worker has recreated the session
+    Tap secondTap(second);
+    REQUIRE(secondTap.waitForEvents([](const auto& e) { return count(e, RecordKind::Begin) == 1; }));
+    player.detachSidStream();
 }
 
 TEST_CASE("Player sends a Begin when the stream's reader asks for one")

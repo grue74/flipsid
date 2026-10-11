@@ -249,6 +249,9 @@ struct Shared {
     // through its Attachment, and never takes this lock.
     std::mutex sidMutex;
     sidout::SidStream* sidStream = nullptr; // under sidMutex
+    // New sessions get the tee although no stream is attached yet (Player::
+    // prepareSidStream()), so that one attached mid-tune finds a session it can join.
+    bool sidTeeAhead = false; // under sidMutex
 };
 
 } // namespace flipsid::player_detail

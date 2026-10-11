@@ -131,6 +131,11 @@ void Scheduler::deviceOpened(std::int64_t nowNs)
     resyncPosition(false);
     status_.deviceResult = DeviceResult::Ok;
     status_.wedged = false;
+    // What the ring holds is from before the open. A Begin waiting there would start the
+    // tune, and the one asked for below would start it again some ms later: an abort and
+    // a silence 10 ms into the first notes (seen on the unit, bring-up run 22).
+    while (stream_.drain(std::span<SidRecord>(staged_)) != 0) {
+    }
     stream_.requestBegin();
     updateStatus();
     nextWakeNs_ = nowNs + schedulerTickNs;
@@ -654,10 +659,15 @@ void Scheduler::prime()
     const std::int64_t aheadCycles = std::max<std::int64_t>(signedDiff(startX, estX_), 0);
     const std::int64_t aheadNs =
         std::llround(static_cast<double>(aheadCycles) * 1e9 / config_.deviceHz);
+    // After an abort in this same tick (a Begin or a Sync with other chips while the tune
+    // plays) the device's clock is ahead of the tick's by the time the abort took, and
+    // what goes out now starts that much later. Without it the whole timeline sat that
+    // far behind (33 ms on the unit, bring-up run 22) until the drift trim had it back.
+    const std::int64_t fromNs = std::max(nowNs_, estNs_);
     primeX_ = startX;
-    primeNs_ = nowNs_ + aheadNs;
+    primeNs_ = fromNs + aheadNs;
     const std::int64_t audibleThen =
-        audibleNow() + std::llround(static_cast<double>(aheadNs) * c64Hz_ / 1e9);
+        audibleNow() + std::llround(static_cast<double>(primeNs_ - nowNs_) * c64Hz_ / 1e9);
 
     pushOp(delayOp(primeDelayCycles));
     adapterBaseX_ = startX + primeDelayCycles;

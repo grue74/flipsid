@@ -153,6 +153,35 @@ TEST_CASE("sid out view: the driven entry shows the state, the plan, its warning
     CHECK(sidOutPlanText(status.scheduler).empty());
 }
 
+TEST_CASE("sid out view: the status bar's warning for a tune on the wrong chips")
+{
+    // One of two on the other model.
+    SidOutStatus status = playing();
+    CHECK(sidOutPlanWarning(status.scheduler)
+          == "HardSID: SID 2 (8580) plays on the 6581 in socket 2.");
+    // Both, as a 2SID 8580 tune on a unit of 6581s; and a third chip with no socket.
+    status.scheduler.format.models = {SidModel::Mos8580, SidModel::Mos8580, SidModel::Mos8580};
+    status.scheduler.format.chips = 3;
+    status.scheduler.plan.mismatch = {true, true, false};
+    status.scheduler.plan.dropped = 1;
+    CHECK(sidOutPlanWarning(status.scheduler)
+          == "HardSID: SID 1 (8580) plays on the 6581 in socket 1. SID 2 (8580) plays on the "
+             "6581 in socket 2. SID 3 isn't played: no socket is left for it.");
+    // A 6581 tune on an 8580.
+    status = playing();
+    status.scheduler.format.chips = 1;
+    status.scheduler.plan.sockets = {3, sidout::noSocket, sidout::noSocket};
+    status.scheduler.plan.mismatch = {true, false, false};
+    CHECK(sidOutPlanWarning(status.scheduler)
+          == "HardSID: SID 1 (6581) plays on the 8580 in socket 4.");
+    // Every chip on its own model, or no tune: nothing.
+    status.scheduler.plan.mismatch = {};
+    CHECK(sidOutPlanWarning(status.scheduler).empty());
+    status = playing();
+    status.scheduler.state = SchedulerState::Idle;
+    CHECK(sidOutPlanWarning(status.scheduler).empty());
+}
+
 TEST_CASE("sid out view: every service state has its word, and a reason reads as a sentence")
 {
     const UsbSidDeviceSettings device = unit();

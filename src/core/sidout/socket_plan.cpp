@@ -16,41 +16,44 @@ bool matches(SidModel chip, SocketChip socket) noexcept
 
 } // namespace
 
-int plannedPair(const SocketChips& sockets) noexcept
-{
-    for (unsigned pair = 0; pair < maxSockets / socketsPerPair; ++pair) {
-        for (unsigned i = 0; i < socketsPerPair; ++i) {
-            if (sockets[pair * socketsPerPair + i] != SocketChip::NotUsed) {
-                return static_cast<int>(pair);
-            }
-        }
-    }
-    return -1;
-}
-
 SocketPlan planSockets(std::span<const SidModel> chips, const SocketChips& sockets) noexcept
 {
     SocketPlan plan;
     const std::size_t count = std::min<std::size_t>(chips.size(), maxChips);
-    const int pair = plannedPair(sockets);
-    if (pair < 0) {
-        plan.dropped = static_cast<std::uint8_t>(count);
+    if (count == 0) {
         return plan;
     }
-    const unsigned first = static_cast<unsigned>(pair) * socketsPerPair;
-    std::array<bool, maxSockets> used{};
 
+    // A tune whose SIDs are all one model plays on chips of one model: its own when enough
+    // are installed, else the other when enough of those are. One 8580 beside a 6581
+    // would be neither the tune nor a pair that sounds alike.
+    bool otherModel = false;
+    const bool uniform = chips[0] != SidModel::Unknown
+                         && std::all_of(chips.begin(), chips.begin() + static_cast<std::ptrdiff_t>(count),
+                                        [&](SidModel model) { return model == chips[0]; });
+    if (uniform) {
+        std::size_t own = 0;
+        std::size_t other = 0;
+        for (const SocketChip socket : sockets) {
+            own += matches(chips[0], socket) ? 1 : 0;
+            other += socket != SocketChip::NotUsed && !matches(chips[0], socket) ? 1 : 0;
+        }
+        otherModel = own < count && other >= count;
+    }
+
+    std::array<bool, maxSockets> used{};
     for (std::size_t chip = 0; chip < count; ++chip) {
         std::uint8_t chosen = noSocket;
         // Its own model first; an unknown model has none to look for.
-        for (unsigned s = first; s < first + socketsPerPair && chosen == noSocket; ++s) {
+        for (unsigned s = 0; s < maxSockets && chosen == noSocket && !otherModel; ++s) {
             if (!used[s] && matches(chips[chip], sockets[s])) {
                 chosen = static_cast<std::uint8_t>(s);
             }
         }
         bool mismatch = false;
-        for (unsigned s = first; s < first + socketsPerPair && chosen == noSocket; ++s) {
-            if (!used[s] && sockets[s] != SocketChip::NotUsed) {
+        for (unsigned s = 0; s < maxSockets && chosen == noSocket; ++s) {
+            if (!used[s] && sockets[s] != SocketChip::NotUsed
+                && !(otherModel && matches(chips[chip], sockets[s]))) {
                 chosen = static_cast<std::uint8_t>(s);
                 mismatch = chips[chip] != SidModel::Unknown;
             }

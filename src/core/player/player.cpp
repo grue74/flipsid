@@ -457,6 +457,12 @@ void Player::attachSidStream(sidout::SidStream* stream)
     }
 }
 
+void Player::prepareSidStream(bool ahead)
+{
+    std::lock_guard lock(impl_->shared.sidMutex);
+    impl_->shared.sidTeeAhead = ahead;
+}
+
 void Player::setSongEnd(const SongEndOptions& options)
 {
     Impl& d = *impl_;

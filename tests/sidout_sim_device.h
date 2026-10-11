@@ -52,8 +52,10 @@ public:
     // The next call that talks to the unit gives this instead, once.
     std::optional<DeviceResult> failNext;
     std::int64_t stalled = 0;
-    // What abortTookUs() says. The abort itself takes no time here: the test owns the clock.
+    // What abortTookUs() says. The abort itself takes no time here: the test owns the
+    // clock, and `spend` (called by abort() with abortTook, in us) lets it move it.
     std::int64_t abortTook = 0;
+    std::function<void(std::int64_t)> spend;
     // Keeps every op submit() takes in `ops`.
     bool capture = false;
     std::vector<DeviceOp> ops;
@@ -192,6 +194,9 @@ public:
         position_ = sent_;
         empty_ = true;
         sinceWrite_ = longAgo;
+        if (spend) {
+            spend(abortTook);
+        }
         return DeviceResult::Ok;
     }
 

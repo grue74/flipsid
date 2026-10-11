@@ -1294,6 +1294,11 @@ void App::runDebugAction()
         commands.stop = true;
     } else if (action == "like") {
         commands.like = ui::toggledLike(player_->snapshot(), liked_.get());
+    } else if (action.starts_with("seek:")) {
+        // To a time in milliseconds, as the seek bar gives one.
+        commands.seekMs = std::strtoull(action.c_str() + 5, nullptr, 10);
+    } else if (action.starts_with("subtune:")) {
+        commands.subtune = static_cast<std::uint32_t>(std::strtoul(action.c_str() + 8, nullptr, 10));
     } else if (action == "next") {
         commands.nextSubtune = true;
     } else if (action == "previous") {
@@ -1798,13 +1803,13 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     // Ultimate devices can neither pause nor seek (DESIGN §7.1); the UI doesn't offer it,
     // and nothing else gets through either.
-    // The same for SID hardware until its transport task (#310, DESIGN §7.3).
-    const bool external = ultimateActive() || sidOutActive();
-    const char* externalName = ultimateActive() ? "an Ultimate device" : "a HardSID";
+    // SID hardware does both (#310, DESIGN §7.3): the scheduler follows the player's
+    // clock, so nothing here asks about it.
+    const bool external = ultimateActive();
     if (c.playPause) {
         if (s.state == PlayState::Playing) {
             if (external) {
-                logInfo("pause: off while %s plays", externalName);
+                logInfo("pause: off while an Ultimate device plays");
             } else {
                 player_->pause();
             }
@@ -1829,7 +1834,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         holdForUltimate();
     }
     if (c.seekMs && external) {
-        logInfo("seek: off while %s plays", externalName);
+        logInfo("seek: off while an Ultimate device plays");
     } else if (c.seekMs) {
         logInfo("seek: to %s", ui::formatTime(*c.seekMs).c_str());
         logged_.seekRequested = Clock::now();

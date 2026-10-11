@@ -848,6 +848,14 @@ void SidOutService::logHealth(std::int64_t nowNs)
         logInfo("sid out: tune %u: %.3f Hz, %s", status.epoch,
                 static_cast<double>(status.format.clockMilliHz) / 1000.0,
                 describePlan(status.format, status.plan).c_str());
+        if (status.plan.anyMismatch() || status.plan.dropped != 0) {
+            logWarn("sid out: tune %u doesn't get the chips it asks for: %u of its SIDs on "
+                    "the other model, %u without a socket",
+                    status.epoch,
+                    static_cast<unsigned>(status.plan.mismatch[0] + status.plan.mismatch[1]
+                                          + status.plan.mismatch[2]),
+                    static_cast<unsigned>(status.plan.dropped));
+        }
     }
     if (status.state != loggedScheduler_) {
         logInfo("sid out: scheduler %s -> %s%s", schedulerStateName(loggedScheduler_),

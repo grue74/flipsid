@@ -291,6 +291,12 @@ public:
     // can be destroyed; an attached stream must outlive the player or be detached first.
     void attachSidStream(sidout::SidStream* stream);
     void detachSidStream() { attachSidStream(nullptr); }
+    // A stream may be attached later (the user has a USB SID device that isn't an output
+    // right now): sessions made from here on get the write tee already, so the attach
+    // finds one that joins at once instead of recreating it under a hold. Costs a
+    // forwarded call per SID register write, and nothing else, until then. What plays is
+    // left as it is.
+    void prepareSidStream(bool ahead);
 
     // Reads the C64 ROMs from a folder (UTF-8; loadC64Roms()) on the worker, and gives
     // them to every session made after that: the next load, subtune change, seek or engine

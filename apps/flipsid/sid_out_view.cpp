@@ -148,6 +148,33 @@ std::string sidOutPlanText(const sidout::SchedulerStatus& scheduler,
     return text;
 }
 
+std::string sidOutPlanWarning(const sidout::SchedulerStatus& scheduler)
+{
+    std::string text;
+    if (!hasTune(scheduler)) {
+        return text;
+    }
+    for (unsigned chip = 0; chip < scheduler.format.chips && chip < sidout::maxChips; ++chip) {
+        const std::uint8_t socket = scheduler.plan.sockets[chip];
+        const sidout::SidModel model = scheduler.format.models[chip];
+        const std::string sid = "SID " + std::to_string(chip + 1);
+        std::string part;
+        if (socket == sidout::noSocket) {
+            part = sid + " isn't played: no socket is left for it.";
+        } else if (scheduler.plan.mismatch[chip]) {
+            // A mismatch is between the two known models, so the socket holds the other.
+            part = sid + " (" + modelText(model) + ") plays on the "
+                   + (model == sidout::SidModel::Mos6581 ? "8580" : "6581") + " in socket "
+                   + std::to_string(socket + 1) + ".";
+        } else {
+            continue;
+        }
+        text += text.empty() ? "HardSID: " : " ";
+        text += part;
+    }
+    return text;
+}
+
 UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole role,
                                 std::string_view driver, const sidout::SidOutStatus* status)
 {

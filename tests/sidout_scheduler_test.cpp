@@ -601,6 +601,56 @@ TEST_CASE("sidout: scheduler: the reckoning starts after the time an abort took"
     CHECK(rig->status().queuedCycles > queued - 10'500);
 }
 
+TEST_CASE("sidout: scheduler: a restart in the tick of its abort allows for the time the abort took")
+{
+    auto rig = makeRig();
+    rig->play(197);
+    rig->run(300 * ms);
+    // The abort takes 25 ms of real time inside the tick that sees the new Begin, and
+    // the silence and the new timeline go out behind it in that same tick.
+    rig->device.abortTook = 25'000;
+    rig->device.spend = [&](std::int64_t us) { rig->now += us * 1'000; };
+    rig->begin(9'000'000);
+    rig->step();
+    CHECK(rig->device.aborts == 1);
+    CHECK(rig->status().state == SchedulerState::Starting);
+    rig->strays = 0;
+    rig->run(150 * ms);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    // On time at once: not 25 ms behind, with the drift trim taking ten seconds over it.
+    rig->clearErrors();
+    rig->run(300 * ms);
+    CHECK(rig->strays == 0);
+    CHECK(rig->worstError <= landTolerance);
+    CHECK(std::llabs(rig->status().trimCycles) < 100);
+    CHECK(rig->status().underruns == 0);
+}
+
+TEST_CASE("sidout: scheduler: the open drops what the stream held, and asks for a Begin")
+{
+    auto rig = makeRig();
+    // A tune that played before the unit was there: its Begin and writes wait in the ring.
+    rig->period = 197;
+    rig->begin(100'000);
+    rig->setRunning(true);
+    rig->now += 5 * ms;
+    rig->render();
+    CHECK_FALSE(rig->writer.beginOwed());
+    rig->open();
+    CHECK(rig->writer.beginOwed());
+    CHECK(rig->stream.sizeApprox() == 0);
+    rig->run(20 * ms);
+    // Nothing started from the old Begin: one start, when the Begin asked for arrives.
+    CHECK(rig->status().state == SchedulerState::Idle);
+    CHECK(rig->status().primes == 0);
+    CHECK(rig->device.aborts == 0);
+    rig->begin(rig->audible());
+    rig->run(200 * ms);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().primes == 1);
+    CHECK(rig->device.aborts == 0);
+}
+
 TEST_CASE("sidout: scheduler: a seek is silence, a new Begin with its snapshot, and no reset")
 {
     auto rig = makeRig();

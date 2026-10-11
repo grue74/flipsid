@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// core/sidout: planSockets(), the first step (socket_plan.h): one cabled pair of sockets,
-// mono and 2SID tunes. A chip takes the lowest unused socket of its model, then the other
-// one with a mismatch; what doesn't fit is dropped.
+// core/sidout: planSockets() (socket_plan.h), the default plan: the first installed SIDs
+// of the tune's model on any socket, else chips of the other model; for models that
+// differ each chip takes the lowest unused socket of its own, then any other, mismatched.
+// What doesn't fit is dropped.
 
 #include <flipsid/sidout/socket_plan.h>
 
@@ -68,7 +69,7 @@ TEST_CASE("sidout: plan: an unknown model takes the lowest socket and is no mism
     CHECK_FALSE(a.anyMismatch());
 }
 
-TEST_CASE("sidout: plan: two chips take both sockets of the pair, in creation order")
+TEST_CASE("sidout: plan: two chips on one cabled pair, in creation order")
 {
     const SocketPlan same = plan({SidModel::Mos6581, SidModel::Mos6581}, {old, old, none, none});
     CHECK(same.sockets == sidout::ChipSockets{0, 1, noSocket});
@@ -108,31 +109,78 @@ TEST_CASE("sidout: plan: more chips than sockets: the rest is dropped")
     CHECK(one.dropped == 1);
 }
 
-TEST_CASE("sidout: plan: the first step stays on one pair")
+TEST_CASE("sidout: plan: the first installed SIDs of the tune's model, on any socket")
 {
-    // All four set, as the unit will be with both jacks cabled: the general plan (#313)
-    // uses them; this step plays on sockets 1 and 2.
+    // The user's unit with every socket set: 6581, 6581, 6581, 8580.
     const SocketChips unit = {old, old, old, neu};
-    CHECK(sidout::plannedPair(unit) == 0);
     const SocketPlan mono = plan({SidModel::Mos8580}, unit);
-    CHECK(mono.sockets[0] == 0);
-    CHECK(mono.mismatch[0]);
+    CHECK(mono.sockets[0] == 3);
+    CHECK_FALSE(mono.anyMismatch());
+    const SocketPlan two = plan({SidModel::Mos6581, SidModel::Mos6581}, unit);
+    CHECK(two.sockets == sidout::ChipSockets{0, 1, noSocket});
+    CHECK_FALSE(two.anyMismatch());
     const SocketPlan three =
         plan({SidModel::Mos6581, SidModel::Mos6581, SidModel::Mos6581}, unit);
-    CHECK(three.placed == 2);
-    CHECK(three.dropped == 1);
+    CHECK(three.sockets == sidout::ChipSockets{0, 1, 2});
+    CHECK(three.placed == 3);
+    CHECK(three.dropped == 0);
+    CHECK_FALSE(three.anyMismatch());
+
+    // Not the lowest sockets when those hold the other model.
+    const SocketPlan later = plan({SidModel::Mos8580, SidModel::Mos8580}, {old, neu, old, neu});
+    CHECK(later.sockets == sidout::ChipSockets{1, 3, noSocket});
+    CHECK_FALSE(later.anyMismatch());
 
     // Only the second jack cabled.
     const SocketChips second = {none, none, old, neu};
-    CHECK(sidout::plannedPair(second) == 1);
     CHECK(plan({SidModel::Mos6581}, second).sockets[0] == 2);
     CHECK(plan({SidModel::Mos8580}, second).sockets[0] == 3);
+}
+
+TEST_CASE("sidout: plan: too few of the tune's model: the whole tune on the other model")
+{
+    // Two 8580s wanted and one installed: both play on 6581s, not one of each.
+    const SocketChips unit = {old, old, old, neu};
+    const SocketPlan two = plan({SidModel::Mos8580, SidModel::Mos8580}, unit);
+    CHECK(two.sockets == sidout::ChipSockets{0, 1, noSocket});
+    CHECK(two.mismatch[0]);
+    CHECK(two.mismatch[1]);
+    CHECK(two.placed == 2);
+    CHECK(two.dropped == 0);
+
+    // The matching socket is passed over even when it is the lowest.
+    const SocketPlan passed = plan({SidModel::Mos8580, SidModel::Mos8580}, {neu, old, old, none});
+    CHECK(passed.sockets == sidout::ChipSockets{1, 2, noSocket});
+    CHECK(passed.mismatch[0]);
+    CHECK(passed.mismatch[1]);
+
+    // Too few of either: each chip takes what there is, its own model first.
+    const SocketPlan either =
+        plan({SidModel::Mos6581, SidModel::Mos6581, SidModel::Mos6581}, {old, neu, neu, old});
+    CHECK(either.sockets == sidout::ChipSockets{0, 3, 1});
+    CHECK_FALSE(either.mismatch[0]);
+    CHECK_FALSE(either.mismatch[1]);
+    CHECK(either.mismatch[2]);
+}
+
+TEST_CASE("sidout: plan: models that differ: each chip its own model, on any socket")
+{
+    const SocketChips unit = {old, old, old, neu};
+    const SocketPlan mixed = plan({SidModel::Mos6581, SidModel::Mos8580}, unit);
+    CHECK(mixed.sockets == sidout::ChipSockets{0, 3, noSocket});
+    CHECK_FALSE(mixed.anyMismatch());
+
+    const SocketPlan three =
+        plan({SidModel::Mos8580, SidModel::Mos8580, SidModel::Mos6581}, unit);
+    CHECK(three.sockets == sidout::ChipSockets{3, 0, 1});
+    CHECK_FALSE(three.mismatch[0]);
+    CHECK(three.mismatch[1]);
+    CHECK_FALSE(three.mismatch[2]);
 }
 
 TEST_CASE("sidout: plan: no socket set, or no chip")
 {
     const SocketChips empty = {none, none, none, none};
-    CHECK(sidout::plannedPair(empty) == -1);
     const SocketPlan nothing = plan({SidModel::Mos6581, SidModel::Mos6581}, empty);
     CHECK_FALSE(nothing.plays());
     CHECK(nothing.dropped == 2);

@@ -3,9 +3,9 @@
 // USB SID hardware as an output (DESIGN §7.3, #262, #309): the lifecycle of the SID-out
 // service, and what the Output tab's HardSID rows show and ask for. Nothing of it exists
 // until a HardSID entry is ticked or tested: no USB host, no service thread, no stream.
-// The player gets the stream, and its sessions the write tee, when an entry is first
-// ticked; from then on the service stays until quit, so ticking and unticking mid-tune
-// costs no restart.
+// While the list has an entry the player's sessions get the write tee (#310), and the
+// player gets the stream when an entry is first ticked; from then on the service stays
+// until quit, so ticking and unticking mid-tune costs no restart.
 
 #include "app.h"
 #include "sid_out_config.h"
@@ -45,6 +45,13 @@ bool App::ensureSidOut()
 
 void App::applySidOutDevices()
 {
+    // With an entry in the list its tick may come mid-tune: sessions get the write tee
+    // ahead of it, so that tick joins the tune at once (a session without the tee is
+    // recreated and run forward to where it was heard, in silence: 4.9 s at 0:15 in a
+    // debug build, run 20 of the bring-up log).
+    if (player_) {
+        player_->prepareSidStream(!settings_.usbSidDevices.empty());
+    }
     SidOutChoice choice = chooseSidOut(settings_.usbSidDevices);
     const bool changed = sidOutDriven_ != choice.config.id;
     sidOutDriven_ = choice.config.active ? choice.config.id : std::string();
@@ -55,7 +62,8 @@ void App::applySidOutDevices()
     if (choice.config.active && !sidOutAttached_) {
         logInfo("sid out: the player writes the stream from now on, for %s",
                 choice.config.name.c_str());
-        // New sessions get the write tee; one that is playing is recreated where it is.
+        // What plays joins where it is heard; a session from before the list had an
+        // entry has no write tee and is recreated there first.
         player_->attachSidStream(&sidOut_->stream());
         sidOutAttached_ = true;
     }
@@ -146,7 +154,28 @@ void App::updateSidOut()
     sidOutStatus_ = std::move(status);
     if (changed) {
         scheduler_.requestFrame();
+        noteSidOutPlan();
     }
+}
+
+void App::noteSidOutPlan()
+{
+    // The row has the warning for as long as the tune plays; the status bar says it when
+    // it begins to apply. Not again for every seek and every next tune of the same kind:
+    // each is a new epoch with the same plan.
+    const sidout::SchedulerStatus& scheduler = sidOutStatus_.scheduler;
+    const bool open = sidOutStatus_.state == sidout::ServiceState::Ready
+                      || sidOutStatus_.state == sidout::ServiceState::Playing;
+    // Between a seek's Stop and its Begin there is no tune: that isn't a new plan.
+    if (!open || scheduler.epoch == 0 || scheduler.state == sidout::SchedulerState::Idle
+        || scheduler.state == sidout::SchedulerState::NoDevice) {
+        return;
+    }
+    std::string warning = sidOutPlanWarning(scheduler);
+    if (warning != sidOutPlanNoticed_ && !warning.empty()) {
+        showTimedNotice(warning);
+    }
+    sidOutPlanNoticed_ = std::move(warning);
 }
 
 void App::fillSidOutView(ui::OutputView& view) const
