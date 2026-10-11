@@ -33,8 +33,16 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   settings group `usbSid.devices`, the SID-out service with its HardSID provider, and
   the app's lifecycle (start, play, stop, silent quit), the Output tab's rows and editor
   (#309), the transport (#310), and the pitch option, the clock offset and its
-  measurement in the editor (#311), and the null audio device (#297). Not yet: the
-  failure notices, sleep and App Nap (#312).
+  measurement in the editor (#311), the null audio device (#297), and the failures
+  (#312).
+- **Failures (#312, 2026-10-11): built and tested without the unit.** A lost unit
+  (unplugged, not responding, taken) gets a status bar notice and pauses the player
+  when nothing else is audible; a unit another program had is picked up when it lets go
+  (macOS); the unit is silenced and closed before the computer sleeps and opened again
+  after; App Nap and idle sleep are held off while it plays. Tested by doctest against
+  the simulated unit and a mocked transport. The unit was in use by another flipSID for
+  the whole task, and no real sleep was tried. "What to try for #312" below is the
+  list.
 - **No audio device (#297, 2026-10-11): built, not tried with the unit.** When no audio
   device opens (or it is lost twice in a row) while a HardSID entry is ticked, flipSID
   opens a null audio device: the computer is silent, the player keeps its time and the
@@ -199,9 +207,11 @@ What happens, with the log's lines (all start with `sid out:`):
 | The engine or a profile changed mid-tune | Same chip model and clock: the unit plays on untouched. Another model or clock: about 40 ms of silence, the sockets are chosen again and the registers written to them | nothing; or `scheduler playing -> starting`, `-> playing` |
 | A 2SID tune | Each SID on a socket of its own: the first installed SIDs of the tune's model, on any socket. Too few of that model: all of them on the other model, with a warning on the row and in the status bar | `tune N: ..., SID 1 (6581) on socket 1, SID 2 (6581) on socket 2`; `... (other model)` and a `WARN` line |
 | The row is ticked while a tune plays | The tune joins where it is heard, within about 60 ms | `tune N: ...`, `scheduler ... -> playing` |
-| Unplugged | Not connected; the emulation plays on. Plugged in again: the open sequence, and the tune joins where it is | `the unit was unplugged`, `not connected`, `opening`, ... |
-| The unit stops answering | Failed. Reopened after 250 ms, 1 s and 4 s, then only after a re-plug or at the next tune start | `lost the unit: ...`, `failed: not responding: switch the HardSID off and on` |
-| Another program has it | In use, naming it on macOS; tried again at the next tune start | `in use: in use by flipSID (pid 71004)`, or `in use: another program has the unit` |
+| Unplugged | Not connected, with a notice in the status bar. The tune plays on if this computer (or an Ultimate) plays it too; otherwise it is paused. Plugged in again: the open sequence, the tune joins where it is, and a tune that was paused for it plays on | `the unit was unplugged`, `not connected`, `the unit is gone and nothing else is audible: pausing`, `opening`, ..., `the unit is back: playing on` |
+| The unit stops answering | Failed, with the same notice and pause rule. Reopened after 250 ms, 1 s and 4 s, then only after a re-plug, at the next tune start, by the row's Test or by unticking and ticking | `lost the unit: ...`, `failed: not responding: switch the HardSID off and on` |
+| Another program has it | In use, naming it on macOS, where it is also picked up within about 2 s of the other program letting go. Elsewhere: tried again at the next tune start, by Test, or by unticking and ticking | `in use: in use by flipSID (pid 71004)`, or `in use: another program has the unit`; `the unit was let go of` |
+| The computer sleeps | The unit is silenced and closed before the sleep, and opened again after the wake; the tune joins where it is | `the computer is going to sleep: letting go of ...`, `before the sleep: the unit is silent and closed (45 ms)`, `the computer woke`, `opening`, ... |
+| A tune plays on the unit | The app holds off App Nap and idle sleep | `holding off App Nap and idle sleep while the unit plays` |
 | Quit | Abort, silence on all four sockets with `$18 = 0`, the wait for the queue (about 45 ms), close | `quitting (...)`, `closed ..., every socket silent with $18 = 0 (45 ms)` |
 
 If the last line reads `closed ... WITHOUT a confirmed silence`, or a note still sounds
@@ -211,8 +221,7 @@ Pass for step 15: the tune plays; after 30 s the `device cycles/s` figure is wit
 0.1 % of the unit's clock; `underruns 0`; late writes only in a tune's first moment;
 stop and quit are silent.
 
-Limits of this first version: one unit; a tune needs a running audio device ("Play
-through this computer" may be off: the device still runs, muted); "Play through this
+Limits of this first version: one unit; "Play through this
 computer" on gives the emulation 30 ms ahead of the unit; volume and mute don't reach
 the unit. With an Ultimate device ticked too, pause and seek are off, as the Ultimate
 needs.
@@ -284,6 +293,76 @@ Nothing of this ran on the unit. In order, the first two by the log alone:
 | Back to *Corrected* | The beat is gone again. This also checks that the SIDs' clock is the 1 MHz the delays run at |
 | An NTSC tune, raw | Flat of the emulation instead, by more (39 cents) |
 | Clock offset 1000, then −1000, while a tune plays (corrected) | A slow beat against the emulation, about 0.4 Hz at A4: the pitch is now corrected for a clock the unit doesn't have (1.7 cents). The two should stay in step over a minute, with the 5 s line's `trim` growing by about 1,000 cycles a second as the drift trim takes up the difference (expected from the code, not seen). Set it back afterwards |
+
+### What to try for #312 (checklist steps 20 and 21)
+
+None of this ran on the unit, and no real sleep was tried. Keep the log open
+(`sid out:` lines) and the power switch within reach: a note that drones means the
+silence didn't get out. Use a Release build for the timing; the three debug actions
+need a Debug build.
+
+**Unplug and re-plug** (the USB cable, mid-tune):
+
+- "Play through this computer" on: the status bar says "HardSID unplugged: plug it in
+  again, or switch it off if a note still sounds." for 30 s; the row reads Not
+  connected; the emulation plays on. Does the unit drone? (Step 14 asked the same.)
+- Plug it in: "HardSID connected again."; the unit joins in step with the emulation,
+  with one clean start (the log has one `tune N` line and one `-> playing`).
+- "Play through this computer" off, and again with no audio device at all (the status
+  bar's "No audio device"): the notice ends "Paused: nothing else plays the tune." and
+  the player is paused. Plug in: "HardSID connected again: playing on." and it plays.
+- Paused by the unplug, then press Play and Pause yourself, then plug in: it must stay
+  paused.
+- Unplug while paused or stopped: the notice, nothing else.
+
+**The power switch** (off and on mid-tune, the cable left in):
+
+- Either the same as an unplug (the unit leaves the bus), or Failed with "not
+  responding: switch the HardSID off and on" and a reopen 250 ms, 1 s and 4 s later.
+  Write down which, and whether it plays again by itself.
+- After "giving up after 4 tries": the row's Test, unticking and ticking, or starting a
+  tune must each bring it back with no restart of flipSID.
+
+**Another program holding the unit**:
+
+- Start a second flipSID with the same entry ticked: its row reads In use, "In use by
+  flipSID (pid N)." with the first one's pid, and stays so.
+- Untick the entry in the first (or quit it): the second opens the unit within about
+  2 s, by itself, and a playing tune joins. The log has `the unit was let go of`.
+- If it doesn't: `ioreg -p IOUSB -l -w0 | grep -A12 "HardSID 4U"` right after the
+  untick. A `UsbExclusiveOwner` line that is still there is the finding (the pick-up
+  rests on that property going away, which wasn't watched).
+- A second program can't take the unit from a flipSID that plays (the open is
+  exclusive), so the "HardSID lost: in use by ..." notice is not expected here.
+
+**Sleep and wake** (step 21):
+
+- First without a sleep, in a Debug build: `FLIPSID_DEBUG_ACTIONS=usbsid:sleep,usbsid:wake`
+  and SIGUSR2 mid-tune. The unit goes silent at once, the row reads Asleep, the log
+  says `before the sleep: the unit is silent and closed (N ms)`; the second signal
+  opens it and the tune joins.
+- Then the real thing, mid-tune, with the speaker on: the Apple menu's Sleep, and the
+  lid if it is a laptop. Silent within a moment and for the whole sleep; after the wake
+  the tune plays again by itself.
+- In the log after the wake: the time in `before the sleep ... (N ms)`; whether the
+  unit was found at once or after `not connected` (the system may bring the hub back
+  late); an "unplugged" notice here means it took over 5 s.
+- A line `this computer stood still for N s` means the sleep notice didn't come: say
+  so, with the macOS version.
+
+**The window hidden** (step 20, App Nap):
+
+- A tune of several minutes on the unit, the window hidden (Cmd-H) or fully covered for
+  5 minutes; then the same with no audio device (the null device), which is the case
+  that matters. Compare `underruns` and `late` in the health line before and after:
+  they should not move.
+- `pmset -g assertions | grep flipSID` while it plays: a line `PreventUserIdleSystemSleep
+  named: "Playing on SID hardware"`; gone a moment after a pause or stop.
+- Whether the hold is needed at all wasn't measured, and no setting turns it off. If
+  the figures move with it held, that is the finding to report.
+
+**No audio device**: as "The null audio device as built" says (step 20 (d)); new here is
+only that an unplug in that state pauses the player.
 
 ## Correct playback: what we found
 

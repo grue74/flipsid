@@ -65,6 +65,9 @@ struct Bench {
     sidout::ProviderEvents events;
     bool startFails = false;
     std::string owner;  // who the provider says has a unit in use
+    sidout::UnitHolder holder;  // what the provider's holder() reads
+    int holderReads = 0;
+    std::int64_t oversleepNs = 0;  // the next wait() comes back this much late, once
     int starts = 0;
     int stops = 0;
     int finds = 0;
@@ -245,6 +248,12 @@ public:
         std::lock_guard lock(bench_.mutex);
         return bench_.owner.empty() ? std::string() : "in use by " + bench_.owner;
     }
+    sidout::UnitHolder holder(std::string_view) override
+    {
+        std::lock_guard lock(bench_.mutex);
+        ++bench_.holderReads;
+        return bench_.holder;
+    }
     sidout::ProviderEvents wait(std::int64_t timeoutNs) override
     {
         std::unique_lock lock(bench_.mutex);
@@ -253,6 +262,12 @@ public:
             return bench_.woken || bench_.events.arrived || bench_.events.left;
         });
         bench_.woken = false;
+        if (const std::int64_t late = std::exchange(bench_.oversleepNs, 0); late != 0) {
+            // The host stood still: as a sleep the service wasn't told of.
+            lock.unlock();
+            std::this_thread::sleep_for(std::chrono::nanoseconds(late));
+            lock.lock();
+        }
         return std::exchange(bench_.events, {});
     }
     void wake() noexcept override { bench_.wake(); }
@@ -630,6 +645,7 @@ TEST_CASE("sidout: service: a player's tune plays on the unit, pauses, survives 
     bench.plug(false);
     REQUIRE(service.waitForState(ServiceState::NotConnected, 5s));
     CHECK(service.status().scheduler.state == SchedulerState::NoDevice);
+    CHECK(service.status().losses == 1);
     CHECK(r.player().snapshot().state == PlayState::Playing);
     const std::size_t unplugged = bench.writeCount(0, 0x00);
 
@@ -1134,6 +1150,7 @@ TEST_CASE("sidout: service: a wedged unit fails with the power switch's message 
     bench.onService([](SimDevice& sim) { sim.stalled = 600'000; });
     REQUIRE(service.waitForState(ServiceState::Failed, 5s));
     CHECK(service.status().message == "not responding: switch the HardSID off and on");
+    CHECK(service.status().losses == 1);
     CHECK(bench.locked([&] { return bench.closes; }) == 1);
 
     // Switched off and on: the first reopen, 250 ms later, finds it well.
@@ -1689,6 +1706,214 @@ TEST_CASE("sidout: service: no calibration while a tune plays")
     REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
         return sweepValues(writesSince(r.bench(), mark, 0)).size() >= 10;
     }));
+}
+
+// --- Failures (#312) ---------------------------------------------------------------------
+
+TEST_CASE("sidout: service: a unit in use is picked up when its owner lets go, asked every 2 s")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.bench.openResult = DeviceResult::InUse;
+    r.bench.owner = "flipSID (pid 71004)";
+    r.bench.holder = {sidout::UnitHold::Held, "flipSID (pid 71004)"};
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+    CHECK(r.service.status().message == "in use by flipSID (pid 71004)");
+    CHECK(r.service.status().losses == 0);
+
+    // Asked, not opened, and not in a storm: a read every 2 s, a wait a second.
+    r.bench.locked([&] { r.bench.waits.clear(); return 0; });
+    std::this_thread::sleep_for(2500ms);
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.holderReads; }) == 2);
+    CHECK(r.bench.locked([&] { return r.bench.waits.size(); }) <= 5);
+
+    // Another program took it meanwhile: the row names that one.
+    r.bench.locked([&] { r.bench.holder.owner = "ACID64 (pid 7)"; return 0; });
+    REQUIRE(r.waitFor([](const SidOutStatus& s) { return s.message == "in use by ACID64 (pid 7)"; }, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+
+    // It lets go: the next read says so, and the unit is opened.
+    r.bench.locked([&] {
+        r.bench.holder = {sidout::UnitHold::Free, {}};
+        r.bench.openResult = DeviceResult::Ok;
+        return 0;
+    });
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 2);
+    CHECK(r.service.status().message.empty());
+
+    // Unticked, nothing is asked at all.
+    SidOutConfig off = activeConfig();
+    off.active = false;
+    r.service.setConfig(off);
+    REQUIRE(r.service.waitForState(ServiceState::Inactive, 5s));
+    const int reads = r.bench.locked([&] { return r.bench.holderReads; });
+    std::this_thread::sleep_for(2300ms);
+    CHECK(r.bench.locked([&] { return r.bench.holderReads; }) == reads);
+}
+
+TEST_CASE("sidout: service: a unit in use that is unplugged meanwhile is not connected; no owner, no asking")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.bench.openResult = DeviceResult::InUse;
+    SUBCASE("unplugged while another program has it")
+    {
+        r.bench.holder = {sidout::UnitHold::Held, "flipSID (pid 71004)"};
+        r.service.start();
+        r.service.setConfig(activeConfig());
+        REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+        r.bench.locked([&] {
+            r.bench.holder = {sidout::UnitHold::Absent, {}};
+            r.bench.presence = UnitPresence::Absent;
+            return 0;
+        });
+        REQUIRE(r.service.waitForState(ServiceState::NotConnected, 5s));
+        CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    }
+    SUBCASE("the system names no owner: asked once, then only events")
+    {
+        r.bench.holder = {sidout::UnitHold::Free, {}};
+        r.service.start();
+        r.service.setConfig(activeConfig());
+        REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+        std::this_thread::sleep_for(2300ms);
+        CHECK(r.bench.locked([&] { return r.bench.holderReads; }) == 1);
+        CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    }
+}
+
+TEST_CASE("sidout: service: before a sleep the unit is silenced and closed; after the wake the tune joins again")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    SidOutService& service = r.service();
+    service.setConfig(rawConfig());
+    startSweep(r, rawConfig());
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, 30));
+    const std::uint32_t epoch = service.status().scheduler.epoch;
+
+    const auto before = std::chrono::steady_clock::now();
+    REQUIRE(service.suspend());
+    CHECK(std::chrono::steady_clock::now() - before < 500ms);
+    SidOutStatus status = service.status();
+    CHECK(status.state == ServiceState::Inactive);
+    CHECK(status.suspended);
+    CHECK(status.losses == 0);
+    CHECK_FALSE(bench.sim.ready());
+    CHECK(bench.locked([&] { return bench.closes; }) == 1);
+    // Every socket silent with $18 = 0, and that silence was the last thing sent.
+    checkSilent(bench);
+    const std::size_t asleep = writesSoFar(bench);
+    REQUIRE(asleep != 0);
+    CHECK(bench.executed().back().reg == regVolume);
+    // A second notice changes nothing, and nothing is opened or sent while it sleeps: not
+    // by an arrival, not by a tune start.
+    CHECK(service.suspend());
+    bench.plug(true);
+    service.stream().requestReset();
+    std::this_thread::sleep_for(1300ms);
+    CHECK(bench.locked([&] { return bench.opens; }) == 1);
+    CHECK(writesSoFar(bench) == asleep);
+    CHECK(r.player().snapshot().state == PlayState::Playing);
+
+    SUBCASE("the unit is there after the wake")
+    {
+        service.resume();
+        REQUIRE(waitForEpochPlaying(r, epoch));
+        status = service.status();
+        CHECK_FALSE(status.suspended);
+        CHECK(status.opens == 2);
+        CHECK(status.losses == 0);
+        // Nothing from before the sleep: the open's reset, then the registers of where the
+        // tune is now, and on from there.
+        const std::size_t mark = writesSoFar(bench);
+        REQUIRE(r.s.waitForWrites(0, regFreqLo1, bench.writeCount(0, regFreqLo1) + 20));
+        const std::vector<std::uint8_t> values = sweepValues(writesSince(bench, mark, 0));
+        checkCountsUp(values);
+        // (One start: a second Begin would show as a second prime with an abort between.)
+        CHECK(service.status().scheduler.epoch == status.scheduler.epoch);
+        CHECK(bench.sim.floorViolations == 0);
+    }
+    SUBCASE("the unit is gone after the wake: that is a loss")
+    {
+        bench.locked([&] { bench.presence = UnitPresence::Absent; return 0; });
+        service.resume();
+        REQUIRE(service.waitForState(ServiceState::NotConnected, 5s));
+        // Not at once: USB devices come back one by one after a wake.
+        std::this_thread::sleep_for(1s);
+        CHECK(service.status().losses == 0);
+        REQUIRE(r.s.waitFor([](const SidOutStatus& s) { return s.losses == 1; }));
+        // Plugged in again later, it plays.
+        bench.plug(true);
+        REQUIRE(waitForEpochPlaying(r, epoch));
+        CHECK(service.status().losses == 1);
+    }
+}
+
+TEST_CASE("sidout: service: a suspend with no unit open, and one that cuts a measurement short")
+{
+    ServiceRig r;
+    r.service.start();
+    // No thread's worth of work: it returns at once.
+    CHECK(r.service.suspend());
+    CHECK(r.service.status().suspended);
+    r.service.resume();
+    REQUIRE(r.waitFor([](const SidOutStatus& s) { return !s.suspended; }));
+
+    r.bench.locked([&] { r.bench.presence = UnitPresence::Present; return 0; });
+    r.service.requestTest(calibrateTest(600.0));
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.serial == 1 && status.test.calibration.totalSeconds == 600.0;
+    }));
+    std::this_thread::sleep_for(100ms);
+    const auto before = std::chrono::steady_clock::now();
+    CHECK(r.service.suspend());
+    CHECK(std::chrono::steady_clock::now() - before < 1s);
+    const sidout::SidOutTestResult result = r.service.status().test;
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.calibration.cancelled);
+    std::uint64_t aborts = 0;
+    bool ready = true;
+    r.bench.onService([&](SimDevice& sim) {
+        aborts = sim.aborts;
+        ready = sim.ready();
+    });
+    CHECK(aborts == 1);
+    CHECK_FALSE(ready);
+    r.service.resume();
+}
+
+TEST_CASE("sidout: service: a host that stood still for seconds sends nothing stale: silence, a new open, a new start")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    SidOutService& service = r.service();
+    service.setConfig(rawConfig());
+    startSweep(r, rawConfig());
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, 30));
+    const std::uint32_t epoch = service.status().scheduler.epoch;
+    const std::size_t before = writesSoFar(bench);
+
+    // A sleep nobody announced: the service's wait comes back 2.3 s late.
+    bench.locked([&] { bench.oversleepNs = 2'300'000'000; return 0; });
+    REQUIRE(r.s.waitForOpens(2, 10s));
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    const SidOutStatus status = service.status();
+    CHECK(status.opens == 2);
+    CHECK(status.losses == 0);
+    CHECK(bench.locked([&] { return bench.closes; }) == 1);
+    // Between the tune before and the tune after: the silence on every socket.
+    const std::vector<ExecutedWrite> writes = bench.executed();
+    bool silenced = false;
+    for (std::size_t i = before; i < writes.size(); ++i) {
+        silenced = silenced || (writes[i].socket == 0 && writes[i].reg == regVolume && writes[i].value == 0);
+    }
+    CHECK(silenced);
+    CHECK(bench.sim.floorViolations == 0);
 }
 
 TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration")

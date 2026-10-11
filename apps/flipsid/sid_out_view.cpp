@@ -239,6 +239,77 @@ UsbSidCalibrationText describeCalibration(const sidout::SidOutTestResult& test)
     return out;
 }
 
+std::string sidOutLossNotice(const sidout::SidOutStatus& status, bool paused)
+{
+    std::string text;
+    switch (status.state) {
+    case ServiceState::NotConnected:
+        text = "HardSID unplugged: plug it in again, or switch it off if a note still sounds.";
+        break;
+    case ServiceState::InUse:
+        text = "HardSID lost: " + (status.message.empty() ? std::string("another program has the unit")
+                                                          : status.message) + ".";
+        break;
+    case ServiceState::Failed:
+        text = "HardSID failed: " + (status.message.empty() ? std::string("no reason given")
+                                                            : status.message) + ".";
+        break;
+    case ServiceState::Inactive:
+    case ServiceState::Opening:
+    case ServiceState::Ready:
+    case ServiceState::Playing:
+        // The service was quicker than the status bar.
+        return "HardSID: the unit dropped out and is being opened again.";
+    }
+    if (paused) {
+        text += " Paused: nothing else plays the tune.";
+    }
+    return text;
+}
+
+std::string sidOutBackNotice(bool resumed)
+{
+    return resumed ? "HardSID connected again: playing on." : "HardSID connected again.";
+}
+
+bool pauseOnSidOutLoss(bool playing, bool localAudible, bool ultimateActive)
+{
+    return playing && !localAudible && !ultimateActive;
+}
+
+SidOutLossPolicy::Action SidOutLossPolicy::update(const sidout::SidOutStatus& status, bool active,
+                                                  bool playing, bool paused, bool localAudible,
+                                                  bool ultimateActive)
+{
+    Action action;
+    // The player takes a pause a moment after it was asked for.
+    if (pause_ == Pause::Asked && !playing) {
+        pause_ = paused ? Pause::Held : Pause::None;
+    } else if (pause_ == Pause::Held && !paused) {
+        pause_ = Pause::None;
+    }
+    const bool open = status.state == ServiceState::Ready || status.state == ServiceState::Playing;
+    if (status.losses != losses_) {
+        losses_ = status.losses;
+        lost_ = !open;
+        // (A loss while this policy's pause holds: there is nothing more to pause.)
+        action.pause = !open && pauseOnSidOutLoss(playing, localAudible, ultimateActive);
+        if (action.pause) {
+            pause_ = Pause::Asked;
+        }
+        action.notice = sidOutLossNotice(status, action.pause || pause_ == Pause::Held);
+    } else if (!active) {
+        lost_ = false;
+        pause_ = Pause::None;
+    } else if (lost_ && open) {
+        lost_ = false;
+        action.resume = pause_ == Pause::Held;
+        pause_ = Pause::None;
+        action.notice = sidOutBackNotice(action.resume);
+    }
+    return action;
+}
+
 UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole role,
                                 std::string_view driver, const sidout::SidOutStatus* status)
 {
@@ -288,7 +359,8 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
                                + " has it. Untick that one to play through this entry.");
     } else if (role == UsbSidRole::Driven && status != nullptr && status->id == device.id) {
         // (Until the service has taken a change of entry, its status is the old one's.)
-        row.state = stateText(status->state);
+        // (Seen only if the sleep is called off, or by the debug action.)
+        row.state = status->suspended ? "Asleep" : stateText(status->state);
         row.problem = status->state == ServiceState::Failed || status->state == ServiceState::InUse;
         row.message = sentence(status->message);
         const sidout::SchedulerStatus& scheduler = status->scheduler;

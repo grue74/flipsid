@@ -78,6 +78,43 @@ std::string sidOutPlanText(const sidout::SchedulerStatus& scheduler,
 // it." Empty when every SID has a socket of its model, and with no tune.
 std::string sidOutPlanWarning(const sidout::SchedulerStatus& scheduler);
 
+// For the status bar when an open unit was lost (SidOutStatus::losses moved; DESIGN §7.3,
+// "Failures as built"), by what the service says now: "HardSID unplugged: plug it in
+// again, or switch it off if a note still sounds." `paused`: the player was paused for it.
+std::string sidOutLossNotice(const sidout::SidOutStatus& status, bool paused);
+// And when the unit is open again afterwards. `resumed`: the player plays again.
+std::string sidOutBackNotice(bool resumed);
+// The pause rule for a lost unit: the player pauses only when nothing else is audible.
+// `localAudible`: "Play through this computer" is on and a real audio device is open (not
+// the null device, and not none).
+bool pauseOnSidOutLoss(bool playing, bool localAudible, bool ultimateActive);
+
+// What the app does about a lost unit, once a loop (DESIGN §7.3, "Failures as built").
+// Pure logic, so the rule is tested without a player or a unit.
+// - A loss gets its notice, and pauses the player by the rule above.
+// - When the unit is open again, a notice says so, and the player plays on if the pause
+//   was this policy's and still holds: any play, stop or load since makes it the user's.
+// - With no entry ticked nothing is waited for; a tune this paused stays paused.
+class SidOutLossPolicy {
+public:
+    struct Action {
+        bool pause = false;
+        bool resume = false;
+        std::string notice;  // for the status bar; empty: none
+        bool operator==(const Action&) const = default;
+    };
+
+    // `active`: an entry is ticked. `playing` and `paused`: the player's state now.
+    Action update(const sidout::SidOutStatus& status, bool active, bool playing, bool paused,
+                  bool localAudible, bool ultimateActive);
+
+private:
+    enum class Pause : std::uint8_t { None, Asked, Held };
+    std::uint64_t losses_ = 0;  // SidOutStatus::losses as of the last notice
+    bool lost_ = false;         // a loss was noticed and the unit isn't open again
+    Pause pause_ = Pause::None; // asked of the player, then seen in its state
+};
+
 // `status` is null before the service exists. `driver` names the entry that has the
 // unit, for a Waiting one.
 UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole role,

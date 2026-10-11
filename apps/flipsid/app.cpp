@@ -1353,6 +1353,22 @@ void App::runDebugAction()
         } else {
             logWarn("debug action: usbsid:pitch:raw or usbsid:pitch:corrected");
         }
+    } else if (action == "usbsid:sleep" || action == "usbsid:wake") {
+        // What the system's notices do, without putting the computer to sleep.
+        logInfo("debug action: %s", action.c_str());
+        if (action == "usbsid:sleep") {
+            sidOutSystemSleep();
+        } else {
+            sidOutSystemWake();
+        }
+    } else if (action == "usbsid:awake") {
+        debugSidOutAwake_ = !debugSidOutAwake_;
+        logInfo("debug action: usbsid:awake %s", debugSidOutAwake_ ? "on" : "off");
+        if (!sidOut_ && sidOutAwake_.set(debugSidOutAwake_, "Playing on SID hardware")) {
+            // (With a service, updateSidOut() takes it.)
+            logInfo("sid out: the hold against App Nap and idle sleep is %s",
+                    debugSidOutAwake_ ? "on" : "off");
+        }
     } else if (action == "usbsid:cancel") {
         commands.cancelUsbSidCalibration = true;
     } else if (action == "usbsid:measure" || action.starts_with("usbsid:measure:")) {
@@ -1676,7 +1692,7 @@ void App::updatePlayer()
     logPlayerChanges(snapshot);
     updatePlaylist(snapshot);
     updateUltimate(snapshot);
-    updateSidOut();
+    updateSidOut(snapshot);
     playerFrames_.setPlayingInterval(std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / std::max(settings_.playingFps, minPlayingFps))));
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);

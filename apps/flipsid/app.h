@@ -27,6 +27,7 @@
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/library/user_song_lengths.h>
 #include <flipsid/output/audio_output.h>
+#include <flipsid/platform/power.h>
 #include <flipsid/player/player.h>
 #include <flipsid/playlist/liked_songs.h>
 #include <flipsid/playlist/playlist.h>
@@ -357,7 +358,12 @@ private:
     void testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::uint8_t socket,
                     double seconds = 0.0);
     bool ensureSidOut();           // the service, made for the first ticked entry or test
-    void updateSidOut();           // the service's status, for the rows; once a loop
+    // The service's status, for the rows; once a loop. Also the failures (DESIGN §7.3,
+    // "Failures as built"): the notice and the pause rule for a lost unit, the resume when
+    // it is back, and the hold against App Nap while a tune plays on it.
+    void updateSidOut(const PlayerSnapshot& snapshot);
+    void sidOutSystemSleep();      // the computer is about to sleep: silence, close
+    void sidOutSystemWake();
     void noteSidOutPlan();         // a status bar notice when a tune gets the wrong chips
     void fillSidOutView(ui::OutputView& view) const;
     void stopSidOut();             // on quit: silence and close, before the player goes
@@ -451,6 +457,12 @@ private:
     sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
     std::string sidOutPlanNoticed_;      // the plan warning the status bar last showed
     double sidOutCalibrateSeconds_ = 0.0; // a debug action's length for the next measurement
+    SidOutLossPolicy sidOutLoss_;        // the notice and the pause rule for a lost unit
+    // Sleep and wake notices, from the first ticked entry or Test on; and the hold against
+    // App Nap and idle sleep while the unit plays (no audio stream may be there to do it).
+    std::unique_ptr<platform::SystemPower> systemPower_;
+    platform::ActivityHold sidOutAwake_;
+    bool debugSidOutAwake_ = false;      // the debug action usbsid:awake holds it too
     // outputView()'s: the rows' texts, and the views that point into them.
     mutable std::vector<UsbSidRowText> sidOutRows_;
     mutable std::vector<ui::OutputView::UsbSidDevice> sidOutViews_;
@@ -585,6 +597,9 @@ private:
     // the first one), usbsid:pitch:raw / usbsid:pitch:corrected and usbsid:ppm:<n> (the
     // first entry's pitch option and clock offset), usbsid:measure[:<seconds>] (its clock
     // measurement), usbsid:cancel (ends it), usbsid:use (stores what it offers),
+    // usbsid:sleep / usbsid:wake (as the system's sleep and wake notices: the unit is
+    // silenced and closed, then opened again), usbsid:awake (toggles the hold against App
+    // Nap and idle sleep, to see it in `pmset -g assertions`),
     // answer:stop / answer:keep / answer:cancel (the Ultimate question; :remember after
     // stop or keep ticks "Remember this choice"), quit (File > Quit), playlistfilter (the
     // Playlist's filter box gets the focus), type:<text> (SDL text events, as typed),

@@ -41,6 +41,7 @@ target_link_libraries(flipsid PRIVATE
     flipsid::library
     flipsid::log
     flipsid::output
+    flipsid::platform
     flipsid::player
     flipsid::playlist
     flipsid::profiles

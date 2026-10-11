@@ -84,6 +84,7 @@ add_executable(flipsid_tests
     sidout_scheduler_test.cpp
     sidout_service_test.cpp
     sid_out_view_test.cpp
+    platform_power_test.cpp
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
 )
@@ -113,6 +114,7 @@ target_link_libraries(flipsid_tests PRIVATE
     flipsid::ultimate
     flipsid::sidout
     flipsid::hardsid
+    flipsid::platform
 )
 
 # Where the HVSC tests start looking for C64Music/ (see hvsc_songlengths_test.cpp).

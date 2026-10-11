@@ -64,6 +64,19 @@ struct UnitInfo {
     std::string description;
 };
 
+// Whether another program has the unit, as far as the system says without an open.
+enum class UnitHold : std::uint8_t {
+    Unknown,  // the system can't say: only an open tells
+    Free,     // the unit is there and nobody has it
+    Held,     // `owner` has it
+    Absent    // no unit is there
+};
+
+struct UnitHolder {
+    UnitHold hold = UnitHold::Unknown;
+    std::string owner;  // Held: "flipSID (pid 71004)", when the system names it
+};
+
 // Where the service gets its unit from. One thread calls it (the service's), except wake().
 class DeviceProvider {
 public:
@@ -82,6 +95,15 @@ public:
     // After an open() that gave InUse: who has the unit, when the system says, as "in use
     // by flipSID (pid 71004)". Empty otherwise: the service then says "another program".
     virtual std::string inUseText() { return {}; }
+    // Who has the unit at `port` now, read without opening it or sending it anything (on
+    // macOS from the registry). The service asks every inUseRecheckNs while the unit is in
+    // use, and opens it once it reads Free. Unknown where the system doesn't tell: the
+    // unit is then only tried again on an event.
+    virtual UnitHolder holder(std::string_view port)
+    {
+        (void)port;
+        return {};
+    }
 
     // Blocks for up to `timeoutNs`, or until wake(), or until a unit comes or goes.
     virtual ProviderEvents wait(std::int64_t timeoutNs) = 0;
@@ -179,6 +201,11 @@ struct SidOutStatus {
     SchedulerStatus scheduler;
     std::uint64_t lostRecords = 0;  // the stream's: writes the render thread couldn't queue
     std::uint64_t opens = 0;        // open sequences that ended Ok
+    // Times an open unit was lost without being asked to let go: unplugged, a failed call,
+    // wedged, taken by another program. The app's cue for its notice and the pause rule.
+    std::uint64_t losses = 0;
+    // suspend() let go of the unit and resume() hasn't come: the state is Inactive.
+    bool suspended = false;
     // The unit's clock as its position reports it, over `measuredSeconds` of the tune
     // playing without a break; 0 until a second of that has gone by. A position is good to
     // one package (15 ms), so this is good to 0.1 % after about 30 s.
@@ -200,6 +227,17 @@ inline constexpr std::int64_t notConnectedRetryNs = 2'000'000'000;
 inline constexpr std::int64_t reopenBackoffNs[] = {250'000'000, 1'000'000'000, 4'000'000'000};
 // A unit that stayed open this long counts as working again: the backoff starts over.
 inline constexpr std::int64_t reopenForgiveNs = 10'000'000'000;
+// While the unit is in use and the system names who has it, the provider is asked this
+// often whether it still is (a registry read, no open). Not faster: an idle app shouldn't
+// wake more than about once in 2 s for a unit it can't have.
+inline constexpr std::int64_t inUseRecheckNs = 2'000'000'000;
+// A wait that came back this much later than asked means the host stood still (system
+// sleep without a notice, a stopped process): whatever was queued or held back is stale,
+// so the unit is silenced, closed and opened again, as after a re-plug.
+inline constexpr std::int64_t hostStallNs = 2'000'000'000;
+// After a wake (or such a stall) the unit has this long to be found and opened again
+// before it counts as lost: the system brings USB devices back one by one.
+inline constexpr std::int64_t wakeGraceNs = 5'000'000'000;
 inline constexpr std::int64_t healthLogIntervalNs = 5'000'000'000;
 inline constexpr std::int64_t troubleLogIntervalNs = 1'000'000'000;
 
@@ -254,6 +292,17 @@ public:
     // service does nothing more. The stream stays valid.
     void shutdown(std::chrono::milliseconds budget = sidOutShutdownBudget);
 
+    // Before the computer sleeps: aborts what is queued, silences every socket with
+    // $18 = 0 and closes the unit, as when the entry is unticked, and opens nothing until
+    // resume(). Blocks until that is done, for `budget` and a little more at most (a test
+    // that runs is cut short first). The unit has its own power supply: a note left on
+    // would sound for as long as the computer sleeps. False when the unit wasn't
+    // confirmed closed in time. Does nothing without a thread.
+    bool suspend(std::chrono::milliseconds budget = sidOutShutdownBudget);
+    // After the wake: the unit is looked for and opened again as after a re-plug (USB
+    // devices come back one by one), and a playing tune joins with a Begin and a snapshot.
+    void resume();
+
     // Blocks until the state is `state`; false on timeout. For tests and tools.
     bool waitForState(ServiceState state, std::chrono::milliseconds timeout) const;
 
@@ -273,8 +322,13 @@ private:
     DeviceResult sendAll(std::span<const DeviceOp> ops, std::int64_t deadlineNs);
     DeviceResult playTone(std::uint8_t socket);
     DeviceResult calibrate(double seconds);
-    bool quitAsked() const;
     bool cancelAsked() const;
+    bool cutAsked() const;
+    void applySuspend(bool wanted, std::int64_t budgetNs);
+    void enterInUse(std::int64_t nowNs);
+    bool recheckInUse(std::int64_t nowNs);
+    void noteLoss();
+    void hostStalled(std::int64_t lateNs);
     void setState(ServiceState state, std::string message = {});
     void publish();
     void measure(std::int64_t nowNs);
@@ -295,6 +349,9 @@ private:
     bool testCancel_ = false;
     bool quit_ = false;
     std::int64_t quitBudgetNs_ = 0;
+    bool suspendWanted_ = false;
+    std::int64_t suspendBudgetNs_ = 0;
+    bool suspendedNow_ = false;  // the thread's suspended_, for suspend() to wait on
     SidOutStatus published_;
     std::thread thread_;
 
@@ -320,6 +377,14 @@ private:
     std::string unit_;
     SidOutTestResult test_;
     std::uint64_t opens_ = 0;
+    std::uint64_t losses_ = 0;
+    bool suspended_ = false;
+    // The unit was let go of for a sleep or after a stall: if it isn't open again by
+    // reopenLossAtNs_, that is a loss.
+    bool reopening_ = false;
+    std::int64_t reopenLossAtNs_ = 0;
+    // When the provider is next asked who has a unit that is in use; 0: not by time.
+    std::int64_t inUseCheckAtNs_ = 0;
     // When the next open is tried without an event; 0: only an event brings one.
     std::int64_t retryAtNs_ = 0;
     unsigned failures_ = 0;

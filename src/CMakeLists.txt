@@ -17,7 +17,8 @@
 #   recording          audio recording (FLAC)
 #   visuals            SID visualisations
 #   ui                 ImGui panels and theme
-#   platform           media keys, now-playing, file associations
+#   platform           sleep and wake notices, the hold against App Nap (later: media
+#                      keys, now-playing, file associations)
 #
 # Each module directory gets its own CMakeLists.txt that defines flipsid_<module> with an
 # alias flipsid::<module> and calls flipsid_configure_target(). Core modules must not

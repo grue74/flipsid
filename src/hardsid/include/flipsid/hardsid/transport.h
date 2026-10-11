@@ -44,6 +44,15 @@ struct UsbTransfer {
     bool operator==(const UsbTransfer&) const = default;
 };
 
+// Whether another program has a unit open, as far as the system tells without an open.
+enum class UsbHold : std::uint8_t { Unknown, Free, Held, Absent };
+
+struct UsbHolder {
+    UsbHold hold = UsbHold::Unknown;
+    std::string owner;  // Held: the registry's text, as exclusiveOwner() gives it
+    bool operator==(const UsbHolder&) const = default;
+};
+
 // One unit, by where it is plugged in. Reusable: after close() (or a failure, which ends
 // in close()) open() starts again, so "reopen with the whole open sequence" needs no new
 // object.
@@ -75,6 +84,9 @@ public:
     // the registry's "UsbExclusiveOwner", e.g. "pid 71004, flipSID"). Empty when the
     // system doesn't say, and after an open() that worked.
     virtual std::string exclusiveOwner() const { return {}; }
+    // Who has the unit now, without opening it or sending it anything (macOS: registry
+    // properties alone). Unknown where the system doesn't say: only an open tells then.
+    virtual UsbHolder holder() const { return {}; }
 };
 
 // "flipSID (pid 71004)" from the registry's "pid 71004, flipSID"; any other text as it

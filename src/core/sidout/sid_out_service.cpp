@@ -221,6 +221,34 @@ void SidOutService::shutdown(std::chrono::milliseconds budget)
     thread_.join();
 }
 
+bool SidOutService::suspend(std::chrono::milliseconds budget)
+{
+    std::unique_lock lock(mutex_);
+    if (quit_ || !thread_.joinable()) {
+        return true;
+    }
+    suspendWanted_ = true;
+    suspendBudgetNs_ = std::chrono::duration_cast<std::chrono::nanoseconds>(budget).count();
+    lock.unlock();
+    provider_->wake();
+    lock.lock();
+    // The budget is the unit's; the thread may be inside a transfer's timeout before it.
+    return changed_.wait_for(lock, budget + std::chrono::milliseconds(500),
+                             [this] { return suspendedNow_ || quit_; });
+}
+
+void SidOutService::resume()
+{
+    {
+        std::lock_guard lock(mutex_);
+        if (!suspendWanted_) {
+            return;
+        }
+        suspendWanted_ = false;
+    }
+    provider_->wake();
+}
+
 // --- The thread -------------------------------------------------------------------------
 
 void SidOutService::run()
@@ -231,12 +259,16 @@ void SidOutService::run()
     for (;;) {
         std::optional<SidOutConfig> change;
         std::optional<SidOutTest> test;
+        bool suspendWanted = false;
+        std::int64_t suspendBudgetNs = 0;
         {
             std::lock_guard lock(mutex_);
             if (quit_) {
                 budgetNs = quitBudgetNs_;
                 break;
             }
+            suspendWanted = suspendWanted_;
+            suspendBudgetNs = suspendBudgetNs_;
             if (configDirty_) {
                 change = wanted_;
                 configDirty_ = false;
@@ -245,11 +277,17 @@ void SidOutService::run()
             // A cancel is for the test that runs: one from before this test isn't its.
             testCancel_ = false;
         }
+        if (suspendWanted != suspended_) {
+            applySuspend(suspendWanted, suspendBudgetNs);
+        }
         if (change) {
             applyConfig(*change);
         }
         if (test) {
             runTest(*test);
+            // A suspend or a quit that cut the test short comes before the reopen below.
+            events = {};
+            continue;
         }
 
         std::int64_t nowNs = now();
@@ -259,11 +297,16 @@ void SidOutService::run()
         const bool tuneStart = resets != resetSeen_
                                && (state_ == ServiceState::InUse || state_ == ServiceState::Failed);
         resetSeen_ = resets;
-        if (config_.active && !open_) {
+        if (config_.active && !open_ && !suspended_) {
             if (events.arrived || tuneStart) {
                 failures_ = 0;
             }
-            if (events.arrived || tuneStart || (retryAtNs_ != 0 && nowNs >= retryAtNs_)) {
+            bool open = events.arrived || tuneStart || (retryAtNs_ != 0 && nowNs >= retryAtNs_);
+            if (!open && state_ == ServiceState::InUse && inUseCheckAtNs_ != 0
+                && nowNs >= inUseCheckAtNs_) {
+                open = recheckInUse(nowNs);
+            }
+            if (open) {
                 tryOpen();
                 nowNs = now();
             }
@@ -271,18 +314,39 @@ void SidOutService::run()
             // A scheduler with nothing to play makes no device call that would notice.
             pollOpenUnit(nowNs);
         }
+        if (reopening_ && !suspended_) {
+            // A unit that was ours before a sleep or a stall: back, or after the grace
+            // (USB devices return one by one after a wake) lost.
+            if (open_) {
+                reopening_ = false;
+            } else if (nowNs >= reopenLossAtNs_) {
+                reopening_ = false;
+                noteLoss();
+            }
+        }
         if (open_) {
             tickDevice(nowNs);
         }
         publish();
 
+        const std::int64_t beforeNs = now();
         std::int64_t waitNs = serviceIdleWaitNs;
         if (open_) {
-            waitNs = scheduler_->nextWakeNs() - now();
-        } else if (config_.active && retryAtNs_ != 0) {
-            waitNs = retryAtNs_ - now();
+            waitNs = scheduler_->nextWakeNs() - beforeNs;
+        } else if (config_.active && !suspended_) {
+            std::int64_t atNs = retryAtNs_;
+            if (state_ == ServiceState::InUse && inUseCheckAtNs_ != 0) {
+                atNs = atNs == 0 ? inUseCheckAtNs_ : std::min(atNs, inUseCheckAtNs_);
+            }
+            if (atNs != 0) {
+                waitNs = atNs - beforeNs;
+            }
         }
-        events = provider_->wait(std::clamp<std::int64_t>(waitNs, 0, serviceIdleWaitNs));
+        waitNs = std::clamp<std::int64_t>(waitNs, 0, serviceIdleWaitNs);
+        events = provider_->wait(waitNs);
+        if (const std::int64_t lateNs = now() - beforeNs - waitNs; lateNs >= hostStallNs) {
+            hostStalled(lateNs);
+        }
     }
 
     if (open_) {
@@ -297,6 +361,111 @@ void SidOutService::run()
     device_ = nullptr;
 }
 
+// The computer is about to sleep, or woke (suspend(), resume()).
+void SidOutService::applySuspend(bool wanted, std::int64_t budgetNs)
+{
+    if (wanted) {
+        if (open_) {
+            logInfo("sid out: the computer is going to sleep: letting go of %s", unit_.c_str());
+            closeDevice(now() + budgetNs);
+            reopening_ = true;
+        } else {
+            logInfo("sid out: the computer is going to sleep");
+        }
+        suspended_ = true;
+        retryAtNs_ = 0;
+        inUseCheckAtNs_ = 0;
+        setState(ServiceState::Inactive);
+    } else {
+        logInfo("sid out: the computer woke");
+        suspended_ = false;
+        if (config_.active) {
+            // As after a re-plug: the whole open sequence, and a Begin for what plays.
+            failures_ = 0;
+            retryAtNs_ = std::max<std::int64_t>(now(), 1);
+            reopenLossAtNs_ = retryAtNs_ + wakeGraceNs;
+        } else {
+            reopening_ = false;
+        }
+    }
+    publish();
+    {
+        std::lock_guard lock(mutex_);
+        suspendedNow_ = suspended_;
+    }
+    changed_.notify_all();
+    if (onChange_) {
+        onChange_();
+    }
+}
+
+// A wait came back seconds late: the host slept without telling, or the process was
+// stopped. The unit ran through its queue long ago, and what the scheduler holds is from
+// before: nothing of it is sent.
+void SidOutService::hostStalled(std::int64_t lateNs)
+{
+    logWarn("sid out: this computer stood still for %.1f s (asleep, or the process was "
+            "stopped)%s",
+            static_cast<double>(lateNs) / 1e9,
+            open_ && !suspended_ ? ": the unit is silenced and opened again" : "");
+    if (!open_ || suspended_) {
+        return;
+    }
+    const std::int64_t budgetNs =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(sidOutShutdownBudget).count();
+    closeDevice(now() + budgetNs);
+    reopening_ = true;
+    failures_ = 0;
+    retryAtNs_ = std::max<std::int64_t>(now(), 1);
+    reopenLossAtNs_ = retryAtNs_ + wakeGraceNs;
+}
+
+// An open unit was lost without being asked to let go.
+void SidOutService::noteLoss()
+{
+    ++losses_;
+    publish();
+    if (onChange_) {
+        onChange_();
+    }
+}
+
+// The unit is in use. Where the system names who has it, it is asked again every
+// inUseRecheckNs, so the unit is picked up when that program lets go.
+void SidOutService::enterInUse(std::int64_t nowNs)
+{
+    const UnitHolder holder = provider_->holder(config_.port);
+    inUseCheckAtNs_ = holder.hold == UnitHold::Held ? nowNs + inUseRecheckNs : 0;
+    setState(ServiceState::InUse, inUseMessage());
+}
+
+// True when the unit reads free: the caller opens it.
+bool SidOutService::recheckInUse(std::int64_t nowNs)
+{
+    const UnitHolder holder = provider_->holder(config_.port);
+    inUseCheckAtNs_ = 0;
+    switch (holder.hold) {
+    case UnitHold::Free:
+        logInfo("sid out: the unit was let go of");
+        failures_ = 0;
+        return true;
+    case UnitHold::Held:
+        inUseCheckAtNs_ = nowNs + inUseRecheckNs;
+        if (!holder.owner.empty()) {
+            // Another program may have taken it meanwhile.
+            setState(ServiceState::InUse, "in use by " + holder.owner);
+        }
+        return false;
+    case UnitHold::Absent:
+        retryAtNs_ = nowNs + notConnectedRetryNs;
+        setState(ServiceState::NotConnected);
+        return false;
+    case UnitHold::Unknown:
+        break;
+    }
+    return false;
+}
+
 // One status read of the open unit, outside the scheduler's own. False when that found it
 // gone: the unit is closed then, and looked for again.
 bool SidOutService::pollOpenUnit(std::int64_t nowNs)
@@ -308,6 +477,7 @@ bool SidOutService::pollOpenUnit(std::int64_t nowNs)
     device_->close();
     scheduler_->deviceClosed();
     open_ = false;
+    ++losses_;
     failures_ = 0;
     retryAtNs_ = nowNs + notConnectedRetryNs;
     setState(ServiceState::NotConnected);
@@ -325,6 +495,8 @@ void SidOutService::applyConfig(const SidOutConfig& config)
             closeDevice(now() + budgetNs);
         }
         retryAtNs_ = 0;
+        inUseCheckAtNs_ = 0;
+        reopening_ = false;
         failures_ = 0;
         setState(ServiceState::Inactive);
         return;
@@ -429,8 +601,9 @@ void SidOutService::tryOpen()
     // The driver closes a unit it gives up on; this is for the results that leave it open.
     device_->close();
     if (result == DeviceResult::InUse) {
-        // Not retried by time: when the entry is ticked again, on a re-plug, at a tune start.
-        setState(ServiceState::InUse, inUseMessage());
+        // Not opened by time: when the entry is ticked again, on a re-plug, at a tune start,
+        // and when the system says its owner let go.
+        enterInUse(nowNs);
         return;
     }
     if (result == DeviceResult::Gone) {
@@ -473,6 +646,7 @@ void SidOutService::deviceLost(std::int64_t nowNs)
     device_->close();
     scheduler_->deviceClosed();
     open_ = false;
+    ++losses_;
     if (nowNs - openedNs_ >= reopenForgiveNs) {
         failures_ = 0;
     }
@@ -485,7 +659,7 @@ void SidOutService::deviceLost(std::int64_t nowNs)
     logWarn("sid out: lost the unit: %s (%s)", why.empty() ? "no reason given" : why.c_str(),
             wedged ? "its queue stood still" : resultName(result));
     if (result == DeviceResult::InUse) {
-        setState(ServiceState::InUse, inUseMessage());
+        enterInUse(nowNs);
         return;
     }
     setState(ServiceState::Failed, why.empty() ? std::string(resultName(result)) : std::move(why));
@@ -538,16 +712,17 @@ void SidOutService::closeDevice(std::int64_t deadlineNs)
 
 // --- Tests ------------------------------------------------------------------------------
 
-bool SidOutService::quitAsked() const
-{
-    std::lock_guard lock(mutex_);
-    return quit_;
-}
-
 bool SidOutService::cancelAsked() const
 {
     std::lock_guard lock(mutex_);
     return testCancel_;
+}
+
+// A quit, or the computer going to sleep: a test that runs ends now, in silence.
+bool SidOutService::cutAsked() const
+{
+    std::lock_guard lock(mutex_);
+    return quit_ || (suspendWanted_ && !suspended_);
 }
 
 void SidOutService::endTest(bool passed, std::string message)
@@ -737,7 +912,7 @@ DeviceResult SidOutService::playTone(std::uint8_t socket)
         left -= span;
         // A short queue, so that a quit ends the note within a few packages.
         for (;;) {
-            if (quitAsked()) {
+            if (cutAsked()) {
                 cut = true;
                 break;
             }
@@ -813,7 +988,7 @@ DeviceResult SidOutService::calibrate(double seconds)
     DeviceResult result = DeviceResult::Ok;
     bool cut = false;
     for (;;) {
-        if (quitAsked() || cancelAsked()) {
+        if (cutAsked() || cancelAsked()) {
             cut = true;
             break;
         }
@@ -928,6 +1103,8 @@ void SidOutService::publish()
     published_.scheduler = scheduler_ ? scheduler_->status() : SchedulerStatus{};
     published_.lostRecords = stream_->lostRecords();
     published_.opens = opens_;
+    published_.losses = losses_;
+    published_.suspended = suspended_;
     if (!(published_.test == test_)) {
         published_.test = test_;
     }

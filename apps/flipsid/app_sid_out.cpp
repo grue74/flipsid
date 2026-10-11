@@ -14,10 +14,13 @@
 #include <flipsid/log/log.h>
 
 #include <algorithm>
+#include <chrono>
 #include <random>
 
 namespace flipsid {
 namespace {
+
+using Clock = ui::FrameScheduler::Clock;
 
 unsigned randomId()
 {
@@ -40,7 +43,35 @@ bool App::ensureSidOut()
     sidOut_ = std::make_unique<sidout::SidOutService>(hardsid::makeHardSidProvider(),
                                                       [this] { wake(); });
     sidOut_->start();
+    // The unit has its own power supply: without this a note sounds through the sleep.
+    // On the UI thread, from inside the event pump (macOS; elsewhere nothing is told).
+    systemPower_ = std::make_unique<platform::SystemPower>(platform::SystemPower::Handlers{
+        [this] { sidOutSystemSleep(); }, [this] { sidOutSystemWake(); }});
+    if (systemPower_->watching()) {
+        logInfo("sid out: watching for the computer's sleep and wake");
+    }
     return true;
+}
+
+void App::sidOutSystemSleep()
+{
+    if (!sidOut_) {
+        return;
+    }
+    const auto start = Clock::now();
+    const bool closed = sidOut_->suspend();
+    logInfo("sid out: before the sleep: the unit %s (%lld ms)",
+            closed ? "is silent and closed" : "WASN'T confirmed closed",
+            static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                       Clock::now() - start).count()));
+    sidOutAwake_.set(false, nullptr);
+}
+
+void App::sidOutSystemWake()
+{
+    if (sidOut_) {
+        sidOut_->resume();
+    }
 }
 
 void App::applySidOutDevices()
@@ -153,7 +184,7 @@ void App::testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::ui
     sidOut_->requestTest(test);
 }
 
-void App::updateSidOut()
+void App::updateSidOut(const PlayerSnapshot& snapshot)
 {
     if (!sidOut_) {
         return;
@@ -171,6 +202,34 @@ void App::updateSidOut()
     if (changed) {
         scheduler_.requestFrame();
         noteSidOutPlan();
+    }
+
+    // A lost unit: the notice, and a pause when nothing else is audible; then the resume.
+    // The tune plays on where something else is heard; with nothing, it would run on in
+    // silence and the user would come back to the wrong place in it.
+    const bool localAudible = settings_.localOutput && outputOpen_ && !outputSilent_;
+    SidOutLossPolicy::Action action =
+        sidOutLoss_.update(sidOutStatus_, sidOutActive_, snapshot.state == PlayState::Playing,
+                           snapshot.state == PlayState::Paused, localAudible, ultimateActive());
+    if (action.pause) {
+        logInfo("sid out: the unit is gone and nothing else is audible: pausing");
+        player_->pause();
+    }
+    if (action.resume) {
+        logInfo("sid out: the unit is back: playing on");
+        wakeDevice();
+        player_->play();
+    }
+    if (!action.notice.empty()) {
+        showTimedNotice(std::move(action.notice));
+    }
+
+    // While a tune plays on the unit nothing else may keep the app out of App Nap: with
+    // the null device there is no audio stream, and a hidden window is the common case.
+    const bool awake = sidOutStatus_.state == sidout::ServiceState::Playing || debugSidOutAwake_;
+    if (sidOutAwake_.set(awake, "Playing on SID hardware")) {
+        logInfo("sid out: %s", awake ? "holding off App Nap and idle sleep while the unit plays"
+                                     : "App Nap and idle sleep are the system's again");
     }
 }
 
@@ -245,6 +304,8 @@ void App::stopSidOut()
     // stream (releaseSidOut()).
     sidOut_->shutdown();
     sidOutActive_ = false;
+    sidOutAwake_.set(false, nullptr);
+    systemPower_.reset();
 }
 
 void App::releaseSidOut()

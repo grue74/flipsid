@@ -221,6 +221,141 @@ TEST_CASE("sid out view: every service state has its word, and a reason reads as
     CHECK(describeUsbSidRow(device, UsbSidRole::Driven, {}, nullptr).state.empty());
 }
 
+TEST_CASE("sid out view: a lost unit's notice says what to do, and the pause rule (#312)")
+{
+    SidOutStatus status;
+    status.state = ServiceState::NotConnected;
+    CHECK(sidOutLossNotice(status, false)
+          == "HardSID unplugged: plug it in again, or switch it off if a note still sounds.");
+    CHECK(sidOutLossNotice(status, true)
+          == "HardSID unplugged: plug it in again, or switch it off if a note still sounds. "
+             "Paused: nothing else plays the tune.");
+    status.state = ServiceState::Failed;
+    status.message = "not responding: switch the HardSID off and on";
+    CHECK(sidOutLossNotice(status, false)
+          == "HardSID failed: not responding: switch the HardSID off and on.");
+    status.state = ServiceState::InUse;
+    status.message = "in use by flipSID (pid 71004)";
+    CHECK(sidOutLossNotice(status, true)
+          == "HardSID lost: in use by flipSID (pid 71004). Paused: nothing else plays the tune.");
+    // The service had it open again before the status bar looked.
+    status.state = ServiceState::Opening;
+    CHECK(sidOutLossNotice(status, false) == "HardSID: the unit dropped out and is being opened again.");
+    CHECK(sidOutBackNotice(false) == "HardSID connected again.");
+    CHECK(sidOutBackNotice(true) == "HardSID connected again: playing on.");
+
+    // Only a playing tune, and only when nothing else is heard.
+    CHECK(pauseOnSidOutLoss(true, false, false));
+    CHECK_FALSE(pauseOnSidOutLoss(true, true, false));   // this computer plays it too
+    CHECK_FALSE(pauseOnSidOutLoss(true, false, true));   // an Ultimate does
+    CHECK_FALSE(pauseOnSidOutLoss(false, false, false)); // paused or stopped already
+
+    // While the computer sleeps the row doesn't read as switched off.
+    const UsbSidDeviceSettings device = unit();
+    status = SidOutStatus{};
+    status.id = device.id;
+    status.suspended = true;
+    CHECK(describeUsbSidRow(device, UsbSidRole::Driven, {}, &status).state == "Asleep");
+}
+
+TEST_CASE("sid out view: a lost unit pauses a tune nothing else plays, and its return plays on (#312)")
+{
+    using Action = SidOutLossPolicy::Action;
+    const std::string unplugged =
+        "HardSID unplugged: plug it in again, or switch it off if a note still sounds.";
+    const std::string pausedToo = unplugged + " Paused: nothing else plays the tune.";
+    SidOutStatus status;
+    status.state = ServiceState::Playing;
+    SidOutLossPolicy policy;
+    // (status, an entry ticked, playing, paused, this computer audible, an Ultimate active)
+    CHECK(policy.update(status, true, true, false, false, false) == Action{});
+
+    SUBCASE("nothing else is audible: paused, and resumed when the unit is back")
+    {
+        status.state = ServiceState::NotConnected;
+        status.losses = 1;
+        CHECK(policy.update(status, true, true, false, false, false) == Action{true, false, pausedToo});
+        // The player hasn't taken the pause yet; then it has. Nothing more is said.
+        CHECK(policy.update(status, true, true, false, false, false) == Action{});
+        CHECK(policy.update(status, true, false, true, false, false) == Action{});
+        status.state = ServiceState::Opening;
+        CHECK(policy.update(status, true, false, true, false, false) == Action{});
+        status.state = ServiceState::Ready;
+        CHECK(policy.update(status, true, false, true, false, false)
+              == Action{false, true, "HardSID connected again: playing on."});
+        CHECK(policy.update(status, true, true, false, false, false) == Action{});
+    }
+    SUBCASE("the user took over meanwhile: no resume")
+    {
+        status.state = ServiceState::NotConnected;
+        status.losses = 1;
+        CHECK(policy.update(status, true, true, false, false, false).pause);
+        CHECK(policy.update(status, true, false, true, false, false) == Action{});
+        // Play pressed (it plays to nothing), then paused again by hand.
+        CHECK(policy.update(status, true, true, false, false, false) == Action{});
+        CHECK(policy.update(status, true, false, true, false, false) == Action{});
+        status.state = ServiceState::Playing;
+        CHECK(policy.update(status, true, false, true, false, false)
+              == Action{false, false, "HardSID connected again."});
+    }
+    SUBCASE("stopped while the pause was still on its way: no resume")
+    {
+        status.state = ServiceState::NotConnected;
+        status.losses = 1;
+        CHECK(policy.update(status, true, true, false, false, false).pause);
+        CHECK(policy.update(status, true, false, false, false, false) == Action{});
+        CHECK(policy.update(status, true, false, true, false, false) == Action{});
+        status.state = ServiceState::Ready;
+        CHECK_FALSE(policy.update(status, true, false, true, false, false).resume);
+    }
+    SUBCASE("this computer or an Ultimate plays it too: the tune goes on")
+    {
+        status.state = ServiceState::NotConnected;
+        status.losses = 1;
+        CHECK(policy.update(status, true, true, false, true, false) == Action{false, false, unplugged});
+        status.losses = 2;
+        CHECK(policy.update(status, true, true, false, false, true) == Action{false, false, unplugged});
+        status.state = ServiceState::Playing;
+        CHECK(policy.update(status, true, true, false, true, false)
+              == Action{false, false, "HardSID connected again."});
+    }
+    SUBCASE("a second failure while paused keeps the pause its own")
+    {
+        status.state = ServiceState::NotConnected;
+        status.losses = 1;
+        CHECK(policy.update(status, true, true, false, false, false).pause);
+        CHECK(policy.update(status, true, false, true, false, false) == Action{});
+        // Plugged in, opened, and wedged at once.
+        status.state = ServiceState::Failed;
+        status.message = "not responding: switch the HardSID off and on";
+        status.losses = 2;
+        CHECK(policy.update(status, true, false, true, false, false)
+              == Action{false, false,
+                        "HardSID failed: not responding: switch the HardSID off and on. Paused: "
+                        "nothing else plays the tune."});
+        status.state = ServiceState::Ready;
+        CHECK(policy.update(status, true, false, true, false, false).resume);
+    }
+    SUBCASE("unticked meanwhile: nothing is waited for")
+    {
+        status.state = ServiceState::NotConnected;
+        status.losses = 1;
+        CHECK(policy.update(status, true, true, false, false, false).pause);
+        CHECK(policy.update(status, true, false, true, false, false) == Action{});
+        status.state = ServiceState::Inactive;
+        CHECK(policy.update(status, false, false, true, false, false) == Action{});
+        status.state = ServiceState::Ready;
+        CHECK(policy.update(status, true, false, true, false, false) == Action{});
+    }
+    SUBCASE("lost and back before the app looked")
+    {
+        status.losses = 1;
+        CHECK(policy.update(status, true, true, false, false, false)
+              == Action{false, false, "HardSID: the unit dropped out and is being opened again."});
+        CHECK(policy.update(status, true, true, false, false, false) == Action{});
+    }
+}
+
 TEST_CASE("sid out view: a second ticked entry waits and says who has the unit")
 {
     const UsbSidDeviceSettings device = unit();

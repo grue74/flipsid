@@ -207,6 +207,27 @@ bool isHardSid(io_service_t service)
     return registryNumber(service, CFSTR("idVendor"), vendor) && vendor == vendorId;
 }
 
+void setLocation(UsbDeviceInfo& info, UInt32 location)
+{
+    info.bus = static_cast<std::uint8_t>(location >> 24);
+    info.portCount = 0;
+    for (int shift = 20; shift >= 0 && info.portCount < info.ports.size(); shift -= 4) {
+        const std::uint8_t port = (location >> shift) & 0x0F;
+        if (port == 0) {
+            break;
+        }
+        info.ports[info.portCount++] = port;
+    }
+}
+
+// A location id (the registry's "locationID") as UsbDeviceInfo::location() words it.
+std::string locationText(UInt32 location)
+{
+    UsbDeviceInfo info;
+    setLocation(info, location);
+    return info.location();
+}
+
 // Fills `info` from what IOKit already holds: registry properties and the cached
 // configuration descriptor. No open and no request to the device.
 bool describe(io_service_t service, IOUSBDeviceInterface182** device, UsbDeviceInfo& info)
@@ -251,14 +272,7 @@ bool describe(io_service_t service, IOUSBDeviceInterface182** device, UsbDeviceI
     // root first: 0x00120000 is bus 0, port 1, then port 2 of the hub there.
     UInt32 location = 0;
     if ((*device)->GetLocationID(device, &location) == kIOReturnSuccess) {
-        info.bus = static_cast<std::uint8_t>(location >> 24);
-        for (int shift = 20; shift >= 0 && info.portCount < info.ports.size(); shift -= 4) {
-            const std::uint8_t port = (location >> shift) & 0x0F;
-            if (port == 0) {
-                break;
-            }
-            info.ports[info.portCount++] = port;
-        }
+        setLocation(info, location);
     }
 
     IOUSBConfigurationDescriptorPtr config = nullptr;
@@ -320,6 +334,38 @@ public:
     IokitTransport& operator=(const IokitTransport&) = delete;
 
     std::string exclusiveOwner() const override { return owner_; }
+
+    // From registry properties alone (vendor, product, location, owner): no plug-in is
+    // made and nothing is asked of the device, so this is safe every 2 s beside another
+    // program's stream. That the owner property goes when its holder closes the device
+    // wasn't watched (it is there while the holder has it: bring-up run 23).
+    UsbHolder holder() const override
+    {
+        UsbHolder out;
+        out.hold = UsbHold::Absent;
+        const io_iterator_t iterator = matchUsbDevices();
+        if (iterator == IO_OBJECT_NULL) {
+            return out;
+        }
+        bool found = false;
+        for (io_service_t service = IOIteratorNext(iterator); service != IO_OBJECT_NULL;
+             service = IOIteratorNext(iterator)) {
+            SInt32 product = 0;
+            SInt32 location = 0;
+            if (!found && isHardSid(service) && registryNumber(service, CFSTR("idProduct"), product)
+                && isSupportedProduct(static_cast<std::uint16_t>(product))
+                && (location_.empty()
+                    || (registryNumber(service, CFSTR("locationID"), location)
+                        && locationText(static_cast<UInt32>(location)) == location_))) {
+                found = true;
+                out.owner = registryOwner(service);
+                out.hold = out.owner.empty() ? UsbHold::Free : UsbHold::Held;
+            }
+            IOObjectRelease(service);
+        }
+        IOObjectRelease(iterator);
+        return out;
+    }
 
     UsbResult open() override
     {

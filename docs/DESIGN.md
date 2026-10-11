@@ -4158,7 +4158,11 @@ heard yet**; the pitch choice, the clock offset and its measurement in the edito
 "Pitch and calibration as built" below), tested against the simulated unit and **not
 run on the hardware yet**; the null audio device (#297, "The null audio device as
 built" below), tested by doctest and by debug actions, with **no unit and no audio
-device that really failed**.
+device that really failed**; the failures (#312, "Failures as built" below): the notice
+and the pause rule for a lost unit, the pick-up of a unit another program let go of,
+sleep and wake, and the hold against App Nap, tested by doctest against the simulated
+unit and a mocked transport, and **not run on the hardware, and never through a real
+sleep**.
 Not built: what the later tasks add.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
@@ -4290,7 +4294,8 @@ settings switch and no separate "SID hardware" section.
 - Debug actions (debug builds only): `usbsid:on`, `usbsid:off`, `usbsid:test:<n>`; since
   #309 also `usbsid:check`, `usbsid:new` and `usbsid:edit`; since #310 `seek:<ms>` and
   `subtune:<n>`, for any output; since #311 `usbsid:pitch:raw`, `usbsid:pitch:corrected`,
-  `usbsid:ppm:<n>`, `usbsid:measure[:<seconds>]`, `usbsid:cancel` and `usbsid:use`.
+  `usbsid:ppm:<n>`, `usbsid:measure[:<seconds>]`, `usbsid:cancel` and `usbsid:use`; since
+  #312 `usbsid:sleep`, `usbsid:wake` and `usbsid:awake`.
 
 #### Modules and data flow
 
@@ -4306,6 +4311,7 @@ IOKit (macOS) or `ext::libusb` (Linux, Windows). No libsidplayfp or USB type ent
 | `src/core/player` (touched) | Stream attach and detach, markers, the published SID clock | + `flipsid::sidout` |
 | `src/core/output` (touched) | A null-device open path in `AudioOutput` | |
 | `apps/flipsid/app_sid_out.cpp` (new) | Lifecycle and view glue, shaped like `app_ultimate.cpp` | |
+| `src/platform` (new with #312, `flipsid::platform`) | `SystemPower` (sleep and wake notices) and `ActivityHold` (against App Nap and idle sleep): macOS, stubs elsewhere | privately IOKit, CoreFoundation and Foundation on macOS |
 | `tools/hardsid_probe/` (new) | The bring-up CLI over `flipsid::hardsid`, built with the tests | hardsid |
 
 The USB transport stays inside `hardsid`: it has no second user.
@@ -4683,7 +4689,7 @@ unit and a real `Player` on the null audio backend (`sidout_service_test.cpp`).
 | Event | The service |
 |---|---|
 | No unit in the list | Not connected. Tried again on a hotplug arrival, and every 2 s (a list read, no open): an arrival between the list and the first wait would be missed otherwise |
-| `open()` says in use | In use, "another program has the unit"; on macOS "in use by flipSID (pid 71004)", from the device's registry property `UsbExclusiveOwner`, read before the open (`UsbTransport::exclusiveOwner()`, `DeviceProvider::inUseText()`; #310, run 23). There a second open is refused outright, which read "the system refused to open the unit" and Failed before: with an owner named it is In use. Tried again when the configuration changes, on an arrival and when a tune starts (the stream's reset counter, seen within a second). Never by time |
+| `open()` says in use | In use, "another program has the unit"; on macOS "in use by flipSID (pid 71004)", from the device's registry property `UsbExclusiveOwner`, read before the open (`UsbTransport::exclusiveOwner()`, `DeviceProvider::inUseText()`; #310, run 23). There a second open is refused outright, which read "the system refused to open the unit" and Failed before: with an owner named it is In use. Tried again when the configuration changes, on an arrival and when a tune starts (the stream's reset counter, seen within a second). Not opened by time; since #312 the owner is read again every 2 s where the system names one, and the unit opened when it reads free ("Failures as built") |
 | `open()` fails, or the scheduler reports `NoDevice` (a failed call, or wedged) | Failed with the driver's reason (wedged: "not responding: switch the HardSID off and on"). Reopened after 250 ms, 1 s and 4 s, then no more until an arrival, a tune start or a configuration change. A unit that stayed open for 10 s starts that count again **[PROPOSED]** |
 | Unplugged while playing | The next device call says `Gone`: Not connected. While nothing plays the scheduler calls nothing, so a hotplug "left" makes the service read the status once |
 | Other sockets with a chip, or another port | Silence, close, the whole open sequence again: the open resets only the sockets it is given |
@@ -4728,7 +4734,7 @@ both lists and the texts that name both kinds (#309); lifting the pause and seek
 (#310, done); `clockPpm` and the pitch option in the UI (#311, done: "Pitch and
 calibration as built"); the null audio device (#297, done: "The null audio device as
 built"), so a tune no longer needs an audio device to play on the unit; the unplug
-notice and pausing the player, sleep and App Nap (#312);
+notice and pausing the player, sleep and App Nap (#312, done: "Failures as built");
 `playOn` (#313: stored, not used).
 
 #### The Output tab as built (#309)
@@ -5173,9 +5179,9 @@ All of it is **[PROPOSED]** unless marked otherwise.
   panel say, read back through ImGui's log capture).
 - **Binary size**: the Release arm64 app went from 4,697,624 B to 4,697,640 B (+16 B;
   the new code fits in the segments' padding). No miniaudio code was added.
-- **Not built, left to #312**: the activity assertion against App Nap and idle sleep
-  (with the null device no audio stream keeps the app awake: "Failures"); pausing the
-  player when the unit is unplugged while the null device is the only "output".
+- **Left to #312, built there** ("Failures as built"): the activity hold against App
+  Nap and idle sleep (with the null device no audio stream keeps the app awake); pausing
+  the player when the unit is lost while the null device is the only "output".
 
 #### Protocol as we will implement it
 
@@ -5463,6 +5469,134 @@ and that transport comes instead (not re-measured).
 | System sleep | The OS's will-sleep notice (macOS: `IORegisterForSystemPower`; unverified) | Silence and close before the sleep; the wake counts as a re-plug |
 | App Nap, idle sleep | With the null device no audio stream keeps the app awake | An activity assertion while a hardware stream runs. That macOS would otherwise throttle the 2 ms tick is unverified; step 20 checks |
 
+#### Failures as built (#312)
+
+Built 2026-10-11. The table above stays the design; this is what the code does.
+**Verified by doctest** against the simulated unit, a fake provider and a mocked
+transport, and the activity hold once in the Debug app (below). **Not verified: anything
+on the unit, a real sleep, App Nap itself, another program letting go of the unit.** The
+unit was held by the user's own flipSID for the whole task. Checklist steps 20 and 21.
+
+| Event | Before #312 | Built now | Left open |
+|---|---|---|---|
+| Unplugged mid-tune | Seen by `Gone` or the hotplug flag; Not connected; a re-plug opens the unit and the tune joins with `Begin` + snapshot (#262); one start only (#310) | The 30 s notice; the pause rule; the resume; `SidOutStatus::losses` | A tune *started* with no unit and nothing audible isn't paused **[OPEN]** |
+| Wedged device | 3 timeouts in a row in the driver (#298), the still cursor in the scheduler (#308), Failed with "not responding: switch the HardSID off and on", reopened after 250 ms, 1 s and 4 s (#262) | The notice and the pause rule, as for an unplug; a test of each case from the scheduler through the real driver | |
+| In use | In use with the owner's name; tried again when ticked, on a re-plug, at a tune start and by the row's Test (#262, #309, #310) | Picked up by itself when the owner lets go, on macOS; the notice when an open unit is taken | No pick-up by time on Linux and Windows: libusb only learns it by a claim |
+| Stream overflow, late write, stale clock | Built (#299, #308): counted, `Sync`, the health line; silence and restore | Nothing | |
+| System sleep | Nothing: a held note would sound through the sleep (the unit has its own supply) | `SidOutService::suspend()` and `resume()`; `platform::SystemPower` on macOS; a guard for a host that stood still | Windows and Linux get no notice: stubs, **not verified** |
+| App Nap, idle sleep | The service thread's QoS (`USER_INTERACTIVE`) only | `platform::ActivityHold` while the unit plays, macOS | Whether macOS throttles the tick without it: **not measured** |
+| No audio device | The null device keeps the clock running (#297) | A lost unit pauses the player when the null device is the only output | |
+
+**A lost unit** (`SidOutStatus::losses` goes up: an unplug, a failed call, a wedge,
+another program taking it; never for a close that was asked for). `SidOutLossPolicy`
+(`apps/flipsid/sid_out_view.h`, pure logic) decides, once a loop:
+
+- **The notice**, 30 s in the status bar (`showTimedNotice()`), by the service's state:
+  - "HardSID unplugged: plug it in again, or switch it off if a note still sounds."
+  - "HardSID failed: not responding: switch the HardSID off and on."
+  - "HardSID lost: in use by flipSID (pid 71004)."
+  - "HardSID: the unit dropped out and is being opened again." (the service was quicker)
+  - With a pause: "... Paused: nothing else plays the tune."
+- **The pause rule**: the player is paused only when the tune plays and nothing else is
+  audible: "Play through this computer" is off, or no real audio device is open (the
+  null device, or none), and no Ultimate is active. Otherwise the tune plays on.
+- **The resume** **[PROPOSED]**: when the unit is open again, "HardSID connected again."
+  If the pause was this rule's and still holds, the player plays on ("... playing on.").
+  Any play, stop or load by the user in between makes the pause theirs, and nothing
+  resumes. Unticking the entry ends the wait; the tune stays paused.
+- **The re-plug itself** was built: the open sequence resets the sockets, the scheduler
+  drops what the stream held and asks for a `Begin`, and the tune starts once where it
+  is heard. Tested again here through the real driver: one prime, no abort, no late
+  write.
+
+**In use, picked up by itself** **[PROPOSED]**:
+
+- `DeviceProvider::holder(port)` says who has the unit without opening it: Free, Held
+  (with the owner), Absent, or Unknown.
+- macOS: `UsbTransport::holder()` reads registry properties only (`idVendor`,
+  `idProduct`, `locationID`, `UsbExclusiveOwner`): no plug-in, no device call, nothing on
+  the wire. Seen with `ioreg` while the user's flipSID had the unit:
+  `"UsbExclusiveOwner" = "pid 71004, flipSID"`. **That the property goes when the
+  holder closes the device wasn't watched.**
+- The service asks every **2 s** while the state is In use, and only if the system
+  named an owner when it got there. Free: the open sequence. Held by someone else now:
+  the row names the new one. Absent: Not connected.
+- No owner named (a claim refused on Linux or Windows, or a holder macOS doesn't name):
+  nothing is asked by time, as before; an open every 2 s against a unit another program
+  streams to isn't worth it.
+- The service thread woke once a second already while it waits (#262); this adds one
+  registry read every 2 s, and nothing while no entry is ticked or the computer sleeps.
+- The ways to try by hand still work: the row's Test, untick and tick, starting a tune.
+
+**Sleep and wake** **[PROPOSED]**:
+
+- `platform::SystemPower` (`src/platform`, macOS: `IORegisterForSystemPower` on the main
+  run loop's common modes) is made with the service, so not before an entry is ticked or
+  tested. Nothing in the app watched for sleep before.
+- **Will sleep**: `SidOutService::suspend()`, on the UI thread, inside the notice. The
+  service aborts what is queued, silences all four sockets with `$18 = 0`, waits for the
+  queue and closes the unit, as when the entry is unticked (45 ms on the simulated
+  unit; budget 1 s, and the call waits 0.5 s more at most). A socket test or a clock
+  measurement that runs is cut short first. Then the app allows the sleep. A sleep is
+  never refused.
+- **Asleep**: the service opens nothing, whatever arrives. Its state is Inactive with
+  `suspended` set; the row reads "Asleep" (seen only by the debug action).
+- **Woke**: `resume()`. As a re-plug: the unit is looked for and opened with the whole
+  open sequence, and a playing tune joins with `Begin` + snapshot. Nothing from before
+  the sleep is sent: the close emptied the backlog and the open drops the stream.
+- **The unit isn't back** within **5 s** of the wake: a loss, with the notice and the
+  pause rule. Not at once, because the system brings USB devices back one by one
+  (whether the 4U on its hub is re-enumerated at all is **not verified**).
+- **The player isn't paused for a sleep**: the audio device stops and starts with the
+  system, and the tune goes on from where it was, on the unit too (**not verified**).
+- **A host that stood still** without a notice (Windows and Linux, a stopped process):
+  when a wait of the service thread comes back 2 s or more late with the unit open, the
+  unit is silenced, closed and opened again the same way. That needs a clock that counts
+  the sleep: libc++'s `steady_clock` on macOS does (`CLOCK_MONOTONIC_RAW`, from its
+  source, not tested); Linux's `CLOCK_MONOTONIC` doesn't, so there the wake only shows
+  as an underrun. Without a notice the unit isn't silent *during* the sleep.
+
+**App Nap and idle sleep** **[PROPOSED]**:
+
+- `platform::ActivityHold` is held while the service's state is Playing:
+  `-[NSProcessInfo beginActivityWithOptions:reason:]` with `NSActivityUserInitiated |
+  NSActivityLatencyCritical`, through the Objective-C runtime's C API like the code in
+  `apps/flipsid/macos/`. It keeps the app out of App Nap and the computer from idle
+  sleep while a tune plays on the unit, which a running audio stream does by itself and
+  the null device doesn't. The display may still sleep. It ends with a pause, a stop,
+  the tune's end and the will-sleep notice.
+- **Measured** (Debug app, scratch settings, no entry, the debug action
+  `usbsid:awake`): `pmset -g assertions` lists `PreventUserIdleSystemSleep named:
+  "Playing on SID hardware"` for the app while held, and nothing after.
+- **Not measured**: that macOS throttles the 2 ms tick of a hidden app without the
+  hold; underruns with the window hidden for 5 minutes, with and without it (step 20).
+  The thread's QoS stays as it was.
+
+**Debug actions** (Debug builds): `usbsid:sleep` and `usbsid:wake` do what the
+system's notices do, without a sleep; `usbsid:awake` toggles the hold.
+
+Decided here, all **[PROPOSED]**:
+
+| Item | Built | Why |
+|---|---|---|
+| What counts as "nothing else audible" | Local output off, or the null device, or no device; and no Ultimate active | The emulation muted to the OS and a null device are both silence to the user |
+| The resume | By itself, if the pause was the rule's and the user did nothing since | The user plugged the unit back in to hear the tune; a pause they chose stays |
+| A failure or a taken unit | The same notice and pause rule as an unplug | For the listener the tune is gone either way |
+| In-use polling | 2 s, only with a named owner, a registry read | "No polling storm"; an open against another program's stream isn't harmless enough to repeat |
+| Sleep | Silence and close before; the wake as a re-plug; 5 s before a missing unit is a loss | A reset and a snapshot are the known-clean start (#310); a notice at every wake would be noise |
+| A stalled host | 2 s late: silence, close, open | What the scheduler holds is from before, and the unit ran empty long ago |
+| The hold | While the unit plays, not while an entry is merely ticked | A ticked entry with nothing playing shouldn't keep the Mac awake |
+| The sleep watch | Made with the service | Nothing exists while no entry is ticked (#262) |
+| Where the platform code is | `src/platform`, a library of its own, stubs for Windows and Linux | The module CLAUDE.md names; the app's `macos/` folder holds window code |
+
+- **[OPEN]** Power notices on Windows (`WM_POWERBROADCAST`) and Linux (logind's
+  `PrepareForSleep`), and a hold there (`SetThreadExecutionState`, an inhibitor lock).
+- **[OPEN]** Pausing when a tune starts with no unit and nothing audible (the table).
+- **[OPEN]** Whether the Ultimates want the sleep notice too (§7.1): nothing there uses
+  it yet.
+- **Binary size**: the Release arm64 app went from 4,697,640 B to 4,714,760 B
+  (+17,120 B), with no new dependency: IOKit and Foundation were linked already.
+
 #### Tests without hardware
 
 All doctest; none touches USB.
@@ -5485,6 +5619,10 @@ All doctest; none touches USB.
 | `sidout_calibration_test.cpp` (#311) | `ClockMeter`: the figure and the bound from reads of a known width; steps the play cursor didn't show; a 60 ms read at each end not deciding the bound. `ClockCalibration` against the simulated unit on a virtual clock: 3 minutes at −46, 0, +282 and −1,500 ppm, each inside its bound and under ±20 ppm, delays only, 12,000 packages, never more than 8 in the unit, the unit never idle; 30 s too rough to store; a 60 ms stall at the end of the run; a 300 ms stall (the unit runs empty, the timing starts over, the result is rougher and not storable); Busy and a timeout waited out, Gone ending the run; the length kept to its range |
 | `sidout_service_test.cpp` (#311) | A pitch mode and a clock offset changed mid-tune, from a real `Player`: a new epoch, the frequencies scaled or not, no reopen. The calibration request on the real clock: no unit; a unit 400 ppm fast measured inside its bound in 1.5 s, with no write, 100 packages, no socket reset and the unit closed and empty; a cancel inside a second and a quit inside the budget, each with one abort; a cancel with nothing running not cancelling the next run; a unit that takes no package given up after 2 s; the ticked entry's idle unit borrowed and given back; refused while a tune plays, allowed while it is paused, and the tune going on afterwards. `sidOutConfigOf()`: the offset in Hz, clamped, and the pitch mode |
 | `sid_out_view_test.cpp`, `ui_test.cpp` (#311) | The measurement's texts: running with and without a figure, done, too rough, out of range, the host fell behind, cancelled, refused, another entry's. The editor's frames: the three new controls and their tooltips, Measure and its Cancel, off for a new entry, while a tune plays and while a test runs, the Use button filling the field and going away, the pitch combo, a typed offset and its clamp, Save and Cancel ending a running measurement |
+| `sidout_service_test.cpp` (#312) | A unit in use asked about every 2 s and opened when its owner lets go, a new owner named, nothing asked while unticked, unplugged while in use, and no asking without a named owner; a suspend mid-tune (silent and closed inside 500 ms, the silence the last thing sent, nothing opened or sent while asleep, not by an arrival or a tune start) and the resume (a new epoch, the tune's own values on from there, no loss), a unit gone after the wake (a loss after the grace, not at once); a suspend with no unit, and one that cuts a measurement short; a host that stood still for 2.3 s (silence, a second open, a new start, no loss); `losses` after an unplug and a wedge |
+| `hardsid_device_test.cpp` (#312) | The scheduler through the real driver into the running-unit model, mid-tune: unplugged (one transfer, no more), deaf (three timeouts, "not responding"), a status that answers while no package is taken (three send timeouts), a unit that takes packages and plays none (wedged after 480–800 ms, never over 8 in the unit); no call after any of them; then a fresh unit opened: one prime, no abort, no underrun, no late write |
+| `sid_out_view_test.cpp` (#312) | The notices' texts; the pause rule; `SidOutLossPolicy`: pause and resume, the user taking over, a stop while the pause was on its way, something else audible, a second failure while paused, unticked meanwhile, lost and back before the app looked; the row's "Asleep" |
+| `platform_power_test.cpp` (#312) | The hold taken once and given back, the sleep watch registered and let go (macOS; the stubs elsewhere). Not that either has an effect |
 | `sidout_service_test.cpp`, `sidout_sequences_test.cpp` (#309) | The status test with no unit, a unit, in use (also with its owner named, #310), failing, unsupported, and on the open unit (no second open); the tone test's writes, its 1,000,024-cycle length, the write floor and the final `$18 = 0`; borrowing and giving back the ticked entry's unit; a quit mid-tone; refused while a tune plays |
 
 #### Bring-up checklist
@@ -5509,7 +5647,7 @@ Each step belongs to the task that ends in `verifying` with it:
 | 15 again, briefly | #309, the Output devices list | The same tune from a ticked row; the health line shows the same figures |
 | 16 | #311, pitch correction | The option, the offset and Measure are built and tested without the unit; the step itself, and a first Measure, are still to do (`docs/hardsid-usb.md`, "What to check for #311") |
 | 17, 18 | #310, transport | Lifts the pause and seek gate. Run by debug actions with the speaker off (bring-up runs 21 and 22): the log's part passes; the part by ear is still to do |
-| 20, 21 | #312, failures | |
+| 20, 21 | #312, failures | Built and tested without the unit ("Failures as built"); the steps are still to do, by `docs/hardsid-usb.md`, "What to try for #312" |
 | 23 | #313, all four sockets | |
 | 19, 22 | #316, tuning (p2) | |
 
@@ -5536,8 +5674,8 @@ Each step belongs to the task that ends in `verifying` with it:
 | 17 | Pause, resume, seek, subtune, song end, next tune; Compare a 6581 profile with an 8580 one | Each goes silent or carries on as it should; late writes stay 0 after the first package of an epoch, and the count at each tune start is written down; the row shows the socket change |
 | 18 | A 2SID tune, on sockets 3 and 4 | Both chips are heard; the row shows the plan and the mismatch warning |
 | 19 | A `$D418` digi tune, then a pulse-width or test-bit digi tune | Judged by ear; no overflow; late writes written down |
-| 20 | Unplug mid-tune; a second flipSID; the Mac's audio device taken away; the window hidden for 5 min | The results in "Failures"; the tune carries on with the null device; no underruns while hidden |
-| 21 | Sleep and wake mid-tune | Silent while asleep; plays again after the wake |
+| 20 | (a) Unplug mid-tune and plug in again, once with "Play through this computer" on and once off. (b) Switch the unit off and on mid-tune. (c) A second flipSID with the same entry ticked; then untick it in the first. (d) The Mac's audio device taken away. (e) The window hidden for 5 min, then the same on the null device | (a) The notice; on: the tune plays on and the unit joins; off: paused, and playing on by itself after the re-plug; one clean start each time. (b) As (a), or Failed with the power switch's message and a reopen. (c) In use with the first one's pid; picked up within about 2 s of the untick. (d) The tune carries on with the null device. (e) `underruns` unchanged; `pmset -g assertions` lists "Playing on SID hardware" |
+| 21 | Sleep and wake mid-tune (the lid or the Apple menu), with the speaker on; once more with `usbsid:sleep` and `usbsid:wake` in a Debug build | Silent within a moment of the sleep, and for all of it; the log's "before the sleep: the unit is silent and closed"; after the wake the tune plays again by itself, with no "unplugged" notice unless the unit really takes over 5 s to come back |
 | 22 | A 30-minute soak | The position error stays within one package (± 15 ms) and its 1-minute mean doesn't grow; no underruns or overflows |
 | 23 | With the general socket plan: the plug on the jack of SIDs 1 and 2 (those sockets set), a 6581 tune and a 2SID 6581 tune; "Play on" each 6581 in turn; a 3SID tune once both jacks are cabled | Heard as planned; the row shows the sockets |
 | 24 | The unit on a port of the Mac instead of the hub: steps 3, 6, 12 and 15 again | The same results as on the hub; the differences in transfer time and position error are written down |
@@ -6049,6 +6187,24 @@ to be a running count. The rest is **[PROPOSED]**. Rejected:
   restarted a live tune for a changed clock, and a choice that does nothing until the
   next tune reads as broken. It applies at once. **[PROPOSED]**
 
+- **A lost unit and the player** (#312) **[PROPOSED]**: the player pauses only when
+  nothing else is audible, and plays on by itself when the unit is back unless the user
+  touched the transport. Rejected: always pausing (with the emulation audible the tune is
+  still heard, and the unit joins it); never resuming (the user plugged it back in to
+  hear the rest); stopping (the position is lost).
+- **A unit in use, by time** (#312) **[PROPOSED]**: a registry read of the owner every
+  2 s on macOS, and the open only when it reads free. Rejected: an open every few
+  seconds (each is a device call beside another program's stream, and on libusb a
+  claim); an IOKit interest notification on the device (more code in the transport that
+  can't be tried while the unit is lent out; a read every 2 s costs nothing that shows).
+- **Sleep** (#312) **[PROPOSED]**: silence and close on the will-sleep notice, and the
+  wake as a re-plug. Rejected: leaving the unit open across the sleep (stale packages,
+  and a unit that may have been re-enumerated); refusing an idle sleep in the notice
+  (the activity hold does that while a tune plays, and says why in `pmset`).
+- **App Nap** (#312) **[PROPOSED]**: an `NSProcessInfo` activity while the unit plays.
+  Rejected: `NSAppSleepDisabled` in the Info.plist (off for the whole app, always); an
+  IOKit power assertion alone (it stops idle sleep, not App Nap).
+
 ## Open questions
 
 The review list after M1 and M2: every **[OPEN]** item, and the **[PROPOSED]** decisions
@@ -6465,6 +6621,16 @@ didn't decide, all **[PROPOSED]**:
   **[OPEN]**
 - Recording from the 4U's audio output: §8's recording covers only the Ultimate.
   **[OPEN]**
+- Failures as built (#312, §7.3; verified by doctest, **not on the unit and not through
+  a real sleep**). **[PROPOSED]**: the notices' texts; the pause rule ("nothing else
+  audible" is local output off, the null device or no device, and no Ultimate) and the
+  resume by itself; a unit in use asked about every 2 s where macOS names its owner;
+  silence and close before a sleep, the wake as a re-plug with 5 s before a missing unit
+  counts as lost; a host 2 s late treated the same; the hold against App Nap and idle
+  sleep while the unit plays; `src/platform` as the place for it. **[OPEN]**: power
+  notices and a hold on Windows and Linux (stubs today); pausing a tune that *starts*
+  with no unit and nothing audible; whether the Ultimates should get the sleep notice;
+  whether macOS throttles the 2 ms tick at all without the hold (not measured).
 - The null audio device as built (#297, §7.3; verified by doctest and by debug actions,
   **not with a failing audio device, a ticked entry or the unit**). **[PROPOSED]**: it
   opens when no real device opens (or one is lost twice within 2 s) while a HardSID
