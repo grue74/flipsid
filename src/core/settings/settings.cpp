@@ -182,6 +182,48 @@ void readUsbSidSockets(const json::Reader& reader, UsbSidDeviceSettings& device,
     }
 }
 
+// "defaults": {"6581": ["51d00001"], "2sid8580": ["51d00004", "51d00001"]}: per kind of
+// tune the ids of the SIDs it plays on, in the tune's SID order. A kind that is missing or
+// empty has none; a SID that isn't in the entry is kept as written (the editor says so,
+// and its socket may get its chip back).
+void readUsbSidDefaults(const json::Reader& reader, UsbSidDeviceSettings& device)
+{
+    if (reader.get("defaults") == nullptr) {
+        return;
+    }
+    const json::Reader defaults = reader.object("defaults");
+    for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+        const auto kind = static_cast<UsbSidDefaultCase>(which);
+        const std::string key(usbSidDefaultKey(kind));
+        yyjson_val* list = defaults.get(key);
+        if (list == nullptr) {
+            continue;
+        }
+        if (!yyjson_is_arr(list)) {
+            defaults.note(key, "expected an array of SID ids");
+            continue;
+        }
+        const std::size_t count = usbSidDefaultCount(kind);
+        if (yyjson_arr_size(list) > count) {
+            defaults.note(key, "more than " + std::to_string(count)
+                                   + (count == 1 ? " SID" : " SIDs") + "; the rest is ignored");
+        }
+        std::size_t sid = 0;
+        yyjson_arr_iter iter = yyjson_arr_iter_with(list);
+        while (yyjson_val* value = yyjson_arr_iter_next(&iter)) {
+            if (sid >= count) {
+                break;
+            }
+            if (yyjson_is_str(value)) {
+                device.defaults[which][sid] = std::string(yyjson_get_str(value), yyjson_get_len(value));
+            } else {
+                defaults.note(key, "SID " + std::to_string(sid + 1) + ": expected a SID's id");
+            }
+            ++sid;
+        }
+    }
+}
+
 // "usbSid": {"devices": [...]}, read after the Ultimates: an id is unique across both
 // lists. An entry of a kind this version doesn't know is skipped like one without an id.
 void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
@@ -255,6 +297,7 @@ void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
             reader.note("playOn", "expected \"auto\" or a socket, 1 to "
                                       + std::to_string(usbSidSockets));
         }
+        readUsbSidDefaults(reader, device);
         readEnum(reader, "pitch", usbSidPitchNames, device.pitch);
         if (const auto ppm = reader.integer("clockPpm", -maxUsbSidClockPpm, maxUsbSidClockPpm)) {
             device.clockPpm = static_cast<std::int32_t>(*ppm);
@@ -585,6 +628,24 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
             writer.integer("playOn", device.playOn);
         } else {
             writer.string("playOn", "auto");
+        }
+        // Every kind, so that the file shows what can be set; [] is the automatic choice.
+        yyjson_mut_val* defaults = yyjson_mut_obj(doc);
+        yyjson_mut_obj_add_val(doc, object, "defaults", defaults);
+        for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+            const auto kind = static_cast<UsbSidDefaultCase>(which);
+            const UsbSidDefault& chosen = device.defaults[which];
+            // Up to the last SID that has a choice: one before it without is "".
+            std::size_t count = usbSidDefaultCount(kind);
+            while (count != 0 && chosen[count - 1].empty()) {
+                --count;
+            }
+            yyjson_mut_val* list = yyjson_mut_arr(doc);
+            const std::string_view key = usbSidDefaultKey(kind);
+            yyjson_mut_obj_add(defaults, yyjson_mut_strncpy(doc, key.data(), key.size()), list);
+            for (std::size_t sid = 0; sid < count; ++sid) {
+                yyjson_mut_arr_add_strncpy(doc, list, chosen[sid].data(), chosen[sid].size());
+            }
         }
         writer.string("pitch", nameOf(usbSidPitchNames, device.pitch));
         writer.integer("clockPpm", std::clamp(device.clockPpm, -maxUsbSidClockPpm, maxUsbSidClockPpm));

@@ -109,6 +109,7 @@ std::string describePlan(const StreamFormat& format, const SocketPlan& plan)
             text += "on socket " + std::to_string(plan.sockets[chip] + 1);
             text += plan.mismatch[chip] ? " (other model)" : "";
             text += chip == 0 && plan.playOn ? " (play on)" : "";
+            text += plan.byDefault[chip] ? " (default)" : "";
         }
     }
     text += plan.playOnIgnored ? "; play on names a socket with no chip and is ignored" : "";
@@ -513,9 +514,10 @@ void SidOutService::applyConfig(const SidOutConfig& config)
                 std::snprintf(playOn, sizeof(playOn), "socket %u",
                               static_cast<unsigned>(config.scheduler.playOn));
             }
-            logInfo("sid out: new settings for %s: clock %.3f Hz, pitch %s, play on %s",
+            logInfo("sid out: new settings for %s: clock %.3f Hz, pitch %s, play on %s%s",
                     config.name.c_str(), config.scheduler.deviceHz,
-                    config.scheduler.pitch == PitchMode::Raw ? "raw" : "corrected", playOn);
+                    config.scheduler.pitch == PitchMode::Raw ? "raw" : "corrected", playOn,
+                    old.scheduler.defaults == config.scheduler.defaults ? "" : ", other defaults");
             scheduler_->configure(config.scheduler);
         }
         return;

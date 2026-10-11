@@ -73,7 +73,7 @@ TEST_CASE("search format: cells")
 
     CHECK(tuneTitle(commando) == "Commando");
     CHECK(tuneChipText(commando) == "6581");
-    CHECK(tuneChipText(stereo) == "8580"); // two 8580s: the SIDs column counts them
+    CHECK(tuneChipText(stereo) == "2\xC3\x97 8580");
     CHECK(tuneFormatText(commando) == "PSID v2");
     CHECK(tuneFormatText(stereo) == "PSID v3");
     CHECK(tuneFormatText(ace) == "RSID v2");

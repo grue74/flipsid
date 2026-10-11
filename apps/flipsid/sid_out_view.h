@@ -66,10 +66,12 @@ struct UsbSidStatusItem {
     bool operator==(const UsbSidStatusItem&) const = default;
 };
 
-// A row of the item's menu, and of the editor's "Play on".
+// A row of the item's menu, and a button of the row's "Play on" (#334).
 struct UsbSidPlayOnChoice {
     std::uint8_t playOn = 0;  // UsbSidDeviceSettings::playOn: 0 automatic, 1-4 a socket
     std::string label;        // "Automatic", "Socket 1: 6581, R4AR 3789"
+    std::string button;       // "Auto", "[1] 6581"
+    std::string tooltip;      // the button's: the SID's name, and what the choice does
     bool current = false;
     bool operator==(const UsbSidPlayOnChoice&) const = default;
 };
@@ -150,10 +152,15 @@ UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSid
 // is listed too, as what it is, so the menu shows what is set.
 std::vector<UsbSidPlayOnChoice> usbSidPlayOnChoices(const UsbSidDeviceSettings& device);
 
+// "defaults: 6581 on socket 1; 2SID 8580 on sockets 4+1", for the log; "no defaults" with
+// none that applies.
+std::string usbSidDefaultsText(const UsbSidDeviceSettings& device);
+
 // The entries after the Output tab changed them: a new one (no id) gets an id that no
 // entry of either list has, and so does the SID of every socket that has a chip and no id
 // yet (a SID's id is given once and kept, also while its socket is set to "not used").
-// Every clock offset is brought into range. `taken` holds the other list's ids; `random`
+// A default that names a SID by its socket ("#2") gets that SID's id, or is cleared when
+// the socket has no chip. Every clock offset is brought into range. `taken` holds the other list's ids; `random`
 // gives the candidates. True when it changed anything.
 bool finishUsbSidDevices(std::vector<UsbSidDeviceSettings>& devices,
                          const std::vector<std::string>& taken, unsigned (*random)());

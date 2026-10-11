@@ -114,8 +114,8 @@ void App::applySidOutCommands(const ui::Commands& c)
         changeUsbSidDevices(*c.usbSidDevices);
     }
     if (c.usbSidPlayOn) {
-        // The status bar's menu: like the editor's Save of that one value. The service
-        // moves a playing tune to the socket at once.
+        // The row's buttons and the status bar's menu: like the editor's Save of that one
+        // value. The service moves a playing tune to the socket at once.
         std::vector<UsbSidDeviceSettings> devices = settings_.usbSidDevices;
         const auto device = std::ranges::find(devices, c.usbSidPlayOn->id, &UsbSidDeviceSettings::id);
         if (device != devices.end() && c.usbSidPlayOn->playOn <= usbSidSockets &&
@@ -164,6 +164,9 @@ void App::changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices)
             logInfo("sid out: %s: play on %s", name.c_str(),
                     device.playOn == 0 ? "the automatic choice"
                                        : ("socket " + std::to_string(device.playOn)).c_str());
+        }
+        if (before != old.end() && before->defaults != device.defaults) {
+            logInfo("sid out: %s: %s", name.c_str(), usbSidDefaultsText(device).c_str());
         }
         if (before != old.end()
             && (before->pitch != device.pitch || before->clockPpm != device.clockPpm)) {
@@ -297,7 +300,8 @@ void App::fillSidOutView(ui::OutputView& view) const
         sidOutChoices_.push_back(usbSidPlayOnChoices(device));
         auto& views = sidOutChoiceViews_.emplace_back();
         for (const UsbSidPlayOnChoice& choice : sidOutChoices_.back()) {
-            views.push_back({choice.playOn, choice.label, choice.current});
+            views.push_back({choice.playOn, choice.label, choice.button, choice.tooltip,
+                             choice.current});
         }
     }
     // The views point into the rows, which stay put from here on.

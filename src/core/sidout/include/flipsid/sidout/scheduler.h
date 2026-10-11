@@ -85,6 +85,9 @@ struct SchedulerConfig {
     // "Play on": 0 for the automatic plan, 1-4 for the socket the tune's first SID plays
     // on (planSockets()).
     std::uint8_t playOn = 0;
+    // The user's sockets for 6581 and 8580 tunes of one, two or three SIDs (#334), used
+    // while "Play on" is automatic, and for a multi-SID tune's further SIDs with it.
+    SocketDefaults defaults;
     bool operator==(const SchedulerConfig&) const = default;
 };
 
