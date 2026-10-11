@@ -413,9 +413,8 @@ void PlaylistPanel::selectRow(std::size_t row, SelectionModel& selection)
     cursor_ = row;
     const PlaylistEntry& entry = playlist_->entries[row];
     const auto tune = tuneOf(entry);
-    selection.select({entry.md5,
-                      tune ? std::string(library_->index->tune(*tune).path) : entry.hvscPath,
-                      entry.subtune},
+    selection.select({entry.md5, tune ? std::string(library_->index->tune(*tune).path) : entry.hvscPath,
+                      entry.subtune, false, showsLiked() ? std::string() : active_, row},
                      SelectionModel::Source::Playlist);
     selectionGeneration_ = selection.generation();
 }
@@ -935,8 +934,9 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
             const std::string name = subtuneLabel(library_->index.get(), entry.md5, entry.hvscPath, s);
             std::snprintf(label, sizeof(label), "%s%s", name.c_str(), s == start ? "  (start)" : "");
             std::string length;
-            if (const auto ms = library_->index->lengthMs(library_->index->tune(*tune), s)) {
-                length = formatTime(*ms);
+            if (const auto ms = library_->lengthMs(library_->index->tune(*tune), s)) {
+                const bool users = library_->userLengths && library_->userLengths->lengthMs(entry.md5, s);
+                length = formatTime(*ms) + (users ? "*" : "");
             }
             if (ImGui::MenuItem(label, length.c_str(), s == entry.subtune) && s != entry.subtune) {
                 commands.changeEntrySubtune = Commands::SubtuneChange{active_, row, s};
@@ -1112,7 +1112,8 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
     if (own && ImGui::BeginMenu("Override in This Playlist")) {
         // One entry: what it has. Several: nothing ticked, and a pick is all of theirs.
         if (const auto pick = soundMenus(*library_, many ? std::uint16_t{0} : entry.chip,
-                                         many ? std::string_view() : std::string_view(entry.profile))) {
+                                         many ? std::string_view() : std::string_view(entry.profile),
+                                         many ? std::uint16_t{0} : entryBaseChipOf(*library_, entry.md5))) {
             commands.setEntrySound = Commands::EntrySound{active_, rows, pick->chip, pick->profile};
         }
         // One song's length: for the entry right-clicked, when it's one subtune.

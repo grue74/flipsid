@@ -45,7 +45,7 @@ namespace flipsid {
 struct M3uEntry {
     std::string path;          // UTF-8, with '/' between folders
     std::uint32_t subtune = 0; // 1-based; 0: the file doesn't say
-    std::string flipsid;       // its #FLIPSID line's JSON, as written; empty without one
+    std::string flipsid{};     // its #FLIPSID line's JSON, as written; empty without one
 
     bool operator==(const M3uEntry&) const = default;
 };
@@ -63,7 +63,7 @@ struct M3uTrack {
     std::uint32_t subtune = 0; // 1-based; 0: no #PHOSPHOR line
     std::string title;         // for #EXTINF; with no title and no length, no #EXTINF line
     std::optional<std::uint32_t> seconds; // its length; unknown is -1 in the file
-    std::string flipsid;       // one line of JSON for #FLIPSID; empty: no such line
+    std::string flipsid{};     // one line of JSON for #FLIPSID; empty: no such line
 };
 
 // The playlist as a file's text: "#EXTM3U", "#PLAYLIST:<name>" when there's a name, then

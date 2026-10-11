@@ -24,6 +24,11 @@ struct LibrarySelection {
     std::string path;
     std::uint32_t subtune = 0; // a tune's, 1-based; 0: the tune as a whole (its start song)
     bool likedSongs = false;   // the Browser's Liked Songs folder (no md5, no path)
+    // A playlist's entry (its tab's row, or its row under the playlist in the Browser):
+    // the playlist's id and the entry's place, so Tune Info can show what the entry has of
+    // its own. Empty for a tune picked anywhere else.
+    std::string playlist{};
+    std::size_t entry = 0;
 
     bool isFolder() const { return !md5.has_value(); }
     bool operator==(const LibrarySelection&) const = default;

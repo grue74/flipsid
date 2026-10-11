@@ -106,7 +106,14 @@ struct SoundPick {
     std::optional<std::uint16_t> chip;
     std::optional<std::string> profile;
 };
-std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t chip, std::string_view profile);
+// baseChip (6581, 8580 or 0) is what plays without a chip chosen here: that item is off,
+// since picking it would change nothing (headerChipOf(), entryBaseChipOf()).
+std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t chip, std::string_view profile,
+                                    std::uint16_t baseChip = 0);
+// What a chip chosen for the tune everywhere, or for an entry of it, is measured against
+// (tune_overrides.h); 0 for a tune the collection doesn't have.
+std::uint16_t headerChipOf(const LibraryView& library, const library::Md5& md5);
+std::uint16_t entryBaseChipOf(const LibraryView& library, const library::Md5& md5);
 // A tune for "Override Everywhere".
 struct TuneRef {
     library::Md5 md5;

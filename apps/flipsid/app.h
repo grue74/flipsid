@@ -194,6 +194,12 @@ private:
     void loadUserLengths(const std::string& prefDir);
     void saveUserLengths();
     void applyLengthCommands(const ui::Commands& commands);
+    // What an override is measured against, since one that changes nothing isn't stored
+    // (tune_overrides.h): the tune's header chip (0: none to compare with), and a subtune's
+    // length from Songlengths.md5, with the user's own in front when asked.
+    std::uint16_t headerChipOf(const library::Md5& md5) const;
+    std::optional<std::uint32_t> lengthEverywhere(const library::Md5& md5, std::uint32_t subtune,
+                                                  bool withUsers) const;
     // What the playing playlist entry has of its own (DESIGN §4.4 "Overrides"): its
     // length (#320), in front of the database, and its chip or profile (#158), in front
     // of the tune's and the defaults. For that tune's subtune only.
