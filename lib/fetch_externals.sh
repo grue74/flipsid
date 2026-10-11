@@ -45,9 +45,9 @@ REPOS=(
 	"libusb|git@gitlab.com:dahliazone/pc/extlib/libusb.git|v1.0.30"
 	"trompeloeil|git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git|v49"
 	# Unpacking HVSC's 7z releases (DESIGN §8.1): libarchive's 7z reader, and liblzma
-	# from xz for its LZMA. Upstream until they are mirrored in extlib.
-	"libarchive|https://github.com/libarchive/libarchive.git|v3.8.9"
-	"xz|https://github.com/tukaani-project/xz.git|v5.8.4"
+	# from xz for its LZMA.
+	"libarchive|git@gitlab.com:dahliazone/pc/extlib/libarchive.git|v3.8.9"
+	"xz|git@gitlab.com:dahliazone/pc/extlib/tukaani-project-xz.git|v5.8.4"
 )
 
 EXPECTED_DIRS=(SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil libarchive xz)

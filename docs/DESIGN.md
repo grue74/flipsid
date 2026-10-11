@@ -230,9 +230,9 @@ recording feature (§8) will need.
   §10). The library is still compiled on macOS, unused.
   Approved for unpacking HVSC (§8.1; user decision, 2026-10-11): libarchive 3.8.9 (tag
   `v3.8.9`, commit `27cbc78`) and xz 5.8.4 for liblzma (tag `v5.8.4`, commit `d3e650e`),
-  in `lib/libarchive/` and `lib/xz/` and in both fetch scripts, from upstream until the
-  mirrors `extlib/libarchive` and `extlib/tukaani-project-xz` have content. About 160 KB
-  per architecture for the 7z reader (§8.1).
+  in `lib/libarchive/` and `lib/xz/` and in both fetch scripts, from the mirrors
+  `extlib/libarchive` and `extlib/tukaani-project-xz` (upstream's branches and tags,
+  pushed 2026-10-11). About 160 KB per architecture for the 7z reader (§8.1).
 - Each library has one tracked wrapper `lib/cmake/<lib>/CMakeLists.txt` that defines a
   static or interface target (`ext::<lib>`). The clones in `lib/<name>/` are never modified.
 - **libsidplayfp and libresidfp use autotools**, so they get their own CMake build: their
@@ -5995,7 +5995,8 @@ replay" isn't among them any more: the running gate does it in the first version
   (`hackerswithstyle.se/leet`) wants a `client-id` header that the server checks against
   a list of known clients (seen in Phosphor's source, 2026-10-10, which sends another
   app's id; not tested by us). flipSID would need its own id from Assembly64's
-  maintainers before anything is built, and HTTPS (as #181).
+  maintainers before anything is built, and HTTPS, which flipSID doesn't have (§8.1
+  decided on plain HTTP for HVSC).
 - **Multi-SID / stereo**: per-chip settings and stereo placement for 2SID/3SID (#179;
   they already play with shared settings, §2.4), and forced extra-SID addresses for
   tunes with wrong headers (#255). Multi-SID on the Ultimate output is #256 (§7.1).
@@ -6010,7 +6011,9 @@ replay" isn't among them any more: the running gate does it in the first version
 - **Export to WAV/FLAC** (#180): render tunes or whole playlists to files.
 - **Export to compressed formats** (#252): MP3, AAC, ALAC, AIFF or others, the formats
   TBD. Each encoder is weighed for licence and size (AAC has no free encoder on Linux).
-- **HVSC download and update** (#181): the plan is §8.1. **[PROPOSED]**
+- **HVSC download and update** (#181, §8.1): decided 2026-10-11, and built up to the UI:
+  download, unpack, check, install. The first-start dialog and the updater window are
+  to do.
 - **Per-voice mute/solo** (#258) with libsidplayfp's own `mute(sid, voice, on)`, so no
   library patch. Our reSID and Lankila builders still have to be checked for it.
 - **Research: the filter off while seeking** (#259): forward seeks fast-forward at about
@@ -6058,10 +6061,14 @@ replay" isn't among them any more: the running gate does it in the first version
   - Unattended batch runs: progress, retry on failure, a resume point, and a log of what
     was recorded.
 
-### 8.1 HVSC download and update (#181) **[PROPOSED]**
+### 8.1 HVSC download and update (#181)
 
-A plan, 2026-10-11; nothing is built. Findings are from hvsc.brona.dk and HVSC #85 that
-day.
+Planned and decided with the user on 2026-10-11. **Built that day, without any UI**:
+the download, the unpacking, and the installing over a collection (`src/hvsc`), tested
+against hvsc.brona.dk and HVSC #85. **To do**: the first-start dialog, the release check
+at startup with its setting, and the updater window (decisions 5, 8 and 9), then a hand
+test. Linux and Windows builds of the two new libraries are unverified (#337). Findings
+are from hvsc.brona.dk and HVSC #85 on that day.
 
 **What HVSC publishes**
 
@@ -6141,6 +6148,28 @@ a broken download, not a forged one.
    Known and accepted: nothing checks who sent the file (7z's CRCs catch damage, not
    forgery), and the host may drop plain HTTP one day; HTTPS through the OS is the
    answer then, not before.
+   - **As built, 2026-10-11.** The client got a body sink (`http::performTo()`,
+     `BodySink`): the body goes to a function piece by piece, with no 16 MB limit and
+     nothing kept in memory; `perform()` is unchanged. `hvsc/download.h` builds on it:
+     - `downloadFile(url, to, progress, cancel)` writes `<to>.part` and renames it into
+       place only when it is whole, so a file at `to` is always a whole one.
+     - **Resuming**: after a failure or a cancel the part stays. The next call asks for
+       the rest (`Range: bytes=N-`) with `If-Range` and the ETag or Last-Modified of the
+       first answer, kept in `<to>.part.info`. A file that changed on the server then
+       comes whole (200) instead of being glued to the old part; a part without its note,
+       a 416, or a 206 for another range than asked starts over.
+     - Up to 5 redirects, to http addresses or paths on the same host. A redirect to
+       `https://` is its own error ("the server now sends this download to HTTPS"), so
+       the UI can say what happened the day the host drops plain HTTP.
+     - `fetchText()` and `parseHvscRelease()` for the release check (`hv_sids.txt`).
+     - The HTTP client still lives in `src/ultimate` (it was written for the Ultimate),
+       so `flipsid::hvsc` links that module. Moving it to a module of its own is tidying
+       for later.
+     - Tests (`hvsc_download_test.cpp`) against a loopback server: whole file, broken and
+       resumed, changed file, 416, wrong range, redirects, HTTPS redirect, 404, cancel,
+       nothing listening. Against **hvsc.brona.dk** (optional, `FLIPSID_HVSC_URL`): the
+       release check read "85", and #85's update package was stopped after 1 MB and
+       resumed with a 206 to its full 3,461,265 bytes.
 4. **The source**: hvsc.brona.dk, the address in the settings file so it can change
    without a new build.
 5. **A first-start dialog**: "Where are your SID files?" with two ways on.
@@ -6152,15 +6181,36 @@ a broken download, not a forged one.
    - It also asks whether to **check for new HVSC releases** (ticked by default), and can
      be skipped: the app works without a collection.
 6. **Replacing safely, and what is kept.** Before an update the window says, in these
-   words or close: everything in HVSC's own folders (`DEMOS`, `GAMES`, `MUSICIANS`,
-   `DOCUMENTS`, `update`) and HVSC's files in the root is replaced; every other folder
-   and file in the root is kept as it is. A file the user put **inside** one of HVSC's
-   folders is replaced with the rest, which the text says too. It also says how much
-   space is needed (about 850 MB at the peak for #85: old 376 + new 376 + archive 85)
-   and doesn't start without it. Steps: download to `HVSC_NN.7z.part` (resumable),
-   unpack into a temporary folder beside the target, check the file count and CRCs, then
-   swap HVSC's folders one by one (old ones renamed aside, deleted at the end). A
-   failure at any step leaves the old collection playing.
+   words or close: everything the release has at its top (HVSC's folders `DEMOS`,
+   `GAMES`, `MUSICIANS`, `DOCUMENTS`, `update`, and its files there) replaces what the
+   collection has under the same name; every other folder and file at the collection's
+   top is kept as it is. A file the user put **inside** one of HVSC's folders is
+   replaced with the rest, which the text says too. It also says how much free space is
+   needed and doesn't go on without it: the archive plus the release unpacked beside
+   the old collection, asked for as 6 times the archive plus 32 MB, **541 MB for #85**
+   (the old collection's 376 MB comes back at the end).
+   - **As built, 2026-10-11** (`hvsc/install.h`, `hvsc/update.h`).
+     `updateCollection()` is the whole way: download to `C64Music.download/` (the part
+     stays after a failure or a cancel, and a whole archive is used again), unpack into
+     `C64Music.new/`, check that it says the release asked for and has at least 50,000
+     files, then `installRelease()`. That one only renames: each of the collection's
+     entries that the release also has goes aside (`C64Music.old/`), the release's goes
+     in, and the old ones are deleted when all are in. A failure on the way moves them
+     back, so the collection is the old one or the new one. `planInstall()` gives the
+     three lists for the window: added, replaced, kept.
+   - "HVSC's own" is what the **new** release has at its top. A folder an older release
+     had and the new one dropped would count as the user's and stay; HVSC's top folders
+     haven't changed in the releases looked at.
+   - Free space is checked when the server has said the archive's size, at the start of
+     the download. A damaged or wrong archive is deleted so the next try fetches it
+     again; a cancel while unpacking keeps it.
+   - Tests (`hvsc_install_test.cpp`): the lists, the swap with the user's folders kept,
+     a failed swap undone, and the whole update from a loopback server (broken and
+     resumed download, wrong release, not an archive, HTTPS redirect, cancel while
+     unpacking and going on without the server). **Against hvsc.brona.dk** (optional,
+     `FLIPSID_HVSC_FULL_UPDATE`): the check said #85, 84,827,547 bytes came down, 61,324
+     files were installed over a small collection with its own folder and file kept, in
+     42 s with 550 MB peak memory (Debug build).
 7. **The user's data is outside the collection** already (lengths, overrides, playlists,
    likes: found by MD5), so a new release can't lose it.
 8. **Checking for a new release**: asked at the first start (decision 5), changeable in
@@ -6178,15 +6228,12 @@ a broken download, not a forged one.
 | Part | Hours |
 |---|---|
 | libarchive and liblzma in `lib/`, 7z reader only, binary size: **done on macOS**; Linux and Windows builds to check | 4 |
-| HTTP client: body to a file, ranges and resume, redirects, progress | 5 |
+| HTTP client: body to a file, ranges and resume, redirects, progress: **done** | 5 |
 | The unpacker with progress and cancel, tests on a small hand-made archive: **done** | 6 |
-| Install and replace: temporary tree, checks, swap, disk space, kept folders | 6 |
+| Install and replace: temporary tree, checks, swap, disk space, kept folders: **done** | 6 |
 | First-start dialog, folder check and warning, the release check and its setting | 5 |
 | Updater window, Settings line, status bar notice | 6 |
 | Hand test on the three platforms | 2 |
-
-`lib/fetch_externals` takes libarchive and xz from upstream (github.com): the `extlib`
-mirrors `libarchive` and `tukaani-project-xz` exist but were empty on 2026-10-11.
 
 ## 9. Far-future features (sparsely defined)
 
@@ -6228,8 +6275,14 @@ mirrors `libarchive` and `tukaani-project-xz` exist but were empty on 2026-10-11
   sockets for the Ultimate (#266): plain HTTP on the LAN, multipart upload, timeouts and
   cancelling, a few tens of KB. cpp-httplib (single header, MIT) needs OpenSSL for
   HTTPS (unverified for its latest version), which alone would blow the size budget;
-  libcurl is large and a big build to pin. HTTPS for HVSC downloads is a separate
-  choice (#181, Open questions).
+  libcurl is large and a big build to pin. HVSC downloads use the same client over
+  plain HTTP (§8.1; user decision, 2026-10-11), so there is no TLS in flipSID: HTTPS
+  through the OS (WinHTTP, NSURLSession, libcurl at run time on Linux) was proposed and
+  set aside until a host needs it.
+- **Unpacking HVSC** (§8.1, 2026-10-11): libarchive's 7z reader with liblzma, about
+  160 KB per architecture. The LZMA SDK's small reader (91 KB) doesn't open HVSC's
+  archives; miniz can't (no zip since #74); unrar's licence isn't GPL compatible.
+  Update packages aren't used: the full release every time.
 - **Graphs**: ImPlot (MIT, epezent/implot, mirrored as `extlib/epezent-implot`) for the
   filter curves (#248, the user's pick, 2026-10-07): built on ImGui, so no second UI
   stack, about 210 KB. Pinned to a master commit (`09e2ba7`, 2026-09-18), because its

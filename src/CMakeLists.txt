@@ -14,7 +14,7 @@
 #   core/sidout        register writes for host-driven SID hardware (DESIGN §7.3)
 #   ultimate           Ultimate-II+ / Ultimate 64 control
 #   hardsid            HardSID 4U: wire protocol, USB transport (libusb), device
-#   hvsc               HVSC onto the disk: unpacking a release (later: download, install)
+#   hvsc               HVSC onto the disk: download a release, unpack it, install it
 #   recording          audio recording (FLAC)
 #   visuals            SID visualisations
 #   ui                 ImGui panels and theme

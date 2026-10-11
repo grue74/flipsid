@@ -87,6 +87,8 @@ add_executable(flipsid_tests
     platform_power_test.cpp
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
+    hvsc_download_test.cpp
+    hvsc_install_test.cpp
     hvsc_unpack_test.cpp
 )
 

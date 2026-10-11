@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Putting an unpacked HVSC release in place of the collection that is there (DESIGN §8.1).
+//
+// The rule the user is told before it starts (user decision, 2026-10-11): what the release
+// has at its top (HVSC's folders DEMOS, GAMES, MUSICIANS, DOCUMENTS, update, and its files
+// there) replaces what the collection has under the same name, with everything inside;
+// every other folder and file at the collection's top is the user's own and stays as it
+// is. A file the user put inside one of HVSC's folders goes with that folder.
+//
+// Nothing is copied: entries are renamed, so the release must be on the same volume as the
+// collection (the updater unpacks it beside it). The old entries are moved aside first and
+// only deleted when every new one is in place; a failure on the way moves them back, so
+// the collection is either the old one or the new one.
+
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace flipsid::hvsc {
+
+// What installRelease() would do, for the text shown before it: names at the collection's
+// top, sorted, folders with a trailing '/'.
+struct InstallPlan {
+    std::vector<std::string> added;     // the release has them, the collection doesn't yet
+    std::vector<std::string> replaced;  // both have them: the collection's goes
+    std::vector<std::string> kept;      // only the collection has them: the user's own
+
+    bool operator==(const InstallPlan&) const = default;
+};
+
+// `release` is the unpacked release's "C64Music" folder, `collection` the folder it goes
+// into (which may not exist yet).
+InstallPlan planInstall(const std::filesystem::path& release, const std::filesystem::path& collection);
+
+struct InstallResult {
+    bool ok = false;
+    std::string message; // what failed; empty when ok
+    InstallPlan plan;    // what was done
+};
+
+// Moves the release's entries into the collection as planInstall() says. Afterwards the
+// release folder is empty and removed, and the old entries are deleted. On a failure the
+// collection is as it was (unless undoing failed too, which the message says) and the
+// release folder still has its entries.
+InstallResult installRelease(const std::filesystem::path& release, const std::filesystem::path& collection);
+
+// The release number a collection says it is ("DOCUMENTS/hv_sids.txt"); nullopt for a
+// folder that isn't an HVSC or has no such file.
+std::optional<int> installedRelease(const std::filesystem::path& collection);
+
+// Free disk space an update needs before it starts: the archive, and the release unpacked
+// beside the old collection (4.4 times the archive for #85; 5 times is asked for, plus
+// 32 MB). The old collection's space comes back only at the end.
+std::uint64_t requiredFreeBytes(std::uint64_t archiveBytes);
+
+// Free space on the volume `path` is or will be on (its nearest folder that exists);
+// nullopt when the system doesn't say.
+std::optional<std::uint64_t> freeBytesAt(const std::filesystem::path& path);
+
+} // namespace flipsid::hvsc

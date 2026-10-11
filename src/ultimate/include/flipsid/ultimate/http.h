@@ -22,6 +22,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,7 +53,7 @@ struct Timeouts {
     std::chrono::milliseconds io{15000};      // no progress for this long → Timeout
 };
 
-enum class Failure : std::uint8_t { None, Resolve, Connect, Timeout, Cancelled, Io, Protocol };
+enum class Failure : std::uint8_t { None, Resolve, Connect, Timeout, Cancelled, Io, Protocol, Write };
 const char* describe(Failure failure);
 
 struct Response {
@@ -86,6 +87,22 @@ inline constexpr std::size_t maxBodySize = 16 * 1024 * 1024;
 
 Response perform(const Request& request, const Timeouts& timeouts = {},
                  const CancelToken* cancel = nullptr);
+
+// Where a body goes when it is too big to keep in memory (an HVSC release, DESIGN §8.1).
+// Both are called on performTo()'s thread.
+struct BodySink {
+    // Optional. The head is in: status and headers, no body yet. Returning false ends the
+    // request there without reading the body (a redirect, an error page).
+    std::function<bool(const Response& head)> begin;
+    // A piece of the body, in order, chunked transfer encoding already decoded. Returning
+    // false stops the request with Failure::Write.
+    std::function<bool(std::string_view piece)> write;
+};
+
+// perform() with the body handed to `sink` piece by piece instead of kept: Response::body
+// stays empty, and maxBodySize doesn't apply.
+Response performTo(const Request& request, const BodySink& sink, const Timeouts& timeouts = {},
+                   const CancelToken* cancel = nullptr);
 
 // RFC 3986: the unreserved characters (A-Z a-z 0-9 - . _ ~) are kept, every other byte
 // becomes %XX (upper-case hex). Spaces are %20 in both, never '+', and ':' is %3A, so

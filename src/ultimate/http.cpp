@@ -534,24 +534,35 @@ bool parseHead(std::string_view head, Response& response, std::string& error)
 
 enum class Framing : std::uint8_t { None, Length, Chunked, UntilClose };
 
+// With a sink the body goes to it as it arrives and none of it is kept.
 Response receive(SocketHandle s, const Request& request, const Timeouts& timeouts,
-                 const CancelToken* cancel)
+                 const CancelToken* cancel, const BodySink* sink = nullptr)
 {
     Response response;
     std::string raw;
     std::size_t bodyStart = 0;
     bool haveHead = false;
     Framing framing = Framing::UntilClose;
-    std::size_t contentLength = 0;
+    std::uint64_t contentLength = 0;
+    std::uint64_t delivered = 0; // to the sink
+    bool sinkFailed = false;
     ChunkedDecoder chunked;
     std::string error;
+
+    const auto toSink = [&](std::string_view piece) {
+        if (!piece.empty() && !sink->write(piece)) {
+            sinkFailed = true;
+        }
+        delivered += piece.size();
+        return !sinkFailed;
+    };
 
     // Decides the framing once the head is in; true when the response is complete.
     const auto startBody = [&]() -> bool {
         const auto noBody = request.method == "HEAD" || response.status == 204 || response.status == 304;
         const Header* encoding = response.header("Transfer-Encoding");
         const Header* length = response.header("Content-Length");
-        if (noBody) {
+        if (noBody || (sink != nullptr && sink->begin && !sink->begin(response))) {
             framing = Framing::None;
         } else if (encoding != nullptr && !equalsNoCase(encoding->value, "identity")) {
             framing = Framing::Chunked;
@@ -563,12 +574,12 @@ Response receive(SocketHandle s, const Request& request, const Timeouts& timeout
                 error = "bad Content-Length";
                 return false;
             }
-            if (n > maxBodySize) {
+            if (sink == nullptr && n > maxBodySize) {
                 error = "response body larger than 16 MB";
                 return false;
             }
             framing = Framing::Length;
-            contentLength = static_cast<std::size_t>(n);
+            contentLength = n;
         }
         return true;
     };
@@ -600,15 +611,33 @@ Response receive(SocketHandle s, const Request& request, const Timeouts& timeout
         case Framing::None:
             return true;
         case Framing::Length:
+            if (sink != nullptr) {
+                const std::uint64_t left = contentLength - delivered;
+                const bool stored = toSink(rest.substr(0, static_cast<std::size_t>(
+                                                              std::min<std::uint64_t>(left, rest.size()))));
+                raw.erase(bodyStart);
+                return !stored || delivered >= contentLength;
+            }
             return rest.size() >= contentLength;
         case Framing::Chunked: {
             const ChunkedDecoder::Step step = chunked.feed(rest, response.body, error);
             // The decoded bytes are in the body now; dropping them from raw keeps memory at
             // one copy of the body.
             raw.erase(bodyStart, chunked.takeConsumed());
+            if (sink != nullptr) {
+                const bool stored = toSink(response.body);
+                response.body.clear();
+                if (!stored)
+                    return true;
+            }
             return step == ChunkedDecoder::Step::Done;
         }
         case Framing::UntilClose:
+            if (sink != nullptr) {
+                const bool stored = toSink(rest);
+                raw.erase(bodyStart);
+                return !stored;
+            }
             if (rest.size() > maxBodySize)
                 error = "response body larger than 16 MB";
             return false;
@@ -617,8 +646,12 @@ Response receive(SocketHandle s, const Request& request, const Timeouts& timeout
     };
 
     const auto finish = [&]() -> Response {
+        if (sinkFailed)
+            return fail(Failure::Write, "the response's body couldn't be stored");
+        if (sink != nullptr)
+            return std::move(response);
         if (framing == Framing::Length)
-            response.body.assign(raw, bodyStart, contentLength);
+            response.body.assign(raw, bodyStart, static_cast<std::size_t>(contentLength));
         else if (framing == Framing::UntilClose)
             response.body.assign(raw, bodyStart);
         return std::move(response);
@@ -723,6 +756,8 @@ const char* describe(Failure failure)
         return "connection error";
     case Failure::Protocol:
         return "bad response";
+    case Failure::Write:
+        return "can't store the response";
     }
     return "unknown";
 }
@@ -736,7 +771,10 @@ const Header* Response::header(std::string_view name) const
     return nullptr;
 }
 
-Response perform(const Request& request, const Timeouts& timeouts, const CancelToken* cancel)
+namespace {
+
+Response performWith(const Request& request, const BodySink* sink, const Timeouts& timeouts,
+                     const CancelToken* cancel)
 {
     std::string error;
     if (!validRequest(request, error))
@@ -760,10 +798,25 @@ Response perform(const Request& request, const Timeouts& timeouts, const CancelT
 
     // A server may answer and close before it has read all of a request it refuses (a
     // tune that's too big): then sending fails, but its answer is still worth reading.
-    Response received = receive(s.get(), request, timeouts, cancel);
+    Response received = receive(s.get(), request, timeouts, cancel, sink);
     if (!sent.ok() && !received.ok())
         return sent;
     return received;
+}
+
+} // namespace
+
+Response perform(const Request& request, const Timeouts& timeouts, const CancelToken* cancel)
+{
+    return performWith(request, nullptr, timeouts, cancel);
+}
+
+Response performTo(const Request& request, const BodySink& sink, const Timeouts& timeouts,
+                   const CancelToken* cancel)
+{
+    if (!sink.write)
+        return fail(Failure::Protocol, "no place for the response's body");
+    return performWith(request, &sink, timeouts, cancel);
 }
 
 std::string encodeQueryValue(std::string_view value)

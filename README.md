@@ -60,5 +60,7 @@ Thank you.
 - **Omar Cornut**, for Dear ImGui, and **Evan Pezent**, for ImPlot.
 - **David Reid**, for miniaudio.
 - **YaoYuan**, for yyjson; **Jan Kokemüller**, for libebur128; the **libusb** project.
+- **Tim Kientzle** and the libarchive contributors, for libarchive; **Lasse Collin**, for
+  XZ Utils' liblzma.
 - **Viktor Kirilov**, for doctest, and **Björn Fahller**, for trompeloeil.
 - **Rasmus Andersson**, for the Inter typeface, and **JetBrains**, for JetBrains Mono.
