@@ -18,7 +18,6 @@ flipSID stands on a great deal of work by others.
   correcting and documenting more than 60,000 tunes, with their song lengths and STIL.
 - **Stone Oakvalley**, for SOASC: recordings of the collection from real chips, which
   flipSID's emulation was compared against.
-- **Bob Yannes** and the MOS Technology team, for the SID itself.
 
 **SID emulation**
 
@@ -29,7 +28,10 @@ flipSID stands on a great deal of work by others.
 - **Simon White** and **Michael Schwendt**, for libsidplay2 and the libsidplay it grew
   from.
 - **Ken Händel**, for JSIDPlay2.
-- The **VICE** team, whose C64 emulation libsidplayfp builds on.
+- The **VICE** team, whose C64 emulation libsidplayfp builds on: **Jouko Valta** and
+  **Teemu Rantanen**, who began it as X64, **Ettore Perazzoli**, **André Fachat**,
+  **Andreas Boose**, **Hannu Nuotio**, **Daniel Kahlin**, **Marco van den Heuvel**,
+  **Groepaz** and [many more](https://vice-emu.sourceforge.io/vice_19.html).
 - **Antti Lankila**, **Grue**, **KruLLo**, **Lord Nightmare**, **Nata**, **Trurl** and
   **ZrX**, who measured the filter curves of their own SID chips; flipSID's chip presets
   carry their names.
@@ -47,6 +49,7 @@ flipSID stands on a great deal of work by others.
   knows about the wire protocol was learnt from their work.
 - **pjthulin**, for [hardsid4u](https://github.com/pjthulin/hardsid4u): the protocol
   written down, with USB captures of a real unit.
+- **Bob Yannes** and the MOS Technology team, for the SID itself.
 
 **Libraries**
 
