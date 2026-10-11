@@ -3561,7 +3561,8 @@ routine, "has a user song length" and "has a profile assignment" (#209, blocked 
     category, STIL, BUGlist), and active ones show as removable tags under the field.
   - Results: virtualised, with the count and the query time. Released, Path, SIDs and
     Format start hidden (the header's right-click menu shows them); the subtunes column
-    is "Songs". The playing tune gets a ▶; right-click has Play, Copy Path and Copy MD5.
+    is "Songs". Chip counts the SIDs of a multi-SID tune, as the Browser does: "2× 8580",
+    "2× 6581 + 8580" (2026-10-11; "8580" alone made the SIDs filter look broken). The playing tune gets a ▶; right-click has Play, Copy Path and Copy MD5.
   - New words or filters clear the selection and scroll to the top; a new sort or a new
     index keeps the selected tune and scrolls to it.
   - Without a library it shows how to set one up; with only Songlengths.md5, tunes are
@@ -4423,6 +4424,13 @@ Built (#295, `sid_stream.h`). `SidModel` (unknown, 6581, 8580) is the module's o
 `ChipModel` lives in core/engines, which `core/sidout` doesn't see. The player maps one
 to the other, and adapts the tee's `SidWriteSink` to `SidStreamWriter::write()` (#299):
 the sink's cycle is the engine's, and only the player knows the cycle at frame 0.
+
+**The models are the header's, per SID** (2026-10-11, found with Lft's
+`Machine_Yearning_2SID`, a 6581 + 8580 tune that played on two 6581s). The emulation
+plays every SID of a tune on its profile's one model, so the engine's models can't be
+used. `Session` takes each SID's model from the header; a SID whose header has none
+gets the engine's. When the chip is overridden for the tune (SID 1 is not what the
+header says), every SID is the override's model, as in the emulation.
 
 | Kind | `cycle` | `chip` | `reg` | `value` | `arg` |
 |---|---|---|---|---|---|
