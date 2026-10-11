@@ -216,6 +216,37 @@ std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t 
     return entries;
 }
 
+std::vector<PlaylistEntry> songSubtunes(const LibraryView& library, const PlaylistEntry& tune, std::uint32_t songs)
+{
+    songs = std::max<std::uint32_t>(songs, 1);
+    const LibraryTune* found = nullptr;
+    if (library.index && library.skipShorterMs != 0 && songs > 1) {
+        for (const std::uint32_t t : library.index->findMd5(tune.md5)) {
+            found = &library.index->tune(t);
+            break;
+        }
+    }
+    if (found == nullptr) {
+        return allSubtunes(tune, songs);
+    }
+    const std::vector<bool> skipped = skippedSubtunes(
+        songs, library.skipShorterMs, [&](std::uint32_t s) { return library.lengthMs(*found, s); });
+    std::vector<PlaylistEntry> entries;
+    for (std::uint32_t s = 1; s <= songs; ++s) {
+        if (!skipped[s - 1]) {
+            PlaylistEntry entry = tune;
+            entry.subtune = s;
+            entries.push_back(std::move(entry));
+        }
+    }
+    return entries;
+}
+
+std::string skipHint(const LibraryView& library)
+{
+    return library.skipShorterMs == 0 ? std::string() : formatSongLength(library.skipShorterMs) + " and longer";
+}
+
 std::string playlistName(const PlaylistItem& item)
 {
     if (item.liked()) {
@@ -256,8 +287,9 @@ void dragTunes(const std::function<std::vector<PlaylistEntry>()>& entries, const
     ImGui::EndDragDropSource();
 }
 
-void acceptPlaylistDrop(const std::string& id, const LibraryIndex* index, Commands& commands)
+void acceptPlaylistDrop(const std::string& id, const LibraryView& library, Commands& commands)
 {
+    const LibraryIndex* index = library.index.get();
     if (ImGui::AcceptDragDropPayload(dragPayload) != nullptr) {
         PlaylistAdd add{{}, std::nullopt, false, id};
         for (PlaylistEntry& entry : draggedTunes()) {
@@ -271,7 +303,7 @@ void acceptPlaylistDrop(const std::string& id, const LibraryIndex* index, Comman
                     songs = std::max<std::uint32_t>(index->tune(tunes.front()).songs, 1);
                 }
             }
-            for (PlaylistEntry& one : allSubtunes(entry, songs)) {
+            for (PlaylistEntry& one : songSubtunes(library, entry, songs)) {
                 add.entries.push_back(std::move(one));
             }
         }
@@ -285,10 +317,10 @@ void acceptPlaylistDrop(const std::string& id, const LibraryIndex* index, Comman
 
 std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
                                               const std::function<std::vector<PlaylistEntry>()>& entries,
-                                              std::string_view except)
+                                              std::string_view except, const char* label)
 {
     std::optional<PlaylistAdd> picked;
-    if (!ImGui::BeginMenu("Add to")) {
+    if (!ImGui::BeginMenu(label)) {
         return picked;
     }
     bool any = false;
@@ -647,39 +679,68 @@ void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Com
                           "of each staying");
 }
 
-std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryIndex& index, std::uint32_t tune)
+std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::uint32_t tune)
 {
     std::optional<PlaylistAdd> picked;
+    const LibraryIndex& index = *library.index;
     const LibraryTune& t = index.tune(tune);
     if (t.songs <= 1) {
-        if (ImGui::MenuItem("Add to Playlist")) {
+        if (ImGui::MenuItem("Add to Active Playlist")) {
             picked = PlaylistAdd{{playlistEntry(index, tune, 1)}, std::nullopt};
+        }
+        if (auto add = addToPlaylistsMenu(
+                library, [&] { return std::vector<PlaylistEntry>{playlistEntry(index, tune, 1)}; })) {
+            picked = std::move(add);
         }
         return picked;
     }
-    char all[48];
-    std::snprintf(all, sizeof(all), "Add All %u Subtunes to Playlist", t.songs);
-    if (ImGui::MenuItem(all)) {
-        picked = PlaylistAdd{allSubtunes(playlistEntry(index, tune, 0), t.songs), std::nullopt};
+    const PlaylistEntry whole = playlistEntry(index, tune, 0);
+    // Without its sound effects and jingles first, when it has any: what's wanted most.
+    const std::vector<PlaylistEntry> songs = songSubtunes(library, whole, t.songs);
+    const bool some = songs.size() < t.songs;
+    const std::string hint = skipHint(library);
+    char label[64];
+    if (some) {
+        std::snprintf(label, sizeof(label), "Add %zu Subtune%s to Active Playlist", songs.size(),
+                      songs.size() == 1 ? "" : "s");
+        if (ImGui::MenuItem(label, hint.c_str())) {
+            picked = PlaylistAdd{songs, std::nullopt};
+        }
     }
-    char start[48];
-    std::snprintf(start, sizeof(start), "Add Start Subtune (#%u) to Playlist", t.startSong);
-    if (ImGui::MenuItem(start)) {
+    std::snprintf(label, sizeof(label), "Add All %u Subtunes to Active Playlist", t.songs);
+    if (ImGui::MenuItem(label)) {
+        picked = PlaylistAdd{allSubtunes(whole, t.songs), std::nullopt};
+    }
+    std::snprintf(label, sizeof(label), "Add Start Subtune (#%u) to Active Playlist", t.startSong);
+    if (ImGui::MenuItem(label)) {
         picked = PlaylistAdd{{playlistEntry(index, tune, t.startSong)}, std::nullopt};
     }
-    if (ImGui::BeginMenu("Add Subtune to Playlist")) {
+    if (ImGui::BeginMenu("Add Subtune to Active Playlist")) {
         for (std::uint32_t s = 1; s <= t.songs; ++s) {
-            char label[48];
-            std::snprintf(label, sizeof(label), "Subtune %u%s", s, s == t.startSong ? "  (start)" : "");
+            const std::string name = subtuneLabel(&index, t.md5, t.path, s) + (s == t.startSong ? "  (start)" : "");
             std::string length;
-            if (const auto ms = index.lengthMs(t, s)) {
-                length = formatSongLength(*ms);
+            if (const auto ms = library.lengthMs(t, s)) {
+                const bool users = library.userLengths && library.userLengths->lengthMs(t.md5, s);
+                length = formatSongLength(*ms) + (users ? "*" : "");
             }
-            if (ImGui::MenuItem(label, length.c_str())) {
+            ImGui::PushID(static_cast<int>(s));
+            if (ImGui::MenuItem(name.c_str(), length.c_str())) {
                 picked = PlaylistAdd{{playlistEntry(index, tune, s)}, std::nullopt};
             }
+            ImGui::PopID();
         }
         ImGui::EndMenu();
+    }
+    if (some) {
+        std::snprintf(label, sizeof(label), "Add %zu Subtune%s to", songs.size(), songs.size() == 1 ? "" : "s");
+        if (auto add = addToPlaylistsMenu(library, [&] { return songs; }, {}, label)) {
+            picked = std::move(add);
+        }
+        ImGui::SetItemTooltip("%s", hint.c_str());
+    }
+    std::snprintf(label, sizeof(label), "Add All %u Subtunes to", t.songs);
+    if (auto add = addToPlaylistsMenu(library, [&] { return allSubtunes(whole, t.songs); }, {}, label)) {
+        picked = std::move(add);
     }
     return picked;
 }
@@ -953,12 +1014,7 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
         ImGui::SetItemTooltip("Only Songlengths.md5 is loaded: choose HVSC's folder in "
                               "Settings to play its tunes");
     }
-    if (auto add = addToPlaylistMenu(index, tune)) {
-        commands.addToPlaylist = std::move(add);
-    }
-    if (auto add = addToPlaylistsMenu(*library_, [&] {
-            return allSubtunes(playlistEntry(index, tune, 0), std::max<std::uint32_t>(t.songs, 1));
-        })) {
+    if (auto add = addToPlaylistMenu(*library_, tune)) {
         commands.addToPlaylist = std::move(add);
     }
     showMenu(*library_, t.md5, t.path, commands.show);
@@ -1010,7 +1066,7 @@ std::vector<PlaylistEntry> BrowserPanel::folderTunes(std::uint32_t folder) const
     return entries;
 }
 
-std::vector<PlaylistEntry> BrowserPanel::folderEntries(std::uint32_t folder, bool all) const
+std::vector<PlaylistEntry> BrowserPanel::folderEntries(std::uint32_t folder, FolderAdd which) const
 {
     const LibraryIndex& index = *tree_.index();
     const library::LibraryFolder& f = index.folders()[folder];
@@ -1018,8 +1074,10 @@ std::vector<PlaylistEntry> BrowserPanel::folderEntries(std::uint32_t folder, boo
     for (std::uint32_t t = f.firstTune; t < f.tuneEnd; ++t) {
         if (!tree_.filtering() || tree_.filter()->contains(t)) {
             const LibraryTune& tune = index.tune(t);
-            if (all) {
-                for (PlaylistEntry& entry : allSubtunes(playlistEntry(index, t, 0), tune.songs)) {
+            if (which != FolderAdd::Starts) {
+                const PlaylistEntry whole = playlistEntry(index, t, 0);
+                for (PlaylistEntry& entry : which == FolderAdd::All ? allSubtunes(whole, tune.songs)
+                                                                    : songSubtunes(*library_, whole, tune.songs)) {
                     entries.push_back(std::move(entry));
                 }
             } else {
@@ -1128,7 +1186,7 @@ void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool se
     }
     ImGui::SetItemTooltip("Click to show it in a tab, the arrow to list it here; drop tunes on it to add them");
     if (ImGui::BeginDragDropTarget()) {
-        acceptPlaylistDrop(id, tree_.index().get(), commands);
+        acceptPlaylistDrop(id, *library_, commands);
         ImGui::EndDragDropTarget();
     }
     if (ImGui::BeginPopupContextItem("menu")) {
@@ -1240,7 +1298,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
         if (ImGui::MenuItem("Open Playlist")) {
             commands.openPlaylist = id;
         }
-        if (ImGui::MenuItem("Add to Playlist")) {
+        if (ImGui::MenuItem("Add to Active Playlist")) {
             commands.addToPlaylist = PlaylistAdd{{e}, std::nullopt};
         }
         if (auto add = addToPlaylistsMenu(*library_, [&] { return std::vector<PlaylistEntry>{e}; })) {
@@ -1375,7 +1433,7 @@ void BrowserPanel::drawLikedMenu(std::uint32_t song, Commands& commands)
     if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
         commands.playFile = PlayRequest{file, s.subtune, PlayList::LikedSongs};
     }
-    if (ImGui::MenuItem("Add to Playlist")) {
+    if (ImGui::MenuItem("Add to Active Playlist")) {
         commands.addToPlaylist = PlaylistAdd{{playlistEntry(s, tree_.index().get())}, std::nullopt};
     }
     if (auto add = addToPlaylistsMenu(*library_, [&] {
@@ -1511,17 +1569,35 @@ void BrowserPanel::drawFolderMenu(std::uint32_t folder, Commands& commands)
         tree_.setOpen(folder, !open);
     }
     const std::string tunes = grouped(tree_.tuneCount(folder));
-    char add[80];
-    std::snprintf(add, sizeof(add), "Add All Subtunes of %s Tunes to Playlist", tunes.c_str());
-    if (ImGui::MenuItem(add, nullptr, false, tree_.tuneCount(folder) > 0)) {
-        commands.addToPlaylist = PlaylistAdd{folderEntries(folder, true), std::nullopt};
+    // First what's wanted most: the tunes' subtunes without their sound effects and
+    // jingles (Settings). Counting them would walk the folder each frame, so no numbers.
+    const bool any = tree_.tuneCount(folder) > 0;
+    const std::string hint = skipHint(*library_);
+    char add[96];
+    if (!hint.empty()) {
+        std::snprintf(add, sizeof(add), "Add Subtunes of %s Tunes to Active Playlist", tunes.c_str());
+        if (ImGui::MenuItem(add, hint.c_str(), false, any)) {
+            commands.addToPlaylist = PlaylistAdd{folderEntries(folder, FolderAdd::Songs), std::nullopt};
+        }
     }
-    std::snprintf(add, sizeof(add), "Add Start Subtunes of %s Tunes to Playlist", tunes.c_str());
-    if (ImGui::MenuItem(add, nullptr, false, tree_.tuneCount(folder) > 0)) {
-        commands.addToPlaylist = PlaylistAdd{folderEntries(folder, false), std::nullopt};
+    std::snprintf(add, sizeof(add), "Add All Subtunes of %s Tunes to Active Playlist", tunes.c_str());
+    if (ImGui::MenuItem(add, nullptr, false, any)) {
+        commands.addToPlaylist = PlaylistAdd{folderEntries(folder, FolderAdd::All), std::nullopt};
     }
-    if (tree_.tuneCount(folder) > 0) {
-        if (auto pick = addToPlaylistsMenu(*library_, [&] { return folderEntries(folder, true); })) {
+    std::snprintf(add, sizeof(add), "Add Start Subtunes of %s Tunes to Active Playlist", tunes.c_str());
+    if (ImGui::MenuItem(add, nullptr, false, any)) {
+        commands.addToPlaylist = PlaylistAdd{folderEntries(folder, FolderAdd::Starts), std::nullopt};
+    }
+    if (any && !hint.empty()) {
+        if (auto pick = addToPlaylistsMenu(
+                *library_, [&] { return folderEntries(folder, FolderAdd::Songs); }, {}, "Add Subtunes to")) {
+            commands.addToPlaylist = std::move(pick);
+        }
+        ImGui::SetItemTooltip("%s", hint.c_str());
+    }
+    if (any) {
+        if (auto pick = addToPlaylistsMenu(
+                *library_, [&] { return folderEntries(folder, FolderAdd::All); }, {}, "Add All Subtunes to")) {
             commands.addToPlaylist = std::move(pick);
         }
     }
@@ -1661,18 +1737,19 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                                       "playing one with L, or others from their menus.");
                 dragTunes([this] { return likedEntries(); }, "Liked Songs");
                 if (ImGui::BeginDragDropTarget()) {
-                    acceptPlaylistDrop(std::string(likedPlaylistId), tree_.index().get(), commands);
+                    acceptPlaylistDrop(std::string(likedPlaylistId), *library_, commands);
                     ImGui::EndDragDropTarget();
                 }
                 if (ImGui::BeginPopupContextItem("menu")) {
                     if (ImGui::MenuItem("Open Playlist", "Enter")) {
                         commands.openPlaylist = std::string(likedPlaylistId);
                     }
-                    if (ImGui::MenuItem("Add All to Playlist", nullptr, false, tree_.likedCount() > 0)) {
+                    if (ImGui::MenuItem("Add All to Active Playlist", nullptr, false, tree_.likedCount() > 0)) {
                         commands.addToPlaylist = PlaylistAdd{likedEntries(), std::nullopt};
                     }
                     if (tree_.likedCount() > 0) {
-                        if (auto add = addToPlaylistsMenu(*library_, [this] { return likedEntries(); })) {
+                        if (auto add = addToPlaylistsMenu(*library_, [this] { return likedEntries(); }, {},
+                                                          "Add All to")) {
                             commands.addToPlaylist = std::move(add);
                         }
                     }

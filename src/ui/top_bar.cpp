@@ -218,13 +218,39 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
             modes.stopAfterCurrent = !modes.stopAfterCurrent;
         }
         place(modeSize, tight, buttonRow);
-        if (widgets::iconButton("##allsubtunes", Icon::AllSubtunes, modeSize,
-                                modes.allSubtunes
-                                    ? "All subtunes: a whole tune plays all its subtunes in turn"
-                                    : "All subtunes: off, a whole tune plays only its start "
-                                      "subtune",
-                                modes.allSubtunes)) {
-            modes.allSubtunes = !modes.allSubtunes;
+        // Which of a whole tune's subtunes play, as Repeat goes round: just the songs
+        // (no step when nothing is short enough to pass over), all of them, the start one.
+        const std::uint32_t skipSeconds = library.skipShorterMs / 1000;
+        const bool justSongs = modes.allSubtunes && modes.justSongs && skipSeconds != 0;
+        char subtunesTip[200];
+        if (justSongs) {
+            std::snprintf(subtunesTip, sizeof(subtunesTip),
+                          "Just songs: a tune's subtunes play in turn, without the sound effects and "
+                          "jingles (shorter than %u s; Next and Previous pass over them too)\n"
+                          "Click for all subtunes",
+                          skipSeconds);
+        } else if (modes.allSubtunes) {
+            std::snprintf(subtunesTip, sizeof(subtunesTip),
+                          "All subtunes: a tune's subtunes play in turn, sound effects and jingles "
+                          "too\nClick for the start subtune only");
+        } else {
+            std::snprintf(subtunesTip, sizeof(subtunesTip),
+                          "Start subtune only: a tune plays its start subtune\nClick for %s",
+                          skipSeconds != 0 ? "just songs" : "all subtunes");
+        }
+        if (widgets::iconButton("##allsubtunes",
+                                justSongs ? Icon::JustSongs
+                                : modes.allSubtunes ? Icon::AllSubtunes
+                                                    : Icon::StartSubtune,
+                                modeSize, subtunesTip, modes.allSubtunes)) {
+            if (justSongs) {
+                modes.justSongs = false;
+            } else if (modes.allSubtunes) {
+                modes.allSubtunes = false;
+            } else {
+                modes.allSubtunes = true;
+                modes.justSongs = true;
+            }
         }
         if (modes != library.playModes) {
             commands.playModes = modes;

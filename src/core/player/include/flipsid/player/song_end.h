@@ -13,6 +13,7 @@
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace flipsid {
 
@@ -44,6 +45,10 @@ struct SongEndOptions {
     // At a subtune's end the tune's next subtune plays; false: the player stops there, as
     // after the last one (a playlist entry of one subtune, DESIGN §4.4).
     bool advanceSubtunes = true;
+    // Advancing and stepping (Next, Previous) pass over the subtunes known to be shorter
+    // than this (sound effects and jingles, skippedSubtunes()); 0: none. A subtune asked
+    // for by its number always plays.
+    std::uint32_t skipShorterThanMs = 0;
 
     bool operator==(const SongEndOptions&) const = default;
 };
@@ -59,6 +64,23 @@ enum class SongEndReason : std::uint8_t {
 // database by shared_ptr.
 using SongLengthLookup =
     std::function<std::optional<std::uint32_t>(std::string_view md5, std::uint32_t subtune)>;
+
+// Which of a tune's subtunes are sound effects or jingles to pass over (DESIGN §4.3, "Short
+// subtunes"): [s - 1] is true for a subtune whose length is known and under
+// skipShorterThanMs. None when that's 0, and none when every subtune would be: a tune of
+// nothing but effects is what the user asked for then. lengthMs gives a subtune's length
+// (1-based), nullopt when it isn't known: such a subtune is never passed over.
+std::vector<bool> skippedSubtunes(std::uint32_t subtunes, std::uint32_t skipShorterThanMs,
+                                  const std::function<std::optional<std::uint32_t>(std::uint32_t)>& lengthMs);
+// The same from a tune's lengths as the player has them (nullptr: none known): a default
+// length isn't a known one.
+std::vector<bool> skippedSubtunesOf(std::uint32_t subtunes, std::uint32_t skipShorterThanMs,
+                                    const std::vector<SubtuneLength>* lengths);
+// The subtune `step` (1 or -1) from `subtune` that isn't passed over, or 0 when there's
+// none that way. `subtune` itself may be one that is (picked by hand).
+std::uint32_t stepSubtune(std::uint32_t subtune, int step, const std::vector<bool>& skipped);
+// The subtune that plays after `subtune` when they advance, or 0 (the tune ends).
+std::uint32_t nextSubtune(std::uint32_t subtune, const std::vector<bool>& skipped);
 
 // The fade-out's gain for a frame `remaining` frames before the end (1 for the last one)
 // of a fade over fadeFrames: 1 before the fade, then falling as a square, which sounds more

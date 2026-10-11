@@ -311,6 +311,21 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         ImGui::SameLine();
         widgets::textDim(changed.fadeOutMs == 0 ? "off: tunes end at full volume"
                                                 : "over the end of every tune");
+
+        widgets::rowLabel("Skip shorter than", true);
+        int skip = static_cast<int>(settings.skipShorterSeconds);
+        ImGui::SetNextItemWidth(stepperWidth("600"));
+        if (ImGui::InputInt("##skipShorter", &skip, 1, 5)) {
+            changed.skipShorterSeconds =
+                static_cast<std::uint32_t>(std::clamp(skip, 0, static_cast<int>(maxSkipShorterSeconds)));
+            any |= changed.skipShorterSeconds != settings.skipShorterSeconds;
+        }
+        ImGui::SetItemTooltip("Sound effects and jingles: subtunes known to be shorter aren't played when a "
+                              "tune goes through its subtunes, and \"Add\" leaves them out unless you ask "
+                              "for all. One you pick yourself always plays. 0 turns it off.");
+        ImGui::SameLine();
+        widgets::textDim(changed.skipShorterSeconds == 0 ? "off: every subtune plays"
+                                                         : "seconds: shorter subtunes are passed over");
         ImGui::EndTable();
     }
 

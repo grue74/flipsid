@@ -327,8 +327,10 @@ bool Player::canStepSubtune(int step) const
     if (!s.tune) {
         return true; // still loading: the worker checks (StepSubtune)
     }
-    const std::uint32_t subtune = d.shared.workerStatus.read().subtune;
-    return step > 0 ? subtune < s.tune->subtunes : step < 0 && subtune > 1;
+    const auto status = d.shared.workerStatus.read();
+    return stepSubtune(status.subtune, step,
+                       skippedSubtunesOf(s.tune->subtunes, d.songEnd.skipShorterThanMs,
+                                       status.lengths.get())) != 0;
 }
 
 void Player::nextSubtune()

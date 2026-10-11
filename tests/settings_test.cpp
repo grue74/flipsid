@@ -78,7 +78,7 @@ Settings unusualSettings()
     s.fadeOutMs = 1500;
     s.playForever = true;
     s.playModes = {.shuffle = true, .repeat = RepeatMode::One, .stopAfterCurrent = true,
-                   .allSubtunes = false};
+                   .allSubtunes = false, .justSongs = false};
     s.playDropped = false;
     s.stereo = false;
     s.clock = ClockMode::Ntsc;

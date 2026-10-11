@@ -1100,8 +1100,22 @@ void Worker::finishSubtune(SongEndReason reason, const char* why, std::optional<
     // Either way a subtune plays from its start next.
     requestSidReset();
     if (endOptions_.advanceSubtunes && subtune_ < subtunes) {
-        replaceAt(subtune_ + 1, 0, hold, false);
-        return;
+        // The next one that isn't a sound effect or a jingle (SongEndOptions).
+        const std::vector<bool> skipped =
+            skippedSubtunesOf(subtunes, endOptions_.skipShorterThanMs, lengths_.get());
+        if (const std::uint32_t next = nextSubtune(subtune_, skipped); next != 0) {
+            if (next == subtune_ + 2) {
+                logInfo("Subtune %u is shorter than %u s: passed over", subtune_ + 1,
+                        endOptions_.skipShorterThanMs / 1000);
+            } else if (next != subtune_ + 1) {
+                logInfo("Subtunes %u to %u are shorter than %u s: passed over", subtune_ + 1, next - 1,
+                        endOptions_.skipShorterThanMs / 1000);
+            }
+            replaceAt(next, 0, hold, false);
+            return;
+        }
+        logInfo("The subtunes after %u are shorter than %u s: passed over", subtune_,
+                endOptions_.skipShorterThanMs / 1000);
     }
     // The last one (or any, when subtunes don't advance): stopped at its start, as after
     // stop(). Player::snapshot() sees endStops and takes the pause over.
@@ -1112,8 +1126,12 @@ void Worker::finishSubtune(SongEndReason reason, const char* why, std::optional<
 
 std::uint32_t Worker::stepSubtune(int step) const
 {
-    const std::int64_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
-    return static_cast<std::uint32_t>(std::clamp<std::int64_t>(std::int64_t{subtune_} + step, 1, subtunes));
+    // Past the sound effects and jingles, as advancing goes (SongEndOptions); with none
+    // that way, where it is.
+    const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
+    const std::uint32_t to = flipsid::stepSubtune(
+        subtune_, step, skippedSubtunesOf(subtunes, endOptions_.skipShorterThanMs, lengths_.get()));
+    return to != 0 ? to : subtune_;
 }
 
 std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const EngineSettings& settings,

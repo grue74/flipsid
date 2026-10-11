@@ -146,6 +146,37 @@ TEST_CASE("SilenceDetector: sound on any channel is sound")
     CHECK(detector.silentFrames() >= detectorRate);
 }
 
+TEST_CASE("skippedSubtunes: known short ones, never all, never the unknown")
+{
+    const std::vector<std::optional<std::uint32_t>> lengths = {120'000, 3'000, std::nullopt, 14'999, 15'000};
+    const auto lengthOf = [&](std::uint32_t s) { return lengths[s - 1]; };
+    CHECK(skippedSubtunes(5, 15'000, lengthOf) == std::vector<bool>{false, true, false, true, false});
+    CHECK(skippedSubtunes(5, 0, lengthOf) == std::vector<bool>(5, false));
+    CHECK(skippedSubtunes(5, 15'000, nullptr) == std::vector<bool>(5, false));
+    // A tune of nothing but effects: all of them play.
+    CHECK(skippedSubtunes(3, 15'000, [](std::uint32_t) { return std::optional<std::uint32_t>(2'000); }) ==
+          std::vector<bool>(3, false));
+    CHECK(skippedSubtunes(0, 15'000, lengthOf).empty());
+
+    const std::vector<bool> skipped = {false, true, false, true, true};
+    CHECK(nextSubtune(1, skipped) == 3);
+    CHECK(nextSubtune(2, skipped) == 3);
+    CHECK(nextSubtune(3, skipped) == 0); // only short ones are left: the tune ends
+    CHECK(nextSubtune(5, skipped) == 0);
+    // Next and Previous go the same way, from a passed-over one too.
+    CHECK(stepSubtune(3, -1, skipped) == 1);
+    CHECK(stepSubtune(4, -1, skipped) == 3);
+    CHECK(stepSubtune(1, -1, skipped) == 0);
+    CHECK(stepSubtune(2, 1, skipped) == 3);
+    CHECK(stepSubtune(3, 0, skipped) == 0);
+    // A default length isn't a known one.
+    const std::vector<SubtuneLength> asPlayed = {{60'000, LengthSource::Songlengths},
+                                                {3'000, LengthSource::Songlengths},
+                                                {3'000, LengthSource::Default}};
+    CHECK(skippedSubtunesOf(3, 15'000, &asPlayed) == std::vector<bool>{false, true, false});
+    CHECK(skippedSubtunesOf(3, 15'000, nullptr) == std::vector<bool>(3, false));
+}
+
 TEST_CASE("fadeOutGain: full until the fade, then down to nothing as a square")
 {
     CHECK(fadeOutGain(1000, 480) == 1.0f);

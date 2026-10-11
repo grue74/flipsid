@@ -310,6 +310,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = playback.boolean("playForever")) {
         s.playForever = *value;
     }
+    if (const auto value = playback.integer("skipShorterSeconds", 0, maxSkipShorterSeconds)) {
+        s.skipShorterSeconds = static_cast<std::uint32_t>(*value);
+    }
     if (const auto value = playback.boolean("shuffle")) {
         s.playModes.shuffle = *value;
     }
@@ -319,6 +322,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     }
     if (const auto value = playback.boolean("allSubtunes")) {
         s.playModes.allSubtunes = *value;
+    }
+    if (const auto value = playback.boolean("justSongs")) {
+        s.playModes.justSongs = *value;
     }
     if (const auto value = playback.boolean("playDropped")) {
         s.playDropped = *value;
@@ -450,10 +456,12 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     playback.integer("silenceSeconds", clampSeconds(s.silenceSeconds));
     playback.integer("fadeOutMs", std::min(s.fadeOutMs, maxFadeOutMs));
     playback.boolean("playForever", s.playForever);
+    playback.integer("skipShorterSeconds", std::min(s.skipShorterSeconds, maxSkipShorterSeconds));
     playback.boolean("shuffle", s.playModes.shuffle);
     playback.string("repeat", nameOf(repeatNames, s.playModes.repeat));
     playback.boolean("stopAfterCurrent", s.playModes.stopAfterCurrent);
     playback.boolean("allSubtunes", s.playModes.allSubtunes);
+    playback.boolean("justSongs", s.playModes.justSongs);
     playback.boolean("playDropped", s.playDropped);
     playback.string("clock", nameOf(clockNames, s.clock));
 

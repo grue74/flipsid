@@ -202,6 +202,8 @@ struct LibraryView {
     std::shared_ptr<const LikedSongs> liked;
     // What plays when Songlengths.md5 doesn't know a subtune (Settings).
     std::uint32_t defaultSongLengthMs = 3 * 60 * 1000;
+    // Subtunes known to be shorter are sound effects and jingles (Settings); 0: off.
+    std::uint32_t skipShorterMs = 0;
 };
 
 } // namespace flipsid::ui
