@@ -16,8 +16,9 @@ flipSID stands on a great deal of work by others.
 
 - The **High Voltage SID Collection** crew, past and present, for collecting,
   correcting and documenting more than 60,000 tunes, with their song lengths and STIL.
-- Everyone who measured the filter curves of their own SID chips for Antti Lankila's
-  resid-fp; flipSID's chip presets carry their names.
+- **Stone Oakvalley**, for SOASC: recordings of the collection from real chips, which
+  flipSID's emulation was compared against.
+- **Bob Yannes** and the MOS Technology team, for the SID itself.
 
 **SID emulation**
 
@@ -28,9 +29,15 @@ flipSID stands on a great deal of work by others.
   from.
 - **Ken Händel**, for JSIDPlay2.
 - The **VICE** team, whose C64 emulation libsidplayfp builds on.
+- **Alankila**, **Grue**, **KruLLo**, **Lord Nightmare**, **Nata**, **Trurl** and
+  **ZrX**, who measured the filter curves of their own SID chips; flipSID's chip presets
+  carry their names.
+- **Jens-Christian Huus**, for DeepSID: inspiration, and ideas for the filter.
 
 **Real SID hardware**
 
+- **Grue**, for important background information and feedback, and for lending the
+  HardSID 4U that flipSID's driver was developed and tested on.
 - **Gideon Zweijtzer**, for the Ultimate cartridges and the Ultimate 64, and everyone
   who contributes to their firmware.
 - **Sandor Téli**, for the HardSID client library, and **Ken Händel**, for its Java and
