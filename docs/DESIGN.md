@@ -60,7 +60,8 @@ ported files keep their upstream copyright headers) **[PROPOSED]**. No copyright
 line yet **[OPEN]**. A third-party notices file (SDL: zlib; ImGui, ImPlot, yyjson,
 libebur128: MIT; miniaudio: MIT-0; the fonts: OFL; the measured filter curves' credits,
 §5.7; libusb: LGPL-2.1-or-later, for the Linux and Windows builds once USB SID output
-is built, §7.3: the macOS build doesn't link it) comes with
+is built, §7.3: the macOS build doesn't link it; libarchive: BSD-2-Clause and liblzma:
+0BSD, §8.1) comes with
 packaging (M6, #243).
 
 ### 2.1 Audio output library
@@ -227,6 +228,11 @@ recording feature (§8) will need.
   scripts, with its wrapper `lib/cmake/libusb/` (#291). Since 2026-10-10 only the Linux
   and Windows builds of `flipsid::hardsid` link it: macOS uses IOKit directly (§7.3,
   §10). The library is still compiled on macOS, unused.
+  Approved for unpacking HVSC (§8.1; user decision, 2026-10-11): libarchive 3.8.9 (tag
+  `v3.8.9`, commit `27cbc78`) and xz 5.8.4 for liblzma (tag `v5.8.4`, commit `d3e650e`),
+  in `lib/libarchive/` and `lib/xz/` and in both fetch scripts, from upstream until the
+  mirrors `extlib/libarchive` and `extlib/tukaani-project-xz` have content. About 160 KB
+  per architecture for the 7z reader (§8.1).
 - Each library has one tracked wrapper `lib/cmake/<lib>/CMakeLists.txt` that defines a
   static or interface target (`ext::<lib>`). The clones in `lib/<name>/` are never modified.
 - **libsidplayfp and libresidfp use autotools**, so they get their own CMake build: their
@@ -2122,6 +2128,88 @@ state button like shuffle/repeat, disables both the length and silence limits.
 Editing: set the length from the current play position, type it in, or clear it.
 Individual subtunes can be edited. *Future:* export entries in the format used for HVSC
 submissions.
+
+#### Short subtunes: sound effects and jingles (#330, 2026-10-11)
+
+User request. Game tunes carry their effects and jingles as subtunes of a few seconds.
+One setting keeps them out of the way.
+
+- **Settings ▸ Song ends ▸ Skip shorter than** (`playback.skipShorterSeconds`, 0–600,
+  0: off). **Default 15 s [PROPOSED]**: the user's guess was "a few seconds" for effects
+  and "up to maybe 30" for jingles; 15 passes over nearly all effects and the short
+  jingles without taking real short tunes. Not measured on HVSC.
+- **Which subtunes** (`skippedSubtunes()`, `player/song_end.h`, one rule for the player
+  and the menus): those whose length is **known** (the entry's, the user's, or
+  Songlengths') and under the limit. A subtune of unknown length never is. When every
+  subtune of a tune would be, none is: a tune of nothing but effects is what was asked
+  for.
+- **Playing**: when a tune goes through its subtunes, advancing passes over them
+  (`SongEndOptions::skipShorterThanMs`, `stepSubtune()`); when only short ones are left
+  the tune ends there. **Next and Previous pass over them too** (user decision,
+  2026-10-11: on Commando, 3:57 1:02 and 17 effects, Next stops at subtune 2), and are
+  disabled when there's none that way. **Only a subtune picked by its number always
+  plays**: the start subtune, Play Subtune, and a playlist's subtune entries. From such
+  a one, Next and Previous go to the nearest that isn't short.
+- **The mode button** (same decision): the transport's "All subtunes" button has three
+  states and goes round like Repeat: **Just songs** (the default) → **All subtunes** →
+  **Start subtune only**. `PlayModes::justSongs` (`playback.justSongs`, default on)
+  beside `allSubtunes`; the limit stays in Settings, and with the limit at 0 the button
+  has the two old states. Each state has its own icon (a list; the list with its middle
+  row a lone dot; one row). The menus that add subtunes don't follow the button: they
+  offer both sets either way.
+- **Adding**: the item nearest the click is the tune's subtunes without the short ones,
+  when it has any ("Add 9 Subtunes to Active Playlist", with the hint "0:15 and
+  longer"); "Add All 11 Subtunes…" follows. A tune with none short has the "All" item
+  alone, as before. A plain drop on a playlist's tab or Browser row adds without the
+  short ones too.
+- **The menus' names and order** (same request): the playlist in front is the "Active
+  Playlist", and the submenu for another playlist says what it adds.
+  - Tune (Browser, Search): Add 9 Subtunes to Active Playlist · Add All 11 Subtunes to
+    Active Playlist · Add Start Subtune (#1) to Active Playlist · Add Subtune to Active
+    Playlist ▸ · Add 9 Subtunes to ▸ · Add All 11 Subtunes to ▸. One subtune: Add to
+    Active Playlist · Add to ▸.
+  - Folder: Add Subtunes of N Tunes to Active Playlist ("0:15 and longer") · Add All
+    Subtunes of N Tunes to Active Playlist · Add Start Subtunes of N Tunes to Active
+    Playlist · Add Subtunes to ▸ · Add All Subtunes to ▸. No counts of subtunes there:
+    counting would walk the folder every frame the menu is open.
+  - The drop popup: N Subtunes ("0:15 and longer") · All N Subtunes · Start Subtune (#k)
+    · Subtune ▸; several tunes: Subtunes (n) · All Subtunes (n) · Start Subtunes Only
+    (n).
+  - Liked Songs and playlist entries (one song each): Add to Active Playlist · Add to ▸.
+- **Not done**: no separate limits for effects and jingles (one number); no mark on a
+  skipped subtune in the lists; the Like menu doesn't use it.
+- Checked 2026-10-11 on Pac-Land (subtunes 0:03, 0:12, 0:23, …) with the debug action
+  `play:`: subtune 1 played, subtune 2 was passed over, subtune 3 played. On Commando,
+  `next` went 1 → 2 and then did nothing, `previous` went back to 1. The menus and the
+  mode button weren't driven. Tests: `tests/player_song_end_test.cpp`.
+
+#### Detected lengths and loops (#331, #332, 2026-10-11) **[PROPOSED]**
+
+Not built. Tunes outside Songlengths (new releases, the user's own files) only have the
+default length and silence detection.
+
+- **HVSC's own detector isn't used.** Songlengths was first generated by `sidld` 1.0.1,
+  the "Song-Lengths Detector" from the SIDPLAY home page, released under the GPL (the
+  version isn't stated on the page). It builds on libsidplay 1 (≥ 1.36.55) and handles
+  PSID only; its page calls it experimental and "not 100% accurate", and the database
+  has been corrected by hand since. The tarball wasn't found (not in the Wayback
+  Machine, 2026-10-11), so its licence file and code are unread. By a second-hand
+  account (sidplay2's maintainer, 2007) it watches RAM accesses for reuse and plays past
+  the end. A second, 20-year-old emulator beside libsidplayfp 3.x isn't worth it.
+- **A detector of our own** (#331, a spike first): run the tune through libsidplayfp
+  with no audio output and look for an end by silence (all gates off or volume zero for
+  some seconds) and for a loop, the point where the stream of SID register writes starts
+  repeating. It reports the **loop start** (the intro's length) and the **loop length**.
+  The spike compares it with Songlengths over a few hundred tunes; its speed and hit
+  rate are unmeasured. Random numbers, digis and tunes that never repeat exactly are
+  expected to defeat it.
+- **In the app**, if the spike holds up: on a background thread, results in a
+  "detected" store that ranks below the user's lengths and Songlengths and above the
+  default, shown as an estimate.
+- **Lengths as loops** (#332, user idea): where a length override is set, a number of
+  loops can be chosen beside a time: `intro + loops × loop length`. What is stored (the
+  count or the time), how it reads in `songlengths.user.md5` and in playlists for other
+  players, and a default loop count for tunes with no length are undecided. **[OPEN]**
 
 #### The user's lengths as built (#143, 2026-10-10)
 
@@ -6032,15 +6120,12 @@ replay" isn't among them any more: the running gate does it in the first version
   from the library. It's read-only, and "Convert to normal playlist" freezes it. Shared
   smart playlists resolve against the recipient's HVSC. The UI (how it looks different,
   how its query is edited) needs design. **[OPEN]**
+- **Detected song lengths and loops** (#331, #332, §4.3): a detector of our own for tunes
+  outside Songlengths, and length overrides as a number of loops. **[PROPOSED]**
 - **Export to WAV/FLAC** (#180): render tunes or whole playlists to files.
 - **Export to compressed formats** (#252): MP3, AAC, ALAC, AIFF or others, the formats
   TBD. Each encoder is weighed for licence and size (AAC has no free encoder on Linux).
-- **HVSC download and update** (#181): fetch HVSC and apply `#NN` update packages in the
-  app, over HTTPS from the official archives, not rsync (Windows has none, and no system
-  tools). The hvsc.brona.dk mirror serves the archives over plain HTTP too (checked
-  2026-10-08); the others redirect to HTTPS. HTTPS is proposed through the OS (WinHTTP,
-  NSURLSession; libcurl loaded at run time or static mbedTLS on Linux), not a bundled
-  TLS library (§10). Unzip is a new dependency (miniz?). **[OPEN]**
+- **HVSC download and update** (#181): the plan is §8.1. **[PROPOSED]**
 - **Per-voice mute/solo** (#258) with libsidplayfp's own `mute(sid, voice, on)`, so no
   library patch. Our reSID and Lankila builders still have to be checked for it.
 - **Research: the filter off while seeking** (#259): forward seeks fast-forward at about
@@ -6087,6 +6172,136 @@ replay" isn't among them any more: the running gate does it in the first version
     silence (cable or device problem).
   - Unattended batch runs: progress, retry on failure, a resume point, and a log of what
     was recorded.
+
+### 8.1 HVSC download and update (#181) **[PROPOSED]**
+
+A plan, 2026-10-11; nothing is built. Findings are from hvsc.brona.dk and HVSC #85 that
+day.
+
+**What HVSC publishes**
+
+| | #85 |
+|---|---|
+| Full release | `HVSC_85-all-of-them.7z`, 84.8 MB; `.rar`, 101.8 MB. **No zip since #74** |
+| Update from #84 | `HVSC_Update_85.7z`, 3.5 MB: 587 new and 43 fixed files, `DOCUMENTS/`, the script `Update85.hvs` and a Windows `update.exe` |
+| Unpacked | 376 MB, 61,324 files, under one `C64Music/` folder |
+| 7z methods | solid, 2 blocks: LZMA with a **340 MB dictionary** + BCJ2 (the SIDs), PPMd order 11 with 256 MB (the documents) |
+| Version check | `DOCUMENTS/hv_sids.txt`, 37 bytes, "Release 85" (served unpacked by hvsc.de and brona.dk) |
+| Server | `Accept-Ranges: bytes` (resuming works), HTTPS and plain HTTP |
+
+The 7z command-line tool tested the full archive in 5 s with 537 MB peak memory (an M-series
+Mac). No checksum or signature is published that we found; 7z's own CRC32 per file catches
+a broken download, not a forged one.
+
+**Decisions** (the user's, 2026-10-11, unless marked)
+
+1. **Always the full release, never the update packages.** An update means running HVSC's
+   script language (`Update85.hvs` has MOVE, REPLACE and DELETE blocks and edits of SID
+   headers: TITLE, RELEASED, SONGS, SPEED, SIDMODEL, INITPLAY) on a tree that must be
+   exactly the previous version. The full archive is 85 MB twice a year, needs no
+   interpreter, and repairs a damaged collection as a side effect.
+2. **Unpacking 7z: libarchive**, tested 2026-10-11 on the real #85 archive.
+   - **The LZMA SDK's ready-made C reader doesn't open it.** Built from SDK 25.01 with
+     PPMd on (`Z7_PPMD_SUPPORT`, off by default), it unpacks the documents block and
+     then stops with "decoder doesn't support this archive": HVSC's SID block is LZMA
+     followed by BCJ2 with BCJ2's three side streams stored raw (2 coders, 4 pack
+     streams), and the reader knows BCJ2 only in 7-Zip's standard 4-coder layout. The
+     sample reader is 91 KB.
+   - **libarchive opens it.** macOS's `bsdtar` (libarchive 3.7.4 with liblzma 5.4.3)
+     unpacked all 61,324 files in 14 s with 451 MB peak memory; Commando's MD5 matched
+     the local copy. It is BSD-2-Clause, reads the format at a high level (open, next
+     entry, read data), and would also read a zip or a tar if HVSC changed its packing
+     again, as it did at #75.
+   - The price: two dependencies, libarchive (BSD-2-Clause) and **liblzma** from xz
+     (0BSD), which its 7z reader needs for LZMA.
+   - **Size, measured 2026-10-11** (user decision the same day: go with libarchive):
+     libarchive 3.8.9 and liblzma 5.8.4 as static libraries with every option off, and a
+     test program that enables only the 7z reader, `-O2`, dead-stripped and stripped,
+     against an empty program: **+169 KB on arm64, +155 KB on x86_64** (code 97 KB,
+     tables 31 KB on arm64), so about 0.32 MB on the universal macOS binary (4.65 MB in
+     Release today). Only what the 7z reader reaches is linked: the libraries
+     themselves are 1.2 MB and 0.2 MB. Windows and Linux aren't measured. The test
+     program read #85 in full (61,326 entries, 375,754,138 bytes, as 7z lists it) in
+     6.5 s with 434 MB peak memory.
+   - **In `lib/` since 2026-10-11** (`lib/cmake/xz`, `lib/cmake/libarchive`): both are
+     built by their own CMake with everything optional off, as SDL3 is; liblzma with
+     decoders only. CMake's `FindLibLZMA` wants a built library with encoders (without
+     it libarchive turns LZMA off, and the reader says "LZMA codec is unsupported"), so
+     the wrapper gives it the answers and our `liblzma` target. libarchive's configure
+     checks add about a minute to the first configure of a build directory. Built on
+     macOS only; **Linux and Windows are unverified**.
+   - **The unpacker as built** (`src/hvsc`, `hvsc/unpack.h`): `unpackArchive(archive,
+     into, progress)` enables only the 7z reader, writes plain files and folders with
+     our own code (no links, nothing of libarchive's disk writer), refuses a name that
+     leads out of the folder (`safeEntryPath()`: absolute, `..`, a drive or stream
+     colon, control characters), and stops when the progress function says so. Progress
+     is files and bytes written and how far the reader is into the archive, which on
+     #85 only moves forward and ends at 83.9 of 84.8 MB (the headers are at the end).
+     On #85 in a Debug build: 61,324 files, 375,754,138 bytes, 22.6 s with the writing
+     and the deleting afterwards, 470 MB peak memory. Tests: `hvsc_unpack_test.cpp` on
+     an 870-byte hand-made archive packed the same way (PPMd, and LZMA with BCJ2's side
+     streams raw), a damaged and a cut one, cancelling; a real release when
+     `FLIPSID_HVSC_ARCHIVE` names one.
+   - The other route, kept as the fallback: the SDK's primitives (`LzmaDec`, `Bcj2Dec`,
+     `Ppmd7Dec`, its header parser) with a folder decoder of our own for this layout,
+     about 300 lines and 90 KB. Smaller, but it is the low-level code we'd rather not
+     own, and it breaks when HVSC's packer settings change.
+   - Out: miniz (no zip), RAR (unrar's licence isn't GPL compatible), system tools (the
+     project rules them out; Windows' and Linux's vary).
+3. **Transport: plain HTTP** (user decision, 2026-10-11: "no need to complicate with
+   https"). hvsc.brona.dk, which the official site's downloads point to (the user's
+   finding), serves the archives over plain HTTP (checked: 200 with `Content-Length`
+   and ranges). Our own HTTP client (`ultimate/http.h`, #266) does it on all three
+   platforms once it can write a body to a file, ask for a range and follow a redirect.
+   Known and accepted: nothing checks who sent the file (7z's CRCs catch damage, not
+   forgery), and the host may drop plain HTTP one day; HTTPS through the OS is the
+   answer then, not before.
+4. **The source**: hvsc.brona.dk, the address in the settings file so it can change
+   without a new build.
+5. **A first-start dialog**: "Where are your SID files?" with two ways on.
+   - **Use a folder I have**: pick an HVSC or any folder of SIDs. A folder without
+     HVSC's metadata (`DOCUMENTS/Songlengths.md5`, `STIL.txt`) gets a warning that says
+     what will be missing (song lengths, STIL texts, HVSC paths), and can be used anyway.
+   - **Download HVSC**: flipSID's own folder in the user data directory is suggested,
+     and the user can pick another.
+   - It also asks whether to **check for new HVSC releases** (ticked by default), and can
+     be skipped: the app works without a collection.
+6. **Replacing safely, and what is kept.** Before an update the window says, in these
+   words or close: everything in HVSC's own folders (`DEMOS`, `GAMES`, `MUSICIANS`,
+   `DOCUMENTS`, `update`) and HVSC's files in the root is replaced; every other folder
+   and file in the root is kept as it is. A file the user put **inside** one of HVSC's
+   folders is replaced with the rest, which the text says too. It also says how much
+   space is needed (about 850 MB at the peak for #85: old 376 + new 376 + archive 85)
+   and doesn't start without it. Steps: download to `HVSC_NN.7z.part` (resumable),
+   unpack into a temporary folder beside the target, check the file count and CRCs, then
+   swap HVSC's folders one by one (old ones renamed aside, deleted at the end). A
+   failure at any step leaves the old collection playing.
+7. **The user's data is outside the collection** already (lengths, overrides, playlists,
+   likes: found by MD5), so a new release can't lose it.
+8. **Checking for a new release**: asked at the first start (decision 5), changeable in
+   Settings. When on: at startup, at most once a week, only `hv_sids.txt` (37 bytes) is
+   fetched, and "HVSC #86 is available" shows in the status bar. A button checks on
+   demand. Nothing is downloaded without a click.
+9. **UI**: its own **HVSC updater window** (an ImGui window, File ▸ HVSC…): installed
+   version, the check, what will be replaced and kept, the space needed, progress (MB,
+   then files unpacked) and Cancel. Playing goes on meanwhile. Settings ▸ Library shows
+   the version and opens it; the empty Browser offers the first-start dialog again.
+   Afterwards the usual rescan.
+
+**Work, as tasks** (about 34 h; #181 is the umbrella)
+
+| Part | Hours |
+|---|---|
+| libarchive and liblzma in `lib/`, 7z reader only, binary size: **done on macOS**; Linux and Windows builds to check | 4 |
+| HTTP client: body to a file, ranges and resume, redirects, progress | 5 |
+| The unpacker with progress and cancel, tests on a small hand-made archive: **done** | 6 |
+| Install and replace: temporary tree, checks, swap, disk space, kept folders | 6 |
+| First-start dialog, folder check and warning, the release check and its setting | 5 |
+| Updater window, Settings line, status bar notice | 6 |
+| Hand test on the three platforms | 2 |
+
+`lib/fetch_externals` takes libarchive and xz from upstream (github.com): the `extlib`
+mirrors `libarchive` and `tukaani-project-xz` exist but were empty on 2026-10-11.
 
 ## 9. Far-future features (sparsely defined)
 
@@ -6571,9 +6786,6 @@ most worth a look. Each names the section with the details.
 
 **Build, size and platforms**
 
-- **HTTPS** (#181): the LAN client (#266) is plain HTTP. For HVSC downloads: OS-native
-  HTTPS (WinHTTP, NSURLSession, and on Linux libcurl at run time or static mbedTLS), or
-  plain HTTP from hvsc.brona.dk. **[OPEN]**
 - Size budget per architecture or per shipped file: the universal macOS binary was 5.50 MB
   in M1 and 7.80 MB on 2026-10-06 before the Lankila UI (arm64 now 3.72 MB, x86_64 about
   4.1 MB) (§2.5). **[OPEN]**
@@ -6678,6 +6890,7 @@ most worth a look. Each names the section with the details.
   playlist entries, tune assignments and live switching (§4.2). **[PROPOSED]**
 - A chip override plays that chip's default profile (§4.4 "Overrides"), the user's
   choice 2026-10-10, over the same profile with its chip switched.
+- "Skip shorter than" defaults to 15 s (§4.3 "Short subtunes"). **[PROPOSED]**
 - `songlengths.user.md5` filling in the subtunes the user didn't set and marking the
   user's with a `; user` comment (§4.3). **[PROPOSED]**
 - Chip, profile and clock everywhere are per tune (SID file), never per subtune; only

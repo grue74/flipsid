@@ -7,3 +7,8 @@ original resid-fp, the Lankila engine (cmake/residfp-2011/).
 libusb is at v1.0.30 and built by our own wrapper (cmake/libusb/), not by its autotools,
 Xcode or MSBuild projects: static, logging off, with one hand-written config.h for all
 platforms (cmake/libusb/generated/). It is LGPL-2.1-or-later, for USB SID devices.
+
+libarchive (v3.8.9, BSD-2-Clause) and xz (v5.8.4, for liblzma, 0BSD) unpack HVSC's 7z
+releases (cmake/libarchive/, cmake/xz/). Both are built by their own CMake with everything
+optional off; only libarchive's 7z reader is used, and the linker drops the rest. They come
+from upstream (github.com) until they are mirrored in extlib.

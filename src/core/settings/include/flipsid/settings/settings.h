@@ -178,6 +178,9 @@ struct UsbSidDefaultCheck {
 };
 UsbSidDefaultCheck checkUsbSidDefault(const UsbSidDeviceSettings& device, UsbSidDefaultCase which);
 
+// Settings::skipShorterSeconds' default: over most effects and jingles, under most tunes.
+inline constexpr std::uint32_t defaultSkipShorterSeconds = 15;
+
 struct Settings {
     static constexpr int schemaVersion = 1;
 
@@ -205,6 +208,10 @@ struct Settings {
     std::uint32_t silenceSeconds = 3;                  // this much silence ends such a tune; 0: off
     std::uint32_t fadeOutMs = 0;                       // a fade-out over a tune's last ms; 0: none
     bool playForever = false;                          // neither of them ends a tune
+    // Subtunes known to be shorter than this are sound effects and jingles: passed over
+    // when a tune plays through its subtunes, and left out of the default "add" (DESIGN
+    // §4.3, "Short subtunes"). 0: off.
+    std::uint32_t skipShorterSeconds = defaultSkipShorterSeconds;
     PlayModes playModes;                               // the playlist's (DESIGN §5.2)
     // PAL or NTSC forced on every tune; Auto follows the header, with profiles.json's
     // preferred clock when it doesn't say (DESIGN §4.2: a profile's before #241).
@@ -252,6 +259,7 @@ struct Settings {
 inline constexpr std::uint32_t minSongLengthMs = 1000;
 inline constexpr std::uint32_t maxSongLengthMs = 24 * 60 * 60 * 1000;
 inline constexpr std::uint32_t maxSilenceSeconds = 600;
+inline constexpr std::uint32_t maxSkipShorterSeconds = 600;
 inline constexpr std::uint32_t maxFadeOutMs = 30 * 1000;
 inline constexpr std::uint32_t minPlayingFps = 1;
 inline constexpr std::uint32_t maxPlayingFps = 60;

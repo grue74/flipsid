@@ -700,12 +700,13 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         const PlayModes was = settings_.playModes;
         settings_.playModes = *c.playModes;
         settingsChanged();
-        logInfo("playlist: shuffle %s, repeat %s, stop after the entry %s, all subtunes %s",
+        logInfo("playlist: shuffle %s, repeat %s, stop after the entry %s, all subtunes %s, just songs %s",
                 c.playModes->shuffle ? "on" : "off",
                 c.playModes->repeat == RepeatMode::All   ? "all"
                 : c.playModes->repeat == RepeatMode::One ? "one"
                                                          : "off",
-                c.playModes->stopAfterCurrent ? "on" : "off", c.playModes->allSubtunes ? "on" : "off");
+                c.playModes->stopAfterCurrent ? "on" : "off", c.playModes->allSubtunes ? "on" : "off",
+                c.playModes->justSongs ? "on" : "off");
         const auto playing = playlistOf(playingPlaylist_);
         if (was.shuffle != settings_.playModes.shuffle && playing) {
             // A new order from what plays.
@@ -719,6 +720,8 @@ void App::applyPlaylistCommands(const ui::Commands& c)
                                       *playingEntry_ < playing->entries.size() &&
                                       playing->entries[*playingEntry_].subtune != 0;
             advanceSubtunes_ = !subtuneEntry && settings_.playModes.allSubtunes;
+            applySongEnd();
+        } else if (was.justSongs != settings_.playModes.justSongs) {
             applySongEnd();
         }
         scheduler_.requestFrame();

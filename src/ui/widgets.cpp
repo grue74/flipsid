@@ -206,12 +206,22 @@ void drawIcon(Icon icon, ImVec2 min, ImVec2 max, ImU32 color)
         draw->AddRectFilled(ImVec2(c.x + s * 0.2f, c.y - s * 0.7f), ImVec2(c.x + s * 1.4f, c.y + s * 0.5f),
                             color);
         break;
-    case Icon::AllSubtunes: {
-        // A list, each row led by a dot: every subtune in turn.
+    case Icon::AllSubtunes:
+    case Icon::JustSongs:
+    case Icon::StartSubtune: {
+        // A list, each row led by a dot: every subtune in turn. Just the songs: the short
+        // row between them is left out, its dot alone. The start subtune: one row.
         const float line = std::max(1.0f, s * 0.3f);
+        int row = 0;
         for (const float y : {c.y - s * 0.8f, c.y, c.y + s * 0.8f}) {
+            const bool middle = row++ == 1;
+            if (icon == Icon::StartSubtune && !middle) {
+                continue;
+            }
             draw->AddCircleFilled(ImVec2(c.x - s * 1.1f, y), line * 0.9f, color);
-            draw->AddLine(ImVec2(c.x - s * 0.55f, y), ImVec2(c.x + s * 1.3f, y), color, line);
+            if (icon != Icon::JustSongs || !middle) {
+                draw->AddLine(ImVec2(c.x - s * 0.55f, y), ImVec2(c.x + s * 1.3f, y), color, line);
+            }
         }
         break;
     }

@@ -37,6 +37,9 @@ REM USB access for the HardSID 4U (DESIGN 7.3).
 call :clone libusb        git@gitlab.com:dahliazone/pc/extlib/libusb.git               v1.0.30
 call :clone doctest       git@gitlab.com:dahliazone/pc/extlib/doctest.git              v2.5.2
 call :clone trompeloeil   git@gitlab.com:dahliazone/pc/extlib/trompeloeil.git          v49
+REM Unpacking HVSC's 7z releases (DESIGN 8.1). Upstream until they are mirrored in extlib.
+call :clone libarchive    https://github.com/libarchive/libarchive.git                 v3.8.9
+call :clone xz            https://github.com/tukaani-project/xz.git                    v5.8.4
 
 IF !failed! GTR 0 (
 	echo flipSID: !failed! fetch^(es^) FAILED 1>&2
@@ -73,7 +76,7 @@ exit /b 0
 
 :check
 set missing=0
-for %%D in (SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil) do (
+for %%D in (SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil libarchive xz) do (
 	IF NOT EXIST "%%D\.git" (
 		echo missing: lib/%%D 1>&2
 		set /a missing+=1

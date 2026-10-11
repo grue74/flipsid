@@ -5,6 +5,55 @@
 
 namespace flipsid {
 
+std::vector<bool> skippedSubtunes(std::uint32_t subtunes, std::uint32_t skipShorterThanMs,
+                                  const std::function<std::optional<std::uint32_t>(std::uint32_t)>& lengthMs)
+{
+    std::vector<bool> skipped(subtunes, false);
+    if (skipShorterThanMs == 0 || !lengthMs) {
+        return skipped;
+    }
+    bool all = subtunes != 0;
+    for (std::uint32_t s = 1; s <= subtunes; ++s) {
+        const auto ms = lengthMs(s);
+        skipped[s - 1] = ms && *ms < skipShorterThanMs;
+        all = all && skipped[s - 1];
+    }
+    if (all) {
+        skipped.assign(subtunes, false);
+    }
+    return skipped;
+}
+
+std::vector<bool> skippedSubtunesOf(std::uint32_t subtunes, std::uint32_t skipShorterThanMs,
+                                    const std::vector<SubtuneLength>* lengths)
+{
+    return skippedSubtunes(subtunes, skipShorterThanMs, [lengths](std::uint32_t s) {
+        const bool known = lengths && s <= lengths->size() &&
+                           (*lengths)[s - 1].source == LengthSource::Songlengths;
+        return known ? std::optional<std::uint32_t>((*lengths)[s - 1].ms) : std::nullopt;
+    });
+}
+
+std::uint32_t stepSubtune(std::uint32_t subtune, int step, const std::vector<bool>& skipped)
+{
+    if (step == 0) {
+        return 0;
+    }
+    const std::int64_t by = step > 0 ? 1 : -1;
+    for (std::int64_t s = std::int64_t{subtune} + by; s >= 1 && s <= static_cast<std::int64_t>(skipped.size());
+         s += by) {
+        if (!skipped[static_cast<std::size_t>(s - 1)]) {
+            return static_cast<std::uint32_t>(s);
+        }
+    }
+    return 0;
+}
+
+std::uint32_t nextSubtune(std::uint32_t subtune, const std::vector<bool>& skipped)
+{
+    return stepSubtune(subtune, 1, skipped);
+}
+
 float fadeOutGain(std::uint64_t remaining, std::uint64_t fadeFrames) noexcept
 {
     if (fadeFrames == 0 || remaining >= fadeFrames) {

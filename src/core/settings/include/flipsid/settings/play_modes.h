@@ -20,6 +20,9 @@ struct PlayModes {
     RepeatMode repeat = RepeatMode::Off;
     bool stopAfterCurrent = false; // "play single": stop when this entry ends
     bool allSubtunes = true;       // a whole tune plays all its subtunes, else its start one
+    // Going through a tune's subtunes passes over its sound effects and jingles, the ones
+    // shorter than Settings::skipShorterSeconds (DESIGN §4.3, "Short subtunes").
+    bool justSongs = true;
 
     bool operator==(const PlayModes&) const = default;
 };

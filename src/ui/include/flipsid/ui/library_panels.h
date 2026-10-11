@@ -48,6 +48,13 @@ std::string subtuneLabel(const library::LibraryIndex* index, const library::Md5&
 
 // Every subtune of a tune, in order: what adding a whole tune to the playlist adds.
 std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t songs);
+// The same without its sound effects and jingles (DESIGN §4.3 "Short subtunes"): the
+// subtunes known to be shorter than LibraryView::skipShorterMs, by the length each plays
+// for everywhere. All of them when that's off, when the collection doesn't have the tune,
+// or when it would leave none. What "add" does unless all are asked for.
+std::vector<PlaylistEntry> songSubtunes(const LibraryView& library, const PlaylistEntry& tune, std::uint32_t songs);
+// "0:15 and longer": what such an item leaves in, for its hint. Empty when it's off.
+std::string skipHint(const LibraryView& library);
 
 // A playlist entry for a tune of the index (subtune 0: the whole tune, which is how drags
 // carry it until the playlist decides), with its paths and names as hints; and one for a
@@ -80,15 +87,17 @@ std::vector<PlaylistEntry>& draggedTunes();
 void dragTunes(const std::function<std::vector<PlaylistEntry>()>& entries, const char* label);
 
 // In a drop target over a playlist (a tab, its Browser row): dragged tunes are added to
-// it, whole ones as all their subtunes (the index says how many; without it, one); rows of
-// another playlist are copied, or moved with Shift.
-void acceptPlaylistDrop(const std::string& id, const library::LibraryIndex* index, Commands& commands);
+// it, whole ones as their subtunes without the short ones (songSubtunes(); the index says
+// how many there are; without it, one); rows of another playlist are copied, or moved
+// with Shift.
+void acceptPlaylistDrop(const std::string& id, const LibraryView& library, Commands& commands);
 
-// The "Add to" submenu: every playlist but Liked Songs (its item is Like) and `except`,
-// then New Playlist, each taking what `entries` gives. Returns what was picked.
+// The "Add to" submenu (`label`: "Add 9 Subtunes to" where it's several): every playlist
+// but Liked Songs (its item is Like) and `except`, then New Playlist, each taking what
+// `entries` gives. Returns what was picked.
 std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
                                               const std::function<std::vector<PlaylistEntry>()>& entries,
-                                              std::string_view except = {});
+                                              std::string_view except = {}, const char* label = "Add to");
 
 // A whole playlist's menu items, for its tab and its Browser row: "Add to" another playlist
 // (all its entries) and Remove Duplicates (but Liked Songs has none).
@@ -156,11 +165,13 @@ void resetEverywhere(const LibraryView& library, std::span<const TuneRef> tunes,
 void showMenu(const LibraryView& library, const library::Md5& md5, std::string_view hvscPath,
               ShowRequests& show);
 
-// The "Add to Playlist" items of a tune's menu: one item for a tune with one subtune; for
-// more, all its subtunes, its start one, or one picked from a submenu. Returns what was
-// picked: for the playlist in front (PlaylistAdd::playlist empty).
-std::optional<PlaylistAdd> addToPlaylistMenu(const library::LibraryIndex& index,
-                                             std::uint32_t tune);
+// The "Add" items of a tune's menu (Browser, Search). One subtune: "Add to Active
+// Playlist" and "Add to >". More: first its subtunes without the short ones ("Add 9
+// Subtunes to Active Playlist", when some are left out), then all of them, its start one,
+// one picked from a submenu, and the same choice for another playlist ("Add 9 Subtunes to
+// >", "Add All 11 Subtunes to >"). Returns what was picked; PlaylistAdd::playlist is
+// empty for the playlist in front.
+std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::uint32_t tune);
 
 // The "Like" item of a tune's context menu (Liked Songs, DESIGN §4.4): a toggle for a tune
 // with one subtune, else a submenu with one per subtune. `file` is where it plays from
@@ -215,7 +226,8 @@ private:
     // the playlist to ask about), or as entries: all their subtunes, or each one's start
     // subtune; and every liked song shown.
     std::vector<PlaylistEntry> folderTunes(std::uint32_t folder) const;
-    std::vector<PlaylistEntry> folderEntries(std::uint32_t folder, bool allSubtunes) const;
+    enum class FolderAdd : std::uint8_t { Songs, All, Starts }; // without the short ones, all, start ones
+    std::vector<PlaylistEntry> folderEntries(std::uint32_t folder, FolderAdd which) const;
     std::vector<PlaylistEntry> likedEntries() const;
     // Where a liked song plays from: the collection's file, else the one it was liked from.
     std::string likedFile(std::uint32_t song) const;

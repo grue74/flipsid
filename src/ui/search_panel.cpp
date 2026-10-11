@@ -952,13 +952,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 if (ImGui::MenuItem("Play", "Enter", false, playable)) {
                     play(r, commands);
                 }
-                if (auto add = addToPlaylistMenu(index, shown_->hits[r].tune)) {
-                    commands.addToPlaylist = std::move(add);
-                }
-                if (auto add = addToPlaylistsMenu(*library_, [&] {
-                        return allSubtunes(playlistEntry(index, shown_->hits[r].tune, 0),
-                                           std::max<std::uint32_t>(tune.songs, 1));
-                    })) {
+                if (auto add = addToPlaylistMenu(*library_, shown_->hits[r].tune)) {
                     commands.addToPlaylist = std::move(add);
                 }
                 showMenu(*library_, tune.md5, tune.path, commands.show);
