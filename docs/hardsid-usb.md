@@ -291,8 +291,9 @@ out (`Scheduler::muteUnplayedSockets()`).
 
 Built on 2026-10-11 and **not run on the unit**: the tests use the simulated unit.
 
-**Play on** is on the entry's row in the Output tab now, under its facts line:
-`Auto`, then a button per socket that has a chip (`1: 6581` ... `4: 8580`). The one
+**Play on** is on the entry's row in the Output tab now, as its last line (under Edit,
+Test and Remove):
+`Auto`, then a button per socket that has a chip (`[1] 6581` ... `[4] 8580`). The one
 that is set looks held down. A press applies at once, ticked or not, playing or not.
 With the row selected (click it) the keys `0` to `4` do the same. The status bar's menu
 still works.
@@ -319,7 +320,7 @@ tunes" to socket 4 and a 6581.
 | Do | Expect | Check |
 |---|---|---|
 | Look at the row | `Play on` with `Auto` held down and four buttons; each button's tooltip starts with the SID's name | In a narrow panel the buttons wrap to a second line |
-| Tick the entry, play a mono 6581 tune, press `2: 6581`, `3: 6581`, `4: 8580`, `Auto` in turn | As #333's menu: a short gap, the tune from that socket, the status bar's item follows; the pressed button is the one held down | **By ear**: the same gap and click as from the menu |
+| Tick the entry, play a mono 6581 tune, press `[2] 6581`, `[3] 6581`, `[4] 8580`, `Auto` in turn | As #333's menu: a short gap, the tune from that socket, the status bar's item follows; the pressed button is the one held down | **By ear**: the same gap and click as from the menu |
 | Press the button that is held down | Nothing | |
 | Untick the entry and press a button | The button is held down; nothing touches the unit | `settings.json` has the `playOn` |
 | Select the row and press `2`, then `0` | Socket 2, then Auto | |
@@ -327,7 +328,7 @@ tunes" to socket 4 and a 6581.
 | "6581 tunes" on socket 4 (the 8580) | The editor says "6581 tunes: socket 4 holds an 8580." in yellow. The tune plays on the 8580, the item in the normal colour, the tooltip "your default; the tune's chip is the 6581" | No 30 s warning notice |
 | Play an 8580 tune, then a 6581 tune again | Each kind on its own default, or on the automatic socket where it has none | |
 | "2SID 8580 tunes" on socket 4 and socket 1; play a 2SID 8580 tune | `8580 + 6581 on <name> sockets 4+1`, normal colour (without the default it is the same sockets with a warning) | |
-| The same tune, press `2: 6581` | SID 1 on socket 2, SID 2 on socket 1 (the default's other SID): `sockets 2+1` | |
+| The same tune, press `[2] 6581` | SID 1 on socket 2, SID 2 on socket 1 (the default's other SID): `sockets 2+1` | |
 | A 2SID row with only SID 1 picked | The editor and the row say "SID 2 has no choice yet, so the automatic choice plays." | |
 | Set a socket that a default uses to Not used, Save | The row says "...isn't fitted any more, so the automatic choice plays."; Edit shows `Not fitted` in that combo. Set the socket back: the default is back | |
 | A tune with a 6581 and an 8580 | The automatic plan: no default applies | |

@@ -753,9 +753,9 @@ TEST_CASE("sid out view: the Play on choices: Automatic and every fitted socket 
     };
     CHECK(shortOf(device)
           == std::vector<Short>{{0, "Automatic", "Auto", true},
-                                {1, "Socket 1: 6581, R4AR 3789", "1: 6581", false},
-                                {2, "Socket 2: 6581", "2: 6581", false},
-                                {4, "Socket 4: 8580", "4: 8580", false}});
+                                {1, "Socket 1: 6581, R4AR 3789", "[1] 6581", false},
+                                {2, "Socket 2: 6581", "[2] 6581", false},
+                                {4, "Socket 4: 8580", "[4] 8580", false}});
     // A button's tooltip: the SID's name first, when it has one, then what the choice does.
     std::vector<UsbSidPlayOnChoice> choices = usbSidPlayOnChoices(device);
     CHECK(choices[0].tooltip.starts_with("Automatic: each SID of a tune plays on a chip of its "
@@ -769,13 +769,13 @@ TEST_CASE("sid out view: the Play on choices: Automatic and every fitted socket 
     std::vector<Short> rows = shortOf(device);
     REQUIRE(rows.size() == 4);
     CHECK_FALSE(rows[0].current);
-    CHECK(rows[3] == Short{4, "Socket 4: 8580", "4: 8580", true});
+    CHECK(rows[3] == Short{4, "Socket 4: 8580", "[4] 8580", true});
 
     // What is set shows even when its socket has no chip.
     device.playOn = 3;
     rows = shortOf(device);
     REQUIRE(rows.size() == 5);
-    CHECK(rows[3] == Short{3, "Socket 3: no chip (the automatic choice plays)", "3: no chip", true});
+    CHECK(rows[3] == Short{3, "Socket 3: no chip (the automatic choice plays)", "[3] no chip", true});
     CHECK_FALSE(rows[0].current);
     CHECK(usbSidPlayOnChoices(device)[3].tooltip
           == "Socket 3 has no chip any more, so the automatic choice plays.");

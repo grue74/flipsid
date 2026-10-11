@@ -1991,8 +1991,51 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     stateLabel(device.state, device.problem);
     ImGui::Indent();
     textDim(device.facts);
+    if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
+        editUsbSidDevice(settings);
+    }
+    itemTooltip("Change the device's name, the chip in each socket and each SID's name, the "
+                "SIDs that 6581, 8580, 2SID and 3SID tunes play on by default, the pitch "
+                "correction and the clock offset, and test the sockets.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(device.testRunning);
+    if (ImGui::SmallButton("Test")) {
+        commands.checkUsbSid = settings.id;
+    }
+    ImGui::EndDisabled();
+    itemTooltip("Opens the unit and reads its status. Makes no sound and doesn't touch what "
+                "it plays.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Remove") || (isSelected && deviceRemoveAsked_)) {
+        ImGui::OpenPopup("##removeDevice");
+    }
+    itemTooltip("Remove the device from flipSID (after asking).");
+    if (drawRemovePopup(nameOf(settings))) {
+        const std::size_t ultimates = output.ultimateDevices.size();
+        const auto next = rowAfterRemove(ultimates + output.usbSidDevices.size(), ultimates + index);
+        deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
+        std::vector<UsbSidDeviceSettings> devices = usbSidDevicesOf(output);
+        devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(index));
+        commands.usbSidDevices = std::move(devices);
+    }
+    if (!device.message.empty()) {
+        textIn(widgets::errorColor(), device.message);
+    }
+    if (!device.plan.empty()) {
+        textIn(dim, device.plan);
+    }
+    if (!device.health.empty()) {
+        textIn(dim, device.health);
+    }
+    for (const std::string& warning : device.warnings) {
+        textIn(dim, warning);
+    }
+    if (!device.test.empty()) {
+        textIn(device.testFailed ? widgets::errorColor() : dim, device.test);
+    }
     // "Play on" (#334): a setting, so its buttons work whether or not the entry is ticked
-    // or plays. With no socket fitted there is nothing to choose.
+    // or plays. With no socket fitted there is nothing to choose. Last in the row, under
+    // Edit, Test and Remove (user decision, 2026-10-11).
     if (device.playOnChoices.size() > 1) {
         ImGui::TextDisabled("Play on");
         const ImGuiStyle& style = ImGui::GetStyle();
@@ -2034,48 +2077,6 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
             }
             ImGui::PopID();
         }
-    }
-    if (!device.message.empty()) {
-        textIn(widgets::errorColor(), device.message);
-    }
-    if (!device.plan.empty()) {
-        textIn(dim, device.plan);
-    }
-    if (!device.health.empty()) {
-        textIn(dim, device.health);
-    }
-    for (const std::string& warning : device.warnings) {
-        textIn(dim, warning);
-    }
-    if (!device.test.empty()) {
-        textIn(device.testFailed ? widgets::errorColor() : dim, device.test);
-    }
-    if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
-        editUsbSidDevice(settings);
-    }
-    itemTooltip("Change the device's name, the chip in each socket and each SID's name, the "
-                "SIDs that 6581, 8580, 2SID and 3SID tunes play on by default, the pitch "
-                "correction and the clock offset, and test the sockets.");
-    ImGui::SameLine();
-    ImGui::BeginDisabled(device.testRunning);
-    if (ImGui::SmallButton("Test")) {
-        commands.checkUsbSid = settings.id;
-    }
-    ImGui::EndDisabled();
-    itemTooltip("Opens the unit and reads its status. Makes no sound and doesn't touch what "
-                "it plays.");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Remove") || (isSelected && deviceRemoveAsked_)) {
-        ImGui::OpenPopup("##removeDevice");
-    }
-    itemTooltip("Remove the device from flipSID (after asking).");
-    if (drawRemovePopup(nameOf(settings))) {
-        const std::size_t ultimates = output.ultimateDevices.size();
-        const auto next = rowAfterRemove(ultimates + output.usbSidDevices.size(), ultimates + index);
-        deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
-        std::vector<UsbSidDeviceSettings> devices = usbSidDevicesOf(output);
-        devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(index));
-        commands.usbSidDevices = std::move(devices);
     }
     ImGui::Unindent();
 }
@@ -2133,7 +2134,7 @@ void MainWindow::drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth)
                 const std::optional<std::size_t> now = usbSidDefaultSocket(edit, chosen[sid]);
                 char preview[24] = "Auto";
                 if (now) {
-                    std::snprintf(preview, sizeof(preview), "%zu: %s", *now + 1,
+                    std::snprintf(preview, sizeof(preview), "[%zu] %s", *now + 1,
                                   chipNames[static_cast<int>(edit.sockets[*now])]);
                 } else if (!chosen[sid].empty()) {
                     std::snprintf(preview, sizeof(preview), "Not fitted");

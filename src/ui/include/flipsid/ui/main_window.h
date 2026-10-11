@@ -103,7 +103,7 @@ struct OutputView {
         struct PlayOnChoice {
             std::uint8_t playOn = 0;          // UsbSidDeviceSettings::playOn
             std::string_view label;           // the menu's: "Socket 1: 6581, R4AR 3789"
-            std::string_view button;          // "Auto", "1: 6581"
+            std::string_view button;          // "Auto", "[1] 6581"
             std::string_view tooltip;         // the button's
             bool current = false;
         };

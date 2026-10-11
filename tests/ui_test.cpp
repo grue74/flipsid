@@ -968,8 +968,8 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     rows.ultimateItems[0].message = {};
     const std::vector<OutputView::UsbSidDevice::PlayOnChoice> choices = {
         {0, "Automatic", "Auto", "Automatic.", true},
-        {1, "Socket 1: 6581, R4AR 3789", "1: 6581", "R4AR 3789", false},
-        {2, "Socket 2: 6581", "2: 6581", "Socket 2", false},
+        {1, "Socket 1: 6581, R4AR 3789", "[1] 6581", "R4AR 3789", false},
+        {2, "Socket 2: 6581", "[2] 6581", "Socket 2", false},
     };
     rows.usbSidItems[0].statusText = "6581 on 4U socket 1 (R4AR 3789)";
     rows.usbSidItems[0].statusTooltip = "6581 in socket 1, R4AR 3789\nClick to choose the SID "
@@ -1535,13 +1535,13 @@ TEST_CASE("ui: a HardSID row's Play on buttons: Auto and each fitted socket (#33
     using Choice = OutputView::UsbSidDevice::PlayOnChoice;
     std::vector<Choice> first = {
         {0, "Automatic", "Auto", "Automatic: each SID of a tune plays on a chip of its own model.", true},
-        {1, "Socket 1: 6581, R4AR 3789", "1: 6581", "R4AR 3789\nEvery tune plays on the 6581 in socket 1.", false},
-        {2, "Socket 2: 6581", "2: 6581", "Every tune plays on the 6581 in socket 2.", false},
+        {1, "Socket 1: 6581, R4AR 3789", "[1] 6581", "R4AR 3789\nEvery tune plays on the 6581 in socket 1.", false},
+        {2, "Socket 2: 6581", "[2] 6581", "Every tune plays on the 6581 in socket 2.", false},
     };
     std::vector<Choice> second = {
         {0, "Automatic", "Auto", "Automatic: each SID of a tune plays on a chip of its own model.", false},
-        {3, "Socket 3: 6581", "3: 6581", "Every tune plays on the 6581 in socket 3.", false},
-        {4, "Socket 4: 8580", "4: 8580", "Every tune plays on the 8580 in socket 4.", true},
+        {3, "Socket 3: 6581", "[3] 6581", "Every tune plays on the 6581 in socket 3.", false},
+        {4, "Socket 4: 8580", "[4] 8580", "Every tune plays on the 8580 in socket 4.", true},
     };
     bool withButtons = false;
     std::optional<Commands::UsbSidPlayOn> playOn;
@@ -1597,7 +1597,7 @@ TEST_CASE("ui: a HardSID row's Play on buttons: Auto and each fitted socket (#33
     withButtons = true;
     frames(3);
     CHECK(text.find("Play on") != std::string::npos);
-    for (const char* label : {"Auto", "1: 6581", "2: 6581", "3: 6581", "4: 8580"}) {
+    for (const char* label : {"Auto", "[1] 6581", "[2] 6581", "[3] 6581", "[4] 8580"}) {
         CAPTURE(label);
         CHECK(text.find(label) != std::string::npos);
     }
@@ -1824,7 +1824,7 @@ TEST_CASE("ui: the HardSID editor: the defaults per kind of tune (#334)")
 
     // 6581 tunes on socket 3, whose SID has no id yet.
     choose(17, 5, 3);
-    CHECK(text.find("3: 6581") != std::string::npos);
+    CHECK(text.find("[3] 6581") != std::string::npos);
     // 8580 tunes on socket 1: the other model is allowed, and said.
     CHECK(text.find("holds a 6581") == std::string::npos);
     choose(23, 5, 1);

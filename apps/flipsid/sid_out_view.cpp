@@ -546,7 +546,7 @@ std::vector<UsbSidPlayOnChoice> usbSidPlayOnChoices(const UsbSidDeviceSettings& 
         const bool current = device.playOn == playOn;
         const std::string number = std::to_string(socket + 1);
         std::string label = "Socket " + number + ": ";
-        std::string button = number + ": ";
+        std::string button = "[" + number + "] ";
         std::string tooltip;
         if (device.sockets[socket] == UsbSidChip::None) {
             if (!current) {

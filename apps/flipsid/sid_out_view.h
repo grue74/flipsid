@@ -70,7 +70,7 @@ struct UsbSidStatusItem {
 struct UsbSidPlayOnChoice {
     std::uint8_t playOn = 0;  // UsbSidDeviceSettings::playOn: 0 automatic, 1-4 a socket
     std::string label;        // "Automatic", "Socket 1: 6581, R4AR 3789"
-    std::string button;       // "Auto", "1: 6581"
+    std::string button;       // "Auto", "[1] 6581"
     std::string tooltip;      // the button's: the SID's name, and what the choice does
     bool current = false;
     bool operator==(const UsbSidPlayOnChoice&) const = default;
