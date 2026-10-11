@@ -58,7 +58,7 @@ constexpr Column columns[] = {
     // "Subtunes" made the column twice as wide as its numbers.
     {"Songs", SortKey::Subtunes, 0.0f, "256", ImGuiTableColumnFlags_PreferSortDescending},
     {"Length", SortKey::Length, 0.0f, "00:00", ImGuiTableColumnFlags_PreferSortDescending},
-    {"Chip", SortKey::Chip, 0.0f, "unknown"},
+    {"Chip", SortKey::Chip, 0.0f, "2\xC3\x97 8580"},
     {"SIDs", SortKey::Sids, 0.0f, "3",
      ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_DefaultHide},
     {"Format", SortKey::Format, 0.0f, "RSID v4", ImGuiTableColumnFlags_DefaultHide},

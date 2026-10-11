@@ -23,8 +23,8 @@ namespace flipsid::ui {
 std::string tuneTitle(const library::LibraryTune& tune);
 // Whether a title, author or released is HVSC's "<?>" (not known), which the panels dim.
 bool isUnknownText(std::string_view text);
-// "6581", "8580", "either" (the header says both), "unknown", or a mix of models over the
-// SIDs: "6581 + 8580".
+// "6581", "8580", "either" (the header says both), "unknown"; with several SIDs their count
+// and models: "2× 8580", "2× 6581 + 8580".
 std::string tuneChipText(const library::LibraryTune& tune);
 // "PSID v2", "RSID v3".
 std::string tuneFormatText(const library::LibraryTune& tune);

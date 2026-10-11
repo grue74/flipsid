@@ -277,13 +277,15 @@ std::string tuneChipText(const library::LibraryTune& tune)
     if (!tune.hasHeader) {
         return {};
     }
-    std::string text;
+    // The count first, as the Browser has it: two 8580s don't read as one.
+    std::string text = tune.sidCount > 1 ? std::to_string(tune.sidCount) + "\xC3\x97 " : "";
+    const std::size_t head = text.size();
     for (const auto& [model, name] : {std::pair{SidModel::Mos6581, "6581"},
                                       std::pair{SidModel::Mos8580, "8580"},
                                       std::pair{SidModel::Both, "either"},
                                       std::pair{SidModel::Unknown, "unknown"}}) {
         if ((tune.sidModels & bit(model)) != 0) {
-            text += text.empty() ? "" : " + ";
+            text += text.size() == head ? "" : " + ";
             text += name;
         }
     }
