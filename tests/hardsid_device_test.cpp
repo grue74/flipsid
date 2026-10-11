@@ -478,6 +478,62 @@ TEST_CASE("hardsid: device: the claim step alone sends nothing")
     CHECK(device.waitEmpty(10) == DeviceResult::NotOpen);
 }
 
+// A unit another program has open, as macOS shows it: the open itself is refused, and the
+// registry names the owner.
+class OwnedTransport final : public hardsid::UsbTransport {
+public:
+    std::string owner;
+    int closes = 0;
+    UsbResult open() override { return UsbResult::Access; }
+    UsbResult configuration(int&) override { return UsbResult::Gone; }
+    UsbResult setConfiguration(int) override { return UsbResult::Gone; }
+    UsbResult claim(int) override { return UsbResult::Gone; }
+    UsbTransfer bulkOut(std::uint8_t, std::span<const std::uint8_t>, unsigned) override
+    {
+        return {UsbResult::Gone, 0};
+    }
+    UsbTransfer bulkIn(std::uint8_t, std::span<std::uint8_t>, unsigned) override
+    {
+        return {UsbResult::Gone, 0};
+    }
+    void close() noexcept override { ++closes; }
+    std::string exclusiveOwner() const override { return owner; }
+};
+
+TEST_CASE("hardsid: device: an open refused with an owner named means in use, not a failure")
+{
+    OwnedTransport usb;
+    usb.owner = "pid 71004, flipSID";
+    HardSidDevice device(usb);
+    CHECK(device.open({}) == DeviceResult::InUse);
+    CHECK(device.state() == DeviceState::InUse);
+    CHECK(device.lastUsbResult() == UsbResult::Access);
+
+    // No owner named: a missing permission, as before.
+    usb.owner.clear();
+    CHECK(device.open({}) == DeviceResult::Failed);
+    CHECK(device.failure() == DeviceFailure::OpenRefused);
+}
+
+TEST_CASE("hardsid: the owner of a unit in use, as the row says it")
+{
+    using hardsid::exclusiveOwnerText;
+    CHECK(exclusiveOwnerText("pid 71004, flipSID") == "flipSID (pid 71004)");
+    CHECK(exclusiveOwnerText("pid 7, Google Chrome Helper") == "Google Chrome Helper (pid 7)");
+    CHECK(exclusiveOwnerText("  pid 12, x  ") == "x (pid 12)");
+    // A kernel driver, or a form we don't know: as it is.
+    CHECK(exclusiveOwnerText("AppleUSB20Hub") == "AppleUSB20Hub");
+    CHECK(exclusiveOwnerText("pid abc, flipSID") == "pid abc, flipSID");
+    CHECK(exclusiveOwnerText("pid 71004") == "pid 71004");
+    CHECK(exclusiveOwnerText("pid 71004, ") == "pid 71004,");
+    CHECK(exclusiveOwnerText("pid , flipSID") == "pid , flipSID");
+    // Nothing, and what mustn't reach a log line or a row.
+    CHECK(exclusiveOwnerText("").empty());
+    CHECK(exclusiveOwnerText("   ").empty());
+    CHECK(exclusiveOwnerText("pid 1, a\nb\x7f") == "ab (pid 1)");
+    CHECK(exclusiveOwnerText(std::string(200, 'x')).size() == 64);
+}
+
 TEST_CASE("hardsid: device: a refused claim means in use and isn't retried")
 {
     for (const UsbResult refusal : {UsbResult::Access, UsbResult::Busy}) {
@@ -1839,8 +1895,27 @@ public:
     UsbResult claim(int) override { return UsbResult::Ok; }
     void close() noexcept override {}
 
+    // What the unit does wrong from now on (#312).
+    enum class Fault {
+        None,
+        Unplugged,  // every transfer says Gone
+        Deaf,       // every transfer times out
+        OutDeaf,    // the status answers, every send times out
+        Frozen      // it takes packages and answers, but executes nothing more
+    };
+    Fault fault = Fault::None;
+    unsigned outs = 0;  // transfers asked for, whatever came of them
+    unsigned ins = 0;
+
     UsbTransfer bulkOut(std::uint8_t, std::span<const std::uint8_t> data, unsigned) override
     {
+        ++outs;
+        if (fault == Fault::Unplugged) {
+            return {UsbResult::Gone, 0};
+        }
+        if (fault == Fault::Deaf || fault == Fault::OutDeaf) {
+            return {UsbResult::Timeout, 0};
+        }
         run();
         for (std::size_t at = 0; at + hardsid::packageSize <= data.size(); at += hardsid::packageSize) {
             double cycles = 0;
@@ -1868,6 +1943,13 @@ public:
 
     UsbTransfer bulkIn(std::uint8_t, std::span<std::uint8_t> data, unsigned) override
     {
+        ++ins;
+        if (fault == Fault::Unplugged) {
+            return {UsbResult::Gone, 0};
+        }
+        if (fault == Fault::Deaf) {
+            return {UsbResult::Timeout, 0};
+        }
         run();
         const Bytes bytes = unit.bytes();
         std::copy(bytes.begin(), bytes.end(), data.begin());
@@ -1877,10 +1959,21 @@ public:
     // Up to now on the clock: what has ended, has.
     void run()
     {
+        if (fault == Fault::Frozen) {
+            return;
+        }
         while (!ends_.empty() && ends_.front() <= static_cast<double>(clock_.now)) {
             ends_.erase(ends_.begin());
             unit.finish();
         }
+    }
+    // Switched off and on: an idle unit that holds nothing.
+    void powerCycle()
+    {
+        fault = Fault::None;
+        unit = Unit::idle();
+        ends_.clear();
+        lastEnd_ = 0;
     }
     // When the last package it got ends.
     std::int64_t lastEndUs() const { return static_cast<std::int64_t>(lastEnd_); }
@@ -2106,6 +2199,173 @@ TEST_CASE("hardsid: device: core/sidout's scheduler plays through the driver int
     REQUIRE(output.poll() == DeviceResult::Ok);
     CHECK(output.queueEmpty());
     CHECK(output.position() == output.sentCycles());
+}
+
+// --- Failures mid-tune, on the real driver (#312) ----------------------------------------
+
+// The chain of the case above with a tune of 5,000 writes a second, stepped 2 ms at a time.
+struct TuneChain {
+    static constexpr double c64Hz = 17'734'475.0 / 18.0;
+    static constexpr std::int64_t period = 197;
+
+    FakeClock clock;
+    RunningUnit usb{clock, 1.0};
+    HardSidDevice device{usb, clock};
+    hardsid::HardSidOutput output{device};
+    std::unique_ptr<sidout::SidStream> stream = std::make_unique<sidout::SidStream>();
+    sidout::SidStreamWriter writer{*stream};
+    sidout::Scheduler scheduler{*stream, output};
+    sidout::StreamFormat format{985'248'611, 1, {sidout::SidModel::Mos6581}};
+    sidout::RegisterImage image{};
+    std::int64_t startUs = 0;
+    std::int64_t nextWrite = period;
+    std::uint64_t written = 0;
+
+    TuneChain()
+    {
+        sidout::SchedulerConfig config;
+        config.sockets = {sidout::SocketChip::Mos6581, sidout::SocketChip::Mos6581,
+                          sidout::SocketChip::NotUsed, sidout::SocketChip::NotUsed};
+        scheduler.configure(config);
+        image[0x01] = 0x1D;
+        image[0x04] = 0x41;
+        image[0x18] = 0x0F;
+        startUs = clock.now + 20'000;
+    }
+
+    std::int64_t audible() const
+    {
+        return clock.now >= startUs
+                   ? std::llround(static_cast<double>(clock.now - startUs) * c64Hz / 1e6) : 0;
+    }
+    // As the service does after a unit was found: the open sequence, then the scheduler.
+    DeviceResult open()
+    {
+        const DeviceResult result = output.open({true, true, false, false});
+        if (result == DeviceResult::Ok) {
+            scheduler.deviceOpened(clock.now * 1000);
+        }
+        return result;
+    }
+    // The render thread's side of a tick, then the service's.
+    void step()
+    {
+        clock.now += 2'000;
+        if (writer.beginOwed()) {
+            // Where the tune is heard, with its registers: a new epoch.
+            REQUIRE(writer.begin(static_cast<std::uint64_t>(audible()), format,
+                                 std::span<const sidout::RegisterImage>(&image, 1)));
+        }
+        const std::int64_t rendered = audible() + std::llround(0.150 * c64Hz);
+        for (; nextWrite <= rendered; nextWrite += period) {
+            if (writer.write(0, static_cast<std::uint64_t>(nextWrite), 0x18,
+                             static_cast<std::uint8_t>(written & 0x0F))) {
+                ++written;
+            }
+        }
+        writer.clock(static_cast<std::uint64_t>(rendered));
+        writer.publishClock(clock.now >= startUs, static_cast<std::uint64_t>(audible()),
+                            clock.now * 1000);
+        if (scheduler.status().state != sidout::SchedulerState::NoDevice) {
+            scheduler.tick(clock.now * 1000);
+        }
+        usb.run();
+    }
+    void run(int ticks)
+    {
+        for (int i = 0; i < ticks; ++i) {
+            step();
+        }
+    }
+};
+
+TEST_CASE("hardsid: device: a unit that fails mid-tune ends the scheduler's stream, and a reopen starts it once")
+{
+    using Fault = RunningUnit::Fault;
+    TuneChain c;
+    REQUIRE(c.open() == DeviceResult::Ok);
+    c.run(500);  // a second
+    const sidout::SchedulerStatus& status = c.scheduler.status();
+    REQUIRE(status.state == sidout::SchedulerState::Playing);
+    REQUIRE(status.primes == 1);
+    const std::uint32_t epoch = status.epoch;
+    const unsigned outs = c.usb.outs;
+    const unsigned ins = c.usb.ins;
+
+    SUBCASE("unplugged: the first transfer says so")
+    {
+        c.usb.fault = Fault::Unplugged;
+        c.run(20);
+        CHECK(status.state == sidout::SchedulerState::NoDevice);
+        CHECK(status.deviceResult == DeviceResult::Gone);
+        CHECK_FALSE(status.wedged);
+        CHECK(c.device.state() == DeviceState::NotConnected);
+        CHECK_FALSE(c.output.ready());
+        // One transfer found it out; nothing was tried after.
+        CHECK(c.usb.outs + c.usb.ins == outs + ins + 1);
+    }
+    SUBCASE("it answers nothing: three timeouts in a row")
+    {
+        c.usb.fault = Fault::Deaf;
+        c.run(50);
+        CHECK(status.state == sidout::SchedulerState::NoDevice);
+        CHECK(status.deviceResult == DeviceResult::Failed);
+        CHECK(c.device.failure() == hardsid::DeviceFailure::NotResponding);
+        CHECK(std::string(hardsid::deviceFailureText(c.device.failure()))
+              == "not responding: switch the HardSID off and on");
+        CHECK(status.timeouts >= 2);
+        CHECK(c.usb.outs + c.usb.ins <= outs + ins + 6);
+    }
+    SUBCASE("its status answers but it takes no package: three send timeouts in a row")
+    {
+        c.usb.fault = Fault::OutDeaf;
+        c.run(100);
+        CHECK(status.state == sidout::SchedulerState::NoDevice);
+        CHECK(status.deviceResult == DeviceResult::Failed);
+        CHECK(c.device.failure() == hardsid::DeviceFailure::NotResponding);
+        CHECK(c.usb.outs == outs + 3);
+    }
+    SUBCASE("it takes packages and plays none: the still cursor, after half a second")
+    {
+        c.usb.fault = Fault::Frozen;
+        const std::int64_t frozenAt = c.clock.now;
+        while (status.state != sidout::SchedulerState::NoDevice && c.clock.now - frozenAt < 2'000'000) {
+            c.step();
+        }
+        CHECK(status.state == sidout::SchedulerState::NoDevice);
+        CHECK(status.wedged);
+        // (The cursor last moved up to a package, 15 ms, before it froze.)
+        CHECK(c.clock.now - frozenAt >= 480'000);
+        CHECK(c.clock.now - frozenAt < 800'000);
+        // Never more than the fill rule's eight in the unit while it stood.
+        CHECK(c.usb.unit.inUnit() <= hardsid::maxPendingPackages);
+    }
+
+    // No call reaches the unit until it is opened again (the service closes it first).
+    const unsigned quietOuts = c.usb.outs;
+    const unsigned quietIns = c.usb.ins;
+    c.run(100);
+    CHECK(c.usb.outs == quietOuts);
+    CHECK(c.usb.ins == quietIns);
+
+    // Plugged in again, or switched off and on: a fresh unit. The open sequence resets the
+    // sockets, the scheduler asks for a Begin, and the tune starts once, where it is heard.
+    c.output.close();
+    c.scheduler.deviceClosed();
+    c.usb.powerCycle();
+    const std::uint64_t aborts = status.aborts;
+    const std::uint64_t packages = c.device.stats().packagesSent;
+    REQUIRE(c.open() == DeviceResult::Ok);
+    CHECK(c.device.stats().packagesSent > packages);  // the open's reset of both sockets
+    CHECK(c.writer.beginOwed());
+    c.run(500);
+    CHECK(status.state == sidout::SchedulerState::Playing);
+    CHECK(status.epoch != epoch);
+    CHECK(status.primes == 2);       // one start, not two (the fault of #310's run 22)
+    CHECK(status.aborts == aborts);  // and no abort between
+    CHECK(status.underruns == 0);
+    CHECK(status.lateWrites == 0);
+    CHECK(std::abs(status.driftCycles) <= 16'000);
 }
 
 } // namespace

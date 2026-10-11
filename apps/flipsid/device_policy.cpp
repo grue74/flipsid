@@ -2,6 +2,9 @@
 
 #include "device_policy.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace flipsid {
 
 DeviceIdlePolicy::Action DeviceIdlePolicy::update(Clock::time_point now, bool deviceRunning,
@@ -56,6 +59,42 @@ ReopenPolicy::Action ReopenPolicy::deviceLost(Clock::time_point now)
     }
     lastReopen_ = now;
     return Action::Reopen;
+}
+
+void NullDevicePolicy::opened(Clock::time_point now, std::vector<std::string> devices)
+{
+    std::ranges::sort(devices);
+    devices_ = std::move(devices);
+    nextProbe_ = now + probeInterval;
+    open_ = true;
+}
+
+void NullDevicePolicy::closed()
+{
+    open_ = false;
+    devices_.clear();
+}
+
+std::optional<NullDevicePolicy::Clock::time_point> NullDevicePolicy::probeDue(bool deviceRunning) const
+{
+    return open_ && deviceRunning ? std::optional(nextProbe_) : std::nullopt;
+}
+
+bool NullDevicePolicy::probed(Clock::time_point now, std::vector<std::string> devices)
+{
+    if (!open_) {
+        return false;
+    }
+    nextProbe_ = now + probeInterval;
+    std::ranges::sort(devices);
+    if (devices == devices_) {
+        return false;
+    }
+    // Something new (a device, or another default) is worth an open; a device that only
+    // went away can't be what makes the open work.
+    const bool gained = !std::ranges::includes(devices_, devices);
+    devices_ = std::move(devices);
+    return gained;
 }
 
 RatePolicy::Action RatePolicy::deviceChanged(std::uint32_t streamRate, std::uint32_t ownRate,

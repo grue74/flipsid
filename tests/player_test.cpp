@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -920,6 +921,46 @@ TEST_CASE("Player keeps playing through an output reopen")
         const std::uint64_t before = player.snapshot().positionMs;
         REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) { return s.positionMs > before + 200; }));
     }
+}
+
+TEST_CASE("Player keeps time on the null device when no audio device opened")
+{
+    // What the app does for SID hardware with no audio device (DESIGN §7.3): the output is
+    // on the real backends, none of which this test opens.
+    QuietLog quiet;
+    AudioOutput output;
+    Player player(output);
+    player.setEngineSettings(resid());
+    player.load(makeSweepPsid());
+    // No device: nothing takes the audio, so the tune doesn't move.
+    std::this_thread::sleep_for(300ms);
+    CHECK(player.snapshot().positionMs == 0);
+
+    AudioOutput::OpenParams params = outputParams();
+    params.nullDevice = true;
+    REQUIRE(player.openOutput(params));
+    CHECK(output.activeDevice().null);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 300; }));
+    CHECK(player.snapshot().state == PlayState::Playing);
+    CHECK(player.snapshot().outputLatencyFrames == rate / 100); // one period
+
+    const std::uint32_t underruns = output.stats().underrunEvents;
+    const auto start = std::chrono::steady_clock::now();
+    const std::uint64_t before = player.snapshot().positionMs;
+    std::this_thread::sleep_for(1500ms);
+    const std::uint64_t after = player.snapshot().positionMs;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - start).count();
+    const long long error = static_cast<long long>(after - before) - elapsed;
+    // The null device takes a 10 ms period at a time, up to 15 ms apart and then two at
+    // once (measured, DESIGN §7.3), and the snapshot is a little older than the clock.
+    if (realtimeChecks()) {
+        CHECK(std::llabs(error) <= 40);
+    } else {
+        MESSAGE("position ran " << error << " ms against the clock over " << elapsed << " ms");
+    }
+    checkNoUnderruns(output, underruns);
+    CHECK(player.snapshot().errorCount == 0);
 }
 
 TEST_CASE("Player keeps the tune through a reopen at another rate and a failed load")

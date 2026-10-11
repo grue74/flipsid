@@ -165,4 +165,22 @@ OpSequence resetSequence(std::span<const SocketState> sockets, VolumeRegister vo
     return sequence;
 }
 
+OpSequence testToneSequence(std::uint8_t socket) noexcept
+{
+    OpSequence sequence;
+    if (socket >= maxSockets) {
+        return sequence;
+    }
+    Writer out(sequence);
+    out.write(socket, regVolume, 0x0F);
+    out.write(socket, voiceReg(0, regFreqLo), static_cast<std::uint8_t>(testToneFrequency & 0xFF));
+    out.write(socket, voiceReg(0, regFreqHi), static_cast<std::uint8_t>(testToneFrequency >> 8));
+    out.write(socket, voiceReg(0, regPulseLo), 0x00);
+    out.write(socket, voiceReg(0, regPulseHi), 0x08);
+    out.write(socket, voiceReg(0, regAttackDecay), 0x00);
+    out.write(socket, voiceReg(0, regSustainRelease), 0xF0);
+    out.write(socket, voiceReg(0, regControl), testToneControl);
+    return sequence;
+}
+
 } // namespace flipsid::sidout

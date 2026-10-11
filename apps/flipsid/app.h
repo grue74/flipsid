@@ -20,12 +20,14 @@
 #include "command_line.h"
 #include "device_policy.h"
 #include "display_link.h"
+#include "sid_out_view.h"
 
 #include <flipsid/library/library_service.h>
 #include <flipsid/library/song_lengths.h>
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/library/user_song_lengths.h>
 #include <flipsid/output/audio_output.h>
+#include <flipsid/platform/power.h>
 #include <flipsid/player/player.h>
 #include <flipsid/playlist/liked_songs.h>
 #include <flipsid/playlist/playlist.h>
@@ -99,8 +101,17 @@ private:
     void startAudio();
     void stopAudio();
     // Opens the device at its own rate, or at the stream's while a rate change would
-    // interrupt the tune (RatePolicy).
-    bool openOutput(std::string deviceId);
+    // interrupt the tune (RatePolicy). If it doesn't open and SID hardware is ticked, the
+    // null device opens in its place (unless nullFallback is off): false all the same.
+    bool openOutput(std::string deviceId, bool nullFallback = true);
+    // The null device (DESIGN §7.3): this computer stays silent, the player keeps its
+    // clock and the SID hardware plays on. reason: why no real device is open, for the UI.
+    bool openNullOutput(std::string reason);
+    bool nullOutputWanted() const;
+    // Once a loop: opens the null device when a HardSID entry gets ticked with no device
+    // open, lets go of it when the last one is unticked, and goes back to a real device
+    // when the system's list has a new one (NullDevicePolicy).
+    void updateNullOutput();
     // After an open or a reroute: whether the stream should move to the device's rate, now
     // (only if mayReopen) or at the next transition.
     void checkDeviceRate(bool mayReopen);
@@ -342,9 +353,22 @@ private:
     // USB SID hardware as an output (app_sid_out.cpp, DESIGN §7.3): the SID-out service,
     // made when a HardSID entry is first ticked and kept until quit.
     void applySidOutDevices();     // settings_ to the service; after the audio
+    void applySidOutCommands(const ui::Commands& commands); // the Output tab's rows and editor
+    void changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices);
+    void testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::uint8_t socket,
+                    double seconds = 0.0);
+    bool ensureSidOut();           // the service, made for the first ticked entry or test
+    // The service's status, for the rows; once a loop. Also the failures (DESIGN §7.3,
+    // "Failures as built"): the notice and the pause rule for a lost unit, the resume when
+    // it is back, and the hold against App Nap while a tune plays on it.
+    void updateSidOut(const PlayerSnapshot& snapshot);
+    void sidOutSystemSleep();      // the computer is about to sleep: silence, close
+    void sidOutSystemWake();
+    void noteSidOutPlan();         // a status bar notice when a tune gets the wrong chips
+    void fillSidOutView(ui::OutputView& view) const;
     void stopSidOut();             // on quit: silence and close, before the player goes
     void releaseSidOut();          // after the player: the service owns the stream it wrote
-    bool sidOutActive() const;     // an entry is ticked: no pause, no seek (until #310)
+    bool sidOutActive() const;     // an entry is ticked: the null audio device may open
 
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
@@ -370,6 +394,15 @@ private:
     AudioOutput::ActiveDevice activeDevice_;
     bool outputOpen_ = false;
     std::string outputError_;
+    // The null device is what's open: this computer is silent on purpose.
+    bool outputSilent_ = false;
+    std::string silentReason_; // why no real device is open
+    NullDevicePolicy nullDevice_;
+    bool nullWanted_ = false;       // nullOutputWanted() at the last updateNullOutput()
+    // The nulldevice debug actions: as if a HardSID entry were ticked, and how many opens
+    // of a real device "fail" from now on (-1: all of them).
+    bool debugSidHardware_ = false;
+    int debugFailOpens_ = 0;
     ReopenPolicy reopen_;
     RatePolicy ratePolicy_;
     // Nothing loaded, or stopped at the start of a subtune: the rate can change for free.
@@ -418,6 +451,25 @@ private:
     std::vector<ultimate::DeviceStatus> ultimateStatus_; // as of the last updateUltimate()
     std::unique_ptr<sidout::SidOutService> sidOut_;
     bool sidOutActive_ = false;
+    bool sidOutAttached_ = false;        // the player writes the service's stream
+    std::string sidOutDriven_;           // the entry the service plays through; empty: none
+    std::string sidOutDriver_;           // and its name, for the entries that wait
+    sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
+    std::string sidOutPlanNoticed_;      // the plan warning the status bar last showed
+    double sidOutCalibrateSeconds_ = 0.0; // a debug action's length for the next measurement
+    SidOutLossPolicy sidOutLoss_;        // the notice and the pause rule for a lost unit
+    // Sleep and wake notices, from the first ticked entry or Test on; and the hold against
+    // App Nap and idle sleep while the unit plays (no audio stream may be there to do it).
+    std::unique_ptr<platform::SystemPower> systemPower_;
+    platform::ActivityHold sidOutAwake_;
+    bool debugSidOutAwake_ = false;      // the debug action usbsid:awake holds it too
+    // outputView()'s: the rows' texts, and the views that point into them.
+    mutable std::vector<UsbSidRowText> sidOutRows_;
+    mutable std::vector<ui::OutputView::UsbSidDevice> sidOutViews_;
+    // Each entry's status bar item and its "Play on" menu (#333), which the views point into.
+    mutable std::vector<UsbSidStatusItem> sidOutItems_;
+    mutable std::vector<std::vector<UsbSidPlayOnChoice>> sidOutChoices_;
+    mutable std::vector<std::vector<ui::OutputView::UsbSidDevice::PlayOnChoice>> sidOutChoiceViews_;
     mutable std::vector<ui::OutputView::UltimateDevice> ultimateViews_; // outputView()'s
     // What was sent to the devices, and whether the emulation waits for them.
     struct UltimateSync {
@@ -544,10 +596,23 @@ private:
     // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), output (the Output
     // panel to the front), ultimate:on / ultimate:off (every Ultimate device's checkbox),
     // usbsid:on / usbsid:off (every USB SID entry's, which claims or lets go of the unit),
+    // usbsid:check (the first entry's Test: a status read), usbsid:test:<n> (a tone on its
+    // socket n, 1-4), usbsid:new and usbsid:edit (the HardSID editor, for a new entry or
+    // the first one), usbsid:pitch:raw / usbsid:pitch:corrected and usbsid:ppm:<n> (the
+    // first entry's pitch option and clock offset), usbsid:playon:<n> (its "Play on": 0
+    // automatic, 1-4 a socket) and usbsid:menu (the status bar's menu for that), usbsid:measure[:<seconds>] (its clock
+    // measurement), usbsid:cancel (ends it), usbsid:use (stores what it offers),
+    // usbsid:sleep / usbsid:wake (as the system's sleep and wake notices: the unit is
+    // silenced and closed, then opened again), usbsid:awake (toggles the hold against App
+    // Nap and idle sleep, to see it in `pmset -g assertions`),
     // answer:stop / answer:keep / answer:cancel (the Ultimate question; :remember after
     // stop or keep ticks "Remember this choice"), quit (File > Quit), playlistfilter (the
     // Playlist's filter box gets the focus), type:<text> (SDL text events, as typed),
-    // textoff (SDL's text input turned off, #282).
+    // textoff (SDL's text input turned off, #282), nulldevice:on / nulldevice:off (as if
+    // no audio device opened: the null device, with or without a HardSID entry, #297),
+    // nulldevice:once (only the next open fails, with no device listed: flipSID finds the
+    // devices 2 s later and goes back by itself), status (logs the state, the position
+    // and the device against the clock).
     void runDebugAction();
     int debugActions_ = 0;
     std::string typed_; // the debug action type:'s text, alive while SDL's event is queued

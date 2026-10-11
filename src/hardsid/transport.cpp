@@ -36,6 +36,32 @@ const char* usbSpeedName(UsbSpeed speed) noexcept
     return "?";
 }
 
+std::string exclusiveOwnerText(std::string_view registryValue)
+{
+    std::string text;
+    for (const char c : registryValue) {
+        if (static_cast<unsigned char>(c) >= 0x20 && c != 0x7F && text.size() < 64) {
+            text += c;
+        }
+    }
+    const auto first = text.find_first_not_of(' ');
+    if (first == std::string::npos) {
+        return {};
+    }
+    text = text.substr(first, text.find_last_not_of(' ') - first + 1);
+    // macOS: "pid <number>, <process name>".
+    constexpr std::string_view prefix = "pid ";
+    const auto comma = text.find(", ");
+    if (text.starts_with(prefix) && comma != std::string::npos && comma > prefix.size()
+        && comma + 2 < text.size()) {
+        const std::string pid = text.substr(prefix.size(), comma - prefix.size());
+        if (pid.find_first_not_of("0123456789") == std::string::npos) {
+            return text.substr(comma + 2) + " (pid " + pid + ")";
+        }
+    }
+    return text;
+}
+
 std::string UsbDeviceInfo::location() const
 {
     std::string text = std::to_string(bus);

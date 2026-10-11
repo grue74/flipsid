@@ -732,5 +732,109 @@ TEST_CASE("AudioOutput keeps the ring across a reopen with the same geometry")
     CHECK(output.ring().framesReadable() == 0);
 }
 
+// The null device of an output on the real backends (DESIGN §7.3). None of these touch
+// the machine's audio: the null device has a miniaudio context of its own.
+TEST_CASE("AudioOutput opens the null device on request, whatever device was asked for")
+{
+    AudioOutput output; // Backend::System
+    int wakes = 0;
+    output.setWakeCallback([&wakes] { ++wakes; });
+
+    AudioOutput::OpenParams params;
+    params.nullDevice = true;
+    params.deviceId = "coreaudio:NoSuchDevice"; // ignored, and not reported missing
+    params.sampleRate = 44100;
+    REQUIRE(output.open(params));
+    CHECK(output.isOpen());
+    CHECK(output.sampleRate() == 44100);
+    CHECK(output.ring().capacity() == 6615);
+    AudioOutput::ActiveDevice device = output.activeDevice();
+    CHECK(device.null);
+    CHECK(device.backend == "Null");
+    CHECK(device.name == "NULL Playback Device");
+    CHECK_FALSE(device.followsDefault);
+    CHECK(device.deviceSampleRate == 44100); // nothing converts
+    CHECK(device.deviceChannels == 2);
+    CHECK(device.latencyFrames == 441); // one 10 ms period, not the three of a real device
+    CHECK(output.pollEvents().empty());
+    CHECK(wakes == 0);
+
+    SUBCASE("a rate of 0 is the fallback: the null device has none of its own")
+    {
+        params.sampleRate = 0;
+        params.fallbackRate = 32000;
+        REQUIRE(output.open(params));
+        CHECK(output.sampleRate() == 32000);
+        CHECK(output.activeDevice().deviceSampleRate == 32000);
+        CHECK(output.activeDevice().latencyFrames == 320);
+    }
+
+    SUBCASE("bad parameters are still rejected")
+    {
+        params.channels = 0;
+        CHECK_FALSE(output.open(params));
+        CHECK_FALSE(output.isOpen());
+        CHECK_FALSE(output.lastError().empty());
+    }
+
+    SUBCASE("the ring and what it holds stay across a reopen at the same rate")
+    {
+        const AudioRing* ring = &output.ring();
+        writeSilence(output.ring(), 100);
+        REQUIRE(output.open(params));
+        CHECK(&output.ring() == ring);
+        CHECK(output.ring().framesReadable() == 100);
+    }
+}
+
+TEST_CASE("AudioOutput's null device takes the ring's audio in real time")
+{
+    AudioOutput output;
+    AudioOutput::OpenParams params;
+    params.nullDevice = true;
+    params.bufferMs = 500;
+    REQUIRE(output.open(params));
+    CHECK(output.stats().state == AudioOutput::DeviceState::Stopped);
+
+    writeSilence(output.ring(), 19200); // 400 ms
+    output.ring().markEndOfStream();
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(output.start());
+    CHECK(output.stats().state == AudioOutput::DeviceState::Running);
+    REQUIRE(waitFor([&] { return output.stats().framesPlayed == 19200; }));
+    const auto took = std::chrono::steady_clock::now() - start;
+    // No faster than the clock: its callback runs up to two periods ahead. (How late it
+    // may be depends on the machine: DESIGN §7.3 has what was measured.)
+    CHECK(took >= std::chrono::milliseconds(370));
+    CHECK(output.stats().underrunEvents == 0);
+
+    // Stopped and started like any device (the app's idle stop).
+    output.stop();
+    CHECK(output.stats().state == AudioOutput::DeviceState::Stopped);
+    writeSilence(output.ring(), 480);
+    output.ring().markEndOfStream();
+    REQUIRE(output.start());
+    REQUIRE(waitFor([&] { return output.stats().framesPlayed == 19680; }));
+    CHECK(output.pollEvents().empty());
+    output.close();
+    CHECK(output.stats().state == AudioOutput::DeviceState::Closed);
+}
+
+TEST_CASE("AudioOutput on the null backend says so, with or without the request")
+{
+    AudioOutput output(AudioOutput::Backend::Null);
+    REQUIRE(output.open({}));
+    CHECK(output.activeDevice().null);
+    CHECK(output.activeDevice().followsDefault);
+    CHECK(output.activeDevice().latencyFrames == 480);
+    const AudioRing* ring = &output.ring();
+
+    AudioOutput::OpenParams params;
+    params.nullDevice = true;
+    REQUIRE(output.open(params));
+    CHECK(output.activeDevice().null);
+    CHECK(&output.ring() == ring);
+}
+
 } // namespace
 } // namespace flipsid

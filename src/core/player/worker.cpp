@@ -690,6 +690,15 @@ Worker::Replaced Worker::replaceAt(std::uint32_t subtune, std::uint64_t ms,
                 static_cast<double>(ms) / 1000.0, static_cast<double>(from) / 1000.0,
                 seconds * 1000.0,
                 static_cast<double>(ms - from) / 1000.0 / std::max(seconds, 1e-6));
+    } else if (const std::uint64_t target = targetFor(*session); target > 0) {
+        // A session recreated where it was heard (a device at another rate, the write
+        // tee added mid-tune, an engine switch while paused): silent for as long as the
+        // emulation takes to get there, which a log without this line doesn't explain.
+        const double seconds = std::chrono::duration<double>(Clock::now() - started).count();
+        const double at =
+            static_cast<double>(target) / std::max<std::uint32_t>(session->info().sampleRate, 1);
+        logInfo("Recreated the session at %.1f s in %.0f ms (%.0fx real time)", at,
+                seconds * 1000.0, at / std::max(seconds, 1e-6));
     }
     status_.activity = PlayerActivity::Idle;
     status_.progress = 1.0f;
@@ -1158,7 +1167,7 @@ std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const Engine
 bool Worker::sidTeeWanted()
 {
     std::lock_guard lock(s_.sidMutex);
-    return s_.sidStream != nullptr;
+    return s_.sidStream != nullptr || s_.sidTeeAhead;
 }
 
 void Worker::requestSidReset()

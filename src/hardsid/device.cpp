@@ -183,6 +183,13 @@ DeviceResult HardSidDevice::claim()
         lastUsb_ = usb;
         return DeviceResult::Gone;
     }
+    if (usb == UsbResult::Access && !transport_.exclusiveOwner().empty()) {
+        // The system names who has it open (macOS refuses a second open, not the claim):
+        // another program, not a missing permission. Nothing is open here either.
+        state_ = DeviceState::InUse;
+        lastUsb_ = usb;
+        return DeviceResult::InUse;
+    }
     if (usb != UsbResult::Ok) {
         // Nothing is open, so there is nothing to close.
         state_ = DeviceState::Failed;

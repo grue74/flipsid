@@ -8,6 +8,8 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace flipsid {
 
@@ -59,6 +61,40 @@ public:
 
 private:
     std::optional<Clock::time_point> lastReopen_;
+};
+
+// The null audio device (DESIGN §7.3, #297): AudioOutput's device that takes the audio in
+// real time and plays nothing. It stands in when no real device opens while SID hardware
+// plays the tune, since the audio ring is what paces the player and so the hardware. The
+// real device is tried again when the system's list of devices has changed: an open that
+// fails again costs the hardware a gap, so it isn't tried on a timer. The list is asked
+// for every probeInterval, and only while the null device runs (that is, while a tune
+// plays), so a paused app doesn't wake for it.
+class NullDevicePolicy {
+public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr auto probeInterval = std::chrono::seconds(2);
+
+    // After an open that left no real device: whether the null device opens. forced: the
+    // debug action, which needs no hardware.
+    static bool wanted(bool sidHardwareTicked, bool forced) { return sidHardwareTicked || forced; }
+
+    // The null device was opened. devices: the real devices listed just then, one string
+    // each (an id, marked if it's the default; any order).
+    void opened(Clock::time_point now, std::vector<std::string> devices);
+    // A real device is open again, or nothing is.
+    void closed();
+
+    // When to list the real devices next, while the null device runs.
+    std::optional<Clock::time_point> probeDue(bool deviceRunning) const;
+    // The list as it is now: whether to try the real device again. A list that only lost
+    // devices, or is empty, isn't worth a try.
+    bool probed(Clock::time_point now, std::vector<std::string> devices);
+
+private:
+    bool open_ = false;
+    Clock::time_point nextProbe_;
+    std::vector<std::string> devices_; // sorted
 };
 
 // The stream's sample rate (DESIGN §2.1): the device's own, so the engines resample straight

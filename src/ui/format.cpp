@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -566,19 +567,6 @@ std::string chipsText(const PlayerSnapshot& snapshot, std::uint32_t count, bool 
     return text;
 }
 
-// The chips with their presets, without reasons: "6581R4 (SOASC)", "8580 + 8580".
-std::string chipsShort(const PlayerSnapshot& snapshot, std::uint32_t count)
-{
-    std::string text;
-    for (std::uint32_t i = 0; i < count; ++i) {
-        if (i > 0) {
-            text += " + ";
-        }
-        text += chipWithPreset(snapshot.engine.sound, snapshot.chips[i]);
-    }
-    return text;
-}
-
 std::string clockReason(const PlayerSnapshot& snapshot, const PlayingProfile& profile)
 {
     if (profile.id.empty()) {
@@ -611,7 +599,6 @@ std::string emulatedAs(const PlayerSnapshot& snapshot, const PlayingProfile& pro
 
 PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile& profile)
 {
-    const std::string_view separator = " \xC2\xB7 ";
     PlayingStatus status;
     const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
     if (count == 0 || !snapshot.tuneHeard) {
@@ -632,15 +619,11 @@ PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile
         if (modified) {
             status.line += " (modified)";
         }
-        status.line += separator;
+    } else {
+        // No profile was resolved (the tests' snapshots): the engine stands in.
+        status.line = std::string(engineName(snapshot.engine.sound.engine())) + " " +
+                      std::string(samplingName(snapshot.engine.sound.sampling));
     }
-    status.line += chipsShort(snapshot, count);
-    status.line += separator;
-    status.line += clockName(snapshot.clock);
-    status.line += separator;
-    status.line += engineName(snapshot.engine.sound.engine());
-    status.line += " ";
-    status.line += samplingName(snapshot.engine.sound.sampling);
 
     const TuneInfo* tune = snapshot.tune.get();
     if (!profile.id.empty()) {
@@ -664,6 +647,31 @@ PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile
                           "\" (the Engine panel's Back ends it)";
     }
     return status;
+}
+
+StatusItem ultimateStatusItem(std::string_view name, std::string_view state,
+                              std::string_view message, std::uint32_t tuneSids)
+{
+    StatusItem item;
+    item.text = name;
+    const bool playing = state == "Playing";
+    if (!playing && !state.empty() && state != "Idle" && state != "Inactive") {
+        std::string what(state);
+        what[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(what[0])));
+        item.text += ": " + what;
+    }
+    if (!message.empty()) {
+        item.tooltip = std::string(message) + "\n";
+    } else if (playing) {
+        item.tooltip = tuneSids > 1 ? "Plays the tune's " + std::to_string(tuneSids) + " SIDs itself.\n"
+                                    : std::string("Plays the tune itself.\n");
+    } else if (state.empty() || state == "Idle" || state == "Inactive") {
+        item.tooltip = "No tune was sent to it yet.\n";
+    }
+    // Nothing reads the device's SID configuration, so no socket or chip is named.
+    item.tooltip += "Which of its SIDs play is the device's own setting. Click for the "
+                    "Output panel.";
+    return item;
 }
 
 std::uint64_t relativeSeekTarget(std::uint64_t positionMs, std::optional<std::uint64_t> pendingTargetMs,

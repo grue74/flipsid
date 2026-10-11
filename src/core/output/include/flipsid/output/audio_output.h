@@ -49,7 +49,7 @@ struct AudioDeviceInfo {
 class AudioOutput {
 public:
     enum class Backend : std::uint8_t {
-        System, // the platform's real backends; never falls back to the null device
+        System, // the platform's real backends; never falls back to the null device by itself
         Null,   // miniaudio's null device: consumes audio in real time and plays nothing (tests)
     };
 
@@ -79,6 +79,12 @@ public:
         std::uint32_t channels = 2;
         std::uint32_t bufferMs = 150; // ring size: how far the render thread may run ahead
         std::uint32_t periodMs = 10;  // device period; a hint that the backend may round
+        // miniaudio's null device instead of a real one: it takes the ring's audio in real
+        // time and plays nothing, so the player keeps its clock when no audio device opens
+        // and the sound comes from SID hardware (DESIGN §7.3). Only ever by the caller's
+        // choice. deviceId is ignored; a sampleRate of 0 means fallbackRate, since the null
+        // device has no rate of its own.
+        bool nullDevice = false;
     };
 
     struct Stats {
@@ -94,7 +100,10 @@ public:
         bool followsDefault = false; // opened as the system default (asked for, or as a fallback)
         std::uint32_t deviceSampleRate = 0; // miniaudio resamples if it isn't sampleRate()
         std::uint32_t deviceChannels = 0;
-        std::uint32_t latencyFrames = 0; // approximate buffering after the ring, at sampleRate()
+        // Approximate buffering after the ring, at sampleRate(). The null device holds
+        // nothing: one period, which is how far its callback runs ahead of real time.
+        std::uint32_t latencyFrames = 0;
+        bool null = false; // the null device: nothing is heard (OpenParams::nullDevice, Backend::Null)
     };
 
     explicit AudioOutput(Backend backend = Backend::System);

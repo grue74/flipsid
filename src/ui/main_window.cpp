@@ -12,6 +12,7 @@
 #include <imgui.h>
 #include <imgui_internal.h> // DockBuilder: the default layout; the status bar
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -705,6 +706,142 @@ void MainWindow::drawMenuBar(Commands& commands)
     ImGui::EndMainMenuBar();
 }
 
+// One item per active output, in a fixed order (DESIGN §5, #333): the emulation while this
+// computer plays it, each active Ultimate, each ticked HardSID entry.
+void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputView& output,
+                                   const ProfilesView& profiles, Commands& commands)
+{
+    const auto item = [](const std::string& text, const ImVec4* color) {
+        if (color != nullptr) {
+            ImGui::PushStyleColor(ImGuiCol_Text, *color);
+        }
+        const bool clicked = ImGui::Selectable(text.c_str(), false, ImGuiSelectableFlags_None,
+                                               ImGui::CalcTextSize(text.c_str(), nullptr, true));
+        if (color != nullptr) {
+            ImGui::PopStyleColor();
+        }
+        return clicked;
+    };
+    const ImVec4 warning = themeColor(Color::Warning);
+    const ImVec4 error = widgets::errorColor();
+    bool any = false;
+
+    // The emulation: the profile's name; what it means (chips, clock, engine and the
+    // reasons) in the tooltip. A click shows the profile in the Engine panel.
+    if (output.localOutput && output.open && !output.silent) {
+        any = true;
+        statusSeparator();
+        const PlayingStatus playing = playingStatus(player, profiles.playing);
+        const bool comparing = !profiles.playing.comparingId.empty() && player.tuneHeard;
+        if (item(playing.line, comparing ? &warning : nullptr)) {
+            showEngine_ = true;
+            ImGui::SetWindowFocus(enginePanelName);
+            // The profile heard: the compared one while comparing.
+            if (!profiles.playing.comparingId.empty()) {
+                editProfile(std::string(profiles.playing.comparingId));
+            } else if (!profiles.playing.id.empty()) {
+                editProfile(std::string(profiles.playing.id));
+            }
+        }
+        std::string details = playing.details;
+        if (output.sampleRate != 0) {
+            details += "\nSample rate: " + sampleRateText(output.sampleRate);
+            if (output.deviceSampleRate != 0 && output.deviceSampleRate != output.sampleRate) {
+                details += " (the device runs at " + sampleRateText(output.deviceSampleRate) +
+                           ", and miniaudio converts" +
+                           (output.rateChangePending ? " until the next tune, subtune, stop or seek)"
+                                                     : ")");
+            }
+        }
+        ImGui::SetItemTooltip("%s", details.c_str());
+    }
+
+    for (std::size_t i = 0; i < output.ultimateDevices.size(); ++i) {
+        const OutputView::UltimateDevice& device = output.ultimateDevices[i];
+        // Where the tune plays, not what is ticked: the Output panel's row has the rest.
+        if (!device.settings->active || device.state != "Playing") {
+            continue;
+        }
+        any = true;
+        statusSeparator();
+        const std::string& name = device.settings->name.empty() ? device.settings->host
+                                                                : device.settings->name;
+        const StatusItem text =
+            ultimateStatusItem(name, device.state, device.message, player.sidCount);
+        ImGui::PushID(static_cast<int>(i));
+        if (item(text.text, device.problem ? &error : nullptr)) {
+            showOutputPanel();
+            deviceSelected_ = device.settings->id;
+            deviceScroll_ = true;
+        }
+        ImGui::PopID();
+        ImGui::SetItemTooltip("%s", text.tooltip.c_str());
+    }
+
+    for (const OutputView::UsbSidDevice& device : output.usbSidDevices) {
+        if (device.statusText.empty()) {
+            continue;
+        }
+        any = true;
+        statusSeparator();
+        constexpr const char* menu = "##playOn";
+        ImGui::PushID(device.settings->id.c_str());
+        const bool asked = playOnMenuAsked_ == device.settings->id;
+        if (item(std::string(device.statusText), device.statusProblem   ? &error
+                                                 : device.statusWarning ? &warning
+                                                                        : nullptr) ||
+            asked) {
+            ImGui::OpenPopup(menu);
+            playOnMenuAsked_.clear();
+        }
+        // Above the item: the bar is the window's last line.
+        const ImVec2 corner = ImGui::GetItemRectMin();
+        if (!ImGui::IsPopupOpen(menu)) {
+            ImGui::SetItemTooltip("%.*s", static_cast<int>(device.statusTooltip.size()),
+                                  device.statusTooltip.data());
+        }
+        ImGui::SetNextWindowPos(corner, ImGuiCond_Appearing, ImVec2(0.0f, 1.0f));
+        if (ImGui::BeginPopup(menu)) {
+            // The quick SID switch: the socket the tune's first SID plays on, at once.
+            ImGui::TextDisabled("Play on");
+            ImGui::Separator();
+            for (const OutputView::UsbSidDevice::PlayOnChoice& choice : device.playOnChoices) {
+                const std::string label(choice.label);
+                if (ImGui::MenuItem(label.c_str(), nullptr, choice.current) && !choice.current) {
+                    commands.usbSidPlayOn =
+                        Commands::UsbSidPlayOn{device.settings->id, choice.playOn};
+                }
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    }
+
+    if (!any && output.open && !output.silent && player.state != PlayState::Stopped) {
+        // A tune is loaded and nothing sounds it: this computer's sound is off, and no
+        // ticked device plays it.
+        statusSeparator();
+        if (item("No output active", &warning)) {
+            showOutputPanel();
+        }
+        ImGui::SetItemTooltip("Nothing plays the tune: this computer's sound is off and no "
+                              "ticked device is playing it. Click for the Output panel.");
+    }
+
+    if (output.silent) {
+        statusSeparator();
+        if (item("No audio device", &warning)) {
+            showOutputPanel();
+        }
+        ImGui::SetItemTooltip("This computer is silent: no audio device could be opened, and "
+                              "the tune plays on the SID hardware only. Click for the "
+                              "Output panel, which has Try again.");
+    } else if (!output.open) {
+        statusSeparator();
+        ImGui::TextColored(error, "No audio output");
+    }
+}
+
 void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                                std::string_view notice, const ProfilesView& profiles,
                                Commands& commands)
@@ -748,47 +885,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
             ImGui::SetItemTooltip("The volume, set in the Output panel");
         }
 
-        // What plays and why (DESIGN §5): the profile, chips, clock and engine; the reasons
-        // in the tooltip. A click shows the profile in the Engine panel.
-        statusSeparator();
-        const PlayingStatus playing = playingStatus(player, profiles.playing);
-        const bool comparing = !profiles.playing.comparingId.empty() && player.tuneHeard;
-        if (comparing) {
-            ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
-        }
-        if (ImGui::Selectable(playing.line.c_str(), false, ImGuiSelectableFlags_None,
-                              ImGui::CalcTextSize(playing.line.c_str()))) {
-            showEngine_ = true;
-            ImGui::SetWindowFocus(enginePanelName);
-            // The profile heard: the compared one while comparing.
-            if (!profiles.playing.comparingId.empty()) {
-                editProfile(std::string(profiles.playing.comparingId));
-            } else if (!profiles.playing.id.empty()) {
-                editProfile(std::string(profiles.playing.id));
-            }
-        }
-        if (comparing) {
-            ImGui::PopStyleColor();
-        }
-        ImGui::SetItemTooltip("%s", playing.details.c_str());
-
-        statusSeparator();
-        if (output.open) {
-            ImGui::TextUnformatted(sampleRateText(output.sampleRate).c_str());
-            if (output.deviceSampleRate != 0 && output.deviceSampleRate != output.sampleRate) {
-                ImGui::SetItemTooltip("The sample rate. The device runs at %s, and miniaudio "
-                                      "converts%s",
-                                      sampleRateText(output.deviceSampleRate).c_str(),
-                                      output.rateChangePending
-                                          ? " until the next tune, subtune, stop or seek"
-                                          : "");
-            } else {
-                ImGui::SetItemTooltip("The sample rate: the device's own, which the engine "
-                                      "resamples to directly");
-            }
-        } else {
-            ImGui::TextColored(widgets::errorColor(), "No audio output");
-        }
+        drawStatusOutputs(player, output, profiles, commands);
 
         statusSeparator();
         ImGui::Text("Underruns %u", player.underrunEvents);

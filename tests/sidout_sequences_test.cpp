@@ -378,6 +378,33 @@ TEST_CASE("sidout: an image is silent only in the state the silence leaves")
     }
 }
 
+TEST_CASE("sidout: the test tone is one voice at full volume, and the silence ends it")
+{
+    const OpSequence tone = sidout::testToneSequence(3);
+    checkRules(tone);
+    const std::vector<Write> expected = {
+        {3, 0x18, 0x0F}, {3, 0x00, 0xD6}, {3, 0x01, 0x1C}, {3, 0x02, 0x00},
+        {3, 0x03, 0x08}, {3, 0x05, 0x00}, {3, 0x06, 0xF0}, {3, 0x04, 0x21},
+    };
+    CHECK(writesOf(tone) == expected);
+    // A4 on a chip clocked at 1 MHz.
+    CHECK(sidout::testToneFrequency * 1e6 / 16777216.0 == doctest::Approx(440.0).epsilon(0.0001));
+    CHECK(sidout::testToneSequence(4).size == 0);
+
+    // Followed by the silence for that control value: the gate alone goes first, then the
+    // waveform, and $18 with it.
+    SocketState state;
+    state.socket = 3;
+    state.control[0] = sidout::testToneControl;
+    const OpSequence silence = sidout::silenceSequence(std::span<const SocketState>(&state, 1),
+                                                       VolumeRegister::Zero);
+    const std::vector<Write> writes = writesOf(silence);
+    REQUIRE(writes.size() == sidout::silenceWritesPerSocket + 1);
+    CHECK(writes[2] == Write{3, 0x04, 0x20});
+    CHECK(writes[11] == Write{3, 0x04, 0x00});
+    CHECK(writes.back() == Write{3, 0x18, 0x00});
+}
+
 TEST_CASE("sidout: bad and repeated sockets are skipped")
 {
     CHECK(sidout::silenceSequence({}).size == 0);

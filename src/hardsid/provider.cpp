@@ -99,6 +99,31 @@ public:
         return unit;
     }
 
+    std::string inUseText() override
+    {
+        const std::string owner =
+            transport_ ? exclusiveOwnerText(transport_->exclusiveOwner()) : std::string();
+        return owner.empty() ? owner : "in use by " + owner;
+    }
+
+    sidout::UnitHolder holder(std::string_view port) override
+    {
+        sidout::UnitHolder out;
+        // The transport is the one find() made for this port.
+        if (!transport_ || port_ != port) {
+            return out;
+        }
+        const UsbHolder holder = transport_->holder();
+        switch (holder.hold) {
+        case UsbHold::Unknown: out.hold = sidout::UnitHold::Unknown; break;
+        case UsbHold::Free: out.hold = sidout::UnitHold::Free; break;
+        case UsbHold::Held: out.hold = sidout::UnitHold::Held; break;
+        case UsbHold::Absent: out.hold = sidout::UnitHold::Absent; break;
+        }
+        out.owner = exclusiveOwnerText(holder.owner);
+        return out;
+    }
+
     std::string failureText() override
     {
         if (!device_) {

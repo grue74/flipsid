@@ -452,3 +452,239 @@ the user on a 6581.
   sockets 1 and 2 configured.
 - **Not covered**: quit and untick (the log ends with the app still running), a tune
   played to its end, long play, replug, pause and seek (off until #310).
+- **Quit** (01:42, the same session): "closed HardSID 4U, every socket silent with
+  $18 = 0 (66 ms)", then inactive. The quit path works; untick is still not covered.
+
+## Run 19 — 2026-10-11 — `drift a` for 10 minutes: the unit's clock against this Mac
+
+- **Why**: every clock figure so far is from 30 s or less (± a few hundred ppm). The
+  default `clockPpm` needs a longer run. Speaker off (user), so silent or not is moot;
+  variant a sends delays only anyway.
+- **Plan**: `hardsid_probe drift --variant a --packages 40000` (15 ms each, 600 s). No
+  USB journal. Output to the session scratchpad, the figures copied here.
+- **Expect**: about +560 ppm (run 14–16), now to ± 10 ppm or so. A host stall shows as
+  a run reading far slow; then repeat.
+- **Result**: PASS. 40,000 packages in 600.015 s, never empty, no timeout, 7–8 packages
+  in the unit throughout. **999,954.0 device cycles per host second: −46 ppm against
+  1 MHz**, good to about ± 66 ppm by the tool's worst-case bound (longest gap between
+  two status reads 19.8 ms; the real error over 600 s is nearer ± 35 ppm).
+- **Conclusion**: the unit's clock is 1 MHz within what this Mac can tell. The
+  "+560 ppm" of runs 14–16 was short-run noise (30 s, ± a few hundred ppm). The
+  default `clockPpm` stays 0; −46 ppm is 2.8 ms a minute, which the drift trim absorbs.
+
+## Run 20 — 2026-10-11 — the Output tab's paths on the unit (#309), by debug actions
+
+- **What is new on the unit**: the row Test of an unticked entry (open with no socket,
+  status read, close), the socket test tone (1 s of A4 sawtooth, then silence), the
+  tick and untick from the UI's command path, a Test while a tune plays, a second
+  ticked entry waiting. No new USB call: all through `SidDevice`.
+- **Plan**: the Debug build with `FLIPSID_PREF_DIR` in the session scratchpad (the
+  user's settings are not used), entry "4U 6581" unticked, one tune on the command
+  line (Commando). Actions by SIGUSR2 to our own pid: `usbsid:check`, `usbsid:test:1`,
+  `usbsid:test:2`, `usbsid:on`, 12 s of play, `usbsid:check`, `usbsid:test:1` (must be
+  refused), `stop`, `usbsid:test:1`, `play`, `usbsid:off`, `quit`. Speaker off (user);
+  the record is the scratch log's `sid out:` lines and one screenshot while playing.
+- **Expect**: each test "passed"; the refusal "a tune is playing"; Playing with
+  underruns 0; "closed ... every socket silent" at the untick.
+- **Result** (02:23–02:24): PASS, every step as expected, no warning beyond the two
+  planned ones.
+  - Row Test, unticked: passed in 10 ms. Socket tones 1 and 2: 1.09 s each, passed.
+  - Tick: opened in 10 ms, Ready; the second ticked entry showed "Waiting".
+  - Playing: queue 99–102 ms, late 0, underruns 0, timeouts 0. Row Test while playing:
+    passed, no glitch in the counters. Socket Test while playing: refused, "a tune is
+    playing: stop it first".
+  - Socket Test with the row ticked and stopped: unit let go (silent, 43 ms), tone,
+    reopened in 8 ms, next tune played.
+  - **Untick while playing: "closed, every socket silent with $18 = 0" in 47 ms.** That
+    covers the untick path.
+  - Screenshot while playing: state, plan with the SID's name, health line and the
+    last test result all on the row.
+- **Seen**: after the tick, a tune already playing reached the unit 4.9 s later (Debug
+  build, tune at 0:15). Probably the session being rebuilt and run forward to the
+  position; to be measured in the Release build under #310 (seek on the unit).
+- **Not covered**: by ear (speaker off), the editor by hand, keyboard in the list.
+
+## Run 21 — 2026-10-11 — the transport on the unit (#310): pause, seek, subtune, engine, song end
+
+- **What is new on the unit**: nothing below the scheduler. New in the app: the pause and
+  seek gate no longer covers a HardSID, so the scheduler's pause (abort and silence),
+  resume (restore and prime), seek (`Stop`, then `Begin` + snapshot), `End` and `Sync`
+  paths run on the hardware for the first time. No new USB call.
+- **Plan**: the Debug build, `FLIPSID_PREF_DIR` in the session scratchpad, entry
+  "4U 6581" (sockets 1 and 2 as 6581), Commando on the command line. Actions by SIGUSR2
+  to our own pid: `usbsid:on` at 0:03 (the tick-while-playing delay again), `pause`,
+  `play`, `seek:60000` (forward), `seek:10000` (backward), `subtune:2`, `next`, `engine`
+  (an engine switch, same model), `seek:175000` and a wait across the 3:00 default
+  length (song end, then the next subtune), `stop`, `quit`. Speaker off (user): the
+  record is the scratch log's `sid out:` lines.
+- **Expect**: `playing -> held` within about 12 ms of each pause and a `held -> playing`
+  after each resume; one abort per hold; after each seek and subtune a new `tune N` line
+  and playing again; `playing -> ending -> ended` at the song end; late writes only at
+  a start, underruns 0, timeouts 0; "every socket silent" at the quit.
+- **Risk**: low. A stuck note: `hardsid_probe silence`.
+- **Result** (02:31–02:32): PASS, with one fault found. No warning line; final counters
+  late 0, underruns 0, timeouts 0, dropped 0, lost 0, aborts 9 (one per hold with
+  packages in the unit), busy 31 (retried).
+  - Tick at 0:02: the tune reached the unit 0.87 s later (`tune 1` line), playing 81 ms
+    after that. The session was recreated and run forward (a Debug build emulates at
+    3–4 times real time).
+  - Pause: `playing -> held` logged 12–13 ms after the action. Resume: playing 14 ms
+    after it. Stop: held after 14 ms.
+  - Seek forward (0:15 to 0:25): unit idle 10 ms after the action, playing again after
+    2,585 ms, of which 2,499 ms were the emulation running forward (4x real time in
+    Debug). Backward to 0:02: 638 ms. No reset in either.
+  - Subtune change and next: held after 11–13 ms, the new tune's line 58 ms later,
+    playing 154–162 ms after the action.
+  - Song end (the 0:30 default length, and twice by the silence detector): `playing ->
+    ending`, the player's "ended" 41–46 ms later, the next subtune playing 168–209 ms
+    after the end.
+  - **Fault: the engine switch (reSIDfp to reSID, same chip) went `playing -> held ->
+    starting -> playing` in 37 ms**: an abort, the silence and a restore, so every note
+    restarts. Cause: between the two sessions of a switch neither feeds the stream for up
+    to a chunk, and the render thread published the SID clock as not running there.
+    Fixed in the player (the clock runs on through the hand-over); run 22 checks it.
+  - Quit while playing: "closed, every socket silent with $18 = 0" in 47 ms.
+- **Not covered**: by ear (speaker off), 2SID, a model change, the Release build.
+
+## Run 22 — 2026-10-11 — engine switch again, a tick mid-tune, 2SID tunes (#310)
+
+- **What is new on the unit**: a tune with two SIDs, on sockets 1 and 2 at once. The
+  rest is run 21's paths after two fixes: the SID clock runs on through an engine
+  switch, and sessions get the write tee while the list has a HardSID entry, so a tick
+  mid-tune joins without recreating the session. No new USB call.
+- **Plan**: the Debug build, the scratch settings, three launches.
+  - a: Commando; `usbsid:on` at 0:15 (run 20 measured 4.9 s here); `engine` three times
+    (reSID, Lankila, reSIDfp in turn); `ab` twice (Compare and back); `pause`, `play`;
+    `quit`.
+  - b: `MUSICIANS/M/Mahoney/Stereophonik_6581_2SID.sid` (two 6581s, PAL); `pause`,
+    `play`, `seek:20000`, a screenshot of the Output tab, `stop`, `quit`.
+  - c: `MUSICIANS/J/Jammer/Two_Times_Better_2SID.sid` (two 8580s, PAL): both must land on the 6581s of sockets 1 and 2, with
+    the warning in the log, on the row and in the status bar (screenshot).
+- **Expect**: a: the `tune` line within about 0.1 s of the tick; no `held` at an engine
+  switch, aborts unchanged across it. b: `SID 1 (6581) on socket 1, SID 2 (6581) on
+  socket 2`, late 0, underruns 0. c: `(other model)` twice and a WARN line.
+- **Risk**: low. Two sockets double the write rate at most; run 17 had 11,700 writes a
+  second on one.
+- **Result, a** (02:48–02:49): the two fixes PASS, and two more faults found.
+  - Tick at 0:15: the `tune` line 17 ms after the tick (7 ms of it the open), playing
+    60 ms after it. Run 20 took 4.9 s here.
+  - Three engine switches and a Compare (same chip model): no `held`, aborts unchanged
+    (1), queue 100–104 ms, late 0, underruns 0.
+  - Pause: held 7 ms after the action. Resume: playing after 13 ms, with **4 late
+    writes** (the records between where the unit was cut and where the audio stopped,
+    sent in one burst behind the restore; not a fault, but a resume isn't always 0).
+  - Quit: closed and silent in 63 ms.
+  - **Fault 1: the tune started twice at the tick**: `tune 1`, and `tune 2` 8 ms later
+    with an abort. The stream held the Begin of the attach; the open then asked for
+    another. Fixed: the scheduler drops what the stream holds when the unit opens.
+  - **Fault 2: after that second start the unit ran 33 ms behind** (`drift -23680
+    cycles` at 5 s with `trim -10079`; `queue 124 ms`, `busy 2392`), and the trim needed
+    15 s to bring it back. The restart came in the tick of its abort, and the timeline
+    was placed by the tick's clock, not allowing for the time the abort took. Fixed in
+    `Scheduler::prime()`; the launch below checks it with a forced clock change (a Sync
+    with another format restarts in the tick of its abort too).
+- **Plan, a again**: as a, plus `clock` three times (Auto, PAL, NTSC, Auto) after the
+  engine switches. Expect one `tune` line at the tick, and a drift within a package
+  (15,000 cycles) in the first 5 s line after each restart, with `busy` not climbing.
+- **Result, a again** (02:53–02:54, two launches): PASS.
+  - Tick at 0:15: one `tune` line, 20 ms after the tick; playing 56 ms after it; the
+    first 5 s line reads drift -1992 cycles, trim -1386, busy 0, aborts 0.
+  - A restart in the tick of its abort (the forced clock PAL to NTSC and back, each a
+    Sync with another format): `playing -> starting -> playing` in 34–40 ms, which is
+    the silence. The 5 s line after it: drift -847 cycles with trim +3294, and drift
+    +1632 with trim -9144; busy +4, late 0, underruns 0. So the start is within about
+    10 ms now (33 ms before), inside the one package the position is good to.
+  - A resume counted 13 late writes this time (4 in a).
+  - In a Debug build an engine or clock switch at 0:35 is heard 12 s later: the new
+    session is run forward from 0:00 at 3 times real time while the old one plays on.
+- **Result, b** (02:55): PASS. `tune 1: 985248.611 Hz, SID 1 (6581) on socket 1, SID 2
+  (6581) on socket 2`; the row shows the same plan with the SID's name, and Pause and
+  the seek bar are enabled with the entry ticked (screenshot).
+  - Stereophonik is a digi tune on both chips: **23,000 writes a second** (115,264 in
+    the first 5 s; run 17's Kapla Caves had 11,700 on one socket). Late 0, underruns 0,
+    timeouts 0, lost 0 while it plays. The 8-package cap binds, as the design says it
+    does at digi rates: queue 22–25 ms, not 100, and `busy` rises by about 500 a second
+    (a send that waits for a slot, retried).
+  - Pause: held after 11 ms. Resume: playing after 34 ms, with **728 late writes**:
+    the 30 ms of the tune between where the unit was cut (it runs P behind) and where
+    the audio stopped, sent in one burst of about 4 ms behind the restore.
+  - Seek 0:15 to 0:20: unit idle after 12 ms; the emulation ran forward for 2,286 ms
+    (2x real time in Debug with two chips); playing 2,419 ms after the action. Drift
+    -644 cycles in the 5 s line after it.
+  - Stop: held after 18 ms. Quit: closed and silent in 45 ms.
+- **Result, c** (02:56): PASS. `tune 1: 985248.611 Hz, SID 1 (8580) on socket 1 (other
+  model), SID 2 (8580) on socket 2 (other model)`, the WARN line "tune 1 doesn't get the
+  chips it asks for: 2 of its SIDs on the other model, 0 without a socket", both
+  warnings on the row, and the status bar reads "HardSID: SID 1 (8580) plays on the
+  6581 in socket 1. SID 2 (8580) plays on the 6581 in socket 2." (screenshot). Queue
+  100–102 ms, late 0 (also after the resume here), underruns 0, busy 0.
+- **Not covered in runs 21 and 22**: by ear (the speaker is off, so nothing was heard:
+  not the pause's silence, not the restart of notes at a resume, not the 2SID balance);
+  the Release build; a Compare with a profile of the other chip model on a unit that has
+  both models set (sockets 3 and 4 are "not used" in the scratch entry); a tune change
+  from a playlist; a 3SID tune.
+
+## Run 23 — 2026-10-11 — a unit another program has: who the refusal names
+
+- **What is new**: on macOS a refused `USBDeviceOpen` now reads the device's registry
+  property `UsbExclusiveOwner` (a registry read on the service matched anyway; no new
+  call on the device or an interface, no pipe query) and reports In use with the owner.
+  `ioreg` shows `"UsbExclusiveOwner" = "pid 71004, flipSID"` right now: the user's own
+  flipSID has the unit, which this run must not disturb.
+- **Plan**: the Debug build, the scratch settings, Commando. `usbsid:check` (the row's
+  Test of the unticked entry), then `usbsid:on`, `usbsid:off`, `quit`. Our open is
+  refused each time, so nothing is sent to the unit; the other program is never
+  signalled.
+- **Expect**: `test failed: in use by flipSID (pid 71004)` and `in use: in use by flipSID
+  (pid 71004)`, where it read "the system refused to open the unit (USB: access denied)"
+  before. The owner unchanged in `ioreg` afterwards.
+- **Risk**: low: a second program's refused open, as in checklist step 3.
+- **Result** (03:10): PASS. The row's Test: `test failed: in use by flipSID (pid
+  71004)`, 4 ms after it started. The tick: `opening`, then `in use: in use by flipSID
+  (pid 71004)` in under 1 ms. Nothing was sent to the unit; `ioreg` shows the same
+  owner afterwards and the other flipSID still runs. So the registry read is verified
+  for this case (another flipSID, macOS 26.6.2); what the property reads for a browser
+  or another kind of holder wasn't seen.
+- **Repeated** from the main session with `usbsid:check` only: the same text, 4 ms
+  after the test started; the owner unchanged before and after.
+
+## Planned, not run — 2026-10-11 — the clock measurement and the pitch option (#311)
+
+**Not run**: `ioreg` showed `"UsbExclusiveOwner" = "pid 71004, flipSID"` (the user's own
+flipSID) before and after the work, so nothing of #311 touched the unit. The plan stands
+for the next free moment; it gets the next run number when it runs.
+
+- **What is new on the unit**: the service's `Calibrate` request: an open with no
+  socket, packages of one 15,000-cycle delay by the fill rule for 3 minutes with a status
+  read every 2 ms, then the queue played out and a close; a cancel aborts instead. No
+  SID register is written. Also a pitch mode and a clock offset changed while a tune
+  plays (the scheduler's restart: abort, silence, `Begin` and snapshot). No new USB
+  call: all through `SidDevice`, the calls `hardsid_probe drift a` made in run 19.
+- **Plan**: the Debug build, `FLIPSID_PREF_DIR` in the session scratchpad, entry
+  "4U 6581" unticked, Commando on the command line, actions by SIGUSR2 to our own pid.
+  1. `usbsid:measure:30`, wait: a short run first.
+  2. `usbsid:measure` (3 minutes), wait; `usbsid:use`.
+  3. `usbsid:measure`, `usbsid:cancel` after 10 s; `usbsid:check`.
+  4. `usbsid:on`, 10 s of play, `usbsid:measure` (must be refused), `usbsid:pitch:raw`,
+     10 s, `usbsid:pitch:corrected`, 10 s, `usbsid:ppm:0`, `pause`, `usbsid:measure:30`,
+     wait, `play`, 10 s, `quit`.
+- **Expect**: step 1 a figure with a bound near ±130 ppm and "too rough to store".
+  Step 2 near −46 ppm (run 19; nearer −75 if the probe reads a package fast), good to
+  about ±20 ppm, `the unit ran empty 0 times`, and the entry's `clockPpm` set by `use`.
+  Step 3 `cancelled` within a second and the Test passing. Step 4 `a tune is playing:
+  stop it first`; for each pitch change `new settings ... pitch raw` (or `corrected`),
+  `scheduler playing -> starting -> playing` within about 40 ms, late 0 and underruns 0
+  afterwards; the paused measurement passing, then `playing` again.
+- **Risk**: low. Delays only, as run 19's 10 minutes; the pitch change makes the device
+  calls of a pause and a resume (abort, silence, restore), which ran in runs 21 and 22.
+
+## User's hands-on results — 2026-10-11 (their own build, speaker on)
+
+- **Clock Measure**: −45 ppm, agreeing with run 19's −46. The probe does not read fast.
+- **Unplug and replug, and power off and on, mid-tune**: flipSID saw the unit come
+  back each time and played on "seamlessly" (user's word). Checklist step 20's unplug
+  part passes by ear. Not reported: the notice text, the pause rule with the computer's
+  output off, whether a note droned while unplugged.
+- **A 2 × 8580 tune** played on sockets 1 and 2 (6581s) though socket 4 holds an 8580:
+  the plan put a one-model tune wholly on the other model when its own ran short. The
+  user wants the 8580 used. Changed: each SID takes its own model first, then any.

@@ -36,14 +36,18 @@ constexpr std::uint64_t ultimateRestartAfterMs = 1000;
 // What quitting may take for the devices (resets, timing put back).
 constexpr auto ultimateQuitBudget = std::chrono::milliseconds(2000);
 
-std::string newDeviceId(const std::vector<UltimateDeviceSettings>& devices)
+// An id no entry of either device list has (settings.h: unique across both).
+std::string newDeviceId(const std::vector<UltimateDeviceSettings>& devices,
+                        const std::vector<UsbSidDeviceSettings>& usbSidDevices)
 {
     std::random_device random;
     for (;;) {
         char id[9];
         std::snprintf(id, sizeof(id), "%08x", static_cast<unsigned>(random()));
         const bool taken = std::any_of(devices.begin(), devices.end(),
-                                       [&](const UltimateDeviceSettings& d) { return d.id == id; });
+                                       [&](const UltimateDeviceSettings& d) { return d.id == id; })
+                           || std::any_of(usbSidDevices.begin(), usbSidDevices.end(),
+                                          [&](const UsbSidDeviceSettings& d) { return d.id == id; });
         if (!taken) {
             return id;
         }
@@ -321,7 +325,7 @@ void App::applyUltimateChange(std::vector<UltimateDeviceSettings> devices)
                                           return !device.id.empty() && d.id == device.id;
                                       });
         if (device.id.empty()) {
-            device.id = newDeviceId(devices);
+            device.id = newDeviceId(devices, settings_.usbSidDevices);
             logInfo("ultimate: added %s (%s)", nameOf(device), device.host.c_str());
             toCheck.push_back(device.id);
         } else if (old != settings_.ultimateDevices.end()) {
@@ -719,8 +723,8 @@ void App::fillUltimateView(ui::OutputView& view) const
     }
     view.ultimateDevices = ultimateViews_;
     view.localOutput = settings_.localOutput;
-    // Pause and seek are off for SID hardware too, until #310 (DESIGN §7.3).
-    view.ultimateActive = ultimateActive() || sidOutActive();
+    // Pause and seek are off for these only: SID hardware does both (#310, DESIGN §7.3).
+    view.ultimateActive = ultimateActive();
     view.ultimateQuestion = ultimateQuestion_ ? &*ultimateQuestion_ : nullptr;
 }
 

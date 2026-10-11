@@ -27,6 +27,8 @@ sidout::SidOutConfig sidOutConfigOf(const UsbSidDeviceSettings& device)
     // The unit's calibrated clock (DESIGN §7.3, "Clock, tempo, pitch and drift").
     const int ppm = std::clamp(device.clockPpm, -maxUsbSidClockPpm, maxUsbSidClockPpm);
     config.scheduler.deviceHz = sidout::defaultDeviceHz * (1.0 + ppm / 1e6);
+    // An entry's "Play on" (#333): the socket the tune's first SID plays on.
+    config.scheduler.playOn = device.playOn <= usbSidSockets ? device.playOn : std::uint8_t{0};
     config.scheduler.pitch = device.pitch == UsbSidPitch::Raw ? sidout::PitchMode::Raw
                                                               : sidout::PitchMode::Corrected;
     return config;

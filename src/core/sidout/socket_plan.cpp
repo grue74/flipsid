@@ -16,40 +16,51 @@ bool matches(SidModel chip, SocketChip socket) noexcept
 
 } // namespace
 
-int plannedPair(const SocketChips& sockets) noexcept
-{
-    for (unsigned pair = 0; pair < maxSockets / socketsPerPair; ++pair) {
-        for (unsigned i = 0; i < socketsPerPair; ++i) {
-            if (sockets[pair * socketsPerPair + i] != SocketChip::NotUsed) {
-                return static_cast<int>(pair);
-            }
-        }
-    }
-    return -1;
-}
-
-SocketPlan planSockets(std::span<const SidModel> chips, const SocketChips& sockets) noexcept
+SocketPlan planSockets(std::span<const SidModel> chips, const SocketChips& sockets,
+                       std::uint8_t playOn) noexcept
 {
     SocketPlan plan;
     const std::size_t count = std::min<std::size_t>(chips.size(), maxChips);
-    const int pair = plannedPair(sockets);
-    if (pair < 0) {
-        plan.dropped = static_cast<std::uint8_t>(count);
+    if (count == 0) {
         return plan;
     }
-    const unsigned first = static_cast<unsigned>(pair) * socketsPerPair;
-    std::array<bool, maxSockets> used{};
+    if (playOn >= 1 && playOn <= maxSockets) {
+        const auto fixed = static_cast<std::uint8_t>(playOn - 1);
+        if (sockets[fixed] == SocketChip::NotUsed) {
+            plan = planSockets(chips, sockets);
+            plan.playOnIgnored = true;
+            return plan;
+        }
+        // The other chips are planned as a tune of their own on what is left: a pair of
+        // one model still gets chips that sound alike.
+        SocketChips left = sockets;
+        left[fixed] = SocketChip::NotUsed;
+        const SocketPlan rest = planSockets(chips.subspan(1, count - 1), left);
+        plan.sockets[0] = fixed;
+        plan.playOn = true;
+        for (std::size_t chip = 1; chip < count; ++chip) {
+            plan.sockets[chip] = rest.sockets[chip - 1];
+            plan.mismatch[chip] = rest.mismatch[chip - 1];
+        }
+        plan.placed = static_cast<std::uint8_t>(1 + rest.placed);
+        plan.dropped = rest.dropped;
+        return plan;
+    }
 
+    // Each SID takes the first free socket of its own model, else any free socket: as
+    // many of the tune's SIDs as can be are on the right chip (user decision, 2026-10-11:
+    // a dual-8580 tune on a unit with one 8580 uses it for SID 1).
+    std::array<bool, maxSockets> used{};
     for (std::size_t chip = 0; chip < count; ++chip) {
         std::uint8_t chosen = noSocket;
         // Its own model first; an unknown model has none to look for.
-        for (unsigned s = first; s < first + socketsPerPair && chosen == noSocket; ++s) {
+        for (unsigned s = 0; s < maxSockets && chosen == noSocket; ++s) {
             if (!used[s] && matches(chips[chip], sockets[s])) {
                 chosen = static_cast<std::uint8_t>(s);
             }
         }
         bool mismatch = false;
-        for (unsigned s = first; s < first + socketsPerPair && chosen == noSocket; ++s) {
+        for (unsigned s = 0; s < maxSockets && chosen == noSocket; ++s) {
             if (!used[s] && sockets[s] != SocketChip::NotUsed) {
                 chosen = static_cast<std::uint8_t>(s);
                 mismatch = chips[chip] != SidModel::Unknown;

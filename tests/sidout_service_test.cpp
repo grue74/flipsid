@@ -64,6 +64,10 @@ struct Bench {
     UnitPresence presence = UnitPresence::Absent;
     sidout::ProviderEvents events;
     bool startFails = false;
+    std::string owner;  // who the provider says has a unit in use
+    sidout::UnitHolder holder;  // what the provider's holder() reads
+    int holderReads = 0;
+    std::int64_t oversleepNs = 0;  // the next wait() comes back this much late, once
     int starts = 0;
     int stops = 0;
     int finds = 0;
@@ -239,6 +243,17 @@ public:
         return unit;
     }
     std::string failureText() override { return "the simulated unit said no"; }
+    std::string inUseText() override
+    {
+        std::lock_guard lock(bench_.mutex);
+        return bench_.owner.empty() ? std::string() : "in use by " + bench_.owner;
+    }
+    sidout::UnitHolder holder(std::string_view) override
+    {
+        std::lock_guard lock(bench_.mutex);
+        ++bench_.holderReads;
+        return bench_.holder;
+    }
     sidout::ProviderEvents wait(std::int64_t timeoutNs) override
     {
         std::unique_lock lock(bench_.mutex);
@@ -247,6 +262,12 @@ public:
             return bench_.woken || bench_.events.arrived || bench_.events.left;
         });
         bench_.woken = false;
+        if (const std::int64_t late = std::exchange(bench_.oversleepNs, 0); late != 0) {
+            // The host stood still: as a sleep the service wasn't told of.
+            lock.unlock();
+            std::this_thread::sleep_for(std::chrono::nanoseconds(late));
+            lock.lock();
+        }
         return std::exchange(bench_.events, {});
     }
     void wake() noexcept override { bench_.wake(); }
@@ -420,6 +441,18 @@ TEST_CASE("sidout: service: without a unit it waits for one, and opens it when i
     CHECK(r.bench.stops == 1);
     CHECK_FALSE(r.bench.sim.ready());
     checkSilent(r.bench);
+}
+
+TEST_CASE("sidout: service: a unit in use names its owner when the driver can")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.bench.openResult = DeviceResult::InUse;
+    r.bench.owner = "flipSID (pid 71004)";
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+    CHECK(r.service.status().message == "in use by flipSID (pid 71004)");
 }
 
 TEST_CASE("sidout: service: a unit in use or failing is tried again on events and a short backoff")
@@ -612,6 +645,7 @@ TEST_CASE("sidout: service: a player's tune plays on the unit, pauses, survives 
     bench.plug(false);
     REQUIRE(service.waitForState(ServiceState::NotConnected, 5s));
     CHECK(service.status().scheduler.state == SchedulerState::NoDevice);
+    CHECK(service.status().losses == 1);
     CHECK(r.player().snapshot().state == PlayState::Playing);
     const std::size_t unplugged = bench.writeCount(0, 0x00);
 
@@ -642,6 +676,466 @@ TEST_CASE("sidout: service: a player's tune plays on the unit, pauses, survives 
     CHECK(bench.sim.floorViolations == 0);
 }
 
+// --- The transport on the unit (#310): what the simulated unit executes for each of the
+// player's operations. The tune is the sweep, whose $D400 counts the frames (one write a
+// frame, each one more), so where the unit is in the tune can be read off its writes. The
+// pitch is left raw, so the unit gets the tune's own values.
+
+constexpr std::uint8_t regFreqLo1 = 0x00;
+constexpr std::uint8_t regFreqHi1 = 0x01;
+constexpr std::uint8_t sweepControl = 0x21;  // sawtooth with the gate on
+constexpr std::uint8_t gateBit = 0x01;
+constexpr std::uint8_t testBit = 0x08;
+
+SidOutConfig rawConfig(const sidout::SocketChips& sockets = {SocketChip::Mos6581, SocketChip::Mos6581,
+                                                             SocketChip::NotUsed, SocketChip::NotUsed})
+{
+    SidOutConfig config = activeConfig();
+    config.scheduler.sockets = sockets;
+    config.scheduler.pitch = sidout::PitchMode::Raw;
+    return config;
+}
+
+std::vector<ExecutedWrite> writesSince(Bench& bench, std::size_t mark, std::uint8_t socket)
+{
+    const std::vector<ExecutedWrite> all = bench.executed();
+    std::vector<ExecutedWrite> out;
+    for (std::size_t i = std::min(mark, all.size()); i < all.size(); ++i) {
+        if (all[i].socket == socket) {
+            out.push_back(all[i]);
+        }
+    }
+    return out;
+}
+
+std::size_t writesSoFar(Bench& bench)
+{
+    return bench.locked([&] { return bench.writes.size(); });
+}
+
+// The index of the last write of `value` to voice 1's control register, or npos.
+std::size_t lastControl(const std::vector<ExecutedWrite>& writes, std::uint8_t value)
+{
+    for (std::size_t i = writes.size(); i-- > 0;) {
+        if (writes[i].reg == regControl1 && writes[i].value == value) {
+            return i;
+        }
+    }
+    return std::string::npos;
+}
+
+// The sweep's values from `from` on.
+std::vector<std::uint8_t> sweepValues(const std::vector<ExecutedWrite>& writes, std::size_t from = 0)
+{
+    std::vector<std::uint8_t> values;
+    for (std::size_t i = from; i < writes.size(); ++i) {
+        if (writes[i].reg == regFreqLo1) {
+            values.push_back(writes[i].value);
+        }
+    }
+    return values;
+}
+
+// One more each frame, with `skips` frames missing at most.
+void checkCountsUp(const std::vector<std::uint8_t>& values, unsigned skips = 0)
+{
+    unsigned skipped = 0;
+    for (std::size_t i = 1; i < values.size(); ++i) {
+        const auto step = static_cast<std::uint8_t>(values[i] - values[i - 1]);
+        CAPTURE(i);
+        CHECK(step >= 1);
+        CHECK(step <= 1 + skips);
+        skipped += step > 1 ? step - 1u : 0u;
+    }
+    CHECK(skipped <= skips);
+}
+
+// The sweep playing on socket 1, with enough of it executed to tell.
+void startSweep(PlayingRig& r, const SidOutConfig& config, std::uint16_t songs = 3)
+{
+    r.service().setConfig(config);
+    REQUIRE(r.service().waitForState(ServiceState::Ready, 5s));
+    r.player().load(makeSweepPsid(songs));
+    REQUIRE(r.service().waitForState(ServiceState::Playing, 10s));
+    // Past the reset interval too, so the next reset isn't held back by the open's.
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, 25));
+}
+
+bool waitForEpochPlaying(PlayingRig& r, std::uint32_t after)
+{
+    return r.s.waitFor([&](const SidOutStatus& s) {
+        return s.scheduler.epoch != after && s.scheduler.epoch != 0
+               && s.scheduler.state == SchedulerState::Playing;
+    });
+}
+
+TEST_CASE("sidout: service: a seek on the unit: silence, then the registers of where it went, and no reset")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    startSweep(r, rawConfig());
+
+    std::uint64_t ms = 0;
+    SUBCASE("forward")
+    {
+        ms = 3000;
+    }
+    SUBCASE("backward")
+    {
+        REQUIRE(r.s.waitForWrites(0, regFreqLo1, 40));
+        ms = 200;
+    }
+    const SidOutStatus before = r.service().status();
+    const std::size_t mark = writesSoFar(bench);
+    r.player().seek(ms);
+    REQUIRE(waitForEpochPlaying(r, before.scheduler.epoch));
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, bench.writeCount(0, regFreqLo1) + 20));
+    const SidOutStatus after = r.service().status();
+    // A seek never resets: the chips are silenced and written over.
+    CHECK(after.scheduler.resets == before.scheduler.resets);
+    CHECK(after.scheduler.resetsSkipped == before.scheduler.resetsSkipped);
+    CHECK(after.scheduler.silences > before.scheduler.silences);
+    CHECK(after.scheduler.primes > before.scheduler.primes);
+    CHECK(after.lostRecords == 0);
+
+    const std::vector<ExecutedWrite> writes = writesSince(bench, mark, 0);
+    // The gate went off first, and the last time the voice was switched on is the restore.
+    const auto off = std::find_if(writes.begin(), writes.end(), [](const ExecutedWrite& w) {
+        return w.reg == regControl1 && (w.value & gateBit) == 0;
+    });
+    REQUIRE(off != writes.end());
+    const std::size_t on = lastControl(writes, sweepControl);
+    REQUIRE(on != std::string::npos);
+    CHECK(static_cast<std::size_t>(off - writes.begin()) < on);
+    // Nothing of the fast-forward reached the unit: the sweep goes on from the target's
+    // frame (50 a second), a frame or two on by the time the snapshot was taken.
+    const std::vector<std::uint8_t> sweep = sweepValues(writes, on);
+    REQUIRE(sweep.size() >= 10);
+    const int frame = static_cast<int>(ms / 20);
+    CHECK(sweep.front() >= frame);
+    CHECK(sweep.front() <= frame + 8);
+    checkCountsUp(sweep);
+    CHECK(bench.sim.floorViolations == 0);
+}
+
+TEST_CASE("sidout: service: a subtune change resets the chips once; stop leaves them silent")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    startSweep(r, rawConfig());
+
+    SidOutStatus before = r.service().status();
+    std::size_t mark = writesSoFar(bench);
+    r.player().selectSubtune(2);
+    REQUIRE(waitForEpochPlaying(r, before.scheduler.epoch));
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, bench.writeCount(0, regFreqLo1) + 20));
+    SidOutStatus after = r.service().status();
+    CHECK(after.scheduler.resets + after.scheduler.resetsSkipped
+          == before.scheduler.resets + before.scheduler.resetsSkipped + 1);
+    if (realtimeChecks()) {
+        CHECK(after.scheduler.resets == before.scheduler.resets + 1);
+    }
+    {
+        const std::vector<ExecutedWrite> writes = writesSince(bench, mark, 0);
+        const std::size_t on = lastControl(writes, sweepControl);
+        REQUIRE(on != std::string::npos);
+        if (after.scheduler.resets > before.scheduler.resets) {
+            // The reset's test bit, before the tune's registers.
+            const auto test = std::find_if(writes.begin(), writes.end(), [](const ExecutedWrite& w) {
+                return w.reg == regControl1 && (w.value & testBit) != 0;
+            });
+            REQUIRE(test != writes.end());
+            CHECK(static_cast<std::size_t>(test - writes.begin()) < on);
+        }
+        // Subtune 2 from its start: its own high byte, and the sweep from the first frames.
+        CHECK(bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(16));
+        const std::vector<std::uint8_t> sweep = sweepValues(writes, on);
+        REQUIRE(sweep.size() >= 10);
+        CHECK(sweep.front() <= 8);
+        checkCountsUp(sweep);
+    }
+
+    // The next one by the step command: the same.
+    before = after;
+    r.player().nextSubtune();
+    REQUIRE(waitForEpochPlaying(r, before.scheduler.epoch));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(24);
+    }));
+
+    // Stop: silence at the hold, the reset behind it (once the reset interval allows),
+    // and the new session waits for play().
+    before = r.service().status();
+    mark = writesSoFar(bench);
+    r.player().stop();
+    REQUIRE(r.s.waitFor([&](const SidOutStatus& s) {
+        return s.state == ServiceState::Ready && s.scheduler.state == SchedulerState::Held
+               && s.scheduler.epoch != before.scheduler.epoch
+               && s.scheduler.resets + s.scheduler.resetsSkipped
+                      > before.scheduler.resets + before.scheduler.resetsSkipped
+               && s.scheduler.unsentOps == 0 && s.scheduler.queuedCycles == 0;
+    }));
+    bench.onService([](SimDevice& sim) { sim.advance(); });
+    for (const std::uint8_t reg : {std::uint8_t{0x04}, std::uint8_t{0x0B}, std::uint8_t{0x12}}) {
+        CHECK(bench.lastValue(0, reg) == std::optional<std::uint8_t>(0x00));
+    }
+    const std::size_t stopped = writesSoFar(bench);
+    std::this_thread::sleep_for(150ms);
+    bench.onService([](SimDevice& sim) { sim.advance(); });
+    CHECK(writesSoFar(bench) == stopped);
+    CHECK(r.player().snapshot().state != PlayState::Playing);
+
+    // And from the start again.
+    mark = stopped;
+    r.player().play();
+    REQUIRE(r.service().waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, bench.writeCount(0, regFreqLo1) + 10));
+    const std::vector<ExecutedWrite> writes = writesSince(bench, mark, 0);
+    const std::size_t on = lastControl(writes, sweepControl);
+    REQUIRE(on != std::string::npos);
+    const std::vector<std::uint8_t> sweep = sweepValues(writes, on);
+    REQUIRE(!sweep.empty());
+    CHECK(sweep.front() <= 8);
+    CHECK(bench.sim.floorViolations == 0);
+}
+
+TEST_CASE("sidout: service: a song end on the unit is the tune up to its end, then silence")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    SongEndOptions options;
+    options.defaultLengthMs = 1000;
+    options.silenceSeconds = 0;
+    options.advanceSubtunes = false;
+    r.player().setSongEnd(options);
+    r.service().setConfig(rawConfig());
+    REQUIRE(r.service().waitForState(ServiceState::Ready, 5s));
+    r.player().load(makeSweepPsid(1));
+    REQUIRE(r.service().waitForState(ServiceState::Playing, 10s));
+    const std::uint32_t epoch = r.service().status().scheduler.epoch;
+
+    REQUIRE(waitForSnapshot(r.player(), [](const PlayerSnapshot& s) { return s.endStops == 1; }));
+    REQUIRE(r.s.waitFor([](const SidOutStatus& s) {
+        return s.state == ServiceState::Ready && s.scheduler.queuedCycles == 0
+               && (s.scheduler.state == SchedulerState::Held
+                   || s.scheduler.state == SchedulerState::Ended);
+    }));
+    bench.onService([](SimDevice& sim) { sim.advance(); });
+    const std::vector<ExecutedWrite> writes = writesSince(bench, 0, 0);
+    // Fifty frames in the second it lasted. Nothing after the end reached the unit; the
+    // hold that follows the end may cut the last P (30 ms) of it.
+    const std::size_t on = lastControl(writes, sweepControl);
+    REQUIRE(on != std::string::npos);
+    const std::vector<std::uint8_t> sweep = sweepValues(writes, on);
+    REQUIRE(!sweep.empty());
+    // (The silence writes a 0 to the register after the sweep's last.)
+    std::uint8_t last = 0;
+    for (const std::uint8_t value : sweep) {
+        last = std::max(last, value);
+    }
+    CHECK(last <= 51);
+    if (realtimeChecks()) {
+        CHECK(last >= 45);
+    }
+    for (const std::uint8_t reg : {std::uint8_t{0x04}, std::uint8_t{0x0B}, std::uint8_t{0x12}}) {
+        CHECK(bench.lastValue(0, reg) == std::optional<std::uint8_t>(0x00));
+    }
+    CHECK(bench.lastValue(0, regFreqLo1) == std::optional<std::uint8_t>(0x00));
+    // The volume register is left alone.
+    CHECK(bench.lastValue(0, regVolume) == std::optional<std::uint8_t>(0x0F));
+    CHECK(r.service().status().scheduler.underruns == 0);
+
+    // Play again: a new epoch from the start.
+    const std::size_t mark = writesSoFar(bench);
+    r.player().play();
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    REQUIRE(r.s.waitForWrites(0, regControl1, bench.writeCount(0, regControl1) + 1));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return lastControl(writesSince(bench, mark, 0), sweepControl) != std::string::npos;
+    }));
+    CHECK(bench.sim.floorViolations == 0);
+}
+
+TEST_CASE("sidout: service: an engine switch plays on without a silence; another model moves to its socket")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    EngineSettings after = resid();
+    bool moves = false;
+    SUBCASE("another engine, the same chip")
+    {
+        after.sound = defaultSound(Engine::ReSidFp);
+        startSweep(r, rawConfig());
+    }
+    SUBCASE("the filter switched off")
+    {
+        after.sound.filter = false;
+        startSweep(r, rawConfig());
+    }
+    SUBCASE("the other chip model: the tune moves to that socket, without a reset")
+    {
+        after.chip = ChipModel::Mos8580;
+        moves = true;
+        startSweep(r, rawConfig({SocketChip::Mos6581, SocketChip::Mos8580, SocketChip::NotUsed,
+                                 SocketChip::NotUsed}));
+    }
+    const SidOutStatus before = r.service().status();
+    REQUIRE(before.scheduler.plan.sockets[0] == 0);
+    const std::size_t mark = writesSoFar(bench);
+    const std::uint8_t target = moves ? 1 : 0;
+
+    r.player().setEngineSettings(after);
+    REQUIRE(waitForSnapshot(r.player(),
+                            [&](const PlayerSnapshot& s) { return s.engine == after && !s.busy; }));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus& s) {
+        return s.scheduler.plan.sockets[0] == target && s.scheduler.state == SchedulerState::Playing;
+    }));
+    REQUIRE(r.s.waitForWrites(target, regFreqLo1, bench.writeCount(target, regFreqLo1) + 30));
+    const SidOutStatus status = r.service().status();
+    CHECK(status.scheduler.epoch == before.scheduler.epoch);
+    CHECK(status.scheduler.resets == before.scheduler.resets);
+    CHECK(status.scheduler.resetsSkipped == before.scheduler.resetsSkipped);
+    CHECK(status.lostRecords == 0);
+
+    if (!moves) {
+        // The same chips: nothing is aborted, silenced or primed again, and the notes
+        // that sound aren't touched. The Sync's snapshot stands for a frame at most.
+        CHECK(status.scheduler.aborts == before.scheduler.aborts);
+        CHECK(status.scheduler.silences == before.scheduler.silences);
+        CHECK(status.scheduler.primes == before.scheduler.primes);
+        const std::vector<ExecutedWrite> writes = writesSince(bench, mark, 0);
+        CHECK(std::none_of(writes.begin(), writes.end(),
+                           [](const ExecutedWrite& w) { return w.reg == regControl1; }));
+        const std::vector<std::uint8_t> sweep = sweepValues(writes);
+        REQUIRE(sweep.size() >= 30);
+        checkCountsUp(sweep, 1);
+    } else {
+        CHECK(status.scheduler.format.models[0] == sidout::SidModel::Mos8580);
+        CHECK_FALSE(status.scheduler.plan.anyMismatch());
+        // The 6581's socket was silenced...
+        const std::vector<ExecutedWrite> left = writesSince(bench, mark, 0);
+        const auto off = std::find_if(left.begin(), left.end(), [](const ExecutedWrite& w) {
+            return w.reg == regControl1 && (w.value & gateBit) == 0;
+        });
+        REQUIRE(off != left.end());
+        const std::vector<std::uint8_t> old =
+            sweepValues(std::vector<ExecutedWrite>(left.begin(), off));
+        CHECK(bench.lastValue(0, regControl1) == std::optional<std::uint8_t>(0x00));
+        // ...and the 8580's got every register of the tune, then the sweep from where it was.
+        const std::vector<ExecutedWrite> moved = writesSince(bench, mark, 1);
+        const std::size_t on = lastControl(moved, sweepControl);
+        REQUIRE(on != std::string::npos);
+        CHECK(bench.lastValue(1, regVolume) == std::optional<std::uint8_t>(0x0F));
+        CHECK(bench.lastValue(1, regFreqHi1) == std::optional<std::uint8_t>(8));
+        const std::vector<std::uint8_t> sweep = sweepValues(moved, on);
+        REQUIRE(sweep.size() >= 20);
+        checkCountsUp(sweep, 1);
+        if (!old.empty()) {
+            // On from where the other socket stopped, less what the abort took back (D).
+            const auto gap = static_cast<std::uint8_t>(sweep.front() - old.back());
+            CHECK(gap <= 12);
+        }
+    }
+    CHECK(bench.sim.floorViolations == 0);
+}
+
+// A steady tone on each chip of a 2SID tune, an octave apart, with volumes that differ.
+constexpr PokeWrite twoSidInit[] = {
+    {0xD418, 0x0F}, {0xD400, 0x45}, {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0},
+    {0xD404, 0x21}, {0xD438, 0x0C}, {0xD420, 0x8A}, {0xD421, 0x3A}, {0xD425, 0x00},
+    {0xD426, 0xE0}, {0xD424, 0x11},
+};
+// PSID flags: PAL, and both SIDs an 8580.
+constexpr std::uint16_t palTwoMos8580 = 0x00A4;
+
+TEST_CASE("sidout: service: a 2SID tune plays on two sockets, and pauses and resumes on both")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    PsidOptions options;
+    options.init = twoSidInit;
+    options.secondSid = 0x42;  // $D420
+    options.name = "Two SIDs";
+    sidout::SocketChips sockets = {SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::NotUsed,
+                                   SocketChip::NotUsed};
+    bool wrongModel = false;
+    SUBCASE("two 6581s on the cabled pair") {}
+    SUBCASE("two 8580s wanted and none installed: both on 6581s, and the plan says so")
+    {
+        options.flags = palTwoMos8580;
+        wrongModel = true;
+    }
+    r.service().setConfig(rawConfig(sockets));
+    REQUIRE(r.service().waitForState(ServiceState::Ready, 5s));
+    r.player().load(makePsid(options));
+    REQUIRE(r.service().waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return bench.lastValue(1, regControl1) == std::optional<std::uint8_t>(0x11);
+    }));
+
+    SidOutStatus status = r.service().status();
+    CHECK(status.scheduler.format.chips == 2);
+    const sidout::SidModel model = wrongModel ? sidout::SidModel::Mos8580 : sidout::SidModel::Mos6581;
+    CHECK(status.scheduler.format.models[0] == model);
+    CHECK(status.scheduler.format.models[1] == model);
+    CHECK(status.scheduler.plan.sockets == sidout::ChipSockets{0, 1, sidout::noSocket});
+    CHECK(status.scheduler.plan.placed == 2);
+    CHECK(status.scheduler.plan.dropped == 0);
+    CHECK(status.scheduler.plan.mismatch[0] == wrongModel);
+    CHECK(status.scheduler.plan.mismatch[1] == wrongModel);
+    // Each chip's registers on its own socket.
+    CHECK(bench.lastValue(0, regControl1) == std::optional<std::uint8_t>(0x21));
+    CHECK(bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(0x1D));
+    CHECK(bench.lastValue(0, regVolume) == std::optional<std::uint8_t>(0x0F));
+    CHECK(bench.lastValue(1, regFreqHi1) == std::optional<std::uint8_t>(0x3A));
+    CHECK(bench.lastValue(1, regFreqLo1) == std::optional<std::uint8_t>(0x8A));
+    CHECK(bench.lastValue(1, regVolume) == std::optional<std::uint8_t>(0x0C));
+    // The sockets the tune doesn't use were reset at the open and got nothing since.
+    for (const std::uint8_t socket : {std::uint8_t{2}, std::uint8_t{3}}) {
+        CAPTURE(socket);
+        const std::vector<ExecutedWrite> other = writesSince(bench, 0, socket);
+        CHECK(std::none_of(other.begin(), other.end(), [](const ExecutedWrite& w) {
+            return w.reg == regControl1 && (w.value & gateBit) != 0;
+        }));
+    }
+
+    // Pause silences both sockets; resume restores both.
+    std::size_t mark = writesSoFar(bench);
+    r.player().pause();
+    REQUIRE(r.s.waitFor([](const SidOutStatus& s) {
+        return s.scheduler.state == SchedulerState::Held && s.scheduler.queuedCycles == 0;
+    }));
+    bench.onService([](SimDevice& sim) { sim.advance(); });
+    CHECK(bench.lastValue(0, regControl1) == std::optional<std::uint8_t>(0x00));
+    CHECK(bench.lastValue(1, regControl1) == std::optional<std::uint8_t>(0x00));
+    CHECK(bench.lastValue(0, regVolume) == std::optional<std::uint8_t>(0x0F));
+    CHECK(bench.lastValue(1, regVolume) == std::optional<std::uint8_t>(0x0C));
+
+    mark = writesSoFar(bench);
+    r.player().play();
+    REQUIRE(r.service().waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return bench.lastValue(0, regControl1) == std::optional<std::uint8_t>(0x21)
+               && bench.lastValue(1, regControl1) == std::optional<std::uint8_t>(0x11);
+    }));
+    // Control last on each socket: the voice gets its gate when the rest is in place.
+    for (const std::uint8_t socket : {std::uint8_t{0}, std::uint8_t{1}}) {
+        CAPTURE(socket);
+        const std::vector<ExecutedWrite> restored = writesSince(bench, mark, socket);
+        REQUIRE(!restored.empty());
+        const auto high = std::find_if(restored.begin(), restored.end(),
+                                       [](const ExecutedWrite& w) { return w.reg == regFreqHi1; });
+        const auto gate = std::find_if(restored.begin(), restored.end(), [](const ExecutedWrite& w) {
+            return w.reg == regControl1 && (w.value & gateBit) != 0;
+        });
+        REQUIRE(high != restored.end());
+        REQUIRE(gate != restored.end());
+        CHECK(high < gate);
+    }
+    CHECK(r.service().status().scheduler.epoch == status.scheduler.epoch);
+    CHECK(bench.sim.floorViolations == 0);
+}
+
 TEST_CASE("sidout: service: a wedged unit fails with the power switch's message and is reopened")
 {
     PlayingRig r;
@@ -655,6 +1149,7 @@ TEST_CASE("sidout: service: a wedged unit fails with the power switch's message 
     bench.onService([](SimDevice& sim) { sim.stalled = 600'000; });
     REQUIRE(service.waitForState(ServiceState::Failed, 5s));
     CHECK(service.status().message == "not responding: switch the HardSID off and on");
+    CHECK(service.status().losses == 1);
     CHECK(bench.locked([&] { return bench.closes; }) == 1);
 
     // Switched off and on: the first reopen, 250 ms later, finds it well.
@@ -662,6 +1157,884 @@ TEST_CASE("sidout: service: a wedged unit fails with the power switch's message 
     REQUIRE(service.waitForState(ServiceState::Playing, 10s));
     CHECK(service.status().opens == 2);
     CHECK(service.status().message.empty());
+}
+
+sidout::SidOutTest statusTest()
+{
+    sidout::SidOutTest test;
+    test.kind = sidout::SidOutTestKind::Status;
+    test.id = "cafe0002";
+    test.name = "Unticked 4U";
+    return test;
+}
+
+sidout::SidOutTest toneTest(std::uint8_t socket)
+{
+    sidout::SidOutTest test = statusTest();
+    test.kind = sidout::SidOutTestKind::Tone;
+    test.socket = socket;
+    return test;
+}
+
+// The test with this serial, once it has ended.
+sidout::SidOutTestResult waitForTest(ServiceRig& r, std::uint64_t serial,
+                                     std::chrono::milliseconds timeout = 10s)
+{
+    REQUIRE(r.waitFor(
+        [&](const SidOutStatus& status) {
+            return status.test.serial == serial && status.test.state != sidout::SidOutTestState::Running;
+        },
+        timeout));
+    return r.service.status().test;
+}
+
+TEST_CASE("sidout: service: a row's Test opens an unticked entry's unit, reads its status and writes nothing")
+{
+    ServiceRig r;
+    r.service.start();
+
+    // No unit: the test starts the USB layer, looks, and says so.
+    r.service.requestTest(statusTest());
+    sidout::SidOutTestResult result = waitForTest(r, 1);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.kind == sidout::SidOutTestKind::Status);
+    CHECK(result.id == "cafe0002");
+    CHECK(result.message == "not connected");
+    CHECK(result.unit.empty());
+    CHECK(r.bench.locked([&] { return r.bench.starts; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 0);
+
+    // A unit: opened with no socket, so nothing is reset, and closed again.
+    r.bench.locked([&] { r.bench.presence = UnitPresence::Present; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 2);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    CHECK(result.message.empty());
+    CHECK(result.unit == "Simulated 4U, USB 0-1");
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{});
+    // The entry isn't ticked: the service stays as it was.
+    CHECK(r.service.status().state == ServiceState::Inactive);
+    CHECK(r.service.status().opens == 0);
+
+    // Another program has it, a model that isn't played, a failing open.
+    r.bench.locked([&] { r.bench.openResult = DeviceResult::InUse; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 3);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "another program has the unit");
+    // The owner, when the driver can name it.
+    r.bench.locked([&] { r.bench.owner = "flipSID (pid 71004)"; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 4);
+    CHECK(result.message == "in use by flipSID (pid 71004)");
+    r.bench.locked([&] { r.bench.owner.clear(); return 0; });
+    r.bench.locked([&] { r.bench.openResult = DeviceResult::Failed; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 5);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "the simulated unit said no");
+    r.bench.locked([&] {
+        r.bench.openResult = DeviceResult::Ok;
+        r.bench.presence = UnitPresence::Unsupported;
+        return 0;
+    });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 6);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "Simulated Uno, USB 0-1 isn't supported yet");
+
+    r.service.shutdown();
+    CHECK(r.bench.executed().empty());  // no write ever reached the unit
+    CHECK(r.bench.sim.packagesSent == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+}
+
+TEST_CASE("sidout: service: a row's Test of the open unit is one status read, and a retry for a failed one")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    const int opens = r.bench.locked([&] { return r.bench.opens; });
+
+    sidout::SidOutTest test = statusTest();
+    test.id = "cafe0001";
+    r.service.requestTest(test);
+    sidout::SidOutTestResult result = waitForTest(r, 1);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    CHECK(result.unit == "Simulated 4U, USB 0-1");
+    // Not opened again, and still the ticked entry's.
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == opens);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 0);
+    CHECK(r.service.status().state == ServiceState::Ready);
+
+    // An entry on another port can't be looked for while this unit is open.
+    test.port = "0-9";
+    r.service.requestTest(test);
+    result = waitForTest(r, 2);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "another HardSID entry has its unit open: untick that one first");
+
+    // The read that finds the unit gone says so, and the service looks for it again.
+    test.port.clear();
+    r.bench.onService([](SimDevice& sim) { sim.failNext = DeviceResult::Gone; });
+    r.bench.locked([&] { r.bench.presence = UnitPresence::Absent; return 0; });
+    r.service.requestTest(test);
+    result = waitForTest(r, 3);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "not connected");
+    REQUIRE(r.service.waitForState(ServiceState::NotConnected, 5s));
+
+    // In use is never tried again by time; a Test that passes is the cue.
+    r.bench.locked([&] {
+        r.bench.presence = UnitPresence::Present;
+        r.bench.openResult = DeviceResult::InUse;
+        return 0;
+    });
+    REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+    r.bench.locked([&] { r.bench.openResult = DeviceResult::Ok; return 0; });
+    r.service.requestTest(test);
+    result = waitForTest(r, 4);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{true, true, false, false});
+}
+
+TEST_CASE("sidout: service: a socket's Test plays a second of one note there and ends in silence")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+
+    const auto before = std::chrono::steady_clock::now();
+    r.service.requestTest(toneTest(2));
+    // While it runs the status says so.
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.state == sidout::SidOutTestState::Running;
+    }));
+    CHECK(r.service.status().test.socket == 2);
+    const sidout::SidOutTestResult result = waitForTest(r, 1);
+    const auto took = std::chrono::steady_clock::now() - before;
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    CHECK(result.kind == sidout::SidOutTestKind::Tone);
+    CHECK(result.unit == "Simulated 4U, USB 0-1");
+    if (realtimeChecks()) {
+        CHECK(took >= 1s);
+        CHECK(took < 2s);
+    }
+    // Opened with that socket alone (which resets it), and closed.
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{false, false, true, false});
+    CHECK(r.service.status().state == ServiceState::Inactive);
+    r.service.shutdown();
+
+    const std::vector<ExecutedWrite> writes = r.bench.executed();
+    REQUIRE(writes.size() == 8 + sidout::silenceWritesPerSocket + 1);
+    for (const ExecutedWrite& write : writes) {
+        CHECK(write.socket == 2);  // no other socket is touched
+    }
+    // The note: full volume, A4 at 1 MHz, a sawtooth with the gate on.
+    CHECK(writes[0].reg == regVolume);
+    CHECK(writes[0].value == 0x0F);
+    CHECK(writes[1].reg == 0x00);
+    CHECK(writes[2].reg == 0x01);
+    CHECK((writes[1].value | (writes[2].value << 8)) == 7382);
+    CHECK(writes[7].reg == regControl1);
+    CHECK(writes[7].value == 0x21);
+    // A second of the unit's time later the gate goes off: two rate writes and the control
+    // register, 8 cycles apart.
+    CHECK(writes[10].reg == regControl1);
+    CHECK(writes[10].value == 0x20);
+    CHECK(writes[10].cycle - writes[7].cycle == sidout::testToneCycles + 3 * sidout::sequenceWriteGap);
+    // And the silence's end: the waveform off, the volume register 0.
+    CHECK(r.bench.lastValue(2, regControl1) == std::optional<std::uint8_t>(0x00));
+    CHECK(r.bench.lastValue(2, 0x00) == std::optional<std::uint8_t>(0x00));
+    CHECK(r.bench.lastValue(2, 0x01) == std::optional<std::uint8_t>(0x00));
+    CHECK(writes.back().reg == regVolume);
+    CHECK(writes.back().value == 0x00);
+    // Through the normal op path: the write floor holds, and no package is longer than
+    // the scheduler's own.
+    CHECK(r.bench.sim.floorViolations == 0);
+    CHECK(r.bench.sim.longestPackage <= sidout::silenceSettleCycles + 19 * sidout::sequenceWriteGap);
+    CHECK(r.bench.sim.mostInUnit <= SimDevice::pendingCap);
+    CHECK(r.bench.sim.writesDropped == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+    CHECK_FALSE(r.bench.sim.hasUnsent());
+}
+
+TEST_CASE("sidout: service: a socket's Test borrows the ticked entry's idle unit and gives it back")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.service.status().opens == 1);
+
+    sidout::SidOutTest test = toneTest(1);
+    test.id = "cafe0001";
+    r.service.requestTest(test);
+    const sidout::SidOutTestResult result = waitForTest(r, 1);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    // Let go of in silence, opened for the test's socket, then opened again with the
+    // entry's own sockets: the whole open sequence, which resets them.
+    REQUIRE(r.waitFor([](const SidOutStatus& status) { return status.opens == 2; }));
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 3);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 2);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{true, true, false, false});
+    CHECK(r.bench.writeCount(1, regControl1) >= 2);
+    CHECK(r.bench.lastValue(1, regControl1) == std::optional<std::uint8_t>(0x00));
+
+    // A socket the unit hasn't got.
+    r.service.requestTest(toneTest(4));
+    CHECK(waitForTest(r, 2).message == "no such socket");
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 3);
+
+    r.service.shutdown();
+    CHECK(r.bench.sim.floorViolations == 0);
+    checkSilent(r.bench);
+}
+
+TEST_CASE("sidout: service: a quit cuts a socket's Test short, in silence")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    r.service.requestTest(toneTest(0));
+    // The gate is on: the note sounds.
+    REQUIRE(r.waitForWrites(0, regControl1, 1));
+    const auto before = std::chrono::steady_clock::now();
+    r.service.shutdown();
+    const auto took = std::chrono::steady_clock::now() - before;
+    if (realtimeChecks()) {
+        CHECK(took < 600ms);  // not the rest of the second
+    }
+    CHECK(r.service.status().test.state == sidout::SidOutTestState::Passed);
+    const std::vector<ExecutedWrite> writes = r.bench.executed();
+    REQUIRE(!writes.empty());
+    CHECK(writes.back().reg == regVolume);
+    CHECK(writes.back().value == 0x00);
+    CHECK(r.bench.lastValue(0, regControl1) == std::optional<std::uint8_t>(0x00));
+    CHECK(r.bench.sim.floorViolations == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+}
+
+TEST_CASE("sidout: service: no socket Test while a tune plays")
+{
+    PlayingRig r;
+    SidOutService& service = r.service();
+    service.setConfig(activeConfig());
+    REQUIRE(service.waitForState(ServiceState::Ready, 5s));
+    r.player().load(makeSweepPsid());
+    REQUIRE(service.waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitForWrites(0, 0x00, 10));
+    const int opens = r.bench().locked([&] { return r.bench().opens; });
+
+    sidout::SidOutTest test = toneTest(0);
+    test.id = "cafe0001";
+    service.requestTest(test);
+    const sidout::SidOutTestResult result = waitForTest(r.s, 1);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "a tune is playing: stop it first");
+    // The tune was left alone.
+    CHECK(service.status().state == ServiceState::Playing);
+    CHECK(r.bench().locked([&] { return r.bench().opens; }) == opens);
+    CHECK(r.bench().locked([&] { return r.bench().closes; }) == 0);
+
+    // The row's Test still works: a status read beside the tune.
+    test.kind = sidout::SidOutTestKind::Status;
+    service.requestTest(test);
+    CHECK(waitForTest(r.s, 2).state == sidout::SidOutTestState::Passed);
+    CHECK(service.status().state == ServiceState::Playing);
+    CHECK(r.bench().locked([&] { return r.bench().closes; }) == 0);
+}
+
+// --- Pitch and calibration (#311) ---------------------------------------------------------
+
+sidout::SidOutTest calibrateTest(double seconds)
+{
+    sidout::SidOutTest test = statusTest();
+    test.kind = sidout::SidOutTestKind::Calibrate;
+    test.seconds = seconds;
+    return test;
+}
+
+TEST_CASE("sidout: service: a new pitch mode applies mid-tune, without a reopen")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    // A unit clocked at twice a PAL C64, so that the correction is plain to see: it halves
+    // every frequency, and the sweep's high byte $08 becomes $04.
+    constexpr double twicePal = 2.0 * 17'734'475.0 / 18.0;
+    bench.onService([](SimDevice& sim) { sim.rateHz = twicePal; });
+    SidOutConfig config = rawConfig();
+    config.scheduler.deviceHz = twicePal;
+    // Raw: the tune's own values.
+    startSweep(r, config);
+    CHECK(bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(0x08));
+    std::uint32_t epoch = r.service().status().scheduler.epoch;
+
+    // Corrected: the tune starts over where it is heard, as a new epoch.
+    config.scheduler.pitch = sidout::PitchMode::Corrected;
+    r.service().setConfig(config);
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(0x04);
+    }));
+    CHECK(bench.locked([&] { return bench.opens; }) == 1);
+    CHECK(bench.locked([&] { return bench.closes; }) == 0);
+    CHECK(r.service().status().opens == 1);
+    CHECK(r.player().snapshot().state == PlayState::Playing);
+
+    // Another clock offset alone does the same.
+    epoch = r.service().status().scheduler.epoch;
+    config.scheduler.deviceHz = twicePal * (1.0 - 46e-6);
+    r.service().setConfig(config);
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    CHECK(bench.locked([&] { return bench.opens; }) == 1);
+
+    // And back to raw.
+    epoch = r.service().status().scheduler.epoch;
+    config.scheduler.pitch = sidout::PitchMode::Raw;
+    r.service().setConfig(config);
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(0x08);
+    }));
+    CHECK(bench.locked([&] { return bench.opens; }) == 1);
+    CHECK(bench.locked([&] { return bench.closes; }) == 0);
+    r.service().shutdown();
+    CHECK(bench.sim.floorViolations == 0);
+}
+
+TEST_CASE("sidout: service: Play on moves a playing tune to another socket at once (#333)")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    // The user's unit in small: two 6581s and an 8580. The sweep is a 6581 tune.
+    SidOutConfig config = rawConfig({SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::Mos8580,
+                                     SocketChip::NotUsed});
+    startSweep(r, config);
+    SidOutStatus before = r.service().status();
+    REQUIRE(before.scheduler.plan.sockets[0] == 0);
+    CHECK_FALSE(before.scheduler.plan.playOn);
+
+    // What a move from one socket to another has to look like on the unit.
+    const auto move = [&](std::uint8_t playOn, std::uint8_t from, std::uint8_t to) {
+        CAPTURE(static_cast<int>(playOn));
+        before = r.service().status();
+        const std::size_t mark = writesSoFar(bench);
+        const std::size_t toWrites = bench.writeCount(to, regFreqLo1);
+        const auto asked = std::chrono::steady_clock::now();
+        config.scheduler.playOn = playOn;
+        r.service().setConfig(config);
+        REQUIRE(r.s.waitFor([&](const SidOutStatus& s) {
+            return s.scheduler.plan.sockets[0] == to && s.scheduler.state == SchedulerState::Playing;
+        }));
+        const auto playing = std::chrono::steady_clock::now();
+        REQUIRE(r.s.waitForWrites(to, regFreqLo1, toWrites + 30));
+        const SidOutStatus status = r.service().status();
+        // One clean start: a new epoch of the same tune, primed once, with no reset, no
+        // reopen and nothing late or lost.
+        CHECK(status.scheduler.epoch != before.scheduler.epoch);
+        CHECK(status.scheduler.primes == before.scheduler.primes + 1);
+        CHECK(status.scheduler.silences == before.scheduler.silences + 1);
+        CHECK(status.scheduler.resets == before.scheduler.resets);
+        CHECK(status.scheduler.lateWrites == before.scheduler.lateWrites);
+        CHECK(status.scheduler.underruns == before.scheduler.underruns);
+        CHECK(status.lostRecords == 0);
+        CHECK(status.opens == 1);
+        CHECK(bench.locked([&] { return bench.closes; }) == 0);
+        CHECK(r.player().snapshot().state == PlayState::Playing);
+        CHECK_FALSE(status.scheduler.plan.anyMismatch());
+
+        // The socket it left: its gate off, then $18 = 0 as the last thing it got.
+        const std::vector<ExecutedWrite> left = writesSince(bench, mark, from);
+        const auto off = std::find_if(left.begin(), left.end(), [](const ExecutedWrite& w) {
+            return w.reg == regControl1 && (w.value & gateBit) == 0;
+        });
+        REQUIRE(off != left.end());
+        CHECK(bench.lastValue(from, regControl1) == std::optional<std::uint8_t>(0x00));
+        CHECK(bench.lastValue(from, regVolume) == std::optional<std::uint8_t>(0x00));
+        REQUIRE_FALSE(left.empty());
+        CHECK(left.back().reg == regVolume);
+        const std::vector<std::uint8_t> old =
+            sweepValues(std::vector<ExecutedWrite>(left.begin(), off));
+
+        // The new one: the tune's registers, then the sweep from where it was.
+        const std::vector<ExecutedWrite> moved = writesSince(bench, mark, to);
+        const std::size_t on = lastControl(moved, sweepControl);
+        REQUIRE(on != std::string::npos);
+        CHECK(bench.lastValue(to, regVolume) == std::optional<std::uint8_t>(0x0F));
+        CHECK(bench.lastValue(to, regFreqHi1) == std::optional<std::uint8_t>(8));
+        CHECK(std::none_of(moved.begin(), moved.end(), [](const ExecutedWrite& w) {
+            return w.reg == regControl1 && (w.value & testBit) != 0;
+        }));
+        const std::vector<std::uint8_t> sweep = sweepValues(moved, on);
+        REQUIRE(sweep.size() >= 20);
+        checkCountsUp(sweep, 1);
+        if (!old.empty()) {
+            // On from where the other socket stopped, less what the abort took back.
+            const auto gap = static_cast<std::uint8_t>(sweep.front() - old.back());
+            CHECK(gap <= 12);
+        }
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(playing - asked).count();
+        MESSAGE("Play on " << static_cast<int>(playOn) << ": playing on the new socket "
+                           << ms << " ms after the choice (simulated unit)");
+        CHECK(ms < 1000);
+    };
+
+    // To the second 6581, then to the 8580 (the other model: the user's choice, and no
+    // mismatch), then back to the automatic plan.
+    move(2, 0, 1);
+    CHECK(r.service().status().scheduler.plan.playOn);
+    move(3, 1, 2);
+    CHECK(r.service().status().scheduler.plan.playOn);
+    move(0, 2, 0);
+    CHECK_FALSE(r.service().status().scheduler.plan.playOn);
+
+    // The socket the tune has anyway: nothing is stopped or started.
+    before = r.service().status();
+    config.scheduler.playOn = 1;
+    r.service().setConfig(config);
+    REQUIRE(r.s.waitFor([&](const SidOutStatus& s) { return s.scheduler.plan.playOn; }));
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, bench.writeCount(0, regFreqLo1) + 20));
+    SidOutStatus status = r.service().status();
+    CHECK(status.scheduler.epoch == before.scheduler.epoch);
+    CHECK(status.scheduler.primes == before.scheduler.primes);
+    CHECK(status.scheduler.aborts == before.scheduler.aborts);
+    CHECK(status.scheduler.silences == before.scheduler.silences);
+    // A socket with no chip: ignored, with the note in the plan.
+    config.scheduler.playOn = 4;
+    r.service().setConfig(config);
+    REQUIRE(r.s.waitFor([&](const SidOutStatus& s) { return s.scheduler.plan.playOnIgnored; }));
+    status = r.service().status();
+    CHECK(status.scheduler.plan.sockets[0] == 0);
+    CHECK(status.scheduler.epoch == before.scheduler.epoch);
+    CHECK(status.scheduler.aborts == before.scheduler.aborts);
+
+    // The next tune starts on the chosen socket.
+    config.scheduler.playOn = 2;
+    r.service().setConfig(config);
+    REQUIRE(r.s.waitFor([&](const SidOutStatus& s) {
+        return s.scheduler.plan.sockets[0] == 1 && s.scheduler.state == SchedulerState::Playing;
+    }));
+    const std::uint32_t epoch = r.service().status().scheduler.epoch;
+    r.player().load(makeSweepPsid(3));
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    CHECK(r.service().status().scheduler.plan.sockets[0] == 1);
+
+    r.service().shutdown();
+    checkSilent(bench);
+    CHECK(bench.sim.floorViolations == 0);
+}
+
+TEST_CASE("sidout: service: a calibration sends delays alone and gives the unit's clock with its bound")
+{
+    ServiceRig r;
+    r.bench.sim.rateHz = 1'000'400.0;
+    r.service.start();
+    // No unit: said so, and nothing is opened.
+    r.service.requestTest(calibrateTest(1.5));
+    CHECK(waitForTest(r, 1).message == "not connected");
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 0);
+
+    r.bench.locked([&] { r.bench.presence = UnitPresence::Present; return 0; });
+    r.service.requestTest(calibrateTest(1.5));
+    // While it runs the status has the run's length and how far it is.
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.state == sidout::SidOutTestState::Running
+               && status.test.calibration.totalSeconds == 1.5;
+    }));
+    CHECK(r.service.status().test.kind == sidout::SidOutTestKind::Calibrate);
+    const sidout::SidOutTestResult result = waitForTest(r, 2);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    CHECK(result.message.empty());
+    CHECK(result.id == "cafe0002");
+    CHECK(result.unit == "Simulated 4U, USB 0-1");
+    const sidout::SidOutCalibration& run = result.calibration;
+    CHECK_FALSE(run.cancelled);
+    CHECK(run.totalSeconds == 1.5);
+    CHECK(run.sentSeconds == 1.5);
+    REQUIRE(run.estimate.valid);
+    // The simulated unit runs on the service's own clock, so the bound must hold whatever
+    // the machine was doing; over 1.5 s it is far too wide to store.
+    CHECK(std::abs(run.estimate.ppm - 400.0) <= run.estimate.boundPpm);
+    CHECK(run.estimate.boundPpm > sidout::calibrationMaxBoundPpm);
+    CHECK_FALSE(sidout::calibrationStorable(run.estimate));
+
+    // Opened with no socket, so nothing was reset; 100 packages of one delay; closed with
+    // an empty queue. The entry isn't ticked: the service stays as it was.
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{});
+    CHECK(r.service.status().state == ServiceState::Inactive);
+    CHECK(r.service.status().opens == 0);
+    r.service.shutdown();
+    CHECK(r.bench.executed().empty());
+    CHECK(r.bench.sim.writesExecuted == 0);
+    CHECK(r.bench.sim.packagesSent == 100);
+    CHECK(r.bench.sim.longestPackage == sidout::calibrationPackageCycles);
+    CHECK(r.bench.sim.aborts == 0);
+    CHECK(r.bench.sim.floorViolations == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+    CHECK_FALSE(r.bench.sim.hasUnsent());
+    r.bench.simNow = steadyNs() + 1'000'000'000;
+    CHECK(r.bench.sim.inUnit() == 0);
+}
+
+TEST_CASE("sidout: service: a calibration is cancelled at once, and a quit ends it too")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+
+    // A cancel with nothing running is no cancel of what comes next.
+    r.service.cancelTest();
+    r.service.requestTest(calibrateTest(0.3));
+    CHECK(waitForTest(r, 1).state == sidout::SidOutTestState::Passed);
+
+    r.service.requestTest(calibrateTest(600.0));
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.serial == 2 && status.test.calibration.totalSeconds == 600.0;
+    }));
+    std::this_thread::sleep_for(100ms);
+    auto before = std::chrono::steady_clock::now();
+    r.service.cancelTest();
+    sidout::SidOutTestResult result = waitForTest(r, 2);
+    CHECK(std::chrono::steady_clock::now() - before < 1s);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "cancelled");
+    CHECK(result.calibration.cancelled);
+    CHECK(result.calibration.sentSeconds < 5.0);
+    // What was queued was dropped, and the unit closed: nothing plays on in it.
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 2);
+    std::uint64_t aborts = 0;
+    unsigned inUnit = 99;
+    bool ready = true;
+    r.bench.onService([&](SimDevice& sim) {
+        aborts = sim.aborts;
+        inUnit = sim.inUnit();
+        ready = sim.ready();
+    });
+    CHECK(aborts == 1);
+    CHECK(inUnit == 0);
+    CHECK_FALSE(ready);
+
+    // A quit mid-run: inside the budget.
+    r.service.requestTest(calibrateTest(600.0));
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.serial == 3 && status.test.calibration.totalSeconds == 600.0;
+    }));
+    before = std::chrono::steady_clock::now();
+    r.service.shutdown();
+    CHECK(std::chrono::steady_clock::now() - before < sidout::sidOutShutdownBudget);
+    result = r.service.status().test;
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.calibration.cancelled);
+    CHECK(r.bench.sim.aborts == 2);
+    CHECK(r.bench.sim.writesExecuted == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+    CHECK(r.bench.executed().empty());
+}
+
+TEST_CASE("sidout: service: a calibration gives up on a unit that doesn't get on")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.bench.sim.holdBusy = true;  // it takes no package
+    r.service.start();
+    const auto before = std::chrono::steady_clock::now();
+    r.service.requestTest(calibrateTest(600.0));
+    const sidout::SidOutTestResult result = waitForTest(r, 1);
+    const auto took = std::chrono::steady_clock::now() - before;
+    CHECK(took >= 2s);
+    CHECK(took < 5s);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "the unit stopped taking or playing the delays");
+    CHECK_FALSE(result.calibration.cancelled);
+    CHECK_FALSE(result.calibration.estimate.valid);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 1);
+    r.service.shutdown();
+    CHECK(r.bench.sim.packagesSent == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+    CHECK_FALSE(r.bench.sim.hasUnsent());
+}
+
+TEST_CASE("sidout: service: a calibration borrows the ticked entry's idle unit and gives it back")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+
+    sidout::SidOutTest test = calibrateTest(0.5);
+    test.id = "cafe0001";
+    r.service.requestTest(test);
+    const sidout::SidOutTestResult result = waitForTest(r, 1);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    // Let go of in silence, opened with no socket for the run, then opened again with the
+    // entry's own sockets.
+    REQUIRE(r.waitFor([](const SidOutStatus& status) { return status.opens == 2; }));
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 3);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 2);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{true, true, false, false});
+    r.service.shutdown();
+    checkSilent(r.bench);
+}
+
+TEST_CASE("sidout: service: no calibration while a tune plays")
+{
+    PlayingRig r;
+    SidOutService& service = r.service();
+    service.setConfig(activeConfig());
+    REQUIRE(service.waitForState(ServiceState::Ready, 5s));
+    r.player().load(makeSweepPsid());
+    REQUIRE(service.waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitForWrites(0, 0x00, 10));
+
+    sidout::SidOutTest test = calibrateTest(0.5);
+    test.id = "cafe0001";
+    service.requestTest(test);
+    const sidout::SidOutTestResult result = waitForTest(r.s, 1);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "a tune is playing: stop it first");
+    CHECK_FALSE(result.calibration.cancelled);
+    CHECK_FALSE(result.calibration.estimate.valid);
+    // The tune was left alone.
+    CHECK(service.status().state == ServiceState::Playing);
+    CHECK(r.bench().locked([&] { return r.bench().opens; }) == 1);
+    CHECK(r.bench().locked([&] { return r.bench().closes; }) == 0);
+
+    // Paused, the unit is silent and can be measured; the tune then goes on.
+    r.player().pause();
+    REQUIRE(r.s.waitFor([](const SidOutStatus& s) {
+        return s.state == ServiceState::Ready && s.scheduler.state == SchedulerState::Held;
+    }));
+    service.requestTest(test);
+    CHECK(waitForTest(r.s, 2).state == sidout::SidOutTestState::Passed);
+    REQUIRE(r.s.waitFor([](const SidOutStatus& status) { return status.opens == 2; }));
+    const std::size_t mark = writesSoFar(r.bench());
+    r.player().play();
+    REQUIRE(service.waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return sweepValues(writesSince(r.bench(), mark, 0)).size() >= 10;
+    }));
+}
+
+// --- Failures (#312) ---------------------------------------------------------------------
+
+TEST_CASE("sidout: service: a unit in use is picked up when its owner lets go, asked every 2 s")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.bench.openResult = DeviceResult::InUse;
+    r.bench.owner = "flipSID (pid 71004)";
+    r.bench.holder = {sidout::UnitHold::Held, "flipSID (pid 71004)"};
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+    CHECK(r.service.status().message == "in use by flipSID (pid 71004)");
+    CHECK(r.service.status().losses == 0);
+
+    // Asked, not opened, and not in a storm: a read every 2 s, a wait a second.
+    r.bench.locked([&] { r.bench.waits.clear(); return 0; });
+    std::this_thread::sleep_for(2500ms);
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.holderReads; }) == 2);
+    CHECK(r.bench.locked([&] { return r.bench.waits.size(); }) <= 5);
+
+    // Another program took it meanwhile: the row names that one.
+    r.bench.locked([&] { r.bench.holder.owner = "ACID64 (pid 7)"; return 0; });
+    REQUIRE(r.waitFor([](const SidOutStatus& s) { return s.message == "in use by ACID64 (pid 7)"; }, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+
+    // It lets go: the next read says so, and the unit is opened.
+    r.bench.locked([&] {
+        r.bench.holder = {sidout::UnitHold::Free, {}};
+        r.bench.openResult = DeviceResult::Ok;
+        return 0;
+    });
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 2);
+    CHECK(r.service.status().message.empty());
+
+    // Unticked, nothing is asked at all.
+    SidOutConfig off = activeConfig();
+    off.active = false;
+    r.service.setConfig(off);
+    REQUIRE(r.service.waitForState(ServiceState::Inactive, 5s));
+    const int reads = r.bench.locked([&] { return r.bench.holderReads; });
+    std::this_thread::sleep_for(2300ms);
+    CHECK(r.bench.locked([&] { return r.bench.holderReads; }) == reads);
+}
+
+TEST_CASE("sidout: service: a unit in use that is unplugged meanwhile is not connected; no owner, no asking")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.bench.openResult = DeviceResult::InUse;
+    SUBCASE("unplugged while another program has it")
+    {
+        r.bench.holder = {sidout::UnitHold::Held, "flipSID (pid 71004)"};
+        r.service.start();
+        r.service.setConfig(activeConfig());
+        REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+        r.bench.locked([&] {
+            r.bench.holder = {sidout::UnitHold::Absent, {}};
+            r.bench.presence = UnitPresence::Absent;
+            return 0;
+        });
+        REQUIRE(r.service.waitForState(ServiceState::NotConnected, 5s));
+        CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    }
+    SUBCASE("the system names no owner: asked once, then only events")
+    {
+        r.bench.holder = {sidout::UnitHold::Free, {}};
+        r.service.start();
+        r.service.setConfig(activeConfig());
+        REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+        std::this_thread::sleep_for(2300ms);
+        CHECK(r.bench.locked([&] { return r.bench.holderReads; }) == 1);
+        CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    }
+}
+
+TEST_CASE("sidout: service: before a sleep the unit is silenced and closed; after the wake the tune joins again")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    SidOutService& service = r.service();
+    service.setConfig(rawConfig());
+    startSweep(r, rawConfig());
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, 30));
+    const std::uint32_t epoch = service.status().scheduler.epoch;
+
+    const auto before = std::chrono::steady_clock::now();
+    REQUIRE(service.suspend());
+    CHECK(std::chrono::steady_clock::now() - before < 500ms);
+    SidOutStatus status = service.status();
+    CHECK(status.state == ServiceState::Inactive);
+    CHECK(status.suspended);
+    CHECK(status.losses == 0);
+    CHECK_FALSE(bench.sim.ready());
+    CHECK(bench.locked([&] { return bench.closes; }) == 1);
+    // Every socket silent with $18 = 0, and that silence was the last thing sent.
+    checkSilent(bench);
+    const std::size_t asleep = writesSoFar(bench);
+    REQUIRE(asleep != 0);
+    CHECK(bench.executed().back().reg == regVolume);
+    // A second notice changes nothing, and nothing is opened or sent while it sleeps: not
+    // by an arrival, not by a tune start.
+    CHECK(service.suspend());
+    bench.plug(true);
+    service.stream().requestReset();
+    std::this_thread::sleep_for(1300ms);
+    CHECK(bench.locked([&] { return bench.opens; }) == 1);
+    CHECK(writesSoFar(bench) == asleep);
+    CHECK(r.player().snapshot().state == PlayState::Playing);
+
+    SUBCASE("the unit is there after the wake")
+    {
+        service.resume();
+        REQUIRE(waitForEpochPlaying(r, epoch));
+        status = service.status();
+        CHECK_FALSE(status.suspended);
+        CHECK(status.opens == 2);
+        CHECK(status.losses == 0);
+        // Nothing from before the sleep: the open's reset, then the registers of where the
+        // tune is now, and on from there.
+        const std::size_t mark = writesSoFar(bench);
+        REQUIRE(r.s.waitForWrites(0, regFreqLo1, bench.writeCount(0, regFreqLo1) + 20));
+        const std::vector<std::uint8_t> values = sweepValues(writesSince(bench, mark, 0));
+        checkCountsUp(values);
+        // (One start: a second Begin would show as a second prime with an abort between.)
+        CHECK(service.status().scheduler.epoch == status.scheduler.epoch);
+        CHECK(bench.sim.floorViolations == 0);
+    }
+    SUBCASE("the unit is gone after the wake: that is a loss")
+    {
+        bench.locked([&] { bench.presence = UnitPresence::Absent; return 0; });
+        service.resume();
+        REQUIRE(service.waitForState(ServiceState::NotConnected, 5s));
+        // Not at once: USB devices come back one by one after a wake.
+        std::this_thread::sleep_for(1s);
+        CHECK(service.status().losses == 0);
+        REQUIRE(r.s.waitFor([](const SidOutStatus& s) { return s.losses == 1; }));
+        // Plugged in again later, it plays.
+        bench.plug(true);
+        REQUIRE(waitForEpochPlaying(r, epoch));
+        CHECK(service.status().losses == 1);
+    }
+}
+
+TEST_CASE("sidout: service: a suspend with no unit open, and one that cuts a measurement short")
+{
+    ServiceRig r;
+    r.service.start();
+    // No thread's worth of work: it returns at once.
+    CHECK(r.service.suspend());
+    CHECK(r.service.status().suspended);
+    r.service.resume();
+    REQUIRE(r.waitFor([](const SidOutStatus& s) { return !s.suspended; }));
+
+    r.bench.locked([&] { r.bench.presence = UnitPresence::Present; return 0; });
+    r.service.requestTest(calibrateTest(600.0));
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.serial == 1 && status.test.calibration.totalSeconds == 600.0;
+    }));
+    std::this_thread::sleep_for(100ms);
+    const auto before = std::chrono::steady_clock::now();
+    CHECK(r.service.suspend());
+    CHECK(std::chrono::steady_clock::now() - before < 1s);
+    const sidout::SidOutTestResult result = r.service.status().test;
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.calibration.cancelled);
+    std::uint64_t aborts = 0;
+    bool ready = true;
+    r.bench.onService([&](SimDevice& sim) {
+        aborts = sim.aborts;
+        ready = sim.ready();
+    });
+    CHECK(aborts == 1);
+    CHECK_FALSE(ready);
+    r.service.resume();
+}
+
+TEST_CASE("sidout: service: a host that stood still for seconds sends nothing stale: silence, a new open, a new start")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    SidOutService& service = r.service();
+    service.setConfig(rawConfig());
+    startSweep(r, rawConfig());
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, 30));
+    const std::uint32_t epoch = service.status().scheduler.epoch;
+    const std::size_t before = writesSoFar(bench);
+
+    // A sleep nobody announced: the service's wait comes back 2.3 s late.
+    bench.locked([&] { bench.oversleepNs = 2'300'000'000; return 0; });
+    REQUIRE(r.s.waitForOpens(2, 10s));
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    const SidOutStatus status = service.status();
+    CHECK(status.opens == 2);
+    CHECK(status.losses == 0);
+    CHECK(bench.locked([&] { return bench.closes; }) == 1);
+    // Between the tune before and the tune after: the silence on every socket.
+    const std::vector<ExecutedWrite> writes = bench.executed();
+    bool silenced = false;
+    for (std::size_t i = before; i < writes.size(); ++i) {
+        silenced = silenced || (writes[i].socket == 0 && writes[i].reg == regVolume && writes[i].value == 0);
+    }
+    CHECK(silenced);
+    CHECK(bench.sim.floorViolations == 0);
 }
 
 TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration")
@@ -706,6 +2079,29 @@ TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration"
     CHECK(choice.config.scheduler.deviceHz == doctest::Approx(999'718.0));
     CHECK(choice.config.scheduler.pitch == sidout::PitchMode::Raw);
     CHECK(choice.notDriven == std::vector<std::string>{"HardSID 4U"});
+
+    // "Play on" (#333): automatic, a socket, and a value no socket has.
+    CHECK(choice.config.scheduler.playOn == 0);
+    first.playOn = 4;
+    CHECK(sidOutConfigOf(first).scheduler.playOn == 4);
+    first.playOn = 9;
+    CHECK(sidOutConfigOf(first).scheduler.playOn == 0);
+    first.playOn = 0;
+
+    // The pitch option and the clock offset, each way; an offset out of range is kept in.
+    first.pitch = UsbSidPitch::Corrected;
+    first.clockPpm = -46;
+    choice = chooseSidOut({first});
+    CHECK(choice.config.scheduler.pitch == sidout::PitchMode::Corrected);
+    CHECK(choice.config.scheduler.deviceHz == doctest::Approx(999'954.0));
+    first.clockPpm = 560;
+    CHECK(sidOutConfigOf(first).scheduler.deviceHz == doctest::Approx(1'000'560.0));
+    first.clockPpm = 99'999;
+    CHECK(sidOutConfigOf(first).scheduler.deviceHz == doctest::Approx(1'002'000.0));
+    first.clockPpm = -99'999;
+    CHECK(sidOutConfigOf(first).scheduler.deviceHz == doctest::Approx(998'000.0));
+    // Another offset or pitch mode is another configuration: the service takes it.
+    CHECK_FALSE(sidOutConfigOf(first) == choice.config);
 }
 
 } // namespace

@@ -21,9 +21,12 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   several tunes on sockets 1 and 2, digi tunes at 11,700 writes a second included. The
   user's first listen, on a small speaker: sounded good. "Correct playback: what we
   found" below is the reference for it.
+- **The status bar's HardSID item and the quick SID switch (#333, 2026-10-11)** are
+  built and tested against the simulated unit only; "The status bar and the SID switch"
+  below has what to try.
 - **Not run on the unit yet**: shapes B and vendor, the fill limit (`fill`), the clock
-  over 10 minutes, the `gap` test (is a close second write lost?), an unplug, sockets 3
-  and 4 (the 8580), a direct connection without the hub, 2SID tunes.
+  over 10 minutes with writes, the `gap` test (is a close second write lost?), an
+  unplug, sockets 3 and 4 (the 8580), a direct connection without the hub.
 - Implemented so far: the wire codec (`src/hardsid/protocol.*`), the USB transports
   (`transport_iokit.cpp` on macOS, `transport_libusb.cpp` elsewhere), the device logic
   (`device.*`), the silence and reset sequences, the clock adapter and the write
@@ -31,12 +34,40 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   the probe (`tools/hardsid_probe/`) and the command-line player
   (`tools/hardsid_play/`), the stream and the player's side of it, the scheduler, the
   settings group `usbSid.devices`, the SID-out service with its HardSID provider, and
-  the app's lifecycle (start, play, stop, silent quit). Not yet: the Output tab's rows
-  and editor (#309), pause and seek on the unit (#310), the failure notices, sleep and
-  the null audio device (#312).
+  the app's lifecycle (start, play, stop, silent quit), the Output tab's rows and editor
+  (#309), the transport (#310), and the pitch option, the clock offset and its
+  measurement in the editor (#311), the null audio device (#297), and the failures
+  (#312).
+- **Failures (#312, 2026-10-11): built and tested without the unit.** A lost unit
+  (unplugged, not responding, taken) gets a status bar notice and pauses the player
+  when nothing else is audible; a unit another program had is picked up when it lets go
+  (macOS); the unit is silenced and closed before the computer sleeps and opened again
+  after; App Nap and idle sleep are held off while it plays. Tested by doctest against
+  the simulated unit and a mocked transport. The unit was in use by another flipSID for
+  the whole task, and no real sleep was tried. "What to try for #312" below is the
+  list.
+- **No audio device (#297, 2026-10-11): built, not tried with the unit.** When no audio
+  device opens (or it is lost twice in a row) while a HardSID entry is ticked, flipSID
+  opens a null audio device: the computer is silent, the player keeps its time and the
+  unit plays on. The status bar says "No audio device" and the Output panel has Try
+  again; flipSID goes back to a real device by itself when the system's list of audio
+  devices gains one. Tested by doctest and by the `nulldevice:on` / `nulldevice:once` /
+  `nulldevice:off` debug actions with a working audio device and no entry ticked:
+  30,310 ms of playback in 30,313 ms. The null device's callbacks come 10–15 ms apart
+  (Core Audio: every 10.0 ms), so the clock the scheduler follows wobbles by −10 to
+  +5 ms; what that does on the unit is step 20 of the checklist, not run.
+- **Pitch and clock offset (#311, 2026-10-11): built and tested against the simulated
+  unit only.** The unit was in use by another flipSID for the whole task, so the
+  editor's Measure has never run on the 4U and the pitch option was never heard. "What
+  to check for #311" below is the list.
 - **The app's path ran on the unit** (2026-10-11, bring-up log run 18): 24 tune starts
   in 3 minutes, 91,667 writes, no late write, underrun, timeout or lost record. Not yet
   covered there: quit and untick, a tune played to its end, long play, replug.
+- **The transport works in the app (#310, 2026-10-11, runs 21 and 22)**: pause, resume,
+  seek, subtune and tune changes, the song end, switching the emulation engine mid-tune,
+  and 2SID tunes on sockets 1 and 2, one at 23,000 writes a second. Run by debug
+  actions in a Debug build with the speaker off: **the log says each works; nobody has
+  heard them yet**. "What to listen for" below is the list for the first listen.
 
 ## Setup
 
@@ -102,58 +133,89 @@ has the offsets.
 
 ## Trying it in the app
 
-There is no Output tab entry yet (#309): the unit is switched on in the settings file.
-Checklist step 15; use a Release build (a Debug build's slow rendering can itself cause
-underruns). Have the power switch within reach and the speaker's gain low.
+The unit is added and switched on in the Output tab (#309; run on the unit by debug
+actions on 2026-10-11, run 20, not yet by hand). Checklist step 15; use a Release build (a Debug
+build's slow rendering can itself cause underruns). Have the power switch within reach
+and the speaker's gain low. Only one program can have the unit: no `hardsid_probe` or
+`hardsid_play` beside it, and no second flipSID with a ticked entry.
 
-1. Quit flipSID. Only one program can have the unit: no `hardsid_probe` or
-   `hardsid_play` beside it, and no second flipSID.
-2. Open `settings.json` in the settings directory: `~/Library/Application
-   Support/flipSID/` on macOS (`%APPDATA%\flipSID\` on Windows, `~/.local/share/flipSID/`
-   on Linux). Add this group at the top level, or replace its empty `"usbSid": {"devices":
-   []}`, with the sockets as cabled (here the speaker on the jack of sockets 1 and 2):
+1. Output tab, "Output devices", **Add device... > HardSID 4U (USB)...**. Give it a name
+   and set each socket's chip as cabled (here the speaker is on the jack of sockets 1
+   and 2: 6581, 6581, Not used, Not used). Each SID can have a name of its own. **Add**.
+   The new row isn't ticked, so nothing has touched the unit yet.
+2. The row's **Test**: opens the unit, reads its status and closes it. No sound. The row
+   then reads "Test: the unit answers." and its facts line shows the USB location.
+3. **Edit**, then a socket's **Test**: about a second of one note (A4, a sawtooth) from
+   that socket, then silence. Off while a tune plays.
+4. Tick the row. It reads Opening, then Ready. Play a mono PAL 6581 tune: Playing, the
+   plan (`SID 1 (6581) on socket 1`) and the health line with the same figures as the
+   log. Follow the log too (`scripts/watch-logs.sh`, or `logs/flipsid.log` in the
+   settings directory).
+5. Untick the row to let go of the unit (silence, close). Remove asks first.
 
-   ```json
-   "usbSid": {
-     "devices": [
-       {
-         "id": "hardsid1",
-         "kind": "hardsid4u",
-         "name": "HardSID 4U",
-         "active": true,
-         "port": "",
-         "sockets": ["6581", "6581", "none", "none"],
-         "playOn": "auto",
-         "pitch": "corrected",
-         "clockPpm": 0
-       }
-     ]
-   }
-   ```
+A Debug build also has the debug actions `usbsid:on`, `usbsid:off`, `usbsid:check` (the
+first entry's Test), `usbsid:test:<n>` (a tone on its socket n), `usbsid:new` and
+`usbsid:edit`; for #311 `usbsid:pitch:raw`, `usbsid:pitch:corrected`, `usbsid:ppm:<n>`,
+`usbsid:measure` (or `usbsid:measure:<seconds>`), `usbsid:cancel` and `usbsid:use`, all on
+the first entry; for #333 `usbsid:playon:<n>` (its "Play on": 0 automatic, 1 to 4 a
+socket) and `usbsid:menu` (the status bar's menu); and for the transport `play`, `pause`, `stop`, `next`, `previous`,
+`seek:<ms>`, `subtune:<n>`, `engine` (the next engine), `ab` (Compare) and `clock`.
 
-   `id` is any text no other device has. `sockets` is what sockets 1–4 hold: `"6581"`,
-   `"8580"` or `"none"` (empty or not cabled: never written to). `port` empty takes the
-   first 4U found. `pitch` is `"corrected"` or `"raw"`. `clockPpm` (−2000 to 2000) is the
-   unit's clock against 1 MHz. `"active": false` leaves the unit alone.
-3. Start flipSID and follow the log (`scripts/watch-logs.sh`, or
-   `logs/flipsid.log` in the settings directory). Play a mono PAL 6581 tune.
-4. To switch it off: quit, set `"active": false`, start again. A Debug build also has
-   the debug actions `usbsid:on` and `usbsid:off`.
+**By hand, as a fallback.** Quit flipSID and open `settings.json` in the settings
+directory: `~/Library/Application Support/flipSID/` on macOS (`%APPDATA%\flipSID\` on
+Windows, `~/.local/share/flipSID/` on Linux). Add this group at the top level, or replace
+its empty `"usbSid": {"devices": []}`:
+
+```json
+"usbSid": {
+  "devices": [
+    {
+      "id": "hardsid1",
+      "kind": "hardsid4u",
+      "name": "HardSID 4U",
+      "active": true,
+      "port": "",
+      "sockets": ["6581", "6581", "none", "none"],
+      "playOn": "auto",
+      "pitch": "corrected",
+      "clockPpm": 0
+    }
+  ]
+}
+```
+
+`id` is any text no other device has. `sockets` is what sockets 1–4 hold: `"6581"`,
+`"8580"` or `"none"` (empty or not cabled: never written to). The Output tab writes a
+socket whose SID has a name or an id as `{"id": "1a2b3c4d", "name": "R4AR 3789", "chip":
+"6581"}`; both forms are read, but a build from before #309 reads such an object as
+`"none"`. `port` empty takes the first 4U found. `pitch` is `"corrected"` or `"raw"`.
+`clockPpm` (−2000 to 2000) is the unit's clock against 1 MHz. `"active": false` leaves
+the unit alone. To switch it off this way: quit, set `"active": false`, start again.
 
 What happens, with the log's lines (all start with `sid out:`):
 
 | When | The app | Log |
 |---|---|---|
-| Start, after the audio device opened | Starts the service thread and the USB host, reads the device list, opens the unit (configuration, claim, mode block, abort, reset of the set sockets) | `starting the service for ...`, `opening`, `opened HardSID 4U, USB ... : sockets 1 2 - - reset, clock ... Hz, pitch corrected`, `ready` |
+| Start with a ticked entry (after the audio device opened), or the row is ticked | Starts the service thread and the USB host, reads the device list, opens the unit (configuration, claim, mode block, abort, reset of the set sockets) | `starting the service`, `opening`, `opened HardSID 4U, USB ... : sockets 1 2 - - reset, clock ... Hz, pitch corrected`, `ready` |
+| The row's Test | A status read; on an unticked entry an open with no socket, the read and a close | `test of ...: a status read`, `test passed (HardSID 4U, USB ...)` or `test failed: ...` |
+| A socket's Test | Lets go of an open unit, opens it with that socket, the note, the silence, close; a ticked entry's unit is opened again | `test of ...: a tone on socket N`, `test passed (...)` |
 | No unit plugged in | Waits for it; opens it when it arrives | `not connected` |
 | A tune starts | The chips are reset while it loads; it plays 30 ms behind the emulation, with 100 ms queued | `tune N: 985248.611 Hz, SID 1 (6581) on socket 1`, `playing`, `scheduler ... -> playing` |
 | While it plays | A line every 5 s | `playing: 999718.4 device cycles/s over 25 s; queue 98 ms, drift ..., trim ...; writes ..., late 0, underruns 0, ...` |
 | Late writes, underruns, overflows, timeouts | A warning, once a second at most | `since the last such line: late writes +N (total), underruns +N (total), ...` |
 | Stop, a song end, the next tune | Silence (the gate bits, 40 ms, then the registers); a reset before the next start | `ready`, `scheduler playing -> held` (or `-> ended`) |
-| Pause and seek | Off while the entry is ticked (#310 turns them on); Stop works | `pause: off while a HardSID plays` |
-| Unplugged | Not connected; the emulation plays on. Plugged in again: the open sequence, and the tune joins where it is | `the unit was unplugged`, `not connected`, `opening`, ... |
-| The unit stops answering | Failed. Reopened after 250 ms, 1 s and 4 s, then only after a re-plug or at the next tune start | `lost the unit: ...`, `failed: not responding: switch the HardSID off and on` |
-| Another program has it | In use; tried again at the next tune start | `in use: another program has the unit` |
+| Pause | Abort and silence within about 15 ms; `$18` is left as it is | `ready`, `scheduler playing -> held` |
+| Resume | The registers are written back (control registers last) and the tune goes on. Sounding notes restart from their attack: the chip can't be put back into the middle of an envelope. A few late writes are normal here | `playing`, `scheduler held -> playing` |
+| Seek | Silence at once; nothing is sent while the emulation runs forward to the target (about 20–30 times real time in an optimised build, so a minute of music takes 2–3 s); then the registers of the target and the tune from there. No reset | `scheduler playing -> idle`, `tune N: ...`, `scheduler held -> playing` |
+| A song end | The tune up to its end, then the silence: a hard stop, no fade | `scheduler playing -> ending` |
+| The engine or a profile changed mid-tune | Same chip model and clock: the unit plays on untouched. Another model or clock: about 40 ms of silence, the sockets are chosen again and the registers written to them | nothing; or `scheduler playing -> starting`, `-> playing` |
+| A 2SID tune | Each SID on a socket of its own: the first installed SIDs of the tune's model, on any socket. Too few of that model: all of them on the other model, with a warning on the row and in the status bar | `tune N: ..., SID 1 (6581) on socket 1, SID 2 (6581) on socket 2`; `... (other model)` and a `WARN` line |
+| The row is ticked while a tune plays | The tune joins where it is heard, within about 60 ms | `tune N: ...`, `scheduler ... -> playing` |
+| Unplugged | Not connected, with a notice in the status bar. The tune plays on if this computer (or an Ultimate) plays it too; otherwise it is paused. Plugged in again: the open sequence, the tune joins where it is, and a tune that was paused for it plays on | `the unit was unplugged`, `not connected`, `the unit is gone and nothing else is audible: pausing`, `opening`, ..., `the unit is back: playing on` |
+| The unit stops answering | Failed, with the same notice and pause rule. Reopened after 250 ms, 1 s and 4 s, then only after a re-plug, at the next tune start, by the row's Test or by unticking and ticking | `lost the unit: ...`, `failed: not responding: switch the HardSID off and on` |
+| Another program has it | In use, naming it on macOS, where it is also picked up within about 2 s of the other program letting go. Elsewhere: tried again at the next tune start, by Test, or by unticking and ticking | `in use: in use by flipSID (pid 71004)`, or `in use: another program has the unit`; `the unit was let go of` |
+| The computer sleeps | The unit is silenced and closed before the sleep, and opened again after the wake; the tune joins where it is | `the computer is going to sleep: letting go of ...`, `before the sleep: the unit is silent and closed (45 ms)`, `the computer woke`, `opening`, ... |
+| A tune plays on the unit | The app holds off App Nap and idle sleep | `holding off App Nap and idle sleep while the unit plays` |
 | Quit | Abort, silence on all four sockets with `$18 = 0`, the wait for the queue (about 45 ms), close | `quitting (...)`, `closed ..., every socket silent with $18 = 0 (45 ms)` |
 
 If the last line reads `closed ... WITHOUT a confirmed silence`, or a note still sounds
@@ -163,10 +225,177 @@ Pass for step 15: the tune plays; after 30 s the `device cycles/s` figure is wit
 0.1 % of the unit's clock; `underruns 0`; late writes only in a tune's first moment;
 stop and quit are silent.
 
-Limits of this first version: one unit; a tune needs a running audio device ("Play
-through this computer" may be off: the device still runs, muted); "Play through this
+Limits of this first version: one unit; "Play through this
 computer" on gives the emulation 30 ms ahead of the unit; volume and mute don't reach
-the unit.
+the unit. With an Ultimate device ticked too, pause and seek are off, as the Ultimate
+needs.
+
+### What to listen for (#310, checklist steps 17 and 18)
+
+Runs 21 and 22 had the speaker off, so all of this is still unheard. With "Play through
+this computer" on, the emulation is the reference, 30 ms ahead of the unit.
+
+| Do | Listen for |
+|---|---|
+| Pause, on a held note and on a loud passage | Silence at once, with no click or thump beyond a short release; no hiss or leaking tone while paused (a 6581 may hiss: `$18` keeps the tune's volume) |
+| Resume | The tune goes on where the emulation does. Held notes start again from their attack: expected. Wrong would be a stuck note, a missing voice, a filter left open or shut, or a burst of noise (on a digi tune a burst of about 4 ms is known, see DESIGN §7.3 "The transport as built") |
+| Seek forward and back, also by dragging | Silence while it seeks, then the right place in the tune, in step with the emulation; no leftover note from before the seek |
+| Next and previous subtune, the next tune of a playlist, Stop | A clean cut and a clean start; nothing of the old tune sounds into the new one; silence after Stop |
+| Let a tune run to its end | A hard stop together with the emulation's end (the unit runs 30 ms behind and loses that last bit), no fade, no stuck note |
+| Change the engine in the Engine panel mid-tune (same chip) | Nothing at all from the unit: no gap, no restarted note |
+| Compare with a profile of the other chip model | A gap of about 40 ms, then the tune from the other socket (or the same one, with the warning, when that model isn't installed) |
+| A 2SID 6581 tune (`MUSICIANS/M/Mahoney/Stereophonik_6581_2SID.sid` is a hard one: digis on both chips) | Both chips, in step with each other and with the emulation; on the dry jack SID 1 on one side and SID 2 on the other |
+| A 2SID 8580 tune (`MUSICIANS/J/Jammer/Two_Times_Better_2SID.sid`) with only 6581s set | It plays on the two 6581s, and the status bar and the row say so |
+| Tick the row while a tune plays | The unit joins within a moment, in step |
+
+### The status bar and the SID switch (#333)
+
+Built on 2026-10-11 and **not run on the unit**: the tests use the simulated unit. With
+the entry ticked the status bar has an item for it, after the emulation's profile:
+`6581 on 4U socket 1` while a tune plays on the unit, and nothing otherwise (the
+Output panel's row has the state). A click on it opens **Play on**: Automatic, and one row per
+socket that has a chip. The editor has the same as a Play on combo. Set all the
+sockets that are cabled first (with the plug on the jack of sockets 1 and 2 that is
+two 6581s; the 8580 needs the other jack, or the mixed output).
+
+| Do | Expect | Check |
+|---|---|---|
+| Tick the entry, play a mono 6581 tune | The item reads `6581 on <name> socket 1`, with the SID's name in brackets if it has one; no chip, clock, engine or `48 kHz` after the profile's name | The tooltip lists the SID, and the profile's tooltip has what left the bar |
+| Click the item, choose **Socket 2** while the tune plays | A gap of 40 to 60 ms (not measured yet), then the tune from socket 2, notes from their attack, in step with the emulation. The item reads `socket 2`. Log: `play on socket 2`, a new `tune` line with `(play on)`, `playing` again | **By ear**: does socket 1 click when it is left (its `$18` goes to 0, a volume step on a 6581), and is it silent afterwards? Is the gap short enough to compare two chips? The log's time from `new settings` to `playing` is the gap |
+| Switch back and forth a few times, quickly | Each switch as the first; no stuck note on either socket, no late writes or underruns in the health line | `late` and `underruns` in the row's health line stay as they were |
+| Choose the socket that plays already | Nothing: no gap, no restarted note, `aborts` in the health line unchanged | |
+| Choose **Automatic** | Back to the socket of the tune's model | |
+| With the 8580 heard: play a 6581 tune and choose the 8580's socket | It plays on the 8580, the item says `8580 on ...` in the normal colour (the choice is yours), and the tooltip says the tune's chip is the 6581 | No 30 s warning notice |
+| A 2SID tune with Play on set | SID 1 on the chosen socket, SID 2 on the lowest other socket of its model: `6581 on <name> sockets 2+1` | |
+| Pause, seek, next tune, quit and start again with Play on set | The socket stays; `settings.json` has `"playOn": 2` | |
+| Untick the entry | The item goes away; with "Play through this computer" off too the bar reads `No output active` while a tune is loaded | |
+| Unplug the unit while it is ticked | The item goes away, and the #312 notice shows | |
+
+Also new, and worth a listen: a socket the tune leaves for any reason (Play on, a
+Compare with a profile of the other model, the next tune being the other model) now
+gets `$18 = 0` behind its silence. Before, it kept the tune's volume. If the click of
+that step on a 6581 is worse than the idle chip's hiss, say so: it is one line to take
+out (`Scheduler::muteUnplayedSockets()`).
+
+### Pitch and the clock offset (#311)
+
+In the entry's editor (**Edit** on its row):
+
+- **Pitch**. *Corrected* (the default): the notes are rescaled for the unit's 1 MHz
+  chips, so a tune sounds at the pitch it has on a C64. *Raw registers*: the tune's own
+  values go out untouched; a PAL tune is then 1.5 % sharp (26 cents, a quarter of a
+  semitone), an NTSC tune 2.2 % flat (39 cents). The tempo is right either way.
+- **Clock offset**, in ppm against 1 MHz, −2000 to 2000. Type it, or press **Measure**.
+- **Measure** takes 3 minutes and is silent: the unit only gets delays, and no SID
+  register is written. It is off while a tune plays on the unit (stop or pause first)
+  and for an entry that isn't saved yet. While it runs the unit plays nothing, the
+  button reads Cancel, and the progress shows under the fields with the figure so far.
+- **The result**: `Measured -46 ppm against 1 MHz, good to 18 ppm`. "Good to" is a worst
+  case from how exactly each package boundary could be timed, not a typical error. With
+  a bound of 50 ppm or better a **Use -46 ppm** button fills the field; **Save** stores
+  it. A rougher result (a short run, or the computer fell behind) is shown and not
+  offered: measure again.
+- A changed pitch or offset applies as soon as it is saved. A playing tune goes silent
+  for a moment and its notes start again from their attack.
+
+Does the offset matter? Hardly: 100 ppm is 0.17 cents, and while a tune plays the
+scheduler follows the unit's pace whatever the setting. It keeps those corrections
+small. 0 is a fine value for this unit (−46 ppm, run 19).
+
+| When | Log (`sid out:`) |
+|---|---|
+| Measure | `clock calibration of 4U 6581: delays only, no SID register is written` |
+| Every 30 s | `calibrating: 60 of 180 s, -46.2 ppm, good to 53.1 ppm so far` |
+| Done | `clock calibration: 999954.0 device cycles per host second, -46.0 ppm against 1 MHz, good to 18.2 ppm (179925000 cycles in 179.933 s; 12000 packages, the unit ran empty 0 times)`, then `test passed (...)`. The figures here are made up: no run on the unit yet |
+| Cancelled | `clock calibration cancelled after 42 of 180 s`, `test failed: cancelled` |
+| A tune plays | `test failed: a tune is playing: stop it first` |
+| Pitch or offset saved | `4U 6581: pitch raw registers, clock offset -46 ppm`, then `new settings for 4U 6581: clock 999954.000 Hz, pitch raw` when that entry has the unit |
+
+### What to check for #311 (checklist step 16)
+
+Nothing of this ran on the unit. In order, the first two by the log alone:
+
+| Do | Expect |
+|---|---|
+| Edit, **Measure**, with the entry unticked and nothing else using the unit | 3 minutes; a figure near −46 ppm (run 19) with "good to" around 20 ppm; the log's `ran empty 0 times`; a row Test passes afterwards, and a tune then plays as before. If the figure is nearer −75, the probe's `drift` reads one package fast (DESIGN §7.3, "Pitch and calibration as built") |
+| Measure again | The two figures differ by less than the sum of their bounds. If not, the bound is wrong: note both lines of the log |
+| Cancel a run after 10 s; quit during another | `cancelled`, the unit closed at once; a row Test passes afterwards |
+| Measure with the entry ticked and a tune paused; with a tune playing | Paused: it runs, and Play then goes on. Playing: refused |
+| **By ear**, "Play through this computer" on, a PAL tune with long steady notes: Pitch *Corrected* | The unit and the emulation sound as one pitch: no beat, or a slow one (under 1 Hz at A4). They are 30 ms apart, so a slight doubling is normal |
+| The same, Pitch *Raw registers* (Save while it plays) | After a short silence the unit is plainly sharp of the emulation: a fast beat, about 6.6 Hz at A4 (440 against 446.6 Hz), rougher the higher the note |
+| Back to *Corrected* | The beat is gone again. This also checks that the SIDs' clock is the 1 MHz the delays run at |
+| An NTSC tune, raw | Flat of the emulation instead, by more (39 cents) |
+| Clock offset 1000, then −1000, while a tune plays (corrected) | A slow beat against the emulation, about 0.4 Hz at A4: the pitch is now corrected for a clock the unit doesn't have (1.7 cents). The two should stay in step over a minute, with the 5 s line's `trim` growing by about 1,000 cycles a second as the drift trim takes up the difference (expected from the code, not seen). Set it back afterwards |
+
+### What to try for #312 (checklist steps 20 and 21)
+
+None of this ran on the unit, and no real sleep was tried. Keep the log open
+(`sid out:` lines) and the power switch within reach: a note that drones means the
+silence didn't get out. Use a Release build for the timing; the three debug actions
+need a Debug build.
+
+**Unplug and re-plug** (the USB cable, mid-tune):
+
+- "Play through this computer" on: the status bar says "HardSID unplugged: plug it in
+  again, or switch it off if a note still sounds." for 30 s; the row reads Not
+  connected; the emulation plays on. Does the unit drone? (Step 14 asked the same.)
+- Plug it in: "HardSID connected again."; the unit joins in step with the emulation,
+  with one clean start (the log has one `tune N` line and one `-> playing`).
+- "Play through this computer" off, and again with no audio device at all (the status
+  bar's "No audio device"): the notice ends "Paused: nothing else plays the tune." and
+  the player is paused. Plug in: "HardSID connected again: playing on." and it plays.
+- Paused by the unplug, then press Play and Pause yourself, then plug in: it must stay
+  paused.
+- Unplug while paused or stopped: the notice, nothing else.
+
+**The power switch** (off and on mid-tune, the cable left in):
+
+- Either the same as an unplug (the unit leaves the bus), or Failed with "not
+  responding: switch the HardSID off and on" and a reopen 250 ms, 1 s and 4 s later.
+  Write down which, and whether it plays again by itself.
+- After "giving up after 4 tries": the row's Test, unticking and ticking, or starting a
+  tune must each bring it back with no restart of flipSID.
+
+**Another program holding the unit**:
+
+- Start a second flipSID with the same entry ticked: its row reads In use, "In use by
+  flipSID (pid N)." with the first one's pid, and stays so.
+- Untick the entry in the first (or quit it): the second opens the unit within about
+  2 s, by itself, and a playing tune joins. The log has `the unit was let go of`.
+- If it doesn't: `ioreg -p IOUSB -l -w0 | grep -A12 "HardSID 4U"` right after the
+  untick. A `UsbExclusiveOwner` line that is still there is the finding (the pick-up
+  rests on that property going away, which wasn't watched).
+- A second program can't take the unit from a flipSID that plays (the open is
+  exclusive), so the "HardSID lost: in use by ..." notice is not expected here.
+
+**Sleep and wake** (step 21):
+
+- First without a sleep, in a Debug build: `FLIPSID_DEBUG_ACTIONS=usbsid:sleep,usbsid:wake`
+  and SIGUSR2 mid-tune. The unit goes silent at once, the row reads Asleep, the log
+  says `before the sleep: the unit is silent and closed (N ms)`; the second signal
+  opens it and the tune joins.
+- Then the real thing, mid-tune, with the speaker on: the Apple menu's Sleep, and the
+  lid if it is a laptop. Silent within a moment and for the whole sleep; after the wake
+  the tune plays again by itself.
+- In the log after the wake: the time in `before the sleep ... (N ms)`; whether the
+  unit was found at once or after `not connected` (the system may bring the hub back
+  late); an "unplugged" notice here means it took over 5 s.
+- A line `this computer stood still for N s` means the sleep notice didn't come: say
+  so, with the macOS version.
+
+**The window hidden** (step 20, App Nap):
+
+- A tune of several minutes on the unit, the window hidden (Cmd-H) or fully covered for
+  5 minutes; then the same with no audio device (the null device), which is the case
+  that matters. Compare `underruns` and `late` in the health line before and after:
+  they should not move.
+- `pmset -g assertions | grep flipSID` while it plays: a line `PreventUserIdleSystemSleep
+  named: "Playing on SID hardware"`; gone a moment after a pause or stop.
+- Whether the hold is needed at all wasn't measured, and no setting turns it off. If
+  the figures move with it held, that is the finding to report.
+
+**No audio device**: as "The null audio device as built" says (step 20 (d)); new here is
+only that an unplug in that state pauses the player.
 
 ## Correct playback: what we found
 
@@ -240,9 +469,9 @@ time per package is compared with packages of one delay (variant a, mean of five
   be audible either way.
 - **Not judged yet**: the filter against a known reference. 6581 filters differ from
   chip to chip, so a recording from a real C64 is the comparison, not the emulation.
-- **Unit clock**: about +560 ppm against this Mac from 15–30 s runs, good to a few
-  hundred ppm. A 12-minute tune (`Tel_Jeroen/Kinetix.sid` subtune 1) or the 10-minute
-  `drift` gives a figure good to tens of ppm.
+- **Unit clock**: 999,954 cycles per host second, −46 ppm against 1 MHz, from a
+  10-minute `drift` (run 19; good to about ± 66 ppm). The +560 ppm of the 15–30 s runs
+  was noise. `clockPpm` stays 0 by default.
 
 ### Traps we fell into
 
@@ -256,6 +485,10 @@ time per package is compared with packages of one delay (variant a, mean of five
 | libusb on macOS | Its interface claim panics the kernel (below) | IOKit only on macOS; no pipe property queries |
 
 ### To measure it again
+
+The unit's clock alone: the editor's **Measure** (above), which times each package
+boundary by its own two status reads. The probe's `drift` below is for what a write or
+a delay word costs.
 
 ```sh
 P=build/<dir>/tools/hardsid_probe/hardsid_probe
@@ -292,6 +525,10 @@ includes `libusb.h`). Where this differs from or adds to DESIGN §7.3 it is mark
   a lone timeout, for 500 ms. `claim()` alone stops after the claim. Since `pkgCount`
   stays up on an idle unit, nearly every open of a warm unit sends the abort block;
   an idle unit takes it without harm (run 8).
+- **Open, on macOS**: a second program's open is refused outright (`Access`). When the
+  device's registry entry names an owner (`UsbExclusiveOwner`, read before the open; a
+  registry read, nothing goes to the unit), that is "in use by flipSID (pid 71004)", not
+  a failure (run 23). With no owner named it stays "the system refused to open the unit".
 - **Claim**: `Access` or `Busy` means another program has the unit: "in use", not
   retried. Other errors are tried 3 times, 20 ms apart **(added)**. A kernel driver is
   never detached.
@@ -438,7 +675,7 @@ What each command settles of DESIGN §7.3's "To verify on the hardware":
 | 6 (abort) | `abort` | Partly: 6–12 ms to `pkgCount` 0, mode stays 0x0081, harmless on an idle unit (runs 8, 10). Cutting a note with it is open |
 | 7 (`SET_CONFIGURATION`) | `open` | Answered for macOS: needed once on a cold unit, sticky after the close (runs 2, 3). Whether setting it again resets the unit is open |
 | 8 (no arming writes) | `note` | Answered for 6581s: notes from sockets 1 and 2 with none (run 11). The 8580 is open |
-| 9 (1 MHz, ppm) | `drift`, `pitch` | Roughly +560 ppm against this Mac's clock (six 15–30 s runs of variant a: 14,985.6–14,997.2 µs per 15,000 cycles); the 10-minute run is still to do. Run 9's 999,284 cycles a second isn't a measurement (below); it only shows the unit isn't more than about 1,800 ppm slow |
+| 9 (1 MHz, ppm) | `drift`, `pitch` | −46 ppm against this Mac's clock over 10 minutes (run 19: 15,000.690 µs per 15,000 cycles, good to about ± 66 ppm). The six 15–30 s runs read about +560 ppm, which was noise. Run 9's 999,284 cycles a second isn't a measurement (below); it only shows the unit isn't more than about 1,800 ppm slow |
 | 10 (cost of a delay; first delay after idle) | `drift` a and b | A delay word costs nothing extra (variant c, run 16); a write costs nothing from a 6-cycle delay up. First delay after idle: open. One hint: the first delay after an abort seemed not to count (run 9, above) |
 | 11 (4 cycles between writes) | `drift b --gap N` | **6.** Host time per 15,000-cycle package against delays only: gap 4 +1.87 µs a write, 5 +0.91, 6/8/12/20/50/100/255/256/260/300/512/1000 within ±0.1. Bare delay words (variant c) of 4–300 cycles: exact. Whether a write 4 cycles after another is lost: open (`gap`) |
 | 12 (start latency) | `note` | Open; a package sent to an idle unit showed as executing in the next status, 1–3 ms later |

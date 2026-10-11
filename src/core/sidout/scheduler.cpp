@@ -86,10 +86,22 @@ void Scheduler::configure(const SchedulerConfig& config)
     if (wanted == config_) {
         return;
     }
+    const bool onlyPlayOn = wanted.sockets == config_.sockets && wanted.deviceHz == config_.deviceHz
+                            && wanted.pitch == config_.pitch;
     config_ = wanted;
     deviceMilliHz_ = static_cast<std::uint64_t>(std::llround(config_.deviceHz * 1000.0));
     spanCycles_ = static_cast<std::uint64_t>(packageSpanNs) * deviceMilliHz_ / milliHzNs;
     if (deviceUp_ && live_) {
+        if (onlyPlayOn) {
+            // "Play on" names the socket the tune has anyway (or one with no chip): the
+            // notes that sound aren't touched.
+            const SocketPlan plan = makePlan();
+            if (plan.sockets == plan_.sockets) {
+                plan_ = plan;
+                updateStatus();
+                return;
+            }
+        }
         // The plan and the adapter belong to the old settings: start over from a Begin.
         if (primed_) {
             halt();
@@ -131,6 +143,11 @@ void Scheduler::deviceOpened(std::int64_t nowNs)
     resyncPosition(false);
     status_.deviceResult = DeviceResult::Ok;
     status_.wedged = false;
+    // What the ring holds is from before the open. A Begin waiting there would start the
+    // tune, and the one asked for below would start it again some ms later: an abort and
+    // a silence 10 ms into the first notes (seen on the unit, bring-up run 22).
+    while (stream_.drain(std::span<SidRecord>(staged_)) != 0) {
+    }
     stream_.requestBegin();
     updateStatus();
     nextWakeNs_ = nowNs + schedulerTickNs;
@@ -375,11 +392,8 @@ void Scheduler::startEpoch(const Marker& marker)
     head_ = marker.registers;
     rendered_ = static_cast<std::int64_t>(marker.cycle);
 
-    SocketChips usable = config_.sockets;
-    for (unsigned socket = device_.socketCount(); socket < maxSockets; ++socket) {
-        usable[socket] = SocketChip::NotUsed;
-    }
-    plan_ = planSockets(std::span<const SidModel>(format_.models.data(), format_.chips), usable);
+    plan_ = makePlan();
+    muteUnplayedSockets();
 
     // clockMilliHz is rounded; the adapter wants the exact rational, so the nearer clock.
     const std::int64_t toPal = std::llabs(static_cast<std::int64_t>(format_.clockMilliHz) - palMilliHz);
@@ -391,6 +405,35 @@ void Scheduler::startEpoch(const Marker& marker)
     c64Hz_ = static_cast<double>(hz.numerator) / static_cast<double>(hz.denominator);
     presentationCycles_ = std::llround(c64Hz_ * static_cast<double>(presentationDelayNs) / 1e9);
     queueTargetCycles_ = std::llround(c64Hz_ * static_cast<double>(queueTargetNs) / 1e9);
+}
+
+SocketPlan Scheduler::makePlan() const noexcept
+{
+    SocketChips usable = config_.sockets;
+    for (unsigned socket = device_.socketCount(); socket < maxSockets; ++socket) {
+        usable[socket] = SocketChip::NotUsed;
+    }
+    return planSockets(std::span<const SidModel>(format_.models.data(), format_.chips), usable,
+                       config_.playOn);
+}
+
+// A socket the tune left (another "Play on", another model) keeps its volume register, and
+// with it the chip's own noise in the mix beside the socket that plays now: $18 = 0 there,
+// behind the silence that is queued for it. A step in the volume clicks on a 6581, once
+// per move; the socket that plays is never touched this way.
+void Scheduler::muteUnplayedSockets()
+{
+    constexpr std::uint8_t regVolume = lastWriteRegister;
+    for (unsigned socket = 0; socket < maxSockets; ++socket) {
+        const auto s = static_cast<std::uint8_t>(socket);
+        const bool plays = std::find(plan_.sockets.begin(), plan_.sockets.end(), s) != plan_.sockets.end();
+        const bool zero = (known_[socket] & (std::uint32_t{1} << regVolume)) != 0
+                          && chip_[socket][regVolume] == 0;
+        if (socketSet(socket) && !plays && !zero) {
+            // No room: it stays as it is until the next start, which looks again.
+            pushOp(writeOp(sequenceWriteGap, s, regVolume, 0));
+        }
+    }
 }
 
 // The registers as they are now, in the running epoch and with the same chips: only what
@@ -654,10 +697,15 @@ void Scheduler::prime()
     const std::int64_t aheadCycles = std::max<std::int64_t>(signedDiff(startX, estX_), 0);
     const std::int64_t aheadNs =
         std::llround(static_cast<double>(aheadCycles) * 1e9 / config_.deviceHz);
+    // After an abort in this same tick (a Begin or a Sync with other chips while the tune
+    // plays) the device's clock is ahead of the tick's by the time the abort took, and
+    // what goes out now starts that much later. Without it the whole timeline sat that
+    // far behind (33 ms on the unit, bring-up run 22) until the drift trim had it back.
+    const std::int64_t fromNs = std::max(nowNs_, estNs_);
     primeX_ = startX;
-    primeNs_ = nowNs_ + aheadNs;
+    primeNs_ = fromNs + aheadNs;
     const std::int64_t audibleThen =
-        audibleNow() + std::llround(static_cast<double>(aheadNs) * c64Hz_ / 1e9);
+        audibleNow() + std::llround(static_cast<double>(primeNs_ - nowNs_) * c64Hz_ / 1e9);
 
     pushOp(delayOp(primeDelayCycles));
     adapterBaseX_ = startX + primeDelayCycles;

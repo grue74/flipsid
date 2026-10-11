@@ -955,7 +955,12 @@ void Renderer::publishSidClock()
     sidout::SidStreamWriter writer(*sid_);
     bool running = false;
     std::uint64_t cycle = sidClockCycle_;
-    if (sidLive_ && ring_ != nullptr && !flushPending_ && !ring_->flushPending()) {
+    // Between the two sessions of an engine switch nobody feeds the stream for up to a
+    // chunk (sidTakeOver()), but the tune is heard all the same: a clock that stopped
+    // there would make the SID device silence the chips and restart every note.
+    const bool handingOver = sidOpen_ && sidSyncDue_ && current_ != nullptr;
+    if ((sidLive_ || handingOver) && ring_ != nullptr && !flushPending_ &&
+        !ring_->flushPending()) {
         const std::uint32_t lineage = current_->info().lineage;
         // What the listener hears: what the device has read, less what it still holds.
         const std::size_t audible = ring_->readPosition() - latencyFrames_;

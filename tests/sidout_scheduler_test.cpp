@@ -601,6 +601,56 @@ TEST_CASE("sidout: scheduler: the reckoning starts after the time an abort took"
     CHECK(rig->status().queuedCycles > queued - 10'500);
 }
 
+TEST_CASE("sidout: scheduler: a restart in the tick of its abort allows for the time the abort took")
+{
+    auto rig = makeRig();
+    rig->play(197);
+    rig->run(300 * ms);
+    // The abort takes 25 ms of real time inside the tick that sees the new Begin, and
+    // the silence and the new timeline go out behind it in that same tick.
+    rig->device.abortTook = 25'000;
+    rig->device.spend = [&](std::int64_t us) { rig->now += us * 1'000; };
+    rig->begin(9'000'000);
+    rig->step();
+    CHECK(rig->device.aborts == 1);
+    CHECK(rig->status().state == SchedulerState::Starting);
+    rig->strays = 0;
+    rig->run(150 * ms);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    // On time at once: not 25 ms behind, with the drift trim taking ten seconds over it.
+    rig->clearErrors();
+    rig->run(300 * ms);
+    CHECK(rig->strays == 0);
+    CHECK(rig->worstError <= landTolerance);
+    CHECK(std::llabs(rig->status().trimCycles) < 100);
+    CHECK(rig->status().underruns == 0);
+}
+
+TEST_CASE("sidout: scheduler: the open drops what the stream held, and asks for a Begin")
+{
+    auto rig = makeRig();
+    // A tune that played before the unit was there: its Begin and writes wait in the ring.
+    rig->period = 197;
+    rig->begin(100'000);
+    rig->setRunning(true);
+    rig->now += 5 * ms;
+    rig->render();
+    CHECK_FALSE(rig->writer.beginOwed());
+    rig->open();
+    CHECK(rig->writer.beginOwed());
+    CHECK(rig->stream.sizeApprox() == 0);
+    rig->run(20 * ms);
+    // Nothing started from the old Begin: one start, when the Begin asked for arrives.
+    CHECK(rig->status().state == SchedulerState::Idle);
+    CHECK(rig->status().primes == 0);
+    CHECK(rig->device.aborts == 0);
+    rig->begin(rig->audible());
+    rig->run(200 * ms);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().primes == 1);
+    CHECK(rig->device.aborts == 0);
+}
+
 TEST_CASE("sidout: scheduler: a seek is silence, a new Begin with its snapshot, and no reset")
 {
     auto rig = makeRig();
@@ -1374,6 +1424,91 @@ TEST_CASE("sidout: scheduler: a new configuration stops the epoch and asks for a
     config.deviceHz = 10.0;
     rig->scheduler.configure(config);
     CHECK(rig->scheduler.config().deviceHz == sidout::defaultDeviceHz);
+}
+
+TEST_CASE("sidout: scheduler: Play on moves a playing tune: the socket it leaves gets $18 = 0 (#333)")
+{
+    auto rig = makeRig();
+    rig->play();
+    rig->run(200 * ms);
+    REQUIRE(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().plan.sockets[0] == 0);
+    CHECK_FALSE(rig->status().plan.playOn);
+    std::uint32_t generation = rig->stream.generation();
+    sidout::SchedulerConfig config = rig->scheduler.config();
+
+    // The socket the tune has anyway: nothing that sounds is touched.
+    rig->device.capture = true;
+    config.playOn = 1;
+    rig->scheduler.configure(config);
+    rig->run(50 * ms);
+    CHECK(rig->stream.generation() == generation);
+    CHECK(rig->device.aborts == 0);
+    CHECK(rig->status().silences == 0);
+    CHECK(rig->status().primes == 1);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().plan.playOn);
+    CHECK(writesIn(rig->device.ops) == 0);
+    // A socket with no chip: the automatic plan stands, and the status says so.
+    config.playOn = 3;
+    rig->scheduler.configure(config);
+    rig->run(50 * ms);
+    CHECK(rig->stream.generation() == generation);
+    CHECK(rig->device.aborts == 0);
+    CHECK(rig->status().plan.sockets[0] == 0);
+    CHECK(rig->status().plan.playOnIgnored);
+    CHECK_FALSE(rig->status().plan.playOn);
+    CHECK(writesIn(rig->device.ops) == 0);
+
+    // Another socket: the epoch stops in silence and the render thread is asked for a Begin.
+    config.playOn = 2;
+    rig->scheduler.configure(config);
+    CHECK(rig->stream.generation() == generation + 1);
+    CHECK(rig->device.aborts == 1);
+    CHECK(rig->status().state == SchedulerState::Idle);
+    rig->begin(rig->audible());
+    rig->run(300 * ms);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().plan.sockets[0] == 1);
+    CHECK(rig->status().plan.playOn);
+    CHECK_FALSE(rig->status().plan.anyMismatch());
+    CHECK(rig->status().silences == 1);
+    CHECK(rig->status().primes == 2);
+    CHECK(rig->status().resets == 0);
+    CHECK_FALSE(hasTestBit(rig->device.ops));
+    // The socket it left: the gate off, the control register 0, and the volume 0 last.
+    CHECK(valuesOf(rig->device.ops, 0, 0x04) == std::vector<std::uint8_t>{0x40, 0x00});
+    CHECK(valuesOf(rig->device.ops, 0, regVolume) == std::vector<std::uint8_t>{0x00});
+    {
+        const auto last = std::find_if(rig->device.ops.rbegin(), rig->device.ops.rend(),
+                                       [](const DeviceOp& op) { return op.write && op.socket == 0; });
+        REQUIRE(last != rig->device.ops.rend());
+        CHECK(last->reg == regVolume);
+    }
+    // The new one: the whole snapshot, the control register once.
+    CHECK(valuesOf(rig->device.ops, 1, 0x04) == std::vector<std::uint8_t>{0x41});
+    CHECK(valuesOf(rig->device.ops, 1, regVolume) == std::vector<std::uint8_t>{snapshotVolume});
+    CHECK(valuesOf(rig->device.ops, 1, 0x06) == std::vector<std::uint8_t>{0xA0});
+    CHECK(rig->status().lateWrites == 0);
+
+    // Back to automatic: the tune returns, and socket 2 is the one muted.
+    rig->device.ops.clear();
+    generation = rig->stream.generation();
+    config.playOn = 0;
+    rig->scheduler.configure(config);
+    CHECK(rig->stream.generation() == generation + 1);
+    rig->begin(rig->audible());
+    rig->run(300 * ms);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().plan.sockets[0] == 0);
+    CHECK_FALSE(rig->status().plan.playOn);
+    CHECK(valuesOf(rig->device.ops, 1, regVolume) == std::vector<std::uint8_t>{0x00});
+    CHECK(valuesOf(rig->device.ops, 0, regVolume) == std::vector<std::uint8_t>{snapshotVolume});
+    // (After an abort nobody knows what socket 1 took of its queue, so the silence covers
+    // both; the tune's control register comes last.)
+    CHECK(valuesOf(rig->device.ops, 0, 0x04).back() == 0x41);
+    CHECK(rig->status().lateWrites == 0);
+    CHECK(rig->device.floorViolations == 0);
 }
 
 TEST_CASE("sidout: scheduler: quiesce aborts and silences every socket with the volume at 0")

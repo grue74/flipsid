@@ -246,6 +246,27 @@ struct AudioOutput::Impl {
         return true;
     }
 
+    // The null device of a System output (OpenParams::nullDevice) needs a context of its
+    // own: a miniaudio context is one backend, picked when it's made.
+    bool ensureNullContext()
+    {
+        if (backend == Backend::Null) {
+            return ensureContext();
+        }
+        if (nullContextReady) {
+            return true;
+        }
+        const ma_backend backends[] = {ma_backend_null};
+        const ma_context_config config = ma_context_config_init();
+        const ma_result result = ma_context_init(backends, 1, &config, &nullContext);
+        if (result != MA_SUCCESS) {
+            error = describe("miniaudio's null device isn't available", result);
+            return false;
+        }
+        nullContextReady = true;
+        return true;
+    }
+
     bool playbackDevices(ma_device_info*& infos, ma_uint32& count)
     {
         if (!ensureContext()) {
@@ -264,6 +285,8 @@ struct AudioOutput::Impl {
 
     ma_context context{};
     bool contextReady = false;
+    ma_context nullContext{}; // ensureNullContext()
+    bool nullContextReady = false;
     ma_device device{};
     bool deviceOpen = false;
     bool followsDefault = false;
@@ -289,6 +312,9 @@ AudioOutput::~AudioOutput()
     close();
     if (impl_->contextReady) {
         ma_context_uninit(&impl_->context);
+    }
+    if (impl_->nullContextReady) {
+        ma_context_uninit(&impl_->nullContext);
     }
 }
 
@@ -324,13 +350,15 @@ bool AudioOutput::open(const OpenParams& params)
     Impl& d = *impl_;
     close();
     d.error.clear();
-    if (!validate(params, d.error) || !d.ensureContext()) {
+    if (!validate(params, d.error) ||
+        !(params.nullDevice ? d.ensureNullContext() : d.ensureContext())) {
         return false;
     }
+    ma_context& context = params.nullDevice && d.backend != Backend::Null ? d.nullContext : d.context;
 
     ma_device_id deviceId{};
     bool explicitDevice = false;
-    if (!params.deviceId.empty()) {
+    if (!params.deviceId.empty() && !params.nullDevice) {
         ma_device_info* infos = nullptr;
         ma_uint32 count = 0;
         if (d.playbackDevices(infos, count)) {
@@ -353,7 +381,9 @@ bool AudioOutput::open(const OpenParams& params)
     config.playback.format = ma_format_f32;
     config.playback.channels = params.channels;
     config.playback.shareMode = ma_share_mode_shared;
-    config.sampleRate = params.sampleRate;
+    // The null device runs at whatever it's asked for, and at miniaudio's default for 0.
+    config.sampleRate =
+        params.nullDevice && params.sampleRate == 0 ? params.fallbackRate : params.sampleRate;
     config.periodSizeInMilliseconds = params.periodMs;
     config.periods = devicePeriods;
     config.performanceProfile = ma_performance_profile_low_latency;
@@ -378,15 +408,15 @@ bool AudioOutput::open(const OpenParams& params)
     config.pUserData = &d;
 
     d.stopRequested.store(true, std::memory_order_release);
-    ma_result result = ma_device_init(&d.context, &config, &d.device);
-    if (result == MA_SUCCESS && params.sampleRate == 0) {
+    ma_result result = ma_device_init(&context, &config, &d.device);
+    if (result == MA_SUCCESS && config.sampleRate == 0) {
         // The device's own rate is only known once it's open. One the producer can't
         // render at means opening again at the fallback, which miniaudio converts.
         const ma_uint32 wanted = streamRateFor(params, d.device.playback.internalSampleRate);
         if (wanted != d.device.sampleRate) {
             ma_device_uninit(&d.device);
             config.sampleRate = wanted;
-            result = ma_device_init(&d.context, &config, &d.device);
+            result = ma_device_init(&context, &config, &d.device);
         }
     }
     if (result != MA_SUCCESS) {
@@ -394,7 +424,7 @@ bool AudioOutput::open(const OpenParams& params)
         return false;
     }
     d.deviceOpen = true;
-    d.followsDefault = !explicitDevice;
+    d.followsDefault = !explicitDevice && !params.nullDevice;
 
     // The callback can't run before start(), so binding the stage now is safe; start()
     // synchronises with the device thread.
@@ -483,15 +513,20 @@ AudioOutput::ActiveDevice AudioOutput::activeDevice() const
         MA_SUCCESS) {
         active.name = name;
     }
-    active.backend = ma_get_backend_name(d.context.backend);
+    const ma_backend backend = d.device.pContext->backend;
+    active.backend = ma_get_backend_name(backend);
+    active.null = backend == ma_backend_null;
     active.followsDefault = d.followsDefault;
     // miniaudio updates these when it reroutes, on its own thread; a read right after a
     // Rerouted event may still see the old device's values.
     const ma_uint32 deviceRate = d.device.playback.internalSampleRate;
     active.deviceSampleRate = deviceRate;
     active.deviceChannels = d.device.playback.internalChannels;
-    const std::uint64_t deviceFrames = std::uint64_t{d.device.playback.internalPeriodSizeInFrames} *
-                                       std::max<ma_uint32>(d.device.playback.internalPeriods, 1);
+    // The null device has no buffer behind its callback: it takes a period and waits
+    // until the clock has caught up with it.
+    const std::uint64_t deviceFrames =
+        std::uint64_t{d.device.playback.internalPeriodSizeInFrames} *
+        (active.null ? 1 : std::max<ma_uint32>(d.device.playback.internalPeriods, 1));
     if (deviceRate != 0) {
         active.latencyFrames = static_cast<std::uint32_t>(deviceFrames * sampleRate() / deviceRate);
     }

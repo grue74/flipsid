@@ -90,6 +90,17 @@ enum class UsbSidPitch : std::uint8_t { Corrected, Raw };
 
 inline constexpr std::size_t usbSidSockets = 4;
 
+// The SID installed in a socket, as the user knows it (user decision, 2026-10-11): a name
+// such as "R4AR 3789", and an id that stays the chip's own through renames and a move to
+// another socket of the entry, so that a tune's "always play this on that SID" can point
+// at it (DESIGN §7.3). Names needn't be unique; ids are, across every entry.
+struct UsbSidInstalled {
+    // Given once, when the socket first gets a chip; empty before that.
+    std::string id;
+    std::string name;  // empty: shown as "Socket 2 (6581)"
+    bool operator==(const UsbSidInstalled&) const = default;
+};
+
 struct UsbSidDeviceSettings {
     std::string id;       // stable, like an Ultimate's, and unique across both lists
     UsbSidKind kind = UsbSidKind::HardSid4U;
@@ -100,10 +111,15 @@ struct UsbSidDeviceSettings {
     std::string port;
     // All None in a new entry, which can't play until they are set.
     std::array<UsbSidChip, usbSidSockets> sockets{};
-    std::uint8_t playOn = 0;  // 0: auto; 1-4: that socket (#313; not used before it)
+    // "Play on" (#333): 0 for the automatic plan, 1-4 for the socket a tune's first SID
+    // plays on whatever its model. The status bar's menu sets it mid-tune.
+    std::uint8_t playOn = 0;
     UsbSidPitch pitch = UsbSidPitch::Corrected;
     // The unit's clock against 1 MHz, in parts per million, as the probe measures it.
     std::int32_t clockPpm = 0;
+    // Who sits in each socket, beside `sockets`' chip model. A chip that moves to another
+    // socket takes its element along.
+    std::array<UsbSidInstalled, usbSidSockets> sids{};
 
     bool operator==(const UsbSidDeviceSettings&) const = default;
 };
