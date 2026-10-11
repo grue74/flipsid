@@ -457,6 +457,29 @@ TEST_CASE("A session's stream format and snapshot say what the tune is")
         CHECK(format.models[0] == sidout::SidModel::Mos8580);
         CHECK(format.models[1] == sidout::SidModel::Mos8580);
     }
+    SUBCASE("a 6581 + 8580 tune keeps each SID's model, whatever the profile forces")
+    {
+        // Machine_Yearning_2SID's flags: PAL, SID 1 a 6581, SID 2 an 8580. The profile
+        // for SID 1's model plays both on a 6581 in the emulation.
+        PsidOptions options;
+        options.flags = 0x0094;
+        options.secondSid = 0x50;
+        const TuneFiles files = filesOf(makePsid(options));
+        EngineSettings settings = resid();
+        settings.chip = ChipModel::Mos6581;
+        const auto session = makeSession(files, settings, true);
+        CHECK(session->info().chips[1] == ChipModel::Mos6581);
+        const sidout::StreamFormat format = session->sidFormat();
+        CHECK(format.chips == 2);
+        CHECK(format.models[0] == sidout::SidModel::Mos6581);
+        CHECK(format.models[1] == sidout::SidModel::Mos8580);
+
+        // Overridden to an 8580, the whole tune is one.
+        settings.chip = ChipModel::Mos8580;
+        const sidout::StreamFormat forced = makeSession(files, settings, true)->sidFormat();
+        CHECK(forced.models[0] == sidout::SidModel::Mos8580);
+        CHECK(forced.models[1] == sidout::SidModel::Mos8580);
+    }
     SUBCASE("without the tee there is nothing")
     {
         const TuneFiles files = filesOf(makeSawTonePsid());

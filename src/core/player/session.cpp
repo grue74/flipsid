@@ -271,8 +271,20 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
         format.clockMilliHz =
             static_cast<std::uint32_t>(std::llround(cpuClockHz(info.clock) * 1000.0));
         format.chips = static_cast<std::uint8_t>(info.sidCount);
+        // The emulation plays every SID of a tune on its profile's model, so the engine's
+        // models make a 6581 + 8580 tune two 6581s. A device with real chips gets each
+        // SID's own model from the header instead, unless the chip was overridden (SID 1
+        // is not what the header says): then the tune plays as the override has it.
+        const auto headerModel = [&tuneInfo](std::uint32_t i) {
+            const SidTuneInfo::model_t model = tuneInfo.sidModel(i);
+            return model == SidTuneInfo::SIDMODEL_6581   ? ChipModel::Mos6581
+                   : model == SidTuneInfo::SIDMODEL_8580 ? ChipModel::Mos8580
+                                                         : ChipModel::Auto;
+        };
+        const bool asHeader = info.sidCount > 0 && headerModel(0) == info.chips[0];
         for (std::uint32_t i = 0; i < info.sidCount; ++i) {
-            format.models[i] = streamModel(info.chips[i]);
+            const ChipModel own = asHeader ? headerModel(i) : ChipModel::Auto;
+            format.models[i] = streamModel(own != ChipModel::Auto ? own : info.chips[i]);
         }
     }
     return session;
