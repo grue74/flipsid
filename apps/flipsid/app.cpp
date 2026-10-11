@@ -1353,6 +1353,22 @@ void App::runDebugAction()
         } else {
             logWarn("debug action: usbsid:pitch:raw or usbsid:pitch:corrected");
         }
+    } else if (action.starts_with("usbsid:playon:") || action == "usbsid:menu") {
+        // The first entry's "Play on", as the status bar's menu sets it, and that menu.
+        const int playOn = action == "usbsid:menu" ? 0 : std::atoi(action.c_str() + 14);
+        if (settings_.usbSidDevices.empty()) {
+            logWarn("debug action: no USB SID entry");
+        } else if (action == "usbsid:menu") {
+            mainWindow_.openUsbSidPlayOnMenu(settings_.usbSidDevices.front().id);
+            scheduler_.requestFrame();
+        } else if (playOn < 0 || playOn > static_cast<int>(usbSidSockets) ||
+                   action.size() != 15) {
+            logWarn("debug action: usbsid:playon:<n> takes 0 (automatic) or a socket from 1 "
+                    "to %zu", usbSidSockets);
+        } else {
+            commands.usbSidPlayOn = ui::Commands::UsbSidPlayOn{
+                settings_.usbSidDevices.front().id, static_cast<std::uint8_t>(playOn)};
+        }
     } else if (action == "usbsid:sleep" || action == "usbsid:wake") {
         // What the system's notices do, without putting the computer to sleep.
         logInfo("debug action: %s", action.c_str());

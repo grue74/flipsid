@@ -108,8 +108,10 @@ std::string describePlan(const StreamFormat& format, const SocketPlan& plan)
         } else {
             text += "on socket " + std::to_string(plan.sockets[chip] + 1);
             text += plan.mismatch[chip] ? " (other model)" : "";
+            text += chip == 0 && plan.playOn ? " (play on)" : "";
         }
     }
+    text += plan.playOnIgnored ? "; play on names a socket with no chip and is ignored" : "";
     return text;
 }
 
@@ -506,9 +508,14 @@ void SidOutService::applyConfig(const SidOutConfig& config)
     if (open_ && sameUnit) {
         // The scheduler stops a tune it was playing and asks for a Begin.
         if (!(old.scheduler == config.scheduler)) {
-            logInfo("sid out: new settings for %s: clock %.3f Hz, pitch %s", config.name.c_str(),
-                    config.scheduler.deviceHz,
-                    config.scheduler.pitch == PitchMode::Raw ? "raw" : "corrected");
+            char playOn[24] = "automatic";
+            if (config.scheduler.playOn != 0) {
+                std::snprintf(playOn, sizeof(playOn), "socket %u",
+                              static_cast<unsigned>(config.scheduler.playOn));
+            }
+            logInfo("sid out: new settings for %s: clock %.3f Hz, pitch %s, play on %s",
+                    config.name.c_str(), config.scheduler.deviceHz,
+                    config.scheduler.pitch == PitchMode::Raw ? "raw" : "corrected", playOn);
             scheduler_->configure(config.scheduler);
         }
         return;

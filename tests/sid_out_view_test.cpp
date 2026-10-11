@@ -515,6 +515,251 @@ TEST_CASE("sid out view: a clock measurement says how far it is, then the figure
     CHECK(describeUsbSidRow(other, UsbSidRole::Off, {}, &status).calibration == UsbSidCalibrationText{});
 }
 
+// The service playing a tune of `models` through `device`, each SID on `sockets`.
+SidOutStatus playingOn(const UsbSidDeviceSettings& device, std::vector<SidModel> models,
+                       std::vector<std::uint8_t> sockets)
+{
+    SidOutStatus status;
+    status.state = ServiceState::Playing;
+    status.id = device.id;
+    status.scheduler.state = SchedulerState::Playing;
+    status.scheduler.epoch = 1;
+    status.scheduler.format.chips = static_cast<std::uint8_t>(models.size());
+    for (std::size_t chip = 0; chip < models.size(); ++chip) {
+        status.scheduler.format.models[chip] = models[chip];
+        status.scheduler.plan.sockets[chip] = sockets[chip];
+        if (sockets[chip] == sidout::noSocket) {
+            ++status.scheduler.plan.dropped;
+        } else {
+            ++status.scheduler.plan.placed;
+        }
+    }
+    return status;
+}
+
+TEST_CASE("sid out view: the status bar item: the chip, the entry and the socket (#333)")
+{
+    UsbSidDeviceSettings device = unit();
+    device.name = "4U";
+
+    // Not ticked: no item. Ticked before the service knows of it: its state.
+    CHECK(describeUsbSidStatus(device, UsbSidRole::Off, "", nullptr) == UsbSidStatusItem{});
+    CHECK(describeUsbSidStatus(device, UsbSidRole::Driven, "4U", nullptr).text == "4U: opening");
+
+    // A mono tune on a socket of its model.
+    SidOutStatus status = playingOn(device, {SidModel::Mos6581}, {0});
+    UsbSidStatusItem item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U socket 1");
+    CHECK(item.tooltip == "6581 in socket 1\nClick to choose the SID that plays.");
+    CHECK_FALSE(item.warning);
+    CHECK_FALSE(item.problem);
+
+    // The SID's name: on the bar for one SID, and in the tooltip.
+    device.sids[0].name = "R4AR 3789";
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U socket 1 (R4AR 3789)");
+    CHECK(item.tooltip.starts_with("6581 in socket 1, R4AR 3789\n"));
+
+    // An entry without a name goes by the kind's.
+    device.name.clear();
+    CHECK(describeUsbSidStatus(device, UsbSidRole::Driven, "", &status).text
+          == "6581 on HardSID 4U socket 1 (R4AR 3789)");
+    device.name = "4U";
+
+    // Paused, the tune still has its socket.
+    status.state = ServiceState::Ready;
+    status.scheduler.state = SchedulerState::Held;
+    CHECK(describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status).text
+          == "6581 on 4U socket 1 (R4AR 3789)");
+
+    // The other model, because none of the tune's is fitted: the chip that is there, in
+    // the warning colour, and why.
+    status = playingOn(device, {SidModel::Mos8580}, {0});
+    status.scheduler.plan.mismatch[0] = true;
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U socket 1 (R4AR 3789)");
+    CHECK(item.warning);
+    CHECK(item.tooltip.starts_with(
+        "6581 in socket 1, R4AR 3789 (the tune's chip is the 8580, and none is free)\n"));
+
+    // The same by the user's own "Play on": said, and no warning.
+    device.playOn = 1;
+    status.scheduler.plan.mismatch[0] = false;
+    status.scheduler.plan.playOn = true;
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U socket 1 (R4AR 3789)");
+    CHECK_FALSE(item.warning);
+    CHECK(item.tooltip.starts_with(
+        "6581 in socket 1, R4AR 3789 (your choice; the tune's chip is the 8580)\n"));
+    // "Play on" a socket of the tune's own model.
+    device.playOn = 4;
+    status = playingOn(device, {SidModel::Mos8580}, {3});
+    status.scheduler.plan.playOn = true;
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "8580 on 4U socket 4");
+    CHECK(item.tooltip.starts_with("8580 in socket 4 (your choice)\n"));
+    CHECK_FALSE(item.warning);
+
+    // "Play on" a socket with no chip: the automatic plan plays, and the tooltip says so.
+    device.playOn = 3;
+    status = playingOn(device, {SidModel::Mos6581}, {0});
+    status.scheduler.plan.playOnIgnored = true;
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U socket 1 (R4AR 3789)");
+    CHECK_FALSE(item.warning);
+    CHECK(item.tooltip.find("\nPlay on is set to socket 3, which has no chip: the automatic "
+                            "choice plays.\n") != std::string::npos);
+    // The row says it too, playing or not.
+    const UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Off, "", nullptr);
+    CHECK(row.facts == "HardSID 4U, sockets 6581 6581 - 8580, play on socket 3");
+    REQUIRE(row.warnings.size() == 1);
+    CHECK(row.warnings[0] == "Play on is set to socket 3, which has no chip: the automatic "
+                             "choice plays.");
+    device.playOn = 2;
+    CHECK(describeUsbSidRow(device, UsbSidRole::Off, "", nullptr).warnings.empty());
+}
+
+TEST_CASE("sid out view: the status bar item for 2SID and 3SID tunes (#333)")
+{
+    UsbSidDeviceSettings device = unit();
+    device.name = "4U";
+    device.sids[0].name = "R4AR 3789";
+
+    // Two of one model: the chip once, the sockets together; names are the tooltip's.
+    SidOutStatus status = playingOn(device, {SidModel::Mos6581, SidModel::Mos6581}, {0, 1});
+    UsbSidStatusItem item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U sockets 1+2");
+    CHECK(item.tooltip == "SID 1: 6581 in socket 1, R4AR 3789\nSID 2: 6581 in socket 2\n"
+                          "Click to choose the SID that plays.");
+    CHECK_FALSE(item.warning);
+
+    // Chips that differ: each SID's.
+    status = playingOn(device, {SidModel::Mos6581, SidModel::Mos8580}, {0, 3});
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 + 8580 on 4U sockets 1+4");
+    CHECK_FALSE(item.warning);
+
+    // A SID on the other model: the warning colour, and which one in the tooltip.
+    status = playingOn(device, {SidModel::Mos6581, SidModel::Mos8580}, {0, 1});
+    status.scheduler.plan.mismatch[1] = true;
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U sockets 1+2");
+    CHECK(item.warning);
+    CHECK(item.tooltip.find("SID 2: 6581 in socket 2 (the tune's chip is the 8580, and none "
+                            "is free)") != std::string::npos);
+
+    // Three SIDs on three sockets; a chip of any model is no mismatch.
+    status = playingOn(device, {SidModel::Mos6581, SidModel::Mos6581, SidModel::Unknown}, {0, 1, 3});
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 + 6581 + 8580 on 4U sockets 1+2+4");
+    CHECK_FALSE(item.warning);
+
+    // A SID with no socket left.
+    device.sockets[3] = UsbSidChip::None;
+    status = playingOn(device, {SidModel::Mos6581, SidModel::Mos6581, SidModel::Mos6581},
+                       {0, 1, sidout::noSocket});
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U sockets 1+2, SID 3 not played");
+    CHECK(item.warning);
+    CHECK(item.tooltip.find("SID 3 isn't played: no socket is left for it.") != std::string::npos);
+
+    // "Play on" places the first SID; the second follows the plan.
+    device = unit();
+    device.name = "4U";
+    device.playOn = 4;
+    status = playingOn(device, {SidModel::Mos6581, SidModel::Mos6581}, {3, 0});
+    status.scheduler.plan.playOn = true;
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "8580 + 6581 on 4U sockets 4+1");
+    CHECK_FALSE(item.warning);
+    CHECK(item.tooltip.starts_with("SID 1: 8580 in socket 4 (your choice; the tune's chip is "
+                                   "the 6581)\nSID 2: 6581 in socket 1\n"));
+}
+
+TEST_CASE("sid out view: the status bar item says the state when the entry doesn't play (#333)")
+{
+    UsbSidDeviceSettings device = unit();
+    device.name = "4U";
+    SidOutStatus status;
+    status.id = device.id;
+    const auto item = [&] { return describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status); };
+
+    status.state = ServiceState::NotConnected;
+    CHECK(item().text == "4U: not connected");
+    CHECK(item().warning);
+    CHECK_FALSE(item().problem);
+    status.state = ServiceState::Opening;
+    CHECK(item().text == "4U: opening");
+    status.state = ServiceState::InUse;
+    status.message = "another program has the unit";
+    CHECK(item().text == "4U: in use");
+    CHECK(item().problem);
+    CHECK(item().tooltip == "Another program has the unit.\nClick to choose the SID that plays.");
+    status.state = ServiceState::Failed;
+    status.message = "no socket has a chip set";
+    CHECK(item().text == "4U: failed");
+    CHECK(item().problem);
+    CHECK(item().tooltip.starts_with("No socket has a chip set.\n"));
+    status.message.clear();
+
+    // Open with no tune.
+    status.state = ServiceState::Ready;
+    CHECK(item().text == "4U: ready");
+    CHECK(item().tooltip == "No tune plays on the unit.\nClick to choose the SID that plays.");
+    CHECK_FALSE(item().warning);
+    // A stopped tune's plan is no longer what plays.
+    status = playingOn(device, {SidModel::Mos6581}, {0});
+    status.state = ServiceState::Ready;
+    status.scheduler.state = SchedulerState::Idle;
+    CHECK(item().text == "4U: ready");
+
+    // Closed for the computer's sleep.
+    status.suspended = true;
+    CHECK(item().text == "4U: asleep");
+    status.suspended = false;
+
+    // The service still has another entry's status.
+    status.id = "someone else";
+    CHECK(item().text == "4U: opening");
+
+    // Ticked, but another entry has the unit.
+    const UsbSidStatusItem waiting =
+        describeUsbSidStatus(device, UsbSidRole::Waiting, "4U 8580", nullptr);
+    CHECK(waiting.text == "4U: waiting");
+    CHECK(waiting.tooltip.starts_with("One unit plays at a time: 4U 8580 has it.\n"));
+}
+
+TEST_CASE("sid out view: the Play on choices: Automatic and every fitted socket (#333)")
+{
+    UsbSidDeviceSettings device = unit();
+    device.sids[0].name = "R4AR 3789";
+    using Choice = UsbSidPlayOnChoice;
+    CHECK(usbSidPlayOnChoices(device)
+          == std::vector<Choice>{{0, "Automatic", true},
+                                 {1, "Socket 1: 6581, R4AR 3789", false},
+                                 {2, "Socket 2: 6581", false},
+                                 {4, "Socket 4: 8580", false}});
+    device.playOn = 4;
+    std::vector<Choice> choices = usbSidPlayOnChoices(device);
+    REQUIRE(choices.size() == 4);
+    CHECK_FALSE(choices[0].current);
+    CHECK(choices[3] == Choice{4, "Socket 4: 8580", true});
+
+    // What is set shows even when its socket has no chip.
+    device.playOn = 3;
+    choices = usbSidPlayOnChoices(device);
+    REQUIRE(choices.size() == 5);
+    CHECK(choices[3] == Choice{3, "Socket 3: no chip (the automatic choice plays)", true});
+    CHECK_FALSE(choices[0].current);
+
+    // A value out of range is Automatic.
+    device.playOn = 9;
+    CHECK(usbSidPlayOnChoices(device)[0].current);
+    // No socket set: only Automatic.
+    device = UsbSidDeviceSettings{};
+    CHECK(usbSidPlayOnChoices(device) == std::vector<Choice>{{0, "Automatic", true}});
+}
+
 TEST_CASE("sid out view: new entries and newly fitted SIDs get ids nobody has")
 {
     // The candidates, in order: three that are taken, then fresh ones.

@@ -92,6 +92,19 @@ struct OutputView {
         bool calibrating = false;
         float calibrationProgress = 0.0f;
         std::optional<std::int32_t> calibrationOffer; // ppm, when good enough to store
+        // Its item on the status bar while it is ticked (DESIGN §5): "6581 on 4U socket
+        // 1", or its state; empty for none. A click opens the "Play on" menu.
+        std::string_view statusText;
+        std::string_view statusTooltip;
+        bool statusWarning = false;           // a SID on the other model, or not played
+        bool statusProblem = false;           // failed, in use
+        // That menu's rows, and the editor's "Play on": Automatic, then each fitted socket.
+        struct PlayOnChoice {
+            std::uint8_t playOn = 0;          // UsbSidDeviceSettings::playOn
+            std::string_view label;
+            bool current = false;
+        };
+        std::span<const PlayOnChoice> playOnChoices;
     };
     std::span<const UsbSidDevice> usbSidDevices;
     // A device is an active output and pause and seek are off: an Ultimate can do neither,
@@ -187,6 +200,13 @@ struct Commands {
         std::uint8_t socket = 0; // 0-3
     };
     std::optional<SocketTest> testUsbSidSocket; // a tone on one socket of its unit
+    // The status bar's "Play on" menu: the socket this entry's tunes play on from now on
+    // (0: the automatic choice), at once and kept in the settings.
+    struct UsbSidPlayOn {
+        std::string id;          // the entry's
+        std::uint8_t playOn = 0; // 0, or a socket 1-4
+    };
+    std::optional<UsbSidPlayOn> usbSidPlayOn;
     std::optional<std::string> calibrateUsbSid; // measure this entry's unit's clock (by id)
     bool cancelUsbSidCalibration = false;       // end the measurement that runs
     std::optional<UltimateAnswer> ultimateAnswer; // to OutputView::ultimateQuestion
@@ -322,6 +342,9 @@ public:
     // The HardSID editor, as "Add device..." and a row's Edit open it (debug actions).
     void addUsbSidDevice();
     void editUsbSidDevice(const UsbSidDeviceSettings& device);
+    // The status bar's "Play on" menu of this HardSID entry (by id), as a click on its
+    // item opens it (a debug action).
+    void openUsbSidPlayOnMenu(std::string id) { playOnMenuAsked_ = std::move(id); }
     // The selected row of the Output panel's device list, by id; empty when none.
     const std::string& selectedOutputDevice() const { return deviceSelected_; }
 
@@ -516,6 +539,10 @@ private:
     // and seek are off.
     bool externalPlayback_ = false;
     bool focusOutput_ = false;
+    // The status bar's items for the outputs, and the HardSID's "Play on" menu.
+    void drawStatusOutputs(const PlayerSnapshot& player, const OutputView& output,
+                           const ProfilesView& profiles, Commands& commands);
+    std::string playOnMenuAsked_; // open the menu of this entry on the next frame
     // The error the user dismissed from the status bar (PlayerSnapshot::errorCount).
     std::uint32_t dismissedError_ = 0;
     // Kept alive so a new tune can't be mistaken for the old one at the same address.

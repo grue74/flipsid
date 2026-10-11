@@ -21,6 +21,9 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   several tunes on sockets 1 and 2, digi tunes at 11,700 writes a second included. The
   user's first listen, on a small speaker: sounded good. "Correct playback: what we
   found" below is the reference for it.
+- **The status bar's HardSID item and the quick SID switch (#333, 2026-10-11)** are
+  built and tested against the simulated unit only; "The status bar and the SID switch"
+  below has what to try.
 - **Not run on the unit yet**: shapes B and vendor, the fill limit (`fill`), the clock
   over 10 minutes with writes, the `gap` test (is a close second write lost?), an
   unplug, sockets 3 and 4 (the 8580), a direct connection without the hub.
@@ -154,7 +157,8 @@ A Debug build also has the debug actions `usbsid:on`, `usbsid:off`, `usbsid:chec
 first entry's Test), `usbsid:test:<n>` (a tone on its socket n), `usbsid:new` and
 `usbsid:edit`; for #311 `usbsid:pitch:raw`, `usbsid:pitch:corrected`, `usbsid:ppm:<n>`,
 `usbsid:measure` (or `usbsid:measure:<seconds>`), `usbsid:cancel` and `usbsid:use`, all on
-the first entry; and for the transport `play`, `pause`, `stop`, `next`, `previous`,
+the first entry; for #333 `usbsid:playon:<n>` (its "Play on": 0 automatic, 1 to 4 a
+socket) and `usbsid:menu` (the status bar's menu); and for the transport `play`, `pause`, `stop`, `next`, `previous`,
 `seek:<ms>`, `subtune:<n>`, `engine` (the next engine), `ab` (Compare) and `clock`.
 
 **By hand, as a fallback.** Quit flipSID and open `settings.json` in the settings
@@ -243,6 +247,35 @@ this computer" on, the emulation is the reference, 30 ms ahead of the unit.
 | A 2SID 6581 tune (`MUSICIANS/M/Mahoney/Stereophonik_6581_2SID.sid` is a hard one: digis on both chips) | Both chips, in step with each other and with the emulation; on the dry jack SID 1 on one side and SID 2 on the other |
 | A 2SID 8580 tune (`MUSICIANS/J/Jammer/Two_Times_Better_2SID.sid`) with only 6581s set | It plays on the two 6581s, and the status bar and the row say so |
 | Tick the row while a tune plays | The unit joins within a moment, in step |
+
+### The status bar and the SID switch (#333)
+
+Built on 2026-10-11 and **not run on the unit**: the tests use the simulated unit. With
+the entry ticked the status bar has an item for it, after the emulation's profile:
+`6581 on 4U socket 1` while a tune plays, the entry's state otherwise (`4U: ready`,
+`4U: not connected`, ...). A click on it opens **Play on**: Automatic, and one row per
+socket that has a chip. The editor has the same as a Play on combo. Set all the
+sockets that are cabled first (with the plug on the jack of sockets 1 and 2 that is
+two 6581s; the 8580 needs the other jack, or the mixed output).
+
+| Do | Expect | Check |
+|---|---|---|
+| Tick the entry, play a mono 6581 tune | The item reads `6581 on <name> socket 1`, with the SID's name in brackets if it has one; no chip, clock, engine or `48 kHz` after the profile's name | The tooltip lists the SID, and the profile's tooltip has what left the bar |
+| Click the item, choose **Socket 2** while the tune plays | A gap of 40 to 60 ms (not measured yet), then the tune from socket 2, notes from their attack, in step with the emulation. The item reads `socket 2`. Log: `play on socket 2`, a new `tune` line with `(play on)`, `playing` again | **By ear**: does socket 1 click when it is left (its `$18` goes to 0, a volume step on a 6581), and is it silent afterwards? Is the gap short enough to compare two chips? The log's time from `new settings` to `playing` is the gap |
+| Switch back and forth a few times, quickly | Each switch as the first; no stuck note on either socket, no late writes or underruns in the health line | `late` and `underruns` in the row's health line stay as they were |
+| Choose the socket that plays already | Nothing: no gap, no restarted note, `aborts` in the health line unchanged | |
+| Choose **Automatic** | Back to the socket of the tune's model | |
+| With the 8580 heard: play a 6581 tune and choose the 8580's socket | It plays on the 8580, the item says `8580 on ...` in the normal colour (the choice is yours), and the tooltip says the tune's chip is the 6581 | No 30 s warning notice |
+| A 2SID tune with Play on set | SID 1 on the chosen socket, SID 2 on the lowest other socket of its model: `6581 on <name> sockets 2+1` | |
+| Pause, seek, next tune, quit and start again with Play on set | The socket stays; `settings.json` has `"playOn": 2` | |
+| Untick the entry | The item goes away; with "Play through this computer" off too the bar reads `No output` | |
+| Unplug the unit while it is ticked | `<name>: not connected` in the warning colour, and the #312 notice | |
+
+Also new, and worth a listen: a socket the tune leaves for any reason (Play on, a
+Compare with a profile of the other model, the next tune being the other model) now
+gets `$18 = 0` behind its silence. Before, it kept the tune's volume. If the click of
+that step on a 6581 is worse than the idle chip's hiss, say so: it is one line to take
+out (`Scheduler::muteUnplayedSockets()`).
 
 ### Pitch and the clock offset (#311)
 

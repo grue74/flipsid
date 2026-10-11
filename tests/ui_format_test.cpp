@@ -307,7 +307,8 @@ TEST_CASE("ui format: what plays, with the profile's reasons")
     CHECK(emulatedAs(s).find("(forced)") != std::string::npos);
 
     const PlayingStatus status = playingStatus(s, profile);
-    CHECK(status.line == "My 6581 \xC2\xB7 6581R4 (SOASC) \xC2\xB7 PAL \xC2\xB7 reSID resample");
+    // The line is the profile's name alone (#333); the rest is the tooltip's.
+    CHECK(status.line == "My 6581");
     CHECK(status.details.starts_with("Profile: My 6581, the default for 6581 tunes\n"));
     CHECK(status.details.find("Chip: 6581R4 (SOASC) (the profile's)\n") != std::string::npos);
     CHECK(status.details.find("Clock: PAL (default; the tune says unknown)\n") != std::string::npos);
@@ -317,7 +318,7 @@ TEST_CASE("ui format: what plays, with the profile's reasons")
 
     // A draft plays: said in the line and the details.
     profile.modified = true;
-    CHECK(playingStatus(s, profile).line.starts_with("My 6581 (modified) \xC2\xB7 "));
+    CHECK(playingStatus(s, profile).line == "My 6581 (modified)");
     CHECK(playingStatus(s, profile).details.starts_with(
         "Profile: My 6581 (modified, not saved), the default for 6581 tunes\n"));
     profile.modified = false;
@@ -326,11 +327,14 @@ TEST_CASE("ui format: what plays, with the profile's reasons")
     profile.comparingId = "3a3403c9-1a2a-47dc-a7a5-c9ded24f207f";
     profile.comparingName = "reSIDfp \xC2\xB7 SOASC 6581R3";
     const PlayingStatus comparing = playingStatus(s, profile);
-    CHECK(comparing.line.starts_with("reSIDfp \xC2\xB7 SOASC 6581R3 \xC2\xB7 "));
+    CHECK(comparing.line == "reSIDfp \xC2\xB7 SOASC 6581R3");
     CHECK(comparing.details.starts_with(
         "Profile: reSIDfp \xC2\xB7 SOASC 6581R3, compared with \"My 6581\"\n"));
     CHECK(comparing.details.find("Comparing: playing \"reSIDfp \xC2\xB7 SOASC 6581R3\" instead "
                                  "of \"My 6581\"") != std::string::npos);
+
+    // Without a profile the engine stands in.
+    CHECK(playingStatus(s, PlayingProfile{}).line == "reSID resample");
 
     CHECK(clockSourceText(ClockSource::Forced, tune.get()) == "forced (Defaults)");
     CHECK(clockSourceText(ClockSource::Tune, tune.get()) == "from the tune");
@@ -729,6 +733,34 @@ TEST_CASE("ui engine controls: a Lankila field left untouched isn't an edit")
     CHECK(settings.mos6581.attenuation == 0.555);
     CHECK_FALSE(commitLankilaValue(settings, attenuation, shown(attenuation, 0.555)));
     CHECK(settings.mos6581.attenuation == 0.555);
+}
+
+TEST_CASE("ui format: an Ultimate's status bar item: its name, and its state when it doesn't play")
+{
+    const char* setting = "Which of its SIDs play is the device's own setting. Click for the "
+                          "Output panel.";
+    StatusItem item = ultimateStatusItem("U64 Elite", "Playing", "", 1);
+    CHECK(item.text == "U64 Elite");
+    CHECK(item.tooltip == std::string("Plays the tune itself.\n") + setting);
+    item = ultimateStatusItem("U64 Elite", "Playing", "", 3);
+    CHECK(item.text == "U64 Elite");
+    CHECK(item.tooltip == std::string("Plays the tune's 3 SIDs itself.\n") + setting);
+
+    // Active with nothing sent: the name alone.
+    for (const char* state : {"", "Idle", "Inactive"}) {
+        item = ultimateStatusItem("U64 Elite", state, "", 0);
+        CHECK(item.text == "U64 Elite");
+        CHECK(item.tooltip == std::string("No tune was sent to it yet.\n") + setting);
+    }
+    CHECK(ultimateStatusItem("U64 Elite", "Sending", "", 1).text == "U64 Elite: sending");
+    CHECK(ultimateStatusItem("U64 Elite", "Sending", "", 1).tooltip == setting);
+    CHECK(ultimateStatusItem("U64 Elite", "Checking", "", 1).text == "U64 Elite: checking");
+    item = ultimateStatusItem("Party C64", "Failed", "connection refused", 1);
+    CHECK(item.text == "Party C64: failed");
+    CHECK(item.tooltip == std::string("connection refused\n") + setting);
+    item = ultimateStatusItem("Party C64", "Skipped", "the tune ends past $FFFF", 1);
+    CHECK(item.text == "Party C64: skipped");
+    CHECK(item.tooltip.starts_with("the tune ends past $FFFF\n"));
 }
 
 TEST_CASE("ui format: Lankila's presets, values and cutoffs")

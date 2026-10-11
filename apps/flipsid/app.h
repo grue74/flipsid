@@ -466,6 +466,10 @@ private:
     // outputView()'s: the rows' texts, and the views that point into them.
     mutable std::vector<UsbSidRowText> sidOutRows_;
     mutable std::vector<ui::OutputView::UsbSidDevice> sidOutViews_;
+    // Each entry's status bar item and its "Play on" menu (#333), which the views point into.
+    mutable std::vector<UsbSidStatusItem> sidOutItems_;
+    mutable std::vector<std::vector<UsbSidPlayOnChoice>> sidOutChoices_;
+    mutable std::vector<std::vector<ui::OutputView::UsbSidDevice::PlayOnChoice>> sidOutChoiceViews_;
     mutable std::vector<ui::OutputView::UltimateDevice> ultimateViews_; // outputView()'s
     // What was sent to the devices, and whether the emulation waits for them.
     struct UltimateSync {
@@ -595,7 +599,8 @@ private:
     // usbsid:check (the first entry's Test: a status read), usbsid:test:<n> (a tone on its
     // socket n, 1-4), usbsid:new and usbsid:edit (the HardSID editor, for a new entry or
     // the first one), usbsid:pitch:raw / usbsid:pitch:corrected and usbsid:ppm:<n> (the
-    // first entry's pitch option and clock offset), usbsid:measure[:<seconds>] (its clock
+    // first entry's pitch option and clock offset), usbsid:playon:<n> (its "Play on": 0
+    // automatic, 1-4 a socket) and usbsid:menu (the status bar's menu for that), usbsid:measure[:<seconds>] (its clock
     // measurement), usbsid:cancel (ends it), usbsid:use (stores what it offers),
     // usbsid:sleep / usbsid:wake (as the system's sleep and wake notices: the unit is
     // silenced and closed, then opened again), usbsid:awake (toggles the hold against App

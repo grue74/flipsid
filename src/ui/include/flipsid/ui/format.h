@@ -132,14 +132,26 @@ inline bool marksPlaying(const PlayerSnapshot& player)
 // tune's chips).
 std::string emulatedAs(const PlayerSnapshot& snapshot, const PlayingProfile& profile = {});
 
-// What plays, for the status bar: a short line ("My 6581 · 6581R4 (SOASC) · PAL · reSID
-// resample") and the details for its tooltip, one per line. Before a tune is heard, the
-// engine that will play.
+// The emulation's item on the status bar (DESIGN §5, #333): the profile's name, with
+// "(modified)" for a draft, or the compared profile's while comparing; and the details for
+// its tooltip, one per line (the chips, the clock, the engine and why). Before a tune is
+// heard, and without a profile, the engine.
 struct PlayingStatus {
     std::string line;
     std::string details;
 };
 PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile& profile);
+
+// An active Ultimate's item on the status bar: its name, and its state when that isn't
+// "it plays" ("U64 Elite: sending"). `state` is the Output tab row's ("Playing",
+// "Failed", ...), `message` its error or skip reason. Which of the device's SIDs play
+// isn't known to flipSID, and the tooltip says so.
+struct StatusItem {
+    std::string text;
+    std::string tooltip;
+};
+StatusItem ultimateStatusItem(std::string_view name, std::string_view state,
+                              std::string_view message, std::uint32_t tuneSids);
 
 // Where a relative seek (-10 s / +10 s) goes: from the target of a seek that hasn't been
 // heard yet, so that repeated presses add up, otherwise from the audible position. Never

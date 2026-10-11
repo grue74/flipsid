@@ -86,10 +86,22 @@ void Scheduler::configure(const SchedulerConfig& config)
     if (wanted == config_) {
         return;
     }
+    const bool onlyPlayOn = wanted.sockets == config_.sockets && wanted.deviceHz == config_.deviceHz
+                            && wanted.pitch == config_.pitch;
     config_ = wanted;
     deviceMilliHz_ = static_cast<std::uint64_t>(std::llround(config_.deviceHz * 1000.0));
     spanCycles_ = static_cast<std::uint64_t>(packageSpanNs) * deviceMilliHz_ / milliHzNs;
     if (deviceUp_ && live_) {
+        if (onlyPlayOn) {
+            // "Play on" names the socket the tune has anyway (or one with no chip): the
+            // notes that sound aren't touched.
+            const SocketPlan plan = makePlan();
+            if (plan.sockets == plan_.sockets) {
+                plan_ = plan;
+                updateStatus();
+                return;
+            }
+        }
         // The plan and the adapter belong to the old settings: start over from a Begin.
         if (primed_) {
             halt();
@@ -380,11 +392,8 @@ void Scheduler::startEpoch(const Marker& marker)
     head_ = marker.registers;
     rendered_ = static_cast<std::int64_t>(marker.cycle);
 
-    SocketChips usable = config_.sockets;
-    for (unsigned socket = device_.socketCount(); socket < maxSockets; ++socket) {
-        usable[socket] = SocketChip::NotUsed;
-    }
-    plan_ = planSockets(std::span<const SidModel>(format_.models.data(), format_.chips), usable);
+    plan_ = makePlan();
+    muteUnplayedSockets();
 
     // clockMilliHz is rounded; the adapter wants the exact rational, so the nearer clock.
     const std::int64_t toPal = std::llabs(static_cast<std::int64_t>(format_.clockMilliHz) - palMilliHz);
@@ -396,6 +405,35 @@ void Scheduler::startEpoch(const Marker& marker)
     c64Hz_ = static_cast<double>(hz.numerator) / static_cast<double>(hz.denominator);
     presentationCycles_ = std::llround(c64Hz_ * static_cast<double>(presentationDelayNs) / 1e9);
     queueTargetCycles_ = std::llround(c64Hz_ * static_cast<double>(queueTargetNs) / 1e9);
+}
+
+SocketPlan Scheduler::makePlan() const noexcept
+{
+    SocketChips usable = config_.sockets;
+    for (unsigned socket = device_.socketCount(); socket < maxSockets; ++socket) {
+        usable[socket] = SocketChip::NotUsed;
+    }
+    return planSockets(std::span<const SidModel>(format_.models.data(), format_.chips), usable,
+                       config_.playOn);
+}
+
+// A socket the tune left (another "Play on", another model) keeps its volume register, and
+// with it the chip's own noise in the mix beside the socket that plays now: $18 = 0 there,
+// behind the silence that is queued for it. A step in the volume clicks on a 6581, once
+// per move; the socket that plays is never touched this way.
+void Scheduler::muteUnplayedSockets()
+{
+    constexpr std::uint8_t regVolume = lastWriteRegister;
+    for (unsigned socket = 0; socket < maxSockets; ++socket) {
+        const auto s = static_cast<std::uint8_t>(socket);
+        const bool plays = std::find(plan_.sockets.begin(), plan_.sockets.end(), s) != plan_.sockets.end();
+        const bool zero = (known_[socket] & (std::uint32_t{1} << regVolume)) != 0
+                          && chip_[socket][regVolume] == 0;
+        if (socketSet(socket) && !plays && !zero) {
+            // No room: it stays as it is until the next start, which looks again.
+            pushOp(writeOp(sequenceWriteGap, s, regVolume, 0));
+        }
+    }
 }
 
 // The registers as they are now, in the running epoch and with the same chips: only what

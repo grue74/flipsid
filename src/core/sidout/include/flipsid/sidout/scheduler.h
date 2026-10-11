@@ -82,6 +82,9 @@ struct SchedulerConfig {
     // The unit's calibrated clock: 1,000,000 x (1 + ppm / 1e6).
     double deviceHz = defaultDeviceHz;
     PitchMode pitch = PitchMode::Corrected;
+    // "Play on": 0 for the automatic plan, 1-4 for the socket the tune's first SID plays
+    // on (planSockets()).
+    std::uint8_t playOn = 0;
     bool operator==(const SchedulerConfig&) const = default;
 };
 
@@ -143,8 +146,9 @@ public:
     Scheduler(const Scheduler&) = delete;
     Scheduler& operator=(const Scheduler&) = delete;
 
-    // The sockets, the unit's clock and the pitch mode. A change while an epoch is live
-    // stops it (abort, silence) and asks the render thread for a new Begin.
+    // The sockets, the unit's clock, the pitch mode and "Play on". A change while an epoch
+    // is live stops it (abort, silence) and asks the render thread for a new Begin; a new
+    // "Play on" that leaves every SID where it plays changes nothing that is heard.
     void configure(const SchedulerConfig& config);
     const SchedulerConfig& config() const noexcept { return config_; }
 
@@ -176,6 +180,8 @@ private:
     std::size_t processStaged(std::size_t count);
     void processRecord(const SidRecord& record);
     void startEpoch(const Marker& marker);
+    SocketPlan makePlan() const noexcept;
+    void muteUnplayedSockets();
     void syncEpoch(const Marker& marker);
     bool isNewer(std::uint32_t epoch) const noexcept;
     bool accepts(std::uint32_t epoch) const noexcept;

@@ -921,6 +921,247 @@ TEST_CASE("ui: the null audio device shows as a silent computer, not as an error
     CHECK(text.find("device latency") != std::string::npos);
 }
 
+// The status bar's line of a frame's text (drawnText()'s form): the one with the underruns.
+std::string statusLineOf(const std::string& text)
+{
+    const std::size_t at = text.find("Underruns");
+    if (at == std::string::npos) {
+        return {};
+    }
+    const std::size_t begin = text.rfind('\n', at);
+    const std::size_t end = text.find('\n', at);
+    return text.substr(begin == std::string::npos ? 0 : begin + 1,
+                       (end == std::string::npos ? text.size() : end) -
+                           (begin == std::string::npos ? 0 : begin + 1));
+}
+
+// The open popup that isn't a tooltip or a modal: a menu.
+ImGuiWindow* openMenu()
+{
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if (window->Active && (window->Flags & ImGuiWindowFlags_Popup) != 0 &&
+            (window->Flags & (ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_Modal)) == 0) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+
+TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play on menu (#333)")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1600.0f, 900.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    PlayerSnapshot snapshot = playingSnapshot();
+    snapshot.tuneHeard = true;
+    snapshot.engine.sound = defaultSound(Engine::ReSid);
+    ProfilesView profiles;
+    profiles.playing.id = "6bf9a649-0ee7-4561-a08f-94079cf2a893";
+    profiles.playing.name = "My 6581";
+    DeviceRows rows;
+    rows.ultimates[0].active = true;
+    const std::vector<OutputView::UsbSidDevice::PlayOnChoice> choices = {
+        {0, "Automatic", true},
+        {1, "Socket 1: 6581, R4AR 3789", false},
+        {2, "Socket 2: 6581", false},
+    };
+    rows.usbSidItems[0].statusText = "6581 on 4U socket 1 (R4AR 3789)";
+    rows.usbSidItems[0].statusTooltip = "6581 in socket 1, R4AR 3789\nClick to choose the SID "
+                                        "that plays.";
+    rows.usbSidItems[0].playOnChoices = choices;
+    OutputView output = rows.view();
+
+    std::optional<Commands::UsbSidPlayOn> playOn;
+    std::string text; // the last frame's
+    const auto frame = [&] {
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+        const Commands commands = window.draw(snapshot, output, {}, {}, profiles);
+        text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        ImGui::Render();
+        if (commands.usbSidPlayOn) {
+            playOn = commands.usbSidPlayOn;
+        }
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            CHECK(frame() == 0);
+        }
+    };
+    const auto click = [&](ImVec2 at) {
+        io.AddMousePosEvent(at.x, at.y);
+        frames(2);
+        io.AddMouseButtonEvent(0, true);
+        frames(1);
+        io.AddMouseButtonEvent(0, false);
+        frames(2);
+    };
+    frames(4);
+    const std::string dot = " \xC2\xB7 ";
+
+    // The emulation's profile, the Ultimate with its state, the HardSID's chip and socket;
+    // no chip, clock, engine or sample rate of the emulation, and the underruns stay.
+    std::string line = statusLineOf(text);
+    CAPTURE(line);
+    CHECK(line.find("Playing" + dot + "My 6581" + dot + "Party C64: failed" + dot +
+                    "6581 on 4U socket 1 (R4AR 3789)" + dot + "Underruns 0") != std::string::npos);
+    CHECK(line.find("kHz") == std::string::npos);
+    CHECK(line.find("PAL") == std::string::npos);
+    CHECK(line.find("reSID") == std::string::npos);
+    CHECK(line.find("Load") != std::string::npos);
+
+    // The bar's items, by sweeping the mouse along it.
+    ImGuiWindow* bar = ImGui::FindWindowByName("##StatusBar");
+    REQUIRE(bar != nullptr);
+    const float y = bar->Pos.y + bar->Size.y * 0.5f;
+    const ImVec2 empty(bar->Pos.x + bar->Size.x - 4.0f, y);
+    std::vector<Hoverable> items;
+    for (float x = bar->Pos.x + 2.0f; x < bar->Pos.x + bar->Size.x; x += 4.0f) {
+        io.AddMousePosEvent(x, y);
+        frames(1);
+        const ImGuiID id = ImGui::GetCurrentContext()->HoveredId;
+        if (id != 0 && std::ranges::find(items, id, &Hoverable::id) == items.end()) {
+            items.push_back({id, ImVec2(x + 4.0f, y)});
+        }
+    }
+    // The profile, the Ultimate and the HardSID. (Texts have no id.)
+    REQUIRE(items.size() == 3);
+    for (const Hoverable& item : items) {
+        CAPTURE(item.at.x);
+        CHECK(tooltipShows(item, empty, frame));
+    }
+    // What the tooltips say: the emulation's has what left the bar.
+    CHECK(tooltipShows(items[0], empty, frame));
+    CHECK(text.find("Profile: My 6581") != std::string::npos);
+    CHECK(text.find("Clock: PAL") != std::string::npos);
+    CHECK(text.find("Sample rate: 48 kHz (the device runs at 44.1 kHz") != std::string::npos);
+    CHECK(tooltipShows(items[1], empty, frame));
+    CHECK(text.find("HTTP 403: Forbidden (password?)\nWhich of its SIDs play") != std::string::npos);
+    CHECK(tooltipShows(items[2], empty, frame));
+    CHECK(text.find("6581 in socket 1, R4AR 3789\nClick to choose the SID that plays.") !=
+          std::string::npos);
+
+    // A click on the Ultimate selects its row on the Output panel.
+    click(items[1].at);
+    CHECK(window.selectedOutputDevice() == "a");
+    CHECK(openMenu() == nullptr);
+
+    // A click on the HardSID opens the menu: Automatic and each fitted socket.
+    click(items[2].at);
+    ImGuiWindow* menu = openMenu();
+    REQUIRE(menu != nullptr);
+    CHECK(text.find("Play on") != std::string::npos);
+    CHECK(text.find("Socket 1: 6581, R4AR 3789") != std::string::npos);
+    // Above the bar, inside the window.
+    CHECK(menu->Pos.y + menu->Size.y <= bar->Pos.y + 1.0f);
+    CHECK(menu->Pos.y >= 0.0f);
+    std::vector<Hoverable> menuRows = byRow(sweepHoverables(*menu, frame));
+    REQUIRE(menuRows.size() == 3);
+    CHECK_FALSE(playOn);
+    // The one that is set asks for nothing, and closes the menu.
+    click(menuRows[0].at);
+    CHECK_FALSE(playOn);
+    CHECK(openMenu() == nullptr);
+
+    // Socket 2: asked of the app, for this entry.
+    click(items[2].at);
+    menu = openMenu();
+    REQUIRE(menu != nullptr);
+    menuRows = byRow(sweepHoverables(*menu, frame));
+    REQUIRE(menuRows.size() == 3);
+    click(menuRows[2].at);
+    REQUIRE(playOn);
+    CHECK(playOn->id == "c");
+    CHECK(playOn->playOn == 2);
+    CHECK(openMenu() == nullptr);
+    playOn.reset();
+
+    // The debug action's way in, and the keyboard in the menu: Down and Enter.
+    window.openUsbSidPlayOnMenu("c");
+    frames(3);
+    REQUIRE(openMenu() != nullptr);
+    for (const ImGuiKey k : {ImGuiKey_DownArrow, ImGuiKey_DownArrow, ImGuiKey_Enter}) {
+        io.AddKeyEvent(k, true);
+        frames(1);
+        io.AddKeyEvent(k, false);
+        frames(1);
+    }
+    frames(2);
+    REQUIRE(playOn);
+    CHECK(playOn->id == "c");
+    CHECK(playOn->playOn == 1);
+    CHECK(openMenu() == nullptr);
+    io.AddMousePosEvent(empty.x, empty.y);
+
+    // A SID on the other model, an entry that isn't playing: still one item each.
+    rows.usbSidItems[0].statusWarning = true;
+    rows.usbSidItems[1].statusText = "HardSID 4U: waiting";
+    rows.usbSidItems[1].statusTooltip = "One unit plays at a time: 4U 6581 has it.";
+    frames(3);
+    line = statusLineOf(text);
+    CHECK(line.find("6581 on 4U socket 1 (R4AR 3789)" + dot + "HardSID 4U: waiting" + dot +
+                    "Underruns") != std::string::npos);
+    rows.usbSidItems[1].statusText = {};
+
+    // "Play through this computer" off: the emulation has no item.
+    output.localOutput = false;
+    frames(3);
+    line = statusLineOf(text);
+    CAPTURE(line);
+    CHECK(line.find("My 6581") == std::string::npos);
+    CHECK(line.find("Playing" + dot + "Party C64: failed" + dot + "6581 on 4U") != std::string::npos);
+    // Nor with the null device: its own item says why.
+    output.localOutput = true;
+    output.silent = true;
+    frames(3);
+    line = statusLineOf(text);
+    CHECK(line.find("My 6581") == std::string::npos);
+    CHECK(line.find("(R4AR 3789)" + dot + "No audio device" + dot + "Underruns") != std::string::npos);
+    output.silent = false;
+
+    // The emulation alone, as without any device.
+    rows.ultimates[0].active = false;
+    rows.usbSidItems[0].statusText = {};
+    frames(3);
+    line = statusLineOf(text);
+    CHECK(line.find("Playing" + dot + "My 6581" + dot + "Underruns 0") != std::string::npos);
+    // A draft, and a Compare.
+    profiles.playing.modified = true;
+    frames(2);
+    CHECK(statusLineOf(text).find("My 6581 (modified)" + dot + "Underruns") != std::string::npos);
+    profiles.playing.modified = false;
+    profiles.playing.comparingId = "3a3403c9-1a2a-47dc-a7a5-c9ded24f207f";
+    profiles.playing.comparingName = "SOASC 6581R3";
+    frames(2);
+    CHECK(statusLineOf(text).find("Playing" + dot + "SOASC 6581R3" + dot + "Underruns") !=
+          std::string::npos);
+    profiles.playing.comparingId = {};
+
+    // Nothing plays the tune at all.
+    output.localOutput = false;
+    frames(3);
+    CHECK(statusLineOf(text).find("Playing" + dot + "No output" + dot + "Underruns") !=
+          std::string::npos);
+    output.localOutput = true;
+
+    // Nothing loaded: the engine the next tune gets, and no more.
+    PlayerSnapshot idle;
+    idle.requestedEngine.sound = defaultSound(Engine::ReSidFp);
+    snapshot = idle;
+    profiles = {};
+    frames(3);
+    line = statusLineOf(text);
+    CAPTURE(line);
+    CHECK(line.find("Nothing loaded" + dot + "reSIDfp resample" + dot + "Underruns 0") != std::string::npos);
+    CHECK(line.find("Load") == std::string::npos);
+}
+
 TEST_CASE("ui: the Output panel's device list: the keys, and the selection after a change")
 {
     HeadlessImGui imgui;
@@ -1079,15 +1320,15 @@ TEST_CASE("ui: the Output panel's device list: the keys, and the selection after
     REQUIRE(editor->Active);
     {
         // Name; four sockets, each a chip, the SID's name and a Test (off for a device not
-        // added yet); the pitch; the clock offset and Measure (off too); Add and Cancel on
+        // added yet); Play on; the pitch; the clock offset and Measure (off too); Add and Cancel on
         // the bottom row.
         const std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-        REQUIRE(items.size() == 18);
+        REQUIRE(items.size() == 19);
         commandsSeen = false;
         click(items[3].at); // socket 1's Test: off
-        click(items[15].at); // Measure: off
+        click(items[16].at); // Measure: off
         CHECK_FALSE(commandsSeen);
-        click(items[16].at);
+        click(items[17].at);
     }
     REQUIRE(usbSids);
     REQUIRE(usbSids->size() == 2);
@@ -1177,7 +1418,7 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
     REQUIRE(editor->Active);
     const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
     std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 18);
+    REQUIRE(items.size() == 19);
     for (const Hoverable& item : items) {
         CAPTURE(item.at.x);
         CAPTURE(item.at.y);
@@ -1221,12 +1462,12 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
         CHECK(frame() == 0);
     }
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 18);
+    REQUIRE(items.size() == 19);
     // Socket 2's SID gets a name, typed with spaces around it.
     click(items[5].at);
     io.AddInputCharactersUTF8(" 6581R3 dark ");
     frame();
-    click(items[16].at); // Save
+    click(items[17].at); // Save
     REQUIRE(usbSids);
     REQUIRE(usbSids->size() == 2);
     // The ids, the port, the pitch and the clock offset stay; the first SID's name too.
@@ -1286,17 +1527,17 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     ImGui::FocusWindow(panel);
     frames(3);
 
-    // Index 13 is the pitch, 14 the clock offset, 15 Measure, 16 Save, 17 Cancel.
+    // Index 13 is Play on, 14 the pitch, 15 the clock offset, 16 Measure, 17 Save, 18 Cancel.
     window.editUsbSidDevice(rows.usbSids[0]);
     frames(3);
     ImGuiWindow* editor = ImGui::FindWindowByName("HardSID device");
     REQUIRE(editor != nullptr);
     REQUIRE(editor->Active);
     std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 18);
+    REQUIRE(items.size() == 19);
 
     // Measure asks for a measurement of this entry, and saves nothing.
-    click(items[15].at);
+    click(items[16].at);
     REQUIRE(measure);
     CHECK(*measure == "c");
     measure.reset();
@@ -1311,12 +1552,12 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibrationProgress = 0.25f;
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 18);
+    REQUIRE(items.size() == 19);
     {
         const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
-        CHECK(tooltipShows(items[15], empty, frame));
+        CHECK(tooltipShows(items[16], empty, frame));
     }
-    click(items[15].at);
+    click(items[16].at);
     CHECK(cancels == 1);
     CHECK_FALSE(measure);
     click(items[3].at); // a socket's Test: off while the measurement has the unit
@@ -1328,7 +1569,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibration = {};
     rows.usbSidItems[0].playing = true;
     frames(3);
-    click(items[15].at);
+    click(items[16].at);
     CHECK_FALSE(measure);
     CHECK(cancels == 1);
     rows.usbSidItems[0].playing = false;
@@ -1337,7 +1578,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibration = "The unit's clock measured 560 ppm fast, but only to ±130 ppm: "
                                       "too rough to store (±50 ppm or better is). Measure again.";
     frames(3);
-    CHECK(byRow(sweepHoverables(*editor, frame)).size() == 18);
+    CHECK(byRow(sweepHoverables(*editor, frame)).size() == 19);
 
     // A good one offers its figure: a button between the fields and Save. It fills the
     // field; Save stores it.
@@ -1346,20 +1587,33 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibrationOffer = -46;
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
+    REQUIRE(items.size() == 20);
     {
         const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
-        CHECK(tooltipShows(items[16], empty, frame));
+        CHECK(tooltipShows(items[17], empty, frame));
     }
-    click(items[16].at); // Use -46 ppm
+    click(items[17].at); // Use -46 ppm
     CHECK_FALSE(usbSids);
     frames(3);
     // The field has the value now, so there is nothing left to offer.
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 18);
+    REQUIRE(items.size() == 19);
+
+    // Play on: Automatic and the two sockets that have a chip; the last one is taken.
+    click(items[13].at);
+    frames(2);
+    {
+        ImGuiWindow* sockets = ImGui::GetCurrentContext()->NavWindow;
+        REQUIRE(sockets != nullptr);
+        REQUIRE(sockets != editor);
+        const std::vector<Hoverable> names = byRow(sweepHoverables(*sockets, frame));
+        REQUIRE(names.size() == 3);
+        click(names[2].at);
+    }
+    frames(2);
 
     // The pitch: the second of the combo's two choices.
-    click(items[13].at);
+    click(items[14].at);
     frames(2);
     ImGuiWindow* choices = ImGui::GetCurrentContext()->NavWindow;
     REQUIRE(choices != nullptr);
@@ -1370,11 +1624,12 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
         click(names[1].at);
     }
     frames(2);
-    click(items[16].at); // Save
+    click(items[17].at); // Save
     REQUIRE(usbSids);
     UsbSidDeviceSettings expected = rows.usbSids[0];
     expected.clockPpm = -46;
     expected.pitch = UsbSidPitch::Raw;
+    expected.playOn = 2;
     CHECK((*usbSids)[0] == expected);
     CHECK((*usbSids)[1] == rows.usbSids[1]);
     CHECK(cancels == 1);
@@ -1391,11 +1646,11 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     frames(3);
     REQUIRE(editor->Active);
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 18);
-    click(items[14].at);
+    REQUIRE(items.size() == 19);
+    click(items[15].at);
     io.AddInputCharactersUTF8("120");
     frames(2);
-    click(items[16].at); // Save
+    click(items[17].at); // Save
     REQUIRE(usbSids);
     CHECK((*usbSids)[0].clockPpm == 120);
     CHECK((*usbSids)[0].pitch == UsbSidPitch::Raw);
@@ -1408,8 +1663,8 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     window.editUsbSidDevice(rows.usbSids[0]);
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 18);
-    click(items[14].at);
+    REQUIRE(items.size() == 19);
+    click(items[15].at);
     io.AddInputCharactersUTF8("-99999");
     frames(2);
     // Closing the dialog ends a measurement that runs: it is the dialog's.
@@ -1417,8 +1672,8 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibration = "Measuring the clock: 1 of 180 s.";
     frames(2);
     items = byRow(sweepHoverables(*editor, frame)); // the text and the bar moved the buttons
-    REQUIRE(items.size() == 18);
-    click(items[16].at); // Save
+    REQUIRE(items.size() == 19);
+    click(items[17].at); // Save
     REQUIRE(usbSids);
     CHECK((*usbSids)[0].clockPpm == -maxUsbSidClockPpm);
     CHECK(cancels == 2);
@@ -1427,7 +1682,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     window.editUsbSidDevice(rows.usbSids[0]);
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
-    click(items[17].at); // Cancel
+    click(items[18].at); // Cancel
     CHECK(cancels == 3);
     CHECK_FALSE(usbSids);
     frames(3);

@@ -357,6 +357,13 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
     }
     row.facts = unit.empty() ? std::string(kindName(device.kind)) : unit;
     row.facts += ", " + usbSidSocketsText(device);
+    if (device.playOn >= 1 && device.playOn <= device.sockets.size()) {
+        row.facts += ", play on socket " + std::to_string(device.playOn);
+        if (device.sockets[device.playOn - 1] == UsbSidChip::None) {
+            row.warnings.push_back("Play on is set to socket " + std::to_string(device.playOn)
+                                   + ", which has no chip: the automatic choice plays.");
+        }
+    }
 
     if (role == UsbSidRole::Waiting) {
         row.state = "Waiting";
@@ -395,6 +402,147 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
         row.warnings.push_back("No socket has a chip set, so it can't play: Edit sets them.");
     }
     return row;
+}
+
+UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSidRole role,
+                                      std::string_view driver,
+                                      const sidout::SidOutStatus* status)
+{
+    UsbSidStatusItem item;
+    if (role == UsbSidRole::Off) {
+        return item;
+    }
+    const std::string name = usbSidDisplayName(device);
+    constexpr const char* menuHint = "Click to choose the SID that plays.";
+    const auto state = [&](const char* what, std::string why) {
+        item.text = name + ": " + what;
+        item.tooltip = std::move(why);
+        item.tooltip += item.tooltip.empty() ? "" : "\n";
+        item.tooltip += menuHint;
+    };
+    if (role == UsbSidRole::Waiting) {
+        state("waiting", "One unit plays at a time: " + std::string(driver) + " has it.");
+        return item;
+    }
+    // (Until the service has taken a change of entry, its status is the old one's.)
+    if (status == nullptr || status->id != device.id) {
+        state("opening", {});
+        return item;
+    }
+    if (status->suspended) {
+        state("asleep", "The unit is closed for the computer's sleep.");
+        return item;
+    }
+    switch (status->state) {
+    case ServiceState::NotConnected:
+        item.warning = true;
+        state("not connected", sentence(status->message));
+        return item;
+    case ServiceState::Inactive:
+    case ServiceState::Opening:
+        state("opening", sentence(status->message));
+        return item;
+    case ServiceState::InUse:
+        item.problem = true;
+        state("in use", sentence(status->message));
+        return item;
+    case ServiceState::Failed:
+        item.problem = true;
+        state("failed", sentence(status->message));
+        return item;
+    case ServiceState::Ready:
+    case ServiceState::Playing:
+        break;
+    }
+    const sidout::SchedulerStatus& scheduler = status->scheduler;
+    const unsigned chips = std::min<unsigned>(scheduler.format.chips, sidout::maxChips);
+    if (!hasTune(scheduler) || chips == 0 || !scheduler.plan.plays()) {
+        state("ready", "No tune plays on the unit.");
+        return item;
+    }
+
+    // What is said is the chip that is really in the socket, not the tune's.
+    const sidout::SocketPlan& plan = scheduler.plan;
+    std::vector<std::string> models;
+    std::string sockets;
+    std::string notPlayed;
+    unsigned placed = 0;
+    std::uint8_t only = sidout::noSocket;
+    for (unsigned chip = 0; chip < chips; ++chip) {
+        const std::uint8_t socket = plan.sockets[chip];
+        const std::string sid = chips > 1 ? "SID " + std::to_string(chip + 1) + ": " : std::string();
+        item.tooltip += item.tooltip.empty() ? "" : "\n";
+        if (socket >= device.sockets.size()) {
+            notPlayed += ", SID " + std::to_string(chip + 1) + " not played";
+            item.tooltip += "SID " + std::to_string(chip + 1)
+                            + " isn't played: no socket is left for it.";
+            item.warning = true;
+            continue;
+        }
+        const char* fitted = chipText(device.sockets[socket]);
+        models.emplace_back(fitted);
+        sockets += (placed == 0 ? "" : "+") + std::to_string(socket + 1);
+        only = socket;
+        ++placed;
+        item.tooltip += sid + fitted + " in socket " + std::to_string(socket + 1);
+        if (!device.sids[socket].name.empty()) {
+            item.tooltip += ", " + device.sids[socket].name;
+        }
+        const sidout::SidModel asked = scheduler.format.models[chip];
+        const bool other = asked != sidout::SidModel::Unknown && modelText(asked) != std::string_view(fitted);
+        const bool chosen = chip == 0 && plan.playOn;
+        if (other && chosen) {
+            // The user's own choice: said, and no warning.
+            item.tooltip += std::string(" (your choice; the tune's chip is the ") + modelText(asked) + ")";
+        } else if (other) {
+            item.tooltip += std::string(" (the tune's chip is the ") + modelText(asked)
+                            + ", and none is free)";
+            item.warning = true;
+        } else if (chosen) {
+            item.tooltip += " (your choice)";
+        }
+    }
+    const bool alike = std::ranges::all_of(models, [&](const std::string& m) { return m == models[0]; });
+    for (std::size_t i = 0; i < models.size() && (i == 0 || !alike); ++i) {
+        item.text += (i == 0 ? "" : " + ") + models[i];
+    }
+    item.text += " on " + name + (placed > 1 ? " sockets " : " socket ") + sockets;
+    // One SID's name fits on the bar; several are the tooltip's.
+    if (placed == 1 && chips == 1 && !device.sids[only].name.empty()) {
+        item.text += " (" + device.sids[only].name + ")";
+    }
+    item.text += notPlayed;
+    if (plan.playOnIgnored && device.playOn >= 1) {
+        item.tooltip += "\nPlay on is set to socket " + std::to_string(device.playOn)
+                        + ", which has no chip: the automatic choice plays.";
+    }
+    item.tooltip += std::string("\n") + menuHint;
+    return item;
+}
+
+std::vector<UsbSidPlayOnChoice> usbSidPlayOnChoices(const UsbSidDeviceSettings& device)
+{
+    std::vector<UsbSidPlayOnChoice> choices;
+    const bool automatic = device.playOn < 1 || device.playOn > device.sockets.size();
+    choices.push_back({0, "Automatic", automatic});
+    for (std::size_t socket = 0; socket < device.sockets.size(); ++socket) {
+        const auto playOn = static_cast<std::uint8_t>(socket + 1);
+        const bool current = device.playOn == playOn;
+        std::string label = "Socket " + std::to_string(socket + 1) + ": ";
+        if (device.sockets[socket] == UsbSidChip::None) {
+            if (!current) {
+                continue;
+            }
+            label += "no chip (the automatic choice plays)";
+        } else {
+            label += chipText(device.sockets[socket]);
+            if (!device.sids[socket].name.empty()) {
+                label += ", " + device.sids[socket].name;
+            }
+        }
+        choices.push_back({playOn, std::move(label), current});
+    }
+    return choices;
 }
 
 bool finishUsbSidDevices(std::vector<UsbSidDeviceSettings>& devices,

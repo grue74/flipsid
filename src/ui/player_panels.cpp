@@ -1991,7 +1991,8 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
         editUsbSidDevice(settings);
     }
     itemTooltip("Change the device's name, the chip in each socket and each SID's name, the "
-                "pitch correction and the clock offset, and test the sockets.");
+                "socket it plays on, the pitch correction and the clock offset, and test the "
+                "sockets.");
     ImGui::SameLine();
     ImGui::BeginDisabled(device.testRunning);
     if (ImGui::SmallButton("Test")) {
@@ -2113,6 +2114,43 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
                 ImGui::EndTooltip();
             }
             ImGui::PopID();
+        }
+        rowLabel("Play on", true);
+        {
+            // The status bar's menu sets the same while a tune plays.
+            const auto label = [&](std::uint8_t playOn) {
+                if (playOn == 0 || playOn > edit.sockets.size()) {
+                    return std::string("Automatic");
+                }
+                const std::size_t socket = playOn - 1u;
+                std::string text = "Socket " + std::to_string(playOn);
+                if (edit.sockets[socket] == UsbSidChip::None) {
+                    return text + ": no chip";
+                }
+                text += std::string(": ") + chipNames[static_cast<int>(edit.sockets[socket])];
+                const std::string name = trimmed(usbSidSocketNames_[socket].data());
+                return name.empty() ? text : text + ", " + name;
+            };
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
+            if (ImGui::BeginCombo("##playOn", label(edit.playOn).c_str())) {
+                for (std::uint8_t playOn = 0; playOn <= edit.sockets.size(); ++playOn) {
+                    // A socket without a chip is no choice, unless it is what is set.
+                    if (playOn != 0 && edit.sockets[playOn - 1u] == UsbSidChip::None &&
+                        playOn != edit.playOn) {
+                        continue;
+                    }
+                    if (ImGui::Selectable(label(playOn).c_str(), playOn == edit.playOn)) {
+                        edit.playOn = playOn;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            itemTooltip("The SID a tune plays on. Automatic: a socket of the tune's chip model "
+                        "when there is one. A socket: always that one, whatever the tune's "
+                        "model. A click on the device in the status bar sets the same while "
+                        "a tune plays.",
+                        "Of a 2SID or 3SID tune this places the first SID; the others take "
+                        "the sockets that are left.");
         }
         rowLabel("Pitch", true);
         // In UsbSidPitch's order.

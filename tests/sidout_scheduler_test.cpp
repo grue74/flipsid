@@ -1426,6 +1426,91 @@ TEST_CASE("sidout: scheduler: a new configuration stops the epoch and asks for a
     CHECK(rig->scheduler.config().deviceHz == sidout::defaultDeviceHz);
 }
 
+TEST_CASE("sidout: scheduler: Play on moves a playing tune: the socket it leaves gets $18 = 0 (#333)")
+{
+    auto rig = makeRig();
+    rig->play();
+    rig->run(200 * ms);
+    REQUIRE(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().plan.sockets[0] == 0);
+    CHECK_FALSE(rig->status().plan.playOn);
+    std::uint32_t generation = rig->stream.generation();
+    sidout::SchedulerConfig config = rig->scheduler.config();
+
+    // The socket the tune has anyway: nothing that sounds is touched.
+    rig->device.capture = true;
+    config.playOn = 1;
+    rig->scheduler.configure(config);
+    rig->run(50 * ms);
+    CHECK(rig->stream.generation() == generation);
+    CHECK(rig->device.aborts == 0);
+    CHECK(rig->status().silences == 0);
+    CHECK(rig->status().primes == 1);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().plan.playOn);
+    CHECK(writesIn(rig->device.ops) == 0);
+    // A socket with no chip: the automatic plan stands, and the status says so.
+    config.playOn = 3;
+    rig->scheduler.configure(config);
+    rig->run(50 * ms);
+    CHECK(rig->stream.generation() == generation);
+    CHECK(rig->device.aborts == 0);
+    CHECK(rig->status().plan.sockets[0] == 0);
+    CHECK(rig->status().plan.playOnIgnored);
+    CHECK_FALSE(rig->status().plan.playOn);
+    CHECK(writesIn(rig->device.ops) == 0);
+
+    // Another socket: the epoch stops in silence and the render thread is asked for a Begin.
+    config.playOn = 2;
+    rig->scheduler.configure(config);
+    CHECK(rig->stream.generation() == generation + 1);
+    CHECK(rig->device.aborts == 1);
+    CHECK(rig->status().state == SchedulerState::Idle);
+    rig->begin(rig->audible());
+    rig->run(300 * ms);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().plan.sockets[0] == 1);
+    CHECK(rig->status().plan.playOn);
+    CHECK_FALSE(rig->status().plan.anyMismatch());
+    CHECK(rig->status().silences == 1);
+    CHECK(rig->status().primes == 2);
+    CHECK(rig->status().resets == 0);
+    CHECK_FALSE(hasTestBit(rig->device.ops));
+    // The socket it left: the gate off, the control register 0, and the volume 0 last.
+    CHECK(valuesOf(rig->device.ops, 0, 0x04) == std::vector<std::uint8_t>{0x40, 0x00});
+    CHECK(valuesOf(rig->device.ops, 0, regVolume) == std::vector<std::uint8_t>{0x00});
+    {
+        const auto last = std::find_if(rig->device.ops.rbegin(), rig->device.ops.rend(),
+                                       [](const DeviceOp& op) { return op.write && op.socket == 0; });
+        REQUIRE(last != rig->device.ops.rend());
+        CHECK(last->reg == regVolume);
+    }
+    // The new one: the whole snapshot, the control register once.
+    CHECK(valuesOf(rig->device.ops, 1, 0x04) == std::vector<std::uint8_t>{0x41});
+    CHECK(valuesOf(rig->device.ops, 1, regVolume) == std::vector<std::uint8_t>{snapshotVolume});
+    CHECK(valuesOf(rig->device.ops, 1, 0x06) == std::vector<std::uint8_t>{0xA0});
+    CHECK(rig->status().lateWrites == 0);
+
+    // Back to automatic: the tune returns, and socket 2 is the one muted.
+    rig->device.ops.clear();
+    generation = rig->stream.generation();
+    config.playOn = 0;
+    rig->scheduler.configure(config);
+    CHECK(rig->stream.generation() == generation + 1);
+    rig->begin(rig->audible());
+    rig->run(300 * ms);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    CHECK(rig->status().plan.sockets[0] == 0);
+    CHECK_FALSE(rig->status().plan.playOn);
+    CHECK(valuesOf(rig->device.ops, 1, regVolume) == std::vector<std::uint8_t>{0x00});
+    CHECK(valuesOf(rig->device.ops, 0, regVolume) == std::vector<std::uint8_t>{snapshotVolume});
+    // (After an abort nobody knows what socket 1 took of its queue, so the silence covers
+    // both; the tune's control register comes last.)
+    CHECK(valuesOf(rig->device.ops, 0, 0x04).back() == 0x41);
+    CHECK(rig->status().lateWrites == 0);
+    CHECK(rig->device.floorViolations == 0);
+}
+
 TEST_CASE("sidout: scheduler: quiesce aborts and silences every socket with the volume at 0")
 {
     auto rig = makeRig();

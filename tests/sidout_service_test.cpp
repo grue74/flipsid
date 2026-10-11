@@ -1513,6 +1513,128 @@ TEST_CASE("sidout: service: a new pitch mode applies mid-tune, without a reopen"
     CHECK(bench.sim.floorViolations == 0);
 }
 
+TEST_CASE("sidout: service: Play on moves a playing tune to another socket at once (#333)")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    // The user's unit in small: two 6581s and an 8580. The sweep is a 6581 tune.
+    SidOutConfig config = rawConfig({SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::Mos8580,
+                                     SocketChip::NotUsed});
+    startSweep(r, config);
+    SidOutStatus before = r.service().status();
+    REQUIRE(before.scheduler.plan.sockets[0] == 0);
+    CHECK_FALSE(before.scheduler.plan.playOn);
+
+    // What a move from one socket to another has to look like on the unit.
+    const auto move = [&](std::uint8_t playOn, std::uint8_t from, std::uint8_t to) {
+        CAPTURE(static_cast<int>(playOn));
+        before = r.service().status();
+        const std::size_t mark = writesSoFar(bench);
+        const std::size_t toWrites = bench.writeCount(to, regFreqLo1);
+        const auto asked = std::chrono::steady_clock::now();
+        config.scheduler.playOn = playOn;
+        r.service().setConfig(config);
+        REQUIRE(r.s.waitFor([&](const SidOutStatus& s) {
+            return s.scheduler.plan.sockets[0] == to && s.scheduler.state == SchedulerState::Playing;
+        }));
+        const auto playing = std::chrono::steady_clock::now();
+        REQUIRE(r.s.waitForWrites(to, regFreqLo1, toWrites + 30));
+        const SidOutStatus status = r.service().status();
+        // One clean start: a new epoch of the same tune, primed once, with no reset, no
+        // reopen and nothing late or lost.
+        CHECK(status.scheduler.epoch != before.scheduler.epoch);
+        CHECK(status.scheduler.primes == before.scheduler.primes + 1);
+        CHECK(status.scheduler.silences == before.scheduler.silences + 1);
+        CHECK(status.scheduler.resets == before.scheduler.resets);
+        CHECK(status.scheduler.lateWrites == before.scheduler.lateWrites);
+        CHECK(status.scheduler.underruns == before.scheduler.underruns);
+        CHECK(status.lostRecords == 0);
+        CHECK(status.opens == 1);
+        CHECK(bench.locked([&] { return bench.closes; }) == 0);
+        CHECK(r.player().snapshot().state == PlayState::Playing);
+        CHECK_FALSE(status.scheduler.plan.anyMismatch());
+
+        // The socket it left: its gate off, then $18 = 0 as the last thing it got.
+        const std::vector<ExecutedWrite> left = writesSince(bench, mark, from);
+        const auto off = std::find_if(left.begin(), left.end(), [](const ExecutedWrite& w) {
+            return w.reg == regControl1 && (w.value & gateBit) == 0;
+        });
+        REQUIRE(off != left.end());
+        CHECK(bench.lastValue(from, regControl1) == std::optional<std::uint8_t>(0x00));
+        CHECK(bench.lastValue(from, regVolume) == std::optional<std::uint8_t>(0x00));
+        REQUIRE_FALSE(left.empty());
+        CHECK(left.back().reg == regVolume);
+        const std::vector<std::uint8_t> old =
+            sweepValues(std::vector<ExecutedWrite>(left.begin(), off));
+
+        // The new one: the tune's registers, then the sweep from where it was.
+        const std::vector<ExecutedWrite> moved = writesSince(bench, mark, to);
+        const std::size_t on = lastControl(moved, sweepControl);
+        REQUIRE(on != std::string::npos);
+        CHECK(bench.lastValue(to, regVolume) == std::optional<std::uint8_t>(0x0F));
+        CHECK(bench.lastValue(to, regFreqHi1) == std::optional<std::uint8_t>(8));
+        CHECK(std::none_of(moved.begin(), moved.end(), [](const ExecutedWrite& w) {
+            return w.reg == regControl1 && (w.value & testBit) != 0;
+        }));
+        const std::vector<std::uint8_t> sweep = sweepValues(moved, on);
+        REQUIRE(sweep.size() >= 20);
+        checkCountsUp(sweep, 1);
+        if (!old.empty()) {
+            // On from where the other socket stopped, less what the abort took back.
+            const auto gap = static_cast<std::uint8_t>(sweep.front() - old.back());
+            CHECK(gap <= 12);
+        }
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(playing - asked).count();
+        MESSAGE("Play on " << static_cast<int>(playOn) << ": playing on the new socket "
+                           << ms << " ms after the choice (simulated unit)");
+        CHECK(ms < 1000);
+    };
+
+    // To the second 6581, then to the 8580 (the other model: the user's choice, and no
+    // mismatch), then back to the automatic plan.
+    move(2, 0, 1);
+    CHECK(r.service().status().scheduler.plan.playOn);
+    move(3, 1, 2);
+    CHECK(r.service().status().scheduler.plan.playOn);
+    move(0, 2, 0);
+    CHECK_FALSE(r.service().status().scheduler.plan.playOn);
+
+    // The socket the tune has anyway: nothing is stopped or started.
+    before = r.service().status();
+    config.scheduler.playOn = 1;
+    r.service().setConfig(config);
+    REQUIRE(r.s.waitFor([&](const SidOutStatus& s) { return s.scheduler.plan.playOn; }));
+    REQUIRE(r.s.waitForWrites(0, regFreqLo1, bench.writeCount(0, regFreqLo1) + 20));
+    SidOutStatus status = r.service().status();
+    CHECK(status.scheduler.epoch == before.scheduler.epoch);
+    CHECK(status.scheduler.primes == before.scheduler.primes);
+    CHECK(status.scheduler.aborts == before.scheduler.aborts);
+    CHECK(status.scheduler.silences == before.scheduler.silences);
+    // A socket with no chip: ignored, with the note in the plan.
+    config.scheduler.playOn = 4;
+    r.service().setConfig(config);
+    REQUIRE(r.s.waitFor([&](const SidOutStatus& s) { return s.scheduler.plan.playOnIgnored; }));
+    status = r.service().status();
+    CHECK(status.scheduler.plan.sockets[0] == 0);
+    CHECK(status.scheduler.epoch == before.scheduler.epoch);
+    CHECK(status.scheduler.aborts == before.scheduler.aborts);
+
+    // The next tune starts on the chosen socket.
+    config.scheduler.playOn = 2;
+    r.service().setConfig(config);
+    REQUIRE(r.s.waitFor([&](const SidOutStatus& s) {
+        return s.scheduler.plan.sockets[0] == 1 && s.scheduler.state == SchedulerState::Playing;
+    }));
+    const std::uint32_t epoch = r.service().status().scheduler.epoch;
+    r.player().load(makeSweepPsid(3));
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    CHECK(r.service().status().scheduler.plan.sockets[0] == 1);
+
+    r.service().shutdown();
+    checkSilent(bench);
+    CHECK(bench.sim.floorViolations == 0);
+}
+
 TEST_CASE("sidout: service: a calibration sends delays alone and gives the unit's clock with its bound")
 {
     ServiceRig r;
@@ -1958,6 +2080,14 @@ TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration"
     CHECK(choice.config.scheduler.deviceHz == doctest::Approx(999'718.0));
     CHECK(choice.config.scheduler.pitch == sidout::PitchMode::Raw);
     CHECK(choice.notDriven == std::vector<std::string>{"HardSID 4U"});
+
+    // "Play on" (#333): automatic, a socket, and a value no socket has.
+    CHECK(choice.config.scheduler.playOn == 0);
+    first.playOn = 4;
+    CHECK(sidOutConfigOf(first).scheduler.playOn == 4);
+    first.playOn = 9;
+    CHECK(sidOutConfigOf(first).scheduler.playOn == 0);
+    first.playOn = 0;
 
     // The pitch option and the clock offset, each way; an offset out of range is kept in.
     first.pitch = UsbSidPitch::Corrected;

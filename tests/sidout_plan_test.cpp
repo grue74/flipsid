@@ -11,6 +11,7 @@
 
 #include <array>
 #include <span>
+#include <vector>
 
 namespace flipsid {
 namespace {
@@ -196,6 +197,75 @@ TEST_CASE("sidout: plan: no socket set, or no chip")
     const SocketPlan capped = planSockets(many, {old, old, none, none});
     CHECK(capped.placed == 2);
     CHECK(capped.dropped == 1);
+}
+
+TEST_CASE("sidout: plan: Play on puts the first SID on the user's socket, whatever its model (#333)")
+{
+    constexpr SidModel m65 = SidModel::Mos6581;
+    constexpr SidModel m85 = SidModel::Mos8580;
+    constexpr std::uint8_t x = noSocket;
+    struct Row {
+        std::vector<SidModel> tune;
+        SocketChips sockets;
+        std::uint8_t playOn;                  // 0 automatic, 1-4
+        sidout::ChipSockets expected;         // each SID's socket, from 0
+        std::array<bool, 3> mismatch;
+        bool fixed;                           // SocketPlan::playOn
+        bool ignored;                         // SocketPlan::playOnIgnored
+        std::uint8_t dropped;
+    };
+    const SocketChips users = {old, old, old, neu};  // the user's unit
+    const SocketChips pair = {old, old, none, none};
+    const std::vector<Row> rows = {
+        // Automatic: the plan as it was.
+        {{m65}, users, 0, {0, x, x}, {false, false, false}, false, false, 0},
+        {{m85}, users, 0, {3, x, x}, {false, false, false}, false, false, 0},
+        // One SID on each socket in turn, of its model or not: never a mismatch.
+        {{m65}, users, 1, {0, x, x}, {false, false, false}, true, false, 0},
+        {{m65}, users, 2, {1, x, x}, {false, false, false}, true, false, 0},
+        {{m65}, users, 3, {2, x, x}, {false, false, false}, true, false, 0},
+        {{m65}, users, 4, {3, x, x}, {false, false, false}, true, false, 0},
+        {{m85}, users, 1, {0, x, x}, {false, false, false}, true, false, 0},
+        {{m85}, users, 4, {3, x, x}, {false, false, false}, true, false, 0},
+        {{SidModel::Unknown}, users, 2, {1, x, x}, {false, false, false}, true, false, 0},
+        // A socket with no chip is no choice: the automatic plan, and the note.
+        {{m65}, pair, 3, {0, x, x}, {false, false, false}, false, true, 0},
+        {{m85}, pair, 4, {0, x, x}, {true, false, false}, false, true, 0},
+        {{m65, m65}, pair, 4, {0, 1, x}, {false, false, false}, false, true, 0},
+        // Out of range is automatic, with nothing to note.
+        {{m65}, users, 5, {0, x, x}, {false, false, false}, false, false, 0},
+        {{m65}, users, 255, {0, x, x}, {false, false, false}, false, false, 0},
+        // 2SID: the second SID gets the normal plan on the sockets that are left.
+        {{m65, m65}, users, 2, {1, 0, x}, {false, false, false}, true, false, 0},
+        {{m65, m65}, users, 4, {3, 0, x}, {false, false, false}, true, false, 0},
+        {{m85, m85}, users, 4, {3, 0, x}, {false, true, false}, true, false, 0},
+        {{m85, m85}, users, 1, {0, 3, x}, {false, false, false}, true, false, 0},
+        {{m65, m85}, users, 4, {3, 0, x}, {false, true, false}, true, false, 0},
+        {{m65, m65}, pair, 2, {1, 0, x}, {false, false, false}, true, false, 0},
+        // 3SID: the two others are one model when the sockets allow.
+        {{m65, m65, m65}, users, 4, {3, 0, 1}, {false, false, false}, true, false, 0},
+        {{m65, m65, m65}, users, 1, {0, 1, 2}, {false, false, false}, true, false, 0},
+        {{m85, m85, m85}, users, 4, {3, 0, 1}, {false, true, true}, true, false, 0},
+        // More SIDs than sockets: the first has its socket, the last is dropped.
+        {{m65, m65, m65}, pair, 2, {1, 0, x}, {false, false, false}, true, false, 1},
+        {{m65, m65}, {none, old, none, none}, 2, {1, x, x}, {false, false, false}, true, false, 1},
+    };
+    for (const Row& row : rows) {
+        CAPTURE(row.tune.size());
+        CAPTURE(static_cast<int>(row.tune[0]));
+        CAPTURE(static_cast<int>(row.playOn));
+        CAPTURE(static_cast<int>(row.sockets[2]));
+        const SocketPlan made = planSockets(row.tune, row.sockets, row.playOn);
+        CHECK(made.sockets == row.expected);
+        CHECK(made.mismatch == row.mismatch);
+        CHECK(made.playOn == row.fixed);
+        CHECK(made.playOnIgnored == row.ignored);
+        CHECK(made.dropped == row.dropped);
+        CHECK(made.placed == row.tune.size() - row.dropped);
+        if (row.playOn == 0) {
+            CHECK(made == planSockets(row.tune, row.sockets));
+        }
+    }
 }
 
 } // namespace

@@ -111,7 +111,9 @@ struct UsbSidDeviceSettings {
     std::string port;
     // All None in a new entry, which can't play until they are set.
     std::array<UsbSidChip, usbSidSockets> sockets{};
-    std::uint8_t playOn = 0;  // 0: auto; 1-4: that socket (#313; not used before it)
+    // "Play on" (#333): 0 for the automatic plan, 1-4 for the socket a tune's first SID
+    // plays on whatever its model. The status bar's menu sets it mid-tune.
+    std::uint8_t playOn = 0;
     UsbSidPitch pitch = UsbSidPitch::Corrected;
     // The unit's clock against 1 MHz, in parts per million, as the probe measures it.
     std::int32_t clockPpm = 0;

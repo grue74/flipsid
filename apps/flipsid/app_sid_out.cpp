@@ -113,6 +113,17 @@ void App::applySidOutCommands(const ui::Commands& c)
     if (c.usbSidDevices) {
         changeUsbSidDevices(*c.usbSidDevices);
     }
+    if (c.usbSidPlayOn) {
+        // The status bar's menu: like the editor's Save of that one value. The service
+        // moves a playing tune to the socket at once.
+        std::vector<UsbSidDeviceSettings> devices = settings_.usbSidDevices;
+        const auto device = std::ranges::find(devices, c.usbSidPlayOn->id, &UsbSidDeviceSettings::id);
+        if (device != devices.end() && c.usbSidPlayOn->playOn <= usbSidSockets &&
+            device->playOn != c.usbSidPlayOn->playOn) {
+            device->playOn = c.usbSidPlayOn->playOn;
+            changeUsbSidDevices(std::move(devices));
+        }
+    }
     if (c.checkUsbSid) {
         testSidOut(*c.checkUsbSid, sidout::SidOutTestKind::Status, 0);
     }
@@ -148,6 +159,11 @@ void App::changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices)
                     device.active ? "is an output now" : "is no longer an output");
         } else if (before->sockets != device.sockets || before->sids != device.sids) {
             logInfo("sid out: %s: %s", name.c_str(), usbSidSocketsText(device).c_str());
+        }
+        if (before != old.end() && before->playOn != device.playOn) {
+            logInfo("sid out: %s: play on %s", name.c_str(),
+                    device.playOn == 0 ? "the automatic choice"
+                                       : ("socket " + std::to_string(device.playOn)).c_str());
         }
         if (before != old.end()
             && (before->pitch != device.pitch || before->clockPpm != device.clockPpm)) {
@@ -265,6 +281,21 @@ void App::fillSidOutView(ui::OutputView& view) const
         sidOutRows_.push_back(
             describeUsbSidRow(device, role, sidOutDriver_, sidOut_ ? &sidOutStatus_ : nullptr));
     }
+    sidOutItems_.clear();
+    sidOutChoices_.clear();
+    sidOutChoiceViews_.clear();
+    for (const UsbSidDeviceSettings& device : devices) {
+        const UsbSidRole role = !sidOutDriven_.empty() && device.id == sidOutDriven_
+                                    ? UsbSidRole::Driven
+                                    : device.active ? UsbSidRole::Waiting : UsbSidRole::Off;
+        sidOutItems_.push_back(
+            describeUsbSidStatus(device, role, sidOutDriver_, sidOut_ ? &sidOutStatus_ : nullptr));
+        sidOutChoices_.push_back(usbSidPlayOnChoices(device));
+        auto& views = sidOutChoiceViews_.emplace_back();
+        for (const UsbSidPlayOnChoice& choice : sidOutChoices_.back()) {
+            views.push_back({choice.playOn, choice.label, choice.current});
+        }
+    }
     // The views point into the rows, which stay put from here on.
     sidOutViews_.clear();
     sidOutViews_.reserve(devices.size());
@@ -288,6 +319,11 @@ void App::fillSidOutView(ui::OutputView& view) const
         item.calibrating = row.calibration.running;
         item.calibrationProgress = row.calibration.progress;
         item.calibrationOffer = row.calibration.offer;
+        item.statusText = sidOutItems_[i].text;
+        item.statusTooltip = sidOutItems_[i].tooltip;
+        item.statusWarning = sidOutItems_[i].warning;
+        item.statusProblem = sidOutItems_[i].problem;
+        item.playOnChoices = sidOutChoiceViews_[i];
         sidOutViews_.push_back(item);
     }
     view.usbSidDevices = sidOutViews_;

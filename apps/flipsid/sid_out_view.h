@@ -53,6 +53,24 @@ struct UsbSidRowText {
     bool operator==(const UsbSidRowText&) const = default;
 };
 
+// The entry's item on the status bar (DESIGN §5, §7.3 "The status bar and the SID switch
+// as built"): "6581 on 4U socket 1" while a tune plays on its unit, else its state.
+struct UsbSidStatusItem {
+    std::string text;      // empty: no item (the entry isn't ticked)
+    std::string tooltip;
+    bool warning = false;  // a SID plays on the other model or isn't played; no unit
+    bool problem = false;  // failed, or in use: the error colour
+    bool operator==(const UsbSidStatusItem&) const = default;
+};
+
+// A row of the item's menu, and of the editor's "Play on".
+struct UsbSidPlayOnChoice {
+    std::uint8_t playOn = 0;  // UsbSidDeviceSettings::playOn: 0 automatic, 1-4 a socket
+    std::string label;        // "Automatic", "Socket 1: 6581, R4AR 3789"
+    bool current = false;
+    bool operator==(const UsbSidPlayOnChoice&) const = default;
+};
+
 // A Calibrate test's result as text. The offer is the figure rounded to a whole ppm, and
 // only when sidout::calibrationStorable() and inside the settings' range.
 UsbSidCalibrationText describeCalibration(const sidout::SidOutTestResult& test);
@@ -119,6 +137,15 @@ private:
 // unit, for a Waiting one.
 UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole role,
                                 std::string_view driver, const sidout::SidOutStatus* status);
+
+// `status` and `driver` as for describeUsbSidRow().
+UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSidRole role,
+                                      std::string_view driver,
+                                      const sidout::SidOutStatus* status);
+
+// "Automatic", then every socket with a chip. A "Play on" that names a socket without one
+// is listed too, as what it is, so the menu shows what is set.
+std::vector<UsbSidPlayOnChoice> usbSidPlayOnChoices(const UsbSidDeviceSettings& device);
 
 // The entries after the Output tab changed them: a new one (no id) gets an id that no
 // entry of either list has, and so does the SID of every socket that has a chip and no id

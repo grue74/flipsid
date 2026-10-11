@@ -16,11 +16,34 @@ bool matches(SidModel chip, SocketChip socket) noexcept
 
 } // namespace
 
-SocketPlan planSockets(std::span<const SidModel> chips, const SocketChips& sockets) noexcept
+SocketPlan planSockets(std::span<const SidModel> chips, const SocketChips& sockets,
+                       std::uint8_t playOn) noexcept
 {
     SocketPlan plan;
     const std::size_t count = std::min<std::size_t>(chips.size(), maxChips);
     if (count == 0) {
+        return plan;
+    }
+    if (playOn >= 1 && playOn <= maxSockets) {
+        const auto fixed = static_cast<std::uint8_t>(playOn - 1);
+        if (sockets[fixed] == SocketChip::NotUsed) {
+            plan = planSockets(chips, sockets);
+            plan.playOnIgnored = true;
+            return plan;
+        }
+        // The other chips are planned as a tune of their own on what is left: a pair of
+        // one model still gets chips that sound alike.
+        SocketChips left = sockets;
+        left[fixed] = SocketChip::NotUsed;
+        const SocketPlan rest = planSockets(chips.subspan(1, count - 1), left);
+        plan.sockets[0] = fixed;
+        plan.playOn = true;
+        for (std::size_t chip = 1; chip < count; ++chip) {
+            plan.sockets[chip] = rest.sockets[chip - 1];
+            plan.mismatch[chip] = rest.mismatch[chip - 1];
+        }
+        plan.placed = static_cast<std::uint8_t>(1 + rest.placed);
+        plan.dropped = rest.dropped;
         return plan;
     }
 
