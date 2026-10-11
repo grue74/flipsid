@@ -758,7 +758,8 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
 
     for (std::size_t i = 0; i < output.ultimateDevices.size(); ++i) {
         const OutputView::UltimateDevice& device = output.ultimateDevices[i];
-        if (!device.settings->active) {
+        // Where the tune plays, not what is ticked: the Output panel's row has the rest.
+        if (!device.settings->active || device.state != "Playing") {
             continue;
         }
         any = true;
@@ -816,14 +817,15 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
         ImGui::PopID();
     }
 
-    if (!any && output.open && !output.silent) {
-        // "Play through this computer" is off and no device is ticked.
+    if (!any && output.open && !output.silent && player.state != PlayState::Stopped) {
+        // A tune is loaded and nothing sounds it: this computer's sound is off, and no
+        // ticked device plays it.
         statusSeparator();
-        if (item("No output", &warning)) {
+        if (item("No output active", &warning)) {
             showOutputPanel();
         }
         ImGui::SetItemTooltip("Nothing plays the tune: this computer's sound is off and no "
-                              "device is ticked. Click for the Output panel.");
+                              "ticked device is playing it. Click for the Output panel.");
     }
 
     if (output.silent) {

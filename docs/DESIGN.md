@@ -3219,7 +3219,7 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
     is in the emulation item's tooltip and on the Output panel.
   - Underruns, Load, Muted and the volume, "No audio device" (#297), "No audio output",
     errors and timed notices are as they were. With nothing to play the tune at all
-    (this computer's sound off, no device ticked): `No output` in the warning colour,
+    (this computer's sound off, no device ticked): `No output active` in the warning colour,
     a click for the Output panel. **[PROPOSED]**
   - **[PROPOSED]**, my reading of "just the profile name": chips, clock and engine left
     the bar and stayed in the tooltip. The alternative, keeping `· 6581R4 (SOASC) · PAL
@@ -5124,6 +5124,13 @@ the tests use the simulated unit, and the one app run had no ticked entry.
 `<chip> on <entry name> socket <n>`. The chip is the one the user set for the socket,
 not the tune's.
 
+**Changed on 2026-10-11 (user decision)**: the bar says where the tune plays, not what
+is ticked. A HardSID or Ultimate item is shown only while the tune plays on that device;
+the state texts below (`4U: ready`, `4U: not connected`, ...) are no longer on the bar
+and live on the Output panel's row. With a tune loaded and nothing playing it, the bar
+reads `No output active`.
+
+
 | Case | Item | Colour |
 |---|---|---|
 | A mono tune | `6581 on 4U socket 1` | normal |
@@ -6741,7 +6748,7 @@ didn't decide, all **[PROPOSED]**:
   **[PROPOSED]**: the emulation's item is the profile's name alone, with chips, clock,
   engine and the sample rate in its tooltip; an Ultimate's item is its name and state,
   with no SID named; every ticked device has an item whatever its state, a waiting
-  HardSID entry too; `No output` when nothing plays the tune; a SID's name on the bar
+  HardSID entry too; `No output active` when nothing plays the tune; a SID's name on the bar
   for mono tunes only; "Play on" places a multi-SID tune's first SID and leaves the
   rest to the default plan; "Play on" a socket of the other model is no warning; a
   socket the tune leaves gets `$18 = 0` (a click on a 6581, to be heard on the unit).

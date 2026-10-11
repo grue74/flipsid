@@ -963,6 +963,9 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     profiles.playing.name = "My 6581";
     DeviceRows rows;
     rows.ultimates[0].active = true;
+    // Only a device the tune plays on has an item.
+    rows.ultimateItems[0].state = "Playing";
+    rows.ultimateItems[0].message = {};
     const std::vector<OutputView::UsbSidDevice::PlayOnChoice> choices = {
         {0, "Automatic", true},
         {1, "Socket 1: 6581, R4AR 3789", false},
@@ -1005,11 +1008,11 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     frames(4);
     const std::string dot = " \xC2\xB7 ";
 
-    // The emulation's profile, the Ultimate with its state, the HardSID's chip and socket;
+    // The emulation's profile, the Ultimate's name, the HardSID's chip and socket;
     // no chip, clock, engine or sample rate of the emulation, and the underruns stay.
     std::string line = statusLineOf(text);
     CAPTURE(line);
-    CHECK(line.find("Playing" + dot + "My 6581" + dot + "Party C64: failed" + dot +
+    CHECK(line.find("Playing" + dot + "My 6581" + dot + "Party C64" + dot +
                     "6581 on 4U socket 1 (R4AR 3789)" + dot + "Underruns 0") != std::string::npos);
     CHECK(line.find("kHz") == std::string::npos);
     CHECK(line.find("PAL") == std::string::npos);
@@ -1042,7 +1045,7 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     CHECK(text.find("Clock: PAL") != std::string::npos);
     CHECK(text.find("Sample rate: 48 kHz (the device runs at 44.1 kHz") != std::string::npos);
     CHECK(tooltipShows(items[1], empty, frame));
-    CHECK(text.find("HTTP 403: Forbidden (password?)\nWhich of its SIDs play") != std::string::npos);
+    CHECK(text.find("Plays the tune itself.\nWhich of its SIDs play") != std::string::npos);
     CHECK(tooltipShows(items[2], empty, frame));
     CHECK(text.find("6581 in socket 1, R4AR 3789\nClick to choose the SID that plays.") !=
           std::string::npos);
@@ -1115,7 +1118,7 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     line = statusLineOf(text);
     CAPTURE(line);
     CHECK(line.find("My 6581") == std::string::npos);
-    CHECK(line.find("Playing" + dot + "Party C64: failed" + dot + "6581 on 4U") != std::string::npos);
+    CHECK(line.find("Playing" + dot + "Party C64" + dot + "6581 on 4U") != std::string::npos);
     // Nor with the null device: its own item says why.
     output.localOutput = true;
     output.silent = true;
@@ -1143,10 +1146,16 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
           std::string::npos);
     profiles.playing.comparingId = {};
 
+    // A ticked Ultimate that doesn't play the tune has no item.
+    rows.ultimateItems[0].state = "Failed";
+    frames(3);
+    CHECK(statusLineOf(text).find("Party C64") == std::string::npos);
+    rows.ultimateItems[0].state = "Playing";
+
     // Nothing plays the tune at all.
     output.localOutput = false;
     frames(3);
-    CHECK(statusLineOf(text).find("Playing" + dot + "No output" + dot + "Underruns") !=
+    CHECK(statusLineOf(text).find("Playing" + dot + "No output active" + dot + "Underruns") !=
           std::string::npos);
     output.localOutput = true;
 

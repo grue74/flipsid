@@ -290,6 +290,10 @@ void App::fillSidOutView(ui::OutputView& view) const
                                     : device.active ? UsbSidRole::Waiting : UsbSidRole::Off;
         sidOutItems_.push_back(
             describeUsbSidStatus(device, role, sidOutDriver_, sidOut_ ? &sidOutStatus_ : nullptr));
+        if (!sidOutItems_.back().plays) {
+            // Ticked, but the tune isn't on it: the Output panel's row says why.
+            sidOutItems_.back() = {};
+        }
         sidOutChoices_.push_back(usbSidPlayOnChoices(device));
         auto& views = sidOutChoiceViews_.emplace_back();
         for (const UsbSidPlayOnChoice& choice : sidOutChoices_.back()) {

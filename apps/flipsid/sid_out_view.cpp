@@ -517,6 +517,7 @@ UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSid
                         + ", which has no chip: the automatic choice plays.";
     }
     item.tooltip += std::string("\n") + menuHint;
+    item.plays = true;
     return item;
 }
 

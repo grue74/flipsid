@@ -252,8 +252,8 @@ this computer" on, the emulation is the reference, 30 ms ahead of the unit.
 
 Built on 2026-10-11 and **not run on the unit**: the tests use the simulated unit. With
 the entry ticked the status bar has an item for it, after the emulation's profile:
-`6581 on 4U socket 1` while a tune plays, the entry's state otherwise (`4U: ready`,
-`4U: not connected`, ...). A click on it opens **Play on**: Automatic, and one row per
+`6581 on 4U socket 1` while a tune plays on the unit, and nothing otherwise (the
+Output panel's row has the state). A click on it opens **Play on**: Automatic, and one row per
 socket that has a chip. The editor has the same as a Play on combo. Set all the
 sockets that are cabled first (with the plug on the jack of sockets 1 and 2 that is
 two 6581s; the 8580 needs the other jack, or the mixed output).
@@ -268,8 +268,8 @@ two 6581s; the 8580 needs the other jack, or the mixed output).
 | With the 8580 heard: play a 6581 tune and choose the 8580's socket | It plays on the 8580, the item says `8580 on ...` in the normal colour (the choice is yours), and the tooltip says the tune's chip is the 6581 | No 30 s warning notice |
 | A 2SID tune with Play on set | SID 1 on the chosen socket, SID 2 on the lowest other socket of its model: `6581 on <name> sockets 2+1` | |
 | Pause, seek, next tune, quit and start again with Play on set | The socket stays; `settings.json` has `"playOn": 2` | |
-| Untick the entry | The item goes away; with "Play through this computer" off too the bar reads `No output` | |
-| Unplug the unit while it is ticked | `<name>: not connected` in the warning colour, and the #312 notice | |
+| Untick the entry | The item goes away; with "Play through this computer" off too the bar reads `No output active` while a tune is loaded | |
+| Unplug the unit while it is ticked | The item goes away, and the #312 notice shows | |
 
 Also new, and worth a listen: a socket the tune leaves for any reason (Play on, a
 Compare with a profile of the other model, the next tune being the other model) now

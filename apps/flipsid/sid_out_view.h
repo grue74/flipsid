@@ -60,6 +60,9 @@ struct UsbSidStatusItem {
     std::string tooltip;
     bool warning = false;  // a SID plays on the other model or isn't played; no unit
     bool problem = false;  // failed, or in use: the error colour
+    // The tune plays on the unit: only then is the item on the status bar, which says
+    // where the tune plays, not what is ticked (user decision, 2026-10-11).
+    bool plays = false;
     bool operator==(const UsbSidStatusItem&) const = default;
 };
 
