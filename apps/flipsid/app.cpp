@@ -1230,6 +1230,41 @@ void App::runDebugAction()
     } else if (action == "usbsid:new") {
         mainWindow_.showOutputPanel();
         mainWindow_.addUsbSidDevice();
+    } else if (action.starts_with("usbsid:pitch:") || action.starts_with("usbsid:ppm:") ||
+               action == "usbsid:use") {
+        // The first entry's pitch option and clock offset, as the editor's Save sets them;
+        // usbsid:use takes the last measurement's offer, as "Use ... ppm" and Save do.
+        std::vector<UsbSidDeviceSettings> devices = settings_.usbSidDevices;
+        const std::optional<std::int32_t> offer =
+            devices.empty() ? std::nullopt : describeCalibration(sidOutStatus_.test).offer;
+        if (devices.empty()) {
+            logWarn("debug action: no USB SID entry");
+        } else if (action == "usbsid:pitch:raw" || action == "usbsid:pitch:corrected") {
+            devices.front().pitch = action.ends_with("raw") ? UsbSidPitch::Raw : UsbSidPitch::Corrected;
+            commands.usbSidDevices = std::move(devices);
+        } else if (action.starts_with("usbsid:ppm:")) {
+            devices.front().clockPpm = std::atoi(action.c_str() + 11);
+            commands.usbSidDevices = std::move(devices);
+        } else if (action == "usbsid:use" && offer &&
+                   sidOutStatus_.test.id == devices.front().id) {
+            devices.front().clockPpm = *offer;
+            commands.usbSidDevices = std::move(devices);
+        } else if (action == "usbsid:use") {
+            logWarn("debug action: no measurement of the first entry offers a clock offset");
+        } else {
+            logWarn("debug action: usbsid:pitch:raw or usbsid:pitch:corrected");
+        }
+    } else if (action == "usbsid:cancel") {
+        commands.cancelUsbSidCalibration = true;
+    } else if (action == "usbsid:measure" || action.starts_with("usbsid:measure:")) {
+        // The editor's Measure for the first entry; usbsid:measure:<seconds> for another
+        // length than the default.
+        if (settings_.usbSidDevices.empty()) {
+            logWarn("debug action: no USB SID entry");
+        } else {
+            sidOutCalibrateSeconds_ = action.size() > 15 ? std::atof(action.c_str() + 15) : 0.0;
+            commands.calibrateUsbSid = settings_.usbSidDevices.front().id;
+        }
     } else if (action == "usbsid:check" || action == "usbsid:edit" ||
                action.starts_with("usbsid:test:")) {
         // The first entry's row: its Test, its editor, or a socket's Test in it.

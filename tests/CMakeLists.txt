@@ -77,6 +77,7 @@ add_executable(flipsid_tests
     ultimate_sid_image_test.cpp
     sidout_sequences_test.cpp
     sidout_clock_test.cpp
+    sidout_calibration_test.cpp
     sidout_stream_test.cpp
     sidout_write_ops_test.cpp
     sidout_plan_test.cpp

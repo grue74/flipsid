@@ -88,6 +88,14 @@ void App::applySidOutCommands(const ui::Commands& c)
     if (c.testUsbSidSocket) {
         testSidOut(c.testUsbSidSocket->id, sidout::SidOutTestKind::Tone, c.testUsbSidSocket->socket);
     }
+    // A cancel first: the same frame's Measure is a new run.
+    if (c.cancelUsbSidCalibration && sidOut_) {
+        sidOut_->cancelTest();
+    }
+    if (c.calibrateUsbSid) {
+        testSidOut(*c.calibrateUsbSid, sidout::SidOutTestKind::Calibrate, 0, sidOutCalibrateSeconds_);
+        sidOutCalibrateSeconds_ = 0.0;
+    }
 }
 
 void App::changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices)
@@ -110,6 +118,12 @@ void App::changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices)
         } else if (before->sockets != device.sockets || before->sids != device.sids) {
             logInfo("sid out: %s: %s", name.c_str(), usbSidSocketsText(device).c_str());
         }
+        if (before != old.end()
+            && (before->pitch != device.pitch || before->clockPpm != device.clockPpm)) {
+            logInfo("sid out: %s: pitch %s, clock offset %+d ppm", name.c_str(),
+                    device.pitch == UsbSidPitch::Raw ? "raw registers" : "corrected",
+                    static_cast<int>(device.clockPpm));
+        }
     }
     for (const UsbSidDeviceSettings& device : old) {
         if (std::ranges::find(devices, device.id, &UsbSidDeviceSettings::id) == devices.end()) {
@@ -122,7 +136,8 @@ void App::changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices)
     scheduler_.requestFrame();
 }
 
-void App::testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::uint8_t socket)
+void App::testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::uint8_t socket,
+                     double seconds)
 {
     const auto device = std::ranges::find(settings_.usbSidDevices, id, &UsbSidDeviceSettings::id);
     if (device == settings_.usbSidDevices.end() || !ensureSidOut()) {
@@ -134,6 +149,7 @@ void App::testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::ui
     test.name = usbSidDisplayName(*device);
     test.port = device->port;
     test.socket = socket;
+    test.seconds = seconds;
     sidOut_->requestTest(test);
 }
 
@@ -208,6 +224,11 @@ void App::fillSidOutView(ui::OutputView& view) const
         item.testFailed = row.testFailed;
         item.testRunning = row.testRunning;
         item.playing = row.playing;
+        item.calibration = row.calibration.text;
+        item.calibrationFailed = row.calibration.failed;
+        item.calibrating = row.calibration.running;
+        item.calibrationProgress = row.calibration.progress;
+        item.calibrationOffer = row.calibration.offer;
         sidOutViews_.push_back(item);
     }
     view.usbSidDevices = sidOutViews_;

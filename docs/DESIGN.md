@@ -4140,7 +4140,9 @@ below), tested without a window and run on the unit by debug actions (bring-up l
 20); the transport (#310, "The transport as built" below): pause, resume, seek, subtune,
 song end, engine switch and 2SID tunes, tested against the simulated unit and run on the
 unit by debug actions with the speaker off (runs 21 and 22), so **nothing of it was
-heard yet**.
+heard yet**; the pitch choice, the clock offset and its measurement in the editor (#311,
+"Pitch and calibration as built" below), tested against the simulated unit and **not
+run on the hardware yet**.
 Not built: what the later tasks add.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
@@ -4271,7 +4273,8 @@ settings switch and no separate "SID hardware" section.
   three 6581s).
 - Debug actions (debug builds only): `usbsid:on`, `usbsid:off`, `usbsid:test:<n>`; since
   #309 also `usbsid:check`, `usbsid:new` and `usbsid:edit`; since #310 `seek:<ms>` and
-  `subtune:<n>`, for any output.
+  `subtune:<n>`, for any output; since #311 `usbsid:pitch:raw`, `usbsid:pitch:corrected`,
+  `usbsid:ppm:<n>`, `usbsid:measure[:<seconds>]`, `usbsid:cancel` and `usbsid:use`.
 
 #### Modules and data flow
 
@@ -4705,8 +4708,8 @@ Where it differs from the text above:
 
 Left to their tasks: the rows, editor, Test buttons, health line, the id generator for
 both lists and the texts that name both kinds (#309); lifting the pause and seek gate
-(#310, done); `clockPpm` from the probe and the pitch option in the UI (#311: both settings
-work already); the unplug notice and pausing the player, sleep, App Nap and the null
+(#310, done); `clockPpm` and the pitch option in the UI (#311, done: "Pitch and
+calibration as built"); the unplug notice and pausing the player, sleep, App Nap and the null
 audio device (#312), so today a tune needs a running audio device to play on the unit;
 `playOn` (#313: stored, not used).
 
@@ -4740,7 +4743,8 @@ step 15 "again" is its first contact.
   entry drives, as the service decided); the UI doesn't untick the others.
 - **The editor** ("HardSID device", a modal on a copy): the name; per socket the chip
   (Not used, 6581, 8580), the SID's own name and a Test button; Add or Save, Cancel. No
-  port, pitch or ppm field (#311 adds the last two); Save keeps those members.
+  port field; Save keeps that member. Since #311 also the pitch choice and the clock
+  offset with its Measure button ("Pitch and calibration as built").
 - **The row's Test** (`SidOutService::requestTest`, kind Status): with the unit open for
   the ticked entry, one status read beside the scheduler's; otherwise the unit is opened
   with no socket (so nothing is reset or written), read and closed. No sound in either
@@ -4959,6 +4963,94 @@ Not built, or not verified:
   sockets 3 and 4 as "not used"); a tune change from a playlist; a 3SID tune.
 - `App::sidOutActive()` has no caller now; #312 (the null audio device) will ask.
 
+#### Pitch and calibration as built (#311)
+
+Built on 2026-10-11. The option and the offset already worked from `settings.json`:
+`pitch` and `clockPpm` reach the scheduler through `sidOutConfigOf()`, the clock adapter
+scales the frequency registers, and `Scheduler::configure()` restarts a live tune when
+either changes. This task added the editor's fields, the measurement and their tests.
+**Verified by doctest, and the editor seen once in a debug build's screenshot. Not run
+on the unit**: the user's own flipSID held it for the whole task, so no calibration has
+measured the real 4U yet, and nothing was heard.
+
+| Item | Built |
+|---|---|
+| Editor, "Pitch" | A choice of **Corrected** (default) and **Raw registers**. The tooltip: the chips run at 1 MHz, a C64's a little slower (PAL) or faster (NTSC); corrected rescales the notes so a tune sounds as on a C64; raw sends the tune's own values, a PAL tune 1.5 % sharp (a quarter of a semitone), an NTSC tune 2.2 % flat; the tempo is right either way |
+| Editor, "Clock offset" | A whole number of ppm, typed by hand and kept to ±2,000; **Measure** beside it (**Cancel** while it runs) |
+| The measurement's result | Under the fields: progress with a bar while it runs ("45 of 180 s. So far -46 ppm, good to 72 ppm"), then "Measured -46 ppm against 1 MHz, good to 18 ppm (180 s timed, against this computer's clock)" and a **Use -46 ppm** button, which fills the field. Only Save stores it. The entry's row in the list says the same text |
+| The request | `SidOutService::requestTest()` with kind `Calibrate` (beside Status and Tone), and `cancelTest()`. `status().test.calibration` has the figure so far, once a second |
+| The measuring | `core/sidout/clock_calibration.{h,cpp}`: `ClockMeter` (the arithmetic) and `ClockCalibration` (one run on a `SidDevice`), pure logic with the time passed in |
+| Debug actions | `usbsid:pitch:raw`, `usbsid:pitch:corrected`, `usbsid:ppm:<n>`, `usbsid:measure`, `usbsid:measure:<seconds>`, `usbsid:cancel`, `usbsid:use` (stores what the last measurement offers), all for the first entry |
+| Log | `clock calibration of X: delays only...`, `calibrating: 60 of 180 s, -46.2 ppm, good to 53.1 ppm so far` every 30 s, and the result with the cycles and seconds timed; `X: pitch raw registers, clock offset -46 ppm` when the editor changes them |
+
+**A change applies at once, mid-tune**: the service passes it to the scheduler without
+reopening the unit; a playing tune is stopped there (abort, silence) and starts again
+where it is heard, as a new epoch with a `Begin` and a snapshot. Notes restart from
+their attack, after a gap that should be the 34–40 ms of #310's "another model or
+clock" (**not measured for this path**). Tested from a real `Player` into the simulated
+unit: raw to corrected and back, and another offset alone.
+
+**How the clock is measured.** As `hardsid_probe drift a`, through `SidDevice`:
+
+- The unit is opened with no socket, so nothing is reset; packages of one 15,000-cycle
+  delay are sent while it holds fewer than 8 (the fill rule's cap, 120 ms); a status read
+  every 2 ms. No SID register is written at any point.
+- A step of `position()` is a package boundary. It is only used while the unit holds two
+  packages or more before and after, so that it is the play cursor's step and not the
+  driver's reckoning of an ended queue; the first two steps of a run aren't used
+  (item 10 of "To verify on the hardware").
+- **A boundary's time is an interval**: after the start of the last read that still gave
+  the old position, and not after the end of the read that gave the new one. Sends read
+  the status too and are timed the same way.
+- **The figure**: the cycles between an early and a late boundary over the time between
+  their intervals' midpoints. **The bound**: half of both widths over that time, taken
+  on the side where it is larger. It is a worst case, not a standard deviation.
+- Of the first 32 and the last 32 boundaries the pair with the smallest bound is used,
+  so one late read at either end (a host stall of 60 ms) doesn't decide it.
+- **The unit ran empty** (a status read finds it idle with packages still to come: the
+  host was away for over 120 ms): its timeline has a hole of unknown length, so the
+  timing starts over from there. The result says so and is rougher for it.
+- At the end the queue plays out (15 ms) and the unit is closed. A cancel, a quit or a
+  unit that stops getting on (no step for 2 s) aborts what is queued first. Either way
+  the unit is left with an empty queue and chips nobody wrote to.
+- **What the bound doesn't cover**: it takes this computer's clock as exact (the figure
+  is the unit against this Mac, which is what the scheduler needs), the unit's clock as
+  steady over the run, and a status read as live (measured, run 7).
+
+**Expected on the unit** (arithmetic, **not measured**): an interval is one poll plus two
+reads wide, about 4 ms if a status read takes 1 ms, so the bound is about 4 ms over the
+run: ±130 ppm for 30 s, ±50 for 80 s, ±22 for 3 minutes, ±7 for 10. The simulated unit
+on a virtual clock gives a bound of ±14.6 ppm for 3 minutes with 2.6 ms intervals (the
+figure itself was 0.2 to 3.2 ppm off there), ±88 for 30 s.
+
+Decided here, all **[PROPOSED]**:
+
+| Item | Built | Why |
+|---|---|---|
+| Length | 3 minutes (12,000 packages); the request can ask for 0.25 s to 1 h, which only the debug action and the tests use | A bound near ±20 ppm. 100 ppm is 0.17 cents and can't be heard; the offset only has to keep the drift trim small |
+| What is offered | A finished run whose bound is 50 ppm or better, and whose figure with its bound stays inside ±2,000 ppm. Otherwise the figure is shown with "too rough to store" or "outside what a clock offset can be", and no button | A 30 s reading (±130 ppm) says nothing about a unit that is 46 ppm off; a figure in the thousands is a fault, not a crystal |
+| A cancelled run | Offers nothing, also when its bound was already good | One rule: only a whole run counts |
+| Storing | "Use" fills the editor's field; Save stores it, like every other field. Nothing is written by the measurement itself | The editor works on a copy; a measurement must not save a half-edited entry |
+| Closing the editor | Save and Cancel end a running measurement | It belongs to the dialog; it would otherwise hold the unit for minutes with nothing on the screen but the row's line |
+| While a tune plays on the unit | Refused: "a tune is playing: stop it first". A paused tune is no obstacle: the unit is let go of (silence, close), measured and opened again, as for a socket's Test | The delays would have to share the unit's one timeline with the tune |
+| The service during a run | Does nothing else: a tune started meanwhile doesn't reach the unit until the run ends or is cancelled, and a changed entry waits. The row says "Measuring the clock" | The service has one thread and one unit; the editor is modal, so this takes a keyboard shortcut to happen |
+| Mid-tune change | At once, with the restart above, not held back to the next tune | The scheduler did this already for a changed clock; a choice that only applies later reads as broken |
+| New entries | `clockPpm` stays 0 and nothing measures by itself | Run 19: this unit is 46 ppm off, which the trim absorbs |
+
+- **[OPEN]** Whether a tune start should cancel a running measurement instead of waiting
+  for it.
+- **[OPEN]** The probe's clock figures. `drift` times both ends by the read that saw the
+  boundary. If its first boundary is seen later than its last (the fill loop reads less
+  often than the 2 ms drain does), every run reads fast by that difference: 16.8 ms over
+  30 s is the +560 ppm the six short runs agreed on, and would be +28 ppm in run 19's
+  −46. **A guess from the code, not checked**; the first Measure on the unit will tell.
+- **Not built**: a measurement of several units; a reminder that the offset was never
+  measured; the measured figure of the health line (`Clock ... Hz over N s`, from a
+  playing tune, good to 0.1 % after 30 s) isn't compared with the stored offset.
+- **Binary size**: `clock_calibration.o` is 3.3 KB of code (Release, arm64); the editor
+  rows, the texts and the service's part weren't measured apart. The Release arm64 app is
+  4,697,624 B with them.
+
 #### Protocol as we will implement it
 
 "Both" is the vendor-derived code and the capture; "Ours" is this design's own choice;
@@ -5080,14 +5172,17 @@ what the runs of 2026-10-10 settled; the rest is open:
 
 #### Clock, tempo, pitch and drift
 
-- **Device clock**: 1 MHz, fixed, with no command to select another. Not measured on the
-  user's unit yet (step 12). The capture
+- **Device clock**: 1 MHz, fixed, with no command to select another. Measured on the
+  user's unit since: −46 ppm, good to about ±66 (run 19, `drift` for 10 minutes); the
+  editor's Measure does the same in the app (#311, "Pitch and calibration as built").
+  The capture
   measured 999,718 delay cycles a second (−282 ppm) on someone else's unit: a rough
   figure, from 42 packages over 7.8 s with single packages between 984,000 and
   1,002,000. So the
   device's `clockHz` is a **calibrated value**, 1,000,000 × (1 + ppm/10⁶), with the ppm
-  stored per entry and seeded by the probe. That the SIDs' clock pin runs at the same
-  rate as the delays is unverified.
+  stored per entry, 0 until the user measures or types it (#311; the first plan had the
+  probe seed it). That the SIDs' clock pin runs at the same rate as the delays is
+  unverified: step 16's beat against the emulation is the check.
 - **Tempo is always corrected**: `deviceCycles = c64Cycles × clockHz / c64Hz`, with an
   exact 64-bit fractional accumulator. Uncorrected, the device would get through PAL
   time 1.5 % faster than the emulation makes it.
@@ -5261,6 +5356,9 @@ All doctest; none touches USB.
 | `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch, and keeps running through it (#310); a prepared player joining a stream attached later without a recreated session (#310); the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
 | `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path; the `usbSid` group and its unknown members, both socket forms, SID ids that are taken, a SID's unknown members after a move; the mixed device list drawn headless: every control's tooltip, the keys and the selection after a removal and an add, the editor's socket Test buttons on and off, Save keeping the port, the ppm and the ids (#309). Tab order isn't tested |
 | `ui_device_list_test.cpp`, `sid_out_view_test.cpp` (#309) | The list model (each key, the ends, no selection, after a removal); the rows' texts: facts, every state, the plan with SID names, mismatch and dropped-chip warnings, the health line, test results, a waiting entry, the id generator; the status bar's plan warning (#310) |
+| `sidout_calibration_test.cpp` (#311) | `ClockMeter`: the figure and the bound from reads of a known width; steps the play cursor didn't show; a 60 ms read at each end not deciding the bound. `ClockCalibration` against the simulated unit on a virtual clock: 3 minutes at −46, 0, +282 and −1,500 ppm, each inside its bound and under ±20 ppm, delays only, 12,000 packages, never more than 8 in the unit, the unit never idle; 30 s too rough to store; a 60 ms stall at the end of the run; a 300 ms stall (the unit runs empty, the timing starts over, the result is rougher and not storable); Busy and a timeout waited out, Gone ending the run; the length kept to its range |
+| `sidout_service_test.cpp` (#311) | A pitch mode and a clock offset changed mid-tune, from a real `Player`: a new epoch, the frequencies scaled or not, no reopen. The calibration request on the real clock: no unit; a unit 400 ppm fast measured inside its bound in 1.5 s, with no write, 100 packages, no socket reset and the unit closed and empty; a cancel inside a second and a quit inside the budget, each with one abort; a cancel with nothing running not cancelling the next run; a unit that takes no package given up after 2 s; the ticked entry's idle unit borrowed and given back; refused while a tune plays, allowed while it is paused, and the tune going on afterwards. `sidOutConfigOf()`: the offset in Hz, clamped, and the pitch mode |
+| `sid_out_view_test.cpp`, `ui_test.cpp` (#311) | The measurement's texts: running with and without a figure, done, too rough, out of range, the host fell behind, cancelled, refused, another entry's. The editor's frames: the three new controls and their tooltips, Measure and its Cancel, off for a new entry, while a tune plays and while a test runs, the Use button filling the field and going away, the pitch combo, a typed offset and its clamp, Save and Cancel ending a running measurement |
 | `sidout_service_test.cpp`, `sidout_sequences_test.cpp` (#309) | The status test with no unit, a unit, in use (also with its owner named, #310), failing, unsupported, and on the open unit (no second open); the tone test's writes, its 1,000,024-cycle length, the write floor and the final `$18 = 0`; borrowing and giving back the ticked entry's unit; a quit mid-tone; refused while a tune plays |
 
 #### Bring-up checklist
@@ -5283,7 +5381,7 @@ Each step belongs to the task that ends in `verifying` with it:
 | 0a–14 | #261, the bring-up | The probe; it also exercises the USB transport task's code (#298) |
 | 15 | #262, the first tune | No Output tab yet: the entry is made by hand in `settings.json` (`usbSid.devices`, with `active` and the sockets set), and the figures come from the log, where the app writes the service's status every few seconds while a stream runs |
 | 15 again, briefly | #309, the Output devices list | The same tune from a ticked row; the health line shows the same figures |
-| 16 | #311, pitch correction | |
+| 16 | #311, pitch correction | The option, the offset and Measure are built and tested without the unit; the step itself, and a first Measure, are still to do (`docs/hardsid-usb.md`, "What to check for #311") |
 | 17, 18 | #310, transport | Lifts the pause and seek gate. Run by debug actions with the speaker off (bring-up runs 21 and 22): the log's part passes; the part by ear is still to do |
 | 20, 21 | #312, failures | |
 | 23 | #313, all four sockets | |
@@ -5802,6 +5900,20 @@ to be a running count. The rest is **[PROPOSED]**. Rejected:
 - **One SID on its own model and one on the other**, when a tune's two or three SIDs
   are one model and too few of it are installed (#310): all of them go to the other
   model. **[PROPOSED]**
+- **The clock's bound as twice the longest gap between status reads** (the probe's,
+  #311): a worst case over the whole run, ±66 ppm for 10 minutes with one 20 ms gap. The
+  app times each package boundary by its own two reads and takes the best pair of the
+  first and last 32, which gives about ±22 ppm in 3 minutes (expected, not measured on
+  the unit) and is still a worst case. **[PROPOSED]**
+- **Every pair of boundaries, not 32 at each end** (#311): the tightest bound the reads
+  allow, but 12,000 boundaries to keep and compare. Pairs from the middle of a run span
+  less time and rarely win; 64 boundaries in fixed arrays are enough.
+- **Storing a measured offset at once**, or measuring by itself at the first tick
+  (#311): the editor works on a copy and Save is its one way to store; a 3-minute run
+  nobody asked for holds the unit. "Use" fills the field instead. **[PROPOSED]**
+- **A pitch or offset change held back to the next tune** (#311): the scheduler already
+  restarted a live tune for a changed clock, and a choice that does nothing until the
+  next tune reads as broken. It applies at once. **[PROPOSED]**
 
 ## Open questions
 
@@ -6158,6 +6270,14 @@ didn't decide, all **[PROPOSED]**:
   with the list keys, Enter and Delete; a test result stays on the row; the socket
   Test's tone (A4 sawtooth, 1 s, volume 15); a Test on another port is refused while a
   unit is open. Not run on the hardware; a ticked row was never seen on a screen.
+- Pitch and calibration as built (#311, §7.3; verified by doctest, **not run on the
+  unit**). **[PROPOSED]**: a measurement of 3 minutes; a result offered only with a
+  bound of 50 ppm or better and inside ±2,000 ppm; "Use" fills the editor's field and
+  only Save stores it; a cancelled run offers nothing; closing the editor ends the run;
+  refused while a tune plays on the unit; a changed pitch mode or offset applies
+  mid-tune with a restart of the notes. **[OPEN]**: whether a tune start should cancel a
+  running measurement (today it waits for it); whether the probe's `drift` figures,
+  run 19's −46 ppm included, read about one package's worth fast.
 - The transport as built (#310, §7.3; verified by doctest and by the unit's log, **not
   heard**). **[PROPOSED]**: the write tee in every session while the device list has a
   HardSID entry (`Player::prepareSidStream()`); `planSockets()` on all four sockets

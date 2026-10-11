@@ -345,7 +345,8 @@ private:
     void applySidOutDevices();     // settings_ to the service; after the audio
     void applySidOutCommands(const ui::Commands& commands); // the Output tab's rows and editor
     void changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices);
-    void testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::uint8_t socket);
+    void testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::uint8_t socket,
+                    double seconds = 0.0);
     bool ensureSidOut();           // the service, made for the first ticked entry or test
     void updateSidOut();           // the service's status, for the rows; once a loop
     void noteSidOutPlan();         // a status bar notice when a tune gets the wrong chips
@@ -431,6 +432,7 @@ private:
     std::string sidOutDriver_;           // and its name, for the entries that wait
     sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
     std::string sidOutPlanNoticed_;      // the plan warning the status bar last showed
+    double sidOutCalibrateSeconds_ = 0.0; // a debug action's length for the next measurement
     // outputView()'s: the rows' texts, and the views that point into them.
     mutable std::vector<UsbSidRowText> sidOutRows_;
     mutable std::vector<ui::OutputView::UsbSidDevice> sidOutViews_;
@@ -562,7 +564,9 @@ private:
     // usbsid:on / usbsid:off (every USB SID entry's, which claims or lets go of the unit),
     // usbsid:check (the first entry's Test: a status read), usbsid:test:<n> (a tone on its
     // socket n, 1-4), usbsid:new and usbsid:edit (the HardSID editor, for a new entry or
-    // the first one),
+    // the first one), usbsid:pitch:raw / usbsid:pitch:corrected and usbsid:ppm:<n> (the
+    // first entry's pitch option and clock offset), usbsid:measure[:<seconds>] (its clock
+    // measurement), usbsid:cancel (ends it), usbsid:use (stores what it offers),
     // answer:stop / answer:keep / answer:cancel (the Ultimate question; :remember after
     // stop or keep ticks "Remember this choice"), quit (File > Quit), playlistfilter (the
     // Playlist's filter box gets the focus), type:<text> (SDL text events, as typed),

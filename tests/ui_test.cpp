@@ -873,7 +873,8 @@ TEST_CASE("ui: the Output panel's device list: the keys, and the selection after
     bool commandsSeen = false; // a test of a socket or a unit
     const auto frame = [&] {
         const Commands commands = imgui.frame(window, snapshot, rows.view(), ProfilesView{});
-        commandsSeen = commandsSeen || commands.testUsbSidSocket || commands.checkUsbSid;
+        commandsSeen = commandsSeen || commands.testUsbSidSocket || commands.checkUsbSid ||
+                       commands.calibrateUsbSid || commands.cancelUsbSidCalibration;
         if (commands.usbSidDevices) {
             usbSids = commands.usbSidDevices;
         }
@@ -1013,13 +1014,15 @@ TEST_CASE("ui: the Output panel's device list: the keys, and the selection after
     REQUIRE(editor->Active);
     {
         // Name; four sockets, each a chip, the SID's name and a Test (off for a device not
-        // added yet); Add and Cancel on the bottom row.
+        // added yet); the pitch; the clock offset and Measure (off too); Add and Cancel on
+        // the bottom row.
         const std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-        REQUIRE(items.size() == 15);
+        REQUIRE(items.size() == 18);
         commandsSeen = false;
         click(items[3].at); // socket 1's Test: off
+        click(items[15].at); // Measure: off
         CHECK_FALSE(commandsSeen);
-        click(items[13].at);
+        click(items[16].at);
     }
     REQUIRE(usbSids);
     REQUIRE(usbSids->size() == 2);
@@ -1096,7 +1099,8 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
     }
 
     // A saved entry with sockets 1 and 2 set: Name; a chip, the SID's name and a Test for
-    // each socket (off for 3 and 4, which say why); Save and Cancel.
+    // each socket (off for 3 and 4, which say why); the pitch, the clock offset and
+    // Measure; Save and Cancel.
     rows.usbSids[0].sids[0] = {"51d00001", "R4AR 3789"};
     rows.usbSids[0].sids[1] = {"51d00002", ""};
     window.editUsbSidDevice(rows.usbSids[0]);
@@ -1108,7 +1112,7 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
     REQUIRE(editor->Active);
     const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
     std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 15);
+    REQUIRE(items.size() == 18);
     for (const Hoverable& item : items) {
         CAPTURE(item.at.x);
         CAPTURE(item.at.y);
@@ -1143,23 +1147,24 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
         CHECK(frame() == 0);
     }
 
-    // Save keeps what the editor doesn't show.
+    // Save keeps what the editor doesn't show, and what it shows and nobody touched.
     rows.usbSids[0].port = "0-1.2";
     rows.usbSids[0].clockPpm = -282;
+    rows.usbSids[0].pitch = UsbSidPitch::Raw;
     window.editUsbSidDevice(rows.usbSids[0]);
     for (int i = 0; i < 3; ++i) {
         CHECK(frame() == 0);
     }
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 15);
+    REQUIRE(items.size() == 18);
     // Socket 2's SID gets a name, typed with spaces around it.
     click(items[5].at);
     io.AddInputCharactersUTF8(" 6581R3 dark ");
     frame();
-    click(items[13].at); // Save
+    click(items[16].at); // Save
     REQUIRE(usbSids);
     REQUIRE(usbSids->size() == 2);
-    // The ids, the port and the clock offset stay; the first SID's name too.
+    // The ids, the port, the pitch and the clock offset stay; the first SID's name too.
     UsbSidDeviceSettings expected = rows.usbSids[0];
     expected.sids[1].name = "6581R3 dark";
     CHECK((*usbSids)[0] == expected);
@@ -1168,6 +1173,199 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
     for (int i = 0; i < 3; ++i) {
         CHECK(frame() == 0);
     }
+    CHECK_FALSE(editor->Active);
+}
+
+TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its measurement")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigErrorRecoveryEnableAssert = false;
+    io.ConfigErrorRecoveryEnableTooltip = true;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    rows.usbSidItems[0].state = "Ready";
+    rows.usbSidItems[0].health = {};
+
+    std::optional<std::string> measure;
+    int cancels = 0;
+    std::optional<std::vector<UsbSidDeviceSettings>> usbSids;
+    const auto frame = [&] {
+        const Commands commands = imgui.frame(window, snapshot, rows.view(), ProfilesView{});
+        if (commands.calibrateUsbSid) {
+            measure = commands.calibrateUsbSid;
+        }
+        cancels += commands.cancelUsbSidCalibration ? 1 : 0;
+        if (commands.usbSidDevices) {
+            usbSids = commands.usbSidDevices;
+        }
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            CHECK(frame() == 0);
+        }
+    };
+    const auto click = [&](ImVec2 at) {
+        io.AddMousePosEvent(at.x, at.y);
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+    };
+    frames(3);
+    ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(panel != nullptr);
+    ImGui::FocusWindow(panel);
+    frames(3);
+
+    // Index 13 is the pitch, 14 the clock offset, 15 Measure, 16 Save, 17 Cancel.
+    window.editUsbSidDevice(rows.usbSids[0]);
+    frames(3);
+    ImGuiWindow* editor = ImGui::FindWindowByName("HardSID device");
+    REQUIRE(editor != nullptr);
+    REQUIRE(editor->Active);
+    std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
+    REQUIRE(items.size() == 18);
+
+    // Measure asks for a measurement of this entry, and saves nothing.
+    click(items[15].at);
+    REQUIRE(measure);
+    CHECK(*measure == "c");
+    measure.reset();
+    CHECK(cancels == 0);
+    CHECK_FALSE(usbSids);
+
+    // While it runs: its text and a bar, and the button cancels. No second run.
+    rows.usbSidItems[0].calibrating = true;
+    rows.usbSidItems[0].testRunning = true;
+    rows.usbSidItems[0].calibration = "Measuring the clock: 45 of 180 s. So far -46 ppm, good to "
+                                      "72 ppm.";
+    rows.usbSidItems[0].calibrationProgress = 0.25f;
+    frames(3);
+    items = byRow(sweepHoverables(*editor, frame));
+    REQUIRE(items.size() == 18);
+    {
+        const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
+        CHECK(tooltipShows(items[15], empty, frame));
+    }
+    click(items[15].at);
+    CHECK(cancels == 1);
+    CHECK_FALSE(measure);
+    click(items[3].at); // a socket's Test: off while the measurement has the unit
+    CHECK_FALSE(usbSids);
+
+    // Off while the unit plays a tune.
+    rows.usbSidItems[0].calibrating = false;
+    rows.usbSidItems[0].testRunning = false;
+    rows.usbSidItems[0].calibration = {};
+    rows.usbSidItems[0].playing = true;
+    frames(3);
+    click(items[15].at);
+    CHECK_FALSE(measure);
+    CHECK(cancels == 1);
+    rows.usbSidItems[0].playing = false;
+
+    // Too rough a result is shown and offers nothing.
+    rows.usbSidItems[0].calibration = "Measured +560 ppm against 1 MHz, but only good to 130 ppm: "
+                                      "too rough to store (50 ppm or better is). Measure again.";
+    frames(3);
+    CHECK(byRow(sweepHoverables(*editor, frame)).size() == 18);
+
+    // A good one offers its figure: a button between the fields and Save. It fills the
+    // field; Save stores it.
+    rows.usbSidItems[0].calibration = "Measured -46 ppm against 1 MHz, good to 18 ppm (180 s "
+                                      "timed, against this computer's clock).";
+    rows.usbSidItems[0].calibrationOffer = -46;
+    frames(3);
+    items = byRow(sweepHoverables(*editor, frame));
+    REQUIRE(items.size() == 19);
+    {
+        const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
+        CHECK(tooltipShows(items[16], empty, frame));
+    }
+    click(items[16].at); // Use -46 ppm
+    CHECK_FALSE(usbSids);
+    frames(3);
+    // The field has the value now, so there is nothing left to offer.
+    items = byRow(sweepHoverables(*editor, frame));
+    REQUIRE(items.size() == 18);
+
+    // The pitch: the second of the combo's two choices.
+    click(items[13].at);
+    frames(2);
+    ImGuiWindow* choices = ImGui::GetCurrentContext()->NavWindow;
+    REQUIRE(choices != nullptr);
+    REQUIRE(choices != editor);
+    {
+        const std::vector<Hoverable> names = byRow(sweepHoverables(*choices, frame));
+        REQUIRE(names.size() == 2); // Corrected, Raw registers
+        click(names[1].at);
+    }
+    frames(2);
+    click(items[16].at); // Save
+    REQUIRE(usbSids);
+    UsbSidDeviceSettings expected = rows.usbSids[0];
+    expected.clockPpm = -46;
+    expected.pitch = UsbSidPitch::Raw;
+    CHECK((*usbSids)[0] == expected);
+    CHECK((*usbSids)[1] == rows.usbSids[1]);
+    CHECK(cancels == 1);
+    rows.usbSids = *std::exchange(usbSids, std::nullopt);
+    rows.refresh();
+    rows.usbSidItems[0].state = "Ready";
+    rows.usbSidItems[0].health = {};
+    frames(3);
+    CHECK_FALSE(editor->Active);
+
+    // The offset by hand: a click selects the old value, typing replaces it, and it is
+    // kept inside its range.
+    window.editUsbSidDevice(rows.usbSids[0]);
+    frames(3);
+    REQUIRE(editor->Active);
+    items = byRow(sweepHoverables(*editor, frame));
+    REQUIRE(items.size() == 18);
+    click(items[14].at);
+    io.AddInputCharactersUTF8("120");
+    frames(2);
+    click(items[16].at); // Save
+    REQUIRE(usbSids);
+    CHECK((*usbSids)[0].clockPpm == 120);
+    CHECK((*usbSids)[0].pitch == UsbSidPitch::Raw);
+    rows.usbSids = *std::exchange(usbSids, std::nullopt);
+    rows.refresh();
+    rows.usbSidItems[0].state = "Ready";
+    rows.usbSidItems[0].health = {};
+    frames(3);
+
+    window.editUsbSidDevice(rows.usbSids[0]);
+    frames(3);
+    items = byRow(sweepHoverables(*editor, frame));
+    REQUIRE(items.size() == 18);
+    click(items[14].at);
+    io.AddInputCharactersUTF8("-99999");
+    frames(2);
+    // Closing the dialog ends a measurement that runs: it is the dialog's.
+    rows.usbSidItems[0].calibrating = true;
+    rows.usbSidItems[0].calibration = "Measuring the clock: 1 of 180 s.";
+    frames(2);
+    items = byRow(sweepHoverables(*editor, frame)); // the text and the bar moved the buttons
+    REQUIRE(items.size() == 18);
+    click(items[16].at); // Save
+    REQUIRE(usbSids);
+    CHECK((*usbSids)[0].clockPpm == -maxUsbSidClockPpm);
+    CHECK(cancels == 2);
+    usbSids.reset();
+    frames(3);
+    window.editUsbSidDevice(rows.usbSids[0]);
+    frames(3);
+    items = byRow(sweepHoverables(*editor, frame));
+    click(items[17].at); // Cancel
+    CHECK(cancels == 3);
+    CHECK_FALSE(usbSids);
+    frames(3);
     CHECK_FALSE(editor->Active);
 }
 

@@ -179,6 +179,18 @@ void SidOutService::requestTest(const SidOutTest& test)
     provider_->wake();
 }
 
+void SidOutService::cancelTest()
+{
+    {
+        std::lock_guard lock(mutex_);
+        if (testWanted_ && testWanted_->kind == SidOutTestKind::Calibrate) {
+            testWanted_.reset();
+        }
+        testCancel_ = true;
+    }
+    provider_->wake();
+}
+
 SidOutStatus SidOutService::status() const
 {
     std::lock_guard lock(mutex_);
@@ -230,6 +242,8 @@ void SidOutService::run()
                 configDirty_ = false;
             }
             test = std::exchange(testWanted_, std::nullopt);
+            // A cancel is for the test that runs: one from before this test isn't its.
+            testCancel_ = false;
         }
         if (change) {
             applyConfig(*change);
@@ -530,6 +544,12 @@ bool SidOutService::quitAsked() const
     return quit_;
 }
 
+bool SidOutService::cancelAsked() const
+{
+    std::lock_guard lock(mutex_);
+    return testCancel_;
+}
+
 void SidOutService::endTest(bool passed, std::string message)
 {
     test_.state = passed ? SidOutTestState::Passed : SidOutTestState::Failed;
@@ -549,10 +569,16 @@ void SidOutService::endTest(bool passed, std::string message)
 void SidOutService::runTest(const SidOutTest& test)
 {
     const bool tone = test.kind == SidOutTestKind::Tone;
+    const bool calibration = test.kind == SidOutTestKind::Calibrate;
+    // What lets go of an open unit first: it isn't the scheduler's while the test has it.
+    const bool own = tone || calibration;
     test_ = SidOutTestResult{test_.serial + 1, SidOutTestState::Running, test.kind, test.id,
-                             test.socket, {}, {}};
+                             test.socket, {}, {}, {}};
     if (tone) {
         logInfo("sid out: test of %s: a tone on socket %u", test.name.c_str(), test.socket + 1u);
+    } else if (calibration) {
+        logInfo("sid out: clock calibration of %s: delays only, no SID register is written",
+                test.name.c_str());
     } else {
         logInfo("sid out: test of %s: a status read", test.name.c_str());
     }
@@ -570,11 +596,11 @@ void SidOutService::runTest(const SidOutTest& test)
         endTest(false, "another HardSID entry has its unit open: untick that one first");
         return;
     }
-    if (tone && open_ && sounding(scheduler_->status().state)) {
+    if (own && open_ && sounding(scheduler_->status().state)) {
         endTest(false, "a tune is playing: stop it first");
         return;
     }
-    if (open_ && !tone) {
+    if (open_ && !own) {
         // The ticked entry's unit: one status read beside the scheduler's own.
         test_.unit = unit_;
         if (pollOpenUnit(now())) {
@@ -640,10 +666,19 @@ void SidOutService::runTest(const SidOutTest& test)
     }
     DeviceResult result = device_->open(mask);
     if (result == DeviceResult::Ok) {
-        result = tone ? playTone(test.socket) : device_->poll();
+        result = tone ? playTone(test.socket)
+                 : calibration ? calibrate(test.seconds) : device_->poll();
     }
     std::string why;
-    if (result == DeviceResult::InUse) {
+    if (calibration && test_.calibration.cancelled) {
+        why = "cancelled";
+    } else if (calibration && result == DeviceResult::Ok && !test_.calibration.estimate.valid) {
+        why = "the unit's position was never seen moving twice: nothing to time";
+    } else if (calibration && result == DeviceResult::Timeout
+               && test_.calibration.totalSeconds > 0.0) {
+        // (Not an open that timed out: the run had begun.)
+        why = "the unit stopped taking or playing the delays";
+    } else if (result == DeviceResult::InUse) {
         why = inUseMessage();
     } else if (result == DeviceResult::Gone) {
         why = "not connected";
@@ -657,7 +692,7 @@ void SidOutService::runTest(const SidOutTest& test)
     if (result == DeviceResult::Ok || reopen) {
         again();
     }
-    endTest(result == DeviceResult::Ok, std::move(why));
+    endTest(result == DeviceResult::Ok && why.empty(), std::move(why));
 }
 
 // Submits and flushes `ops`, waiting out Busy and lone timeouts until the deadline.
@@ -752,6 +787,107 @@ DeviceResult SidOutService::playTone(std::uint8_t socket)
         logWarn("sid out: the test tone's silence wasn't confirmed: %s", resultName(silenced));
     }
     return result != DeviceResult::Ok ? result : silenced;
+}
+
+// The unit's clock against this one (clock_calibration.h): packages of one delay each for
+// `seconds`, timed by the steps of the unit's position. The unit is open with no socket, so
+// nothing was reset and no SID register is written: it is left as it was found, with an
+// empty queue. A cancel or a quit aborts what is queued. Ok with the result in
+// test_.calibration; Timeout when the unit stopped getting on.
+DeviceResult SidOutService::calibrate(double seconds)
+{
+    ClockCalibration run(*device_, seconds);
+    SidOutCalibration& out = test_.calibration;
+    out.totalSeconds = run.totalSeconds();
+    const std::int64_t startNs = now();
+    // The run's own length, and room for a unit that is slow or idled now and then.
+    const auto limitNs = static_cast<std::int64_t>(run.totalSeconds() * 1.05e9) + 5'000'000'000;
+    // The first round says how long the run is.
+    std::int64_t publishNs = startNs - calibrationPublishNs;
+    std::int64_t logNs = startNs;
+    const auto take = [&] {
+        out.sentSeconds = run.sentSeconds();
+        out.estimate = run.estimate();
+        out.restarts = run.restarts();
+    };
+    DeviceResult result = DeviceResult::Ok;
+    bool cut = false;
+    for (;;) {
+        if (quitAsked() || cancelAsked()) {
+            cut = true;
+            break;
+        }
+        result = run.step(clock_);
+        if (isClosed(result)) {
+            take();
+            return result;
+        }
+        if (run.done()) {
+            result = DeviceResult::Ok;
+            break;
+        }
+        const std::int64_t nowNs = now();
+        if (run.stillNs() >= calibrationStillNs || nowNs - startNs >= limitNs) {
+            result = DeviceResult::Timeout;
+            break;
+        }
+        if (nowNs - publishNs >= calibrationPublishNs) {
+            publishNs = nowNs;
+            take();
+            publish();
+            if (onChange_) {
+                onChange_();
+            }
+        }
+        if (nowNs - logNs >= calibrationLogNs) {
+            logNs = nowNs;
+            if (out.estimate.valid) {
+                logInfo("sid out: calibrating: %.0f of %.0f s, %+.1f ppm, good to %.1f ppm so far",
+                        out.sentSeconds, out.totalSeconds, out.estimate.ppm, out.estimate.boundPpm);
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::nanoseconds(calibrationPollNs));
+    }
+    take();
+    if (cut || result != DeviceResult::Ok) {
+        // What is still queued are delays: dropping them leaves nothing behind.
+        const DeviceResult aborted = device_->abort();
+        if (isClosed(aborted)) {
+            return aborted;
+        }
+        out.cancelled = cut;
+        if (cut) {
+            logInfo("sid out: clock calibration cancelled after %.0f of %.0f s", out.sentSeconds,
+                    out.totalSeconds);
+        }
+        return result;
+    }
+    // The last package, 15 ms of it at most.
+    for (const std::int64_t deadlineNs = now() + 500'000'000;;) {
+        const DeviceResult polled = device_->poll();
+        if (isClosed(polled)) {
+            return polled;
+        }
+        if (polled == DeviceResult::Ok && device_->queueEmpty()) {
+            break;
+        }
+        if (now() >= deadlineNs) {
+            device_->abort();
+            break;
+        }
+        std::this_thread::sleep_for(closePoll);
+    }
+    const ClockEstimate& estimate = out.estimate;
+    if (estimate.valid) {
+        logInfo("sid out: clock calibration: %.1f device cycles per host second, %+.1f ppm "
+                "against 1 MHz, good to %.1f ppm (%llu cycles in %.3f s; %llu packages, the unit "
+                "ran empty %u times)%s",
+                estimate.hz, estimate.ppm, estimate.boundPpm,
+                static_cast<unsigned long long>(estimate.cycles), estimate.seconds,
+                static_cast<unsigned long long>(run.packagesSent()), out.restarts,
+                calibrationStorable(estimate) ? "" : ": too rough to store");
+    }
+    return DeviceResult::Ok;
 }
 
 // --- Status and log ---------------------------------------------------------------------

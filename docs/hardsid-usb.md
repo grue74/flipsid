@@ -32,8 +32,13 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   (`tools/hardsid_play/`), the stream and the player's side of it, the scheduler, the
   settings group `usbSid.devices`, the SID-out service with its HardSID provider, and
   the app's lifecycle (start, play, stop, silent quit), the Output tab's rows and editor
-  (#309) and the transport (#310). Not yet: the failure notices, sleep and the null
-  audio device (#312), the pitch option and the clock offset in the editor (#311).
+  (#309), the transport (#310), and the pitch option, the clock offset and its
+  measurement in the editor (#311). Not yet: the failure notices, sleep and the null
+  audio device (#312).
+- **Pitch and clock offset (#311, 2026-10-11): built and tested against the simulated
+  unit only.** The unit was in use by another flipSID for the whole task, so the
+  editor's Measure has never run on the 4U and the pitch option was never heard. "What
+  to check for #311" below is the list.
 - **The app's path ran on the unit** (2026-10-11, bring-up log run 18): 24 tune starts
   in 3 minutes, 91,667 writes, no late write, underrun, timeout or lost record. Not yet
   covered there: quit and untick, a tune played to its end, long play, replug.
@@ -129,7 +134,9 @@ and the speaker's gain low. Only one program can have the unit: no `hardsid_prob
 
 A Debug build also has the debug actions `usbsid:on`, `usbsid:off`, `usbsid:check` (the
 first entry's Test), `usbsid:test:<n>` (a tone on its socket n), `usbsid:new` and
-`usbsid:edit`; and for the transport `play`, `pause`, `stop`, `next`, `previous`,
+`usbsid:edit`; for #311 `usbsid:pitch:raw`, `usbsid:pitch:corrected`, `usbsid:ppm:<n>`,
+`usbsid:measure` (or `usbsid:measure:<seconds>`), `usbsid:cancel` and `usbsid:use`, all on
+the first entry; and for the transport `play`, `pause`, `stop`, `next`, `previous`,
 `seek:<ms>`, `subtune:<n>`, `engine` (the next engine), `ab` (Compare) and `clock`.
 
 **By hand, as a fallback.** Quit flipSID and open `settings.json` in the settings
@@ -217,6 +224,56 @@ this computer" on, the emulation is the reference, 30 ms ahead of the unit.
 | A 2SID 6581 tune (`MUSICIANS/M/Mahoney/Stereophonik_6581_2SID.sid` is a hard one: digis on both chips) | Both chips, in step with each other and with the emulation; on the dry jack SID 1 on one side and SID 2 on the other |
 | A 2SID 8580 tune (`MUSICIANS/J/Jammer/Two_Times_Better_2SID.sid`) with only 6581s set | It plays on the two 6581s, and the status bar and the row say so |
 | Tick the row while a tune plays | The unit joins within a moment, in step |
+
+### Pitch and the clock offset (#311)
+
+In the entry's editor (**Edit** on its row):
+
+- **Pitch**. *Corrected* (the default): the notes are rescaled for the unit's 1 MHz
+  chips, so a tune sounds at the pitch it has on a C64. *Raw registers*: the tune's own
+  values go out untouched; a PAL tune is then 1.5 % sharp (26 cents, a quarter of a
+  semitone), an NTSC tune 2.2 % flat (39 cents). The tempo is right either way.
+- **Clock offset**, in ppm against 1 MHz, −2000 to 2000. Type it, or press **Measure**.
+- **Measure** takes 3 minutes and is silent: the unit only gets delays, and no SID
+  register is written. It is off while a tune plays on the unit (stop or pause first)
+  and for an entry that isn't saved yet. While it runs the unit plays nothing, the
+  button reads Cancel, and the progress shows under the fields with the figure so far.
+- **The result**: `Measured -46 ppm against 1 MHz, good to 18 ppm`. "Good to" is a worst
+  case from how exactly each package boundary could be timed, not a typical error. With
+  a bound of 50 ppm or better a **Use -46 ppm** button fills the field; **Save** stores
+  it. A rougher result (a short run, or the computer fell behind) is shown and not
+  offered: measure again.
+- A changed pitch or offset applies as soon as it is saved. A playing tune goes silent
+  for a moment and its notes start again from their attack.
+
+Does the offset matter? Hardly: 100 ppm is 0.17 cents, and while a tune plays the
+scheduler follows the unit's pace whatever the setting. It keeps those corrections
+small. 0 is a fine value for this unit (−46 ppm, run 19).
+
+| When | Log (`sid out:`) |
+|---|---|
+| Measure | `clock calibration of 4U 6581: delays only, no SID register is written` |
+| Every 30 s | `calibrating: 60 of 180 s, -46.2 ppm, good to 53.1 ppm so far` |
+| Done | `clock calibration: 999954.0 device cycles per host second, -46.0 ppm against 1 MHz, good to 18.2 ppm (179925000 cycles in 179.933 s; 12000 packages, the unit ran empty 0 times)`, then `test passed (...)`. The figures here are made up: no run on the unit yet |
+| Cancelled | `clock calibration cancelled after 42 of 180 s`, `test failed: cancelled` |
+| A tune plays | `test failed: a tune is playing: stop it first` |
+| Pitch or offset saved | `4U 6581: pitch raw registers, clock offset -46 ppm`, then `new settings for 4U 6581: clock 999954.000 Hz, pitch raw` when that entry has the unit |
+
+### What to check for #311 (checklist step 16)
+
+Nothing of this ran on the unit. In order, the first two by the log alone:
+
+| Do | Expect |
+|---|---|
+| Edit, **Measure**, with the entry unticked and nothing else using the unit | 3 minutes; a figure near −46 ppm (run 19) with "good to" around 20 ppm; the log's `ran empty 0 times`; a row Test passes afterwards, and a tune then plays as before. If the figure is nearer −75, the probe's `drift` reads one package fast (DESIGN §7.3, "Pitch and calibration as built") |
+| Measure again | The two figures differ by less than the sum of their bounds. If not, the bound is wrong: note both lines of the log |
+| Cancel a run after 10 s; quit during another | `cancelled`, the unit closed at once; a row Test passes afterwards |
+| Measure with the entry ticked and a tune paused; with a tune playing | Paused: it runs, and Play then goes on. Playing: refused |
+| **By ear**, "Play through this computer" on, a PAL tune with long steady notes: Pitch *Corrected* | The unit and the emulation sound as one pitch: no beat, or a slow one (under 1 Hz at A4). They are 30 ms apart, so a slight doubling is normal |
+| The same, Pitch *Raw registers* (Save while it plays) | After a short silence the unit is plainly sharp of the emulation: a fast beat, about 6.6 Hz at A4 (440 against 446.6 Hz), rougher the higher the note |
+| Back to *Corrected* | The beat is gone again. This also checks that the SIDs' clock is the 1 MHz the delays run at |
+| An NTSC tune, raw | Flat of the emulation instead, by more (39 cents) |
+| Clock offset 1000, then −1000, while a tune plays (corrected) | A slow beat against the emulation, about 0.4 Hz at A4: the pitch is now corrected for a clock the unit doesn't have (1.7 cents). The two should stay in step over a minute, with the 5 s line's `trim` growing by about 1,000 cycles a second as the drift trim takes up the difference (expected from the code, not seen). Set it back afterwards |
 
 ## Correct playback: what we found
 
@@ -307,6 +364,10 @@ time per package is compared with packages of one delay (variant a, mean of five
 
 ### To measure it again
 
+The unit's clock alone: the editor's **Measure** (above), which times each package
+boundary by its own two status reads. The probe's `drift` below is for what a write or
+a delay word costs.
+
 ```sh
 P=build/<dir>/tools/hardsid_probe/hardsid_probe
 $P drift --variant a --packages 2000                      # the clock, delays only (30 s)
@@ -342,6 +403,10 @@ includes `libusb.h`). Where this differs from or adds to DESIGN §7.3 it is mark
   a lone timeout, for 500 ms. `claim()` alone stops after the claim. Since `pkgCount`
   stays up on an idle unit, nearly every open of a warm unit sends the abort block;
   an idle unit takes it without harm (run 8).
+- **Open, on macOS**: a second program's open is refused outright (`Access`). When the
+  device's registry entry names an owner (`UsbExclusiveOwner`, read before the open; a
+  registry read, nothing goes to the unit), that is "in use by flipSID (pid 71004)", not
+  a failure (run 23). With no owner named it stays "the system refused to open the unit".
 - **Claim**: `Access` or `Busy` means another program has the unit: "in use", not
   retried. Other errors are tried 3 times, 20 ms apart **(added)**. A kernel driver is
   never detached.

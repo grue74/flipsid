@@ -9,6 +9,7 @@
 
 add_library(flipsid_sidout STATIC
     clock_adapter.cpp
+    clock_calibration.cpp
     scheduler.cpp
     sequences.cpp
     sid_out_service.cpp

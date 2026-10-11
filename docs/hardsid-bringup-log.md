@@ -645,11 +645,35 @@ the user on a 6581.
   owner afterwards and the other flipSID still runs. So the registry read is verified
   for this case (another flipSID, macOS 26.6.2); what the property reads for a browser
   or another kind of holder wasn't seen.
+- **Repeated** from the main session with `usbsid:check` only: the same text, 4 ms
+  after the test started; the owner unchanged before and after.
 
-## Run 23 — 2026-10-11 — the "in use by" message, with the user's flipSID holding the unit
+## Planned, not run — 2026-10-11 — the clock measurement and the pitch option (#311)
 
-- **What is new**: a registry read of `UsbExclusiveOwner` when the open is refused (no
-  call on the device). **Plan**: Debug build, scratch settings, `usbsid:check` only,
-  then `quit`. **Expect**: "in use by flipSID (pid N)"; the other app undisturbed.
-- **Result**: PASS. "test failed: in use by flipSID (pid 71004)" 4 ms after the test
-  started; the owner was unchanged before and after.
+**Not run**: `ioreg` showed `"UsbExclusiveOwner" = "pid 71004, flipSID"` (the user's own
+flipSID) before and after the work, so nothing of #311 touched the unit. The plan stands
+for the next free moment; it gets the next run number when it runs.
+
+- **What is new on the unit**: the service's `Calibrate` request: an open with no
+  socket, packages of one 15,000-cycle delay by the fill rule for 3 minutes with a status
+  read every 2 ms, then the queue played out and a close; a cancel aborts instead. No
+  SID register is written. Also a pitch mode and a clock offset changed while a tune
+  plays (the scheduler's restart: abort, silence, `Begin` and snapshot). No new USB
+  call: all through `SidDevice`, the calls `hardsid_probe drift a` made in run 19.
+- **Plan**: the Debug build, `FLIPSID_PREF_DIR` in the session scratchpad, entry
+  "4U 6581" unticked, Commando on the command line, actions by SIGUSR2 to our own pid.
+  1. `usbsid:measure:30`, wait: a short run first.
+  2. `usbsid:measure` (3 minutes), wait; `usbsid:use`.
+  3. `usbsid:measure`, `usbsid:cancel` after 10 s; `usbsid:check`.
+  4. `usbsid:on`, 10 s of play, `usbsid:measure` (must be refused), `usbsid:pitch:raw`,
+     10 s, `usbsid:pitch:corrected`, 10 s, `usbsid:ppm:0`, `pause`, `usbsid:measure:30`,
+     wait, `play`, 10 s, `quit`.
+- **Expect**: step 1 a figure with a bound near ±130 ppm and "too rough to store".
+  Step 2 near −46 ppm (run 19; nearer −75 if the probe reads a package fast), good to
+  about ±20 ppm, `the unit ran empty 0 times`, and the entry's `clockPpm` set by `use`.
+  Step 3 `cancelled` within a second and the Test passing. Step 4 `a tune is playing:
+  stop it first`; for each pitch change `new settings ... pitch raw` (or `corrected`),
+  `scheduler playing -> starting -> playing` within about 40 ms, late 0 and underruns 0
+  afterwards; the paused measurement passing, then `playing` again.
+- **Risk**: low. Delays only, as run 19's 10 minutes; the pitch change makes the device
+  calls of a pause and a resume (abort, silence, restore), which ran in runs 21 and 22.

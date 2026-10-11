@@ -1970,8 +1970,8 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
         editUsbSidDevice(settings);
     }
-    itemTooltip("Change the device's name, the chip in each socket and each SID's name, and "
-                "test the sockets.");
+    itemTooltip("Change the device's name, the chip in each socket and each SID's name, the "
+                "pitch correction and the clock offset, and test the sockets.");
     ImGui::SameLine();
     ImGui::BeginDisabled(device.testRunning);
     if (ImGui::SmallButton("Test")) {
@@ -2094,10 +2094,82 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
             }
             ImGui::PopID();
         }
+        rowLabel("Pitch", true);
+        // In UsbSidPitch's order.
+        const char* pitchNames[] = {"Corrected", "Raw registers"};
+        int pitch = static_cast<int>(edit.pitch);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+        if (ImGui::Combo("##pitch", &pitch, pitchNames, static_cast<int>(std::size(pitchNames)))) {
+            edit.pitch = static_cast<UsbSidPitch>(pitch);
+        }
+        itemTooltip("The unit's chips run at 1 MHz, a C64's a little slower (PAL) or faster "
+                    "(NTSC), and a note's pitch follows the chip's clock.\n"
+                    "Corrected: flipSID rescales the notes, so a tune sounds at the pitch it "
+                    "has on a C64.\n"
+                    "Raw registers: the tune's own values go to the chips untouched. A PAL "
+                    "tune then sounds 1.5 % sharp (a quarter of a semitone), an NTSC tune "
+                    "2.2 % flat.",
+                    "The tempo is right either way. A change applies at once: a playing tune "
+                    "restarts its notes after a short silence.");
+        rowLabel("Clock offset", true);
+        int ppm = edit.clockPpm;
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        if (ImGui::InputInt("ppm##clockPpm", &ppm, 0, 0)) {
+            edit.clockPpm = std::clamp(ppm, -maxUsbSidClockPpm, maxUsbSidClockPpm);
+        }
+        itemTooltip("How far this unit's clock is from 1 MHz, in parts per million (-2000 to "
+                    "2000; negative is slow). Measure finds it.",
+                    "0 is fine for most units: 100 ppm is far too little to hear, and while a "
+                    "tune plays flipSID follows the unit's pace anyway. The right value only "
+                    "keeps those corrections small.");
+        ImGui::SameLine();
+        const bool measuring = saved != nullptr && saved->calibrating;
+        if (measuring) {
+            if (ImGui::Button("Cancel##measure")) {
+                commands.cancelUsbSidCalibration = true;
+            }
+            itemTooltip("Ends the measurement. Nothing is stored.");
+        } else {
+            const char* off = saved == nullptr ? "Off until the device is added: measuring "
+                                                 "needs a saved entry."
+                              : playing        ? "Off while the unit plays a tune."
+                              : testing        ? "A test is running."
+                                               : nullptr;
+            ImGui::BeginDisabled(off != nullptr);
+            if (ImGui::Button("Measure")) {
+                commands.calibrateUsbSid = edit.id;
+            }
+            ImGui::EndDisabled();
+            if (off == nullptr) {
+                itemTooltip("Measures the unit's clock against this computer's. It takes 3 "
+                            "minutes and can be cancelled. Silent: the unit only counts time, "
+                            "and no SID chip is written to.",
+                            "The unit plays no tune while this runs. The result shows below, "
+                            "with how exact it is; nothing is stored until you take it and "
+                            "press Save.");
+            } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip |
+                                            ImGuiHoveredFlags_AllowWhenDisabled) &&
+                       ImGui::BeginTooltip()) {
+                widgets::tooltipText(off);
+                ImGui::EndTooltip();
+            }
+        }
         ImGui::EndTable();
     }
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + field * 1.5f);
-    if (saved != nullptr && !saved->test.empty()) {
+    if (saved != nullptr && !saved->calibration.empty()) {
+        textIn(saved->calibrationFailed ? widgets::errorColor() : dim, saved->calibration);
+        if (saved->calibrating) {
+            ImGui::ProgressBar(saved->calibrationProgress, ImVec2(field * 1.5f, 0.0f), "");
+        } else if (saved->calibrationOffer && *saved->calibrationOffer != edit.clockPpm) {
+            char use[40];
+            std::snprintf(use, sizeof(use), "Use %+d ppm", *saved->calibrationOffer);
+            if (ImGui::Button(use)) {
+                edit.clockPpm = *saved->calibrationOffer;
+            }
+            itemTooltip("Puts the measured value into Clock offset. Save keeps it.");
+        }
+    } else if (saved != nullptr && !saved->test.empty()) {
         textIn(saved->testFailed ? widgets::errorColor() : dim, saved->test);
     }
     if (std::ranges::all_of(edit.sockets, [](UsbSidChip chip) { return chip == UsbSidChip::None; })) {
@@ -2121,6 +2193,8 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
             }
         }
         commands.usbSidDevices = std::move(devices);
+        // A measurement is this dialog's: it doesn't run on behind it.
+        commands.cancelUsbSidCalibration = saved != nullptr && saved->calibrating;
         usbSidEdit_.reset();
         ImGui::CloseCurrentPopup();
     }
@@ -2129,6 +2203,7 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
                                    "open the unit again.");
     ImGui::SameLine();
     if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        commands.cancelUsbSidCalibration = saved != nullptr && saved->calibrating;
         usbSidEdit_.reset();
         ImGui::CloseCurrentPopup();
     }

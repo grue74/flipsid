@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 
 namespace flipsid {
@@ -175,6 +176,69 @@ std::string sidOutPlanWarning(const sidout::SchedulerStatus& scheduler)
     return text;
 }
 
+UsbSidCalibrationText describeCalibration(const sidout::SidOutTestResult& test)
+{
+    UsbSidCalibrationText out;
+    if (test.kind != SidOutTestKind::Calibrate || test.state == SidOutTestState::None) {
+        return out;
+    }
+    const sidout::SidOutCalibration& run = test.calibration;
+    const sidout::ClockEstimate& estimate = run.estimate;
+    // A bound is a promise, so it is rounded up.
+    const double bound = std::ceil(estimate.boundPpm);
+    char text[320];
+    if (test.state == SidOutTestState::Running) {
+        out.running = true;
+        out.progress = run.totalSeconds > 0.0
+                           ? static_cast<float>(std::clamp(run.sentSeconds / run.totalSeconds, 0.0, 1.0))
+                           : 0.0f;
+        if (estimate.valid) {
+            std::snprintf(text, sizeof(text),
+                          "Measuring the clock: %.0f of %.0f s. So far %+.0f ppm, good to %.0f ppm.",
+                          run.sentSeconds, run.totalSeconds, estimate.ppm, bound);
+        } else {
+            std::snprintf(text, sizeof(text), "Measuring the clock: %.0f of %.0f s.",
+                          run.sentSeconds, run.totalSeconds);
+        }
+        out.text = text;
+        return out;
+    }
+    if (run.cancelled) {
+        out.text = "Clock measurement cancelled: nothing to store.";
+        return out;
+    }
+    if (test.state == SidOutTestState::Failed || !estimate.valid) {
+        out.failed = true;
+        out.text = "Clock measurement failed"
+                   + (test.message.empty() ? std::string(".") : ": " + test.message + ".");
+        return out;
+    }
+    const char* stalls = run.restarts != 0 ? " The computer fell behind during the run, and "
+                                             "the timing started over from there."
+                                           : "";
+    if (std::fabs(estimate.ppm) + estimate.boundPpm > static_cast<double>(maxUsbSidClockPpm)) {
+        // Not a crystal's offset: something else was measured.
+        out.failed = true;
+        std::snprintf(text, sizeof(text),
+                      "Measured %+.0f ppm, good to %.0f ppm: outside the %d ppm a clock offset "
+                      "can be, so it isn't offered.%s",
+                      estimate.ppm, bound, maxUsbSidClockPpm, stalls);
+    } else if (!sidout::calibrationStorable(estimate)) {
+        std::snprintf(text, sizeof(text),
+                      "Measured %+.0f ppm against 1 MHz, but only good to %.0f ppm: too rough "
+                      "to store (%.0f ppm or better is). Measure again.%s",
+                      estimate.ppm, bound, sidout::calibrationMaxBoundPpm, stalls);
+    } else {
+        out.offer = static_cast<std::int32_t>(std::lround(estimate.ppm));
+        std::snprintf(text, sizeof(text),
+                      "Measured %+d ppm against 1 MHz, good to %.0f ppm (%.0f s timed, against "
+                      "this computer's clock).%s",
+                      *out.offer, bound, estimate.seconds, stalls);
+    }
+    out.text = text;
+    return out;
+}
+
 UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole role,
                                 std::string_view driver, const sidout::SidOutStatus* status)
 {
@@ -198,7 +262,12 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
                                          : std::string("Test");
             row.testRunning = test.state == SidOutTestState::Running;
             row.testFailed = test.state == SidOutTestState::Failed;
-            if (row.testRunning) {
+            if (test.kind == SidOutTestKind::Calibrate) {
+                // The editor has the progress bar and the offer; the row says the same.
+                row.calibration = describeCalibration(test);
+                row.test = row.calibration.text;
+                row.testFailed = row.calibration.failed;
+            } else if (row.testRunning) {
                 row.test = what + (test.kind == SidOutTestKind::Tone ? ": playing a tone..."
                                                                      : ": reading the status...");
             } else if (row.testFailed) {

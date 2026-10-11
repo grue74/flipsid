@@ -10,6 +10,8 @@
 #include <flipsid/settings/settings.h>
 #include <flipsid/sidout/sid_out_service.h>
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +23,18 @@ enum class UsbSidRole : std::uint8_t {
     Off,      // not ticked
     Driven,   // the first ticked entry: the service plays through it
     Waiting   // ticked too, but another entry has the unit
+};
+
+// What a clock measurement says in the editor (DESIGN §7.3, "Pitch and calibration as
+// built"): its progress while it runs, then the figure with its bound, or why there is none.
+struct UsbSidCalibrationText {
+    std::string text;      // empty: this entry has no measurement to show
+    bool running = false;
+    bool failed = false;   // the text goes in the error colour
+    float progress = 0.0f; // 0-1 while it runs
+    // The offset to store, in ppm: only for a finished run whose bound is good enough.
+    std::optional<std::int32_t> offer;
+    bool operator==(const UsbSidCalibrationText&) const = default;
 };
 
 struct UsbSidRowText {
@@ -35,8 +49,13 @@ struct UsbSidRowText {
     bool testFailed = false;
     bool testRunning = false;
     bool playing = false;               // the unit plays a tune: no socket test
+    UsbSidCalibrationText calibration;  // the last test of this entry, when it was a measurement
     bool operator==(const UsbSidRowText&) const = default;
 };
+
+// A Calibrate test's result as text. The offer is the figure rounded to a whole ppm, and
+// only when sidout::calibrationStorable() and inside the settings' range.
+UsbSidCalibrationText describeCalibration(const sidout::SidOutTestResult& test);
 
 // "sockets 6581 6581 - 8580", or "no socket set".
 std::string usbSidSocketsText(const UsbSidDeviceSettings& device);

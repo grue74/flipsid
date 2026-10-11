@@ -82,6 +82,13 @@ struct OutputView {
         bool testFailed = false;
         bool testRunning = false;
         bool playing = false;                 // the unit plays a tune: no socket test
+        // The clock measurement of this entry's unit (the editor's Measure): what it says
+        // now, how far a running one is (0-1), and the offset a finished one offers.
+        std::string_view calibration;
+        bool calibrationFailed = false;
+        bool calibrating = false;
+        float calibrationProgress = 0.0f;
+        std::optional<std::int32_t> calibrationOffer; // ppm, when good enough to store
     };
     std::span<const UsbSidDevice> usbSidDevices;
     // A device is an active output and pause and seek are off: an Ultimate can do neither,
@@ -177,6 +184,8 @@ struct Commands {
         std::uint8_t socket = 0; // 0-3
     };
     std::optional<SocketTest> testUsbSidSocket; // a tone on one socket of its unit
+    std::optional<std::string> calibrateUsbSid; // measure this entry's unit's clock (by id)
+    bool cancelUsbSidCalibration = false;       // end the measurement that runs
     std::optional<UltimateAnswer> ultimateAnswer; // to OutputView::ultimateQuestion
     bool ultimateRemember = false; // and save it as the devices' choice (not Cancel)
 

@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <flipsid/sidout/clock_calibration.h>
 #include <flipsid/sidout/scheduler.h>
 #include <flipsid/sidout/sid_device.h>
 #include <flipsid/sidout/sid_stream.h>
@@ -115,8 +116,9 @@ struct SidOutConfig {
 // A test the Output tab asks for (DESIGN §7.3, "The Output tab as built"). It runs on the
 // service thread, between two ticks, in an open and close of its own.
 enum class SidOutTestKind : std::uint8_t {
-    Status,  // the row's Test: open the unit, read its status, close. No sound
-    Tone     // a socket's Test: about a second of one note there, then the silence
+    Status,    // the row's Test: open the unit, read its status, close. No sound
+    Tone,      // a socket's Test: about a second of one note there, then the silence
+    Calibrate  // the editor's Measure: minutes of delays alone, timed. No sound
 };
 
 struct SidOutTest {
@@ -125,9 +127,21 @@ struct SidOutTest {
     std::string name;  // for the log
     std::string port;  // the unit's USB location; empty: the first unit found
     std::uint8_t socket = 0;  // Tone: 0-3
+    // Calibrate: the run's length in the unit's time; 0 takes calibrationDefaultSeconds.
+    double seconds = 0.0;
 };
 
 enum class SidOutTestState : std::uint8_t { None, Running, Passed, Failed };
+
+// A Calibrate test, as far as it got: the figure so far while it runs, the result after.
+struct SidOutCalibration {
+    double totalSeconds = 0.0;  // the run's length
+    double sentSeconds = 0.0;   // how much of it the unit was sent
+    ClockEstimate estimate;     // not valid until two package boundaries were timed
+    std::uint32_t restarts = 0; // the unit ran empty and the timing started over
+    bool cancelled = false;     // ended by cancelTest(): no result
+    bool operator==(const SidOutCalibration&) const = default;
+};
 
 // The last test, or the one that runs.
 struct SidOutTestResult {
@@ -138,6 +152,7 @@ struct SidOutTestResult {
     std::uint8_t socket = 0;
     std::string unit;     // the provider's description of the unit, when one was found
     std::string message;  // Failed: why
+    SidOutCalibration calibration;  // Calibrate
     bool operator==(const SidOutTestResult&) const = default;
 };
 
@@ -149,6 +164,11 @@ inline constexpr std::uint32_t testTonePackageCycles = 15'000;
 inline constexpr std::uint64_t testToneQueueCycles = 60'000;
 // What a tone test may take in all before it is given up (and silenced).
 inline constexpr std::int64_t testToneLimitNs = 3'000'000'000;
+// A calibration's figure so far is published this often, and logged this often.
+inline constexpr std::int64_t calibrationPublishNs = 1'000'000'000;
+inline constexpr std::int64_t calibrationLogNs = 30'000'000'000;
+// A calibration is given up when the unit's position stood still for this long.
+inline constexpr std::int64_t calibrationStillNs = 2'000'000'000;
 
 // A copy for the UI thread.
 struct SidOutStatus {
@@ -218,7 +238,16 @@ public:
     //   and opened again afterwards, with its whole open sequence. The test opens the unit
     //   with that one socket, which resets it; then the note, the silence with $18 = 0, and
     //   the close. It goes through SidDevice::submit() like every other write.
+    // - Calibrate: refused while a tune plays. An open unit is let go of and opened again
+    //   afterwards, as for Tone. The test opens the unit with no socket (nothing is reset
+    //   or written), sends packages of one delay each for `seconds` and times the steps of
+    //   the unit's position against this clock. status().test.calibration has the figure
+    //   so far, about once a second. Until it ends the service does nothing else: no tune
+    //   reaches the unit, and a new configuration waits.
     void requestTest(const SidOutTest& test);
+    // Ends a Calibrate test that runs or waits: the queued delays are aborted, the unit is
+    // closed, and the result is Failed with `calibration.cancelled`. Nothing else is cut.
+    void cancelTest();
 
     // On quit: aborts what is queued, silences every socket with $18 = 0, waits for the
     // unit's queue to empty and closes it, within `budget`; then the thread ends and the
@@ -243,7 +272,9 @@ private:
     void endTest(bool passed, std::string message);
     DeviceResult sendAll(std::span<const DeviceOp> ops, std::int64_t deadlineNs);
     DeviceResult playTone(std::uint8_t socket);
+    DeviceResult calibrate(double seconds);
     bool quitAsked() const;
+    bool cancelAsked() const;
     void setState(ServiceState state, std::string message = {});
     void publish();
     void measure(std::int64_t nowNs);
@@ -261,6 +292,7 @@ private:
     SidOutConfig wanted_;
     bool configDirty_ = false;
     std::optional<SidOutTest> testWanted_;
+    bool testCancel_ = false;
     bool quit_ = false;
     std::int64_t quitBudgetNs_ = 0;
     SidOutStatus published_;

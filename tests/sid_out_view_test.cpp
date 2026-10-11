@@ -242,7 +242,7 @@ TEST_CASE("sid out view: the last test shows on its own entry's row")
 {
     const UsbSidDeviceSettings device = unit();
     SidOutStatus status;
-    status.test = {1, SidOutTestState::Running, SidOutTestKind::Status, device.id, 0, {}, {}};
+    status.test = {1, SidOutTestState::Running, SidOutTestKind::Status, device.id, 0, {}, {}, {}};
     UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Off, {}, &status);
     CHECK(row.test == "Test: reading the status...");
     CHECK(row.testRunning);
@@ -265,7 +265,7 @@ TEST_CASE("sid out view: the last test shows on its own entry's row")
     status.test.message.clear();
     CHECK(describeUsbSidRow(device, UsbSidRole::Off, {}, &status).test == "Test failed.");
 
-    status.test = {2, SidOutTestState::Running, SidOutTestKind::Tone, device.id, 3, {}, {}};
+    status.test = {2, SidOutTestState::Running, SidOutTestKind::Tone, device.id, 3, {}, {}, {}};
     CHECK(describeUsbSidRow(device, UsbSidRole::Off, {}, &status).test
           == "Socket 4 test: playing a tone...");
     status.test.state = SidOutTestState::Passed;
@@ -282,6 +282,102 @@ TEST_CASE("sid out view: the last test shows on its own entry's row")
     row = describeUsbSidRow(other, UsbSidRole::Off, {}, &status);
     CHECK(row.test.empty());
     CHECK_FALSE(row.testFailed);
+}
+
+TEST_CASE("sid out view: a clock measurement says how far it is, then the figure with its bound")
+{
+    const UsbSidDeviceSettings device = unit();
+    SidOutStatus status;
+    sidout::SidOutTestResult& test = status.test;
+    test = {1, SidOutTestState::Running, SidOutTestKind::Calibrate, device.id, 0, {}, {}, {}};
+    test.calibration.totalSeconds = 180.0;
+    test.calibration.sentSeconds = 0.6;
+    UsbSidCalibrationText text = describeCalibration(test);
+    CHECK(text.text == "Measuring the clock: 1 of 180 s.");
+    CHECK(text.running);
+    CHECK_FALSE(text.failed);
+    CHECK_FALSE(text.offer);
+    CHECK(text.progress == doctest::Approx(0.6 / 180.0));
+
+    test.calibration.sentSeconds = 45.0;
+    test.calibration.estimate = {true, 999'954.2, -45.8, 71.2, 44.9, 44'900'000};
+    text = describeCalibration(test);
+    CHECK(text.text == "Measuring the clock: 45 of 180 s. So far -46 ppm, good to 72 ppm.");
+    CHECK(text.progress == doctest::Approx(0.25));
+    CHECK_FALSE(text.offer);  // nothing is offered before the end
+    // The row says the same, and counts as a running test.
+    UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Off, {}, &status);
+    CHECK(row.test == text.text);
+    CHECK(row.testRunning);
+    CHECK(row.calibration == text);
+
+    // Done: the figure, rounded to a whole ppm, and its bound rounded up.
+    test.state = SidOutTestState::Passed;
+    test.calibration.sentSeconds = 180.0;
+    test.calibration.estimate = {true, 999'954.2, -45.8, 17.1, 179.93, 179'925'000};
+    text = describeCalibration(test);
+    CHECK(text.text == "Measured -46 ppm against 1 MHz, good to 18 ppm (180 s timed, against this "
+                       "computer's clock).");
+    CHECK(text.offer == std::optional<std::int32_t>(-46));
+    CHECK_FALSE(text.running);
+    CHECK_FALSE(text.failed);
+    row = describeUsbSidRow(device, UsbSidRole::Off, {}, &status);
+    CHECK(row.test == text.text);
+    CHECK_FALSE(row.testFailed);
+    CHECK_FALSE(row.testRunning);
+
+    // A bound worse than 50 ppm: shown, not offered.
+    test.calibration.estimate.boundPpm = 50.0;
+    CHECK(describeCalibration(test).offer == std::optional<std::int32_t>(-46));
+    test.calibration.estimate.boundPpm = 50.01;
+    test.calibration.estimate.ppm = 560.4;
+    text = describeCalibration(test);
+    CHECK(text.text == "Measured +560 ppm against 1 MHz, but only good to 51 ppm: too rough to "
+                       "store (50 ppm or better is). Measure again.");
+    CHECK_FALSE(text.offer);
+    CHECK_FALSE(text.failed);
+    test.calibration.restarts = 2;
+    CHECK(describeCalibration(test).text.ends_with(
+        "Measure again. The computer fell behind during the run, and the timing started over "
+        "from there."));
+    test.calibration.restarts = 0;
+
+    // Nothing a crystal does: not offered, whatever its bound.
+    test.calibration.estimate.ppm = -1995.0;
+    test.calibration.estimate.boundPpm = 4.0;
+    CHECK(describeCalibration(test).offer == std::optional<std::int32_t>(-1995));
+    test.calibration.estimate.boundPpm = 6.0;
+    text = describeCalibration(test);
+    CHECK(text.text == "Measured -1995 ppm, good to 6 ppm: outside the 2000 ppm a clock offset "
+                       "can be, so it isn't offered.");
+    CHECK_FALSE(text.offer);
+    CHECK(text.failed);
+
+    // Cancelled, refused, failed.
+    test.state = SidOutTestState::Failed;
+    test.message = "cancelled";
+    test.calibration.cancelled = true;
+    text = describeCalibration(test);
+    CHECK(text.text == "Clock measurement cancelled: nothing to store.");
+    CHECK_FALSE(text.failed);
+    CHECK_FALSE(text.offer);
+    CHECK_FALSE(describeUsbSidRow(device, UsbSidRole::Off, {}, &status).testFailed);
+    test.calibration = {};
+    test.message = "a tune is playing: stop it first";
+    text = describeCalibration(test);
+    CHECK(text.text == "Clock measurement failed: a tune is playing: stop it first.");
+    CHECK(text.failed);
+    CHECK(describeUsbSidRow(device, UsbSidRole::Off, {}, &status).testFailed);
+    test.message.clear();
+    CHECK(describeCalibration(test).text == "Clock measurement failed.");
+
+    // Another kind of test is no measurement, and another entry's isn't this row's.
+    test.kind = SidOutTestKind::Status;
+    CHECK(describeCalibration(test) == UsbSidCalibrationText{});
+    test.kind = SidOutTestKind::Calibrate;
+    UsbSidDeviceSettings other = unit();
+    other.id = "cafe0009";
+    CHECK(describeUsbSidRow(other, UsbSidRole::Off, {}, &status).calibration == UsbSidCalibrationText{});
 }
 
 TEST_CASE("sid out view: new entries and newly fitted SIDs get ids nobody has")

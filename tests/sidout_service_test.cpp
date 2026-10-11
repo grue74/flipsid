@@ -1438,6 +1438,259 @@ TEST_CASE("sidout: service: no socket Test while a tune plays")
     CHECK(r.bench().locked([&] { return r.bench().closes; }) == 0);
 }
 
+// --- Pitch and calibration (#311) ---------------------------------------------------------
+
+sidout::SidOutTest calibrateTest(double seconds)
+{
+    sidout::SidOutTest test = statusTest();
+    test.kind = sidout::SidOutTestKind::Calibrate;
+    test.seconds = seconds;
+    return test;
+}
+
+TEST_CASE("sidout: service: a new pitch mode applies mid-tune, without a reopen")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    // A unit clocked at twice a PAL C64, so that the correction is plain to see: it halves
+    // every frequency, and the sweep's high byte $08 becomes $04.
+    constexpr double twicePal = 2.0 * 17'734'475.0 / 18.0;
+    bench.onService([](SimDevice& sim) { sim.rateHz = twicePal; });
+    SidOutConfig config = rawConfig();
+    config.scheduler.deviceHz = twicePal;
+    // Raw: the tune's own values.
+    startSweep(r, config);
+    CHECK(bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(0x08));
+    std::uint32_t epoch = r.service().status().scheduler.epoch;
+
+    // Corrected: the tune starts over where it is heard, as a new epoch.
+    config.scheduler.pitch = sidout::PitchMode::Corrected;
+    r.service().setConfig(config);
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(0x04);
+    }));
+    CHECK(bench.locked([&] { return bench.opens; }) == 1);
+    CHECK(bench.locked([&] { return bench.closes; }) == 0);
+    CHECK(r.service().status().opens == 1);
+    CHECK(r.player().snapshot().state == PlayState::Playing);
+
+    // Another clock offset alone does the same.
+    epoch = r.service().status().scheduler.epoch;
+    config.scheduler.deviceHz = twicePal * (1.0 - 46e-6);
+    r.service().setConfig(config);
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    CHECK(bench.locked([&] { return bench.opens; }) == 1);
+
+    // And back to raw.
+    epoch = r.service().status().scheduler.epoch;
+    config.scheduler.pitch = sidout::PitchMode::Raw;
+    r.service().setConfig(config);
+    REQUIRE(waitForEpochPlaying(r, epoch));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return bench.lastValue(0, regFreqHi1) == std::optional<std::uint8_t>(0x08);
+    }));
+    CHECK(bench.locked([&] { return bench.opens; }) == 1);
+    CHECK(bench.locked([&] { return bench.closes; }) == 0);
+    r.service().shutdown();
+    CHECK(bench.sim.floorViolations == 0);
+}
+
+TEST_CASE("sidout: service: a calibration sends delays alone and gives the unit's clock with its bound")
+{
+    ServiceRig r;
+    r.bench.sim.rateHz = 1'000'400.0;
+    r.service.start();
+    // No unit: said so, and nothing is opened.
+    r.service.requestTest(calibrateTest(1.5));
+    CHECK(waitForTest(r, 1).message == "not connected");
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 0);
+
+    r.bench.locked([&] { r.bench.presence = UnitPresence::Present; return 0; });
+    r.service.requestTest(calibrateTest(1.5));
+    // While it runs the status has the run's length and how far it is.
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.state == sidout::SidOutTestState::Running
+               && status.test.calibration.totalSeconds == 1.5;
+    }));
+    CHECK(r.service.status().test.kind == sidout::SidOutTestKind::Calibrate);
+    const sidout::SidOutTestResult result = waitForTest(r, 2);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    CHECK(result.message.empty());
+    CHECK(result.id == "cafe0002");
+    CHECK(result.unit == "Simulated 4U, USB 0-1");
+    const sidout::SidOutCalibration& run = result.calibration;
+    CHECK_FALSE(run.cancelled);
+    CHECK(run.totalSeconds == 1.5);
+    CHECK(run.sentSeconds == 1.5);
+    REQUIRE(run.estimate.valid);
+    // The simulated unit runs on the service's own clock, so the bound must hold whatever
+    // the machine was doing; over 1.5 s it is far too wide to store.
+    CHECK(std::abs(run.estimate.ppm - 400.0) <= run.estimate.boundPpm);
+    CHECK(run.estimate.boundPpm > sidout::calibrationMaxBoundPpm);
+    CHECK_FALSE(sidout::calibrationStorable(run.estimate));
+
+    // Opened with no socket, so nothing was reset; 100 packages of one delay; closed with
+    // an empty queue. The entry isn't ticked: the service stays as it was.
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 1);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{});
+    CHECK(r.service.status().state == ServiceState::Inactive);
+    CHECK(r.service.status().opens == 0);
+    r.service.shutdown();
+    CHECK(r.bench.executed().empty());
+    CHECK(r.bench.sim.writesExecuted == 0);
+    CHECK(r.bench.sim.packagesSent == 100);
+    CHECK(r.bench.sim.longestPackage == sidout::calibrationPackageCycles);
+    CHECK(r.bench.sim.aborts == 0);
+    CHECK(r.bench.sim.floorViolations == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+    CHECK_FALSE(r.bench.sim.hasUnsent());
+    r.bench.simNow = steadyNs() + 1'000'000'000;
+    CHECK(r.bench.sim.inUnit() == 0);
+}
+
+TEST_CASE("sidout: service: a calibration is cancelled at once, and a quit ends it too")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+
+    // A cancel with nothing running is no cancel of what comes next.
+    r.service.cancelTest();
+    r.service.requestTest(calibrateTest(0.3));
+    CHECK(waitForTest(r, 1).state == sidout::SidOutTestState::Passed);
+
+    r.service.requestTest(calibrateTest(600.0));
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.serial == 2 && status.test.calibration.totalSeconds == 600.0;
+    }));
+    std::this_thread::sleep_for(100ms);
+    auto before = std::chrono::steady_clock::now();
+    r.service.cancelTest();
+    sidout::SidOutTestResult result = waitForTest(r, 2);
+    CHECK(std::chrono::steady_clock::now() - before < 1s);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "cancelled");
+    CHECK(result.calibration.cancelled);
+    CHECK(result.calibration.sentSeconds < 5.0);
+    // What was queued was dropped, and the unit closed: nothing plays on in it.
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 2);
+    std::uint64_t aborts = 0;
+    unsigned inUnit = 99;
+    bool ready = true;
+    r.bench.onService([&](SimDevice& sim) {
+        aborts = sim.aborts;
+        inUnit = sim.inUnit();
+        ready = sim.ready();
+    });
+    CHECK(aborts == 1);
+    CHECK(inUnit == 0);
+    CHECK_FALSE(ready);
+
+    // A quit mid-run: inside the budget.
+    r.service.requestTest(calibrateTest(600.0));
+    REQUIRE(r.waitFor([](const SidOutStatus& status) {
+        return status.test.serial == 3 && status.test.calibration.totalSeconds == 600.0;
+    }));
+    before = std::chrono::steady_clock::now();
+    r.service.shutdown();
+    CHECK(std::chrono::steady_clock::now() - before < sidout::sidOutShutdownBudget);
+    result = r.service.status().test;
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.calibration.cancelled);
+    CHECK(r.bench.sim.aborts == 2);
+    CHECK(r.bench.sim.writesExecuted == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+    CHECK(r.bench.executed().empty());
+}
+
+TEST_CASE("sidout: service: a calibration gives up on a unit that doesn't get on")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.bench.sim.holdBusy = true;  // it takes no package
+    r.service.start();
+    const auto before = std::chrono::steady_clock::now();
+    r.service.requestTest(calibrateTest(600.0));
+    const sidout::SidOutTestResult result = waitForTest(r, 1);
+    const auto took = std::chrono::steady_clock::now() - before;
+    CHECK(took >= 2s);
+    CHECK(took < 5s);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "the unit stopped taking or playing the delays");
+    CHECK_FALSE(result.calibration.cancelled);
+    CHECK_FALSE(result.calibration.estimate.valid);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 1);
+    r.service.shutdown();
+    CHECK(r.bench.sim.packagesSent == 0);
+    CHECK_FALSE(r.bench.sim.ready());
+    CHECK_FALSE(r.bench.sim.hasUnsent());
+}
+
+TEST_CASE("sidout: service: a calibration borrows the ticked entry's idle unit and gives it back")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+
+    sidout::SidOutTest test = calibrateTest(0.5);
+    test.id = "cafe0001";
+    r.service.requestTest(test);
+    const sidout::SidOutTestResult result = waitForTest(r, 1);
+    CHECK(result.state == sidout::SidOutTestState::Passed);
+    // Let go of in silence, opened with no socket for the run, then opened again with the
+    // entry's own sockets.
+    REQUIRE(r.waitFor([](const SidOutStatus& status) { return status.opens == 2; }));
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == 3);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 2);
+    CHECK(r.bench.locked([&] { return r.bench.lastMask; }) == sidout::SocketMask{true, true, false, false});
+    r.service.shutdown();
+    checkSilent(r.bench);
+}
+
+TEST_CASE("sidout: service: no calibration while a tune plays")
+{
+    PlayingRig r;
+    SidOutService& service = r.service();
+    service.setConfig(activeConfig());
+    REQUIRE(service.waitForState(ServiceState::Ready, 5s));
+    r.player().load(makeSweepPsid());
+    REQUIRE(service.waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitForWrites(0, 0x00, 10));
+
+    sidout::SidOutTest test = calibrateTest(0.5);
+    test.id = "cafe0001";
+    service.requestTest(test);
+    const sidout::SidOutTestResult result = waitForTest(r.s, 1);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == "a tune is playing: stop it first");
+    CHECK_FALSE(result.calibration.cancelled);
+    CHECK_FALSE(result.calibration.estimate.valid);
+    // The tune was left alone.
+    CHECK(service.status().state == ServiceState::Playing);
+    CHECK(r.bench().locked([&] { return r.bench().opens; }) == 1);
+    CHECK(r.bench().locked([&] { return r.bench().closes; }) == 0);
+
+    // Paused, the unit is silent and can be measured; the tune then goes on.
+    r.player().pause();
+    REQUIRE(r.s.waitFor([](const SidOutStatus& s) {
+        return s.state == ServiceState::Ready && s.scheduler.state == SchedulerState::Held;
+    }));
+    service.requestTest(test);
+    CHECK(waitForTest(r.s, 2).state == sidout::SidOutTestState::Passed);
+    REQUIRE(r.s.waitFor([](const SidOutStatus& status) { return status.opens == 2; }));
+    const std::size_t mark = writesSoFar(r.bench());
+    r.player().play();
+    REQUIRE(service.waitForState(ServiceState::Playing, 10s));
+    REQUIRE(r.s.waitFor([&](const SidOutStatus&) {
+        return sweepValues(writesSince(r.bench(), mark, 0)).size() >= 10;
+    }));
+}
+
 TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration")
 {
     UsbSidDeviceSettings first;
@@ -1480,6 +1733,21 @@ TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration"
     CHECK(choice.config.scheduler.deviceHz == doctest::Approx(999'718.0));
     CHECK(choice.config.scheduler.pitch == sidout::PitchMode::Raw);
     CHECK(choice.notDriven == std::vector<std::string>{"HardSID 4U"});
+
+    // The pitch option and the clock offset, each way; an offset out of range is kept in.
+    first.pitch = UsbSidPitch::Corrected;
+    first.clockPpm = -46;
+    choice = chooseSidOut({first});
+    CHECK(choice.config.scheduler.pitch == sidout::PitchMode::Corrected);
+    CHECK(choice.config.scheduler.deviceHz == doctest::Approx(999'954.0));
+    first.clockPpm = 560;
+    CHECK(sidOutConfigOf(first).scheduler.deviceHz == doctest::Approx(1'000'560.0));
+    first.clockPpm = 99'999;
+    CHECK(sidOutConfigOf(first).scheduler.deviceHz == doctest::Approx(1'002'000.0));
+    first.clockPpm = -99'999;
+    CHECK(sidOutConfigOf(first).scheduler.deviceHz == doctest::Approx(998'000.0));
+    // Another offset or pitch mode is another configuration: the service takes it.
+    CHECK_FALSE(sidOutConfigOf(first) == choice.config);
 }
 
 } // namespace
