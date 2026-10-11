@@ -178,6 +178,28 @@ bool registryNumber(io_service_t service, CFStringRef key, SInt32& value)
     return ok;
 }
 
+// Who has the device open, as the registry entry says ("pid 71004, flipSID"); empty when
+// nobody has, or the property isn't there. A registry read: nothing goes to the device.
+// Seen for another flipSID holding the unit (bring-up run 23); other holders weren't.
+std::string registryOwner(io_service_t service)
+{
+    std::string owner;
+    CFTypeRef property = IORegistryEntryCreateCFProperty(service, CFSTR("UsbExclusiveOwner"),
+                                                         kCFAllocatorDefault, 0);
+    if (!property) {
+        return owner;
+    }
+    if (CFGetTypeID(property) == CFStringGetTypeID()) {
+        char buffer[128] = {};
+        if (CFStringGetCString(static_cast<CFStringRef>(property), buffer, sizeof(buffer),
+                               kCFStringEncodingUTF8)) {
+            owner = buffer;
+        }
+    }
+    CFRelease(property);
+    return owner;
+}
+
 // From the registry, so that no plug-in is made for the other devices on the bus.
 bool isHardSid(io_service_t service)
 {
@@ -297,9 +319,12 @@ public:
     IokitTransport(const IokitTransport&) = delete;
     IokitTransport& operator=(const IokitTransport&) = delete;
 
+    std::string exclusiveOwner() const override { return owner_; }
+
     UsbResult open() override
     {
         close();
+        owner_.clear();
         const io_iterator_t iterator = matchUsbDevices();
         if (iterator == IO_OBJECT_NULL) {
             return UsbResult::NotFound;
@@ -312,6 +337,8 @@ public:
             const bool wanted = device && describe(service, device, info)
                                 && isSupportedProduct(info.productId)
                                 && (location_.empty() || info.location() == location_);
+            // Before the open, which makes us the owner: who has it now, for a refusal.
+            std::string owner = wanted ? registryOwner(service) : std::string();
             IOObjectRelease(service);
             if (!wanted) {
                 if (device) {
@@ -330,6 +357,7 @@ public:
                 info_ = info;
             } else {
                 (*device)->Release(device);
+                owner_ = std::move(owner);
             }
             break;
         }
@@ -546,6 +574,7 @@ private:
     }
 
     std::string location_;
+    std::string owner_;  // of the last open() that was refused
     UsbDeviceInfo info_;
     IOUSBDeviceInterface182** device_ = nullptr;
     IOUSBInterfaceInterface190** interface_ = nullptr;

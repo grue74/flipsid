@@ -184,7 +184,7 @@ What happens, with the log's lines (all start with `sid out:`):
 | The row is ticked while a tune plays | The tune joins where it is heard, within about 60 ms | `tune N: ...`, `scheduler ... -> playing` |
 | Unplugged | Not connected; the emulation plays on. Plugged in again: the open sequence, and the tune joins where it is | `the unit was unplugged`, `not connected`, `opening`, ... |
 | The unit stops answering | Failed. Reopened after 250 ms, 1 s and 4 s, then only after a re-plug or at the next tune start | `lost the unit: ...`, `failed: not responding: switch the HardSID off and on` |
-| Another program has it | In use; tried again at the next tune start | `in use: another program has the unit` |
+| Another program has it | In use, naming it on macOS; tried again at the next tune start | `in use: in use by flipSID (pid 71004)`, or `in use: another program has the unit` |
 | Quit | Abort, silence on all four sockets with `$18 = 0`, the wait for the queue (about 45 ms), close | `quitting (...)`, `closed ..., every socket silent with $18 = 0 (45 ms)` |
 
 If the last line reads `closed ... WITHOUT a confirmed silence`, or a note still sounds

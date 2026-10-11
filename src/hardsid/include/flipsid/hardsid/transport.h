@@ -71,7 +71,15 @@ public:
                                unsigned timeoutMs) = 0;
     // Releases the interface and closes the unit. Safe when nothing is open.
     virtual void close() noexcept = 0;
+    // After an open() that was refused: who has the unit, as the system names it (macOS:
+    // the registry's "UsbExclusiveOwner", e.g. "pid 71004, flipSID"). Empty when the
+    // system doesn't say, and after an open() that worked.
+    virtual std::string exclusiveOwner() const { return {}; }
 };
+
+// "flipSID (pid 71004)" from the registry's "pid 71004, flipSID"; any other text as it
+// is, without control characters and cut at 64 bytes; empty for nothing.
+std::string exclusiveOwnerText(std::string_view registryValue);
 
 // --- Enumeration ------------------------------------------------------------------------
 

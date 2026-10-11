@@ -478,6 +478,62 @@ TEST_CASE("hardsid: device: the claim step alone sends nothing")
     CHECK(device.waitEmpty(10) == DeviceResult::NotOpen);
 }
 
+// A unit another program has open, as macOS shows it: the open itself is refused, and the
+// registry names the owner.
+class OwnedTransport final : public hardsid::UsbTransport {
+public:
+    std::string owner;
+    int closes = 0;
+    UsbResult open() override { return UsbResult::Access; }
+    UsbResult configuration(int&) override { return UsbResult::Gone; }
+    UsbResult setConfiguration(int) override { return UsbResult::Gone; }
+    UsbResult claim(int) override { return UsbResult::Gone; }
+    UsbTransfer bulkOut(std::uint8_t, std::span<const std::uint8_t>, unsigned) override
+    {
+        return {UsbResult::Gone, 0};
+    }
+    UsbTransfer bulkIn(std::uint8_t, std::span<std::uint8_t>, unsigned) override
+    {
+        return {UsbResult::Gone, 0};
+    }
+    void close() noexcept override { ++closes; }
+    std::string exclusiveOwner() const override { return owner; }
+};
+
+TEST_CASE("hardsid: device: an open refused with an owner named means in use, not a failure")
+{
+    OwnedTransport usb;
+    usb.owner = "pid 71004, flipSID";
+    HardSidDevice device(usb);
+    CHECK(device.open({}) == DeviceResult::InUse);
+    CHECK(device.state() == DeviceState::InUse);
+    CHECK(device.lastUsbResult() == UsbResult::Access);
+
+    // No owner named: a missing permission, as before.
+    usb.owner.clear();
+    CHECK(device.open({}) == DeviceResult::Failed);
+    CHECK(device.failure() == DeviceFailure::OpenRefused);
+}
+
+TEST_CASE("hardsid: the owner of a unit in use, as the row says it")
+{
+    using hardsid::exclusiveOwnerText;
+    CHECK(exclusiveOwnerText("pid 71004, flipSID") == "flipSID (pid 71004)");
+    CHECK(exclusiveOwnerText("pid 7, Google Chrome Helper") == "Google Chrome Helper (pid 7)");
+    CHECK(exclusiveOwnerText("  pid 12, x  ") == "x (pid 12)");
+    // A kernel driver, or a form we don't know: as it is.
+    CHECK(exclusiveOwnerText("AppleUSB20Hub") == "AppleUSB20Hub");
+    CHECK(exclusiveOwnerText("pid abc, flipSID") == "pid abc, flipSID");
+    CHECK(exclusiveOwnerText("pid 71004") == "pid 71004");
+    CHECK(exclusiveOwnerText("pid 71004, ") == "pid 71004,");
+    CHECK(exclusiveOwnerText("pid , flipSID") == "pid , flipSID");
+    // Nothing, and what mustn't reach a log line or a row.
+    CHECK(exclusiveOwnerText("").empty());
+    CHECK(exclusiveOwnerText("   ").empty());
+    CHECK(exclusiveOwnerText("pid 1, a\nb\x7f") == "ab (pid 1)");
+    CHECK(exclusiveOwnerText(std::string(200, 'x')).size() == 64);
+}
+
 TEST_CASE("hardsid: device: a refused claim means in use and isn't retried")
 {
     for (const UsbResult refusal : {UsbResult::Access, UsbResult::Busy}) {

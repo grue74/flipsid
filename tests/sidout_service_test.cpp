@@ -64,6 +64,7 @@ struct Bench {
     UnitPresence presence = UnitPresence::Absent;
     sidout::ProviderEvents events;
     bool startFails = false;
+    std::string owner;  // who the provider says has a unit in use
     int starts = 0;
     int stops = 0;
     int finds = 0;
@@ -239,6 +240,11 @@ public:
         return unit;
     }
     std::string failureText() override { return "the simulated unit said no"; }
+    std::string inUseText() override
+    {
+        std::lock_guard lock(bench_.mutex);
+        return bench_.owner.empty() ? std::string() : "in use by " + bench_.owner;
+    }
     sidout::ProviderEvents wait(std::int64_t timeoutNs) override
     {
         std::unique_lock lock(bench_.mutex);
@@ -420,6 +426,18 @@ TEST_CASE("sidout: service: without a unit it waits for one, and opens it when i
     CHECK(r.bench.stops == 1);
     CHECK_FALSE(r.bench.sim.ready());
     checkSilent(r.bench);
+}
+
+TEST_CASE("sidout: service: a unit in use names its owner when the driver can")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.bench.openResult = DeviceResult::InUse;
+    r.bench.owner = "flipSID (pid 71004)";
+    r.service.start();
+    r.service.setConfig(activeConfig());
+    REQUIRE(r.service.waitForState(ServiceState::InUse, 5s));
+    CHECK(r.service.status().message == "in use by flipSID (pid 71004)");
 }
 
 TEST_CASE("sidout: service: a unit in use or failing is tried again on events and a short backoff")
@@ -1190,9 +1208,15 @@ TEST_CASE("sidout: service: a row's Test opens an unticked entry's unit, reads i
     result = waitForTest(r, 3);
     CHECK(result.state == sidout::SidOutTestState::Failed);
     CHECK(result.message == "another program has the unit");
-    r.bench.locked([&] { r.bench.openResult = DeviceResult::Failed; return 0; });
+    // The owner, when the driver can name it.
+    r.bench.locked([&] { r.bench.owner = "flipSID (pid 71004)"; return 0; });
     r.service.requestTest(statusTest());
     result = waitForTest(r, 4);
+    CHECK(result.message == "in use by flipSID (pid 71004)");
+    r.bench.locked([&] { r.bench.owner.clear(); return 0; });
+    r.bench.locked([&] { r.bench.openResult = DeviceResult::Failed; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 5);
     CHECK(result.state == sidout::SidOutTestState::Failed);
     CHECK(result.message == "the simulated unit said no");
     r.bench.locked([&] {
@@ -1201,7 +1225,7 @@ TEST_CASE("sidout: service: a row's Test opens an unticked entry's unit, reads i
         return 0;
     });
     r.service.requestTest(statusTest());
-    result = waitForTest(r, 5);
+    result = waitForTest(r, 6);
     CHECK(result.state == sidout::SidOutTestState::Failed);
     CHECK(result.message == "Simulated Uno, USB 0-1 isn't supported yet");
 

@@ -416,7 +416,7 @@ void SidOutService::tryOpen()
     device_->close();
     if (result == DeviceResult::InUse) {
         // Not retried by time: when the entry is ticked again, on a re-plug, at a tune start.
-        setState(ServiceState::InUse, "another program has the unit");
+        setState(ServiceState::InUse, inUseMessage());
         return;
     }
     if (result == DeviceResult::Gone) {
@@ -426,6 +426,13 @@ void SidOutService::tryOpen()
         setState(ServiceState::Failed, why.empty() ? std::string(resultName(result)) : std::move(why));
     }
     retryLater(nowNs);
+}
+
+// Who has the unit when the driver can say ("in use by flipSID (pid 71004)").
+std::string SidOutService::inUseMessage()
+{
+    std::string text = provider_->inUseText();
+    return text.empty() ? std::string("another program has the unit") : text;
 }
 
 void SidOutService::tickDevice(std::int64_t nowNs)
@@ -464,7 +471,7 @@ void SidOutService::deviceLost(std::int64_t nowNs)
     logWarn("sid out: lost the unit: %s (%s)", why.empty() ? "no reason given" : why.c_str(),
             wedged ? "its queue stood still" : resultName(result));
     if (result == DeviceResult::InUse) {
-        setState(ServiceState::InUse, "another program has the unit");
+        setState(ServiceState::InUse, inUseMessage());
         return;
     }
     setState(ServiceState::Failed, why.empty() ? std::string(resultName(result)) : std::move(why));
@@ -637,7 +644,7 @@ void SidOutService::runTest(const SidOutTest& test)
     }
     std::string why;
     if (result == DeviceResult::InUse) {
-        why = "another program has the unit";
+        why = inUseMessage();
     } else if (result == DeviceResult::Gone) {
         why = "not connected";
     } else if (result != DeviceResult::Ok) {

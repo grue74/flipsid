@@ -99,6 +99,13 @@ public:
         return unit;
     }
 
+    std::string inUseText() override
+    {
+        const std::string owner =
+            transport_ ? exclusiveOwnerText(transport_->exclusiveOwner()) : std::string();
+        return owner.empty() ? owner : "in use by " + owner;
+    }
+
     std::string failureText() override
     {
         if (!device_) {

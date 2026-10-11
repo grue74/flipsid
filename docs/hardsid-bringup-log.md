@@ -623,3 +623,33 @@ the user on a 6581.
   the Release build; a Compare with a profile of the other chip model on a unit that has
   both models set (sockets 3 and 4 are "not used" in the scratch entry); a tune change
   from a playlist; a 3SID tune.
+
+## Run 23 — 2026-10-11 — a unit another program has: who the refusal names
+
+- **What is new**: on macOS a refused `USBDeviceOpen` now reads the device's registry
+  property `UsbExclusiveOwner` (a registry read on the service matched anyway; no new
+  call on the device or an interface, no pipe query) and reports In use with the owner.
+  `ioreg` shows `"UsbExclusiveOwner" = "pid 71004, flipSID"` right now: the user's own
+  flipSID has the unit, which this run must not disturb.
+- **Plan**: the Debug build, the scratch settings, Commando. `usbsid:check` (the row's
+  Test of the unticked entry), then `usbsid:on`, `usbsid:off`, `quit`. Our open is
+  refused each time, so nothing is sent to the unit; the other program is never
+  signalled.
+- **Expect**: `test failed: in use by flipSID (pid 71004)` and `in use: in use by flipSID
+  (pid 71004)`, where it read "the system refused to open the unit (USB: access denied)"
+  before. The owner unchanged in `ioreg` afterwards.
+- **Risk**: low: a second program's refused open, as in checklist step 3.
+- **Result** (03:10): PASS. The row's Test: `test failed: in use by flipSID (pid
+  71004)`, 4 ms after it started. The tick: `opening`, then `in use: in use by flipSID
+  (pid 71004)` in under 1 ms. Nothing was sent to the unit; `ioreg` shows the same
+  owner afterwards and the other flipSID still runs. So the registry read is verified
+  for this case (another flipSID, macOS 26.6.2); what the property reads for a browser
+  or another kind of holder wasn't seen.
+
+## Run 23 — 2026-10-11 — the "in use by" message, with the user's flipSID holding the unit
+
+- **What is new**: a registry read of `UsbExclusiveOwner` when the open is refused (no
+  call on the device). **Plan**: Debug build, scratch settings, `usbsid:check` only,
+  then `quit`. **Expect**: "in use by flipSID (pid N)"; the other app undisturbed.
+- **Result**: PASS. "test failed: in use by flipSID (pid 71004)" 4 ms after the test
+  started; the owner was unchanged before and after.

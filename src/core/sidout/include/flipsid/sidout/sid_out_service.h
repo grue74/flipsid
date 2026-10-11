@@ -78,6 +78,9 @@ public:
     virtual UnitInfo find(std::string_view port) = 0;
     // Why the device's last open() or call failed, in English, for the log and the row.
     virtual std::string failureText() = 0;
+    // After an open() that gave InUse: who has the unit, when the system says, as "in use
+    // by flipSID (pid 71004)". Empty otherwise: the service then says "another program".
+    virtual std::string inUseText() { return {}; }
 
     // Blocks for up to `timeoutNs`, or until wake(), or until a unit comes or goes.
     virtual ProviderEvents wait(std::int64_t timeoutNs) = 0;
@@ -231,6 +234,7 @@ private:
     void applyConfig(const SidOutConfig& config);
     void tryOpen();
     void retryLater(std::int64_t nowNs);
+    std::string inUseMessage();
     void tickDevice(std::int64_t nowNs);
     void deviceLost(std::int64_t nowNs);
     void closeDevice(std::int64_t deadlineNs);
