@@ -15,6 +15,8 @@ DESIGN section before starting a task.
 - HardSID 4U output (DESIGN §7.3): IOKit directly on macOS, libusb 1.0.30 on Linux and
   Windows. Never libusb on macOS: its interface claim panics the kernel there.
 - yyjson for JSON, libebur128 for loudness, libFLAC (recording), bundled `sidid.cfg`.
+- libarchive 3.8.9 (7z reader only) with liblzma from xz 5.8.4, for unpacking HVSC's
+  releases (DESIGN §8.1). HVSC is downloaded over plain HTTP with our own client.
 - License: **GPL-2.0-or-later**.
 - Minimum OS: Windows 10, macOS 11 (universal binary), Linux distros from ~2020.
 
@@ -49,7 +51,7 @@ DESIGN section before starting a task.
   functions and variables, `snake_case` file names, and `namespace flipsid`.
 - Modules live under `src/` as static libraries (core/player, core/library,
   core/songlengths, core/profiles, core/playlist, core/sidstate, core/output, core/sidout,
-  hardsid, ultimate,
+  hardsid, hvsc, ultimate,
   recording, visuals, ui, platform), plus `apps/flipsid`. Keep
   UI code out of core libraries.
 - Tunes are identified by **HVSC MD5** (+ subtune), and paths are only hints.

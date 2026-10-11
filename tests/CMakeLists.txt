@@ -87,6 +87,7 @@ add_executable(flipsid_tests
     platform_power_test.cpp
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
+    hvsc_unpack_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE
@@ -114,6 +115,7 @@ target_link_libraries(flipsid_tests PRIVATE
     flipsid::ultimate
     flipsid::sidout
     flipsid::hardsid
+    flipsid::hvsc
     flipsid::platform
 )
 

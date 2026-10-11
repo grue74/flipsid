@@ -60,7 +60,8 @@ ported files keep their upstream copyright headers) **[PROPOSED]**. No copyright
 line yet **[OPEN]**. A third-party notices file (SDL: zlib; ImGui, ImPlot, yyjson,
 libebur128: MIT; miniaudio: MIT-0; the fonts: OFL; the measured filter curves' credits,
 §5.7; libusb: LGPL-2.1-or-later, for the Linux and Windows builds once USB SID output
-is built, §7.3: the macOS build doesn't link it) comes with
+is built, §7.3: the macOS build doesn't link it; libarchive: BSD-2-Clause and liblzma:
+0BSD, §8.1) comes with
 packaging (M6, #243).
 
 ### 2.1 Audio output library
@@ -227,6 +228,11 @@ recording feature (§8) will need.
   scripts, with its wrapper `lib/cmake/libusb/` (#291). Since 2026-10-10 only the Linux
   and Windows builds of `flipsid::hardsid` link it: macOS uses IOKit directly (§7.3,
   §10). The library is still compiled on macOS, unused.
+  Approved for unpacking HVSC (§8.1; user decision, 2026-10-11): libarchive 3.8.9 (tag
+  `v3.8.9`, commit `27cbc78`) and xz 5.8.4 for liblzma (tag `v5.8.4`, commit `d3e650e`),
+  in `lib/libarchive/` and `lib/xz/` and in both fetch scripts, from upstream until the
+  mirrors `extlib/libarchive` and `extlib/tukaani-project-xz` have content. About 160 KB
+  per architecture for the 7z reader (§8.1).
 - Each library has one tracked wrapper `lib/cmake/<lib>/CMakeLists.txt` that defines a
   static or interface target (`ext::<lib>`). The clones in `lib/<name>/` are never modified.
 - **libsidplayfp and libresidfp use autotools**, so they get their own CMake build: their
@@ -6004,12 +6010,7 @@ replay" isn't among them any more: the running gate does it in the first version
 - **Export to WAV/FLAC** (#180): render tunes or whole playlists to files.
 - **Export to compressed formats** (#252): MP3, AAC, ALAC, AIFF or others, the formats
   TBD. Each encoder is weighed for licence and size (AAC has no free encoder on Linux).
-- **HVSC download and update** (#181): fetch HVSC and apply `#NN` update packages in the
-  app, over HTTPS from the official archives, not rsync (Windows has none, and no system
-  tools). The hvsc.brona.dk mirror serves the archives over plain HTTP too (checked
-  2026-10-08); the others redirect to HTTPS. HTTPS is proposed through the OS (WinHTTP,
-  NSURLSession; libcurl loaded at run time or static mbedTLS on Linux), not a bundled
-  TLS library (§10). Unzip is a new dependency (miniz?). **[OPEN]**
+- **HVSC download and update** (#181): the plan is §8.1. **[PROPOSED]**
 - **Per-voice mute/solo** (#258) with libsidplayfp's own `mute(sid, voice, on)`, so no
   library patch. Our reSID and Lankila builders still have to be checked for it.
 - **Research: the filter off while seeking** (#259): forward seeks fast-forward at about
@@ -6056,6 +6057,136 @@ replay" isn't among them any more: the running gate does it in the first version
     silence (cable or device problem).
   - Unattended batch runs: progress, retry on failure, a resume point, and a log of what
     was recorded.
+
+### 8.1 HVSC download and update (#181) **[PROPOSED]**
+
+A plan, 2026-10-11; nothing is built. Findings are from hvsc.brona.dk and HVSC #85 that
+day.
+
+**What HVSC publishes**
+
+| | #85 |
+|---|---|
+| Full release | `HVSC_85-all-of-them.7z`, 84.8 MB; `.rar`, 101.8 MB. **No zip since #74** |
+| Update from #84 | `HVSC_Update_85.7z`, 3.5 MB: 587 new and 43 fixed files, `DOCUMENTS/`, the script `Update85.hvs` and a Windows `update.exe` |
+| Unpacked | 376 MB, 61,324 files, under one `C64Music/` folder |
+| 7z methods | solid, 2 blocks: LZMA with a **340 MB dictionary** + BCJ2 (the SIDs), PPMd order 11 with 256 MB (the documents) |
+| Version check | `DOCUMENTS/hv_sids.txt`, 37 bytes, "Release 85" (served unpacked by hvsc.de and brona.dk) |
+| Server | `Accept-Ranges: bytes` (resuming works), HTTPS and plain HTTP |
+
+The 7z command-line tool tested the full archive in 5 s with 537 MB peak memory (an M-series
+Mac). No checksum or signature is published that we found; 7z's own CRC32 per file catches
+a broken download, not a forged one.
+
+**Decisions** (the user's, 2026-10-11, unless marked)
+
+1. **Always the full release, never the update packages.** An update means running HVSC's
+   script language (`Update85.hvs` has MOVE, REPLACE and DELETE blocks and edits of SID
+   headers: TITLE, RELEASED, SONGS, SPEED, SIDMODEL, INITPLAY) on a tree that must be
+   exactly the previous version. The full archive is 85 MB twice a year, needs no
+   interpreter, and repairs a damaged collection as a side effect.
+2. **Unpacking 7z: libarchive**, tested 2026-10-11 on the real #85 archive.
+   - **The LZMA SDK's ready-made C reader doesn't open it.** Built from SDK 25.01 with
+     PPMd on (`Z7_PPMD_SUPPORT`, off by default), it unpacks the documents block and
+     then stops with "decoder doesn't support this archive": HVSC's SID block is LZMA
+     followed by BCJ2 with BCJ2's three side streams stored raw (2 coders, 4 pack
+     streams), and the reader knows BCJ2 only in 7-Zip's standard 4-coder layout. The
+     sample reader is 91 KB.
+   - **libarchive opens it.** macOS's `bsdtar` (libarchive 3.7.4 with liblzma 5.4.3)
+     unpacked all 61,324 files in 14 s with 451 MB peak memory; Commando's MD5 matched
+     the local copy. It is BSD-2-Clause, reads the format at a high level (open, next
+     entry, read data), and would also read a zip or a tar if HVSC changed its packing
+     again, as it did at #75.
+   - The price: two dependencies, libarchive (BSD-2-Clause) and **liblzma** from xz
+     (0BSD), which its 7z reader needs for LZMA.
+   - **Size, measured 2026-10-11** (user decision the same day: go with libarchive):
+     libarchive 3.8.9 and liblzma 5.8.4 as static libraries with every option off, and a
+     test program that enables only the 7z reader, `-O2`, dead-stripped and stripped,
+     against an empty program: **+169 KB on arm64, +155 KB on x86_64** (code 97 KB,
+     tables 31 KB on arm64), so about 0.32 MB on the universal macOS binary (4.65 MB in
+     Release today). Only what the 7z reader reaches is linked: the libraries
+     themselves are 1.2 MB and 0.2 MB. Windows and Linux aren't measured. The test
+     program read #85 in full (61,326 entries, 375,754,138 bytes, as 7z lists it) in
+     6.5 s with 434 MB peak memory.
+   - **In `lib/` since 2026-10-11** (`lib/cmake/xz`, `lib/cmake/libarchive`): both are
+     built by their own CMake with everything optional off, as SDL3 is; liblzma with
+     decoders only. CMake's `FindLibLZMA` wants a built library with encoders (without
+     it libarchive turns LZMA off, and the reader says "LZMA codec is unsupported"), so
+     the wrapper gives it the answers and our `liblzma` target. libarchive's configure
+     checks add about a minute to the first configure of a build directory. Built on
+     macOS only; **Linux and Windows are unverified**.
+   - **The unpacker as built** (`src/hvsc`, `hvsc/unpack.h`): `unpackArchive(archive,
+     into, progress)` enables only the 7z reader, writes plain files and folders with
+     our own code (no links, nothing of libarchive's disk writer), refuses a name that
+     leads out of the folder (`safeEntryPath()`: absolute, `..`, a drive or stream
+     colon, control characters), and stops when the progress function says so. Progress
+     is files and bytes written and how far the reader is into the archive, which on
+     #85 only moves forward and ends at 83.9 of 84.8 MB (the headers are at the end).
+     On #85 in a Debug build: 61,324 files, 375,754,138 bytes, 22.6 s with the writing
+     and the deleting afterwards, 470 MB peak memory. Tests: `hvsc_unpack_test.cpp` on
+     an 870-byte hand-made archive packed the same way (PPMd, and LZMA with BCJ2's side
+     streams raw), a damaged and a cut one, cancelling; a real release when
+     `FLIPSID_HVSC_ARCHIVE` names one.
+   - The other route, kept as the fallback: the SDK's primitives (`LzmaDec`, `Bcj2Dec`,
+     `Ppmd7Dec`, its header parser) with a folder decoder of our own for this layout,
+     about 300 lines and 90 KB. Smaller, but it is the low-level code we'd rather not
+     own, and it breaks when HVSC's packer settings change.
+   - Out: miniz (no zip), RAR (unrar's licence isn't GPL compatible), system tools (the
+     project rules them out; Windows' and Linux's vary).
+3. **Transport: plain HTTP** (user decision, 2026-10-11: "no need to complicate with
+   https"). hvsc.brona.dk, which the official site's downloads point to (the user's
+   finding), serves the archives over plain HTTP (checked: 200 with `Content-Length`
+   and ranges). Our own HTTP client (`ultimate/http.h`, #266) does it on all three
+   platforms once it can write a body to a file, ask for a range and follow a redirect.
+   Known and accepted: nothing checks who sent the file (7z's CRCs catch damage, not
+   forgery), and the host may drop plain HTTP one day; HTTPS through the OS is the
+   answer then, not before.
+4. **The source**: hvsc.brona.dk, the address in the settings file so it can change
+   without a new build.
+5. **A first-start dialog**: "Where are your SID files?" with two ways on.
+   - **Use a folder I have**: pick an HVSC or any folder of SIDs. A folder without
+     HVSC's metadata (`DOCUMENTS/Songlengths.md5`, `STIL.txt`) gets a warning that says
+     what will be missing (song lengths, STIL texts, HVSC paths), and can be used anyway.
+   - **Download HVSC**: flipSID's own folder in the user data directory is suggested,
+     and the user can pick another.
+   - It also asks whether to **check for new HVSC releases** (ticked by default), and can
+     be skipped: the app works without a collection.
+6. **Replacing safely, and what is kept.** Before an update the window says, in these
+   words or close: everything in HVSC's own folders (`DEMOS`, `GAMES`, `MUSICIANS`,
+   `DOCUMENTS`, `update`) and HVSC's files in the root is replaced; every other folder
+   and file in the root is kept as it is. A file the user put **inside** one of HVSC's
+   folders is replaced with the rest, which the text says too. It also says how much
+   space is needed (about 850 MB at the peak for #85: old 376 + new 376 + archive 85)
+   and doesn't start without it. Steps: download to `HVSC_NN.7z.part` (resumable),
+   unpack into a temporary folder beside the target, check the file count and CRCs, then
+   swap HVSC's folders one by one (old ones renamed aside, deleted at the end). A
+   failure at any step leaves the old collection playing.
+7. **The user's data is outside the collection** already (lengths, overrides, playlists,
+   likes: found by MD5), so a new release can't lose it.
+8. **Checking for a new release**: asked at the first start (decision 5), changeable in
+   Settings. When on: at startup, at most once a week, only `hv_sids.txt` (37 bytes) is
+   fetched, and "HVSC #86 is available" shows in the status bar. A button checks on
+   demand. Nothing is downloaded without a click.
+9. **UI**: its own **HVSC updater window** (an ImGui window, File ▸ HVSC…): installed
+   version, the check, what will be replaced and kept, the space needed, progress (MB,
+   then files unpacked) and Cancel. Playing goes on meanwhile. Settings ▸ Library shows
+   the version and opens it; the empty Browser offers the first-start dialog again.
+   Afterwards the usual rescan.
+
+**Work, as tasks** (about 34 h; #181 is the umbrella)
+
+| Part | Hours |
+|---|---|
+| libarchive and liblzma in `lib/`, 7z reader only, binary size: **done on macOS**; Linux and Windows builds to check | 4 |
+| HTTP client: body to a file, ranges and resume, redirects, progress | 5 |
+| The unpacker with progress and cancel, tests on a small hand-made archive: **done** | 6 |
+| Install and replace: temporary tree, checks, swap, disk space, kept folders | 6 |
+| First-start dialog, folder check and warning, the release check and its setting | 5 |
+| Updater window, Settings line, status bar notice | 6 |
+| Hand test on the three platforms | 2 |
+
+`lib/fetch_externals` takes libarchive and xz from upstream (github.com): the `extlib`
+mirrors `libarchive` and `tukaani-project-xz` exist but were empty on 2026-10-11.
 
 ## 9. Far-future features (sparsely defined)
 
@@ -6529,9 +6660,6 @@ most worth a look. Each names the section with the details.
 
 **Build, size and platforms**
 
-- **HTTPS** (#181): the LAN client (#266) is plain HTTP. For HVSC downloads: OS-native
-  HTTPS (WinHTTP, NSURLSession, and on Linux libcurl at run time or static mbedTLS), or
-  plain HTTP from hvsc.brona.dk. **[OPEN]**
 - Size budget per architecture or per shipped file: the universal macOS binary was 5.50 MB
   in M1 and 7.80 MB on 2026-10-06 before the Lankila UI (arm64 now 3.72 MB, x86_64 about
   4.1 MB) (§2.5). **[OPEN]**
