@@ -98,10 +98,13 @@ struct OutputView {
         std::string_view statusTooltip;
         bool statusWarning = false;           // a SID on the other model, or not played
         bool statusProblem = false;           // failed, in use
-        // That menu's rows, and the editor's "Play on": Automatic, then each fitted socket.
+        // That menu's rows, and the buttons of the row's "Play on" (#334): Automatic, then
+        // each fitted socket.
         struct PlayOnChoice {
             std::uint8_t playOn = 0;          // UsbSidDeviceSettings::playOn
-            std::string_view label;
+            std::string_view label;           // the menu's: "Socket 1: 6581, R4AR 3789"
+            std::string_view button;          // "Auto", "1: 6581"
+            std::string_view tooltip;         // the button's
             bool current = false;
         };
         std::span<const PlayOnChoice> playOnChoices;
@@ -200,7 +203,7 @@ struct Commands {
         std::uint8_t socket = 0; // 0-3
     };
     std::optional<SocketTest> testUsbSidSocket; // a tone on one socket of its unit
-    // The status bar's "Play on" menu: the socket this entry's tunes play on from now on
+    // The row's "Play on" buttons and the status bar's menu: the socket this entry's tunes play on from now on
     // (0: the automatic choice), at once and kept in the settings.
     struct UsbSidPlayOn {
         std::string id;          // the entry's
@@ -509,11 +512,13 @@ private:
     void drawUsbSidRow(const OutputView& output, std::size_t index, Commands& commands);
     bool drawRemovePopup(const char* name);
     void drawUsbSidEditor(const OutputView& output, Commands& commands);
+    void drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth);
     std::string deviceSelected_;
     bool deviceScroll_ = false;        // bring the selected row into view
     std::size_t devicePageRows_ = 1;   // rows a page key moves by, from the last draw
     bool deviceEditAsked_ = false;     // Enter on the selected row
     bool deviceRemoveAsked_ = false;   // Delete on it
+    std::optional<std::uint8_t> devicePlayOnAsked_; // 0-4: the selected HardSID row's "Play on" key
     // A row was added: it is selected once the list has it (the app gives it its id).
     struct DeviceAdded {
         bool usbSid = false;
@@ -523,6 +528,7 @@ private:
     std::optional<UsbSidDeviceSettings> usbSidEdit_;
     bool usbSidEditIsNew_ = false;
     bool usbSidEditOpen_ = false; // open the popup on the next frame
+    bool usbSidDefaultsFold_ = false; // set the editor's Defaults section open or shut once
     std::array<char, 128> usbSidName_{};
     std::array<std::array<char, 64>, usbSidSockets> usbSidSocketNames_{}; // each SID's own
     // The Ultimate device editor: the device being added or edited.

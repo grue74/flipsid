@@ -11,6 +11,7 @@
 
 #include <array>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace flipsid {
@@ -265,6 +266,151 @@ TEST_CASE("sidout: plan: Play on puts the first SID on the user's socket, whatev
             CHECK(made == planSockets(row.tune, row.sockets));
         }
     }
+}
+
+TEST_CASE("sidout: plan: the user's defaults go before the automatic plan (#334)")
+{
+    constexpr SidModel m65 = SidModel::Mos6581;
+    constexpr SidModel m85 = SidModel::Mos8580;
+    constexpr SidModel any = SidModel::Unknown;
+    constexpr std::uint8_t x = noSocket;
+    using sidout::ChipSockets;
+    using sidout::SocketDefaults;
+    const SocketChips users = {old, old, old, neu};  // the user's unit
+    const SocketChips pair = {old, old, none, none};
+
+    // One default at a time, for the tune's own kind unless a row says otherwise.
+    struct Row {
+        std::string what;
+        std::vector<SidModel> tune;
+        SocketChips sockets;
+        SidModel kind;                        // whose default is set
+        std::size_t count;
+        ChipSockets chosen;
+        std::uint8_t playOn;                  // 0 automatic, 1-4
+        ChipSockets expected;
+        std::array<bool, 3> byDefault;
+        std::array<bool, 3> mismatch;
+        bool fixed = false;                   // SocketPlan::playOn
+        bool ignored = false;                 // SocketPlan::playOnIgnored
+        std::uint8_t dropped = 0;
+    };
+    const std::array<bool, 3> no = {false, false, false};
+    const std::vector<Row> rows = {
+        // Mono tunes: another socket of the model, and the other model on purpose.
+        {"6581 on socket 3", {m65}, users, m65, 1, {2, x, x}, 0, {2, x, x}, {true, false, false}, no},
+        {"6581 on the 8580", {m65}, users, m65, 1, {3, x, x}, 0, {3, x, x}, {true, false, false}, no},
+        {"8580 on a 6581", {m85}, users, m85, 1, {1, x, x}, 0, {1, x, x}, {true, false, false}, no},
+        // The other model's default doesn't touch this tune.
+        {"8580's default, a 6581 tune", {m65}, users, m85, 1, {1, x, x}, 0, {0, x, x}, no, no},
+        {"6581's default, an 8580 tune", {m85}, users, m65, 1, {2, x, x}, 0, {3, x, x}, no, no},
+        // Nor does another count's.
+        {"2SID default, a mono tune", {m65}, users, m65, 2, {2, 1, x}, 0, {0, x, x}, no, no},
+        {"mono default, a 2SID tune", {m65, m65}, users, m65, 1, {2, x, x}, 0, {0, 1, x}, no, no},
+        {"3SID default, a 2SID tune", {m65, m65}, users, m65, 3, {2, 1, 0}, 0, {0, 1, x}, no, no},
+        // 2SID and 3SID: the default's SIDs in its order.
+        {"2SID 6581 on 3+2", {m65, m65}, users, m65, 2, {2, 1, x}, 0, {2, 1, x}, {true, true, false}, no},
+        {"2SID 8580 on 4+1", {m85, m85}, users, m85, 2, {3, 0, x}, 0, {3, 0, x}, {true, true, false}, no},
+        {"3SID 6581 on 3+2+1", {m65, m65, m65}, users, m65, 3, {2, 1, 0}, 0, {2, 1, 0},
+         {true, true, true}, no},
+        {"3SID 8580 on 4+2+3", {m85, m85, m85}, users, m85, 3, {3, 1, 2}, 0, {3, 1, 2},
+         {true, true, true}, no},
+        // Without it the automatic plan stands, with its mismatches.
+        {"2SID 8580, no default", {m85, m85}, users, m65, 2, {2, 1, x}, 0, {3, 0, x}, no,
+         {false, true, false}},
+        // Mixed models and an unknown model have no default: automatic.
+        {"6581 + 8580", {m65, m85}, users, m65, 2, {2, 1, x}, 0, {0, 3, x}, no, no},
+        {"8580 + 6581", {m85, m65}, users, m85, 2, {0, 1, x}, 0, {3, 0, x}, no, no},
+        {"unknown model", {any}, users, m65, 1, {2, x, x}, 0, {0, x, x}, no, no},
+        {"unknown + 6581", {any, m65}, users, m65, 2, {2, 1, x}, 0, {0, 1, x}, no, no},
+        // A default that can't play as it stands is none: a socket with no chip, too few
+        // sockets, one socket twice, a socket that doesn't exist.
+        {"a socket not fitted", {m65}, pair, m65, 1, {2, x, x}, 0, {0, x, x}, no, no},
+        {"one of two not fitted", {m65, m65}, pair, m65, 2, {1, 3, x}, 0, {0, 1, x}, no, no},
+        {"incomplete", {m65, m65}, users, m65, 2, {2, x, x}, 0, {0, 1, x}, no, no},
+        {"incomplete in front", {m65, m65}, users, m65, 2, {x, 2, x}, 0, {0, 1, x}, no, no},
+        {"twice", {m65, m65}, users, m65, 2, {2, 2, x}, 0, {0, 1, x}, no, no},
+        {"twice of three", {m65, m65, m65}, users, m65, 3, {2, 1, 2}, 0, {0, 1, 2}, no, no},
+        {"out of range", {m65}, users, m65, 1, {4, x, x}, 0, {0, x, x}, no, no},
+        // "Play on" goes first: a mono tune ignores its default.
+        {"Play on over a mono default", {m65}, users, m65, 1, {2, x, x}, 2, {1, x, x}, no, no, true},
+        // 2SID with "Play on": the first SID there, the second on what is left of the default.
+        {"Play on in the default, first", {m65, m65}, users, m65, 2, {2, 1, x}, 3, {2, 1, x},
+         {false, true, false}, no, true},
+        {"Play on in the default, second", {m65, m65}, users, m65, 2, {2, 1, x}, 2, {1, 2, x},
+         {false, true, false}, no, true},
+        {"Play on outside the default", {m65, m65}, users, m65, 2, {2, 1, x}, 4, {3, 1, x},
+         {false, true, false}, no, true},
+        {"Play on outside a 2SID 8580 default", {m85, m85}, users, m85, 2, {3, 0, x}, 2,
+         {1, 0, x}, {false, true, false}, no, true},
+        // 3SID with "Play on": the default without that socket, in order.
+        {"3SID, Play on its middle", {m65, m65, m65}, users, m65, 3, {2, 1, 0}, 2, {1, 2, 0},
+         {false, true, true}, no, true},
+        {"3SID, Play on outside", {m65, m65, m65}, users, m65, 3, {2, 1, 0}, 4, {3, 1, 0},
+         {false, true, true}, no, true},
+        // "Play on" without a default for the tune: the automatic plan for the rest.
+        {"Play on, another kind's default", {m65, m65}, users, m85, 2, {3, 0, x}, 2, {1, 0, x}, no,
+         no, true},
+        {"Play on, a default that can't play", {m65, m65}, pair, m65, 2, {1, 3, x}, 2, {1, 0, x},
+         no, no, true},
+        // "Play on" a socket with no chip is no choice: the default plays, with the note.
+        {"Play on ignored, the default plays", {m65, m65}, pair, m65, 2, {1, 0, x}, 4, {1, 0, x},
+         {true, true, false}, no, false, true},
+    };
+    for (const Row& row : rows) {
+        CAPTURE(row.what);
+        SocketDefaults defaults;
+        defaults.of(row.kind, row.count) = row.chosen;
+        const SocketPlan made = planSockets(row.tune, row.sockets, row.playOn, defaults);
+        CHECK(made.sockets == row.expected);
+        CHECK(made.byDefault == row.byDefault);
+        CHECK(made.mismatch == row.mismatch);
+        CHECK(made.playOn == row.fixed);
+        CHECK(made.playOnIgnored == row.ignored);
+        CHECK(made.dropped == row.dropped);
+        std::uint8_t placed = 0;
+        for (const std::uint8_t socket : made.sockets) {
+            placed = static_cast<std::uint8_t>(placed + (socket != noSocket ? 1 : 0));
+        }
+        CHECK(made.placed == placed);
+        // No socket twice, and none that has no chip.
+        for (std::size_t chip = 0; chip < 3; ++chip) {
+            if (made.sockets[chip] == noSocket) {
+                continue;
+            }
+            CHECK(row.sockets[made.sockets[chip]] != none);
+            for (std::size_t other = 0; other < chip; ++other) {
+                CHECK(made.sockets[other] != made.sockets[chip]);
+            }
+        }
+    }
+
+    // No default at all is the plan as it was, for every tune and "Play on".
+    const std::vector<std::vector<SidModel>> tunes = {
+        {m65}, {m85}, {any}, {m65, m65}, {m85, m85}, {m65, m85}, {m65, m65, m65}, {m85, m85, m85}};
+    for (const std::vector<SidModel>& tune : tunes) {
+        for (std::uint8_t playOn = 0; playOn <= 4; ++playOn) {
+            CHECK(planSockets(tune, users, playOn, SocketDefaults{}) == planSockets(tune, users, playOn));
+            CHECK(planSockets(tune, users, playOn).byDefault == std::array<bool, 3>{});
+        }
+    }
+
+    // The user's unit with every default set at once: each kind of tune gets its own.
+    SocketDefaults all;
+    all.of(m65, 1) = {1, x, x};
+    all.of(m85, 1) = {3, x, x};
+    all.of(m65, 2) = {0, 1, x};
+    all.of(m65, 3) = {2, 1, 0};
+    all.of(m85, 2) = {3, 2, x};
+    all.of(m85, 3) = {3, 0, 1};
+    CHECK(planSockets(std::vector<SidModel>{m65}, users, 0, all).sockets == ChipSockets{1, x, x});
+    CHECK(planSockets(std::vector<SidModel>{m85}, users, 0, all).sockets == ChipSockets{3, x, x});
+    CHECK(planSockets(std::vector<SidModel>{m65, m65}, users, 0, all).sockets == ChipSockets{0, 1, x});
+    CHECK(planSockets(std::vector<SidModel>{m65, m65, m65}, users, 0, all).sockets == ChipSockets{2, 1, 0});
+    CHECK(planSockets(std::vector<SidModel>{m85, m85}, users, 0, all).sockets == ChipSockets{3, 2, x});
+    CHECK(planSockets(std::vector<SidModel>{m85, m85, m85}, users, 0, all).sockets == ChipSockets{3, 0, 1});
+    CHECK(planSockets(std::vector<SidModel>{m65, m85}, users, 0, all).sockets == ChipSockets{0, 3, x});
+    CHECK_FALSE(planSockets(std::vector<SidModel>{m85, m85, m85}, users, 0, all).anyMismatch());
 }
 
 } // namespace

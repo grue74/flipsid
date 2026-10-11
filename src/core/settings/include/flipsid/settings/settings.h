@@ -101,6 +101,28 @@ struct UsbSidInstalled {
     bool operator==(const UsbSidInstalled&) const = default;
 };
 
+// The kinds of tune an entry has a default for (#334, DESIGN §7.3 "Play on in the row and
+// the defaults as built"): every SID of the tune is that model, and there are that many.
+enum class UsbSidDefaultCase : std::uint8_t {
+    Sid6581, Dual6581, Triple6581, Sid8580, Dual8580, Triple8580
+};
+inline constexpr std::size_t usbSidDefaultCases = 6;
+inline constexpr std::size_t usbSidDefaultSids = 3;
+// How many SIDs a tune of that kind has, and their model.
+constexpr std::size_t usbSidDefaultCount(UsbSidDefaultCase which) noexcept
+{
+    return static_cast<std::size_t>(which) % 3 + 1;
+}
+constexpr UsbSidChip usbSidDefaultChip(UsbSidDefaultCase which) noexcept
+{
+    return static_cast<std::size_t>(which) < 3 ? UsbSidChip::Mos6581 : UsbSidChip::Mos8580;
+}
+// The SIDs a kind of tune plays on, in the tune's SID order, each by its installed SID's
+// id; empty: no choice. Only the first usbSidDefaultCount() are used. Until a SID has an
+// id (a socket fitted in the editor and not saved yet, or a file written by hand), "#2"
+// stands for the SID in socket 2; the app puts the id there at the next change.
+using UsbSidDefault = std::array<std::string, usbSidDefaultSids>;
+
 struct UsbSidDeviceSettings {
     std::string id;       // stable, like an Ultimate's, and unique across both lists
     UsbSidKind kind = UsbSidKind::HardSid4U;
@@ -120,9 +142,41 @@ struct UsbSidDeviceSettings {
     // Who sits in each socket, beside `sockets`' chip model. A chip that moves to another
     // socket takes its element along.
     std::array<UsbSidInstalled, usbSidSockets> sids{};
+    // The user's SIDs per kind of tune, by UsbSidDefaultCase: what plays while "Play on"
+    // is automatic. A default counts only when checkUsbSidDefault() says it applies.
+    std::array<UsbSidDefault, usbSidDefaultCases> defaults{};
 
     bool operator==(const UsbSidDeviceSettings&) const = default;
 };
+
+// The member's name in the file ("2sid6581"), and what the UI calls the kind ("2SID 6581
+// tunes").
+std::string_view usbSidDefaultKey(UsbSidDefaultCase which) noexcept;
+std::string_view usbSidDefaultLabel(UsbSidDefaultCase which) noexcept;
+
+// The socket (0-3) of the SID a default names, by its id or as "#<socket>": only one that
+// has a chip. None for no choice and for a SID that isn't fitted (removed, or its socket
+// set to "not used").
+std::optional<std::size_t> usbSidDefaultSocket(const UsbSidDeviceSettings& device,
+                                               std::string_view sid);
+
+// What an entry's default for one kind of tune comes to.
+struct UsbSidDefaultCheck {
+    bool set = false;        // a SID is chosen for at least one of the tune's SIDs
+    bool applies = false;    // the plan uses it: every SID has its own fitted socket
+    bool incomplete = false; // a SID of the tune has no choice
+    bool notFitted = false;  // a chosen SID isn't fitted any more
+    bool repeated = false;   // one SID chosen for two of the tune's SIDs
+    bool otherModel = false; // a chosen SID is the other chip model: allowed, and said
+    // Each of the tune's SIDs' socket (0-3), where its choice is fitted.
+    std::array<std::optional<std::size_t>, usbSidDefaultSids> sockets{};
+    // What the editor says of it, as a sentence; empty when there is nothing to say.
+    // `problem`: the default isn't used (the row says it too).
+    std::string note;
+    bool problem = false;
+    bool operator==(const UsbSidDefaultCheck&) const = default;
+};
+UsbSidDefaultCheck checkUsbSidDefault(const UsbSidDeviceSettings& device, UsbSidDefaultCase which);
 
 struct Settings {
     static constexpr int schemaVersion = 1;

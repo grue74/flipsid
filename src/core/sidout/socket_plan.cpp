@@ -14,21 +14,61 @@ bool matches(SidModel chip, SocketChip socket) noexcept
            || (chip == SidModel::Mos8580 && socket == SocketChip::Mos8580);
 }
 
+// The default for this tune, when it can be played as it stands: one known model for
+// every chip, and a different set socket for each.
+const ChipSockets* defaultFor(std::span<const SidModel> chips, std::size_t count,
+                              const SocketChips& sockets, const SocketDefaults& defaults) noexcept
+{
+    const SidModel model = chips[0];
+    if (model != SidModel::Mos6581 && model != SidModel::Mos8580) {
+        return nullptr;
+    }
+    const ChipSockets& chosen = defaults.of(model, count);
+    for (std::size_t chip = 0; chip < count; ++chip) {
+        const std::uint8_t socket = chosen[chip];
+        if (chips[chip] != model || socket >= maxSockets || sockets[socket] == SocketChip::NotUsed
+            || std::find(chosen.begin(), chosen.begin() + chip, socket) != chosen.begin() + chip) {
+            return nullptr;
+        }
+    }
+    return &chosen;
+}
+
 } // namespace
 
 SocketPlan planSockets(std::span<const SidModel> chips, const SocketChips& sockets,
-                       std::uint8_t playOn) noexcept
+                       std::uint8_t playOn, const SocketDefaults& defaults) noexcept
 {
     SocketPlan plan;
     const std::size_t count = std::min<std::size_t>(chips.size(), maxChips);
     if (count == 0) {
         return plan;
     }
+    const ChipSockets* preferred = defaultFor(chips, count, sockets, defaults);
     if (playOn >= 1 && playOn <= maxSockets) {
         const auto fixed = static_cast<std::uint8_t>(playOn - 1);
         if (sockets[fixed] == SocketChip::NotUsed) {
-            plan = planSockets(chips, sockets);
+            plan = planSockets(chips, sockets, 0, defaults);
             plan.playOnIgnored = true;
+            return plan;
+        }
+        if (preferred != nullptr) {
+            // The default's other sockets, in its order: the set of chips the user picked
+            // for this kind of tune stays together as far as it can.
+            const auto* in = std::find(preferred->begin(), preferred->begin() + count, fixed);
+            const std::size_t skipped =
+                in != preferred->begin() + count ? static_cast<std::size_t>(in - preferred->begin()) : 0;
+            plan.sockets[0] = fixed;
+            plan.playOn = true;
+            std::size_t chip = 1;
+            for (std::size_t from = 0; from < count; ++from) {
+                if (from != skipped) {
+                    plan.sockets[chip] = (*preferred)[from];
+                    plan.byDefault[chip] = true;
+                    ++chip;
+                }
+            }
+            plan.placed = static_cast<std::uint8_t>(count);
             return plan;
         }
         // The other chips are planned as a tune of their own on what is left: a pair of
@@ -44,6 +84,14 @@ SocketPlan planSockets(std::span<const SidModel> chips, const SocketChips& socke
         }
         plan.placed = static_cast<std::uint8_t>(1 + rest.placed);
         plan.dropped = rest.dropped;
+        return plan;
+    }
+    if (preferred != nullptr) {
+        for (std::size_t chip = 0; chip < count; ++chip) {
+            plan.sockets[chip] = (*preferred)[chip];
+            plan.byDefault[chip] = true;
+        }
+        plan.placed = static_cast<std::uint8_t>(count);
         return plan;
     }
 

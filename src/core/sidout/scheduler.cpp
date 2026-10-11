@@ -86,15 +86,15 @@ void Scheduler::configure(const SchedulerConfig& config)
     if (wanted == config_) {
         return;
     }
-    const bool onlyPlayOn = wanted.sockets == config_.sockets && wanted.deviceHz == config_.deviceHz
+    const bool onlyPlan = wanted.sockets == config_.sockets && wanted.deviceHz == config_.deviceHz
                             && wanted.pitch == config_.pitch;
     config_ = wanted;
     deviceMilliHz_ = static_cast<std::uint64_t>(std::llround(config_.deviceHz * 1000.0));
     spanCycles_ = static_cast<std::uint64_t>(packageSpanNs) * deviceMilliHz_ / milliHzNs;
     if (deviceUp_ && live_) {
-        if (onlyPlayOn) {
-            // "Play on" names the socket the tune has anyway (or one with no chip): the
-            // notes that sound aren't touched.
+        if (onlyPlan) {
+            // "Play on" or a default names the sockets the tune has anyway (or one with no
+            // chip, or another kind of tune's): the notes that sound aren't touched.
             const SocketPlan plan = makePlan();
             if (plan.sockets == plan_.sockets) {
                 plan_ = plan;
@@ -414,7 +414,7 @@ SocketPlan Scheduler::makePlan() const noexcept
         usable[socket] = SocketChip::NotUsed;
     }
     return planSockets(std::span<const SidModel>(format_.models.data(), format_.chips), usable,
-                       config_.playOn);
+                       config_.playOn, config_.defaults);
 }
 
 // A socket the tune left (another "Play on", another model) keeps its volume register, and

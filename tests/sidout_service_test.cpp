@@ -1634,6 +1634,130 @@ TEST_CASE("sidout: service: Play on moves a playing tune to another socket at on
     CHECK(bench.sim.floorViolations == 0);
 }
 
+TEST_CASE("sidout: service: a default set mid-tune moves the tune at once, like Play on (#334)")
+{
+    PlayingRig r;
+    Bench& bench = r.bench();
+    // The user's unit in small: two 6581s and an 8580. The sweep is a 6581 tune.
+    SidOutConfig config = rawConfig({SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::Mos8580,
+                                     SocketChip::NotUsed});
+    startSweep(r, config);
+    SidOutStatus before = r.service().status();
+    REQUIRE(before.scheduler.plan.sockets[0] == 0);
+    CHECK_FALSE(before.scheduler.plan.byDefault[0]);
+    constexpr std::uint8_t x = sidout::noSocket;
+    constexpr sidout::SidModel m65 = sidout::SidModel::Mos6581;
+    constexpr sidout::SidModel m85 = sidout::SidModel::Mos8580;
+
+    // The tune leaves `from` in silence and plays on at `to`: one new epoch of the same
+    // tune, primed once, with no reset, no reopen and nothing late or lost.
+    const auto moved = [&](std::uint8_t from, std::uint8_t to) {
+        CAPTURE(static_cast<int>(to));
+        const std::size_t mark = writesSoFar(bench);
+        const std::size_t toWrites = bench.writeCount(to, regFreqLo1);
+        const auto asked = std::chrono::steady_clock::now();
+        r.service().setConfig(config);
+        REQUIRE(r.s.waitFor([&](const SidOutStatus& s) {
+            return s.scheduler.plan.sockets[0] == to && s.scheduler.state == SchedulerState::Playing;
+        }));
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - asked).count();
+        REQUIRE(r.s.waitForWrites(to, regFreqLo1, toWrites + 30));
+        const SidOutStatus status = r.service().status();
+        CHECK(status.scheduler.epoch != before.scheduler.epoch);
+        CHECK(status.scheduler.primes == before.scheduler.primes + 1);
+        CHECK(status.scheduler.silences == before.scheduler.silences + 1);
+        CHECK(status.scheduler.resets == before.scheduler.resets);
+        CHECK(status.scheduler.lateWrites == before.scheduler.lateWrites);
+        CHECK(status.scheduler.underruns == before.scheduler.underruns);
+        CHECK(status.lostRecords == 0);
+        CHECK(status.opens == 1);
+        CHECK(bench.locked([&] { return bench.closes; }) == 0);
+        CHECK(r.player().snapshot().state == PlayState::Playing);
+        // A default is the user's choice: no mismatch, whatever the chip.
+        CHECK_FALSE(status.scheduler.plan.anyMismatch());
+        // The socket it left: silent, with $18 = 0 as the last thing it got.
+        const std::vector<ExecutedWrite> left = writesSince(bench, mark, from);
+        REQUIRE_FALSE(left.empty());
+        CHECK(left.back().reg == regVolume);
+        CHECK(bench.lastValue(from, regControl1) == std::optional<std::uint8_t>(0x00));
+        CHECK(bench.lastValue(from, regVolume) == std::optional<std::uint8_t>(0x00));
+        // The new one: the tune's registers, and the sweep counting on.
+        const std::vector<ExecutedWrite> there = writesSince(bench, mark, to);
+        const std::size_t on = lastControl(there, sweepControl);
+        REQUIRE(on != std::string::npos);
+        CHECK(bench.lastValue(to, regVolume) == std::optional<std::uint8_t>(0x0F));
+        const std::vector<std::uint8_t> sweep = sweepValues(there, on);
+        REQUIRE(sweep.size() >= 20);
+        checkCountsUp(sweep, 1);
+        MESSAGE("default to socket " << static_cast<int>(to) + 1 << ": playing there " << ms
+                                     << " ms after the choice (simulated unit)");
+        CHECK(ms < 1000);
+        before = status;
+    };
+    // The same epoch plays on: nothing was stopped or started.
+    const auto untouched = [&] {
+        r.service().setConfig(config);
+        REQUIRE(r.s.waitFor([&](const SidOutStatus& s) {
+            return s.scheduler.plan == sidout::planSockets(
+                       std::span<const sidout::SidModel>(s.scheduler.format.models.data(),
+                                                         s.scheduler.format.chips),
+                       config.scheduler.sockets, config.scheduler.playOn, config.scheduler.defaults);
+        }));
+        REQUIRE(r.s.waitForWrites(before.scheduler.plan.sockets[0], regFreqLo1,
+                                  bench.writeCount(before.scheduler.plan.sockets[0], regFreqLo1) + 20));
+        const SidOutStatus status = r.service().status();
+        CHECK(status.scheduler.epoch == before.scheduler.epoch);
+        CHECK(status.scheduler.primes == before.scheduler.primes);
+        CHECK(status.scheduler.aborts == before.scheduler.aborts);
+        CHECK(status.scheduler.silences == before.scheduler.silences);
+        before = status;
+    };
+
+    // "6581 tunes" on the second 6581: the tune moves there.
+    config.scheduler.defaults.of(m65, 1) = {1, x, x};
+    moved(0, 1);
+    CHECK(before.scheduler.plan.byDefault[0]);
+    // On the 8580: the other model, on purpose.
+    config.scheduler.defaults.of(m65, 1) = {2, x, x};
+    moved(1, 2);
+    CHECK(before.scheduler.plan.byDefault[0]);
+    CHECK_FALSE(before.scheduler.plan.mismatch[0]);
+
+    // Other kinds' defaults aren't this tune's: it plays on untouched.
+    config.scheduler.defaults.of(m85, 1) = {0, x, x};
+    config.scheduler.defaults.of(m65, 2) = {1, 0, x};
+    untouched();
+    CHECK(before.scheduler.plan.sockets[0] == 2);
+
+    // "Play on" goes before the default, and back.
+    config.scheduler.playOn = 2;
+    moved(2, 1);
+    CHECK(before.scheduler.plan.playOn);
+    CHECK_FALSE(before.scheduler.plan.byDefault[0]);
+    config.scheduler.playOn = 0;
+    moved(1, 2);
+    CHECK(before.scheduler.plan.byDefault[0]);
+
+    // No default again: the automatic plan's socket.
+    config.scheduler.defaults.of(m65, 1) = sidout::SocketDefaults::unset;
+    moved(2, 0);
+    CHECK_FALSE(before.scheduler.plan.byDefault[0]);
+    // A default that names the socket the tune has anyway: only the plan's flag changes.
+    config.scheduler.defaults.of(m65, 1) = {0, x, x};
+    untouched();
+    CHECK(before.scheduler.plan.byDefault[0]);
+    // And one whose socket has no chip is none.
+    config.scheduler.defaults.of(m65, 1) = {3, x, x};
+    untouched();
+    CHECK_FALSE(before.scheduler.plan.byDefault[0]);
+    CHECK(before.scheduler.plan.sockets[0] == 0);
+
+    r.service().shutdown();
+    checkSilent(bench);
+    CHECK(bench.sim.floorViolations == 0);
+}
+
 TEST_CASE("sidout: service: a calibration sends delays alone and gives the unit's clock with its bound")
 {
     ServiceRig r;
@@ -2087,6 +2211,12 @@ TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration"
     first.playOn = 9;
     CHECK(sidOutConfigOf(first).scheduler.playOn == 0);
     first.playOn = 0;
+    // The defaults (#334): by SID id, as sockets.
+    CHECK(choice.config.scheduler.defaults == sidout::SocketDefaults{});
+    first.sids[1].id = "51d00002";
+    first.defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid6581)] = {"51d00002"};
+    CHECK(chooseSidOut({first, second}).config.scheduler.defaults.of(sidout::SidModel::Mos6581, 1)
+          == sidout::ChipSockets{1, sidout::noSocket, sidout::noSocket});
 
     // The pitch option and the clock offset, each way; an offset out of range is kept in.
     first.pitch = UsbSidPitch::Corrected;

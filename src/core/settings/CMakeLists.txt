@@ -6,6 +6,7 @@ add_library(flipsid_settings STATIC
     json.cpp
     json_file.cpp
     settings.cpp
+    usb_sid_defaults.cpp
 )
 add_library(flipsid::settings ALIAS flipsid_settings)
 

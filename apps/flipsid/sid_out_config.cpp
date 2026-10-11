@@ -29,6 +29,22 @@ sidout::SidOutConfig sidOutConfigOf(const UsbSidDeviceSettings& device)
     config.scheduler.deviceHz = sidout::defaultDeviceHz * (1.0 + ppm / 1e6);
     // An entry's "Play on" (#333): the socket the tune's first SID plays on.
     config.scheduler.playOn = device.playOn <= usbSidSockets ? device.playOn : std::uint8_t{0};
+    // Its defaults (#334), each as sockets: only one that can play as it stands.
+    for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+        const auto kind = static_cast<UsbSidDefaultCase>(which);
+        const UsbSidDefaultCheck check = checkUsbSidDefault(device, kind);
+        if (!check.applies) {
+            continue;
+        }
+        const std::size_t count = usbSidDefaultCount(kind);
+        sidout::ChipSockets& sockets = config.scheduler.defaults.of(
+            usbSidDefaultChip(kind) == UsbSidChip::Mos8580 ? sidout::SidModel::Mos8580
+                                                           : sidout::SidModel::Mos6581,
+            count);
+        for (std::size_t sid = 0; sid < count; ++sid) {
+            sockets[sid] = static_cast<std::uint8_t>(*check.sockets[sid]);
+        }
+    }
     config.scheduler.pitch = device.pitch == UsbSidPitch::Raw ? sidout::PitchMode::Raw
                                                               : sidout::PitchMode::Corrected;
     return config;

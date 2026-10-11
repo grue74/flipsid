@@ -3,6 +3,7 @@
 // What a HardSID entry's row on the Output tab says (apps/flipsid/sid_out_view.h), from
 // the entry and a SID-out status made by hand. No service, no window.
 
+#include "sid_out_config.h"
 #include "sid_out_view.h"
 
 #include <doctest/doctest.h>
@@ -611,7 +612,8 @@ TEST_CASE("sid out view: the status bar item: the chip, the entry and the socket
                             "choice plays.\n") != std::string::npos);
     // The row says it too, playing or not.
     const UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Off, "", nullptr);
-    CHECK(row.facts == "HardSID 4U, sockets 6581 6581 - 8580, play on socket 3");
+    // (What is set is on the row's buttons since #334, not in the facts.)
+    CHECK(row.facts == "HardSID 4U, sockets 6581 6581 - 8580");
     REQUIRE(row.warnings.size() == 1);
     CHECK(row.warnings[0] == "Play on is set to socket 3, which has no chip: the automatic "
                              "choice plays.");
@@ -729,35 +731,267 @@ TEST_CASE("sid out view: the status bar item says the state when the entry doesn
     CHECK(waiting.tooltip.starts_with("One unit plays at a time: 4U 8580 has it.\n"));
 }
 
-TEST_CASE("sid out view: the Play on choices: Automatic and every fitted socket (#333)")
+TEST_CASE("sid out view: the Play on choices: Automatic and every fitted socket (#333, #334)")
 {
     UsbSidDeviceSettings device = unit();
     device.sids[0].name = "R4AR 3789";
-    using Choice = UsbSidPlayOnChoice;
-    CHECK(usbSidPlayOnChoices(device)
-          == std::vector<Choice>{{0, "Automatic", true},
-                                 {1, "Socket 1: 6581, R4AR 3789", false},
-                                 {2, "Socket 2: 6581", false},
-                                 {4, "Socket 4: 8580", false}});
+    // The menu's label, the row's button, and which is set.
+    struct Short {
+        std::uint8_t playOn;
+        std::string label;
+        std::string button;
+        bool current;
+        bool operator==(const Short&) const = default;
+    };
+    const auto shortOf = [](const UsbSidDeviceSettings& of) {
+        std::vector<Short> rows;
+        for (const UsbSidPlayOnChoice& choice : usbSidPlayOnChoices(of)) {
+            rows.push_back({choice.playOn, choice.label, choice.button, choice.current});
+            CHECK_FALSE(choice.tooltip.empty());
+        }
+        return rows;
+    };
+    CHECK(shortOf(device)
+          == std::vector<Short>{{0, "Automatic", "Auto", true},
+                                {1, "Socket 1: 6581, R4AR 3789", "1: 6581", false},
+                                {2, "Socket 2: 6581", "2: 6581", false},
+                                {4, "Socket 4: 8580", "4: 8580", false}});
+    // A button's tooltip: the SID's name first, when it has one, then what the choice does.
+    std::vector<UsbSidPlayOnChoice> choices = usbSidPlayOnChoices(device);
+    CHECK(choices[0].tooltip.starts_with("Automatic: each SID of a tune plays on a chip of its "
+                                         "own model"));
+    CHECK(choices[0].tooltip.find("defaults (Edit)") != std::string::npos);
+    CHECK(choices[1].tooltip == "R4AR 3789\nEvery tune plays on the 6581 in socket 1, whatever "
+                                "the tune's chip. Of a 2SID or 3SID tune this is the first SID.");
+    CHECK(choices[3].tooltip.starts_with("Every tune plays on the 8580 in socket 4,"));
+
     device.playOn = 4;
-    std::vector<Choice> choices = usbSidPlayOnChoices(device);
-    REQUIRE(choices.size() == 4);
-    CHECK_FALSE(choices[0].current);
-    CHECK(choices[3] == Choice{4, "Socket 4: 8580", true});
+    std::vector<Short> rows = shortOf(device);
+    REQUIRE(rows.size() == 4);
+    CHECK_FALSE(rows[0].current);
+    CHECK(rows[3] == Short{4, "Socket 4: 8580", "4: 8580", true});
 
     // What is set shows even when its socket has no chip.
     device.playOn = 3;
-    choices = usbSidPlayOnChoices(device);
-    REQUIRE(choices.size() == 5);
-    CHECK(choices[3] == Choice{3, "Socket 3: no chip (the automatic choice plays)", true});
-    CHECK_FALSE(choices[0].current);
+    rows = shortOf(device);
+    REQUIRE(rows.size() == 5);
+    CHECK(rows[3] == Short{3, "Socket 3: no chip (the automatic choice plays)", "3: no chip", true});
+    CHECK_FALSE(rows[0].current);
+    CHECK(usbSidPlayOnChoices(device)[3].tooltip
+          == "Socket 3 has no chip any more, so the automatic choice plays.");
 
     // A value out of range is Automatic.
     device.playOn = 9;
     CHECK(usbSidPlayOnChoices(device)[0].current);
-    // No socket set: only Automatic.
+    // No socket set: only Automatic (and the row then shows no buttons).
     device = UsbSidDeviceSettings{};
-    CHECK(usbSidPlayOnChoices(device) == std::vector<Choice>{{0, "Automatic", true}});
+    CHECK(shortOf(device) == std::vector<Short>{{0, "Automatic", "Auto", true}});
+}
+
+// The user's unit: three 6581s and an 8580, each SID with its id.
+UsbSidDeviceSettings usersUnit()
+{
+    UsbSidDeviceSettings device;
+    device.id = "cafe0001";
+    device.name = "4U";
+    device.active = true;
+    device.sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::Mos8580};
+    device.sids = {{{"51d00001", "R4AR 3789"}, {"51d00002", ""}, {"51d00003", "R2 dark"},
+                    {"51d00004", "R5 3691"}}};
+    return device;
+}
+
+UsbSidDefault& defaultOf(UsbSidDeviceSettings& device, UsbSidDefaultCase which)
+{
+    return device.defaults[static_cast<std::size_t>(which)];
+}
+
+TEST_CASE("sid out view: a default is checked: fitted, complete, once each, and its chip (#334)")
+{
+    using Case = UsbSidDefaultCase;
+    UsbSidDeviceSettings device = usersUnit();
+    // Nothing set: nothing to say.
+    for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+        CHECK(checkUsbSidDefault(device, static_cast<Case>(which)) == UsbSidDefaultCheck{});
+    }
+    CHECK(usbSidDefaultCount(Case::Sid6581) == 1);
+    CHECK(usbSidDefaultCount(Case::Triple6581) == 3);
+    CHECK(usbSidDefaultCount(Case::Dual8580) == 2);
+    CHECK(usbSidDefaultChip(Case::Triple6581) == UsbSidChip::Mos6581);
+    CHECK(usbSidDefaultChip(Case::Sid8580) == UsbSidChip::Mos8580);
+    CHECK(usbSidDefaultLabel(Case::Dual8580) == "2SID 8580 tunes");
+    CHECK(usbSidDefaultKey(Case::Dual8580) == "2sid8580");
+
+    // A SID of the case's model, by its id.
+    defaultOf(device, Case::Sid6581) = {"51d00003"};
+    UsbSidDefaultCheck check = checkUsbSidDefault(device, Case::Sid6581);
+    CHECK(check.set);
+    CHECK(check.applies);
+    CHECK_FALSE(check.problem);
+    CHECK(check.sockets[0] == std::optional<std::size_t>(2));
+    CHECK(check.note.empty());
+    // The id is the SID's: a rename changes nothing, a move to another socket is followed.
+    device.sids[2].name = "Another name";
+    CHECK(checkUsbSidDefault(device, Case::Sid6581) == check);
+    std::swap(device.sids[2], device.sids[1]);
+    CHECK(checkUsbSidDefault(device, Case::Sid6581).sockets[0] == std::optional<std::size_t>(1));
+    std::swap(device.sids[2], device.sids[1]);
+
+    // The other model is allowed, and said.
+    defaultOf(device, Case::Sid6581) = {"51d00004"};
+    check = checkUsbSidDefault(device, Case::Sid6581);
+    CHECK(check.applies);
+    CHECK(check.otherModel);
+    CHECK_FALSE(check.problem);
+    CHECK(check.note == "6581 tunes: socket 4 holds an 8580.");
+    defaultOf(device, Case::Dual8580) = {"51d00004", "51d00001"};
+    check = checkUsbSidDefault(device, Case::Dual8580);
+    CHECK(check.applies);
+    CHECK(check.note == "2SID 8580 tunes: socket 1 holds a 6581.");
+    defaultOf(device, Case::Triple8580) = {"51d00001", "51d00002", "51d00003"};
+    CHECK(checkUsbSidDefault(device, Case::Triple8580).note
+          == "3SID 8580 tunes: sockets 1, 2 and 3 hold 6581s.");
+
+    // Not every SID chosen: not used.
+    defaultOf(device, Case::Triple6581) = {"51d00001", "", ""};
+    check = checkUsbSidDefault(device, Case::Triple6581);
+    CHECK(check.set);
+    CHECK_FALSE(check.applies);
+    CHECK(check.incomplete);
+    CHECK(check.problem);
+    CHECK(check.note == "3SID 6581 tunes: SIDs 2 and 3 have no choice yet, so the automatic "
+                        "choice plays.");
+    defaultOf(device, Case::Triple6581) = {"51d00001", "51d00002", ""};
+    CHECK(checkUsbSidDefault(device, Case::Triple6581).note
+          == "3SID 6581 tunes: SID 3 has no choice yet, so the automatic choice plays.");
+
+    // One SID twice: not used.
+    defaultOf(device, Case::Dual6581) = {"51d00002", "51d00002"};
+    check = checkUsbSidDefault(device, Case::Dual6581);
+    CHECK(check.repeated);
+    CHECK_FALSE(check.applies);
+    CHECK(check.note == "2SID 6581 tunes: one SID is chosen twice, so the automatic choice plays.");
+
+    // A SID that is gone, and one whose socket was set to "not used": not used; the
+    // choice comes back with the chip.
+    defaultOf(device, Case::Dual6581) = {"51d00002", "51d0ffff"};
+    check = checkUsbSidDefault(device, Case::Dual6581);
+    CHECK(check.notFitted);
+    CHECK_FALSE(check.applies);
+    CHECK(check.note == "2SID 6581 tunes: the SID chosen for SID 2 isn't fitted any more, so the "
+                        "automatic choice plays.");
+    defaultOf(device, Case::Sid8580) = {"51d00004"};
+    CHECK(checkUsbSidDefault(device, Case::Sid8580).applies);
+    device.sockets[3] = UsbSidChip::None;
+    check = checkUsbSidDefault(device, Case::Sid8580);
+    CHECK_FALSE(check.applies);
+    CHECK(check.note == "8580 tunes: the chosen SID isn't fitted any more, so the automatic "
+                        "choice plays.");
+    // The row says what isn't used; a default of the other model is the editor's to say.
+    device.sockets[3] = UsbSidChip::Mos8580;
+    defaultOf(device, Case::Triple6581) = {};
+    UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Off, "", nullptr);
+    REQUIRE(row.warnings.size() == 1);
+    CHECK(row.warnings[0] == "Default for 2SID 6581 tunes: the SID chosen for SID 2 isn't fitted "
+                             "any more, so the automatic choice plays.");
+    CHECK(row.facts == "HardSID 4U, sockets 6581 6581 6581 8580");
+
+    // "#2" is the SID in socket 2, for one that has no id yet.
+    CHECK(usbSidDefaultSocket(device, "#2") == std::optional<std::size_t>(1));
+    CHECK_FALSE(usbSidDefaultSocket(device, "#5"));
+    CHECK_FALSE(usbSidDefaultSocket(device, "#0"));
+    CHECK_FALSE(usbSidDefaultSocket(device, ""));
+    device.sockets[1] = UsbSidChip::None;
+    CHECK_FALSE(usbSidDefaultSocket(device, "#2"));
+    CHECK_FALSE(usbSidDefaultSocket(device, "51d00002"));
+}
+
+TEST_CASE("sid out view: the defaults become the scheduler's sockets, and the log's text (#334)")
+{
+    using Case = UsbSidDefaultCase;
+    UsbSidDeviceSettings device = usersUnit();
+    CHECK(sidOutConfigOf(device).scheduler.defaults == sidout::SocketDefaults{});
+    CHECK(usbSidDefaultsText(device) == "no defaults");
+
+    defaultOf(device, Case::Sid6581) = {"51d00003"};
+    defaultOf(device, Case::Sid8580) = {"51d00001"};               // the other model: allowed
+    defaultOf(device, Case::Dual6581) = {"51d00002", "51d00001"};
+    defaultOf(device, Case::Triple6581) = {"51d00001", "51d00002"}; // incomplete: none
+    defaultOf(device, Case::Dual8580) = {"51d00004", "51d0ffff"};   // a SID that is gone: none
+    defaultOf(device, Case::Triple8580) = {"51d00004", "51d00001", "51d00003"};
+    sidout::SocketDefaults expected;
+    constexpr std::uint8_t x = sidout::noSocket;
+    expected.of(SidModel::Mos6581, 1) = {2, x, x};
+    expected.of(SidModel::Mos8580, 1) = {0, x, x};
+    expected.of(SidModel::Mos6581, 2) = {1, 0, x};
+    expected.of(SidModel::Mos8580, 3) = {3, 0, 2};
+    CHECK(sidOutConfigOf(device).scheduler.defaults == expected);
+    CHECK(usbSidDefaultsText(device)
+          == "defaults: 6581 on socket 3; 2SID 6581 on sockets 2+1; 8580 on socket 1; "
+             "3SID 8580 on sockets 4+1+3");
+    // "Play on" is beside them, not instead.
+    device.playOn = 4;
+    CHECK(sidOutConfigOf(device).scheduler.playOn == 4);
+    CHECK(sidOutConfigOf(device).scheduler.defaults == expected);
+}
+
+TEST_CASE("sid out view: the status bar item says a default is the user's, without a warning (#334)")
+{
+    UsbSidDeviceSettings device = usersUnit();
+    // An 8580 tune on a 6581 by the user's default: the chip that is there, no warning.
+    SidOutStatus status = playingOn(device, {SidModel::Mos8580}, {0});
+    status.scheduler.plan.byDefault[0] = true;
+    UsbSidStatusItem item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U socket 1 (R4AR 3789)");
+    CHECK_FALSE(item.warning);
+    CHECK(item.tooltip == "6581 in socket 1, R4AR 3789 (your default; the tune's chip is the "
+                          "8580)\nClick to choose the SID that plays.");
+    CHECK(sidOutPlanWarning(status.scheduler).empty());
+    CHECK(describeUsbSidRow(device, UsbSidRole::Driven, "4U", &status).warnings.empty());
+
+    // A default of the tune's own model.
+    status = playingOn(device, {SidModel::Mos6581}, {2});
+    status.scheduler.plan.byDefault[0] = true;
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "6581 on 4U socket 3 (R2 dark)");
+    CHECK(item.tooltip.starts_with("6581 in socket 3, R2 dark (your default)\n"));
+
+    // 2SID 8580 on the 8580 and a 6581 by default; then with "Play on" for the first SID.
+    status = playingOn(device, {SidModel::Mos8580, SidModel::Mos8580}, {3, 0});
+    status.scheduler.plan.byDefault = {true, true, false};
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK(item.text == "8580 + 6581 on 4U sockets 4+1");
+    CHECK_FALSE(item.warning);
+    CHECK(item.tooltip.starts_with("SID 1: 8580 in socket 4, R5 3691 (your default)\n"
+                                   "SID 2: 6581 in socket 1, R4AR 3789 (your default; the tune's "
+                                   "chip is the 8580)\n"));
+    status = playingOn(device, {SidModel::Mos8580, SidModel::Mos8580}, {1, 3});
+    status.scheduler.plan.playOn = true;
+    status.scheduler.plan.byDefault = {false, true, false};
+    item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
+    CHECK_FALSE(item.warning);
+    CHECK(item.tooltip.starts_with("SID 1: 6581 in socket 2 (your choice; the tune's chip is the "
+                                   "8580)\nSID 2: 8580 in socket 4, R5 3691 (your default)\n"));
+}
+
+TEST_CASE("sid out view: a default set by socket gets the SID's id when the entry is saved (#334)")
+{
+    static unsigned next;
+    next = 0x51d00010;
+    std::vector<UsbSidDeviceSettings> devices(1);
+    devices[0].id = "cafe0001";
+    devices[0].sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::None, UsbSidChip::Mos8580};
+    devices[0].sids[0].id = "51d00001";  // saved before; sockets 2 and 4 were fitted just now
+    defaultOf(devices[0], UsbSidDefaultCase::Dual6581) = {"#2", "51d00001"};
+    defaultOf(devices[0], UsbSidDefaultCase::Sid8580) = {"#4"};
+    defaultOf(devices[0], UsbSidDefaultCase::Sid6581) = {"#3"};  // no chip there: no choice
+    CHECK(finishUsbSidDevices(devices, {}, []() -> unsigned { return next++; }));
+    CHECK(devices[0].sids[1].id == "51d00010");
+    CHECK(devices[0].sids[3].id == "51d00011");
+    CHECK(defaultOf(devices[0], UsbSidDefaultCase::Dual6581) == UsbSidDefault{"51d00010", "51d00001", ""});
+    CHECK(defaultOf(devices[0], UsbSidDefaultCase::Sid8580) == UsbSidDefault{"51d00011", "", ""});
+    CHECK(defaultOf(devices[0], UsbSidDefaultCase::Sid6581) == UsbSidDefault{});
+    CHECK_FALSE(finishUsbSidDevices(devices, {}, []() -> unsigned { return next++; }));
 }
 
 TEST_CASE("sid out view: new entries and newly fitted SIDs get ids nobody has")

@@ -1793,6 +1793,21 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
                     deviceRemoveAsked_ = true;
                 }
             }
+            // A HardSID row's "Play on" (#334): 0 for Auto, 1 to 4 for that socket. The
+            // player's own keys (Space, the arrows) leave ImGui's navigation no way onto
+            // the row's buttons, so the list has keys for them, as for Edit and Remove.
+            if (focused && selected) {
+                constexpr std::pair<ImGuiKey, ImGuiKey> digits[] = {
+                    {ImGuiKey_0, ImGuiKey_Keypad0}, {ImGuiKey_1, ImGuiKey_Keypad1},
+                    {ImGuiKey_2, ImGuiKey_Keypad2}, {ImGuiKey_3, ImGuiKey_Keypad3},
+                    {ImGuiKey_4, ImGuiKey_Keypad4},
+                };
+                for (std::uint8_t playOn = 0; playOn < std::size(digits); ++playOn) {
+                    if (ImGui::Shortcut(digits[playOn].first) || ImGui::Shortcut(digits[playOn].second)) {
+                        devicePlayOnAsked_ = playOn;
+                    }
+                }
+            }
 
             const ImGuiWindow* list = ImGui::GetCurrentWindow();
             const ImGuiStyle& style = ImGui::GetStyle();
@@ -1819,8 +1834,11 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
                 const ImVec2 rowMin(list->WorkRect.Min.x, min.y - pad);
                 const ImVec2 rowMax(list->WorkRect.Max.x, max.y + pad);
                 rowHeight = std::max(rowHeight, rowMax.y - rowMin.y);
-                // A click anywhere on the row, its buttons included, selects it.
-                if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                // A click anywhere on the row, its buttons included, selects it. (A button
+                // that takes the click is the active item by now, which a plain hover
+                // test gives way to.)
+                if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+                    ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
                     ImGui::IsMouseHoveringRect(rowMin, rowMax)) {
                     deviceSelected_ = id;
                 }
@@ -1847,6 +1865,7 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
     }
     deviceEditAsked_ = false;
     deviceRemoveAsked_ = false;
+    devicePlayOnAsked_.reset();
     deviceScroll_ = false;
 
     if (ImGui::Button("Add device...")) {
@@ -1972,6 +1991,50 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     stateLabel(device.state, device.problem);
     ImGui::Indent();
     textDim(device.facts);
+    // "Play on" (#334): a setting, so its buttons work whether or not the entry is ticked
+    // or plays. With no socket fitted there is nothing to choose.
+    if (device.playOnChoices.size() > 1) {
+        ImGui::TextDisabled("Play on");
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float right = ImGui::GetCurrentWindow()->WorkRect.Max.x;
+        float firstX = 0.0f;
+        for (const OutputView::UsbSidDevice::PlayOnChoice& choice : device.playOnChoices) {
+            const std::string label = std::string(choice.button) + "##playOn";
+            // In a narrow panel the buttons go on under the first one.
+            const float width = ImGui::CalcTextSize(label.c_str(), nullptr, true).x
+                                + style.FramePadding.x * 2.0f;
+            ImGui::SameLine();
+            if (firstX == 0.0f) {
+                firstX = ImGui::GetCursorPosX();
+            } else if (ImGui::GetCursorScreenPos().x + width > right) {
+                ImGui::NewLine();
+                ImGui::SetCursorPosX(firstX);
+            }
+            ImGui::PushID(static_cast<int>(choice.playOn));
+            // The current choice looks held down, like the top bar's shuffle and repeat.
+            if (choice.current) {
+                ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_ButtonActive]);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_ButtonActive]);
+            }
+            const bool pressed = ImGui::SmallButton(label.c_str());
+            if (choice.current) {
+                ImGui::PopStyleColor(2);
+            }
+            const bool keyed = isSelected && devicePlayOnAsked_ == choice.playOn;
+            if ((pressed || keyed) && !choice.current) {
+                commands.usbSidPlayOn = Commands::UsbSidPlayOn{settings.id, choice.playOn};
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                const std::string key = std::string("Applies at once: a playing tune moves "
+                                                    "after a short silence. Key ")
+                                        + std::to_string(choice.playOn)
+                                        + " while this row is selected. The device in the "
+                                          "status bar has the same choices.";
+                itemTooltip(choice.tooltip, key);
+            }
+            ImGui::PopID();
+        }
+    }
     if (!device.message.empty()) {
         textIn(widgets::errorColor(), device.message);
     }
@@ -1991,8 +2054,8 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
         editUsbSidDevice(settings);
     }
     itemTooltip("Change the device's name, the chip in each socket and each SID's name, the "
-                "socket it plays on, the pitch correction and the clock offset, and test the "
-                "sockets.");
+                "SIDs that 6581, 8580, 2SID and 3SID tunes play on by default, the pitch "
+                "correction and the clock offset, and test the sockets.");
     ImGui::SameLine();
     ImGui::BeginDisabled(device.testRunning);
     if (ImGui::SmallButton("Test")) {
@@ -2017,6 +2080,119 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     ImGui::Unindent();
 }
 
+// The editor's "Defaults" (#334): per kind of tune the SIDs it plays on while "Play on" is
+// Auto, as a small table of combos under a header that is shut while nothing is set.
+void MainWindow::drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth)
+{
+    std::size_t set = 0;
+    std::array<UsbSidDefaultCheck, usbSidDefaultCases> checks;
+    for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+        checks[which] = checkUsbSidDefault(edit, static_cast<UsbSidDefaultCase>(which));
+        set += checks[which].set ? 1 : 0;
+    }
+    char header[48] = "Defaults###defaults";
+    if (set != 0) {
+        std::snprintf(header, sizeof(header), "Defaults (%zu set)###defaults", set);
+    }
+    // Open when the dialog opens with a default set; after that it is the user's to fold.
+    if (usbSidDefaultsFold_) {
+        ImGui::SetNextItemOpen(set != 0, ImGuiCond_Always);
+        usbSidDefaultsFold_ = false;
+    }
+    const bool open = ImGui::TreeNodeEx(
+        header, ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_NoAutoOpenOnLog);
+    itemTooltip("The SIDs a tune plays on while Play on is Auto, by the tune's chip and its "
+                "number of SIDs. Automatic: each SID of the tune takes the lowest free socket "
+                "of its own chip model.",
+                "With Play on set to a socket, the other SIDs of a 2SID or 3SID tune still "
+                "take their default's.");
+    if (!open) {
+        return;
+    }
+    // In UsbSidChip's order.
+    const char* chipNames[] = {"Not used", "6581", "8580"};
+    const float combo = ImGui::GetFontSize() * 6.5f;
+    if (ImGui::BeginTable("usbSidDefaults", 4, ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableNextRow();
+        for (int column = 1; column < 4; ++column) {
+            ImGui::TableSetColumnIndex(column);
+            ImGui::TextDisabled("SID %d", column);
+        }
+        for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+            const auto kind = static_cast<UsbSidDefaultCase>(which);
+            const std::string label(usbSidDefaultLabel(kind));
+            UsbSidDefault& chosen = edit.defaults[which];
+            ImGui::PushID(static_cast<int>(which));
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("%s", label.c_str());
+            for (std::size_t sid = 0; sid < usbSidDefaultCount(kind); ++sid) {
+                ImGui::TableNextColumn();
+                ImGui::PushID(static_cast<int>(sid));
+                const std::optional<std::size_t> now = usbSidDefaultSocket(edit, chosen[sid]);
+                char preview[24] = "Auto";
+                if (now) {
+                    std::snprintf(preview, sizeof(preview), "%zu: %s", *now + 1,
+                                  chipNames[static_cast<int>(edit.sockets[*now])]);
+                } else if (!chosen[sid].empty()) {
+                    std::snprintf(preview, sizeof(preview), "Not fitted");
+                }
+                ImGui::SetNextItemWidth(combo);
+                if (ImGui::BeginCombo("##sid", preview)) {
+                    if (ImGui::Selectable("Automatic", chosen[sid].empty())) {
+                        chosen[sid].clear();
+                    }
+                    for (std::size_t socket = 0; socket < edit.sockets.size(); ++socket) {
+                        // A SID plays one of the tune's SIDs: one that another column of
+                        // this row has isn't offered.
+                        bool taken = false;
+                        for (std::size_t other = 0; other < usbSidDefaultCount(kind); ++other) {
+                            taken = taken || (other != sid
+                                              && usbSidDefaultSocket(edit, chosen[other]) == socket);
+                        }
+                        if (edit.sockets[socket] == UsbSidChip::None || taken) {
+                            continue;
+                        }
+                        std::string item = "Socket " + std::to_string(socket + 1) + ": "
+                                           + chipNames[static_cast<int>(edit.sockets[socket])];
+                        const std::string name = trimmed(usbSidSocketNames_[socket].data());
+                        item += name.empty() ? "" : ", " + name;
+                        if (ImGui::Selectable(item.c_str(), now == socket)) {
+                            // By the SID's id; one fitted just now gets its id with Save.
+                            chosen[sid] = edit.sids[socket].id.empty()
+                                              ? "#" + std::to_string(socket + 1)
+                                              : edit.sids[socket].id;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                const std::string about =
+                    usbSidDefaultCount(kind) == 1
+                        ? "The SID that " + label + " play on while Play on is Auto."
+                        : "The SID that plays SID " + std::to_string(sid + 1) + " of "
+                              + label + " while Play on is Auto.";
+                itemTooltip(about, "A SID of the other chip model is allowed. Automatic in any "
+                                   "column of the row leaves the whole row automatic.");
+                ImGui::PopID();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    // Wrapped at a width of its own: the window sizes itself to what is in it, so on its
+    // first frame its edge is no place to wrap at.
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapWidth);
+    ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+    for (const UsbSidDefaultCheck& check : checks) {
+        if (!check.note.empty()) {
+            ImGui::TextUnformatted(check.note.c_str());
+        }
+    }
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+}
+
 void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
 {
     constexpr const char* popup = "HardSID device";
@@ -2027,6 +2203,7 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
         }
         ImGui::OpenPopup(popup);
         usbSidEditOpen_ = false;
+        usbSidDefaultsFold_ = true;
     }
     if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         return;
@@ -2115,43 +2292,6 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
             }
             ImGui::PopID();
         }
-        rowLabel("Play on", true);
-        {
-            // The status bar's menu sets the same while a tune plays.
-            const auto label = [&](std::uint8_t playOn) {
-                if (playOn == 0 || playOn > edit.sockets.size()) {
-                    return std::string("Automatic");
-                }
-                const std::size_t socket = playOn - 1u;
-                std::string text = "Socket " + std::to_string(playOn);
-                if (edit.sockets[socket] == UsbSidChip::None) {
-                    return text + ": no chip";
-                }
-                text += std::string(": ") + chipNames[static_cast<int>(edit.sockets[socket])];
-                const std::string name = trimmed(usbSidSocketNames_[socket].data());
-                return name.empty() ? text : text + ", " + name;
-            };
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
-            if (ImGui::BeginCombo("##playOn", label(edit.playOn).c_str())) {
-                for (std::uint8_t playOn = 0; playOn <= edit.sockets.size(); ++playOn) {
-                    // A socket without a chip is no choice, unless it is what is set.
-                    if (playOn != 0 && edit.sockets[playOn - 1u] == UsbSidChip::None &&
-                        playOn != edit.playOn) {
-                        continue;
-                    }
-                    if (ImGui::Selectable(label(playOn).c_str(), playOn == edit.playOn)) {
-                        edit.playOn = playOn;
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            itemTooltip("The SID a tune plays on. Automatic: a socket of the tune's chip model "
-                        "when there is one. A socket: always that one, whatever the tune's "
-                        "model. A click on the device in the status bar sets the same while "
-                        "a tune plays.",
-                        "Of a 2SID or 3SID tune this places the first SID; the others take "
-                        "the sockets that are left.");
-        }
         rowLabel("Pitch", true);
         // In UsbSidPitch's order.
         const char* pitchNames[] = {"Corrected", "Raw registers"};
@@ -2215,8 +2355,15 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
         ImGui::EndTable();
     }
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + field * 1.5f);
+    // (Not textIn(): it wraps at the window's edge, which a window that sizes itself to
+    // its content doesn't have on its first frame, and the dialog opened far too tall.)
+    const auto note = [](const ImVec4& color, std::string_view text) {
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
+        ImGui::TextUnformatted(text.data(), text.data() + text.size());
+        ImGui::PopStyleColor();
+    };
     if (saved != nullptr && !saved->calibration.empty()) {
-        textIn(saved->calibrationFailed ? widgets::errorColor() : dim, saved->calibration);
+        note(saved->calibrationFailed ? widgets::errorColor() : dim, saved->calibration);
         if (saved->calibrating) {
             ImGui::ProgressBar(saved->calibrationProgress, ImVec2(field * 1.5f, 0.0f), "");
         } else if (saved->calibrationOffer && *saved->calibrationOffer != edit.clockPpm) {
@@ -2228,12 +2375,13 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
             itemTooltip("Puts the measured value into Clock offset. Save keeps it.");
         }
     } else if (saved != nullptr && !saved->test.empty()) {
-        textIn(saved->testFailed ? widgets::errorColor() : dim, saved->test);
+        note(saved->testFailed ? widgets::errorColor() : dim, saved->test);
     }
     if (std::ranges::all_of(edit.sockets, [](UsbSidChip chip) { return chip == UsbSidChip::None; })) {
-        textIn(dim, "With no socket set the device can't play.");
+        note(dim, "With no socket set the device can't play.");
     }
     ImGui::PopTextWrapPos();
+    drawUsbSidDefaults(edit, field * 1.5f);
     if (ImGui::Button(usbSidEditIsNew_ ? "Add" : "Save")) {
         edit.name = trimmed(usbSidName_.data());
         for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {

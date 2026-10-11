@@ -2792,7 +2792,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open, import and export dialogs': the last folder any of them used, #319), `panels` (open or closed by name), `window` (size, position, maximized) |
 | `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
-| `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four; each "6581"/"8580"/"none", or since #309 `{id, name, chip}` for an installed SID with its own id and name, §7.3 "The Output tab as built"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and both generators check both lists (#309: `finishUsbSidDevices()` for USB SID entries and their SIDs, `newDeviceId()` in `app_ultimate.cpp` for Ultimates). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is the entry's "Play on" since #333 (§7.3, "The status bar and the SID switch as built"): the socket a tune's first SID plays on, set from the status bar's menu or the editor. There is no switch for the whole group: libusb and its thread start only when an entry exists |
+| `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four; each "6581"/"8580"/"none", or since #309 `{id, name, chip}` for an installed SID with its own id and name, §7.3 "The Output tab as built"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), defaults (since #334, below), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and both generators check both lists (#309: `finishUsbSidDevices()` for USB SID entries and their SIDs, `newDeviceId()` in `app_ultimate.cpp` for Ultimates). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is the entry's "Play on" since #333 (§7.3, "The status bar and the SID switch as built"): the socket a tune's first SID plays on, set from the row's buttons (#334) or the status bar's menu. `defaults` (#334, §7.3 "Play on in the row and the defaults as built") is an object with six members, `"6581"`, `"2sid6581"`, `"3sid6581"`, `"8580"`, `"2sid8580"` and `"3sid8580"`: each an array of installed SIDs' ids, in the tune's SID order, `[]` for the automatic choice (always written, all six). A file without `defaults` reads as all automatic; a member that isn't an array, too many ids and an id that isn't text are noted and skipped; unknown members of `defaults` are kept. An id no socket of the entry has is kept as written and counts as no choice. By hand `"#4"` names the SID in socket 4; the next change from the Output tab writes its id there. There is no switch for the whole group: libusb and its thread start only when an entry exists |
 
 - **Reading** is forgiving **[PROPOSED]**:
   - A missing member, or one of the wrong type or out of range, keeps its default and is
@@ -2987,7 +2987,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. First, "Defaults", open (the user, 2026-10-07: which profile a tune gets is the first thing to set): the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes); then "Profiles", closed at first (the user: Defaults open, Profiles closed), a collapsible section holding the profile editor, with "Advanced" indented inside it (the user, 2026-10-07): the profile picker (6581s, then 8580s, a header each; a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. After it, for reSIDfp and reSID, a collapsed **"Experimental"**, indented like Advanced (the user, 2026-10-07: every engine's power-user values in one section of their own, so most won't bother with them), which no preset sets: a dim note that these are for experimenting and most people won't need them; reSIDfp's adds that fitting the presets found no chip-specific difference in them (DAC leakage 0.06 dB at most, the 6581 offset 0.02–0.09 dB; the DC blocker wasn't tried) and has DAC leakage, the 6581 offset (6581 profiles; the DAC code beside the value) and the DC blocker (its kΩ and cutoff beside it); reSID's has the resampler's **Passband** (Hz) and **Gain** (%), greyed out unless the sound resamples (#247, under Advanced until then), and **External filter** ("The C64's output stage", on by default, §2.4). Lankila has none yet (#245). Sliders like Advanced's (Cmd/Ctrl+click types) [PROPOSED]. **Tooltips** on every control (the user, 2026-10-07; below). Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
-| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1). Since #151 also "Play through this computer" and the list of Ultimate devices (§7.1). Planned **[PROPOSED]**: that list becomes "Output devices" and holds USB SID devices too (§7.3) |
+| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1). Since #151 also "Play through this computer" and the list of Ultimate devices (§7.1). Since #309 that list is "Output devices" and holds USB SID devices too (§7.3). Since #334 a HardSID row has a **Play on** line of toggle buttons (`Auto`, `1: 6581`, ... one per fitted socket, the current one held down), and its editor a folded **Defaults** section: the SIDs that 6581, 8580, 2SID and 3SID tunes play on while Play on is Auto (§7.3, "Play on in the row and the defaults as built") |
 | Status bar | State; one item per active output, in this order (since #333, see below): the emulation's profile, each active Ultimate, each ticked HardSID entry; "No audio device" (#297); underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB. Until #333 the emulation's item read profile · chips · clock · engine and a sample rate item followed it |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
 
@@ -4157,7 +4157,7 @@ A future feature (user request 2026-10-10) **[PROPOSED]**:
   documentation: a 2-byte sequence number and 192 stereo 16-bit samples per packet) and
   the sample rates (about 48 kHz, tied to the PAL or NTSC clock).
 
-### 7.3 USB SID devices: HardSID 4U (#261, #262, #291–#316, #329)
+### 7.3 USB SID devices: HardSID 4U (#261, #262, #291–#316, #329, #333, #334)
 
 #### Scope and status
 
@@ -4192,7 +4192,10 @@ device that really failed**; the failures (#312, "Failures as built" below): the
 and the pause rule for a lost unit, the pick-up of a unit another program let go of,
 sleep and wake, and the hold against App Nap, tested by doctest against the simulated
 unit and a mocked transport, and **not run on the hardware, and never through a real
-sleep**.
+sleep**; the status bar's item and the "Play on" socket (#333), then "Play on" as
+buttons on the row and the entry's defaults per kind of tune (#334, "Play on in the row
+and the defaults as built" below), tested against the simulated unit and **not run on
+the hardware**.
 Not built: what the later tasks add.
 
 Besides the Ultimate, which plays the uploaded tune itself (§7.1), SID hardware can be
@@ -4783,7 +4786,8 @@ step 15 "again" is its first contact.
   and seek tooltips name both kinds.
 - **A HardSID row**: checkbox, name ("HardSID 4U" when empty), state; the facts line
   (`HardSID 4U, USB 0-1.2, sockets 6581 6581 - -`; the USB part once the unit was found,
-  by the service or by a Test); the service's reason in the error colour; the tune's
+  by the service or by a Test); since #334 the **Play on** buttons ("Play on in the row
+  and the defaults as built"); the service's reason in the error colour; the tune's
   plan (`SID 1 (6581) on socket 1: R4AR 3789`); the health line while it plays; warnings
   (a chip on a socket of the other model, a chip with no socket, no socket set, another
   entry has the unit); the last test's result; Edit, Test, Remove.
@@ -4798,7 +4802,9 @@ step 15 "again" is its first contact.
 - **The editor** ("HardSID device", a modal on a copy): the name; per socket the chip
   (Not used, 6581, 8580), the SID's own name and a Test button; Add or Save, Cancel. No
   port field; Save keeps that member. Since #311 also the pitch choice and the clock
-  offset with its Measure button ("Pitch and calibration as built").
+  offset with its Measure button ("Pitch and calibration as built"), and since #334 the
+  folded **Defaults** section. #333's "Play on" combo was here until #334 moved it to
+  the row.
 - **The row's Test** (`SidOutService::requestTest`, kind Status): with the unit open for
   the ticked entry, one status read beside the scheduler's; otherwise the unit is opened
   with no socket (so nothing is reset or written), read and closed. No sound in either
@@ -4829,7 +4835,7 @@ stable id**, beside its socket's chip model.
 - **Purpose**: a named SID is a fixed, non-editable profile-like choice. A tune, a
   subtune or a playlist entry override will be able to point at it ("always play this
   with that SID"). That binding is task #329 ("Planned for #329" below) and isn't
-  built; nothing reads the ids yet.
+  built. Since #334 the entry's defaults refer to SIDs by these ids.
 - **Settings**: `UsbSidDeviceSettings::sids[4]` of `{id, name}`, beside `sockets[4]`.
   In the file a socket is `{"id", "name", "chip"}`; a socket with neither id nor name
   stays the plain `"6581"`, and both forms are read (§4.5). Unknown members of a
@@ -4849,9 +4855,11 @@ stable id**, beside its socket's chip model.
 - Shown: in the editor (the hint reads "Socket 2 (6581)" without a name) and in the
   row's plan line. Names needn't be unique.
 
-Planned for #329 (user decisions, 2026-10-11; **not built**, no code in #309). Both
-refer to installed SIDs by the ids above, never by socket number or name, so a rename
-or a move to another socket keeps them:
+Planned for #329 (user decision, 2026-10-11; **not built**). It refers to installed
+SIDs by the ids above, never by socket number or name, so a rename or a move to another
+socket keeps it. The other half of the first plan, the socket preferences for multi-SID
+tunes, was built in #334 as the entry's **defaults**, for mono tunes too ("Play on in
+the row and the defaults as built" below); #329 keeps only this:
 
 - **A named SID as an override target**: a tune, subtune or playlist entry override
   says "always play this with that SID".
@@ -4861,45 +4869,22 @@ or a move to another socket keeps them:
   - No HardSID entry is ticked at all: the override is ignored, and the tune plays on
     the emulation with its normal defaults.
   - **[PROPOSED]** On a multi-SID tune such an override pins the first SID only; the
-    others follow the plan.
-- **Socket preferences for multi-SID tunes**: a HardSID entry's settings hold four
-  optional choices, each picked from that entry's installed (named) SIDs.
-
-  | Case | Chosen |
-  |---|---|
-  | Dual 6581 | 2 SIDs |
-  | Triple 6581 | 3 SIDs |
-  | Dual 8580 | 2 SIDs |
-  | Triple 8580 | 3 SIDs |
-
-  - A choice whose chip models don't match its case is allowed, with a warning in the
-    editor.
-  - With nothing chosen: the first two or three installed SIDs whose model matches the
-    tune.
-  - If that isn't possible: the tune plays on the wrong model, with a warning in the
-    status bar.
-  - These two are built (#310, "The transport as built"), for one SID too.
-  - **[PROPOSED]** Mixed-model tunes (a 6581 and an 8580) have no preference row: each
-    SID takes the first free socket of its model, then any free one.
+    others follow the plan (the entry's default for that kind of tune, then the
+    automatic plan, as with "Play on").
 - **The settings shape is ready for it**: every installed SID has an id that is unique
-  across all entries and both device lists, so a preference can be a list of two or
-  three SID ids in the entry (say `"prefer": {"dual6581": ["51d00001", "51d00002"]}`;
-  the member's name and form are #329's to settle, **[PROPOSED]**), and an override a
-  single SID id. An id that no longer resolves is the "not available" case above.
+  across all entries and both device lists, so an override is a single SID id. An id
+  that no longer resolves is the "not available" case above.
+- **The plan is ready for it**: `planSockets()` takes the fixed socket as a number, so
+  #329 resolves an override's SID id to its socket and passes it as "Play on" is passed.
 - This replaces part of #303 (a per-profile socket); how those two fit together is
-  **[OPEN]**. "Play on" (one fixed socket for the entry, #313's part) was built in #333
-  and stays as the entry-wide manual choice. How it ranks with #329, **[PROPOSED]**:
-  1. A tune's, subtune's or playlist entry's override that names a SID wins, while that
-     SID is available. It is the more specific choice, and it is the one the user made
-     for that tune.
-  2. Else the entry's "Play on" socket, for every tune.
-  3. Else the 2SID and 3SID preferences, then the default plan.
-
-  With "Play on" set, a multi-SID tune's first SID is on that socket and the others
-  follow the default plan on what is left; the 2SID and 3SID preferences apply only
-  while "Play on" is Automatic. `planSockets()` takes the fixed socket as a number, so
-  #329 resolves an override's SID id to its socket and passes it the same way; the plan
-  needs no second mechanism.
+  **[OPEN]**.
+- **The rank** (**[PROPOSED]**; 2 to 4 are built):
+  1. A tune's, subtune's or playlist entry's override that names a SID, while that SID
+     is available. It is the more specific choice, and the one the user made for that
+     tune. (#329)
+  2. Else the row's "Play on" socket, for every tune (#333, #334).
+  3. Else the entry's default for the tune's kind (#334).
+  4. Else the automatic plan (#310).
 
 Decided here, all **[PROPOSED]**:
 
@@ -4996,8 +4981,8 @@ Each operation, as it runs (times from the log of a Debug build, action to log l
 - **A seek isn't faster**: its cost is the emulation's and the same without a HardSID.
   The unit is silent for that time, as the local output is.
 
-**The socket plan's default** (user decision 2026-10-11, "Planned for #329"; the
-preference settings and the named-SID override are #329 and aren't built).
+**The socket plan's default** (user decision 2026-10-11; the entry's defaults came
+with #334 and go before it; the named-SID override is #329 and isn't built).
 `planSockets(chips, sockets)` now looks at all four sockets, not at one pair:
 
 Each SID of the tune, in order, takes the lowest unused socket of its own model, then
@@ -5154,7 +5139,8 @@ reads `No output active`.
   "the entry that has the unit", but a second ticked entry that says nothing reads as
   if it played.
 - The tooltip ends "Click to choose the SID that plays." The row on the Output tab
-  keeps its plan line and warnings; its facts gain `, play on socket 2`.
+  keeps its plan line and warnings. (Its facts said `, play on socket 2` until #334
+  put the choice on the row as buttons.)
 
 **The quick SID switch.** A click on the item opens a menu, "Play on":
 
@@ -5168,8 +5154,8 @@ Play on
 
 - One row per socket that has a chip. A choice sets the entry's `playOn` (0 automatic,
   1–4 a socket), saves the settings like any change of the entry, and goes to the
-  service at once. The same choice is in the HardSID editor as a **Play on** combo
-  (applied by Save, like the editor's other values).
+  service at once. Since #334 the same choice is a line of buttons on the entry's
+  row; the editor's **Play on** combo of #333 is gone.
 - **The plan**: `planSockets(chips, sockets, playOn)`. The tune's first SID goes to that
   socket whatever its model, with no mismatch (`SocketPlan::playOn` says the socket was
   the user's); the further SIDs get the default plan on the sockets that are left, as a
@@ -5201,8 +5187,8 @@ Play on
   silence.
 - **Keyboard**: the status bar has no keyboard access of its own (nothing on it had
   any), so the menu is opened by the mouse; once open, the arrows and Enter work, and
-  Esc closes it. The editor's combo is the keyboard's way. A shortcut that cycles the
-  SIDs is **[OPEN]**.
+  Esc closes it. The keyboard's way is the row since #334: keys 0 to 4 while it is
+  selected. A global shortcut that cycles the SIDs is **[OPEN]**.
 - **Debug actions**: `usbsid:playon:<n>` (n = 0 to 4, the first entry's, as the menu
   sets it) and `usbsid:menu` (opens the menu of the first entry's item).
 - **Log**: `sid out: 4U: play on socket 2`, the service's `new settings for 4U: clock
@@ -5215,6 +5201,122 @@ Play on
   multi-SID tune's other SIDs would take.
 - **Binary size**: no new dependency. The Release arm64 app is 4,731,304 B with it;
   the figure just before wasn't taken, so the task's own share isn't known.
+
+#### Play on in the row and the defaults as built (#334)
+
+Built on 2026-10-11 (user request of that day: "Play on" on the list itself with easy
+buttons, and defaults per kind of tune in the editor). **Nothing here was run on the
+unit**: the tests use the simulated unit, and the app runs for the screenshots had an
+unticked entry in a scratch settings directory.
+
+**The row's buttons.** Under the facts line of a HardSID row:
+
+```
+Play on  [Auto] [1: 6581] [2: 6581] [3: 6581] [4: 8580]
+```
+
+- `Auto`, then one button per socket that has a chip, `<n>: <chip>`. The current choice
+  is drawn held down, in the colours of the top bar's shuffle and repeat. In a narrow
+  panel the buttons wrap under the first one.
+- A press is #333's command (`Commands::usbSidPlayOn`): it sets `playOn`, saves, and
+  the service moves a playing tune at once. The status bar's menu stays, with the same
+  choices; the editor's combo is gone.
+- The buttons work whether or not the entry is ticked or plays: it is a setting. A
+  socket with no chip has no button, except the one `playOn` still names (`3: no
+  chip`, held down; the automatic choice plays, as since #333). An entry with no socket
+  set has no "Play on" line.
+- **Tooltips**: the SID's name first when it has one, then what the choice does, then
+  that it applies at once and its key.
+- **Keyboard** **[PROPOSED]**: with the row selected and the list focused, `0` is Auto
+  and `1` to `4` that socket (the keypad too); a socket with no button does nothing.
+  Space and the arrows are the player's keys and Tab goes round the lists, so ImGui's
+  navigation never reaches a row's buttons: the list has the keys, as it has Enter for
+  Edit and Delete for Remove. (The row's Test has no key.)
+- A click on any of a row's buttons now selects the row, as #309 meant it to (the test
+  for it gave way to the button that took the click).
+- The row's facts no longer say `, play on socket 2`.
+
+**The defaults.** The editor has a section **Defaults**, shut while nothing is set and
+headed `Defaults (3 set)` otherwise: a table of six kinds of tune with a combo for each
+of the tune's SIDs.
+
+| Kind | Combos | Setting |
+|---|---|---|
+| 6581 tunes | SID 1 | `defaults."6581"` |
+| 2SID 6581 tunes | SID 1, SID 2 | `"2sid6581"` |
+| 3SID 6581 tunes | SID 1, SID 2, SID 3 | `"3sid6581"` |
+| 8580 tunes | SID 1 | `"8580"` |
+| 2SID 8580 tunes | SID 1, SID 2 | `"2sid8580"` |
+| 3SID 8580 tunes | SID 1, SID 2, SID 3 | `"3sid8580"` |
+
+- A combo shows `Auto` or `4: 8580`, and lists "Automatic" and the entry's fitted SIDs
+  as `Socket 4: 8580, R5 3691`. It works on the editor's own copy, so a socket fitted
+  a moment ago can be chosen before Save.
+- **Stored by the SID's id** (`sids[n].id`), so a rename changes nothing and a SID
+  moved to another socket is followed. A SID with no id yet is stored as `#<socket>`
+  for the moment; `finishUsbSidDevices()` puts its id there when the entry is saved.
+- **A SID that is gone** (its socket set to Not used, or an id nothing has): the combo
+  reads `Not fitted`, the editor and the row say "...the chosen SID isn't fitted any
+  more, so the automatic choice plays", and the plan is the automatic one. The id is
+  kept **[PROPOSED]**: setting the socket back brings the default back; choosing
+  Automatic drops it.
+- **The other chip model is allowed** (user decision): an 8580 for 6581 tunes. The
+  editor says so under the table in the warning colour ("8580 tunes: socket 1 holds a
+  6581."). The row says nothing: it is a choice.
+- **One SID twice in a kind is refused** **[PROPOSED]**: a combo doesn't offer a SID
+  that another combo of its row has. A file edited by hand can still say it; then the
+  default isn't used, and the editor and the row say so.
+- **Every SID of the kind must be chosen** **[PROPOSED]**: with SID 2 of a 2SID kind
+  left on Auto the default isn't used, and the editor and the row say "SID 2 has no
+  choice yet". (A half-set default would need a rule for the rest; none was asked
+  for.)
+- `checkUsbSidDefault()` in core/settings decides all of this and makes the note, so
+  the editor, the row and the plan can't disagree.
+
+**The plan**, `planSockets(chips, sockets, playOn, defaults)`:
+
+| "Play on" | The tune | Its SIDs play on |
+|---|---|---|
+| Auto | Every SID one known model, and a usable default for that model and number of SIDs | The default's SIDs, in order |
+| Auto | Anything else: no default, a mixed-model tune, an unknown model, a default that isn't usable | The automatic plan (#310): each SID on the lowest free socket of its own model, then any free one, marked mismatched |
+| A socket | One SID | That socket (#333) |
+| A socket | 2 or 3 SIDs, with a usable default for the kind | SID 1 on that socket. The others on the default's other SIDs, in its order: the default without the "Play on" socket when it is in it, else without its first SID **[PROPOSED]** |
+| A socket | 2 or 3 SIDs, no usable default | SID 1 on that socket, the others by the automatic plan on what is left (#333) |
+| A socket with no chip | any | As Auto, with #333's note |
+
+- A default is usable when every SID of the kind has a different fitted socket (on a
+  unit with fewer sockets than four, one of those it has).
+- **No mismatch for a default**: `SocketPlan::byDefault[chip]` is set and `mismatch`
+  isn't, so the status bar item keeps the normal colour, the row has no warning and no
+  30 s notice shows. The item's tooltip says `(your default)`, or `(your default; the
+  tune's chip is the 8580)`. The service's tune line says `(default)`.
+- Examples on the user's unit (6581, 6581, 6581, 8580), with "2SID 8580 tunes" set to
+  sockets 4 and 1: a 2SID 8580 tune plays on 4+1 with no warning (the automatic plan
+  gives the same sockets, with one); with Play on `2: 6581` it plays on 2+1; with Play
+  on `1: 6581` on 1+4.
+- **Mid-tune**, like "Play on": `SchedulerConfig::defaults` differs, and
+  `Scheduler::configure()` plans again. Other sockets for the playing tune: abort,
+  silence, a `Begin`, the registers on the new sockets, no reset and no reopen (41 to 45
+  ms against the simulated unit). The same sockets (another kind's default, or one that
+  names what the tune has): nothing is stopped; only the plan's flags change.
+- **The rank** is in "Planned for #329" above: an override naming a SID (not built),
+  the row's "Play on", these defaults, the automatic plan.
+
+Also:
+
+- **Debug actions**: `usbsid:default:<kind>:<sockets>` for the first entry, with the
+  setting's names: `usbsid:default:6581:3`, `usbsid:default:2sid8580:4+1`,
+  `usbsid:default:8580:auto`. (`+`, since a comma parts the actions.)
+- **Log**: `sid out: 4U: defaults: 6581 on socket 3; 2SID 8580 on sockets 4+1`, and
+  `, other defaults` at the end of the service's `new settings` line.
+- **A fix on the way**: the editor's notes (a test's result, the measurement) wrapped at
+  the edge of a window that sizes itself to its content, so the dialog could open far
+  too tall for a frame. They wrap at a fixed width now.
+- **Not built**: a default for mixed-model tunes; a default per tune or profile (#329,
+  #303); moving a SID to another socket in the editor (still **[OPEN]**); a key for the
+  row's Test.
+- **Binary size**: no new dependency. The Release arm64 app is 4,764,376 B with it
+  (4,731,304 B was the figure of #333).
 
 #### The null audio device as built (#297)
 
@@ -5496,8 +5598,9 @@ what the runs of 2026-10-10 settled; the rest is open:
 - **`planSockets(chips, sockets, playOn)`**, a pure function giving each chip's socket,
   and warnings. Built as `planSockets(chips, sockets)`: first on one pair (#308), since
   #310 on all four sockets by the default of "The transport as built", which is what
-  runs; `playOn` since #333 ("The status bar and the SID switch as built"). It has no
-  pair preference yet (#313). A chip of an unknown
+  runs; `playOn` since #333 ("The status bar and the SID switch as built"); the
+  entry's `defaults` since #334 ("Play on in the row and the defaults as built"). It has
+  no pair preference yet (#313). A chip of an unknown
   model takes the lowest unused socket and is no mismatch. The first plan's full rules,
   of which 2 isn't built and 1 and 3 differ as that section says:
   1. One chip: the fixed "Play on" socket; otherwise the lowest socket of its model;
@@ -5760,6 +5863,7 @@ All doctest; none touches USB.
 | `sidout_calibration_test.cpp` (#311) | `ClockMeter`: the figure and the bound from reads of a known width; steps the play cursor didn't show; a 60 ms read at each end not deciding the bound. `ClockCalibration` against the simulated unit on a virtual clock: 3 minutes at −46, 0, +282 and −1,500 ppm, each inside its bound and under ±20 ppm, delays only, 12,000 packages, never more than 8 in the unit, the unit never idle; 30 s too rough to store; a 60 ms stall at the end of the run; a 300 ms stall (the unit runs empty, the timing starts over, the result is rougher and not storable); Busy and a timeout waited out, Gone ending the run; the length kept to its range |
 | `sidout_service_test.cpp` (#311) | A pitch mode and a clock offset changed mid-tune, from a real `Player`: a new epoch, the frequencies scaled or not, no reopen. The calibration request on the real clock: no unit; a unit 400 ppm fast measured inside its bound in 1.5 s, with no write, 100 packages, no socket reset and the unit closed and empty; a cancel inside a second and a quit inside the budget, each with one abort; a cancel with nothing running not cancelling the next run; a unit that takes no package given up after 2 s; the ticked entry's idle unit borrowed and given back; refused while a tune plays, allowed while it is paused, and the tune going on afterwards. `sidOutConfigOf()`: the offset in Hz, clamped, and the pitch mode |
 | #333: `sidout_plan_test.cpp`, `sidout_scheduler_test.cpp`, `sidout_service_test.cpp`, `sid_out_view_test.cpp`, `ui_format_test.cpp`, `ui_test.cpp` | The plan with "Play on": a table of 25 rows (tune x sockets x `playOn`: each socket for a 6581 and an 8580 tune, a socket with no chip and a value out of range, 2SID and 3SID tunes, a SID too many). The scheduler: a `playOn` that changes nothing sends nothing; one that moves the tune aborts, asks for a `Begin`, leaves the old socket with control 0 and `$18 = 0` as its last write and restores the snapshot on the new one, with no reset and no late write; and back. The service with a real `Player`: three moves mid-tune (6581 to 6581, to the 8580, back to automatic), each one prime, one silence, no reset, no reopen, no late or lost write, the sweep going on within 12 frames; no restart for the socket it has; a socket with no chip ignored; the next tune on the chosen socket; a silent quit. The item's texts for every row of the table above, the menu's rows, the row's note; an Ultimate's item; the emulation's line. Headless frames: the bar's line for each set of outputs, the three items' tooltips and what they say, the menu by a click, by `openUsbSidPlayOnMenu()` and by the keyboard, its command, and no command for the current row; the editor's new combo in the index-based tests |
+| #334: `sidout_plan_test.cpp`, `settings_test.cpp`, `sidout_service_test.cpp`, `sid_out_view_test.cpp`, `ui_test.cpp` | The plan with defaults: a table of 34 rows (the kind of tune x the sockets x one default x `playOn`: the other model on purpose, another model's or count's default, mixed and unknown models, a default with a socket not fitted, incomplete, twice or out of range, "Play on" inside and outside a 2SID and a 3SID default, "Play on" a socket with no chip), no default being the plan of #333 for every tune and `playOn`, and the user's unit with all six set. The settings: all six members written, a round trip with gaps and a stale id, a file without the member, hand-written `#4`, four kinds of bad value noted, a newer version's member kept. `checkUsbSidDefault()`: each state and its note, a rename and a moved SID. `sidOutConfigOf()`: ids to sockets, only usable defaults. `finishUsbSidDevices()`: `#2` becomes the new SID's id. The service with a real `Player`: a default set mid-tune moves the tune five times (to another 6581, to the 8580, under and after a "Play on", back to automatic), each one prime, one silence, no reset, no reopen, nothing late or lost; another kind's default, one that names the socket in use and one with no chip stop nothing. The texts: the buttons' labels and tooltips, the item's "your default" forms for mono and 2SID tunes, the row's note. Headless frames: the row's six buttons in two rows, their tooltips, which is drawn held down, the command of a press and of keys 0 to 4, nothing for the current one, the row selected by the click; the editor's section shut and opened, 12 combos with tooltips, their choices, a SID with no id, the other-model and incomplete notes, the taken SID not offered, Save's settings, a stale and a repeated choice shown, and the dialog's height on its first frame |
 | `sid_out_view_test.cpp`, `ui_test.cpp` (#311) | The measurement's texts: running with and without a figure, done, too rough, out of range, the host fell behind, cancelled, refused, another entry's. The editor's frames: the three new controls and their tooltips, Measure and its Cancel, off for a new entry, while a tune plays and while a test runs, the Use button filling the field and going away, the pitch combo, a typed offset and its clamp, Save and Cancel ending a running measurement |
 | `sidout_service_test.cpp` (#312) | A unit in use asked about every 2 s and opened when its owner lets go, a new owner named, nothing asked while unticked, unplugged while in use, and no asking without a named owner; a suspend mid-tune (silent and closed inside 500 ms, the silence the last thing sent, nothing opened or sent while asleep, not by an arrival or a tune start) and the resume (a new epoch, the tune's own values on from there, no loss), a unit gone after the wake (a loss after the grace, not at once); a suspend with no unit, and one that cuts a measurement short; a host that stood still for 2.3 s (silence, a second open, a new start, no loss); `losses` after an unplug and a wedge |
 | `hardsid_device_test.cpp` (#312) | The scheduler through the real driver into the running-unit model, mid-tune: unplugged (one transfer, no more), deaf (three timeouts, "not responding"), a status that answers while no package is taken (three send timeouts), a unit that takes packages and plays none (wedged after 480–800 ms, never over 8 in the unit); no call after any of them; then a fresh unit opened: one prime, no abort, no underrun, no late write |
@@ -5851,7 +5955,8 @@ test on the hardware with the checklist steps named above.
 | #313 | F: SID hardware: all four sockets, 3SID tunes and a fixed "Play on" socket (the sockets and 3SID came with #310, "Play on" with #333; left and right of a pair remains) | p1 | 3 | #309 | yes |
 | #333 | F: Status bar by active output, and the HardSID's quick SID switch ("The status bar and the SID switch as built"; added 2026-10-11, not in the totals below; priority and hours as in TimeOnTrack) | – | – | #310 | yes |
 | #316 | F: SID hardware tuning: drift trim, queue depth, digis | p2 | 3 | #310 | yes |
-| #329 | F: Named SIDs as override targets, and socket preferences for multi-SID tunes ("The Output tab as built", "Planned for #329"; added 2026-10-11, not in the totals below; priority, hours and blockers as in TimeOnTrack) | – | – | #309 | yes |
+| #334 | F: "Play on" as buttons on the HardSID row, and defaults per kind of tune in the editor ("Play on in the row and the defaults as built"; added 2026-10-11, not in the totals below; priority and hours as in TimeOnTrack) | – | – | #333 | yes |
+| #329 | F: Named SIDs as override targets ("The Output tab as built", "Planned for #329"; the socket preferences for multi-SID tunes went to #334; added 2026-10-11, not in the totals below; priority, hours and blockers as in TimeOnTrack) | – | – | #309 | yes |
 | #314 | F: HardSID setup on Linux (udev) and Windows (Zadig); libusb notice (#243) | p2 | 5 | #291, #262 | yes |
 
 - **First note from the probe**: libusb 4 + codec 6 + transport 6 + sequences 2 +
@@ -6340,6 +6445,17 @@ to be a running count. The rest is **[PROPOSED]**. Rejected:
   **[PROPOSED]**
 - **"Play on" a socket of the other model as a mismatch** (#333): the warning colour
   is for what the user didn't ask for. The item still says the chip that plays.
+- **"Play on" kept in the editor, or only in the status bar's menu** (#334): a combo
+  behind Edit is three clicks, and the bar's item is there only while a tune plays on
+  the unit. Buttons on the row are one click at any time (user request, 2026-10-11).
+- **A default with some SIDs left automatic** (#334): it needs a rule for which free
+  socket the others take around the chosen ones. All or nothing is one sentence.
+  **[PROPOSED]**
+- **Defaults stored by socket number** (#334): shorter, but a SID that moves would
+  leave its default behind. By the SID's id, as #329's overrides will be.
+- **A default of the other model shown as a mismatch** (#334): as for "Play on", the
+  warning colour is for what the user didn't ask for; the editor says it where it is
+  set.
 - **Chips, clock and engine kept on the status bar after the profile's name** (#333):
   the user asked for the name alone; they are in the tooltip. **[PROPOSED]**
 
@@ -6737,12 +6853,19 @@ didn't decide, all **[PROPOSED]**:
   devices' id space) and when it is given (the first save from the Output tab, not at
   startup) are **[PROPOSED]**; moving a SID between sockets in the editor and one chip
   in two entries are **[OPEN]**. The override that points at a SID is #329.
-- Named SIDs as override targets and the multi-SID socket preferences (#329, §7.3
-  "Planned for #329"; user decisions 2026-10-11, not built). **[PROPOSED]**: a
-  mixed-model tune has no preference row; an override on a multi-SID tune pins the
-  first SID only; the settings member that holds the preferences; an override wins over
-  the entry's "Play on" (#333), which wins over the preferences. **[OPEN]**: how they
-  fit with a per-profile socket (#303).
+- Named SIDs as override targets (#329, §7.3 "Planned for #329"; user decision
+  2026-10-11, not built). **[PROPOSED]**: an override on a multi-SID tune pins the
+  first SID only; an override wins over the entry's "Play on" (#333), which wins over
+  the defaults (#334). **[OPEN]**: how it fits with a per-profile socket (#303).
+- "Play on" on the row and the defaults (#334, §7.3 "Play on in the row and the
+  defaults as built"; **not run on the unit**). **[PROPOSED]**, for review: keys 0 to 4
+  on the selected row; one SID twice in a kind is refused by the combos; a kind counts
+  only with every SID chosen; a default whose SID is gone keeps its id and plays
+  automatic; with "Play on" set, a multi-SID tune's other SIDs take the default's other
+  SIDs in order (the default without the "Play on" socket, else without its first
+  SID); mixed-model tunes have no default; the member names (`"6581"`, `"2sid6581"`,
+  ...) and `#<socket>` for a SID without an id; the row's facts no longer say the
+  "Play on" socket.
 - The status bar by output and the HardSID's SID switch (#333, §5 "The status bar's
   outputs", §7.3 "The status bar and the SID switch as built"; **not run on the unit**).
   **[PROPOSED]**: the emulation's item is the profile's name alone, with chips, clock,

@@ -1369,6 +1369,45 @@ void App::runDebugAction()
             commands.usbSidPlayOn = ui::Commands::UsbSidPlayOn{
                 settings_.usbSidDevices.front().id, static_cast<std::uint8_t>(playOn)};
         }
+    } else if (action.starts_with("usbsid:default:")) {
+        // usbsid:default:<kind>:<sockets>: the first entry's default for a kind of tune
+        // ("6581", "2sid8580", ... as in settings.json), as the editor's Save sets it:
+        // "4", "1+2", or "auto" for none (a comma parts the actions).
+        const std::string_view rest = std::string_view(action).substr(15);
+        const std::size_t colon = rest.find(':');
+        const std::string_view key = rest.substr(0, colon);
+        const std::string_view sockets = colon == std::string_view::npos ? "" : rest.substr(colon + 1);
+        std::optional<UsbSidDefaultCase> kind;
+        for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+            if (usbSidDefaultKey(static_cast<UsbSidDefaultCase>(which)) == key) {
+                kind = static_cast<UsbSidDefaultCase>(which);
+            }
+        }
+        UsbSidDefault chosen;
+        std::size_t count = 0;
+        bool good = kind && !sockets.empty();
+        if (good && sockets != "auto") {
+            for (std::size_t at = 0; at < sockets.size() && good; at += 2) {
+                good = count < usbSidDefaultSids && sockets[at] >= '1'
+                       && sockets[at] < static_cast<char>('1' + usbSidSockets)
+                       && (at + 1 == sockets.size() || sockets[at + 1] == '+');
+                if (good) {
+                    chosen[count++] = std::string("#") + sockets[at];
+                }
+            }
+            good = good && count == usbSidDefaultCount(*kind);
+        }
+        if (settings_.usbSidDevices.empty()) {
+            logWarn("debug action: no USB SID entry");
+        } else if (!good) {
+            logWarn("debug action: usbsid:default:<kind>:<sockets> takes 6581, 2sid6581, "
+                    "3sid6581, 8580, 2sid8580 or 3sid8580, and that many sockets (\"1+2\") "
+                    "or \"auto\"");
+        } else {
+            std::vector<UsbSidDeviceSettings> devices = settings_.usbSidDevices;
+            devices.front().defaults[static_cast<std::size_t>(*kind)] = chosen;
+            commands.usbSidDevices = std::move(devices);
+        }
     } else if (action == "usbsid:sleep" || action == "usbsid:wake") {
         // What the system's notices do, without putting the computer to sleep.
         logInfo("debug action: %s", action.c_str());

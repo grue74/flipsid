@@ -357,11 +357,17 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
     }
     row.facts = unit.empty() ? std::string(kindName(device.kind)) : unit;
     row.facts += ", " + usbSidSocketsText(device);
-    if (device.playOn >= 1 && device.playOn <= device.sockets.size()) {
-        row.facts += ", play on socket " + std::to_string(device.playOn);
-        if (device.sockets[device.playOn - 1] == UsbSidChip::None) {
-            row.warnings.push_back("Play on is set to socket " + std::to_string(device.playOn)
-                                   + ", which has no chip: the automatic choice plays.");
+    // (What "Play on" is set to is on the row's buttons.)
+    if (device.playOn >= 1 && device.playOn <= device.sockets.size()
+        && device.sockets[device.playOn - 1] == UsbSidChip::None) {
+        row.warnings.push_back("Play on is set to socket " + std::to_string(device.playOn)
+                               + ", which has no chip: the automatic choice plays.");
+    }
+    for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+        const UsbSidDefaultCheck check =
+            checkUsbSidDefault(device, static_cast<UsbSidDefaultCase>(which));
+        if (check.problem) {
+            row.warnings.push_back("Default for " + check.note);
         }
     }
 
@@ -491,9 +497,15 @@ UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSid
         const sidout::SidModel asked = scheduler.format.models[chip];
         const bool other = asked != sidout::SidModel::Unknown && modelText(asked) != std::string_view(fitted);
         const bool chosen = chip == 0 && plan.playOn;
+        const bool byDefault = !chosen && plan.byDefault[chip];
         if (other && chosen) {
             // The user's own choice: said, and no warning.
             item.tooltip += std::string(" (your choice; the tune's chip is the ") + modelText(asked) + ")";
+        } else if (other && byDefault) {
+            // Likewise for a default of the other model: it was set on purpose.
+            item.tooltip += std::string(" (your default; the tune's chip is the ") + modelText(asked) + ")";
+        } else if (byDefault) {
+            item.tooltip += " (your default)";
         } else if (other) {
             item.tooltip += std::string(" (the tune's chip is the ") + modelText(asked)
                             + ", and none is free)";
@@ -525,25 +537,61 @@ std::vector<UsbSidPlayOnChoice> usbSidPlayOnChoices(const UsbSidDeviceSettings& 
 {
     std::vector<UsbSidPlayOnChoice> choices;
     const bool automatic = device.playOn < 1 || device.playOn > device.sockets.size();
-    choices.push_back({0, "Automatic", automatic});
+    choices.push_back({0, "Automatic", "Auto",
+                       "Automatic: each SID of a tune plays on a chip of its own model when "
+                       "one is free, or on the SIDs set as this device's defaults (Edit).",
+                       automatic});
     for (std::size_t socket = 0; socket < device.sockets.size(); ++socket) {
         const auto playOn = static_cast<std::uint8_t>(socket + 1);
         const bool current = device.playOn == playOn;
-        std::string label = "Socket " + std::to_string(socket + 1) + ": ";
+        const std::string number = std::to_string(socket + 1);
+        std::string label = "Socket " + number + ": ";
+        std::string button = number + ": ";
+        std::string tooltip;
         if (device.sockets[socket] == UsbSidChip::None) {
             if (!current) {
                 continue;
             }
             label += "no chip (the automatic choice plays)";
+            button += "no chip";
+            tooltip = "Socket " + number + " has no chip any more, so the automatic choice plays.";
         } else {
-            label += chipText(device.sockets[socket]);
+            const char* chip = chipText(device.sockets[socket]);
+            label += chip;
+            button += chip;
             if (!device.sids[socket].name.empty()) {
                 label += ", " + device.sids[socket].name;
+                tooltip = device.sids[socket].name + "\n";
             }
+            tooltip += std::string("Every tune plays on the ") + chip + " in socket " + number
+                       + ", whatever the tune's chip. Of a 2SID or 3SID tune this is the first "
+                         "SID.";
         }
-        choices.push_back({playOn, std::move(label), current});
+        choices.push_back({playOn, std::move(label), std::move(button), std::move(tooltip), current});
     }
     return choices;
+}
+
+std::string usbSidDefaultsText(const UsbSidDeviceSettings& device)
+{
+    std::string text;
+    for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+        const auto kind = static_cast<UsbSidDefaultCase>(which);
+        const UsbSidDefaultCheck check = checkUsbSidDefault(device, kind);
+        if (!check.applies) {
+            continue;
+        }
+        // "2SID 6581 tunes" without its last word.
+        std::string label(usbSidDefaultLabel(kind));
+        label.resize(label.size() - std::string_view(" tunes").size());
+        const std::size_t count = usbSidDefaultCount(kind);
+        text += text.empty() ? "defaults: " : "; ";
+        text += label + (count > 1 ? " on sockets " : " on socket ");
+        for (std::size_t sid = 0; sid < count; ++sid) {
+            text += (sid == 0 ? "" : "+") + std::to_string(*check.sockets[sid] + 1);
+        }
+    }
+    return text.empty() ? std::string("no defaults") : text;
 }
 
 bool finishUsbSidDevices(std::vector<UsbSidDeviceSettings>& devices,
@@ -577,6 +625,16 @@ bool finishUsbSidDevices(std::vector<UsbSidDeviceSettings>& devices,
             if (device.sockets[socket] != UsbSidChip::None && device.sids[socket].id.empty()) {
                 give(device.sids[socket].id);
                 changed = true;
+            }
+        }
+        // A default set while its SID had no id yet names the socket: now by the id.
+        for (UsbSidDefault& chosen : device.defaults) {
+            for (std::string& sid : chosen) {
+                if (sid.starts_with('#')) {
+                    const std::optional<std::size_t> socket = usbSidDefaultSocket(device, sid);
+                    sid = socket ? device.sids[*socket].id : std::string();
+                    changed = true;
+                }
             }
         }
     }

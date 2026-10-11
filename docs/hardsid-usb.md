@@ -24,6 +24,9 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
 - **The status bar's HardSID item and the quick SID switch (#333, 2026-10-11)** are
   built and tested against the simulated unit only; "The status bar and the SID switch"
   below has what to try.
+- **"Play on" as buttons on the entry's row, and the defaults per kind of tune (#334,
+  2026-10-11)** are built and tested against the simulated unit only; "Play on in the
+  row, and the defaults" below has what to try.
 - **Not run on the unit yet**: shapes B and vendor, the fill limit (`fill`), the clock
   over 10 minutes with writes, the `gap` test (is a close second write lost?), an
   unplug, sockets 3 and 4 (the 8580), a direct connection without the hub.
@@ -158,7 +161,9 @@ first entry's Test), `usbsid:test:<n>` (a tone on its socket n), `usbsid:new` an
 `usbsid:edit`; for #311 `usbsid:pitch:raw`, `usbsid:pitch:corrected`, `usbsid:ppm:<n>`,
 `usbsid:measure` (or `usbsid:measure:<seconds>`), `usbsid:cancel` and `usbsid:use`, all on
 the first entry; for #333 `usbsid:playon:<n>` (its "Play on": 0 automatic, 1 to 4 a
-socket) and `usbsid:menu` (the status bar's menu); and for the transport `play`, `pause`, `stop`, `next`, `previous`,
+socket) and `usbsid:menu` (the status bar's menu); for #334
+`usbsid:default:<kind>:<sockets>` (a default: `usbsid:default:6581:3`,
+`usbsid:default:2sid8580:4+1`, `usbsid:default:8580:auto`); and for the transport `play`, `pause`, `stop`, `next`, `previous`,
 `seek:<ms>`, `subtune:<n>`, `engine` (the next engine), `ab` (Compare) and `clock`.
 
 **By hand, as a fallback.** Quit flipSID and open `settings.json` in the settings
@@ -177,6 +182,8 @@ its empty `"usbSid": {"devices": []}`:
       "port": "",
       "sockets": ["6581", "6581", "none", "none"],
       "playOn": "auto",
+      "defaults": {"6581": [], "2sid6581": [], "3sid6581": [],
+                   "8580": [], "2sid8580": [], "3sid8580": []},
       "pitch": "corrected",
       "clockPpm": 0
     }
@@ -189,6 +196,8 @@ its empty `"usbSid": {"devices": []}`:
 socket whose SID has a name or an id as `{"id": "1a2b3c4d", "name": "R4AR 3789", "chip":
 "6581"}`; both forms are read, but a build from before #309 reads such an object as
 `"none"`. `port` empty takes the first 4U found. `pitch` is `"corrected"` or `"raw"`.
+`defaults` (#334, below) can be left out: each kind of tune lists the SIDs it plays on
+by their ids, `[]` for the automatic choice; by hand `"#4"` names the SID in socket 4.
 `clockPpm` (−2000 to 2000) is the unit's clock against 1 MHz. `"active": false` leaves
 the unit alone. To switch it off this way: quit, set `"active": false`, start again.
 
@@ -254,7 +263,8 @@ Built on 2026-10-11 and **not run on the unit**: the tests use the simulated uni
 the entry ticked the status bar has an item for it, after the emulation's profile:
 `6581 on 4U socket 1` while a tune plays on the unit, and nothing otherwise (the
 Output panel's row has the state). A click on it opens **Play on**: Automatic, and one row per
-socket that has a chip. The editor has the same as a Play on combo. Set all the
+socket that has a chip. Since #334 the entry's row has the same as buttons (below),
+and the editor's Play on combo is gone. Set all the
 sockets that are cabled first (with the plug on the jack of sockets 1 and 2 that is
 two 6581s; the 8580 needs the other jack, or the mixed output).
 
@@ -276,6 +286,52 @@ Compare with a profile of the other model, the next tune being the other model) 
 gets `$18 = 0` behind its silence. Before, it kept the tune's volume. If the click of
 that step on a 6581 is worse than the idle chip's hiss, say so: it is one line to take
 out (`Scheduler::muteUnplayedSockets()`).
+
+### Play on in the row, and the defaults (#334)
+
+Built on 2026-10-11 and **not run on the unit**: the tests use the simulated unit.
+
+**Play on** is on the entry's row in the Output tab now, under its facts line:
+`Auto`, then a button per socket that has a chip (`1: 6581` ... `4: 8580`). The one
+that is set looks held down. A press applies at once, ticked or not, playing or not.
+With the row selected (click it) the keys `0` to `4` do the same. The status bar's menu
+still works.
+
+**Defaults** are in the row's **Edit**, in the section at the bottom (click "Defaults"
+to open it). They say which SIDs a tune plays on while Play on is `Auto`:
+
+| Row | Pick |
+|---|---|
+| 6581 tunes, 8580 tunes | One SID |
+| 2SID 6581 tunes, 2SID 8580 tunes | SID 1 and SID 2 |
+| 3SID 6581 tunes, 3SID 8580 tunes | SID 1, SID 2 and SID 3 |
+
+Leave a row on `Auto` for the automatic choice (each SID on the lowest free socket of
+its own model). A row counts only when every one of its SIDs is picked. A SID of the
+other model is allowed; the editor says so in yellow. **Save** applies them, mid-tune
+too.
+
+To set up the unit as fitted (6581, 6581, 6581, 8580), all four sockets cabled or the
+mixed output used: set the four sockets, name the SIDs if you like, Save. Then, for
+example, Edit again and set "6581 tunes" to the 6581 you like best and "2SID 8580
+tunes" to socket 4 and a 6581.
+
+| Do | Expect | Check |
+|---|---|---|
+| Look at the row | `Play on` with `Auto` held down and four buttons; each button's tooltip starts with the SID's name | In a narrow panel the buttons wrap to a second line |
+| Tick the entry, play a mono 6581 tune, press `2: 6581`, `3: 6581`, `4: 8580`, `Auto` in turn | As #333's menu: a short gap, the tune from that socket, the status bar's item follows; the pressed button is the one held down | **By ear**: the same gap and click as from the menu |
+| Press the button that is held down | Nothing | |
+| Untick the entry and press a button | The button is held down; nothing touches the unit | `settings.json` has the `playOn` |
+| Select the row and press `2`, then `0` | Socket 2, then Auto | |
+| Edit, Defaults: "6581 tunes" on socket 3, Save, while a 6581 tune plays with Play on `Auto` | The tune moves to socket 3 at once. The status bar reads `6581 on <name> socket 3` in the normal colour; its tooltip ends `(your default)` | Log: `defaults: 6581 on socket 3`, `new settings ... other defaults`, a `tune` line with `(default)` |
+| "6581 tunes" on socket 4 (the 8580) | The editor says "6581 tunes: socket 4 holds an 8580." in yellow. The tune plays on the 8580, the item in the normal colour, the tooltip "your default; the tune's chip is the 6581" | No 30 s warning notice |
+| Play an 8580 tune, then a 6581 tune again | Each kind on its own default, or on the automatic socket where it has none | |
+| "2SID 8580 tunes" on socket 4 and socket 1; play a 2SID 8580 tune | `8580 + 6581 on <name> sockets 4+1`, normal colour (without the default it is the same sockets with a warning) | |
+| The same tune, press `2: 6581` | SID 1 on socket 2, SID 2 on socket 1 (the default's other SID): `sockets 2+1` | |
+| A 2SID row with only SID 1 picked | The editor and the row say "SID 2 has no choice yet, so the automatic choice plays." | |
+| Set a socket that a default uses to Not used, Save | The row says "...isn't fitted any more, so the automatic choice plays."; Edit shows `Not fitted` in that combo. Set the socket back: the default is back | |
+| A tune with a 6581 and an 8580 | The automatic plan: no default applies | |
+| Quit and start again | Play on and the defaults are as they were | `settings.json`: `"defaults": {"6581": ["..."], ...}` with the SIDs' ids |
 
 ### Pitch and the clock offset (#311)
 
