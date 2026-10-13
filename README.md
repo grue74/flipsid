@@ -8,6 +8,64 @@ through real SID chips: Ultimate devices over the network and the HardSID 4U ove
 - HardSID 4U support: [`docs/hardsid-usb.md`](docs/hardsid-usb.md).
 - License: GPL-2.0-or-later, see [`COPYING`](COPYING).
 
+Human-designed, agent-built, human-tested.
+
+## Features
+
+**Playback**
+
+- Three emulation engines, switchable per tune: **reSIDfp** (the default), classic
+  **reSID 1.0**, and Antti Lankila's original **resid-fp** with the community's measured
+  filter curve presets.
+- Real SID chips: **Ultimate** devices (1541 Ultimate-II+, Ultimate 64) over the network,
+  and the **HardSID 4U** over USB, with a socket per SID for 2SID tunes and mixed chip
+  models.
+- Song ends from the song lengths, with silence detection and a play forever mode; seeking,
+  subtunes, and a subtune from the file name (`Commando.3.sid`).
+- Graphs of the filter curves, to compare chips and presets.
+
+**Library**
+
+- Browses and searches the **High Voltage SID Collection**: title, author, released, path,
+  STIL and the BUGlist, with filters and sortable columns.
+- Song lengths from `Songlengths.md5`, with your own lengths on top.
+- Works without HVSC too, or with only `Songlengths.md5` and `STIL.txt`: open or drop any
+  `.sid` file.
+
+**Profiles and playlists**
+
+- **SID profiles**: one complete sound each (engine, chip model, filter and more). A tune
+  gets its profile from its chip, and you can override the chip or the profile per tune or
+  per playlist entry.
+- Several **playlists** in tabs, with drag and drop, play modes (repeat, shuffle), a
+  filter, **Liked Songs**, and M3U import and export.
+- Tunes are identified by their HVSC MD5, so playlists survive a moved or updated
+  collection.
+
+**Interface**
+
+- A dense, dockable workspace: Browser, Search, Playlist, Tune Info, Engine and Output.
+- Themes with an editor, and your own banner image.
+- Fast, smooth GPU rendering of the UI using OpenGL.
+- Renders only when something changes, with no busy loops, to keep power use low.
+
+## Tech
+
+- **C++20**, CMake with presets, Ninja. Runs on Windows 10, macOS 11 (universal binary)
+  and Linux distributions from about 2020 on.
+- **SDL3** for the window, input and dialogs; **Dear ImGui** (docking) and **ImPlot** on
+  OpenGL 3.3.
+- **libsidplayfp 3.x** for the C64 and reSIDfp, with classic reSID and the original
+  resid-fp through flipSID's own SID builders.
+- **miniaudio** for audio output.
+- HardSID 4U: flipSID's own driver, on IOKit (macOS) and **libusb** (Linux, Windows).
+  Ultimate devices: their REST API, with flipSID's own HTTP client.
+- **yyjson** for settings, profiles and playlists; **libarchive** and **liblzma** for
+  unpacking HVSC releases.
+- Tests with **doctest** and **trompeloeil**.
+- Every library is a pinned clone built from source into one binary of about 5 MB (the
+  target, excluding HVSC). No system packages and no plugins.
+
 ## Special thanks
 
 flipSID is built on the shoulders of giants: more than thirty years of SID emulation
