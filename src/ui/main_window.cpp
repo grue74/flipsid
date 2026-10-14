@@ -12,10 +12,13 @@
 #include <imgui.h>
 #include <imgui_internal.h> // DockBuilder: the default layout; the status bar
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string>
+#include <utility>
 
 namespace flipsid::ui {
 namespace {
@@ -104,6 +107,13 @@ void buildDefaultLayout(ImGuiID dockspace, ImVec2 size)
     dockTab(tuneInfoPanelName, info, 0);
     dockTab(enginePanelName, info, 1);
     dockTab(outputPanelName, info, 2);
+    // Not a panel (see panelNames), but a HardSID Debug window that has a place goes back
+    // to its default one with the rest; rebuilding the dockspace would leave it floating.
+    const ImGuiID debugId = ImHashStr(usbSidDebugWindowId);
+    if (ImGui::FindWindowByID(debugId) != nullptr ||
+        ImGui::FindWindowSettingsByID(debugId) != nullptr) {
+        dockTab(usbSidDebugWindowId, info, 3);
+    }
     ImGui::DockBuilderFinish(dockspace);
     selectTab(browser, browserPanelName);
     selectTab(info, tuneInfoPanelName);
@@ -316,6 +326,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         }
         filterCurves_.draw(&showFilterCurves_, edited);
     }
+    drawUsbSidDebug(output);
 
 #ifndef NDEBUG
     if (debugWindows.demo) {
@@ -427,6 +438,23 @@ std::vector<bool*> sidePanels(MainWindow::Side side, bool& browser, bool& search
 
 } // namespace
 
+bool MainWindow::usbSidDebugInInfoSide() const
+{
+    if (usbSidDebug_.empty()) {
+        return false;
+    }
+    const ImGuiWindow* debug = ImGui::FindWindowByID(ImHashStr(usbSidDebugWindowId));
+    if (debug == nullptr || debug->DockId == 0) {
+        return false;
+    }
+    for (const char* name : {tuneInfoPanelName, enginePanelName, outputPanelName}) {
+        if (widgets::dockNodeOf(name) == debug->DockId) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool MainWindow::sideShown(Side side) const
 {
     auto* self = const_cast<MainWindow*>(this);
@@ -436,7 +464,8 @@ bool MainWindow::sideShown(Side side) const
             return true;
         }
     }
-    return false;
+    // The Debug window as a tab there keeps the column open like a panel.
+    return side == Side::Info && usbSidDebugInInfoSide();
 }
 
 void MainWindow::toggleSide(Side side)
@@ -444,21 +473,35 @@ void MainWindow::toggleSide(Side side)
     const std::vector<bool*> panels =
         sidePanels(side, showBrowser_, showSearch_, showTuneInfo_, showEngine_, showOutput_);
     if (sideShown(side)) {
+        // The Debug window isn't one of the side's panels, but as a tab of its column it
+        // would keep the column open, alone: it goes and comes back with the side.
+        if (side == Side::Info && usbSidDebugInInfoSide()) {
+            usbSidDebugHidden_ = std::exchange(usbSidDebug_, {});
+        }
         std::vector<bool> was;
         for (bool* shown : panels) {
             was.push_back(*shown);
             *shown = false;
         }
-        hiddenSides_[side] = std::move(was);
+        // The Debug window alone (opened while the side was hidden) leaves the panels
+        // remembered from before.
+        if (std::ranges::count(was, true) != 0 || !hiddenSides_.contains(side)) {
+            hiddenSides_[side] = std::move(was);
+        }
         return;
     }
     // Back as they were; all of them when nothing was hidden here (closed one by one, or
-    // hidden in an earlier run).
+    // hidden in an earlier run) or none of them was open (the Debug window alone).
     const auto found = hiddenSides_.find(side);
+    const bool all = found == hiddenSides_.end() || std::ranges::count(found->second, true) == 0;
     for (std::size_t i = 0; i < panels.size(); ++i) {
-        *panels[i] = found == hiddenSides_.end() || found->second[i];
+        *panels[i] = all || found->second[i];
     }
     hiddenSides_.erase(side);
+    if (side == Side::Info && usbSidDebug_.empty()) {
+        // No focus asked for: its tab is where it was, in front or not.
+        usbSidDebug_ = std::exchange(usbSidDebugHidden_, {});
+    }
 }
 
 void MainWindow::showInBrowser(std::uint32_t tune)
@@ -707,7 +750,8 @@ void MainWindow::drawMenuBar(Commands& commands)
 }
 
 // One item per active output, in a fixed order (DESIGN §5, #333): the emulation while this
-// computer plays it, each active Ultimate, each ticked HardSID entry.
+// computer plays it, each active Ultimate, each ticked HardSID entry. While a tune plays
+// that is where it plays; with nothing playing, it is every output that is on.
 void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputView& output,
                                    const ProfilesView& profiles, Commands& commands)
 {
@@ -725,14 +769,19 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
     const ImVec4 warning = themeColor(Color::Warning);
     const ImVec4 error = widgets::errorColor();
     bool any = false;
+    // Nothing plays: the bar lists what is ticked, since no tune says where it plays.
+    const bool idle = player.state == PlayState::Empty || player.state == PlayState::Stopped;
 
     // The emulation: the profile's name; what it means (chips, clock, engine and the
     // reasons) in the tooltip. A click shows the profile in the Engine panel.
     if (output.localOutput && output.open && !output.silent) {
         any = true;
         statusSeparator();
-        const PlayingStatus playing = playingStatus(player, profiles.playing);
-        const bool comparing = !profiles.playing.comparingId.empty() && player.tuneHeard;
+        // Stopped, the profile's name would say what played, not what plays (user
+        // request, 2026-10-12): the item is as with nothing loaded.
+        const PlayingStatus playing =
+            idle ? playingStatus(PlayerSnapshot{}, {}) : playingStatus(player, profiles.playing);
+        const bool comparing = !profiles.playing.comparingId.empty() && player.tuneHeard && !idle;
         if (item(playing.line, comparing ? &warning : nullptr)) {
             showEngine_ = true;
             ImGui::SetWindowFocus(enginePanelName);
@@ -759,7 +808,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
     for (std::size_t i = 0; i < output.ultimateDevices.size(); ++i) {
         const OutputView::UltimateDevice& device = output.ultimateDevices[i];
         // Where the tune plays, not what is ticked: the Output panel's row has the rest.
-        if (!device.settings->active || device.state != "Playing") {
+        if (!device.settings->active || (device.state != "Playing" && !idle)) {
             continue;
         }
         any = true;
@@ -779,7 +828,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
     }
 
     for (const OutputView::UsbSidDevice& device : output.usbSidDevices) {
-        if (device.statusText.empty()) {
+        if (device.statusText.empty() || (!device.statusPlays && !idle)) {
             continue;
         }
         any = true;
@@ -887,13 +936,14 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
 
         drawStatusOutputs(player, output, profiles, commands);
 
-        statusSeparator();
-        ImGui::Text("Underruns %u", player.underrunEvents);
-        ImGui::SetItemTooltip("Times the audio device ran dry; %llu frames of silence in all",
-                              static_cast<unsigned long long>(player.underrunFrames));
 
-        // Only while it renders: paused or stopped, the last value would just stay up.
+        // Only while it renders: paused or stopped, the last values would just stay up,
+        // and with nothing loaded they say nothing (user request, 2026-10-12).
         if (player.state == PlayState::Playing || player.busy) {
+            statusSeparator();
+            ImGui::Text("Underruns %u", player.underrunEvents);
+            ImGui::SetItemTooltip("Times the audio device ran dry; %llu frames of silence in all",
+                                  static_cast<unsigned long long>(player.underrunFrames));
             statusSeparator();
             ImGui::Text("Load %.0f %%", static_cast<double>(player.renderLoad) * 100.0);
             ImGui::SetItemTooltip("Emulation time per audio time: 100 %% is as much as the "

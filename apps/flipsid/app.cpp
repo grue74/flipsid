@@ -1435,9 +1435,10 @@ void App::runDebugAction()
             sidOutCalibrateSeconds_ = action.size() > 15 ? std::atof(action.c_str() + 15) : 0.0;
             commands.calibrateUsbSid = settings_.usbSidDevices.front().id;
         }
-    } else if (action == "usbsid:check" || action == "usbsid:edit" ||
+    } else if (action == "usbsid:check" || action == "usbsid:edit" || action == "usbsid:debug" ||
                action.starts_with("usbsid:test:")) {
-        // The first entry's row: its Test, its editor, or a socket's Test in it.
+        // The first entry's row: its Test, its editor, its Debug window, or a socket's Test
+        // in the editor.
         if (settings_.usbSidDevices.empty()) {
             logWarn("debug action: no USB SID entry");
         } else if (action == "usbsid:check") {
@@ -1445,6 +1446,8 @@ void App::runDebugAction()
         } else if (action == "usbsid:edit") {
             mainWindow_.showOutputPanel();
             mainWindow_.editUsbSidDevice(settings_.usbSidDevices.front());
+        } else if (action == "usbsid:debug") {
+            mainWindow_.openUsbSidDebug(settings_.usbSidDevices.front().id);
         } else if (const int socket = std::atoi(action.c_str() + 12);
                    socket >= 1 && socket <= static_cast<int>(usbSidSockets)) {
             commands.testUsbSidSocket = ui::Commands::SocketTest{

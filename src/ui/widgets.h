@@ -102,4 +102,9 @@ ImU32 likedColor();
 // A heart as a frameless toggle, a line of text high. Returns true when clicked.
 bool heartToggle(const char* id, bool liked, const char* tooltip);
 
+// The dock node a window is a tab of, by its name, shown or closed (a closed panel keeps
+// its node; one not drawn yet in this run has it in the ini file); 0 when it floats or
+// its node is gone.
+ImGuiID dockNodeOf(const char* windowName);
+
 } // namespace flipsid::ui::widgets

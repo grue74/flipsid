@@ -294,9 +294,9 @@ TEST_CASE("ui format: what plays, with the profile's reasons")
     profile.source = ProfileSource::TuneChip;
     profile.clockSource = ClockSource::Preferred;
 
-    // Nothing heard yet: the engine that will play.
+    // Nothing heard yet: no tune says which profile, and so which engine.
     s.requestedEngine.sound = defaultSound(Engine::ReSidFp);
-    CHECK(playingStatus(s, profile).line == "reSIDfp resample");
+    CHECK(playingStatus(s, profile).line == "Emulation");
     CHECK(emulatedAs(s, profile).empty());
 
     s.tuneHeard = true;

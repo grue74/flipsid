@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 namespace flipsid {
 namespace {
@@ -63,6 +64,20 @@ const char* chipText(UsbSidChip chip)
     return chip == UsbSidChip::Mos6581 ? "6581" : chip == UsbSidChip::Mos8580 ? "8580" : "-";
 }
 
+const char* deviceResultText(sidout::DeviceResult result)
+{
+    switch (result) {
+    case sidout::DeviceResult::Ok: return "ok";
+    case sidout::DeviceResult::Busy: return "busy";
+    case sidout::DeviceResult::Timeout: return "timeout";
+    case sidout::DeviceResult::Gone: return "gone";
+    case sidout::DeviceResult::InUse: return "in use";
+    case sidout::DeviceResult::Failed: return "failed";
+    case sidout::DeviceResult::NotOpen: return "not open";
+    }
+    return "";
+}
+
 bool hasTune(const sidout::SchedulerStatus& scheduler)
 {
     return scheduler.epoch != 0 && scheduler.state != SchedulerState::NoDevice
@@ -99,31 +114,10 @@ std::string usbSidSocketLabel(const UsbSidDeviceSettings& device, std::size_t so
     return label;
 }
 
-std::string sidOutHealthLine(const sidout::SidOutStatus& status, double deviceHz)
+std::string usbSidSocketShort(UsbSidChip chip, std::size_t socket)
 {
-    const sidout::SchedulerStatus& s = status.scheduler;
-    char clock[80] = "Clock not measured yet";
-    if (status.measuredSeconds >= 1.0) {
-        std::snprintf(clock, sizeof(clock), "Clock %.1f Hz over %.0f s", status.measuredHz,
-                      status.measuredSeconds);
-    }
-    const double queueMs =
-        deviceHz > 0.0 ? static_cast<double>(s.queuedCycles) * 1000.0 / deviceHz : 0.0;
-    char line[400];
-    std::snprintf(line, sizeof(line),
-                  "%s, queue %.0f ms, drift %lld cycles, trim %lld; writes %llu, late %llu, "
-                  "underruns %llu, busy %llu, timeouts %llu, aborts %llu, dropped %llu, lost %llu",
-                  clock, queueMs, static_cast<long long>(s.driftCycles),
-                  static_cast<long long>(s.trimCycles),
-                  static_cast<unsigned long long>(s.writesSent),
-                  static_cast<unsigned long long>(s.lateWrites),
-                  static_cast<unsigned long long>(s.underruns),
-                  static_cast<unsigned long long>(s.busy),
-                  static_cast<unsigned long long>(s.timeouts),
-                  static_cast<unsigned long long>(s.aborts),
-                  static_cast<unsigned long long>(s.droppedRecords + s.backlogOverflows),
-                  static_cast<unsigned long long>(status.lostRecords));
-    return line;
+    return std::string(chip == UsbSidChip::None ? "no chip" : chipText(chip)) + " (Socket "
+           + std::to_string(socket + 1) + ")";
 }
 
 std::string sidOutPlanText(const sidout::SchedulerStatus& scheduler,
@@ -316,7 +310,8 @@ SidOutLossPolicy::Action SidOutLossPolicy::update(const sidout::SidOutStatus& st
 }
 
 UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole role,
-                                std::string_view driver, const sidout::SidOutStatus* status)
+                                std::string_view driver, const sidout::SidOutStatus* status,
+                                std::chrono::nanoseconds sinceTest)
 {
     UsbSidRowText row;
     const bool noSocket =
@@ -338,20 +333,30 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
                                          : std::string("Test");
             row.testRunning = test.state == SidOutTestState::Running;
             row.testFailed = test.state == SidOutTestState::Failed;
+            // The row's note is the same without its full stop: more follows the state.
+            std::string said;
             if (test.kind == SidOutTestKind::Calibrate) {
                 // The editor has the progress bar and the offer; the row says the same.
                 row.calibration = describeCalibration(test);
                 row.test = row.calibration.text;
                 row.testFailed = row.calibration.failed;
             } else if (row.testRunning) {
-                row.test = what + (test.kind == SidOutTestKind::Tone ? ": playing a tone..."
-                                                                     : ": reading the status...");
-            } else if (row.testFailed) {
-                row.test = what + " failed" + (test.message.empty() ? "." : ": " + test.message + ".");
-            } else if (test.kind == SidOutTestKind::Tone) {
-                row.test = what + ": the tone was sent, and the silence after it.";
+                said = what + (test.kind == SidOutTestKind::Tone ? ": playing a tone"
+                                                                 : ": reading the status");
+                row.test = said + "...";
+                row.testNote = said + "\xE2\x80\xA6"; // ellipsis
             } else {
-                row.test = what + ": the unit answers.";
+                if (row.testFailed) {
+                    said = what + " failed" + (test.message.empty() ? "" : ": " + test.message);
+                } else if (test.kind == SidOutTestKind::Tone) {
+                    said = what + ": the tone was sent, and the silence after it";
+                } else {
+                    said = what + ": the unit answers";
+                }
+                row.test = said + ".";
+                if (sinceTest < usbSidTestNoteTime) {
+                    row.testNote = said;
+                }
             }
         }
     }
@@ -400,14 +405,146 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
                 }
             }
         }
-        if (status->state == ServiceState::Playing) {
-            row.health = sidOutHealthLine(*status, sidOutConfigOf(device).scheduler.deviceHz);
-        }
     }
     if (noSocket && !(role == UsbSidRole::Driven && row.problem)) {
         row.warnings.push_back("No socket has a chip set, so it can't play: Edit sets them.");
     }
     return row;
+}
+
+std::vector<UsbSidDebugValue> describeUsbSidDebug(const UsbSidDeviceSettings& device,
+                                                  UsbSidRole role, std::string_view driver,
+                                                  const sidout::SidOutStatus* status)
+{
+    const UsbSidRowText row = describeUsbSidRow(device, role, driver, status);
+    const sidout::SchedulerConfig config = sidOutConfigOf(device).scheduler;
+    // (Until the service has taken a change of entry, its status is the old one's.)
+    const bool mine = role == UsbSidRole::Driven && status != nullptr && status->id == device.id;
+    const bool open = mine && (status->state == ServiceState::Ready
+                               || status->state == ServiceState::Playing);
+    const sidout::SchedulerStatus scheduler = mine ? status->scheduler : sidout::SchedulerStatus{};
+    const bool tune = open && hasTune(scheduler);
+
+    std::vector<UsbSidDebugValue> values;
+    values.reserve(48);
+    const auto add = [&](const char* name, std::string value) {
+        values.push_back({name, value.empty() ? std::string(usbSidDebugNone) : std::move(value)});
+    };
+    const auto fixed = [](double value, int decimals, const char* unit) {
+        char buffer[64];
+        std::snprintf(buffer, sizeof(buffer), "%.*f %s", decimals, value, unit);
+        return std::string(buffer);
+    };
+    const auto ppm = [](double value) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof(buffer), "%+.0f ppm", value);
+        return std::string(buffer);
+    };
+    // Empty, and so "none", where the service has nothing to say of this entry.
+    const auto count = [&](bool known, std::uint64_t value) {
+        return known ? std::to_string(value) : std::string();
+    };
+    const auto yesNo = [&](bool known, bool value) {
+        return known ? std::string(value ? "yes" : "no") : std::string();
+    };
+
+    add("State", row.state.empty() ? "Off" : row.state);
+    add("Message", row.message);
+    // As the row's facts have it: the driven unit, or the one a test of this entry found.
+    add("Unit", mine && !status->unit.empty()                              ? status->unit
+                : status != nullptr && status->test.state != SidOutTestState::None
+                      && status->test.id == device.id                      ? status->test.unit
+                                                                           : std::string());
+    // "6581 6581 - 8580": the name says what they are.
+    std::string sockets = usbSidSocketsText(device);
+    if (sockets.starts_with("sockets ")) {
+        sockets.erase(0, 8);
+    }
+    add("Sockets", std::move(sockets));
+    add("Play on", device.playOn >= 1 && device.playOn <= device.sockets.size()
+                       ? "socket " + std::to_string(device.playOn)
+                       : std::string("automatic"));
+    add("Pitch", config.pitch == sidout::PitchMode::Corrected ? "corrected" : "raw registers");
+    add("Clock offset set", ppm(static_cast<double>(device.clockPpm)));
+    add("Clock set", fixed(config.deviceHz, 1, "Hz"));
+    const bool measured = open && status->measuredSeconds >= 1.0;
+    add("Clock measured", measured ? fixed(status->measuredHz, 1, "Hz")
+                          : open   ? std::string("not measured yet")
+                                   : std::string());
+    add("Measured over", measured ? fixed(status->measuredSeconds, 0, "s") : std::string());
+    add("Measured offset",
+        measured ? ppm((status->measuredHz / sidout::defaultDeviceHz - 1.0) * 1e6)
+                 : std::string());
+
+    add("Scheduler", mine ? schedulerStateName(scheduler.state) : "");
+    add("Gate", open ? (scheduler.running ? "running" : "shut") : "");
+    add("Epoch", count(open, scheduler.epoch));
+    add("Tune clock", tune ? fixed(scheduler.format.clockMilliHz / 1000.0, 3, "Hz") : std::string());
+    for (unsigned chip = 0; chip < sidout::maxChips; ++chip) {
+        static constexpr const char* names[] = {"SID 1", "SID 2", "SID 3"};
+        static_assert(std::size(names) == sidout::maxChips);
+        std::string where;
+        if (tune && chip < scheduler.format.chips) {
+            const std::uint8_t socket = scheduler.plan.sockets[chip];
+            where = modelText(scheduler.format.models[chip]);
+            if (socket == sidout::noSocket) {
+                where += ", not played";
+            } else {
+                where += " on socket " + std::to_string(socket + 1);
+                if (socket < device.sids.size() && !device.sids[socket].name.empty()) {
+                    where += ": " + device.sids[socket].name;
+                }
+            }
+        }
+        add(names[chip], std::move(where));
+    }
+    add("Queue", open && config.deviceHz > 0.0
+                     ? fixed(static_cast<double>(scheduler.queuedCycles) * 1000.0 / config.deviceHz,
+                             0, "ms")
+                     : std::string());
+    add("Backlog", open ? std::to_string(scheduler.backlog) + " records" : std::string());
+    add("Unsent", open ? std::to_string(scheduler.unsentOps) + " ops" : std::string());
+    add("Drift", open ? std::to_string(scheduler.driftCycles) + " cycles"
+                      : std::string());
+    add("Trim", open ? std::to_string(scheduler.trimCycles) + " cycles"
+                     : std::string());
+    add("Latency", open ? fixed(static_cast<double>(scheduler.latencyNs) / 1e6, 0, "ms")
+                        : std::string());
+
+    // The counters outlive the unit: after a loss they say what led to it.
+    add("Writes", count(mine, scheduler.writesSent));
+    add("Late", count(mine, scheduler.lateWrites));
+    add("Underruns", count(mine, scheduler.underruns));
+    add("Busy", count(mine, scheduler.busy));
+    add("Timeouts", count(mine, scheduler.timeouts));
+    add("Aborts", count(mine, scheduler.aborts));
+    add("Dropped", count(mine, scheduler.droppedRecords));
+    add("Backlog overflows", count(mine, scheduler.backlogOverflows));
+    add("Lost", count(mine, mine ? status->lostRecords : 0));
+    add("Silences", count(mine, scheduler.silences));
+    add("Resets", count(mine, scheduler.resets));
+    add("Resets skipped", count(mine, scheduler.resetsSkipped));
+    add("Primes", count(mine, scheduler.primes));
+    add("Device result", mine ? deviceResultText(scheduler.deviceResult) : "");
+    add("Wedged", yesNo(mine, scheduler.wedged));
+    add("Stale clock", yesNo(mine, scheduler.staleClock));
+    add("Opens", count(mine, mine ? status->opens : 0));
+    add("Losses", count(mine, mine ? status->losses : 0));
+    add("Asleep", yesNo(mine, mine && status->suspended));
+    add("Test", row.test);
+    return values;
+}
+
+std::optional<UsbSidDebugRefresh::TimePoint> UsbSidDebugRefresh::update(bool stale, TimePoint now)
+{
+    if (at_ && now >= *at_) {
+        at_.reset();
+    }
+    if (!stale || at_) {
+        return std::nullopt;
+    }
+    at_ = now + usbSidDebugRefreshTime;
+    return at_;
 }
 
 UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSidRole role,
@@ -546,19 +683,17 @@ std::vector<UsbSidPlayOnChoice> usbSidPlayOnChoices(const UsbSidDeviceSettings& 
         const bool current = device.playOn == playOn;
         const std::string number = std::to_string(socket + 1);
         std::string label = "Socket " + number + ": ";
-        std::string button = "[" + number + "] ";
+        std::string button = usbSidSocketShort(device.sockets[socket], socket);
         std::string tooltip;
         if (device.sockets[socket] == UsbSidChip::None) {
             if (!current) {
                 continue;
             }
             label += "no chip (the automatic choice plays)";
-            button += "no chip";
             tooltip = "Socket " + number + " has no chip any more, so the automatic choice plays.";
         } else {
             const char* chip = chipText(device.sockets[socket]);
             label += chip;
-            button += chip;
             if (!device.sids[socket].name.empty()) {
                 label += ", " + device.sids[socket].name;
                 tooltip = device.sids[socket].name + "\n";

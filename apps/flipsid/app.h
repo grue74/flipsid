@@ -366,6 +366,7 @@ private:
     void sidOutSystemWake();
     void noteSidOutPlan();         // a status bar notice when a tune gets the wrong chips
     void fillSidOutView(ui::OutputView& view) const;
+    UsbSidRole sidOutRole(const UsbSidDeviceSettings& device) const;
     void stopSidOut();             // on quit: silence and close, before the player goes
     void releaseSidOut();          // after the player: the service owns the stream it wrote
     bool sidOutActive() const;     // an entry is ticked: the null audio device may open
@@ -456,6 +457,8 @@ private:
     std::string sidOutDriver_;           // and its name, for the entries that wait
     sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
     std::string sidOutPlanNoticed_;      // the plan warning the status bar last showed
+    // When the last test's result came, while the row still says it (usbSidTestNoteTime).
+    std::optional<ui::FrameScheduler::TimePoint> sidOutTestAt_;
     double sidOutCalibrateSeconds_ = 0.0; // a debug action's length for the next measurement
     SidOutLossPolicy sidOutLoss_;        // the notice and the pause rule for a lost unit
     // Sleep and wake notices, from the first ticked entry or Test on; and the hold against
@@ -470,6 +473,10 @@ private:
     mutable std::vector<UsbSidStatusItem> sidOutItems_;
     mutable std::vector<std::vector<UsbSidPlayOnChoice>> sidOutChoices_;
     mutable std::vector<std::vector<ui::OutputView::UsbSidDevice::PlayOnChoice>> sidOutChoiceViews_;
+    // The values of the entry whose Debug window is open (#342); empty with none.
+    mutable std::vector<UsbSidDebugValue> sidOutDebug_;
+    mutable std::vector<ui::OutputView::UsbSidDevice::DebugValue> sidOutDebugViews_;
+    UsbSidDebugRefresh sidOutDebugRefresh_; // the frames that keep an open one current
     mutable std::vector<ui::OutputView::UltimateDevice> ultimateViews_; // outputView()'s
     // What was sent to the devices, and whether the emulation waits for them.
     struct UltimateSync {
@@ -600,7 +607,8 @@ private:
     // socket n, 1-4), usbsid:new and usbsid:edit (the HardSID editor, for a new entry or
     // the first one), usbsid:pitch:raw / usbsid:pitch:corrected and usbsid:ppm:<n> (the
     // first entry's pitch option and clock offset), usbsid:playon:<n> (its "Play on": 0
-    // automatic, 1-4 a socket) and usbsid:menu (the status bar's menu for that), usbsid:measure[:<seconds>] (its clock
+    // automatic, 1-4 a socket) and usbsid:menu (the status bar's menu for that),
+    // usbsid:debug (its Debug window, as the row's Debug button), usbsid:measure[:<seconds>] (its clock
     // measurement), usbsid:cancel (ends it), usbsid:use (stores what it offers),
     // usbsid:sleep / usbsid:wake (as the system's sleep and wake notices: the unit is
     // silenced and closed, then opened again), usbsid:awake (toggles the hold against App

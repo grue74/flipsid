@@ -511,4 +511,16 @@ void drawPlayMark(float left, float width, float y)
                                         ImGui::GetColorU32(playingColor()), mark);
 }
 
+ImGuiID dockNodeOf(const char* windowName)
+{
+    ImGuiID node = 0;
+    if (const ImGuiWindow* window = ImGui::FindWindowByName(windowName)) {
+        node = window->DockId;
+    } else if (const ImGuiWindowSettings* settings =
+                   ImGui::FindWindowSettingsByID(ImHashStr(windowName))) {
+        node = settings->DockId;
+    }
+    return node != 0 && ImGui::DockBuilderGetNode(node) != nullptr ? node : 0;
+}
+
 } // namespace flipsid::ui::widgets
