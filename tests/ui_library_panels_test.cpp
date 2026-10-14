@@ -731,6 +731,47 @@ TEST_CASE("library panels: Tab goes round the Browser's and the Playlist's filte
     CHECK(at() == "playlist list");
 }
 
+TEST_CASE("library panels: Cmd/Ctrl+W closes the playlist tab in front")
+{
+    Fixture f;
+    LibraryView view = f.view();
+    view.playlists = {{"p1", std::make_shared<Playlist>()}, {"p2", std::make_shared<Playlist>()},
+                      {"p3", std::make_shared<Playlist>()}};
+    PlaylistPanel& panel = f.window.playlistPanel();
+    for (const char* id : {"p1", "p2", "p3"}) {
+        panel.openPlaylist(id);
+    }
+    panel.openPlaylist("p2");
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    REQUIRE(panel.activePlaylist() == "p2");
+
+    // From whichever panel has focus; the tab after it comes to the front.
+    f.press(static_cast<ImGuiKey>(ImGuiMod_Ctrl | ImGuiKey_W), view);
+    CHECK(panel.openPlaylists() == std::vector<std::string>{"p1", "p3"});
+    CHECK(panel.activePlaylist() == "p3");
+    f.press(static_cast<ImGuiKey>(ImGuiMod_Ctrl | ImGuiKey_W), view, {}, playlistPanelName);
+    CHECK(panel.openPlaylists() == std::vector<std::string>{"p1"});
+    CHECK(panel.activePlaylist() == "p1");
+
+    // Not while a popup is open: it would close what's behind it.
+    panel.askRename("p1");
+    f.imgui.frame(f.window, {}, {}, view);
+    REQUIRE(ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
+    // Pressed by hand: press() focuses a panel, which would close the popup.
+    ImGuiIO& io = ImGui::GetIO();
+    const ImGuiKey command = io.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
+    io.AddKeyEvent(command, true);
+    io.AddKeyEvent(ImGuiKey_W, true);
+    f.imgui.frame(f.window, {}, {}, view);
+    io.AddKeyEvent(ImGuiKey_W, false);
+    io.AddKeyEvent(command, false);
+    f.imgui.frame(f.window, {}, {}, view);
+    CHECK(ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
+    CHECK(panel.openPlaylists() == std::vector<std::string>{"p1"});
+}
+
 TEST_CASE("library panels: where files dropped from the file manager go in the playlist")
 {
     Fixture f;

@@ -3311,7 +3311,16 @@ Keys **[PROPOSED]**:
 | Cmd+O / Ctrl+O | Open |
 | Cmd+F / Ctrl+F | Search: brings it forward and focuses its field (M2) |
 | Cmd+, / Ctrl+, | Settings (M2) |
+| Cmd+W / Ctrl+W | Close the playlist tab in front (also File > Close Playlist Tab; user request, 2026-10-15) |
 | Cmd+Q / Ctrl+Q | Quit |
+
+- **Cmd/Ctrl+W** works from any panel, but not while the Settings or HVSC window or a
+  popup has focus, where it would close something behind it. On macOS, SDL's own menu
+  bar has Window > Close on Cmd+W, which closed the window and so quit flipSID, and
+  AppKit reads it before the key reaches the window: the app takes the key off that item
+  at startup (`app_menu.h`; the item stays, and the log says so). The real Cmd+W from the
+  keyboard was not tested here (synthetic key events to a test instance didn't arrive);
+  the shortcut is tested headless, and the menu change by the log.
 
 - **Tab** (user request, 2026-10-06) goes round the Browser's filter box, the Browser's
   list, the Playlist's filter box and the Playlist's list, Shift+Tab backwards, from a

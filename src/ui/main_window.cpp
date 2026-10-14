@@ -540,6 +540,13 @@ void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
     }
 }
 
+void MainWindow::closeFrontPlaylist()
+{
+    // A copy: closing changes which playlist is in front.
+    const std::string id = playlist_.activePlaylist();
+    playlist_.closePlaylist(id);
+}
+
 void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs* liked,
                                  Commands& commands)
 {
@@ -573,6 +580,11 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
     ImGui::SetKeyOwner(ImGuiKey_Tab, form ? ImGuiKeyOwner_NoOwner : tabOwner);
     if (form) {
         return;
+    }
+    // The playlist tab in front, as Cmd+W closes a tab elsewhere. Not over a form or a
+    // popup (above), where it would close something the user isn't looking at.
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_W, ImGuiInputFlags_RouteGlobal)) {
+        closeFrontPlaylist();
     }
     // Read past any owner: a filter box being typed in claims every key while it's active.
     if (ImGui::IsKeyPressed(ImGuiKey_Tab, ImGuiInputFlags_Repeat, ImGuiKeyOwner_Any) && !ImGui::GetIO().KeyCtrl &&
@@ -701,6 +713,10 @@ void MainWindow::drawMenuBar(Commands& commands)
         }
         ImGui::SetItemTooltip("Make playlists from .m3u files; they can be dropped on the window too");
         exportPlaylistMenu({}, true, commands);
+        if (ImGui::MenuItem("Close Playlist Tab", widgets::shortcutLabel('W'), false,
+                            !playlist_.activePlaylist().empty())) {
+            closeFrontPlaylist();
+        }
         if (ImGui::MenuItem("Search Library\xE2\x80\xA6", widgets::shortcutLabel('F'))) {
             showSearch_ = true;
             search_.focus();

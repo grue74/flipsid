@@ -102,7 +102,7 @@ endif()
 set(iconDir "${PROJECT_SOURCE_DIR}/assets/icon")
 
 if(APPLE)
-    target_sources(flipsid PRIVATE macos/display_link.cpp macos/window_sheet.cpp
+    target_sources(flipsid PRIVATE macos/app_menu.cpp macos/display_link.cpp macos/window_sheet.cpp
         "${iconDir}/flipsid.icns")
     set_source_files_properties("${iconDir}/flipsid.icns" PROPERTIES
         MACOSX_PACKAGE_LOCATION Resources)

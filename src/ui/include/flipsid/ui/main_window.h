@@ -433,6 +433,7 @@ public:
 
 private:
     void drawMenuBar(Commands& commands);
+    void closeFrontPlaylist();
     void handleShortcuts(const PlayerSnapshot& player, const LikedSongs* liked,
                          Commands& commands);
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,

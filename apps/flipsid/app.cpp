@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "app.h"
+#include "app_menu.h"
 #include "file_dialogs.h"
 #include "window_sheet.h"
 
@@ -611,6 +612,9 @@ bool App::initVideo(bool visible, const char* iniPath)
     if (!window_) {
         fatal(std::string("Couldn't create the window: ") + SDL_GetError());
         return false;
+    }
+    if (freeCloseWindowKey()) {
+        logInfo("macOS menu: Cmd+W taken off Window > Close (it closes a playlist tab)");
     }
     if (interactive_) {
         restoreWindowPosition();
