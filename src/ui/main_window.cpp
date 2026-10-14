@@ -153,7 +153,7 @@ void MainWindow::editProfile(std::string id)
 
 Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output,
                           std::string_view notice, const LibraryView& library,
-                          const ProfilesView& profiles)
+                          const ProfilesView& profiles, const HvscView& hvsc)
 {
     Commands commands;
     externalPlayback_ = output.ultimateActive;
@@ -175,7 +175,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     // The menu bar and the status bar take their room from the viewport's edges; the top
     // bar and the dockspace share what's left.
     drawMenuBar(commands);
-    drawStatusBar(player, output, notice, profiles, commands);
+    drawStatusBar(player, output, notice, profiles, hvsc, commands);
     auto* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
     const ImRect work = viewport->GetBuildWorkRect();
     const float barHeight = std::min(topBarHeight(), work.GetHeight());
@@ -559,11 +559,12 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
         search_.focus();
     }
 
-    // The Settings window, a form, keeps its keys: Tab between fields, Space on a button,
-    // Escape to close it. So do popups (go to a time).
+    // The Settings and HVSC windows, forms, keep their keys: Tab between fields, Space on a
+    // button, Escape to close them. So do popups (go to a time).
     const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
     const bool form = (focused != nullptr && focused->RootWindow != nullptr &&
-                       std::strcmp(focused->RootWindow->Name, settingsWindowName) == 0) ||
+                       (std::strcmp(focused->RootWindow->Name, settingsWindowName) == 0 ||
+                        std::strcmp(focused->RootWindow->Name, hvscWindowName) == 0)) ||
                       ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
     // Tab goes round the lists and their filter boxes, from a filter box being typed in too.
     // The key itself is claimed (not a shortcut's route), or ImGui's navigation would take
@@ -708,6 +709,10 @@ void MainWindow::drawMenuBar(Commands& commands)
             commands.refreshLibrary = true;
         }
         ImGui::SetItemTooltip("Look through the collection again for new and changed tunes");
+        if (ImGui::MenuItem("HVSC\xE2\x80\xA6")) {
+            commands.openHvsc = true;
+        }
+        ImGui::SetItemTooltip("Download the High Voltage SID Collection, or update it to a new release");
         if (ImGui::MenuItem("Settings\xE2\x80\xA6", widgets::shortcutLabel(','))) {
             commands.openSettings = true;
         }
@@ -893,7 +898,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
 
 void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                                std::string_view notice, const ProfilesView& profiles,
-                               Commands& commands)
+                               const HvscView& hvsc, Commands& commands)
 {
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     constexpr ImGuiWindowFlags flags =
@@ -936,6 +941,19 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
 
         drawStatusOutputs(player, output, profiles, commands);
 
+        // A new HVSC release, or the update that runs (DESIGN §8.1): before the figures,
+        // where a long notice at the bar's end can't push it off.
+        if (const HvscStatusItem item = hvscStatusItem(hvsc); !item.text.empty()) {
+            statusSeparator();
+            // An ID of its own: the text changes with every percent, and a click whose
+            // press and release saw two of them would be no click.
+            const std::string label = item.text + "###hvscStatus";
+            if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_None,
+                                  ImGui::CalcTextSize(item.text.c_str()))) {
+                commands.openHvsc = true;
+            }
+            ImGui::SetItemTooltip("%s", item.tooltip.c_str());
+        }
 
         // Only while it renders: paused or stopped, the last values would just stay up,
         // and with nothing loaded they say nothing (user request, 2026-10-12).

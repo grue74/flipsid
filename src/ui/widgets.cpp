@@ -414,6 +414,36 @@ void textDim(std::string_view text)
     ImGui::PopStyleColor();
 }
 
+void wrappedText(std::string_view text, float width, const ImVec4& color)
+{
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+}
+
+namespace {
+
+// ImGui's text fields work on a char buffer; this grows the std::string behind it.
+int resizeString(ImGuiInputTextCallbackData* data)
+{
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+        auto* text = static_cast<std::string*>(data->UserData);
+        text->resize(static_cast<std::size_t>(data->BufTextLen));
+        data->Buf = text->data();
+    }
+    return 0;
+}
+
+} // namespace
+
+bool inputString(const char* id, const char* hint, std::string& text)
+{
+    return ImGui::InputTextWithHint(id, hint, text.data(), text.capacity() + 1,
+                                    ImGuiInputTextFlags_CallbackResize, resizeString, &text);
+}
+
 void copyableText(const char* id, std::string_view text)
 {
     ImGui::PushID(id);

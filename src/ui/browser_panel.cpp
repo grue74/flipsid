@@ -85,13 +85,19 @@ void drawFirstRun(Commands& commands)
     }
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("Choose HVSC's C64Music folder in Settings to browse its tunes here. "
-                       "A Songlengths.md5 on its own works too: it gives song lengths and a "
-                       "list of HVSC's tunes, without the files.");
+    ImGui::TextWrapped("Choose HVSC's C64Music folder, or any folder of SIDs, to browse its "
+                       "tunes here; or let flipSID download HVSC, the High Voltage SID "
+                       "Collection, which is free (hvsc.c64.org).");
     ImGui::Spacing();
-    ImGui::TextWrapped("HVSC, the High Voltage SID Collection, is free at hvsc.c64.org.");
+    ImGui::TextWrapped("In Settings, a Songlengths.md5 on its own works too: it gives song "
+                       "lengths and a list of HVSC's tunes, without the files.");
     ImGui::PopStyleColor();
     ImGui::Spacing();
+    // The first start's question again (DESIGN §8.1).
+    if (ImGui::Button("Choose or download\xE2\x80\xA6")) {
+        commands.openFirstStart = true;
+    }
+    ImGui::SetItemTooltip("Use a folder you have, or download HVSC");
     char label[64];
     std::snprintf(label, sizeof(label), "Open Settings\xE2\x80\xA6");
     if (ImGui::Button(label)) {

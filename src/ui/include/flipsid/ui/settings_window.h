@@ -27,11 +27,17 @@ enum class SettingsPath : std::uint8_t { Hvsc, Songlengths, Stil, Roms, Banner }
 // What the app found at a path, shown under it.
 struct PathStatus {
     std::string text; // empty: nothing to say
-    bool problem = false;
+    bool problem = false; // it can't be used: the error colour
+    // It can be used, with something missing (a folder of SIDs that isn't an HVSC): the
+    // warning colour. A problem wins.
+    bool warning = false;
 };
 
 struct SettingsStatus {
     PathStatus hvsc;
+    // The collection's release for the HVSC line: "HVSC #85", "Not an HVSC collection";
+    // empty when no HVSC is there, and the line offers the download.
+    std::string hvscRelease;
     PathStatus songlengths;
     PathStatus stil;
     // The ROMs the player read (PlayerSnapshot::roms); null while it hasn't yet.
@@ -43,6 +49,7 @@ struct SettingsStatus {
 struct SettingsEdits {
     std::optional<Settings> settings;    // the settings as changed: apply and save them
     std::optional<SettingsPath> browse;  // show the picker for this path
+    bool openHvsc = false;               // show the HVSC window (the HVSC line's button)
 };
 
 class SettingsWindow {
@@ -67,6 +74,12 @@ private:
 };
 
 inline constexpr const char* settingsWindowName = "Settings";
+
+// What the "Check for new HVSC releases" tick does, here and in the HVSC window.
+inline constexpr const char* checkReleasesTooltip =
+    "When flipSID starts, at most once a week, it asks the HVSC server which release is "
+    "the latest (one 37-byte file) and the status bar says when a new one is out. Nothing "
+    "is downloaded without a click.";
 
 // The ROMs as the Settings window describes them: each one found with libsidplayfp's name
 // for it, and what's wrong with the rest; or why there are none.

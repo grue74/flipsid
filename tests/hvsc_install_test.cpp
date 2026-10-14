@@ -156,9 +156,212 @@ TEST_CASE("installRelease: an entry that can't go in leaves the collection as it
     CHECK(read(release / "DOCUMENTS" / "hv_sids.txt") == "Release 1\n");
 }
 
+TEST_CASE("ownTopEntries: what an update leaves alone, before there is a release to plan with")
+{
+    TempDir dir("flipsid-install");
+    const fs::path collection = dir / "C64Music";
+    CHECK(ownTopEntries(collection).empty()); // not there
+    makeCollection(collection);
+    CHECK(ownTopEntries(collection) == Names{"custom/", "notes.txt"});
+
+    // Everything a #85 collection has at its top is HVSC's ...
+    for (const char* folder : {"DEMOS", "GAMES", "update"}) {
+        fs::create_directories(collection / folder);
+    }
+    for (const char* file : {"10_Years_HVSC.d64", "10_Years_HVSC_1.d64", "10_Years_HVSC.dfi",
+                             "20_Years_HVSC.d64", "30_Years_HVSC.d81", "HVSC_Intro_41.d64"}) {
+        put(collection / file, "disk image");
+    }
+    CHECK(ownTopEntries(collection) == Names{"custom/", "notes.txt"});
+
+    // ... and what only looks like it is the user's: a file named like a folder of HVSC's
+    // and the other way round, and names that merely have HVSC's words in them.
+    put(collection / "Liked Songs1.m3u", "#EXTM3U");
+    put(collection / "VICE-roms.zip", "zip");
+    put(collection / "_Years_HVSC.d64", "no number");
+    put(collection / "My_10_Years_HVSC.d64", "not at the start");
+    put(collection / "HVSC_Intro_mine" / "x.sid", "a folder");
+    put(collection / "readme.1st.bak", "copy");
+    put(collection / "MUSICIANS.txt", "a list");
+    CHECK(ownTopEntries(collection) ==
+          Names{"HVSC_Intro_mine/", "Liked Songs1.m3u", "MUSICIANS.txt", "My_10_Years_HVSC.d64", "VICE-roms.zip",
+                "_Years_HVSC.d64", "custom/", "notes.txt", "readme.1st.bak"});
+
+    // With a release that has what the collection has of HVSC's, it is planInstall()'s
+    // kept list.
+    TempDir other("flipsid-install");
+    makeCollection(other / "C64Music");
+    put(other / "new" / "DOCUMENTS" / "hv_sids.txt", "Release 1\n");
+    put(other / "new" / "MUSICIANS" / "T" / "Tester" / "One.sid", "new");
+    put(other / "new" / "readme.1st", "new");
+    CHECK(ownTopEntries(other / "C64Music") == planInstall(other / "new", other / "C64Music").kept);
+}
+
+TEST_CASE("planInstall and ownTopEntries: names are the file system's, as installRelease() takes them")
+{
+    TempDir dir("flipsid-install");
+    const fs::path collection = dir / "C64Music";
+    // An HVSC whose folders somebody spelled their own way.
+    put(collection / "Documents" / "hv_sids.txt", "Release 84\n");
+    put(collection / "Documents" / "mine.txt", "the user's, inside");
+    put(collection / "Musicians" / "T" / "Tester" / "One.sid", "old");
+    put(collection / "custom" / "Own.sid", "mine");
+    const fs::path release = dir / "new" / "C64Music";
+    put(release / "DOCUMENTS" / "hv_sids.txt", "Release 1\n");
+    put(release / "MUSICIANS" / "T" / "Tester" / "One.sid", "new");
+
+    std::error_code ec;
+    const bool ignoresCase = fs::exists(collection / "DOCUMENTS", ec);
+    const InstallPlan plan = planInstall(release, collection);
+    CHECK(hvscTopEntries(dir / "nowhere").empty());
+    if (!ignoresCase) {
+        // A volume that tells the spellings apart: they are the user's own, and stay.
+        MESSAGE("the volume tells Documents from DOCUMENTS");
+        CHECK(ownTopEntries(collection) == Names{"Documents/", "Musicians/", "custom/"});
+        CHECK(hvscTopEntries(collection).empty());
+        CHECK(plan.added == Names{"DOCUMENTS/", "MUSICIANS/"});
+        CHECK(plan.replaced.empty());
+        CHECK(plan.kept == Names{"Documents/", "Musicians/", "custom/"});
+        const InstallResult result = installRelease(release, collection);
+        REQUIRE_MESSAGE(result.ok, result.message);
+        CHECK(read(collection / "Documents" / "mine.txt") == "the user's, inside");
+        return;
+    }
+    // What macOS and Windows make by default: "DOCUMENTS" finds "Documents", which the
+    // release replaces. Neither list may promise to keep it.
+    MESSAGE("the volume takes Documents for DOCUMENTS");
+    CHECK(ownTopEntries(collection) == Names{"custom/"});
+    CHECK(hvscTopEntries(collection) == Names{"Documents/", "Musicians/"});
+    CHECK(plan.added.empty());
+    CHECK(plan.replaced == Names{"DOCUMENTS/", "MUSICIANS/"});
+    CHECK(plan.kept == Names{"custom/"});
+    const InstallResult result = installRelease(release, collection);
+    REQUIRE_MESSAGE(result.ok, result.message);
+    CHECK(result.plan == plan);
+    CHECK_FALSE(fs::exists(collection / "DOCUMENTS" / "mine.txt"));
+    CHECK(read(collection / "DOCUMENTS" / "hv_sids.txt") == "Release 1\n");
+    CHECK(read(collection / "custom" / "Own.sid") == "mine");
+}
+
+TEST_CASE("updateObstacle: folders the update would empty, and things under HVSC's names")
+{
+    TempDir dir("flipsid-update");
+    const fs::path collection = dir / "C64Music";
+    CHECK(updateObstacle({}).empty());
+    CHECK(updateObstacle(collection).empty()); // not there yet: made
+    CHECK_FALSE(updateObstacle(collection.root_path()).empty()); // a whole disk
+    makeCollection(collection);
+    CHECK(updateObstacle(collection).empty());
+
+    UpdateOptions options;
+    options.source = "http://127.0.0.1:9/HVSC"; // nothing is asked of it
+    options.release = 1;
+    options.collection = collection;
+    options.minFiles = 5;
+    options.timeouts = fast;
+
+    for (const fs::path& work : {unpackFolderFor(collection), downloadFolderFor(collection)}) {
+        // A folder of that name that isn't the update's: a release unpacked by hand, say.
+        put(work / "mine.txt", "not flipSID's");
+        const std::string obstacle = updateObstacle(collection);
+        CHECK(obstacle.find(fileio::utf8FromPath(work.filename())) != std::string::npos);
+        CHECK(obstacle.find("in the way") != std::string::npos);
+        // Nothing is asked of the server and nothing removed.
+        const UpdateResult result = updateCollection(options);
+        CHECK(result.error == UpdateError::Folder);
+        CHECK(result.message == obstacle);
+        CHECK(read(work / "mine.txt") == "not flipSID's");
+        CHECK(installedRelease(collection) == std::optional<int>(84));
+        // With the marker it is the update's own, and so is an empty one.
+        put(work / workFolderMarker, "x");
+        CHECK(updateObstacle(collection).empty());
+        fs::remove_all(work);
+        fs::create_directories(work);
+        CHECK(updateObstacle(collection).empty());
+        fs::remove_all(work);
+    }
+
+    // A folder that isn't an HVSC with things under HVSC's names: the release would
+    // replace them, with everything inside.
+    const fs::path stuff = dir / "Stuff";
+    put(stuff / "notes.txt", "x");
+    CHECK(updateObstacle(stuff).empty()); // HVSC's folders go in beside it
+    put(stuff / "DEMOS" / "mine.txt", "my demos");
+    put(stuff / "readme.1st", "my readme");
+    std::string obstacle = updateObstacle(stuff);
+    CHECK(obstacle.find("DEMOS/, readme.1st") == 0);
+    CHECK(obstacle.find("isn't an HVSC") != std::string::npos);
+    options.collection = stuff;
+    const UpdateResult result = updateCollection(options);
+    CHECK(result.error == UpdateError::Folder);
+    CHECK(read(stuff / "DEMOS" / "mine.txt") == "my demos");
+    CHECK_FALSE(fs::exists(downloadFolderFor(stuff)));
+
+    // Spelled another way it is the same folder where the volume ignores case.
+    const fs::path other = dir / "Other";
+    put(other / "Games" / "mine.txt", "my games");
+    std::error_code ec;
+    obstacle = updateObstacle(other);
+    if (fs::exists(other / "GAMES", ec)) {
+        CHECK(obstacle.find("Games/") == 0);
+    } else {
+        CHECK(obstacle.empty());
+    }
+}
+
+TEST_CASE("updateCollection: a collection behind a symbolic link is worked on where it is")
+{
+    TempDir dir("flipsid-update");
+    const fs::path real = dir / "disk" / "C64Music";
+    makeCollection(real);
+    fs::create_directories(dir / "home");
+    const fs::path link = dir / "home" / "C64Music";
+    std::error_code ec;
+    fs::create_directory_symlink(real, link, ec);
+    if (ec) {
+        MESSAGE("no symbolic links here (" << ec.message() << "), skipping");
+        return;
+    }
+    CHECK(fs::equivalent(resolvedCollection(link), real));
+    CHECK(resolvedCollection(link).filename() == "C64Music");
+    CHECK(resolvedCollection(link.string() + "/").filename() == "C64Music");
+    // One that isn't there yet stays what was asked for, whole.
+    CHECK(resolvedCollection(dir / "new" / "C64Music").filename() == "C64Music");
+    CHECK(resolvedCollection(dir / "new" / "C64Music").is_absolute());
+
+    UpdateOptions options;
+    options.release = 1;
+    options.collection = link;
+    options.minFiles = 5;
+    options.timeouts = fast;
+    {
+        // The download breaks off: its part is beside the collection, not beside the link
+        // (which may be on another volume, where the last step's renames couldn't reach).
+        SeriesServer server({"HTTP/1.1 200 OK\r\nContent-Length: 870\r\nETag: \"r1\"\r\n\r\n" +
+                             sampleArchive().substr(0, 300)});
+        options.source = server.url("/HVSC");
+        CHECK(updateCollection(options).error == UpdateError::Download);
+        CHECK(fs::file_size(partPathFor(archivePathFor(real, 1))) == 300);
+        CHECK(fs::exists(downloadFolderFor(real) / workFolderMarker));
+        CHECK_FALSE(fs::exists(downloadFolderFor(link)));
+    }
+    {
+        SeriesServer server({reply200(sampleArchive())});
+        options.source = server.url("/HVSC");
+        const UpdateResult result = updateCollection(options);
+        REQUIRE_MESSAGE(result.ok(), result.message);
+        CHECK(installedRelease(real) == std::optional<int>(1));
+        CHECK(fs::is_symlink(link));
+        CHECK(read(link / "custom" / "Own.sid") == "mine");
+        CHECK_FALSE(fs::exists(downloadFolderFor(real)));
+        CHECK_FALSE(fs::exists(unpackFolderFor(real)));
+    }
+}
+
 TEST_CASE("requiredFreeBytes and freeBytesAt")
 {
-    // #85: 84.8 MB of archive wants about 541 MB free.
+    // #85: 84.8 MB of archive wants 542.5 MB free (6 times it and 32 MiB), shown as "543 MB".
+    CHECK(requiredFreeBytes(84'827'547) == 542'519'714);
     CHECK(requiredFreeBytes(84'827'547) == 84'827'547ull * 6 + 32ull * 1024 * 1024);
     TempDir dir("flipsid-install");
     const auto free = freeBytesAt(dir / "not" / "there" / "yet");
@@ -171,6 +374,21 @@ TEST_CASE("release addresses and the release check")
     CHECK(releaseArchiveUrl("http://hvsc.brona.dk/HVSC", 85) == "http://hvsc.brona.dk/HVSC/HVSC_85-all-of-them.7z");
     CHECK(releaseArchiveUrl("http://h/x//", 86) == "http://h/x/HVSC_86-all-of-them.7z");
     CHECK(releaseCheckUrl(defaultHvscSource) == "http://hvsc.brona.dk/HVSC/C64Music/DOCUMENTS/hv_sids.txt");
+    // The folders beside the collection, whatever its path ends in.
+    const fs::path c = fs::path("music") / "C64Music";
+    CHECK(downloadFolderFor(c) == fs::path("music") / "C64Music.download");
+    CHECK(unpackFolderFor(c) == fs::path("music") / "C64Music.new");
+    CHECK(archivePathFor(c, 85) == fs::path("music") / "C64Music.download" / "HVSC_85.7z");
+    for (const char* ending : {"/", "//"}) {
+        fs::path typed = c;
+        typed += ending;
+        CAPTURE(typed);
+        CHECK(downloadFolderFor(typed) == downloadFolderFor(c));
+        CHECK(unpackFolderFor(typed) == unpackFolderFor(c));
+        CHECK(archivePathFor(typed, 85) == archivePathFor(c, 85));
+    }
+    CHECK(downloadFolderFor("C64Music/") == fs::path("C64Music.download"));
+    CHECK(downloadFolderFor(fs::path("/")) == fs::path("/.download")); // a root stays a root
     {
         SeriesServer server({reply200("# stub for old updaters\r\nRelease 85\r\n")});
         const ReleaseCheck check = latestRelease(server.url("/HVSC"), nullptr, fast);
@@ -234,6 +452,78 @@ TEST_CASE("updateCollection: download, unpack, check and install")
     CHECK_FALSE(fs::exists(downloadFolderFor(collection)));
     CHECK_FALSE(fs::exists(unpackFolderFor(collection)));
     CHECK_FALSE(fs::exists(dir / "C64Music.old"));
+}
+
+TEST_CASE("updateCollection: a typed path with a separator at its end")
+{
+    TempDir dir("flipsid-update");
+    const fs::path collection = dir / "C64Music";
+    makeCollection(collection);
+    UpdateOptions options;
+    options.release = 1;
+    options.collection = collection;
+    options.collection += "/";
+    options.minFiles = 5;
+    options.timeouts = fast;
+    {
+        // The download breaks off: its part is beside the collection, not inside it.
+        SeriesServer server({"HTTP/1.1 200 OK\r\nContent-Length: 870\r\nETag: \"r1\"\r\n\r\n" +
+                             sampleArchive().substr(0, 300)});
+        options.source = server.url("/HVSC");
+        CHECK(updateCollection(options).error == UpdateError::Download);
+        CHECK(fs::file_size(partPathFor(dir / "C64Music.download" / "HVSC_1.7z")) == 300);
+        CHECK(ownTopEntries(collection) == Names{"custom/", "notes.txt"});
+    }
+    SeriesServer server({reply200(sampleArchive())});
+    options.source = server.url("/HVSC");
+    const UpdateResult result = updateCollection(options);
+    REQUIRE_MESSAGE(result.ok(), result.message);
+    CHECK(result.plan.kept == Names{"custom/", "notes.txt"});
+    CHECK(installedRelease(collection) == std::optional<int>(1));
+    CHECK(ownTopEntries(collection) == Names{"EMPTY/", "custom/", "notes.txt"});
+    // Nothing of the work is left, beside the collection or in it.
+    Names beside;
+    for (const fs::directory_entry& entry : fs::directory_iterator(dir.path())) {
+        beside.push_back(entry.path().filename().string());
+    }
+    CHECK(beside == Names{"C64Music"});
+}
+
+TEST_CASE("updateCollection: free space is asked for with a whole archive waiting too")
+{
+    TempDir dir("flipsid-update");
+    const fs::path collection = dir / "C64Music";
+    makeCollection(collection);
+    // An archive from an earlier try that needs more room than any disk has: 8 TiB of
+    // holes. A file system that can't make such a file has nothing to show here.
+    const fs::path archive = archivePathFor(collection, 1);
+    put(archive, "7z");
+    put(downloadFolderFor(collection) / workFolderMarker, "the update's own folder");
+    constexpr std::uint64_t huge = 8ull << 40;
+    std::error_code ec;
+    fs::resize_file(archive, huge, ec);
+    if (ec) {
+        MESSAGE("no sparse files here (" << ec.message() << "), skipping");
+        return;
+    }
+    UpdateOptions options;
+    options.source = "http://127.0.0.1:9/HVSC"; // nothing is asked of it
+    options.release = 1;
+    options.collection = collection;
+    options.minFiles = 5;
+    options.timeouts = fast;
+    bool progressed = false;
+    const UpdateResult result = updateCollection(options, [&](const UpdateProgress&) { progressed = true; });
+    CHECK(result.error == UpdateError::Space);
+    CHECK(result.needed == requiredFreeBytes(huge) - huge);
+    const auto free = freeBytesAt(collection);
+    REQUIRE(free);
+    CHECK(result.available < result.needed);
+    CHECK_FALSE(progressed); // unpacking never started
+    // The archive stays for a try with more room, and the collection is as it was.
+    CHECK(fs::file_size(archive) == huge);
+    CHECK(installedRelease(collection) == std::optional<int>(84));
+    CHECK_FALSE(fs::exists(unpackFolderFor(collection)));
 }
 
 TEST_CASE("updateCollection: what goes wrong leaves the collection alone")

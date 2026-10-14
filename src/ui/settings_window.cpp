@@ -4,6 +4,7 @@
 
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/settings_window.h>
+#include <flipsid/ui/theme.h>
 
 #include <imgui.h>
 
@@ -26,32 +27,8 @@ float fieldWidth()
     return ImGui::GetFontSize() * fieldWidthEm;
 }
 
-// ImGui's text fields work on a char buffer; this one grows a std::string as needed, as
-// imgui_stdlib does.
-int resizeString(ImGuiInputTextCallbackData* data)
-{
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* text = static_cast<std::string*>(data->UserData);
-        text->resize(static_cast<std::size_t>(data->BufTextLen));
-        data->Buf = text->data();
-    }
-    return 0;
-}
-
-bool inputString(const char* id, const char* hint, std::string& text)
-{
-    return ImGui::InputTextWithHint(id, hint, text.data(), text.capacity() + 1,
-                                    ImGuiInputTextFlags_CallbackResize, resizeString, &text);
-}
-
-void wrappedText(std::string_view text, float width, const ImVec4& color)
-{
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
-    ImGui::PushStyleColor(ImGuiCol_Text, color);
-    ImGui::TextUnformatted(text.data(), text.data() + text.size());
-    ImGui::PopStyleColor();
-    ImGui::PopTextWrapPos();
-}
+using widgets::inputString;
+using widgets::wrappedText;
 
 ImVec4 dimColor()
 {
@@ -189,7 +166,10 @@ bool SettingsWindow::pathRow(const char* label, SettingsPath which, const std::s
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("Clear");
     if (!status.text.empty()) {
-        wrappedText(status.text, fieldWidth(), status.problem ? widgets::errorColor() : dimColor());
+        wrappedText(status.text, fieldWidth(),
+                    status.problem   ? widgets::errorColor()
+                    : status.warning ? themeColor(Color::Warning)
+                                     : dimColor());
     }
     ImGui::PopID();
     return changed;
@@ -244,6 +224,23 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
     wrappedText("Without the whole collection, HVSC's Songlengths.md5 (and STIL.txt) work on "
                 "their own. Set here, they're used instead of the HVSC folder's.",
                 contentWidth, dimColor());
+    // The release, and the way to the window that downloads and updates it (DESIGN §8.1).
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(status.hvscRelease.empty() ? "No HVSC installed"
+                                                      : status.hvscRelease.c_str());
+    ImGui::SameLine();
+    // A folder of SIDs that isn't an HVSC (the folder's warning) has nothing to update either.
+    if (ImGui::Button(status.hvscRelease.empty() || status.hvsc.warning
+                          ? "Download\xE2\x80\xA6###hvscUpdate"
+                          : "Update\xE2\x80\xA6###hvscUpdate")) {
+        edits.openHvsc = true;
+    }
+    ImGui::SetItemTooltip("The HVSC window: download the collection, check for a new release "
+                          "and update to it");
+    if (ImGui::Checkbox("Check for new HVSC releases", &changed.hvsc.checkReleases)) {
+        any |= changed.hvsc.checkReleases != settings.hvsc.checkReleases;
+    }
+    ImGui::SetItemTooltip("%s", checkReleasesTooltip);
 
     ImGui::SeparatorText("C64 ROMs");
     if (beginTable("roms")) {

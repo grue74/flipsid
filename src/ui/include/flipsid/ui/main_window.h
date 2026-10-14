@@ -19,6 +19,7 @@
 #include <flipsid/settings/settings.h>
 #include <flipsid/ui/filter_curves_panel.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/hvsc_window.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/library_view.h>
 #include <flipsid/ui/playlist_panel.h>
@@ -165,6 +166,9 @@ struct Commands {
     };
     std::optional<ExportPlaylist> exportPlaylist;
     bool openSettings = false; // show the Settings window
+    bool openHvsc = false; // show the HVSC window (File > HVSC..., the status bar's item)
+    // Ask "Where are your SID files?" again (the empty Browser's button; hvsc_window.h).
+    bool openFirstStart = false;
     bool quit = false;
 
     bool playPause = false; // play when paused or stopped, pause when playing
@@ -336,10 +340,11 @@ struct Commands {
 class MainWindow {
 public:
     // notice: a message from the app for the status bar (e.g. "folders can't be opened
-    // yet"); empty for none.
+    // yet"); empty for none. hvsc: what the HVSC window shows too, for the status bar's
+    // item ("HVSC #86 is available", an update's progress).
     Commands draw(const PlayerSnapshot& player, const OutputView& output,
                   std::string_view notice = {}, const LibraryView& library = {},
-                  const ProfilesView& profiles = {});
+                  const ProfilesView& profiles = {}, const HvscView& hvsc = {});
 
     // Shows this profile in the Engine panel (one just made by Save as new).
     void editProfile(std::string id);
@@ -432,7 +437,7 @@ private:
                          Commands& commands);
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                        std::string_view notice, const ProfilesView& profiles,
-                       Commands& commands);
+                       const HvscView& hvsc, Commands& commands);
     // The top bar, at `pos`, `size` big; its height is topBarHeight().
     float topBarHeight() const;
     void drawTopBar(const PlayerSnapshot& player, const LibraryView& library, const ImVec2& pos,

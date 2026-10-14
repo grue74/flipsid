@@ -350,6 +350,10 @@ recording feature (§8) will need.
     - Actions for profiles (#241, §4.2): `ab`, `draft`, `engine`, `save`, `saveas`,
       `revert`, `restore`, `asksaveas`, `askdelete`, `askrestore`, `advanced`, `picker`, `stereo`, `clock`;
       `filtercurves` opens the Filter curves panel (#248).
+    - Actions for HVSC's download and update (#181, §8.1): `hvsc` (the window),
+      `hvsc:check`, `hvsc:update`, `hvsc:cancel`, `hvsc:folder:<folder>`, `hvsc:status`
+      (logs the updater's state), `firststart` (the dialog), `firststart:folder:<folder>`,
+      `firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`.
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
@@ -2875,6 +2879,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | Group | Members |
 |---|---|
 | `paths` | `hvsc`, `songlengths`, `stil`, `roms` (UTF-8; unset ones written as `null`) |
+| `hvsc` | Built (#181, §8.1) **[PROPOSED]**, a new group with no schema change. `source` (where releases come from; `null`: `http://hvsc.brona.dk/HVSC`; the file only, no widget), `checkReleases` (default off; the first-start dialog's tick writes it), `lastCheck` (when the source last answered, Unix seconds; 0: never), `latestSeen` (the release it had then, 0–9999; 0: none), `asked` (the first-start dialog was answered or skipped) |
 | `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused, its clock and stereo too |
 | `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before), `localOutput` (off: flipSID's audio muted while the emulation runs, for Ultimate output; #151) |
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
@@ -6265,9 +6270,10 @@ replay" isn't among them any more: the running gate does it in the first version
 - **Export to WAV/FLAC** (#180): render tunes or whole playlists to files.
 - **Export to compressed formats** (#252): MP3, AAC, ALAC, AIFF or others, the formats
   TBD. Each encoder is weighed for licence and size (AAC has no free encoder on Linux).
-- **HVSC download and update** (#181, §8.1): decided 2026-10-11, and built up to the UI:
-  download, unpack, check, install. The first-start dialog and the updater window are
-  to do.
+- **HVSC download and update** (#181, §8.1): decided 2026-10-11 and built by 2026-10-12
+  on macOS: download, unpack, check, install, the first-start dialog, the HVSC window
+  and the weekly release check. The UI's details are **[PROPOSED]**; Linux and Windows
+  are untested.
 - **Per-voice mute/solo** (#258) with libsidplayfp's own `mute(sid, voice, on)`, so no
   library patch. Our reSID and Lankila builders still have to be checked for it.
 - **Research: the filter off while seeking** (#259): forward seeks fast-forward at about
@@ -6317,12 +6323,14 @@ replay" isn't among them any more: the running gate does it in the first version
 
 ### 8.1 HVSC download and update (#181)
 
-Planned and decided with the user on 2026-10-11. **Built that day, without any UI**:
-the download, the unpacking, and the installing over a collection (`src/hvsc`), tested
-against hvsc.brona.dk and HVSC #85. **To do**: the first-start dialog, the release check
-at startup with its setting, and the updater window (decisions 5, 8 and 9), then a hand
-test. Linux and Windows builds of the two new libraries are unverified (#337). Findings
-are from hvsc.brona.dk and HVSC #85 on that day.
+Planned and decided with the user on 2026-10-11. **The engine was built that day**: the
+download, the unpacking, and the installing over a collection (`src/hvsc`), tested
+against hvsc.brona.dk and HVSC #85. **The UI was built on 2026-10-12** (decisions 5, 8
+and 9): the first-start dialog, the HVSC window, the release check at startup with its
+setting, the status bar item and the Settings line. See "The UI as built" below; what it
+decides beyond the user's decisions is **[PROPOSED]**. Tested on macOS only: Linux and
+Windows builds of the two new libraries are unverified (#337), and so is the UI there.
+Findings are from hvsc.brona.dk and HVSC #85 on those days.
 
 **What HVSC publishes**
 
@@ -6441,8 +6449,9 @@ a broken download, not a forged one.
    top is kept as it is. A file the user put **inside** one of HVSC's folders is
    replaced with the rest, which the text says too. It also says how much free space is
    needed and doesn't go on without it: the archive plus the release unpacked beside
-   the old collection, asked for as 6 times the archive plus 32 MB, **541 MB for #85**
-   (the old collection's 376 MB comes back at the end).
+   the old collection, asked for as 6 times the archive plus 32 MiB, **542.5 MB for
+   #85**, which the window shows as "543 MB" (the old collection's 376 MB comes back at
+   the end). (This line said 541 MB until 2026-10-12: the 32 MiB had been added as 32.)
    - **As built, 2026-10-11** (`hvsc/install.h`, `hvsc/update.h`).
      `updateCollection()` is the whole way: download to `C64Music.download/` (the part
      stays after a failure or a cancel, and a whole archive is used again), unpack into
@@ -6451,13 +6460,49 @@ a broken download, not a forged one.
      entries that the release also has goes aside (`C64Music.old/`), the release's goes
      in, and the old ones are deleted when all are in. A failure on the way moves them
      back, so the collection is the old one or the new one. `planInstall()` gives the
-     three lists for the window: added, replaced, kept.
+     three lists (added, replaced, kept), but it needs the unpacked release, so the
+     window shows them **after** the update. Before the click it shows the rule in
+     words and the collection's own top entries (`ownTopEntries()`), see "The UI as
+     built".
+   - **#85's archive has 16 entries at its top** (seen in a fresh install, 2026-10-12):
+     the five folders, `readme.1st`, and ten disk images (`10_Years_HVSC*.d64/.d71/.d81/
+     .dfi`, `20_Years_HVSC.d64`, `HVSC_Intro_41`–`44.d64`). `ownTopEntries()` leaves
+     them off the "yours, kept" list by name pattern (`<n>_Years_HVSC*`, `HVSC_Intro_*`).
    - "HVSC's own" is what the **new** release has at its top. A folder an older release
      had and the new one dropped would count as the user's and stay; HVSC's top folders
      haven't changed in the releases looked at.
    - Free space is checked when the server has said the archive's size, at the start of
-     the download. A damaged or wrong archive is deleted so the next try fetches it
+     the download, and since 2026-10-12 also when a whole archive is already waiting. A
+     damaged or wrong archive is deleted so the next try fetches it
      again; a cancel while unpacking keeps it.
+   - **Names are the file system's** (2026-10-12). `installRelease()` asks the disk
+     whether an entry is there, and on a volume that ignores case (what macOS and Windows
+     make by default) `DEMOS` finds a folder spelled `Demos`, which is then replaced.
+     `planInstall()` and `ownTopEntries()` decide the same way now, so neither list says
+     "kept" of a folder that goes; before, they compared the bytes. On a volume that
+     tells the spellings apart, `Demos` is the user's own and stays. The guessed disk
+     image names count as HVSC's in any spelling.
+   - **Where it refuses to start** (`updateObstacle()`, `UpdateError::Folder`; nothing
+     is fetched or removed first). **[PROPOSED]**
+     - **A folder that isn't an HVSC** (no `hv_sids.txt` that names a release, no
+       `Songlengths.md5`) **with entries under HVSC's top names**: a download into
+       `~/Stuff` would have replaced the user's own `Demos` or `Documents` folder with
+       everything in it. HVSC's folders still go in beside anything else there.
+     - **`<collection>.download` or `<collection>.new` that isn't the update's own.**
+       The update empties and removes both, so each gets a marker file
+       (`.flipsid-update`) when it is made; a folder of that name with things in it and
+       no marker is somebody else's (a release unpacked by hand, say) and is left
+       alone. An empty one is taken. A part left by a build from before the marker
+       counts as foreign: remove the folder by hand once.
+     - **A collection that is a disk of its own** (a drive's root or a mount point): the
+       work folders beside it would be on another volume, where the last step's renames
+       can't reach. The message says to use a folder on it. Mount points aren't told
+       on Windows (unverified there): the install fails at its first rename, with the
+       collection as it was.
+   - **A symbolic link is followed first** (`resolvedCollection()`): the work folders
+     are beside the folder the link leads to, on its volume, where the free space is
+     measured too. Beside the link, the archive and 376 MB unpacked went to a disk
+     nobody had checked, and the install could never succeed.
    - Tests (`hvsc_install_test.cpp`): the lists, the swap with the user's folders kept,
      a failed swap undone, and the whole update from a loopback server (broken and
      resumed download, wrong release, not an archive, HTTPS redirect, cancel while
@@ -6473,9 +6518,208 @@ a broken download, not a forged one.
    demand. Nothing is downloaded without a click.
 9. **UI**: its own **HVSC updater window** (an ImGui window, File ▸ HVSC…): installed
    version, the check, what will be replaced and kept, the space needed, progress (MB,
-   then files unpacked) and Cancel. Playing goes on meanwhile. Settings ▸ Library shows
+   then files unpacked) and Cancel. Playing goes on meanwhile. Settings ▸ HVSC shows
    the version and opens it; the empty Browser offers the first-start dialog again.
    Afterwards the usual rescan.
+
+**The UI as built** (2026-10-12; macOS). Everything in this block that the decisions
+above don't say is the assistant's choice and **[PROPOSED]**; the list for review is in
+"Open questions".
+
+*Where the code is*
+
+| Part | Where | Notes |
+|---|---|---|
+| The worker | `hvsc/updater.h`, `hvsc::Updater` | One job at a time on its own thread (a check or an update); a mutex-guarded `Snapshot`; `onChange` on state and phase changes and at the end only. `releaseCheckDue()` is there too |
+| The window and the dialog | `ui/hvsc_window.h`, `ui::HvscWindow` | Pure ImGui: an `HvscView` of texts and numbers in, `HvscCommands` out. `flipsid::ui` doesn't link `flipsid::hvsc` |
+| The policy | `apps/flipsid/hvsc_view.h` (in `flipsid_cli`) | No SDL: when the dialog is due, what is at a folder, the folder checks, the view from the settings and a snapshot. Unit-tested (`hvsc_view_test.cpp`) |
+| The glue | `apps/flipsid/app_hvsc.cpp` | Owns the updater, polls it every 250 ms while it is busy, applies a finished job |
+
+*Settings* (`settings.json`, a new `hvsc` group, `schema` still 1; §4.5): `source`
+(`null`: `http://hvsc.brona.dk/HVSC`; no widget, decision 4), `checkReleases`,
+`lastCheck` (Unix seconds), `latestSeen`, `asked`.
+
+*The first-start dialog* ("Where are your SID files?", a modal)
+
+- **When**: at startup while `hvsc.asked` is false, no HVSC folder, Songlengths.md5 or
+  STIL.txt is set, and the settings file was read or doesn't exist yet. Never after a
+  damaged or unreadable settings file, without a settings directory, or in the
+  self-test. Continue and Skip both set `asked`; quitting without an answer doesn't.
+  **[PROPOSED]**
+- **"Use a folder I have" is the selected choice**, so Continue is off until a folder is
+  given and one click never starts an 85 MB download. **[PROPOSED]**
+- Both choices have a typed path field beside Browse…, because the macOS folder sheet
+  can fail to appear (#207). **[PROPOSED]**
+- A folder without `DOCUMENTS/Songlengths.md5` gets the warning of decision 5 in the
+  warning colour and can be used. Settings' HVSC folder says the same, where it was an
+  error before. **[PROPOSED]**
+- **The download's default folder** is `C64Music` in the user data directory; on Windows
+  `%LOCALAPPDATA%\flipSID\C64Music`, beside the index cache, so 376 MB doesn't roam with
+  the profile (Windows unverified). **[PROPOSED]**
+- **Download** opens the HVSC window and starts the update. The HVSC folder is set only
+  **after** the install succeeds, so the Browser never shows a folder that isn't there
+  yet. **[PROPOSED]**
+- The tick "Check for new HVSC releases" is on in the dialog. **The setting itself
+  defaults to off**: users from before the dialog were never asked, so they get no
+  startup traffic until they tick it in Settings or the HVSC window. **[PROPOSED]**
+- The empty Browser has "Choose or download…", which shows the dialog again. Asked
+  again, **the tick starts as the setting is**, not on, so Continue doesn't turn the
+  weekly check back on for a user who turned it off. **[PROPOSED]**
+- **While HVSC is being downloaded** that button opens the HVSC window instead (the
+  progress and Cancel): the dialog's answers would be dropped, since one job runs at a
+  time, or overtaken at the download's end. **[PROPOSED]**
+- **A typed folder has to be a whole path.** "C64Music" would be wherever the app was
+  started from (`/` from the Finder), so the field says "Give the whole path, from the
+  disk's root" and the button stays off. A `~` at the start is the home folder (not on
+  Windows), and the line under the field says where that is. Settings' own HVSC field
+  is as before: the library takes it as typed. **[PROPOSED]**
+- **The Download field's line** also says what the engine would refuse (decision 6,
+  "Where it refuses to start"), as a problem that keeps the button off: things of the
+  user's under HVSC's names, a `.download` or `.new` folder in the way, a disk of its
+  own.
+
+*The HVSC window* (File ▸ HVSC…, after Refresh Library, no shortcut; floating, sized to
+its content, Escape closes it)
+
+- **What is there**: "HVSC #85 installed" with the folder, "HVSC, release unknown"
+  (documents but no `hv_sids.txt`), "Not an HVSC collection" or "No HVSC installed".
+  The release is `hvsc::installedRelease()`, read on a thread of its own at startup,
+  when the folder changes, when the window opens or the app comes to the front with it
+  open, at "Check now" and after an update. So the HVSC window's facts and the status
+  bar item don't stall the UI over a folder on a dead network drive, and a quit doesn't
+  wait for that read. **Settings' HVSC line and the folder fields' checks still read on
+  the UI thread** (`checkSettingsPaths()`, `checkHvscFolder()`), as Settings' path
+  check always did: with the collection on an unreachable mount, opening Settings
+  waits for it. Moving those is a task of its own.
+- **Until that read has answered** the window says "Looking at the folder…" and offers
+  neither an update nor a download: "Not an HVSC collection" with a live Download
+  button into the default folder would be wrong for an HVSC on a slow drive, and its
+  download would take the collection's place in the settings. **[PROPOSED]**
+- **Check now**, the result ("HVSC #86 is available", "Up to date (#85)", the failure in
+  the error colour), the time of the last answer, and the weekly tick.
+- **Before the click**: decision 6's rule in words, the collection's own top entries as
+  "Yours, kept", the download size and the free space needed and available. The exact
+  added, replaced and kept lists come after the update. There is no stop between
+  unpacking and installing to confirm them. **[PROPOSED]**
+- **Sizes**: "Check now" also asks the archive's size with a HEAD request
+  (`remoteFileSize()`), so the window can say "84.8 MB" and "543 MB needed"; until then
+  it says "about 85 MB" and "about 540 MB". Sizes are decimal, as HVSC's site gives
+  them: decision 6's 542.5 MB reads "543 MB". The update button is off when the free
+  space is short (by #85's size while the real one isn't known), or when something is
+  in the update's way ("Where it refuses to start"), which the window names; the
+  engine's own checks stay behind it. "Check now" reads the free space again, so the
+  button comes back after room was made. **[PROPOSED]**
+- **Buttons**: "Update to #86" (highlighted), "Install #85 again" when up to date (a
+  repair, decision 1), "Install the latest release" before any check. Without an HVSC
+  in the folder: a folder field with the default, Browse… and "Download HVSC".
+  **[PROPOSED]**
+- **While it runs**: "Downloading HVSC #85" with "31.2 of 84.8 MB", "Unpacking" with
+  "12,340 files unpacked", "Installing…", and Cancel. Cancel is off while installing,
+  which only renames and must finish. An update that wasn't told the release (the first
+  start's, or the button before any check) first shows "Looking for the latest
+  release…", with Cancel, and "HVSC: starting" in the status bar; the last try's result
+  is off the screen while a new one runs. **Closing the window doesn't stop the job**;
+  the status bar shows it. **[PROPOSED]**
+- **Afterwards**: "HVSC #85 is installed: 61,324 files." and the three lists (folded
+  when long), or what failed. A cancel is said in the normal colour, with the note that
+  the download goes on from there. With Settings' own Songlengths.md5 or STIL.txt set,
+  a note says they still come from there (they go before the collection's, §3).
+  **[PROPOSED]**
+- **After a good update**: a download into a new folder sets the HVSC folder, which
+  starts the usual scan; an update in place calls `LibraryService::refresh(false)` (the
+  changed `hv_sids.txt` makes it read every file). With the window closed, the result
+  shows in the status bar for 30 s.
+- **A folder chosen while it downloaded stays**: the download's folder becomes the HVSC
+  folder only when the setting is still what it was when the download started. If the
+  user set another one meanwhile (Settings), the result says where the download is and
+  that it isn't the HVSC folder. **[PROPOSED]**
+
+*The release check* (decision 8)
+
+- At startup, after the first frame, when the tick is on, a settings file can be
+  written, an HVSC release is installed, and the last answer is 7 days old or older (or
+  in the future: the clock was set back). **[PROPOSED]**
+- **Only an answer is stamped** (`lastCheck`, `latestSeen`). A failed startup check is
+  logged and tried again at the next start; only "Check now" shows the failure. When
+  the two meet (the user presses "Check now" while the weekly check runs, or before it
+  could start), the check that runs is the user's and its failure shows.
+  **[PROPOSED]**
+- The check fetches `hv_sids.txt` (37 bytes) and, when that names a release, sends the
+  HEAD request for the archive's size: two requests, no download. Decision 8 says "only
+  `hv_sids.txt`"; the HEAD could be left to "Check now". **[PROPOSED]**
+- **The status bar item** "HVSC #86 is available" sits between the outputs and
+  "Underruns" while `latestSeen` is above the installed release, so it survives
+  restarts. A click opens the window; there is no dismiss. While a job runs the same
+  place shows "HVSC #85: 42 %", "HVSC #85: unpacking". (The item has an ID of its own:
+  by its text, a click that saw the percentage change between press and release was
+  lost.) **[PROPOSED]**
+- Turning the tick on doesn't check at once; the next start does.
+
+*Running, quitting, power*
+
+- **Quit during an update**: no question. The window is hidden, the job is cancelled
+  and waited for (`Updater::stop()`) before the settings are saved; the part stays and
+  the next try resumes it. While unpacking that wait includes deleting what was
+  unpacked (seconds); while installing the quit waits for the install. **[PROPOSED]**
+- **What a job that ended in that wait found goes into the settings**, which are saved
+  next: a check's answer is stamped, and a first download that was being put in place
+  becomes the HVSC folder. Before, the result was dropped: a complete HVSC on the disk,
+  no folder set, and no question at the next start. Only the settings are touched (the
+  library and the windows are on their way out); the next start scans.
+- **The wait can't be cut short while the system looks up the server's name**
+  (`getaddrinfo()` isn't interrupted, `http.h`): with a resolver that doesn't answer,
+  the process stays for as long as that takes (tens of seconds; not measured), with no
+  window. Doing the lookup on a thread that can be left behind would end it; that
+  touches the HTTP client the Ultimate shares, so it is a task of its own. **[OPEN]**
+- The read of the collection's folder isn't waited for at a quit: its thread is left to
+  end by itself and touches neither the app nor the log from then on.
+- An `ActivityHold` ("Updating HVSC") is held while an update runs, so macOS doesn't nap
+  the unpacking behind a hidden window. **[PROPOSED]**
+- The UI draws 4 frames a second for the progress while a job runs and the window is
+  visible, none when hidden; the end wakes the loop either way.
+- **Two flipSIDs updating the same collection at once**: nothing stops it. The engine
+  has no lock, and the second run deletes the first's `C64Music.new/`. **[OPEN]**
+- The folders an update leaves beside the repo's own `C64Music/` (`.download`, `.new`,
+  `.old*`) are git-ignored.
+
+*Debug actions* (§2.2): `hvsc`, `hvsc:check`, `hvsc:update`, `hvsc:cancel`,
+`hvsc:folder:<folder>`, `hvsc:status`, `firststart`, `firststart:folder:<folder>`,
+`firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`.
+`hvsc:folder:` and `firststart:folder:` have the folder looked at at once, so
+`hvsc:update` takes it with the window closed too; `hvsc:update` does nothing before the
+collection's folder was looked at; the `firststart` answers carry the tick as the dialog
+would start with it.
+
+*Size*: the Release app (arm64, `build/release`) went from 4,780,968 to 5,046,616
+bytes, **+266 KB**, when the app first linked `flipsid::hvsc`: libarchive's 7z reader
+and liblzma (169 KB measured alone, decision 2), the download code, the updater and the
+window. That is the first arm64 build over the 5 MB target (§2.5). The universal
+binary, Windows and Linux aren't measured.
+
+*Tested live, 2026-10-12* (a Debug build with its own `FLIPSID_PREF_DIR`, driven by
+debug actions, screenshots read back):
+
+- The dialog at a first start; a plain folder's warning; Skip; "use a folder".
+- **One download from hvsc.brona.dk**: cancelled at 7.3 of 84.8 MB, started again and
+  resumed from the part; 25 s for the rest, 18 s unpacking, 0.2 s installing; 61,324
+  files; the folder became the collection and the library indexed 61,157 tunes.
+- "Up to date (#85)" with the real sizes, "Install #85 again" (not run).
+- A newer release, by a settings file that said #86: the status bar item, "Update to
+  #86", the own entries listed. The update itself wasn't run (there is no #86).
+- The weekly check at a start with an old `lastCheck`: asked, answered #85, stamped.
+- A check against a dead address: the failure in the window.
+- A quit 2 s into a download: the job stopped in 14 ms, the part stayed, the settings
+  were saved.
+- **Not tested**: an update in place over an older release in the app (the engine's
+  tests cover it), the folder pickers, the mouse, a quit while unpacking or installing
+  in the app (its parts have unit tests: `Updater::stop()`, `stampHvscCheck()`,
+  `hvscFolderToAdopt()`), the status bar's result with the window closed, a failed
+  download's messages other than "can't connect", Linux and Windows.
+- **The review's fixes of 2026-10-12** (everything above that names "Where it refuses
+  to start", "Looking at the folder…", the whole path, the quit's wait and the tick
+  asked again) have unit tests and headless UI tests but **weren't run live in the
+  app**; nothing was tested across two volumes or on a mount point (the tests have one
+  volume), and the case-ignoring path was run on APFS only.
 
 **Work, as tasks** (about 34 h; #181 is the umbrella)
 
@@ -6485,9 +6729,9 @@ a broken download, not a forged one.
 | HTTP client: body to a file, ranges and resume, redirects, progress: **done** | 5 |
 | The unpacker with progress and cancel, tests on a small hand-made archive: **done** | 6 |
 | Install and replace: temporary tree, checks, swap, disk space, kept folders: **done** | 6 |
-| First-start dialog, folder check and warning, the release check and its setting | 5 |
-| Updater window, Settings line, status bar notice | 6 |
-| Hand test on the three platforms | 2 |
+| First-start dialog, folder check and warning, the release check and its setting: **done on macOS** | 5 |
+| Updater window, Settings line, status bar notice: **done on macOS** | 6 |
+| Hand test on the three platforms: macOS by debug actions (above); the user's own hand test, Linux and Windows to do | 2 |
 
 ## 9. Far-future features (sparsely defined)
 
@@ -6537,6 +6781,15 @@ a broken download, not a forged one.
   160 KB per architecture. The LZMA SDK's small reader (91 KB) doesn't open HVSC's
   archives; miniz can't (no zip since #74); unrar's licence isn't GPL compatible.
   Update packages aren't used: the full release every time.
+- **HVSC's UI** (§8.1, "The UI as built", 2026-10-12) **[PROPOSED]**: a window of its
+  own with one worker thread, not a Settings page (an update runs for a minute and has
+  progress and Cancel) and not the status bar's notice (a load clears it, and it can't
+  be clicked). The exact added/replaced/kept lists are shown after the update, since
+  they need the unpacked release; a confirmation stop between unpacking and installing
+  was set aside (one more click for a rule the window has already said). The release
+  check is off for users who were never asked. The folder pickers have their own
+  dialog purposes, not `SettingsPath` values, because a pick fills a field and sets
+  nothing.
 - **Graphs**: ImPlot (MIT, epezent/implot, mirrored as `extlib/epezent-implot`) for the
   filter curves (#248, the user's pick, 2026-10-07): built on ImGui, so no second UI
   stack, about 210 KB. Pinned to a master commit (`09e2ba7`, 2026-09-18), because its
@@ -7179,6 +7432,73 @@ didn't decide, all **[PROPOSED]**:
 - Smart playlists (#263, §8): wanted (user decision, 2026-10-08), now that search has
   filters. How a smart playlist looks and is edited so that it's understandable is
   still to design. **[OPEN]**
+
+**HVSC download and update (#181, §8.1, "The UI as built", 2026-10-12)**: built while
+the user was away; each line is the assistant's choice.
+
+- The first-start dialog shows only when nothing is set up, the settings file was read
+  or is new, and it wasn't answered before (`hvsc.asked`); Skip counts as an answer.
+  **[PROPOSED]**
+- "Use a folder I have" is the selected choice, so no download starts on one click.
+  Make "Download HVSC" the default instead? **[PROPOSED]**
+- The download's default folder: `C64Music` in the user data directory, on Windows in
+  `%LOCALAPPDATA%\flipSID`. **[PROPOSED]**
+- The HVSC folder is set only after a first download is installed. **[PROPOSED]**
+- "Check for new HVSC releases" defaults to off for existing users; the dialog's tick
+  is on. **[PROPOSED]**
+- A folder of SIDs without HVSC's documents is a warning in Settings too, not an error.
+  **[PROPOSED]**
+- Before the click the window gives the rule and the user's own top entries; the exact
+  lists come after. No confirmation stop between unpacking and installing.
+  **[PROPOSED]**
+- The check also asks the archive's size (a HEAD request), at startup too. Sizes are
+  decimal: #85 needs 542.5 MB, shown as "543 MB". **[PROPOSED]**
+- A failed startup check is only logged and retried at the next start; only an answer
+  is stamped. **[PROPOSED]**
+- The status bar item "HVSC #86 is available" stays until the update, with no dismiss.
+  **[PROPOSED]**
+- "Install #85 again" when up to date; "Download HVSC" with a folder field when the
+  folder isn't an HVSC. **[PROPOSED]**
+- Closing the window doesn't stop the job; Cancel is off while installing; a quit
+  cancels without asking and waits, with the window hidden. **[PROPOSED]**
+- Typed path fields beside Browse… on both of the dialog's choices (#207).
+  **[PROPOSED]**
+- After an update: the result text, a cancel in the normal colour, the note when
+  Settings' own Songlengths.md5 or STIL.txt still go first. **[PROPOSED]**
+- An `ActivityHold` while an update runs. **[PROPOSED]**
+- The startup check runs only with the tick on, an HVSC release installed and a
+  settings file that can be written. **[PROPOSED]**
+- From the review of 2026-10-12, each a behaviour the user hasn't seen:
+  - No download into a folder that isn't an HVSC but has entries under HVSC's top
+    names (they would be deleted); the button is off and the line says which. Ask for
+    a confirmation instead? **[PROPOSED]**
+  - `.download` and `.new` beside the collection carry a marker file; one without it
+    that has things in it stops the update instead of being emptied. **[PROPOSED]**
+  - A collection that is a mount point or a drive's root is refused, with the advice
+    to use a folder on it. Work inside the collection instead? **[PROPOSED]**
+  - A symbolic link to the collection is followed, and the work folders are beside
+    its target. **[PROPOSED]**
+  - A typed folder must be a whole path; `~` is the home folder. **[PROPOSED]**
+  - "Looking at the folder…" with no update or download button until the collection's
+    folder was read. **[PROPOSED]**
+  - The dialog asked again starts its tick as the setting is; during a download the
+    empty Browser's button opens the HVSC window. **[PROPOSED]**
+  - A download's folder becomes the HVSC folder only if the setting wasn't changed
+    meanwhile. **[PROPOSED]**
+  - "Check now" and coming back to the app with the HVSC window open read the free
+    space again. **[PROPOSED]**
+- A quit waits for a name lookup that can't be interrupted (window hidden, process
+  stays). Needs an abandonable lookup in the shared HTTP client: a task to make.
+  **[OPEN]**
+- Settings' HVSC line and the folder fields still read the disk on the UI thread (a
+  dead network drive stalls them). A task to make. **[OPEN]**
+- Mount points aren't detected on Windows. **[OPEN]**
+- The new `hvsc` settings group (`source`, `checkReleases`, `lastCheck`, `latestSeen`,
+  `asked`), schema still 1 (§4.5). **[PROPOSED]**
+- The arm64 Release app is now 5.05 MB, over the 5 MB target (+266 KB for all of
+  #181 in the app). **[OPEN]** with the size budget (§2.5).
+- Two flipSIDs updating the same collection at once: no lock. **[OPEN]**
+- The Linux and Windows builds and the UI there are untested (#337). **[OPEN]**
 
 **Hardware output (§7.3, planned 2026-10-10; on the hardware since then, see its "Scope and status")**
 

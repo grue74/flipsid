@@ -49,13 +49,38 @@ struct InstallResult {
 // release folder still has its entries.
 InstallResult installRelease(const std::filesystem::path& release, const std::filesystem::path& collection);
 
+// The collection's top entries that an update leaves alone, for the text shown before the
+// download, when there is no unpacked release to plan with yet: everything at its top but
+// what HVSC has there. Named like InstallPlan's (sorted, folders with a trailing '/');
+// empty for a folder that isn't there.
+//
+// HVSC's own are taken to be the folders DEMOS, DOCUMENTS, GAMES, MUSICIANS and update,
+// and the file readme.1st: those are certain (DESIGN §8.1). The disk images at the top of
+// a #85 collection (10_Years_HVSC*.d64/.d71/.d81/.dfi, 20_Years_HVSC.d64 and
+// HVSC_Intro_41-44.d64) are HVSC's as well: #85's archive has them (16 entries at its top,
+// seen in a fresh install on 2026-10-12). The pattern they are matched by
+// ("<n>_Years_HVSC..." and "HVSC_Intro_..." files) is a guess, meant to take the next
+// anniversary's too, in any spelling. A wrong guess this way only leaves a kept file off
+// the list; the other way the list would promise to keep what the update replaces.
+//
+// The certain names are asked of the file system, as installRelease() does: on a volume
+// that ignores case (what macOS and Windows make by default) a folder spelled "Demos" is
+// what "DEMOS" finds, so it is HVSC's and is replaced; on one that tells them apart it is
+// the user's own. planInstall() decides the same way.
+std::vector<std::string> ownTopEntries(const std::filesystem::path& collection);
+// The other part: the top entries a release replaces. For a folder that isn't an HVSC
+// these are things of the user's that only share a name with HVSC's, which a download
+// into it would delete (update.h's updateObstacle() refuses it).
+std::vector<std::string> hvscTopEntries(const std::filesystem::path& collection);
+
 // The release number a collection says it is ("DOCUMENTS/hv_sids.txt"); nullopt for a
 // folder that isn't an HVSC or has no such file.
 std::optional<int> installedRelease(const std::filesystem::path& collection);
 
 // Free disk space an update needs before it starts: the archive, and the release unpacked
-// beside the old collection (4.4 times the archive for #85; 5 times is asked for, plus
-// 32 MB). The old collection's space comes back only at the end.
+// beside the old collection (4.4 times the archive for #85; 6 times is asked for, plus
+// 32 MiB: 542.5 MB for #85, which the window shows as "543 MB"). The old collection's
+// space comes back only at the end.
 std::uint64_t requiredFreeBytes(std::uint64_t archiveBytes);
 
 // Free space on the volume `path` is or will be on (its nearest folder that exists);

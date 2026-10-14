@@ -20,7 +20,10 @@
 #include "command_line.h"
 #include "device_policy.h"
 #include "display_link.h"
+#include "hvsc_view.h"
 #include "sid_out_view.h"
+
+#include <flipsid/hvsc/updater.h>
 
 #include <flipsid/library/library_service.h>
 #include <flipsid/library/song_lengths.h>
@@ -37,6 +40,7 @@
 #include <flipsid/settings/settings.h>
 #include <flipsid/sidout/sid_out_service.h>
 #include <flipsid/ui/frame_scheduler.h>
+#include <flipsid/ui/hvsc_window.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/player_frames.h>
 #include <flipsid/ui/settings_window.h>
@@ -51,9 +55,11 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace flipsid {
@@ -148,7 +154,9 @@ private:
     // (picker: which one). One at a time (FileDialogGate); a request while one shows is
     // logged and dropped. start: where it opens (UTF-8; for a save dialog the file's name
     // too), empty for the system's choice.
-    enum class DialogUse { Open, ImportPlaylists, ExportPlaylist };
+    // HvscExisting and HvscDownload: the folder pickers of the first start's question and
+    // the HVSC window (app_hvsc.cpp), which fill a field and set nothing.
+    enum class DialogUse { Open, ImportPlaylists, ExportPlaylist, HvscExisting, HvscDownload };
     void showOpenDialog();
     void showImportDialog();
     void showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
@@ -370,6 +378,67 @@ private:
     void stopSidOut();             // on quit: silence and close, before the player goes
     void releaseSidOut();          // after the player: the service owns the stream it wrote
     bool sidOutActive() const;     // an entry is ticked: the null audio device may open
+
+    // HVSC's download and update (app_hvsc.cpp, DESIGN §8.1): the updater with its one
+    // worker thread, the HVSC window, the first start's question, and the release check
+    // at startup. What they decide without a window is hvsc_view.h's.
+    // With the settings: where a download goes, and whether the first start's question is due.
+    void loadHvsc(const std::string& prefDir);
+    void startHvsc();  // after the first frame: the updater, and the check when it is due
+    // On quit: cancels and waits (the window hidden), and puts what a job that ended in
+    // the wait found into the settings; before SDL goes and the settings are saved.
+    void stopHvsc();
+    // Once a loop, window shown or not: a finished job's result is taken (the settings'
+    // stamp, the collection's folder, the rescan), and while one runs its progress is
+    // polled and the hold against App Nap kept.
+    void updateHvsc();
+    ui::HvscView hvscView();
+    void applyHvscCommands(const ui::HvscCommands& commands);
+    void openHvscWindow();
+    // Reads what is at the settings' HVSC folder on a thread of its own (HvscFacts): a
+    // folder on a network drive that has gone away mustn't stall the UI. Asked again while
+    // one runs, it runs once more afterwards.
+    void probeHvsc();
+    void takeHvscFacts(HvscFacts facts);
+    void takeHvscJob(const hvsc::Updater::Snapshot& job); // a job is through
+    // `folder` empty: over the settings' collection. release 0: the latest.
+    void startHvscUpdate(int release, const std::string& folder);
+    void checkHvscFolder(const ui::HvscFolderPath& folder);
+    void showHvscFolderPicker(ui::HvscFolder which);
+    void onHvscFolderPicked(ui::HvscFolder which, const std::string& path);
+    // The settings' HVSC folder as Settings' own picker sets it, with what follows.
+    void setHvscPath(const std::string& path);
+    ui::HvscWindow hvscWindow_;
+    std::unique_ptr<hvsc::Updater> hvscUpdater_;
+    std::uint64_t hvscJobsSeen_ = 0;     // Updater::Snapshot::finished
+    std::uint8_t hvscLoggedState_ = 0;   // the state and phase the log last named
+    std::optional<ui::FrameScheduler::TimePoint> hvscPollAt_;
+    platform::ActivityHold hvscAwake_;   // an update with the window hidden isn't napped
+    struct HvscProbe {
+        std::thread thread;
+        std::atomic<bool> done = false;
+        HvscFacts facts; // the thread's until `done`
+        // A quit doesn't wait for the thread: under `quiet` it is told so (`abandoned`),
+        // and then ends without a word to the app or the log.
+        std::mutex quiet;
+        bool abandoned = false;
+    };
+    std::shared_ptr<HvscProbe> hvscProbe_; // the thread holds it too
+    bool hvscProbeAgain_ = false;
+    HvscFacts hvscFacts_;                // as of the last probe
+    bool hvscStartupCheck_ = false;      // the weekly check waits for the first facts
+    bool hvscUserCheck_ = false;         // the running check was asked for: its failure shows
+    std::string hvscPathAtUpdate_;       // the settings' HVSC folder when the update started
+    std::string hvscCheckMessage_;       // why that one failed
+    std::string hvscDefaultFolder_;      // where a download goes unless told otherwise
+    bool hvscAskFirstStart_ = false;     // "Where are your SID files?" is up
+    ui::PathStatus hvscFolderCheck_;     // what its fields were told
+    ui::PathStatus hvscDownloadCheck_;
+    std::string hvscDrafts_[2];          // what is in the fields, by ui::HvscFolder
+    std::optional<ui::HvscFolderPath> hvscPicked_; // a picker's answer, for one frame
+    // How the settings file was read (nullopt without a settings directory), for
+    // firstStartDue().
+    std::optional<SettingsStore::Status> settingsLoaded_;
 
     static bool SDLCALL watchEvent(void* userdata, SDL_Event* event);
 
@@ -620,8 +689,20 @@ private:
     // no audio device opened: the null device, with or without a HardSID entry, #297),
     // nulldevice:once (only the next open fails, with no device listed: flipSID finds the
     // devices 2 s later and goes back by itself), status (logs the state, the position
-    // and the device against the clock).
+    // and the device against the clock), hvsc (File > HVSC...), hvsc:check (its "Check
+    // now"), hvsc:update (its update or download button, into the folder in its field;
+    // nothing before the collection's folder was looked at), hvsc:cancel,
+    // hvsc:folder:<folder> (as if picked for the Download field, and looked at at once, so
+    // hvsc:update takes it with the window closed too),
+    // hvsc:status (logs the updater's state and what is known of the collection),
+    // firststart (the question "Where are your SID files?", as the empty Browser's
+    // button), firststart:folder:<folder> (as if picked for "Use a folder I have"),
+    // firststart:use:<folder>, firststart:download[:<folder>] (the default folder without
+    // one) and firststart:skip (its answers, as Continue and Skip give them, with the
+    // tick as the question starts with it).
     void runDebugAction();
+    // The hvsc and firststart actions (app_hvsc.cpp); false for another one.
+    bool runHvscDebugAction(const std::string& action, ui::Commands& commands);
     int debugActions_ = 0;
     std::string typed_; // the debug action type:'s text, alive while SDL's event is queued
     int screenshotsRequested_ = 0; // SIGUSR1, see app.cpp

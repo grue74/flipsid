@@ -70,6 +70,8 @@ Settings unusualSettings()
     s.songlengthsPath = "C:\\Users\\Søren\\HVSC\\Songlengths.md5";
     s.stilPath = "/home/なまえ/STIL.txt";
     s.romDirectory = "/opt/vice/data";
+    s.hvsc = {.source = "http://peili.example:8080/HVSC", .checkReleases = true,
+              .lastCheck = 1'791'800'000, .latestSeen = 86, .asked = true};
     s.outputDevice = "{0.0.0.00000000}.{a1b2c3d4-e5f6-7890-abcd-ef0123456789}";
     s.volume = 0.25f;
     s.muted = true;
@@ -142,6 +144,52 @@ TEST_CASE("settings: the file uses the documented names")
     CHECK(text.back() == '\n');
     // The engine settings are profiles' now.
     CHECK_FALSE(contains(text, "\"engine\""));
+}
+
+TEST_CASE("settings: the hvsc group (DESIGN §8.1)")
+{
+    // Nobody was asked yet: no check, no source of the user's own.
+    const Settings defaults;
+    CHECK(defaults.hvsc.source.empty());
+    CHECK_FALSE(defaults.hvsc.checkReleases);
+    CHECK(defaults.hvsc.lastCheck == 0);
+    CHECK(defaults.hvsc.latestSeen == 0);
+    CHECK_FALSE(defaults.hvsc.asked);
+    std::string text = serializeSettings(defaults);
+    for (const char* member : {"\"hvsc\": {", "\"source\": null", "\"checkReleases\": false",
+                               "\"lastCheck\": 0", "\"latestSeen\": 0", "\"asked\": false"}) {
+        CAPTURE(member);
+        CHECK(contains(text, member));
+    }
+
+    Settings settings;
+    settings.hvsc = {.source = "http://mirror.example/HVSC", .checkReleases = true,
+                     .lastCheck = 4'102'444'800, .latestSeen = 86, .asked = true}; // past 2038
+    text = serializeSettings(settings);
+    for (const char* member : {"\"source\": \"http://mirror.example/HVSC\"", "\"checkReleases\": true",
+                               "\"lastCheck\": 4102444800", "\"latestSeen\": 86", "\"asked\": true"}) {
+        CAPTURE(member);
+        CHECK(contains(text, member));
+    }
+    CHECK(parse(text).settings.hvsc == settings.hvsc);
+
+    // A file from before the group: the defaults, and nothing to note.
+    const SettingsRead before = parse(R"({"schema": 1, "paths": {"hvsc": "/music/C64Music"}})");
+    CHECK(before.settings.hvsc == HvscSettings{});
+    CHECK(before.notes.empty());
+
+    // What can't be used is noted and keeps its default; the rest is read.
+    const SettingsRead bad = parse(R"({"schema": 1, "hvsc": {"source": 7, "checkReleases": "yes",
+        "lastCheck": -5, "latestSeen": 10000, "asked": true}})");
+    CHECK(bad.settings.hvsc == HvscSettings{.asked = true});
+    CHECK(bad.notes.size() == 4);
+
+    // Out of range values never reach the file.
+    settings.hvsc.lastCheck = -1;
+    settings.hvsc.latestSeen = 123456;
+    text = serializeSettings(settings);
+    CHECK(contains(text, "\"lastCheck\": 0"));
+    CHECK(contains(text, "\"latestSeen\": 9999"));
 }
 
 TEST_CASE("settings: Ultimate devices and local output use the documented names")

@@ -131,6 +131,10 @@ constexpr std::uint8_t openDialogPurpose = 0;
 constexpr std::uint8_t pickerPurposes = 1;
 constexpr std::uint8_t importDialogPurpose = 255; // above every picker
 constexpr std::uint8_t exportDialogPurpose = 254;
+// The first start's and the HVSC window's folder pickers (app_hvsc.cpp): a field is
+// filled, no setting is.
+constexpr std::uint8_t hvscExistingPurpose = 252;
+constexpr std::uint8_t hvscDownloadPurpose = 253;
 // For the status bar when macOS doesn't show a dialog.
 constexpr const char* openDialogFailed =
     "The open dialog didn't appear. Try again, or drop a tune on the window.";
@@ -231,7 +235,10 @@ void SDLCALL onFileDialogResult(void* userdata, const char* const* files, int)
                  dialogPurpose(userdata) == openDialogPurpose     ? "open dialog"
                  : dialogPurpose(userdata) == importDialogPurpose ? "import dialog"
                  : dialogPurpose(userdata) == exportDialogPurpose ? "export dialog"
-                                                                  : "settings: file dialog",
+                 : dialogPurpose(userdata) == hvscExistingPurpose ||
+                           dialogPurpose(userdata) == hvscDownloadPurpose
+                     ? "hvsc: folder dialog"
+                     : "settings: file dialog",
                  SDL_GetError());
     }
     // An event for every result, a cancel too: the UI thread raises the window again. On
@@ -394,6 +401,7 @@ App::~App()
 {
     // Their threads wake the loop through SDL's event queue, so they go before SDL does.
     ultimate_.reset();
+    stopHvsc();
     library_.reset();
     browserFilter_.reset();
     // The hardware goes silent first; the stream the player writes outlives the player.
@@ -483,16 +491,20 @@ int App::run(const CommandLine& commandLine)
     SDL_Event event;
     const std::uint32_t dialogType = fileDialogEvent.load();
     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, dialogType, dialogType) > 0) {
-        delete static_cast<std::string*>(event.user.data1);
+        delete static_cast<std::vector<std::string>*>(event.user.data1); // onFileDialogResult()'s
     }
     // Before SDL goes: their threads wake the loop through SDL's event queue.
     stopUltimate();
     // SID hardware is silenced at once; its service goes after the player, whose render
     // thread writes the service's stream until then (DESIGN §7.3).
     stopSidOut();
+    // An update that runs is cancelled and waited for (its download goes on from there
+    // next time); before the settings are saved, which get what a job that ended in the
+    // wait found. The wait hides the window, so its place is noted first.
+    noteWindowPlacement();
+    stopHvsc();
     library_.reset();
     browserFilter_.reset();
-    noteWindowPlacement();
     notePanels();
     saveSettings();
     stopAudio();
@@ -1064,6 +1076,7 @@ void App::runLoop()
             updatePlayer();
         }
         updateLibrary();
+        updateHvsc();
         if (running_ && scheduler_.frameDue(Clock::now())) {
             renderFrame();
         }
@@ -1075,6 +1088,7 @@ void App::runLoop()
             startLibrary(prefDir_);
             startAudio();
             startUltimate();
+            startHvsc();
             // Before the first tune, so its session has the write tee from the start.
             applySidOutDevices();
             if (pendingOpen_) {
@@ -1146,6 +1160,14 @@ void App::handleEvent(const SDL_Event& event)
         updateContentScale();
         break;
 
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        // Back from the file manager, where room was made for an update: the HVSC window's
+        // free space is read again, so its button comes back without a close and reopen.
+        if (hvscWindow_.isOpen()) {
+            probeHvsc();
+        }
+        break;
+
     default:
         if (event.type == wakeEvent_) {
             wakePending_ = false;
@@ -1172,6 +1194,20 @@ void App::handleEvent(const SDL_Event& event)
                 } else if (exporting) {
                     rememberFolderOf(files->front());
                     writePlaylistFile(exporting->playlist, exporting->fullPaths, files->front());
+                }
+                return;
+            }
+            if (event.user.code == hvscExistingPurpose || event.user.code == hvscDownloadPurpose) {
+                if (window_) {
+                    SDL_RaiseWindow(window_);
+                }
+                scheduler_.noteInput();
+                if (files) {
+                    onHvscFolderPicked(event.user.code == hvscExistingPurpose ? ui::HvscFolder::Existing
+                                                                             : ui::HvscFolder::Download,
+                                       files->front());
+                } else {
+                    logInfo("hvsc: folder dialog closed without a folder");
                 }
                 return;
             }
@@ -1584,6 +1620,8 @@ void App::runDebugAction()
         addFilesToPlaylist({action.substr(5)}, settings_.playDropped, std::nullopt, std::nullopt);
     } else if (action == "settings") {
         commands.openSettings = true;
+    } else if (runHvscDebugAction(action, commands)) {
+        // The HVSC window's and the first start's (app_hvsc.cpp).
     } else if (action.starts_with("theme:")) {
         // View > Theme's item for the theme in this folder ("theme:" for the built-in one).
         commands.listThemes = true;
@@ -1914,15 +1952,19 @@ void App::renderFrame()
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    // The self-test has no settings and asks nothing.
+    const ui::HvscView hvsc = interactive_ ? hvscView() : ui::HvscView();
     const ui::Commands commands =
         mainWindow_.draw(snapshot, outputView(),
                          !ultimateConnecting_.empty() ? ultimateConnecting_
                          : notice_.empty()            ? timedNotice_
                                                       : notice_,
-                         libraryView(), profilesView(snapshot));
+                         libraryView(), profilesView(snapshot), hvsc);
     const ui::SettingsEdits settingsEdits =
         settingsWindow_.draw(settings_, settingsStatus(snapshot));
     const ui::ThemeEditorCommands themeEdits = themeEditor_.draw();
+    // After the others: the first start's question waits for their popups.
+    const ui::HvscCommands hvscCommands = hvscWindow_.draw(hvsc);
     ImGui::Render();
 
     int width = 0;
@@ -1961,6 +2003,7 @@ void App::renderFrame()
     applyCommands(commands, snapshot);
     applySettingsEdits(settingsEdits, snapshot);
     applyThemeEdits(themeEdits);
+    applyHvscCommands(hvscCommands);
     notePanels();
 }
 
@@ -1982,6 +2025,21 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         checkSettingsPaths();
         settingsWindow_.open();
         scheduler_.requestFrame();
+    }
+    if (c.openHvsc) {
+        openHvscWindow();
+    }
+    if (c.openFirstStart) {
+        if (hvscUpdater_ && hvscUpdater_->snapshot().job == hvsc::Updater::Job::Update) {
+            // HVSC is being downloaded, and the Browser is empty until it is in place: the
+            // question's answers would be dropped (one job at a time) or overtaken. The
+            // window has the progress and Cancel.
+            openHvscWindow();
+        } else {
+            // The empty Browser's button: the question again, whatever was answered before.
+            hvscAskFirstStart_ = true;
+            scheduler_.requestFrame();
+        }
     }
     applyLibraryCommands(c);
     applyProfileCommands(c);
@@ -2211,7 +2269,9 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
                          const SDL_DialogFileFilter* filters, int filterCount,
                          const std::string& start, DialogUse use)
 {
+    const bool hvscFolder = use == DialogUse::HvscExisting || use == DialogUse::HvscDownload;
     const char* what = picker                             ? "settings: file dialog"
+                       : hvscFolder                        ? "hvsc: folder dialog"
                        : use == DialogUse::ImportPlaylists ? "import dialog"
                        : use == DialogUse::ExportPlaylist  ? "export dialog"
                                                            : "open dialog";
@@ -2237,6 +2297,8 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
         picker ? static_cast<std::uint8_t>(pickerPurposes + static_cast<std::uint8_t>(*picker))
         : use == DialogUse::ImportPlaylists ? importDialogPurpose
         : use == DialogUse::ExportPlaylist  ? exportDialogPurpose
+        : use == DialogUse::HvscExisting    ? hvscExistingPurpose
+        : use == DialogUse::HvscDownload    ? hvscDownloadPurpose
                                             : openDialogPurpose;
     void* userdata = packDialogUserdata(ticket, purpose);
     const char* location = start.empty() ? nullptr : start.c_str();
@@ -2256,7 +2318,7 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
         fileDialogs.release(ticket);
         logError("%s: macOS didn't show the file dialog (see \"Unable to display\" in the "
                  "system log)", what);
-        notice_ = picker ? pickerFailed : openDialogFailed;
+        notice_ = picker || hvscFolder ? pickerFailed : openDialogFailed; // both have a field to type in
         scheduler_.requestFrame();
     }
 }

@@ -13,6 +13,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace flipsid::ui {
@@ -101,6 +102,90 @@ TEST_CASE("ui settings: the window draws only when opened, and changes nothing b
     CHECK(found->Active);
     // It floats over the panels rather than docking with them.
     CHECK_FALSE(found->DockIsActive);
+}
+
+TEST_CASE("ui settings: the HVSC line: the release, the way to the HVSC window, and the check's tick")
+{
+    Headless imgui;
+    ImGui::GetIO().ConfigErrorRecoveryEnableAssert = false;
+    MainWindow main;
+    SettingsWindow window;
+    Settings settings;
+    settings.hvscPath = "/music/sids";
+    SettingsStatus status;
+    // A folder of SIDs that isn't an HVSC: a warning, not a problem.
+    status.hvsc = {"No DOCUMENTS/Songlengths.md5 here", false, true};
+    status.hvscRelease = "Not an HVSC collection";
+    window.open();
+
+    std::string text;
+    SettingsEdits last;
+    bool openHvsc = false;
+    std::optional<Settings> changed;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+            main.draw({}, OutputView{});
+            SettingsEdits edits = window.draw(settings, status);
+            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+            ImGui::Render();
+            CHECK(ImGui::GetCurrentContext()->ErrorCountCurrentFrame == 0);
+            openHvsc = openHvsc || edits.openHvsc;
+            if (edits.settings) {
+                changed = std::move(edits.settings);
+            }
+            CHECK_FALSE(edits.browse.has_value());
+        }
+    };
+    const auto press = [&](const char* item) {
+        ImGuiWindow* found = ImGui::FindWindowByName(settingsWindowName);
+        REQUIRE(found != nullptr);
+        ImGui::ActivateItemByID(found->GetID(item));
+        frames(3);
+    };
+    frames(3);
+    CHECK(text.find("No DOCUMENTS/Songlengths.md5 here") != std::string::npos);
+    CHECK(text.find("Not an HVSC collection") != std::string::npos);
+    // Nothing there to update: the window it opens offers the download.
+    CHECK(text.find("Download\xE2\x80\xA6") != std::string::npos);
+    CHECK(text.find("Update\xE2\x80\xA6") == std::string::npos);
+    CHECK(text.find("Check for new HVSC releases") != std::string::npos);
+    CHECK_FALSE(openHvsc);
+    CHECK_FALSE(changed.has_value());
+
+    press("###hvscUpdate");
+    CHECK(openHvsc);
+    CHECK_FALSE(changed.has_value());
+
+    // The tick is a setting like the others: it comes back in the changed settings.
+    press("Check for new HVSC releases");
+    REQUIRE(changed.has_value());
+    CHECK(changed->hvsc.checkReleases);
+    CHECK(changed->hvscPath == "/music/sids");
+    settings = *changed;
+    changed.reset();
+    press("Check for new HVSC releases");
+    REQUIRE(changed.has_value());
+    CHECK_FALSE(changed->hvsc.checkReleases);
+
+    // An HVSC, and none at all.
+    status.hvsc = {"HVSC with Songlengths.md5 and STIL.txt", false, false};
+    status.hvscRelease = "HVSC #85";
+    frames(2);
+    CHECK(text.find("HVSC #85") != std::string::npos);
+    CHECK(text.find("Update\xE2\x80\xA6") != std::string::npos);
+    settings.hvscPath.clear();
+    status.hvsc = {};
+    status.hvscRelease.clear();
+    frames(2);
+    CHECK(text.find("No HVSC installed") != std::string::npos);
+    CHECK(text.find("Download\xE2\x80\xA6") != std::string::npos);
+    openHvsc = false;
+    press("###hvscUpdate");
+    CHECK(openHvsc);
 }
 
 TEST_CASE("ui settings: File > Settings' shortcut")

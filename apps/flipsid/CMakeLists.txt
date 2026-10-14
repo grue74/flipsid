@@ -11,16 +11,21 @@
 # What the app decides without a window or device (the command line, when to run the audio
 # device, one file dialog at a time), on its own so the tests can link it.
 add_library(flipsid_cli STATIC command_line.cpp device_policy.cpp file_dialogs.cpp
-    sid_out_config.cpp sid_out_view.cpp)
+    hvsc_view.cpp sid_out_config.cpp sid_out_view.cpp)
 add_library(flipsid::cli ALIAS flipsid_cli)
 target_include_directories(flipsid_cli PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 # sid_out_config: from the settings' USB SID entries to the SID-out service's configuration.
 # sid_out_view: what a HardSID entry's row on the Output tab says.
-target_link_libraries(flipsid_cli PUBLIC flipsid::settings flipsid::sidout)
+# hvsc_view: the first start's condition, the folder checks and the HVSC window's view
+# (DESIGN §8.1); flipsid::ui for the view's types only, which are plain data.
+target_link_libraries(flipsid_cli
+    PUBLIC flipsid::hvsc flipsid::settings flipsid::sidout flipsid::ui
+    PRIVATE flipsid::common flipsid::library)
 flipsid_configure_target(flipsid_cli)
 
 add_executable(flipsid
     app.cpp
+    app_hvsc.cpp
     app_library.cpp
     app_liked.cpp
     app_playlist.cpp
@@ -38,6 +43,7 @@ target_link_libraries(flipsid PRIVATE
     flipsid::cli
     flipsid::common
     flipsid::hardsid
+    flipsid::hvsc
     flipsid::library
     flipsid::log
     flipsid::output
