@@ -6342,14 +6342,29 @@ replay" isn't among them any more: the running gate does it in the first version
 | #315 | F: Several HardSID units at once; one unit driven by two ticked entries (mirroring) | 5 |
 | #307 | F: Optionally use ACID64's silence and reset sequences (ACID64 is GPL-3.0-or-later: settle the licence question first) | 2 |
 
-Playback comparisons (user request, 2026-10-14; p1, 8 h, on the hardware with the user).
-How each is judged, by ear or recorded, is **[OPEN]** (the Mac can't capture the 4U's
-audio). Each difference that is flipSID's fault becomes a bug task.
+Playback comparisons (user decisions, 2026-10-14; p2, 10 h, not urgent: the rest of the
+software comes first). The real C64 is the ground truth, and ACID64 tells a difference
+that is the HardSID's own from one that is flipSID's.
+
+- **Recorded**, through the user's Focusrite Scarlett (now available; the bring-up's "the
+  Mac can't capture the 4U's audio" no longer holds). The 4U and the C64 go through the
+  same input at the same settings.
+- **The same chips**: the 4U's socket 3 gets a SID of the user's own in place of its
+  6581 (the HardSID entry's socket models follow), and the same chip plays in the real
+  C64; or two chips from the user's SIDFX C64, which allows 2SID tunes on both.
+- **Tunes of several kinds**: plain, heavy filter use, `$D418` digis, pulse-width or
+  test-bit digis, multi-speed, 2SID; the list is kept with the results.
+- **Judged twice**: the assistant aligns each pair and compares pitch and tempo drift,
+  level, the spectrum over time, the filter, digi timing, and the start and end; the user
+  listens and looks at the same pairs.
+- **The outcome**: no difference found by either means HardSID support works well. A
+  difference sends the same tunes through ACID64 on the same 4U (#353): if ACID64 has it
+  too it is the HardSID's own, otherwise a bug task.
 
 | Task | Title | h |
 |---|---|---|
-| #353 | F: Compare flipSID's HardSID playback with ACID64's on the same 4U (same tunes and socket; pitch, tempo, start and stop, digis, 2SID, mixed models) | 4 |
-| #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip (the chip moved between the 4U and the C64; timing, clock, digis; the analogue stages noted apart) | 4 |
+| #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip | 6 |
+| #353 | F: Compare flipSID's HardSID playback with ACID64's on the same 4U (after #354, if it finds a difference) | 4 |
 
 ## 8. Future features (not in v1)
 
