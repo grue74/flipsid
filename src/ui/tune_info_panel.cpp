@@ -236,6 +236,29 @@ void TuneInfoPanel::update(const LibraryView& library, const PlayerSnapshot& pla
                                    showsPlaying_ ? playing_.get() : nullptr);
         }
     }
+    // A tune the collection doesn't have (#351), or with no collection at all: what plays
+    // says it, or else the file's own header, read once for this selection.
+    // While the index loads, a collection tune (no file of its own) waits for it.
+    if (!followingPlayback_ && !showsSelection_ && selected && !selected->likedSongs &&
+        !selected->isFolder() && (index_ != nullptr || !selected->file.empty())) {
+        showsSelection_ = true;
+        if (playing_ && playingMd5 == selected->md5) {
+            showsPlaying_ = true;
+            details_ = playingDetails(*playing_, index_.get(), defaultLengthMs_);
+        } else {
+            // A playlist entry's own title and author, for a file that is gone.
+            const PlaylistEntry* entry = nullptr;
+            if (const PlaylistItem* item = library.findPlaylist(selected->playlist);
+                item != nullptr && !item->liked() && item->playlist &&
+                selected->entry < item->playlist->entries.size() &&
+                item->playlist->entries[selected->entry].md5 == *selected->md5) {
+                entry = &item->playlist->entries[selected->entry];
+            }
+            details_ = fileDetails(selected->file, *selected->md5, index_.get(), defaultLengthMs_,
+                                   entry != nullptr ? std::string_view(entry->title) : std::string_view(),
+                                   entry != nullptr ? std::string_view(entry->author) : std::string_view());
+        }
+    }
     if (followingPlayback_ && playing_) {
         const auto inIndex = index_ != nullptr && playingMd5 ? index_->findMd5(*playingMd5)
                                                               : std::span<const std::uint32_t>();
@@ -382,6 +405,8 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
             md5 = t->md5;
         } else if (showsPlaying_ && player.tune) {
             md5 = library::Md5::fromHex(player.tune->md5);
+        } else if (const auto& selected = selection.selected(); showsSelection_ && selected) {
+            md5 = selected->md5; // a file from outside the collection (#351)
         }
         const PlaylistItem* playingFrom = nullptr;
         const PlaylistEntry* entry = nullptr;

@@ -6,7 +6,9 @@
 // with Songlengths.md5 alone.
 
 #include "fixtures/fake_library.h"
+#include "fixtures/temp_dir.h"
 
+#include <flipsid/common/file_io.h>
 #include <flipsid/ui/tune_details.h>
 
 #include <doctest/doctest.h>
@@ -407,6 +409,80 @@ TEST_CASE("tune details: the Liked Songs folder")
     // Newest first in the list: the last liked is the one outside the collection.
     CHECK(rows.at("Last liked") == "2026-02-02");
     CHECK(rows.at("First liked") == "2023-11-14");
+}
+
+TEST_CASE("tune details: a file the index doesn't have, from its own header (#351)")
+{
+    const FakeCollection collection;
+    const auto index = test::buildFakeIndex(collection);
+    test::TempDir elsewhere{"flipsid-details"};
+    const std::filesystem::path file = elsewhere.path() / "Outside.sid";
+    test::TuneSpec spec;
+    spec.title = "Outside";
+    spec.author = "Somebody";
+    spec.released = "2026 Nobody";
+    spec.songs = 4;
+    spec.startSong = 3;
+    spec.dataByte = 99;
+    const std::vector<std::uint8_t> bytes = test::makeTuneFile(spec);
+    test::writeBytes(file, bytes);
+    const library::Md5 md5 = library::hvscMd5(bytes);
+    const std::string utf8 = fileio::utf8FromPath(file);
+
+    const TuneDetails details = fileDetails(utf8, md5, index.get(), defaultLength);
+    CHECK_FALSE(details.empty);
+    CHECK(details.title == "Outside");
+    CHECK(details.author == "Somebody");
+    CHECK(details.released == "2026 Nobody");
+    const auto header = rowMap(details.header);
+    CHECK(header.at("Format").starts_with("PSID"));
+    CHECK(header.contains("Load"));
+    const auto library = rowMap(details.library);
+    CHECK(library.at("MD5") == md5.hex());
+    CHECK(library.at("File") == utf8);
+    CHECK(library.at("Collection") == "Not in the collection");
+    CHECK_FALSE(library.contains("HVSC path"));
+    CHECK(details.lengths.size() == 4); // the header's subtunes, at the default length
+    CHECK(details.stil.empty());
+    CHECK(details.tune == TuneDetails::noTune);
+
+    // Without a collection (or before it has loaded): the same header, and no word on
+    // whether the collection has it.
+    const TuneDetails alone = fileDetails(utf8, md5, nullptr, defaultLength);
+    CHECK(rowMap(alone.header).at("Format").starts_with("PSID"));
+    CHECK_FALSE(rowMap(alone.library).contains("Collection"));
+
+    // A copy of a tune Songlengths.md5 knows: its HVSC path, lengths and STIL by its MD5.
+    const std::filesystem::path copy = elsewhere.path() / "Commando copy.sid";
+    test::writeBytes(copy, test::makeTuneFile(collection.tunes()[0]));
+    const TuneDetails known = fileDetails(fileio::utf8FromPath(copy),
+                                          FakeCollection::md5Of(collection.tunes()[0]),
+                                          index.get(), defaultLength);
+    CHECK(rowMap(known.library).at("HVSC path") == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    CHECK(known.stil.size() == 1);
+
+    // Gone, changed since it was added, or no SID: a few rows, and why.
+    std::filesystem::remove(file);
+    const TuneDetails gone = fileDetails(utf8, md5, index.get(), defaultLength);
+    CHECK(gone.title == "Outside.sid");
+    CHECK(rowMap(gone.header).at("Header") == "The file can't be read");
+    CHECK(rowMap(gone.library).at("MD5") == md5.hex());
+    CHECK(gone.lengths.empty()); // no header to count subtunes, and no note on lengths
+    CHECK(gone.lengthsNote.empty());
+    // A playlist entry knows its title and author.
+    const TuneDetails named = fileDetails(utf8, md5, index.get(), defaultLength, "Outside", "Somebody");
+    CHECK(named.title == "Outside");
+    CHECK(named.author == "Somebody");
+    test::writeBytes(file, test::makeTuneFile(collection.tunes()[0]));
+    CHECK(rowMap(fileDetails(utf8, md5, index.get(), defaultLength).header).at("Header") ==
+          "The file has changed since it was added");
+    test::writeText(file, "not a tune");
+    const std::string text = "not a tune";
+    CHECK(rowMap(fileDetails(utf8, library::hvscMd5(std::span(
+                                         reinterpret_cast<const std::uint8_t*>(text.data()), text.size())),
+                             index.get(), defaultLength)
+                     .header)
+              .at("Header") == "Not a SID tune");
 }
 
 } // namespace

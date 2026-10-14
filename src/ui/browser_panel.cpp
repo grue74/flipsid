@@ -856,7 +856,7 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
     } else if (cursor_->kind == BrowserRow::Kind::PlaylistEntry) {
         if (const PlaylistEntry* entry = playlistEntryOf(*cursor_)) {
             selection.select({entry->md5, entry->hvscPath, entry->subtune, false,
-                              tree_.playlists()[cursor_->list], cursor_->item},
+                              tree_.playlists()[cursor_->list], cursor_->item, entry->file},
                              SelectionModel::Source::Browser);
         } else {
             selection.clear();
@@ -866,7 +866,7 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
         const LikedSong& song = tree_.liked()->songs()[cursor_->item];
         const auto tune = tree_.likedTune(cursor_->item);
         selection.select({song.md5, tune ? std::string(index.tune(*tune).path) : song.hvscPath,
-                          song.subtune},
+                          song.subtune, false, {}, 0, song.file},
                          SelectionModel::Source::Browser);
     } else if (cursor_->kind == BrowserRow::Kind::Tune) {
         const LibraryTune& tune = index.tune(cursor_->item);

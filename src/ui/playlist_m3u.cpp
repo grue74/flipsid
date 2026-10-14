@@ -73,6 +73,26 @@ std::optional<WholeTune> wholeTuneFromFile(const library::LibraryIndex* index,
     PlaylistEntry entry;
     entry.md5 = library::hvscMd5(data);
     entry.file = fileio::utf8FromPath(file);
+    // A copy of a collection tune (the same MD5, wherever it was) is the collection's
+    // tune (#351): its path, title and lengths, and its file to play. The MD5 has to
+    // match exactly: another version of the tune is a tune of its own (#355). With only
+    // a Songlengths.md5 there's no collection file, so the copy is what plays.
+    if (index != nullptr) {
+        if (const auto found = index->findMd5(entry.md5); !found.empty()) {
+            WholeTune tune = wholeTune(*index, found.front());
+            if (tune.entry.file.empty()) {
+                tune.entry.file = std::move(entry.file);
+            }
+            if (!index->tune(found.front()).hasHeader) {
+                // Songlengths.md5 has no header to give: the file's own says the rest.
+                tune.entry.title = header->title;
+                tune.entry.author = header->author;
+                tune.songs = header->songs;
+                tune.startSong = header->startSong;
+            }
+            return tune;
+        }
+    }
     entry.title = header->title;
     entry.author = header->author;
     return WholeTune{std::move(entry), header->songs, header->startSong};

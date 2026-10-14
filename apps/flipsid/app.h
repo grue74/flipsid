@@ -657,7 +657,8 @@ private:
     // SIGUSR2: the next of FLIPSID_DEBUG_ACTIONS, a comma-separated list gone through in a
     // loop (default "ab"): ab (switch engines), play, pause, stop, next, previous,
     // seek:<ms>, device:default, device:<part of a device name>, open (File > Open),
-    // drop:<file path> (as if dropped on the window), import (File > Import Playlist),
+    // drop:<file path> (as if dropped on the window), playlistselect:<row> (a row of the
+    // open playlist, as clicked), import (File > Import Playlist),
     // export:<file path> and exportfull:<file path> (the playlist in front as an .m3u
     // file, with collection or full paths), playentry:<row> (the playlist in front,
     // from 0), entrylength:<row>:<ms> (its own length there, 0 for none),

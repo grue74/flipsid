@@ -437,9 +437,16 @@ void PlaylistPanel::selectRow(std::size_t row, SelectionModel& selection)
     const PlaylistEntry& entry = playlist_->entries[row];
     const auto tune = tuneOf(entry);
     selection.select({entry.md5, tune ? std::string(library_->index->tune(*tune).path) : entry.hvscPath,
-                      entry.subtune, false, showsLiked() ? std::string() : active_, row},
+                      entry.subtune, false, showsLiked() ? std::string() : active_, row, entry.file},
                      SelectionModel::Source::Playlist);
     selectionGeneration_ = selection.generation();
+}
+
+void PlaylistPanel::selectEntry(std::size_t row, SelectionModel& selection)
+{
+    if (playlist_ != nullptr && row < playlist_->entries.size()) {
+        selectRow(row, selection);
+    }
 }
 
 void PlaylistPanel::clickRow(std::size_t row, SelectionModel& selection)

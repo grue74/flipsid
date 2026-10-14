@@ -2486,28 +2486,41 @@ Asked for by the user; the details below are **[PROPOSED]**.
   - **[PROPOSED]**, to settle while building: a month is 30 days and a year 365;
     duplicates count each time; with a filter on, which total shows.
 - **Files from outside the collection** (#351, user report 2026-10-13, decisions
-  2026-10-14; not built). A dropped file that isn't in the collection plays and shows
-  grey, which stays. What changes:
-  - **The collection's copy**: a dropped file whose MD5 the collection knows is added as
-    the collection's tune, pointing at its file, not the dropped path (user decision,
-    2026-10-14). **Exact MD5 only** (user decision): a near match, another version of a
+  2026-10-14; parts 1–3 built 2026-10-14). A dropped file that isn't in the collection
+  plays and shows grey, which stays.
+  - **The collection's copy** (built): a dropped file whose MD5 the collection knows is
+    added as the collection's tune, with its path, title and file (user decision,
+    2026-10-14). With only a Songlengths.md5 there's no collection file, so the entry gets
+    the HVSC path and keeps the dropped file to play. A subtune in the dropped file's name
+    (`Tune.2.sid`, #208) still counts. M3U imports, which read files the same way, get the
+    same. **Exact MD5 only** (user decision): a near match, another version of a
     collection tune, is a future task (#355).
     - Example: `~/Downloads/Last_Ninja.sid` has the size (35,617 B), title, author and
       released of #85's `MUSICIANS/D/Daglish_Ben/Last_Ninja.sid`, but its header's chip
       and clock flags are 0 and 2 data bytes differ (probably an older HVSC version).
       It is an unknown tune.
-  - **Tune Info**: it shows nothing for such a file today. One the collection doesn't
-    know gets what the file says (header, MD5, path) and a line that it isn't in the
-    collection.
-  - **Speed**: a drop is slow, one file included (2026-10-14: the "all subtunes or one"
-    menu takes too long). Measure first. The menu and the rows should appear at once,
-    from the headers alone; the MD5, the collection lookup and the details fill in from a
-    background thread, with one playlist save per drop.
-  - **Import**: an optional "Import to collection…" copies such files into the
-    collection and repoints the entries (the user, 2026-10-14: a good way). A drop alone
-    copies nothing. **[PROPOSED]**: a folder of the user's own at the collection's top,
-    which an HVSC update keeps (§8.1); a file the collection already has is never
-    copied.
+  - **Tune Info** (built): it showed nothing for such a file, since it only looked in the
+    index. Now a selected tune the index doesn't have shows what plays when it is that
+    tune, else its file's own header (`fileDetails()`): the header rows, MD5, file,
+    "Collection: Not in the collection", and lengths, STIL and BUGlist when
+    Songlengths.md5 knows the MD5. A file that is gone, changed or isn't a SID says so in
+    a Header row. The file is read once per selection, on the UI thread (a tune is a few
+    KB) **[PROPOSED]**. Selections carry the entry's file for this (`LibrarySelection::
+    file`).
+  - **Speed** (built): the work was never slow. Measured 2026-10-14 (debug action
+    `drop:`, -O2): 1–5 ms for `Last_Ninja.sid`, 21 ms for 100 tunes with several
+    subtunes; `sample` showed the main thread idle. The wait was the frame: a drop asked
+    for one frame, and ImGui hides a popup on the frame it opens (to measure it), so the
+    "all subtunes or one" menu showed only at the next event, a mouse move. A drop now
+    counts as input (3 settle frames). The reading stays on the UI thread, not a worker,
+    as the numbers allow **[PROPOSED]**; a very large folder drop (the whole collection)
+    would still block for seconds (not measured).
+  - **Import** (#356, not built): an optional "Import to collection…" copies such files into
+    the collection and repoints the entries (the user, 2026-10-14: a good way). A drop
+    alone copies nothing. **[PROPOSED]**: a folder of the user's own at the collection's
+    top, which an HVSC update keeps (§8.1), e.g. `flipSID Imports` (the scanner skips
+    names that start with a dot); a file the collection already has is never copied.
+  - Debug action `playlistselect:<row>` selects a row of the open playlist, as a click.
 - **Add to**: every tune, folder, liked song and search result menu has an "Add to"
   submenu with each playlist (Liked Songs aside: that's Like) and New Playlist (a new one
   with them, opened); the playlist rows' menu has it too (copies). The older "Add to
