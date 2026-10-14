@@ -11,9 +11,10 @@
 # and fonts' own license files, and an index of them) and source/ (git archive of the
 # commit, so the GPL's source goes with every copy, and in source/libraries/ the pinned
 # clones of the GPL and LGPL libraries the app is built from). A .sha256 file is written
-# beside it, and <name>-symbols.zip with the app's debug symbols (flipSID.app.dSYM,
-# flipsid.pdb or flipsid.debug, which the Release build writes beside the app): not for
-# users, but kept with the release so a crash report from it can be read.
+# beside it, and <name>-symbols.zip: the same package with the app's debug symbols beside
+# the app (flipSID.app.dSYM, flipsid.pdb or flipsid.debug, which the Release build writes),
+# so it alone runs and debugs the release: not for users, but kept with the release so a
+# crash report from it can be read.
 #
 # The source zip has to be the source of the binary, so a tree with uncommitted changes to
 # tracked files is refused; ALLOW_DIRTY=ON packages it anyway, with the changes in the
@@ -85,7 +86,8 @@ set(stage "${OUT_DIR}/${name}")
 set(zip "${OUT_DIR}/${name}.zip")
 set(symbolsStage "${OUT_DIR}/${name}-symbols")
 set(symbolsZip "${OUT_DIR}/${name}-symbols.zip")
-file(REMOVE_RECURSE "${stage}" "${zip}" "${zip}.sha256" "${symbolsStage}" "${symbolsZip}")
+file(REMOVE_RECURSE "${stage}" "${zip}" "${zip}.sha256" "${symbolsStage}" "${symbolsZip}"
+     "${symbolsZip}.sha256")
 file(MAKE_DIRECTORY "${stage}/licenses" "${stage}/source/libraries")
 message(STATUS "package_release: ${name} from ${BUILD_DIR}")
 
@@ -103,13 +105,27 @@ if(NOT EXISTS "${symbols}")
     message(FATAL_ERROR "package_release: no ${symbols}: a Release build writes it beside the "
                         "app (cmake/flipsid_options.cmake); build the preset again")
 endif()
+
+# A line of README.txt's list of contents, the description in the column the others have.
+function(contents_line out file text)
+    set(line "  ${file}")
+    string(LENGTH "${line}" length)
+    math(EXPR pad "20 - ${length}")
+    string(REPEAT " " ${pad} spaces)
+    set(${out} "${line}${spaces}${text}\n" PARENT_SCOPE)
+endfunction()
+get_filename_component(symbolsName "${symbols}" NAME)
+# Only in the -symbols package's README.txt, after the app's line.
+contents_line(symbolsLine "${symbolsName}" "the app's debug symbols, for reading crash reports")
+
 if(PLATFORM MATCHES "^macos")
     if(NOT IS_DIRECTORY "${appDir}/flipSID.app")
         message(FATAL_ERROR "package_release: no ${appDir}/flipSID.app: build the preset first")
     endif()
     file(COPY "${appDir}/flipSID.app" DESTINATION "${stage}")
     set(appName "flipSID.app")
-    set(contents "  flipSID.app       the app, with the C64 ROMs and the themes inside it\n")
+    set(appLine "  flipSID.app       the app, with the C64 ROMs and the themes inside it\n")
+    set(contents "")
     set(newline LF)
 else()
     if(PLATFORM MATCHES "^windows")
@@ -130,14 +146,8 @@ else()
     endforeach()
     file(COPY "${exe}" "${appDir}/roms" "${appDir}/themes" DESTINATION "${stage}")
     set(appName "flipsid${exeSuffix}")
-    # Its description in README.txt's list, in the column the other lines have.
-    set(appLine "  ${appName}")
-    string(LENGTH "${appLine}" length)
-    math(EXPR pad "20 - ${length}")
-    string(REPEAT " " ${pad} spaces)
-    string(APPEND appLine "${spaces}the app\n")
+    contents_line(appLine "${appName}" "the app")
     string(JOIN "" contents
-        "${appLine}"
         "  roms/C64/         the C64 KERNAL, BASIC and CHARGEN ROMs\n"
         "  themes/           the built-in themes, with their fonts and licenses\n")
 endif()
@@ -147,8 +157,11 @@ string(APPEND contents
     "                    (source/libraries/), as zips\n"
     "  COPYING.txt       the GNU General Public License, version 2\n"
     "  README.txt        this file")
+set(symbolsContents "${appLine}${symbolsLine}${contents}")
+set(contents "${appLine}${contents}")
 if(PLATFORM MATCHES "^windows")
     string(REPLACE "/" "\\" contents "${contents}")
+    string(REPLACE "/" "\\" symbolsContents "${symbolsContents}")
 endif()
 
 # A text file with the platform's line ends, the same from any host (file(WRITE) turns
@@ -322,9 +335,13 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${zip}" --format=zip "${na
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "package_release: making ${zip} failed")
 endif()
-# The symbols, beside the package: the same name with -symbols.
-file(MAKE_DIRECTORY "${symbolsStage}")
+# The -symbols package beside it: everything the package has, with the symbols beside the
+# app, where the debuggers look for them (the .pdb's name is in the exe, the .debug file
+# is found by its .gnu_debuglink, the .dSYM by its UUID next to the .app).
+file(COPY "${stage}/" DESTINATION "${symbolsStage}")
 file(COPY "${symbols}" DESTINATION "${symbolsStage}")
+set(FLIPSID_CONTENTS "${symbolsContents}")
+configure_file("${SOURCE_DIR}/assets/dist/README.txt.in" "${symbolsStage}/README.txt" @ONLY NEWLINE_STYLE ${newline})
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${symbolsZip}" --format=zip "${name}-symbols"
     WORKING_DIRECTORY "${OUT_DIR}" RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
@@ -332,9 +349,12 @@ if(NOT result EQUAL 0)
 endif()
 file(REMOVE_RECURSE "${symbolsStage}")
 
+foreach(out IN ITEMS "${zip}" "${symbolsZip}")
+    file(SHA256 "${out}" outSha)
+    get_filename_component(outName "${out}" NAME)
+    file(WRITE "${out}.sha256" "${outSha}  ${outName}\n")
+endforeach()
 file(SHA256 "${zip}" sha)
-get_filename_component(zipName "${zip}" NAME)
-file(WRITE "${zip}.sha256" "${sha}  ${zipName}\n")
 file(SIZE "${zip}" zipBytes)
 file(SIZE "${sourceZip}" sourceBytes)
 file(GLOB libZips "${stage}/source/libraries/*.zip")
@@ -347,4 +367,5 @@ message(STATUS "package_release: ${zip}")
 file(SIZE "${symbolsZip}" symbolsBytes)
 message(STATUS "package_release:   ${zipBytes} bytes (in it flipSID's source zip ${sourceBytes}, "
                "the libraries' ${libBytes}), sha256 ${sha}")
-message(STATUS "package_release: ${symbolsZip}, ${symbolsBytes} bytes (keep it; not for users)")
+message(STATUS "package_release: ${symbolsZip}, ${symbolsBytes} bytes: the package with the "
+               "symbols (keep it; not for users)")

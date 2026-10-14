@@ -100,9 +100,10 @@ zip is a `.sha256` file. The zip holds one folder with the app (with `roms/` and
 source as a zip, and the GPL and LGPL libraries' source in `source/libraries/`). Until the first public release, README.txt opens with a "private
 preview" notice (`-DPREVIEW=OFF` to the packaging script leaves it out).
 
-Beside each zip, `-symbols.zip` holds the app's debug symbols (`flipSID.app.dSYM`,
-`flipsid.pdb` or `flipsid.debug`): keep it with the release to read crash reports from
-it, and don't hand it out.
+Beside each zip, `-symbols.zip` is the full package again with the app's debug symbols
+beside the app (`flipSID.app.dSYM`, `flipsid.pdb` or `flipsid.debug`), with its own
+`.sha256`: unzipped, it runs and debugs the release by itself. Keep it with the release
+to read crash reports from it, and don't hand it out.
 
 A tree with uncommitted changes to tracked files is refused, since the source zip has to
 be the build's own. The Windows and macOS packages have been built and tried; signing,

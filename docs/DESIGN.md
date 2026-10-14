@@ -458,8 +458,11 @@ recording feature (§8) will need.
     `flipSID.app.dSYM`, then `strip -S` and an ad-hoc `codesign` (strip breaks the
     linker's signature); Windows `/DEBUG /PDBALTPATH:%_PDB%` with `/OPT:REF /OPT:ICF`
     writes `flipsid.pdb`; Linux/MinGW `objcopy --only-keep-debug` to `flipsid.debug`,
-    `strip --strip-all` and a `.gnu_debuglink`. The packager zips it as
-    `<name>-symbols.zip` beside the zip, not in it: kept with the release, not handed out.
+    `strip --strip-all` and a `.gnu_debuglink`. The packager makes `<name>-symbols.zip`
+    (with a `.sha256`) beside the zip: the full package again with the symbols beside the
+    app and a line for them in its README.txt, so one download runs and debugs the
+    release (user decision, 2026-10-15; it was the symbols alone). Kept with the release,
+    not handed out.
     Measured on macOS arm64: the app 5,085,008 bytes (+5 KB, the full signature), no
     build paths in it, the `.dSYM` 54 MB with the same UUID, and `atos` turns an address
     into `flipsid::App::requestQuit(bool) (app_ultimate.cpp:272)`. Windows and Linux are
