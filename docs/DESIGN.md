@@ -359,6 +359,10 @@ recording feature (§8) will need.
       kills the app.
 - **CI [PROPOSED]** (GitLab, `.gitlab-ci.yml` + `ci/`): one job per platform builds a
   release preset, runs `ctest` and keeps the app plus `COPYING` as a 2-week artifact.
+  **Not running**: CI/CD is disabled on the GitLab project (user request), and the files
+  are kept, inert. Builds are checked locally on each platform. Which CI system, and
+  when, is #132, reset to its start on 2026-10-14 and not important yet (user decision)
+  **[OPEN]**.
 
   | Job | Runner | Preset | Starts |
   |---|---|---|---|
@@ -6338,6 +6342,15 @@ replay" isn't among them any more: the running gate does it in the first version
 | #315 | F: Several HardSID units at once; one unit driven by two ticked entries (mirroring) | 5 |
 | #307 | F: Optionally use ACID64's silence and reset sequences (ACID64 is GPL-3.0-or-later: settle the licence question first) | 2 |
 
+Playback comparisons (user request, 2026-10-14; p1, 8 h, on the hardware with the user).
+How each is judged, by ear or recorded, is **[OPEN]** (the Mac can't capture the 4U's
+audio). Each difference that is flipSID's fault becomes a bug task.
+
+| Task | Title | h |
+|---|---|---|
+| #353 | F: Compare flipSID's HardSID playback with ACID64's on the same 4U (same tunes and socket; pitch, tempo, start and stop, digis, 2SID, mixed models) | 4 |
+| #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip (the chip moved between the 4U and the C64; timing, clock, digis; the analogue stages noted apart) | 4 |
+
 ## 8. Future features (not in v1)
 
 - **Visuals** (§5.9): a live register panel (#285), per-voice scopes and meters (#169),
@@ -7371,8 +7384,9 @@ most worth a look. Each names the section with the details.
   (~0.6 MB per architecture) (§2.5). **[OPEN]**
 - Linux floor: glibc 2.29+ and GLIBCXX_3.4.26 rule out Debian 10 and RHEL 8. Accept that as
   "distros from ~2020", or build on an older base (§2.2)? **[OPEN]**
-- macOS CI needs GitLab Premium (the group is on Free): Premium, a self-hosted runner on a
-  Mac, or keep checking macOS builds locally (§2.2). **[OPEN]**
+- Which CI system, if any, and when (#132, §2.2): CI/CD is off on the GitLab project and
+  builds are checked locally; not important yet (user decision 2026-10-14). GitLab's
+  macOS runners need Premium (the group is on Free). **[OPEN]**
 - MinGW as a shipping Windows toolchain: runtime DLLs next to the exe, or `-static`
   (+1.06 MB, over budget) (§2.2). **[OPEN]**
 - Windows has only run under wine (MinGW); the first MSVC build and real Windows run come
