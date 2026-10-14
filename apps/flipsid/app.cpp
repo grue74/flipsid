@@ -288,7 +288,9 @@ void handleQuitSignals()
     std::thread([signals] {
         for (int received = 0;;) {
             int number = 0;
-            if (sigwait(&signals, &number) != 0) {
+            // macOS's sigwait() reports an interrupted wait (a debugger attaching, two
+            // signals back to back) as success with no signal: that is no quit request.
+            if (sigwait(&signals, &number) != 0 || number == 0) {
                 continue;
             }
 #ifndef NDEBUG
@@ -1126,7 +1128,8 @@ void App::handleEvent(const SDL_Event& event)
         // Into the playlist where they were dropped on it, else at its end; played too when
         // the settings say so (DESIGN §4.4).
         mainWindow_.playlistPanel().setExternalDrag(std::nullopt);
-        scheduler_.requestFrame();
+        // A drop is input: settle frames, for the popup that may open (#351).
+        scheduler_.noteInput();
         if (!droppedFiles_.empty()) {
             const std::vector<std::string> files = std::exchange(droppedFiles_, {});
             addFilesToPlaylist(files, settings_.playDropped,
@@ -1618,6 +1621,10 @@ void App::runDebugAction()
         }
     } else if (action.starts_with("drop:")) {
         addFilesToPlaylist({action.substr(5)}, settings_.playDropped, std::nullopt, std::nullopt);
+    } else if (action.starts_with("playlistselect:")) {
+        // A row of the open playlist, as a click selects it (0-based).
+        mainWindow_.playlistPanel().selectEntry(std::strtoull(action.c_str() + 15, nullptr, 10),
+                                                mainWindow_.selection());
     } else if (action == "settings") {
         commands.openSettings = true;
     } else if (runHvscDebugAction(action, commands)) {

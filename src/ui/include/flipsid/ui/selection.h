@@ -29,6 +29,9 @@ struct LibrarySelection {
     // its own. Empty for a tune picked anywhere else.
     std::string playlist{};
     std::size_t entry = 0;
+    // The file a playlist entry or a liked song plays from (UTF-8), for one the collection
+    // doesn't have: Tune Info reads its header (#351). Empty for the library's own.
+    std::string file{};
 
     bool isFolder() const { return !md5.has_value(); }
     bool operator==(const LibrarySelection&) const = default;

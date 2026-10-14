@@ -110,6 +110,10 @@ public:
     void askHowToAdd(std::vector<WholeTune> tunes, std::optional<std::size_t> before, bool play,
                      std::optional<std::pair<float, float>> at);
 
+    // The entry in this row of the open playlist selected, as a click selects it (a debug
+    // action); nothing past the end.
+    void selectEntry(std::size_t row, SelectionModel& selection);
+
 private:
     void clickRow(std::size_t row, SelectionModel& selection);
     void selectRow(std::size_t row, SelectionModel& selection);

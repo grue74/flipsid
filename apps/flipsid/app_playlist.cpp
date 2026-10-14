@@ -783,6 +783,12 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
     std::size_t skipped = 0;
     for (const std::filesystem::path& file : files) {
         if (auto tune = ui::wholeTuneFromFile(index.get(), file)) {
+            // "Tune.10.sid": the file's name already says which subtune (#208). The name
+            // dropped, not the collection's that a copy is added as (#351).
+            if (const auto named = subtuneFromFileName(fileio::utf8FromPath(file));
+                named && *named >= 1 && *named <= tune->songs) {
+                tune->named = *named;
+            }
             tunes.push_back(std::move(*tune));
         } else {
             ++skipped; // unreadable, or not a SID tune
@@ -791,20 +797,15 @@ void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
     logInfo("playlist: %zu dropped files in %.0f ms%s", tunes.size(),
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
             skipped != 0 ? (", " + std::to_string(skipped) + " skipped (not SID tunes)").c_str() : "");
-    // "Tune.10.sid": the file's name already says which subtune (#208).
-    for (ui::WholeTune& tune : tunes) {
-        const std::string& file = tune.entry.file.empty() ? tune.entry.hvscPath : tune.entry.file;
-        if (const auto named = subtuneFromFileName(file); named && *named >= 1 && *named <= tune.songs) {
-            tune.named = *named;
-        }
-    }
     const bool several = std::ranges::any_of(tunes, [](const ui::WholeTune& t) {
         return t.songs > 1 && t.named == 0;
     });
     if (several) {
         // Tunes with several subtunes: which of them is the user's to say.
         mainWindow_.playlistPanel().askHowToAdd(std::move(tunes), before, play, at);
-        scheduler_.requestFrame();
+        // Not one frame: ImGui hides a popup on the frame it opens, to measure it, so one
+        // frame left the menu unseen until the next event, a mouse move (#351).
+        scheduler_.noteInput();
     } else if (!tunes.empty()) {
         // One subtune each: all of them, in order.
         ui::Commands commands;

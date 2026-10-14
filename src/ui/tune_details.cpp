@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <flipsid/ui/tune_details.h>
 
+#include <flipsid/common/file_io.h>
 #include <flipsid/library/buglist.h>
+#include <flipsid/library/md5.h>
 #include <flipsid/library/song_lengths.h>
 #include <flipsid/library/stil.h>
 #include <flipsid/ui/format.h>
@@ -13,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace flipsid::ui {
 namespace {
@@ -626,25 +629,18 @@ TuneDetails likedSongsDetails(const LibraryIndex* index, const LikedSongs& liked
     return details;
 }
 
-TuneDetails playingDetails(const TuneInfo& tune, const LibraryIndex* index,
-                           std::uint32_t defaultLengthMs)
+namespace {
+
+// A tune the index doesn't have, by its MD5: Songlengths.md5 may still know it, and its
+// comment says where HVSC has it, which STIL and BUGlist go by. The library rows and the
+// lengths, for playingDetails() and fileDetails().
+void addOutsideRows(TuneDetails& details, std::string_view md5Hex, std::string_view file,
+                    std::uint32_t songs, std::uint32_t startSong, const LibraryIndex* index,
+                    std::uint32_t defaultLengthMs, const library::TuneInfo* header)
 {
-    TuneDetails details;
-    details.empty = false;
-    const std::string_view path = tune.path;
-    const auto slash = path.find_last_of("/\\");
-    details.title = tune.title.empty()
-                        ? std::string(slash == std::string_view::npos ? path : path.substr(slash + 1))
-                        : tune.title;
-    details.author = tune.author;
-    details.released = tune.released;
-
-    addPlayerHeaderRows(details, tune);
-
-    const std::optional<library::Md5> md5 = library::Md5::fromHex(tune.md5);
+    const std::optional<library::Md5> md5 = library::Md5::fromHex(md5Hex);
     const SongLengths* songLengths =
         index != nullptr ? index->sources().songLengths.get() : nullptr;
-    // Songlengths.md5's comment says where HVSC has the tune; STIL and BUGlist go by that.
     std::string_view hvscPath;
     std::span<const std::uint32_t> lengths;
     if (md5 && songLengths != nullptr) {
@@ -654,11 +650,14 @@ TuneDetails playingDetails(const TuneInfo& tune, const LibraryIndex* index,
     if (!hvscPath.empty()) {
         addRow(details.library, "HVSC path", std::string(hvscPath), false, true);
     }
-    addRow(details.library, "MD5", tune.md5, true, true);
-    addFileRow(details.library, tune.path);
+    addRow(details.library, "MD5", std::string(md5Hex), true, true);
+    addFileRow(details.library, std::string(file));
 
-    addLengths(details, lengths, tune.subtunes, tune.startSubtune, songLengths != nullptr,
-               defaultLengthMs, nullptr);
+    // No header and no lengths (a file that can't be read): no rows, and no note on them.
+    if (songs > 0 || !lengths.empty()) {
+        addLengths(details, lengths, songs, startSong, songLengths != nullptr, defaultLengthMs,
+                   header);
+    }
 
     if (index != nullptr && !hvscPath.empty()) {
         if (const auto& stil = index->sources().stil) {
@@ -673,6 +672,80 @@ TuneDetails playingDetails(const TuneInfo& tune, const LibraryIndex* index,
         if (const auto& bugs = index->sources().bugList) {
             details.bugs = bugLines(bugs->reports(hvscPath));
         }
+    }
+}
+
+// The file's own name, for a tune whose header has no title.
+std::string fileName(std::string_view path)
+{
+    const auto slash = path.find_last_of("/\\");
+    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
+}
+
+} // namespace
+
+TuneDetails playingDetails(const TuneInfo& tune, const LibraryIndex* index,
+                           std::uint32_t defaultLengthMs)
+{
+    TuneDetails details;
+    details.empty = false;
+    details.title = tune.title.empty() ? fileName(tune.path) : tune.title;
+    details.author = tune.author;
+    details.released = tune.released;
+
+    addPlayerHeaderRows(details, tune);
+    addOutsideRows(details, tune.md5, tune.path, tune.subtunes, tune.startSubtune, index,
+                   defaultLengthMs, nullptr);
+    return details;
+}
+
+TuneDetails fileDetails(const library::TuneInfo& header, const library::Md5& md5,
+                        std::string_view file, const LibraryIndex* index,
+                        std::uint32_t defaultLengthMs)
+{
+    TuneDetails details;
+    details.empty = false;
+    details.title = header.title.empty() ? fileName(file) : header.title;
+    details.author = header.author;
+    details.released = header.released;
+
+    addHeaderRows(details, header);
+    addOutsideRows(details, md5.hex(), file, header.songs, header.startSong, index,
+                   defaultLengthMs, &header);
+    if (index != nullptr) { // none yet (it loads), or none at all: nothing to say of it
+        addRow(details.library, "Collection", "Not in the collection", false, false, true);
+    }
+    return details;
+}
+
+TuneDetails fileDetails(std::string_view file, const library::Md5& md5, const LibraryIndex* index,
+                        std::uint32_t defaultLengthMs, std::string_view title, std::string_view author)
+{
+    // A tune is a few KB (64 KB of C64 memory at most), so the selection's read is short.
+    constexpr std::uintmax_t maxTuneBytes = 4 * 1024 * 1024;
+    std::string text;
+    std::string error;
+    const char* why = "The file can't be read";
+    if (!file.empty() && fileio::readWholeFile(fileio::pathFromUtf8(file), text, error, maxTuneBytes)) {
+        const std::vector<std::uint8_t> data(text.begin(), text.end());
+        if (library::hvscMd5(data) != md5) {
+            why = "The file has changed since it was added";
+        } else if (const auto header = library::parseTuneHeader(data)) {
+            return fileDetails(*header, md5, file, index, defaultLengthMs);
+        } else {
+            why = "Not a SID tune";
+        }
+    } else if (file.empty()) {
+        why = "No file";
+    }
+    TuneDetails details;
+    details.empty = false;
+    details.title = title.empty() ? fileName(file) : std::string(title);
+    details.author = author;
+    addRow(details.header, "Header", why, false, false, true);
+    addOutsideRows(details, md5.hex(), file, 0, 0, index, defaultLengthMs, nullptr);
+    if (index != nullptr) {
+        addRow(details.library, "Collection", "Not in the collection", false, false, true);
     }
     return details;
 }

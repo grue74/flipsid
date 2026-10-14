@@ -396,5 +396,71 @@ TEST_CASE("importing an .m3u file picks the subtune")
     CHECK(imported.badSubtunes[0].subtune == 9);
 }
 
+TEST_CASE("a dropped copy of a collection tune is the collection's tune (#351)")
+{
+    const Fixture f;
+    const TuneSpec& commando = f.collection.tunes()[0]; // MUSICIANS/H/Hubbard_Rob/Commando.sid
+    std::vector<std::uint8_t> bytes = test::makeTuneFile(commando);
+    const std::filesystem::path copy = f.elsewhere.path() / "Downloads" / "Commando copy.sid";
+    test::writeBytes(copy, bytes);
+    const std::string collectionFile =
+        fileio::utf8FromPath(f.collection.root() / "MUSICIANS" / "H" / "Hubbard_Rob" / "Commando.sid");
+
+    SUBCASE("found by its MD5: the collection's path, file, title and subtunes")
+    {
+        const auto tune = wholeTuneFromFile(f.index.get(), copy);
+        REQUIRE(tune);
+        CHECK(tune->entry.md5 == FakeCollection::md5Of(commando));
+        CHECK(tune->entry.hvscPath == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+        CHECK(fileio::pathFromUtf8(tune->entry.file) == fileio::pathFromUtf8(collectionFile));
+        CHECK(tune->entry.title == commando.title);
+        CHECK(tune->songs == commando.songs);
+    }
+    SUBCASE("another version (one byte changed) is a tune of its own (#355)")
+    {
+        bytes.back() ^= 0xFF;
+        test::writeBytes(copy, bytes);
+        const auto tune = wholeTuneFromFile(f.index.get(), copy);
+        REQUIRE(tune);
+        CHECK(tune->entry.hvscPath.empty());
+        CHECK(tune->entry.file == fileio::utf8FromPath(copy));
+    }
+    SUBCASE("with Songlengths.md5 alone: its HVSC path, and the copy is what plays")
+    {
+        // A tune that starts on its second subtune, so the header's start is seen.
+        const TuneSpec& late = f.collection.tunes().back(); // Late_Start.sid
+        REQUIRE(late.startSong == 2);
+        const std::filesystem::path lateCopy = f.elsewhere.path() / "Downloads" / "Late copy.sid";
+        test::writeBytes(lateCopy, test::makeTuneFile(late));
+        const auto lengthsOnly =
+            test::buildFakeIndex(f.collection, test::FakeLibraryOptions::songLengthsOnly());
+        const auto tune = wholeTuneFromFile(lengthsOnly.get(), lateCopy);
+        REQUIRE(tune);
+        CHECK(tune->entry.hvscPath == "/MUSICIANS/T/Tel_Jeroen/Late_Start.sid");
+        CHECK(tune->entry.file == fileio::utf8FromPath(lateCopy));
+        // Songlengths.md5 has no header: the copy's own gives its names and subtunes.
+        CHECK(tune->entry.title == late.title);
+        CHECK(tune->entry.author == late.author);
+        CHECK(tune->songs == late.songs);
+        CHECK(tune->startSong == 2);
+    }
+    SUBCASE("without a collection: the copy, as dropped")
+    {
+        const auto tune = wholeTuneFromFile(nullptr, copy);
+        REQUIRE(tune);
+        CHECK(tune->entry.hvscPath.empty());
+        CHECK(tune->entry.file == fileio::utf8FromPath(copy));
+        CHECK(tune->entry.title == commando.title); // from its header
+    }
+    SUBCASE("a tune the collection doesn't have stays where it is")
+    {
+        const auto tune = wholeTuneFromFile(f.index.get(), f.outside);
+        REQUIRE(tune);
+        CHECK(tune->entry.hvscPath.empty());
+        CHECK(tune->entry.file == fileio::utf8FromPath(f.outside));
+        CHECK(tune->songs == 4);
+    }
+}
+
 } // namespace
 } // namespace flipsid::ui

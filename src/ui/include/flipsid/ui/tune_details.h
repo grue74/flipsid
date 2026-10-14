@@ -91,6 +91,17 @@ TuneDetails likedSongsDetails(const library::LibraryIndex* index, const LikedSon
 // The tune the player has loaded, when the index doesn't have it (index may be null).
 TuneDetails playingDetails(const TuneInfo& tune, const library::LibraryIndex* index,
                            std::uint32_t defaultLengthMs);
+// A file the index doesn't have, from its own header (#351): a playlist entry or a liked
+// song from outside the collection, selected and not playing. index may be null.
+TuneDetails fileDetails(const library::TuneInfo& header, const library::Md5& md5,
+                        std::string_view file, const library::LibraryIndex* index,
+                        std::uint32_t defaultLengthMs);
+// The same, read from `file` (UTF-8). A file that is gone, changed (another MD5) or isn't
+// a SID tune still gets a few rows: the title and author an entry knows, the MD5, the file
+// and why its header can't be shown.
+TuneDetails fileDetails(std::string_view file, const library::Md5& md5,
+                        const library::LibraryIndex* index, std::uint32_t defaultLengthMs,
+                        std::string_view title = {}, std::string_view author = {});
 
 // A song length as Songlengths.md5 writes it: "3:55.594", "0:03.5", "1:05" (no fraction
 // when it's whole seconds). Minutes don't roll over into hours.
