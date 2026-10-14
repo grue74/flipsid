@@ -52,7 +52,9 @@ bool beginTwoColumns(const char* id, float labelWidth)
     return true;
 }
 
-void drawDetailRows(const char* id, const std::vector<DetailRow>& rows, float labelWidth)
+// The rows; a file row's "show it in its folder" goes to commands.reveal.
+void drawDetailRows(const char* id, const std::vector<DetailRow>& rows, float labelWidth,
+                    Commands& commands)
 {
     if (rows.empty() || !beginTwoColumns(id, labelWidth)) {
         return;
@@ -61,6 +63,15 @@ void drawDetailRows(const char* id, const std::vector<DetailRow>& rows, float la
         const DetailRow& row = rows[i];
         widgets::rowLabel(row.label.c_str());
         ImGui::PushID(static_cast<int>(i));
+        if (row.file) {
+            const ImVec4 color = ImGui::GetStyleColorVec4(row.dim ? ImGuiCol_TextDisabled : ImGuiCol_Text);
+            if (widgets::pathText("file", row.value, widgets::PathKind::File,
+                                  ImGui::GetContentRegionAvail().x, color)) {
+                commands.reveal = row.value;
+            }
+            ImGui::PopID();
+            continue;
+        }
         if (row.mono) {
             ImGui::PushFont(fonts().mono, fonts().monoSize);
         }
@@ -366,7 +377,7 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     }
     if (!details_.header.empty()) {
         ImGui::SeparatorText(details_.folder ? "Folder" : "Header");
-        drawDetailRows("header", details_.header, labels);
+        drawDetailRows("header", details_.header, labels, commands);
     }
     if constexpr (showPlayerRoutine) {
         ImGui::SeparatorText("Player");
@@ -414,17 +425,17 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                 library.defaultSongLengthMs);
             if (!rows.global.empty()) {
                 ImGui::SeparatorText("Global overrides");
-                drawDetailRows("overrides", rows.global, labels);
+                drawDetailRows("overrides", rows.global, labels, commands);
             }
             if (!rows.playlist.empty()) {
                 ImGui::SeparatorText(("Playlist \"" + playlistName(*playingFrom) + "\" overrides").c_str());
-                drawDetailRows("playlistOverrides", rows.playlist, labels);
+                drawDetailRows("playlistOverrides", rows.playlist, labels, commands);
             }
         }
     }
     if (!details_.library.empty()) {
         ImGui::SeparatorText("Library");
-        drawDetailRows("library", details_.library, labels);
+        drawDetailRows("library", details_.library, labels, commands);
     }
     if (!details_.lengths.empty()) {
         ImGui::SeparatorText("Song lengths");

@@ -429,6 +429,7 @@ private:
     bool hvscProbeAgain_ = false;
     HvscFacts hvscFacts_;                // as of the last probe
     bool hvscStartupCheck_ = false;      // the weekly check waits for the first facts
+    bool hvscStartupFacts_ = false;      // the first facts aren't in: a missing folder opens the window
     bool hvscUserCheck_ = false;         // the running check was asked for: its failure shows
     std::string hvscPathAtUpdate_;       // the settings' HVSC folder when the update started
     std::string hvscCheckMessage_;       // why that one failed

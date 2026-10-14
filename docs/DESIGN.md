@@ -3697,6 +3697,12 @@ resolved profile (M4) **[PROPOSED]**:
 - Sections: Header, Library (HVSC path, MD5, file), Song lengths (a grid with the start
   subtune and default lengths marked), the STIL entry, the composer folder's STIL entry,
   and BUGlist.
+- The HVSC path and MD5 copy themselves on a click. **The file** (2026-10-14, the user)
+  gives a menu on a click, either button: "Show in Explorer" ("Reveal in Finder", "Show
+  in File Manager"), its folder with it selected, then "Copy Path". It is written with
+  the system's separators: on Windows the library's '/' joins gave
+  `C:\…\C64Music/MUSICIANS/…`, and so did the copy. The same menu is on the HVSC
+  window's collection folder, which it opens (§8.1).
 - Formatting: load as a range (`$1000–$1FFF`); RSID speed reads "set by the tune (RSID)";
   the per-subtune speed column appears only when speeds differ; lengths show milliseconds
   only when they aren't whole seconds; default lengths are dimmed. Details for one tune
@@ -6796,6 +6802,21 @@ its content, Escape closes it)
   the UI thread** (`checkSettingsPaths()`, `checkHvscFolder()`), as Settings' path
   check always did: with the collection on an unreachable mount, opening Settings
   waits for it. Moving those is a task of its own.
+- **The folder** (the user, 2026-10-14): a click on its path (either button) gives a menu,
+  "Open in Explorer" ("Open in Finder", "Open in File Manager") and "Copy Path". It opens
+  the folder itself (`openInFileManager()`: Explorer's "explore", `open`, SDL_OpenURL()),
+  not its parent with it selected as the Browser's "Show in Explorer" does for a tune.
+  **"Change Folder…"** under it is Settings' HVSC folder picker, so the collection can be
+  changed here after an install; it is off while a job runs, which writes to the folder
+  it started with. Nothing is moved or deleted. Tried on Windows 11.
+- **A folder that isn't there** (moved or deleted; the user, 2026-10-14): the probe says
+  so (`HvscFacts::missing`), and the window says "The collection's folder isn't there"
+  in the error colour, with the path (no Open: nothing to open), "Moved or deleted?
+  Change Folder… to where it is now, or download HVSC into it again below", and the
+  download field set to that path. **At startup** the first probe that finds it missing
+  opens the window, once; later it doesn't pop up. **The Browser's "N problems"** opens
+  the HVSC window on a click when an HVSC folder is set, else Settings (where
+  Songlengths.md5 and STIL.txt of their own are). Tried on Windows 11.
 - **Until that read has answered** the window says "Looking at the folder…" and offers
   neither an update nor a download: "Not an HVSC collection" with a live Download
   button into the default folder would be wrong for an HVSC on a slow drive, and its
@@ -6817,7 +6838,11 @@ its content, Escape closes it)
 - **Buttons**: "Update to #86" (highlighted), "Install #85 again" when up to date (a
   repair, decision 1), "Install the latest release" before any check. Without an HVSC
   in the folder: a folder field with the default, Browse… and "Download HVSC".
-  **[PROPOSED]**
+  **[PROPOSED]** The field holds the collection's folder when one is set (an empty
+  folder, or a folder of SIDs, whose own entries at the top are kept), else the default,
+  and is set again whenever the collection changes: after "Change Folder…" it pointed
+  at the old folder (the user, 2026-10-14). A folder typed into it stays while the
+  collection does.
 - **While it runs**: "Downloading HVSC #85" with "31.2 of 84.8 MB", "Unpacking" with
   "12,340 files unpacked", "Installing…", and Cancel. Cancel is off while installing,
   which only renames and must finish. An update that wasn't told the release (the first

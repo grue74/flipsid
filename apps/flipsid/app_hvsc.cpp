@@ -8,6 +8,7 @@
 // is in hvsc_view.h.
 
 #include "app.h"
+#include "reveal.h"
 
 #include <flipsid/common/file_io.h>
 #include <flipsid/log/log.h>
@@ -98,6 +99,7 @@ void App::startHvsc()
     hvscUpdater_ = std::make_unique<hvsc::Updater>([this] { wake(); });
     // The check itself waits for the facts: only an installed HVSC has a release to be
     // newer than, and reading that off a dead network drive mustn't hold the start up.
+    hvscStartupFacts_ = interactive_;
     hvscStartupCheck_ = interactive_ && settingsStore_ &&
                         hvsc::releaseCheckDue(settings_.hvsc.checkReleases, settings_.hvsc.lastCheck, unixNow());
     probeHvsc();
@@ -189,7 +191,8 @@ void App::takeHvscFacts(HvscFacts facts)
 {
     const bool current = facts.collection == settings_.hvscPath;
     // Not for the free space alone, which is another number at every look.
-    const bool news = facts.collection != hvscFacts_.collection || facts.isHvsc != hvscFacts_.isHvsc ||
+    const bool news = facts.collection != hvscFacts_.collection || facts.missing != hvscFacts_.missing ||
+                      facts.isHvsc != hvscFacts_.isHvsc ||
                       facts.installed != hvscFacts_.installed || facts.ownEntries != hvscFacts_.ownEntries;
     if (current && news) {
         if (facts.collection.empty()) {
@@ -198,8 +201,10 @@ void App::takeHvscFacts(HvscFacts facts)
             logInfo("hvsc: %s is HVSC #%d, with %zu entries of the user's own at its top",
                     facts.collection.c_str(), *facts.installed, facts.ownEntries.size());
         } else {
-            logInfo("hvsc: %s is %s", facts.collection.c_str(),
-                    facts.isHvsc ? "an HVSC that doesn't say which release" : "not an HVSC");
+            logInfo("hvsc: %s %s", facts.collection.c_str(),
+                    facts.missing  ? "isn't there"
+                    : facts.isHvsc ? "is an HVSC that doesn't say which release"
+                                   : "is not an HVSC");
         }
     }
     scheduler_.requestFrame();
@@ -207,6 +212,13 @@ void App::takeHvscFacts(HvscFacts facts)
         return; // about a folder the settings have left; the next probe is on its way
     }
     hvscFacts_ = std::move(facts);
+    if (std::exchange(hvscStartupFacts_, false) && hvscFacts_.missing) {
+        // At startup only: the Browser would say "0 tunes" and a problem, and this window
+        // is where it's mended (another folder, or the download into this one).
+        logWarn("hvsc: the collection's folder %s isn't there; showing the HVSC window",
+                hvscFacts_.collection.c_str());
+        openHvscWindow();
+    }
     if (!hvscStartupCheck_) {
         return;
     }
@@ -441,6 +453,23 @@ void App::startHvscUpdate(int release, const std::string& folder)
 
 void App::applyHvscCommands(const ui::HvscCommands& c)
 {
+    if (c.chooseCollection) {
+        showSettingsPicker(ui::SettingsPath::Hvsc);
+    }
+    if (c.openFolder) {
+        std::string error;
+        bool shown = false;
+        try {
+            shown = openInFileManager(fileio::pathFromUtf8(*c.openFolder), error);
+        } catch (const std::exception& e) {
+            error = e.what();
+        }
+        if (!shown) {
+            logError("couldn't open %s in the file manager: %s", c.openFolder->c_str(), error.c_str());
+            notice_ = "Couldn't open the file manager: " + error;
+            scheduler_.requestFrame();
+        }
+    }
     if (c.setCheckReleases && *c.setCheckReleases != settings_.hvsc.checkReleases) {
         settings_.hvsc.checkReleases = *c.setCheckReleases;
         logInfo("settings: new HVSC releases %s", settings_.hvsc.checkReleases ? "are checked for, about weekly"

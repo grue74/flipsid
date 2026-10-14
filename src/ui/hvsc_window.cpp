@@ -121,6 +121,9 @@ std::string hvscInstalledText(const HvscView& view)
     if (view.isHvsc) {
         return "HVSC, release unknown";
     }
+    if (view.collectionMissing) {
+        return "The collection's folder isn't there";
+    }
     return view.collection.empty() ? "No HVSC installed" : "Not an HVSC collection";
 }
 
@@ -303,9 +306,13 @@ bool HvscWindow::folderField(const char* id, const char* browseId, HvscFolder wh
 HvscCommands HvscWindow::draw(const HvscView& view)
 {
     HvscCommands commands;
-    if (!downloadDefaulted_ && !view.defaultDownloadFolder.empty()) {
-        downloadDefaulted_ = true;
-        draft(HvscFolder::Download) = view.defaultDownloadFolder;
+    // The Download field: the collection's folder when one is set (a folder chosen as the
+    // collection without HVSC in it is where HVSC goes), else the default; set again
+    // whenever the collection changes, or it would still point at the old one.
+    const std::string& downloadTo = view.collection.empty() ? view.defaultDownloadFolder : view.collection;
+    if (!downloadTo.empty() && downloadFor_ != view.collection) {
+        downloadFor_ = view.collection;
+        draft(HvscFolder::Download) = downloadTo;
         recheck_[static_cast<std::size_t>(HvscFolder::Download)] = true;
     }
     if (view.pickedFolder) {
@@ -344,9 +351,30 @@ void HvscWindow::drawWindow(const HvscView& view, HvscCommands& commands)
     const bool idle = view.state == HvscView::State::Idle;
 
     // What is here.
-    ImGui::TextUnformatted(hvscInstalledText(view).c_str());
-    if (!view.collection.empty()) {
+    if (view.collectionMissing) {
+        ImGui::TextColored(widgets::errorColor(), "%s", hvscInstalledText(view).c_str());
+    } else {
+        ImGui::TextUnformatted(hvscInstalledText(view).c_str());
+    }
+    if (view.collectionMissing) {
+        // Nothing to open there; the path is still worth copying, or finding again.
         widgets::wrappedText(view.collection, width, dimColor());
+        widgets::wrappedText("Moved or deleted? Change Folder\xE2\x80\xA6 to where it is now, or "
+                             "download HVSC into it again below.",
+                             width, ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    } else if (!view.collection.empty() &&
+               widgets::pathText("collection", view.collection, widgets::PathKind::Folder, width, dimColor())) {
+        commands.openFolder = view.collection;
+    }
+    if (!view.collection.empty()) {
+        // Not while a job runs: it writes to the folder it started with.
+        ImGui::BeginDisabled(!idle);
+        if (ImGui::Button("Change Folder\xE2\x80\xA6")) {
+            commands.chooseCollection = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("Picks another folder as the collection, as Settings' HVSC folder "
+                              "does. Nothing is moved or deleted.");
     }
 
     // The check.

@@ -121,6 +121,17 @@ void addRow(std::vector<DetailRow>& rows, std::string label, std::string value, 
     rows.push_back({std::move(label), std::move(value), mono, copyable, dim});
 }
 
+// The File row: a file on disk, written with the system's separators. The library joins its
+// paths with '/', which on Windows gave "C:\...\C64Music/MUSICIANS/..." (and so did Copy Path).
+void addFileRow(std::vector<DetailRow>& rows, std::string path)
+{
+#ifdef _WIN32
+    std::ranges::replace(path, '/', '\\');
+#endif
+    addRow(rows, "File", std::move(path), false, true, true);
+    rows.back().file = true;
+}
+
 std::vector<StilSection> stilSections(const StilEntry& entry)
 {
     std::vector<StilSection> sections;
@@ -512,9 +523,9 @@ TuneDetails tuneDetails(const LibraryIndex& index, std::uint32_t tune, std::uint
     addRow(details.library, "MD5", t.md5.hex(), true, true);
     if (const std::filesystem::path file = index.filePath(t); !file.empty()) {
         const std::u8string text = file.u8string();
-        addRow(details.library, "File", std::string(text.begin(), text.end()), false, true, true);
+        addFileRow(details.library, std::string(text.begin(), text.end()));
     } else if (playing != nullptr) {
-        addRow(details.library, "File", playing->path, false, true, true);
+        addFileRow(details.library, playing->path);
     }
 
     addLengths(details, index.lengthsMs(t), t.songs, t.startSong,
@@ -644,7 +655,7 @@ TuneDetails playingDetails(const TuneInfo& tune, const LibraryIndex* index,
         addRow(details.library, "HVSC path", std::string(hvscPath), false, true);
     }
     addRow(details.library, "MD5", tune.md5, true, true);
-    addRow(details.library, "File", tune.path, false, true, true);
+    addFileRow(details.library, tune.path);
 
     addLengths(details, lengths, tune.subtunes, tune.startSubtune, songLengths != nullptr,
                defaultLengthMs, nullptr);

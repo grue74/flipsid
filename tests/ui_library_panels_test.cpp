@@ -18,6 +18,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <cfloat>
 #include <memory>
 #include <optional>
 #include <string>
@@ -172,6 +173,56 @@ TEST_CASE("library panels: they draw in every state of the library and dock by d
     LibraryView lengthsOnly = f.view();
     lengthsOnly.index = test::buildFakeIndex(f.collection, test::FakeLibraryOptions::songLengthsOnly());
     f.imgui.frame(f.window, playing, {}, lengthsOnly);
+}
+
+TEST_CASE("library panels: a click on the Browser's problems opens where they're mended")
+{
+    Fixture f;
+    f.status.problems = {"C64Music: gone (C:/music/C64Music)"};
+    LibraryView view = f.view();
+    view.hvscFolderSet = true;
+    for (int i = 0; i < 3; ++i) {
+        f.imgui.frame(f.window, {}, {}, view);
+    }
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    REQUIRE(browser != nullptr);
+
+    // "1 problem" is where the mouse turns into a hand, on the status line at the bottom.
+    ImGuiIO& io = ImGui::GetIO();
+    ImVec2 at(-1.0f, -1.0f);
+    for (float y = browser->Pos.y + browser->Size.y - 2.0f; y > browser->Pos.y && at.x < 0.0f; y -= 4.0f) {
+        for (float x = browser->Pos.x + 2.0f; x < browser->Pos.x + browser->Size.x && at.x < 0.0f; x += 8.0f) {
+            io.AddMousePosEvent(x, y);
+            f.imgui.frame(f.window, {}, {}, view);
+            if (ImGui::GetMouseCursor() == ImGuiMouseCursor_Hand) {
+                at = ImVec2(x, y);
+            }
+        }
+    }
+    REQUIRE(at.x >= 0.0f);
+
+    const auto click = [&](const LibraryView& library) {
+        Commands got;
+        io.AddMousePosEvent(at.x, at.y);
+        f.imgui.frame(f.window, {}, {}, library);
+        io.AddMouseButtonEvent(0, true);
+        const Commands pressed = f.imgui.frame(f.window, {}, {}, library);
+        io.AddMouseButtonEvent(0, false);
+        const Commands released = f.imgui.frame(f.window, {}, {}, library);
+        got.openHvsc = pressed.openHvsc || released.openHvsc;
+        got.openSettings = pressed.openSettings || released.openSettings;
+        return got;
+    };
+    // The HVSC folder set: the HVSC window, to change it or download into it.
+    Commands got = click(view);
+    CHECK(got.openHvsc);
+    CHECK_FALSE(got.openSettings);
+    // Only Settings' own files: Settings.
+    view.hvscFolderSet = false;
+    got = click(view);
+    CHECK_FALSE(got.openHvsc);
+    CHECK(got.openSettings);
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
 }
 
 TEST_CASE("library panels: the Browser's keys walk the tree, and Enter plays")

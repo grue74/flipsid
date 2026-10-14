@@ -151,6 +151,7 @@ ui::LibraryView App::libraryView()
     ui::LibraryView view;
     view.configured = !settings_.hvscPath.empty() || !settings_.songlengthsPath.empty() ||
                       !settings_.stilPath.empty();
+    view.hvscFolderSet = !settings_.hvscPath.empty();
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
     view.skipShorterMs = settings_.skipShorterSeconds * 1000;
     view.liked = liked_;

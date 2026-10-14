@@ -20,4 +20,8 @@ namespace flipsid {
 // false, with the reason in error, when the file manager couldn't be started.
 bool revealInFileManager(const std::filesystem::path& path, std::string& error);
 
+// A folder opened in the file manager: its contents, not the folder selected in its
+// parent's window as revealInFileManager() shows it.
+bool openInFileManager(const std::filesystem::path& folder, std::string& error);
+
 } // namespace flipsid

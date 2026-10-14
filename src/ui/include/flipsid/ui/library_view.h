@@ -146,6 +146,9 @@ struct LibraryView {
     const library::LibraryStatus* status = nullptr;
     // An HVSC folder, a Songlengths.md5 or a STIL.txt is set in the settings.
     bool configured = false;
+    // The HVSC folder is set: a click on the Browser's problems opens the HVSC window
+    // (else Settings, where the other sources are).
+    bool hvscFolderSet = false;
     // The latest finished search, which may be for an older query; null before any.
     std::shared_ptr<const library::SearchResults> searchResults;
     // The browser's filter as far as it's done: the result for Commands::browserFilter's

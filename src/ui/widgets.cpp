@@ -456,6 +456,35 @@ void copyableText(const char* id, std::string_view text)
     ImGui::PopID();
 }
 
+bool pathText(const char* id, std::string_view path, PathKind kind, float width, const ImVec4& color)
+{
+    const bool folder = kind == PathKind::Folder;
+    ImGui::PushID(id);
+    wrappedText(path, width, color);
+    // Text has no id of its own, but its rectangle is the last item's.
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ImGui::SetItemTooltip(folder ? "Click to open the folder in the file manager or copy its path"
+                                     : "Click to show the file in its folder or copy its path");
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            ImGui::OpenPopup("path");
+        }
+    }
+    bool open = false;
+    if (ImGui::BeginPopup("path")) {
+        if (ImGui::MenuItem(folder ? openFolderLabel : revealLabel)) {
+            open = true;
+        }
+        if (ImGui::MenuItem("Copy Path")) {
+            const std::string text(path);
+            ImGui::SetClipboardText(text.c_str());
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    return open;
+}
+
 void rowLabel(const char* label, bool widgetRow)
 {
     ImGui::TableNextRow();

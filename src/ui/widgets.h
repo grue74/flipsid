@@ -81,6 +81,13 @@ bool inputString(const char* id, const char* hint, std::string& text);
 // Text that copies itself to the clipboard when clicked.
 void copyableText(const char* id, std::string_view text);
 
+// A path on disk, wrapped as wrappedText(), that offers a menu when clicked (either
+// button): for a folder openFolderLabel (format.h), for a file revealLabel (its folder,
+// with it selected), then Copy Path. Copying is done here; true when the path is to go to
+// the file manager, which is the app's to do.
+enum class PathKind : std::uint8_t { File, Folder };
+bool pathText(const char* id, std::string_view path, PathKind kind, float width, const ImVec4& color);
+
 // The first column of a two-column "label: value" table, and moves to the second. With
 // widgets (frames) in the value column, the label moves down to line up with their text.
 void rowLabel(const char* label, bool widgetRow = false);
