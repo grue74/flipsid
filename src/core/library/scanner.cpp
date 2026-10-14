@@ -117,25 +117,33 @@ enum class EntryKind {
 };
 
 #ifdef _WIN32
-// One more open per folder: the listing doesn't carry the file ID.
-FolderId folderId(const fs::path& path)
+// One more open per folder: the listing doesn't carry the file ID. The folder's time comes
+// from here too, not from the listing: NTFS updates a folder's entry in its parent lazily,
+// so after a file is added the parent's listing can still give the folder's old time
+// (seen on Windows 11, 2026-10). A scan that kept that one would find the folder changed
+// the next time, when keep() asks the folder itself. The unit is std::filesystem's with
+// MSVC, as in fileStamp(): 100 ns since 1601.
+bool folderInfo(const fs::path& path, std::int64_t& modified, FolderId& id)
 {
-    FolderId id;
     const HANDLE handle =
         CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                     OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
-        return id;
+        return false;
     }
     BY_HANDLE_FILE_INFORMATION info {};
-    if (GetFileInformationByHandle(handle, &info) != 0) {
+    const bool ok = GetFileInformationByHandle(handle, &info) != 0;
+    if (ok) {
+        modified = static_cast<std::int64_t>(
+            (static_cast<std::uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32) |
+            info.ftLastWriteTime.dwLowDateTime);
         id.device = info.dwVolumeSerialNumber;
         id.file = (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
         id.known = true;
     }
     CloseHandle(handle);
-    return id;
+    return ok;
 }
 #else
 EntryKind statEntry(const char* path, std::uint64_t& size, std::int64_t& modified, FolderId* id)
@@ -167,12 +175,11 @@ EntryKind statEntry(const char* path, std::uint64_t& size, std::int64_t& modifie
 bool folderStamp(const fs::path& path, std::int64_t& modified, FolderId& id)
 {
 #ifdef _WIN32
-    std::uint64_t size = 0;
-    if (!fileStamp(path, size, modified)) {
-        return false;
+    if (folderInfo(path, modified, id)) {
+        return true;
     }
-    id = folderId(path);
-    return true;
+    std::uint64_t size = 0;
+    return fileStamp(path, size, modified);
 #else
     std::uint64_t size = 0;
     return statEntry(path.c_str(), size, modified, &id) == EntryKind::Folder;
@@ -202,7 +209,8 @@ EntryKind examineEntry(const fs::directory_entry& entry, std::uint64_t& size,
     modified = static_cast<std::int64_t>(time.time_since_epoch().count());
     if (folder) {
         size = 0;
-        id = folderId(entry.path());
+        // When it can't be opened, the listing's time is the best there is.
+        folderInfo(entry.path(), modified, id);
         return EntryKind::Folder;
     }
     size = static_cast<std::uint64_t>(entry.file_size(ec));

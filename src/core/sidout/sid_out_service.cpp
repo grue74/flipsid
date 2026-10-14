@@ -876,7 +876,10 @@ void SidOutService::runTest(const SidOutTest& test)
     if (result == DeviceResult::Ok || reopen) {
         again();
     }
-    endTest(result == DeviceResult::Ok && why.empty(), std::move(why));
+    // Not in the call: the order of its arguments is the compiler's, and MSVC moves `why`
+    // away first, so every failure with a reason passed.
+    const bool passed = result == DeviceResult::Ok && why.empty();
+    endTest(passed, std::move(why));
 }
 
 // Submits and flushes `ops`, waiting out Busy and lone timeouts until the deadline.

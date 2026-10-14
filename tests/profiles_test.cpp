@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <ostream>
 #include <set>
 #include <string>
 #include <utility>

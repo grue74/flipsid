@@ -12,7 +12,7 @@
 #
 # Size: measured with libarchive, see lib/cmake/libarchive.
 #
-# Built on macOS only (arm64 and x86_64) so far; Linux and Windows are unverified.
+# Built on macOS (arm64 and x86_64) and Windows (MSVC 19.44, x64); Linux is unverified.
 
 set(BUILD_SHARED_LIBS OFF)
 set(BUILD_TESTING OFF)
@@ -37,10 +37,10 @@ add_subdirectory("${FLIPSID_LIB_DIR}/xz" "${CMAKE_CURRENT_BINARY_DIR}/xz"
 
 add_library(ext::lzma ALIAS liblzma)
 
-# Third-party warnings aren't ours to fix.
-if(MSVC)
-    target_compile_options(liblzma PRIVATE /w)
-else()
+# Third-party warnings aren't ours to fix. MSVC: xz picks its own level there (/W4 less
+# the warnings it doesn't want), and a /w on top makes cl warn about the override (D9025)
+# for every file.
+if(NOT MSVC)
     target_compile_options(liblzma PRIVATE -w)
 endif()
 

@@ -306,15 +306,52 @@ recording feature (§8) will need.
 - **Windows without Windows**: a MinGW-w64 GCC 12 cross build in Docker (Debian bookworm)
   builds everything; all 165 test cases passed under wine 8 at M1, and after M2's fixes
   (2026-09-28) the build has no warnings and its Windows test groups pass. These Docker
-  images are local; no Dockerfile is in the repo. MSVC, real Windows and PowerShell 5.1
-  haven't run yet: the CI `windows` job will be the first MSVC build.
+  images are local; no Dockerfile is in the repo.
+- **Windows, MSVC** (#350, 2026-10-13): the first MSVC build and the first run on real
+  Windows. Windows 11, VS 2022 17.14 (MSVC 19.44, its own CMake 3.31 and Ninja 1.12),
+  x64, system code page 932 (Japanese). After the fixes below both presets build with no
+  warnings in our code, and Release ctest passes (944 test cases, 272 s; Debug 411 s).
+  The app starts (first frame 215–223 ms), plays through WASAPI with 0 underruns, opens a
+  tune with Japanese and Finnish letters in its path, and plays on an Ultimate 64 Elite
+  (firmware 3.15a). `ci/build.ps1`, `scripts/run.ps1` and the tools ran too. **Not
+  tested**: a HardSID 4U (no unit; libusb starts and reports hotplug), the file dialogs
+  and anything else that needs clicking, Windows 10, and a clean machine without
+  Visual Studio.
+  - What stopped the build: libarchive 3.8.9's configure ("libgcc not found" where the C
+    library has no `regcomp`; `POSIX_REGEX_LIB` is now `NONE`) and its missing `bcrypt`
+    link; libusb's UTF-8 `strerror.c` under code page 932 (third-party targets get
+    `/utf-8` now); and three constructs MSVC rejects (a `std::array` iterator taken as a
+    pointer, a pointer to a using-declared overloaded member, a friend function returning
+    `auto` used to reach private members).
+  - `/Zc:preprocessor` for our targets: with the traditional preprocessor trompeloeil
+    v49's `IN_SEQUENCE()` doesn't compile once `__cplusplus` says C++20. Windows SDKs
+    before 10.0.20348 warn in their own headers with it (not tried).
+  - Warnings: `/W4` less C4127 and C4702, which the other compilers' sets have no match
+    for, and `_CRT_SECURE_NO_WARNINGS`.
+  - Two bugs the tests found. A cancelled or failed HardSID test or calibration was
+    reported as passed: `endTest(ok && why.empty(), std::move(why))` relied on the order
+    of its arguments, and MSVC moves first. And NTFS gives a folder's old time in its
+    parent's listing for a while after a file is added, so the scan after a first scan
+    listed such folders again and rewrote the cache; the scanner now asks the folder
+    itself (the handle it opens for the file ID anyway).
+  - Tests that assumed another platform: ImGui's log capture ends lines with CR LF on
+    Windows; a refused connect on loopback takes about 2 s; a clock compared whole
+    although the render thread stamps it once a loop. The test binary asks for the 1 ms
+    timer resolution the app gets from SDL (`timeBeginPeriod(1)`): at the default 15.6 ms
+    two player tests missed their windows in about 1 run in 4.
+  - Speed, Release, Ryzen 9 5900X, a hand-made one-voice tune (not Commando, so only
+    roughly comparable with §2.4's table): reSIDfp resample 15×, reSID resample 17×,
+    reSID fast interpolate 73×, Lankila resample 20× real time.
+  - `flipsid.exe` is 5,711,872 B, over the 5 MB target (§2.5); it needs no VC++ runtime
+    DLL.
   - GCC 12 has `-Wrestrict` turned off (GCC 12 only): its warnings in 5 files are false
     positives in libstdc++'s string code (GCC bug 105329). **[PROPOSED]**
   - Under wine the tests need `LANG=C.UTF-8`, or the ones with non-ASCII folder names fail.
     Under wine a rewritten cache file kept its time, so the service test reads the cache
     instead; folder times in the fake HVSC are set with `SetFileTime` on Windows.
   - MSVC links its runtime statically (`/MT`, every target including SDL), so the Windows
-    zip needs no VC++ Redistributable. Not built yet. **[PROPOSED]**
+    zip needs no VC++ Redistributable (checked with `dumpbin /dependents`, #350).
+    **[PROPOSED]**
   - MinGW keeps the dynamic runtime: `libstdc++-6.dll`, `libgcc_s_seh-1.dll` and
     `libwinpthread-1.dll` would ship next to the exe, and `-static` adds 1.06 MB (measured
     on an earlier build). Whether MinGW is a shipping toolchain at all is **[OPEN]**.
@@ -1208,7 +1245,7 @@ Release, stripped, in bytes:
 | macOS universal | **5,499,368 (x86_64 2,874,512 + arm64 2,615,784), over 5 MB** | – | not measured |
 | Linux aarch64, GCC 10 | 3,684,256 | 3,725,224 | 4,553,080 (+828 KB) |
 | Windows x86_64, MinGW-w64 GCC 12 `-O3`, runtime DLLs not included | 4,248,576; +1.06 MB with `-static` (earlier build) | 4,306,432 | **5,454,336 (+1.15 MB), over 5 MB** |
-| Windows x86_64, MSVC `/MT` | not measured yet | | |
+| Windows x86_64, MSVC 19.44 `/MT` `/O2` | – | – | not measured; **5,711,872 on 2026-10-13 (`76f99a9` plus #350), over 5 MB** |
 
 - **What M2 added** (macOS arm64):
   - The settings store and ROMs: +227 KB (2,665,784 → 2,898,360). yyjson is 137 KB of
@@ -5773,7 +5810,7 @@ what the runs of 2026-10-10 settled; the rest is open:
 |---|---|---|---|
 | macOS (no libusb: `transport_iokit.cpp`) | The wrapper still compiles `os/darwin_usb.c os/events_posix.c os/threads_posix.c`, unused | IOKit, CoreFoundation | None: a vendor-class device and an unsandboxed app (verified on macOS 26.6.2). Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
 | Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (unverified on a distro) |
-| Windows (not compiled yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
+| Windows (compiles with MSVC and starts, #350; no unit opened yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
 
 Read in libusb 1.0.30's source, not run. The Darwin rows no longer describe flipSID on
 macOS; they stay as the record of what libusb would do there:
@@ -6182,7 +6219,8 @@ Planned and decided with the user on 2026-10-11. **Built that day, without any U
 the download, the unpacking, and the installing over a collection (`src/hvsc`), tested
 against hvsc.brona.dk and HVSC #85. **To do**: the first-start dialog, the release check
 at startup with its setting, and the updater window (decisions 5, 8 and 9), then a hand
-test. Linux and Windows builds of the two new libraries are unverified (#337). Findings
+test. The two new libraries build with MSVC and the hvsc tests pass there (#350); Linux
+and MinGW are unverified (#337). Findings
 are from hvsc.brona.dk and HVSC #85 on that day.
 
 **What HVSC publishes**
@@ -6236,7 +6274,7 @@ a broken download, not a forged one.
      it libarchive turns LZMA off, and the reader says "LZMA codec is unsupported"), so
      the wrapper gives it the answers and our `liblzma` target. libarchive's configure
      checks add about a minute to the first configure of a build directory. Built on
-     macOS only; **Linux and Windows are unverified**.
+     macOS and, since #350, with MSVC; **Linux and MinGW are unverified**.
    - **The unpacker as built** (`src/hvsc`, `hvsc/unpack.h`): `unpackArchive(archive,
      into, progress)` enables only the 7z reader, writes plain files and folders with
      our own code (no links, nothing of libarchive's disk writer), refuses a name that
@@ -6854,9 +6892,10 @@ most worth a look. Each names the section with the details.
   Mac, or keep checking macOS builds locally (§2.2). **[OPEN]**
 - MinGW as a shipping Windows toolchain: runtime DLLs next to the exe, or `-static`
   (+1.06 MB, over budget) (§2.2). **[OPEN]**
-- Windows has only run under wine (MinGW); the first MSVC build and real Windows run come
-  with the CI `windows` job (§2.2).
-- MSVC runtime linked statically (`/MT`), not built yet (§2.2, §10). **[PROPOSED]**
+- Windows: built with MSVC and run on Windows 11 (#350, §2.2). Still to try by hand: the
+  dialogs and panels, a HardSID 4U (#314), Windows 10, a machine without Visual Studio.
+- The MSVC exe is 5.71 MB, over the 5 MB target (§2.5). **[OPEN]**
+- MSVC runtime linked statically (`/MT`) (§2.2, §10). **[PROPOSED]**
 - Toolchain minimums: GCC 10, Clang with libstdc++ 10 or libc++, MSVC 19.29, AppleClang
   from Xcode 13 (§2.2). **[PROPOSED]**
 - Pin check: configure stops when a `lib/` clone isn't at its pin; should it only warn by

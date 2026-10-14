@@ -557,7 +557,9 @@ std::optional<std::string> MainWindow::profilePicker(const char* id, const Profi
         openPicker_ = false;
     }
     const bool open =
-        ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_CustomPreview | ImGuiComboFlags_HeightLargest);
+        ImGui::BeginCombo(id, nullptr,
+                          static_cast<ImGuiComboFlags>(ImGuiComboFlags_CustomPreview) |
+                              ImGuiComboFlags_HeightLargest);
     // The preview's text items below would become the last item, so a tooltip after the
     // picker would show only over the name, not over the whole combo.
     const ImGuiLastItemData combo = ImGui::GetCurrentContext()->LastItemData;

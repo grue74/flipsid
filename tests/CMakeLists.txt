@@ -126,6 +126,11 @@ target_compile_definitions(flipsid_tests PRIVATE
     "FLIPSID_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
 )
 
+if(WIN32)
+    # timeBeginPeriod() in test_main.cpp.
+    target_link_libraries(flipsid_tests PRIVATE winmm)
+endif()
+
 flipsid_configure_target(flipsid_tests)
 
 # One binary, two CTest entries. doctest's doctest_discover_tests() would list each case

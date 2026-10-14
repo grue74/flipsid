@@ -164,7 +164,7 @@ void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings
         residfp != nullptr && values) {
         const SidInfo& info = engine.info();
         std::array<ChipModel, 3> chips{};
-        const unsigned count = std::min<unsigned>(engine.installedSIDs(), chips.size());
+        const unsigned count = std::min(engine.installedSIDs(), static_cast<unsigned>(chips.size()));
         for (unsigned i = 0; i < count; ++i) {
             chips[i] = info.sidModel(i) == SidTuneInfo::SIDMODEL_8580 ? ChipModel::Mos8580
                                                                       : ChipModel::Mos6581;

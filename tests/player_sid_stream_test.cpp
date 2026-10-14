@@ -52,18 +52,14 @@ using sidout::SidStream;
 // so a render depends on how much was rendered before it. With the index back at 0 it
 // repeats itself bit for bit (engines_write_tee_test.cpp has the same, and explains the
 // explicit instantiation that reaches the private members).
-template <typename Tag, auto member>
-struct Expose {
-    friend auto exposed(Tag) { return member; }
+void (*resetNoiseIndex)(reSIDfp::FilterModelConfig&) = nullptr;
+template <auto noise, auto index>
+struct ExposeNoiseIndex {
+    static void reset(reSIDfp::FilterModelConfig& model) { (model.*noise).*index = 0; }
+    static inline const bool exposed = (resetNoiseIndex = &reset, true);
 };
-struct NoiseTag {
-    friend auto exposed(NoiseTag);
-};
-struct NoiseIndexTag {
-    friend auto exposed(NoiseIndexTag);
-};
-template struct Expose<NoiseTag, &reSIDfp::FilterModelConfig::rnd>;
-template struct Expose<NoiseIndexTag, &reSIDfp::FilterModelConfig::Randomnoise::index>;
+template struct ExposeNoiseIndex<&reSIDfp::FilterModelConfig::rnd,
+                                 &reSIDfp::FilterModelConfig::Randomnoise::index>;
 
 void resetResidfpNoise()
 {
@@ -72,7 +68,7 @@ void resetResidfpNoise()
         reSIDfp::FilterModelConfig8580::getInstance(),
     };
     for (reSIDfp::FilterModelConfig* model : models) {
-        (model->*exposed(NoiseTag{})).*exposed(NoiseIndexTag{}) = 0;
+        resetNoiseIndex(*model);
     }
 }
 
@@ -563,7 +559,12 @@ TEST_CASE("Player sends a Begin and the tune's writes, with clocks around them")
     const auto data = makeSweepPsid();
     player.setEngineSettings(resid());
 
-    CHECK(r.tap.clock() == SidClock{});
+    // No epoch yet. The render thread may have published already (it does once a loop from
+    // the attach on), so the clock's host time isn't looked at.
+    const SidClock idle = r.tap.clock();
+    CHECK(idle.epoch == 0);
+    CHECK_FALSE(idle.running);
+    CHECK(idle.cycle == 0);
     player.load(data);
     REQUIRE(sink.waitForFrames(rate * 2));
     const std::uint16_t delay = player.snapshot().tune->powerOnDelay;

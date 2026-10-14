@@ -31,16 +31,21 @@ constexpr std::uint8_t volumeRegister = 0x18;
 
 // c64sid::reset(volume) is protected, and a WriteTeeEmu may call it on itself only, not on
 // the chip it wraps. The public reset() would do while libsidplayfp passes nothing but its
-// own volume, 15, but it would hide any other. A using-declaration makes the name public
-// here, and the pointer to it is a pointer to c64sid's member, so the call is virtual.
+// own volume, 15, but it would hide any other. A class derived from c64sid may name the
+// member through itself, and the pointer to it is a pointer to c64sid's member, so the call
+// is virtual. In a member function rather than through a using-declaration: MSVC 19.44
+// can't pick the overload from a using-declared name (C2440).
 struct ResetAccess : libsidplayfp::c64sid {
-    using libsidplayfp::c64sid::reset;
+    static void call(libsidplayfp::c64sid& chip, std::uint8_t volume)
+    {
+        void (libsidplayfp::c64sid::*member)(std::uint8_t) = &ResetAccess::reset;
+        (chip.*member)(volume);
+    }
 };
 
 void resetChip(sidemu& chip, std::uint8_t volume)
 {
-    void (libsidplayfp::c64sid::*reset)(std::uint8_t) = &ResetAccess::reset;
-    (chip.*reset)(volume);
+    ResetAccess::call(chip, volume);
 }
 
 class WriteTeeEmu;

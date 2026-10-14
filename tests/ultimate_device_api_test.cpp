@@ -302,7 +302,8 @@ TEST_CASE("ultimate REST: no device, and cancelled")
         FakeUltimate server({});
         port = server.port();
     }
-    auto api = ultimate::makeRestApi({"127.0.0.1", port, ""}, fast, nullptr);
+    // Windows retries a refused SYN on loopback for about 2 s before it gives up.
+    auto api = ultimate::makeRestApi({"127.0.0.1", port, ""}, {5000ms, 2000ms}, nullptr);
     ultimate::ApiResult result = api->info();
     CHECK_FALSE(result.ok());
     CHECK(result.failure == http::Failure::Connect);

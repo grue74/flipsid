@@ -11,10 +11,18 @@ add_library(flipsid_warnings INTERFACE)
 add_library(flipsid::warnings ALIAS flipsid_warnings)
 
 if(MSVC)
+    # Off, because the other compilers' sets have nothing like them and the code is written
+    # to those:
+    # - C4127 (conditional expression is constant): a constexpr switch in an if.
+    # - C4702 (unreachable code): the ++ of a loop that returns on its first element.
     target_compile_options(flipsid_warnings INTERFACE
         /W4
+        /wd4127
+        /wd4702
         "$<$<COMPILE_LANGUAGE:CXX>:/permissive->"
     )
+    # fopen(), getenv() and the like are the portable calls, not "unsafe" ones (C4996).
+    target_compile_definitions(flipsid_warnings INTERFACE _CRT_SECURE_NO_WARNINGS)
     if(FLIPSID_WARNINGS_AS_ERRORS)
         target_compile_options(flipsid_warnings INTERFACE /WX)
     endif()

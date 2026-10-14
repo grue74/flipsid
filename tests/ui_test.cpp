@@ -856,6 +856,15 @@ TEST_CASE("ui: the Output panel's devices: every control has a tooltip")
     CHECK_FALSE(last->ultimateDevices);
 }
 
+// A frame's text so far, from ImGui's own log capture. ImGui ends its lines with CR LF on
+// Windows (IM_NEWLINE); the tests look for LF.
+std::string loggedText()
+{
+    std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    std::erase(text, '\r');
+    return text;
+}
+
 // What a frame draws as text, by ImGui's own log capture.
 std::string drawnText(HeadlessImGui& imgui, MainWindow& window, const PlayerSnapshot& player,
                       const OutputView& output)
@@ -864,7 +873,7 @@ std::string drawnText(HeadlessImGui& imgui, MainWindow& window, const PlayerSnap
     ImGui::NewFrame();
     ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
     window.draw(player, output, {}, {}, {});
-    const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+    const std::string text = loggedText();
     ImGui::LogFinish();
     ImGui::Render();
     (void)imgui;
@@ -984,7 +993,7 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
         ImGui::NewFrame();
         ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
         const Commands commands = window.draw(snapshot, output, {}, {}, profiles);
-        text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        text = loggedText();
         ImGui::LogFinish();
         ImGui::Render();
         if (commands.usbSidPlayOn) {
@@ -1559,7 +1568,7 @@ TEST_CASE("ui: a HardSID row's Play on buttons: Auto and each fitted socket (#33
         ImGui::NewFrame();
         ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
         const Commands commands = window.draw(snapshot, output, {}, {}, ProfilesView{});
-        text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        text = loggedText();
         ImGui::LogFinish();
         ImGui::Render();
         if (commands.usbSidPlayOn) {
@@ -1732,7 +1741,7 @@ TEST_CASE("ui: the HardSID editor: the defaults per kind of tune (#334)")
         ImGui::NewFrame();
         ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
         const Commands commands = window.draw(snapshot, output, {}, {}, ProfilesView{});
-        text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        text = loggedText();
         ImGui::LogFinish();
         ImGui::Render();
         if (commands.usbSidDevices) {

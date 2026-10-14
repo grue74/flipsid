@@ -55,7 +55,7 @@ SocketPlan planSockets(std::span<const SidModel> chips, const SocketChips& socke
         if (preferred != nullptr) {
             // The default's other sockets, in its order: the set of chips the user picked
             // for this kind of tune stays together as far as it can.
-            const auto* in = std::find(preferred->begin(), preferred->begin() + count, fixed);
+            const auto in = std::find(preferred->begin(), preferred->begin() + count, fixed);
             const std::size_t skipped =
                 in != preferred->begin() + count ? static_cast<std::size_t>(in - preferred->begin()) : 0;
             plan.sockets[0] = fixed;
