@@ -80,12 +80,12 @@ TEST_CASE("theme file: a few base colours are a whole theme")
     CHECK(theme->name == "Green");
     CHECK(theme->author == "Someone");
     CHECK(sameColor(theme->base[static_cast<int>(BaseColor::Accent)], *parseHexColor("#20e000")));
-    // What it leaves out is the built-in theme's.
+    // What it leaves out is the template's.
     CHECK(sameColor(theme->base[static_cast<int>(BaseColor::Error)],
-                    builtinTheme().base[static_cast<int>(BaseColor::Error)]));
-    CHECK(theme->fonts == builtinTheme().fonts);
-    CHECK(theme->metrics[*findMetric("rounding.frame")].x == builtinTheme().metrics[*findMetric("rounding.frame")].x);
-    // Nothing set: every colour follows its base, none of the built-in theme's own.
+                    themeTemplate().base[static_cast<int>(BaseColor::Error)]));
+    CHECK(theme->fonts == themeTemplate().fonts);
+    CHECK(theme->metrics[*findMetric("rounding.frame")].x == themeTemplate().metrics[*findMetric("rounding.frame")].x);
+    // Nothing set: every colour follows its base, none of the template's own.
     CHECK(std::ranges::none_of(theme->overrides, [](const auto& c) { return c.has_value(); }));
     const ThemeColors colors = resolveColors(*theme);
     CHECK(sameColor(colors[colorToken(ImGuiCol_WindowBg)], *parseHexColor("#051107")));
@@ -146,7 +146,7 @@ TEST_CASE("theme file: bad values are notes, and the rest still loads")
     CHECK(theme->name == "Bad");
     CHECK(sameColor(theme->base[static_cast<int>(BaseColor::Text)], *parseHexColor("#eeeeee")));
     CHECK(sameColor(theme->base[static_cast<int>(BaseColor::Accent)],
-                    builtinTheme().base[static_cast<int>(BaseColor::Accent)]));
+                    themeTemplate().base[static_cast<int>(BaseColor::Accent)]));
     for (const char* part : {"base.accent", "base.sparkle", "colors.no.such.token", "colors.button",
                              "fonts.text.file", "fonts.text.size", "fonts.heading.file",
                              "fonts.mono.builtin", "fonts.fancy", "banner", "metrics.rounding.frame",
@@ -155,9 +155,37 @@ TEST_CASE("theme file: bad values are notes, and the rest still loads")
         CHECK(anyNoteMentions(notes, part));
     }
     // Files outside the theme's folder aren't taken.
-    CHECK(theme->fonts == builtinTheme().fonts);
+    CHECK(theme->fonts == themeTemplate().fonts);
     CHECK(theme->banner.empty());
-    CHECK(sameMetrics(theme->metrics, builtinTheme().metrics));
+    CHECK(sameMetrics(theme->metrics, themeTemplate().metrics));
+}
+
+TEST_CASE("theme file: the built-in theme is what the Graphite theme file was")
+{
+    // assets/themes/graphite/theme.json, before it became the built-in theme (2026-10-15).
+    std::vector<std::string> notes;
+    const auto graphite = parseTheme(R"({
+        "schema": 1,
+        "name": "Graphite",
+        "author": "flipSID",
+        "base": {
+            "background": "#0e0f11", "surface": "#17191c", "text": "#e6e8eb", "accent": "#3d8bfd",
+            "highlight": "#6ee7c8", "warning": "#f5b83d", "error": "#f26b5e"
+        },
+        "metrics": {"rounding.window": 6, "rounding.frame": 4, "rounding.tab": 4, "rounding.popup": 6}
+    })", notes);
+    REQUIRE(graphite);
+    CHECK(notes.empty());
+    const Theme& builtin = builtinTheme();
+    CHECK(builtin.name == "flipSID");
+    const ThemeColors a = resolveColors(*graphite);
+    const ThemeColors b = resolveColors(builtin);
+    for (int i = 0; i < colorCount; ++i) {
+        CAPTURE(colorTokens()[i].name);
+        CHECK(sameColor(a[i], b[i]));
+    }
+    CHECK(graphite->fonts == builtin.fonts);
+    CHECK(sameMetrics(graphite->metrics, builtin.metrics));
 }
 
 TEST_CASE("theme file: what isn't a theme")
@@ -171,7 +199,7 @@ TEST_CASE("theme file: what isn't a theme")
 
 TEST_CASE("theme file: written and read back, the same theme")
 {
-    Theme theme = builtinTheme();
+    Theme theme = themeTemplate();
     theme.name = "Round trip";
     theme.author = "Tests";
     theme.base[static_cast<int>(BaseColor::Accent)] = *parseHexColor("#fc990a");

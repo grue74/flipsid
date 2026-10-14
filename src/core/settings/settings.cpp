@@ -449,7 +449,8 @@ bool parseSettings(std::string_view text, SettingsRead& read)
         s.bannerEdgeToEdge = *value;
     }
     if (const auto value = ui.string("theme")) {
-        s.theme = *value;
+        // Graphite became the built-in theme (2026-10-15): the same look, no folder.
+        s.theme = *value == "graphite" ? std::string() : *value;
     }
     readEnum(ui, "themeBanner", themeBannerNames, s.themeBanner);
     if (const auto value = ui.string("themeBannerAccepted")) {

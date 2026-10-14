@@ -185,9 +185,9 @@ TEST_CASE("theme: overrides win over derived colours")
     }
 }
 
-TEST_CASE("theme: the built-in theme is the M1 look")
+TEST_CASE("theme: the template theme files are read on top of is the M1 look")
 {
-    const ThemeColors colors = resolveColors(builtinTheme());
+    const ThemeColors colors = resolveColors(themeTemplate());
     CHECK(sameColor(colors[colorToken(ImGuiCol_WindowBg)], ImVec4(0.105f, 0.109f, 0.118f, 1.0f)));
     CHECK(sameColor(colors[colorToken(ImGuiCol_Text)], ImVec4(0.90f, 0.91f, 0.92f, 1.0f)));
     CHECK(sameColor(colors[colorToken(Color::Background)], ImVec4(0.075f, 0.078f, 0.086f, 1.0f)));

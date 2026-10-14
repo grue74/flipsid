@@ -3949,11 +3949,16 @@ not yet by the user)
   4.5 with the text: all of them scale down together toward the surface, so a bright
   accent under light text (Alumni's `#20e000`) stays a tint and hovered/active stay
   apart. ImPlot's tokens derive to "auto" (ImPlot's own from ImGui's colours).
-- The M1 look reproduced as the compiled-in theme ("flipSID M1": its base colours plus
-  overrides for what ImGui's dark style doesn't derive), checked by a pixel diff of
-  before/after screenshots (only the seek position and the load % differed). It's the
-  fallback until the default is picked; then the picked one is compiled in instead and
-  M1 goes.
+- The default, compiled in, is **"flipSID"**: what was the Graphite theme file (the
+  user's pick of the four candidates, 2026-10-15). It is the first in View > Theme, what a
+  missing theme becomes, and what New… starts from. A saved `"graphite"` setting reads as
+  it. A test checks that the old Graphite file and the built-in theme resolve to the
+  same colours, fonts and metrics.
+- The M1 look ("flipSID M1": ImGui's dark style, its base colours plus overrides for
+  what ImGui's dark style doesn't derive) is no longer a theme. It stays as the template
+  that theme files are read on top of and saved against (`themeTemplate()`), so the
+  other themes and the user's own keep their fonts and metrics (M1's roundings 4/3/3/4,
+  not Graphite's 6/4/4/6).
 - `ui/theme_file.h`: `theme.json` as in the header's example: `base`, `colors` (token
   overrides, `#rrggbb` or `#rrggbbaa`), `fonts` (`file` and/or `builtin`, `size` 6–96),
   `banner`, `metrics` (0–64; pairs as `[x, y]`). Paths must stay inside the folder (no
@@ -3979,9 +3984,10 @@ not yet by the user)
   Fonts (built-in fonts and the folder's TTF/OTF files, size), Banner (the folder's
   PNG/BMP files) and Metrics. Closing with unsaved changes asks Save / Discard / Cancel;
   View > Theme can't switch while there are some.
-- Built-in themes in `assets/themes/`: four default candidates on the built-in fonts,
-  dark **Graphite**, **Basic Blue** (C64 blue-violet, the display as the C64's screen)
-  and **SID Chip** (charcoal, gold, a red LED display), and light **Paper**; plus **Alumni**
+- Built-in themes in `assets/themes/`: three of the four default candidates, on the
+  built-in fonts: dark **Basic Blue** (C64 blue-violet, the display as the C64's screen)
+  and **SID Chip** (charcoal, gold, a red LED display), and light **Paper**. The fourth,
+  dark Graphite, became the compiled-in default (2026-10-15). Plus **Alumni**
   (Silkscreen headings, JetBrains Mono text, square corners, framed controls) and
   **ZOO 2026** (dark: black, deep-blue controls, orange marks, cyan display; IBM Plex
   Sans/Mono, Sixtyfour as the effect font, square corners). Of the six candidates first
@@ -7461,9 +7467,9 @@ most worth a look. Each names the section with the details.
   the look at legality on home, workplace and public networks. **[OPEN]**
   **[PROPOSED]**
 - Assembly64 (§8): ask its maintainers for a client id, or leave it out? **[OPEN]**
-- Themes (§5.8): which of the four candidates (Graphite, Basic Blue, SID Chip, Paper)
-  becomes the default, and whether the ZOO organisers allow shipping their banner
-  artwork and ZOO Pixel. **[OPEN]**
+- Themes (§5.8): whether the ZOO organisers allow shipping their banner artwork and ZOO
+  Pixel. **[OPEN]** (The default is decided: Graphite, as the built-in "flipSID",
+  2026-10-15.)
 - Settings directory named `flipSID`, and the log's format and launch-time rotation
   (§4.5). **[PROPOSED]**
 - The M1 window: ImGui's dark style with neutral greys, the default panel layout, and

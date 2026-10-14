@@ -203,8 +203,8 @@ std::optional<Theme> parseTheme(std::string_view text, std::vector<std::string>&
         return std::nullopt;
     }
 
-    Theme theme = builtinTheme();
-    // Its colours come from its own base: the built-in theme's overrides would hide them.
+    Theme theme = themeTemplate();
+    // Its colours come from its own base: the template's overrides would hide them.
     theme.overrides = {};
     theme.folder.clear();
     theme.banner.clear();
@@ -251,7 +251,7 @@ std::optional<Theme> parseTheme(std::string_view text, std::vector<std::string>&
 
 std::string serializeTheme(const Theme& theme)
 {
-    const Theme& builtin = builtinTheme();
+    const Theme& builtin = themeTemplate();
     json::MutDoc doc(yyjson_mut_doc_new(nullptr));
     yyjson_mut_val* rootValue = yyjson_mut_obj(doc.get());
     yyjson_mut_doc_set_root(doc.get(), rootValue);

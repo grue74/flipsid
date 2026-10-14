@@ -3,11 +3,12 @@
 A folder each, with its `theme.json` and the files it names (DESIGN §5.8). They ship as
 files beside the app (macOS: `Contents/Resources/themes/`; elsewhere `themes/` next to the
 executable), so a distributor can leave any of them out. Re-run CMake after adding a file.
+The default theme, "flipSID", is compiled in and has no folder here.
 
 | Folder | Theme | Fonts |
 |---|---|---|
-| `graphite`, `basic-blue`, `sid-chip` | Dark default candidates | built-in |
-| `paper` | Light default candidate | built-in |
+| `basic-blue`, `sid-chip` | Dark | built-in |
+| `paper` | Light | built-in |
 | `alumni` | Alumni (green phosphor), after terwiz50.tervala.net | Silkscreen, JetBrains Mono (built-in) |
 | `zoo-2026` | ZOO 2026 (Hard Day's Ware), after partyman.zooparty.org | IBM Plex Sans and Mono, Sixtyfour |
 

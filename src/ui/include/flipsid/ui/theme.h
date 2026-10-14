@@ -144,8 +144,12 @@ ThemeColors deriveColors(const BaseColors& base);
 // The derived colours with the theme's overrides on top.
 ThemeColors resolveColors(const Theme& theme);
 
-// The theme compiled into flipSID: what a theme falls back to for anything it leaves out.
+// The theme compiled into flipSID, the default: the first in the list, and what a
+// missing theme becomes.
 const Theme& builtinTheme();
+// What a theme file is read on top of, for anything it leaves out (the M1 look's fonts,
+// metrics and colours); a theme is saved as what differs from it. Not a theme to pick.
+const Theme& themeTemplate();
 
 // The theme the UI draws with.
 const Theme& currentTheme();

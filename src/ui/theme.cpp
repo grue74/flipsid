@@ -2,6 +2,7 @@
 
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/theme.h>
+#include <flipsid/ui/theme_file.h>
 
 #include <implot.h>
 
@@ -220,8 +221,8 @@ float readableReach(ImVec4 surface, ImVec4 accent, ImVec4 text, float most, floa
 }
 
 // What ImGui's style looked like before themes (M1): ImGui's dark style with neutral
-// greys and its blue accents. The built-in theme reproduces it until a new default is
-// picked (#274).
+// greys and its blue accents. Theme files are read on top of it (themeTemplate()), so
+// the themes made for it keep their look whatever the default is.
 ImGuiStyle m1Style()
 {
     ImGuiStyle style;
@@ -252,11 +253,9 @@ ImGuiStyle m1Style()
     return style;
 }
 
-Theme makeBuiltinTheme()
+Theme makeTemplate()
 {
     Theme theme;
-    theme.name = "flipSID M1";
-    theme.author = "flipSID";
     const ImGuiStyle style = m1Style();
     theme.base = {
         style.Colors[ImGuiCol_DockingEmptyBg],
@@ -294,6 +293,25 @@ Theme makeBuiltinTheme()
     for (int i = 0; i < metricCount; ++i) {
         theme.metrics[i] = readMetric(style, metricTable[i].member);
     }
+    return theme;
+}
+
+// The default (the user's pick of the candidates, 2026-10-15, #274): what was the
+// Graphite theme file, its colours all from its base.
+Theme makeBuiltinTheme()
+{
+    Theme theme = themeTemplate();
+    theme.name = "flipSID";
+    theme.author = "flipSID";
+    // Read as the file read them, to the same floats.
+    const auto hex = [](std::string_view text) { return *parseHexColor(text); };
+    theme.base = {hex("#0e0f11"), hex("#17191c"), hex("#e6e8eb"), hex("#3d8bfd"),
+                  hex("#6ee7c8"), hex("#f5b83d"), hex("#f26b5e")};
+    theme.overrides = {};
+    theme.metrics[*findMetric("rounding.window")] = ImVec2(6.0f, 0.0f);
+    theme.metrics[*findMetric("rounding.frame")] = ImVec2(4.0f, 0.0f);
+    theme.metrics[*findMetric("rounding.tab")] = ImVec2(4.0f, 0.0f);
+    theme.metrics[*findMetric("rounding.popup")] = ImVec2(6.0f, 0.0f);
     return theme;
 }
 
@@ -510,6 +528,12 @@ ThemeColors resolveColors(const Theme& theme)
         }
     }
     return colors;
+}
+
+const Theme& themeTemplate()
+{
+    static const Theme theme = makeTemplate();
+    return theme;
 }
 
 const Theme& builtinTheme()

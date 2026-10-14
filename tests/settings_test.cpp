@@ -770,6 +770,9 @@ TEST_CASE("settings: the theme and its banner choice")
     const SettingsRead bad = parse(R"({"schema": 1, "ui": {"themeBanner": "sometimes"}})");
     CHECK(bad.settings.themeBanner == ThemeBanner::Ask);
     CHECK_FALSE(bad.notes.empty());
+
+    // Graphite is the built-in theme now: no folder of its own.
+    CHECK(parse(R"({"schema": 1, "ui": {"theme": "graphite"}})").settings.theme.empty());
 }
 
 TEST_CASE("settings: members this version doesn't know are kept when saving")
