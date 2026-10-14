@@ -14,8 +14,10 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <exception>
 #include <mutex>
@@ -26,10 +28,6 @@ namespace flipsid {
 namespace {
 
 using Clock = ui::FrameScheduler::Clock;
-
-// How often the window's progress is redrawn while a job runs: the updater announces a
-// new phase and the end, not the megabytes and files between them.
-constexpr auto hvscPollInterval = std::chrono::milliseconds(250);
 
 std::int64_t unixNow()
 {
@@ -255,18 +253,29 @@ void App::updateHvsc()
         }
         scheduler_.requestFrame();
     }
-    if (job.state == hvsc::Updater::State::Idle) {
-        hvscPollAt_.reset();
-    } else if (const auto now = Clock::now(); !hvscPollAt_ || now >= *hvscPollAt_) {
-        // One poll outstanding at a time, however often the loop comes by. A hidden
-        // window draws none of them; the end still wakes the loop.
-        hvscPollAt_ = now + hvscPollInterval;
-        scheduler_.requestFrameAt(*hvscPollAt_);
-    }
+    // The frames that show its progress come from scheduleProgressFrames().
     if (job.finished != hvscJobsSeen_) {
         hvscJobsSeen_ = job.finished;
         takeHvscJob(job);
     }
+}
+
+void App::scheduleProgressFrames(Clock::time_point now)
+{
+    // Neither the updater nor the library's scan announces its megabytes and files, so
+    // while either runs each frame asks for the next, at the rate a playing tune redraws
+    // (the user, 2026-10-14). Asked for after the frame, as the player's are: asked for
+    // before it, a frame that started just after the deadline took it, and the loop slept
+    // until the next input, so the bars stood still for seconds (seen on Windows). A
+    // hidden window draws no frames; the job's end still wakes the loop.
+    const bool updating = hvscUpdater_ && hvscUpdater_->snapshot().state != hvsc::Updater::State::Idle;
+    const bool scanning = library_ && libraryStatus_.activity != library::LibraryActivity::Idle;
+    if (!updating && !scanning) {
+        return;
+    }
+    const auto interval = std::chrono::duration_cast<Clock::duration>(std::chrono::seconds(1)) /
+                          std::max<std::uint32_t>(settings_.playingFps, 1);
+    scheduler_.requestFrameAt(now + interval);
 }
 
 void App::takeHvscJob(const hvsc::Updater::Snapshot& job)

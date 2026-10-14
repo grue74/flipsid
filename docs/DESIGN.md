@@ -1253,7 +1253,7 @@ Release, stripped, in bytes:
 | macOS universal | **5,499,368 (x86_64 2,874,512 + arm64 2,615,784), over 5 MB** | – | not measured |
 | Linux aarch64, GCC 10 | 3,684,256 | 3,725,224 | 4,553,080 (+828 KB) |
 | Windows x86_64, MinGW-w64 GCC 12 `-O3`, runtime DLLs not included | 4,248,576; +1.06 MB with `-static` (earlier build) | 4,306,432 | **5,454,336 (+1.15 MB), over 5 MB** |
-| Windows x86_64, MSVC 19.44 `/MT` `/O2` | – | – | not measured; **5,711,872 on 2026-10-13 (`76f99a9` plus #350), over 5 MB** |
+| Windows x86_64, MSVC 19.44 `/MT` `/O2` | – | – | not measured; **5,711,872 on 2026-10-13 (`76f99a9` plus #350), over 5 MB; 6,065,664 (+353,792) on 2026-10-14 with the HVSC UI (#181), the first that links libarchive and liblzma** |
 
 - **What M2 added** (macOS arm64):
   - The settings store and ROMs: +227 KB (2,665,784 → 2,898,360). yyjson is 137 KB of
@@ -3583,7 +3583,8 @@ In M1 (measured 2026-09, Mac mini M2, macOS 26, Release unless noted):
   frames are capped at the display's rate. No animations exist yet, so the animation-rate
   setting isn't built (the seek bar moves once a second, §5).
 - **M2 added**: a frame every 250 ms while the library is busy (scan progress, polled only
-  then); a frame when the library, a filter or a search has new results (their threads
+  then; since 2026-10-14 at the "Display refresh" rate, asked for after each frame, as an
+  HVSC update's: see §8.1's UI); a frame when the library, a filter or a search has new results (their threads
   wake the loop); and the settings save 1 s after the last change, timed by the event
   loop's wait, so an idle app still sleeps. A search's throttle asks for at most 10
   searches a second while typing (§5.4). Measured idle: 13 frames in 26 s including
@@ -6737,7 +6738,7 @@ above don't say is the assistant's choice and **[PROPOSED]**; the list for revie
 | The worker | `hvsc/updater.h`, `hvsc::Updater` | One job at a time on its own thread (a check or an update); a mutex-guarded `Snapshot`; `onChange` on state and phase changes and at the end only. `releaseCheckDue()` is there too |
 | The window and the dialog | `ui/hvsc_window.h`, `ui::HvscWindow` | Pure ImGui: an `HvscView` of texts and numbers in, `HvscCommands` out. `flipsid::ui` doesn't link `flipsid::hvsc` |
 | The policy | `apps/flipsid/hvsc_view.h` (in `flipsid_cli`) | No SDL: when the dialog is due, what is at a folder, the folder checks, the view from the settings and a snapshot. Unit-tested (`hvsc_view_test.cpp`) |
-| The glue | `apps/flipsid/app_hvsc.cpp` | Owns the updater, polls it every 250 ms while it is busy, applies a finished job |
+| The glue | `apps/flipsid/app_hvsc.cpp` | Owns the updater, redraws its progress while it is busy (below), applies a finished job |
 
 *Settings* (`settings.json`, a new `hvsc` group, `schema` still 1; §4.5): `source`
 (`null`: `http://hvsc.brona.dk/HVSC`; no widget, decision 4), `checkReleases`,
@@ -6824,6 +6825,14 @@ its content, Escape closes it)
   release…", with Cancel, and "HVSC: starting" in the status bar; the last try's result
   is off the screen while a new one runs. **Closing the window doesn't stop the job**;
   the status bar shows it. **[PROPOSED]**
+- **Progress frames** (2026-10-14, Windows): the updater announces phases and the end,
+  not the megabytes and files, so while it runs (or the library scans) each frame asks
+  for the next at the "Display refresh" rate, 15 a second by default (the user: the bars
+  move at the rate a playing tune redraws). They're asked for after the frame, as the
+  player's are. The 250 ms poll asked before it: a frame that started just after the
+  deadline took it, the loop slept until the next input, and the bars stood still for
+  seconds (seen on Windows 11 with an alternative of this UI, kept on the branch
+  `hvsc-wizard-alt`; the library's progress line had the same flaw).
 - **Afterwards**: "HVSC #85 is installed: 61,324 files." and the three lists (folded
   when long), or what failed. A cancel is said in the normal colour, with the note that
   the download goes on from there. With Settings' own Songlengths.md5 or STIL.txt set,
@@ -7453,7 +7462,8 @@ most worth a look. Each names the section with the details.
   (+1.06 MB, over budget) (§2.2). **[OPEN]**
 - Windows: built with MSVC and run on Windows 11 (#350, §2.2). Still to try by hand: the
   dialogs and panels, a HardSID 4U (#314), Windows 10, a machine without Visual Studio.
-- The MSVC exe is 5.71 MB, over the 5 MB target (§2.5). **[OPEN]**
+- The MSVC exe is 6.07 MB (5.71 MB before the HVSC UI linked libarchive), over the 5 MB
+  target (§2.5). **[OPEN]**
 - MSVC runtime linked statically (`/MT`) (§2.2, §10). **[PROPOSED]**
 - Toolchain minimums: GCC 10, Clang with libstdc++ 10 or libc++, MSVC 19.29, AppleClang
   from Xcode 13 (§2.2). **[PROPOSED]**
