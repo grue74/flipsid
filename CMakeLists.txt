@@ -21,6 +21,12 @@ endif()
 if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
+# Release builds are compiled with debug info too (/Zi here, -g below), which the shipped
+# binary leaves out and the release package keeps beside itself (flipsid_configure_app,
+# DESIGN §2.2): a tester's crash report can then be read against the very build.
+if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo,Release>:ProgramDatabase>")
+endif()
 
 project(flipsid
     VERSION 0.1.0
@@ -28,6 +34,10 @@ project(flipsid
     HOMEPAGE_URL "https://gitlab.com/dahliazone/c64/flipsid"
     LANGUAGES C CXX
 )
+if(NOT MSVC)
+    string(APPEND CMAKE_C_FLAGS_RELEASE " -g")
+    string(APPEND CMAKE_CXX_FLAGS_RELEASE " -g")
+endif()
 
 option(FLIPSID_BUILD_TESTS "Build the unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(FLIPSID_WARNINGS_AS_ERRORS "Treat warnings in flipSID's own code as errors" OFF)

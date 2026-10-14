@@ -5,6 +5,7 @@
 include(flipsid_embed)
 
 add_library(flipsid_ui STATIC
+    about_window.cpp
     browser_panel.cpp
     browser_tree.cpp
     context.cpp

@@ -39,6 +39,7 @@
 #include <flipsid/profiles/resolve.h>
 #include <flipsid/settings/settings.h>
 #include <flipsid/sidout/sid_out_service.h>
+#include <flipsid/ui/about_window.h>
 #include <flipsid/ui/frame_scheduler.h>
 #include <flipsid/ui/hvsc_window.h>
 #include <flipsid/ui/main_window.h>
@@ -396,6 +397,9 @@ private:
     // "Display refresh" rate, for their progress.
     void scheduleProgressFrames(ui::FrameScheduler::TimePoint now);
     ui::HvscView hvscView();
+    // Help > About flipSID...: the version, the build and where the log is.
+    ui::AboutView aboutView() const;
+    void applyAboutCommands(const ui::AboutCommands& c);
     void applyHvscCommands(const ui::HvscCommands& commands);
     void openHvscWindow();
     // Reads what is at the settings' HVSC folder on a thread of its own (HvscFacts): a
@@ -510,6 +514,7 @@ private:
     // The current theme's entry in themes_ (the built-in one's when it's gone).
     ui::ThemeEntry currentThemeEntry() const;
     ui::ThemeEditor themeEditor_;
+    ui::AboutWindow aboutWindow_; // Help > About flipSID...
     std::vector<ui::ThemeEntry> themes_;
     std::string themeBannerPath_; // the current theme's banner (UTF-8); empty: none
     bool useThemeBanner_ = false; // shown instead of flipSID's own
@@ -666,7 +671,7 @@ private:
     // from 0), entrylength:<row>:<ms> (its own length there, 0 for none),
     // entrychip:<row>:<6581|8580|0> and tunechip:<row>:<6581|8580|0> (the chip it's played
     // as there, or its tune's everywhere), tunelength:<row>:<ms> (that row's song everywhere,
-    // 0 for none), settings (open the window), forever
+    // 0 for none), settings (open the window), about (Help > About), forever
     // (toggle play forever), browserfilter:<text> (the Browser's filter), reveal:<HVSC
     // path> (select a tune in the Browser), play:<HVSC path>, search:<text> (as if typed),
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or

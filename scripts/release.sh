@@ -21,8 +21,10 @@
 #   3. Packages it with cmake/package_release.cmake into build/dist/:
 #      flipSID-<version>[-g<commit>]-<platform>.zip and its .sha256. The zip holds the app
 #      (with roms/ and themes/ beside it, or inside flipSID.app), README.txt, COPYING,
-#      licenses/ and source/ (the commit's source as a zip). A build of the tag
-#      v<version> is named by the version alone.
+#      licenses/ and source/ (the commit's source as a zip, and the GPL and LGPL
+#      libraries'). Beside it, -symbols.zip has the app's debug symbols (.dSYM, .pdb or
+#      .debug): keep it with the release to read crash reports, don't hand it out. A
+#      build of the tag v<version> is named by the version alone.
 #
 # Windows: the Visual Studio environment is set up as scripts/run.sh does: from a
 # developer prompt (cl.exe on PATH) as it is, otherwise through vswhere and vcvars64.bat.

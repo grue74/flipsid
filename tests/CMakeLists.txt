@@ -66,6 +66,7 @@ add_executable(flipsid_tests
     ui_search_test.cpp
     ui_settings_test.cpp
     ui_browser_tree_test.cpp
+    ui_about_test.cpp
     ui_hvsc_test.cpp
     ui_library_hvsc_test.cpp
     ui_library_panels_test.cpp

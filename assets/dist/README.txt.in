@@ -138,6 +138,15 @@ Problems and source code
 Report problems at https://gitlab.com/dahliazone/c64/flipsid/-/issues,
 with the log file (see above) if you can.
 
+If flipSID crashes, please say what you were doing and send:
+
+  - the log: logs/flipsid.log in the settings folder above, and
+    flipsid.log.1 too if flipSID was started again since (Help > About
+    flipSID... has a button that opens the folder);
+  - on macOS, the crash report as well: the newest flipSID-<date>.ips in
+    ~/Library/Logs/DiagnosticReports (in Finder: Go > Go to Folder...).
+    It's also behind "Report..." in the dialog macOS shows.
+
 source/ has flipSID's own source code for this build, and in
 source/libraries/ the source of the GPL and LGPL libraries in it, at
 the commits it was built from. All the libraries are pinned git clones,

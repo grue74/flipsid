@@ -3,6 +3,7 @@
 #include "app.h"
 #include "app_menu.h"
 #include "file_dialogs.h"
+#include "reveal.h"
 #include "window_sheet.h"
 
 #include <flipsid/engines/chip_presets.h>
@@ -49,6 +50,29 @@
 
 namespace flipsid {
 namespace {
+
+// What Help > About shows, and the log's first line: the version, the build, the
+// libraries it says, and the log beside the settings in `pref` (empty without them).
+ui::AboutView aboutViewFor(const std::string& pref)
+{
+    ui::AboutView view;
+    view.version = versionString;
+#ifdef NDEBUG
+    view.build = "release";
+#else
+    view.build = "debug";
+#endif
+    const int sdl = SDL_GetVersion();
+    view.libraries = "SDL " + std::to_string(SDL_VERSIONNUM_MAJOR(sdl)) + "." +
+                     std::to_string(SDL_VERSIONNUM_MINOR(sdl)) + "." +
+                     std::to_string(SDL_VERSIONNUM_MICRO(sdl)) + ", Dear ImGui " + ImGui::GetVersion();
+    view.platform = SDL_GetPlatform();
+    if (!pref.empty()) {
+        view.settingsFolder = pref;
+        view.logFile = pref + "logs/flipsid.log";
+    }
+    return view;
+}
 
 using Clock = ui::FrameScheduler::Clock;
 using std::chrono::milliseconds;
@@ -436,15 +460,7 @@ int App::run(const CommandLine& commandLine)
     }
     SDL_SetLogOutputFunction(routeSdlLog, nullptr);
 
-    const int sdl = SDL_GetVersion();
-    logInfo("flipSID %s (%s build), SDL %d.%d.%d, Dear ImGui %s, %s", versionString,
-#ifdef NDEBUG
-            "release",
-#else
-            "debug",
-#endif
-            SDL_VERSIONNUM_MAJOR(sdl), SDL_VERSIONNUM_MINOR(sdl), SDL_VERSIONNUM_MICRO(sdl),
-            ImGui::GetVersion(), SDL_GetPlatform());
+    logInfo("%s", ui::versionLine(aboutViewFor(pref)).c_str());
     if (pref.empty()) {
         logWarn("no settings directory (%s): the window layout won't be saved", SDL_GetError());
     } else {
@@ -1631,6 +1647,8 @@ void App::runDebugAction()
                                                 mainWindow_.selection());
     } else if (action == "settings") {
         commands.openSettings = true;
+    } else if (action == "about") {
+        commands.openAbout = true;
     } else if (runHvscDebugAction(action, commands)) {
         // The HVSC window's and the first start's (app_hvsc.cpp).
     } else if (action.starts_with("theme:")) {
@@ -1974,6 +1992,7 @@ void App::renderFrame()
     const ui::SettingsEdits settingsEdits =
         settingsWindow_.draw(settings_, settingsStatus(snapshot));
     const ui::ThemeEditorCommands themeEdits = themeEditor_.draw();
+    const ui::AboutCommands aboutCommands = aboutWindow_.draw(aboutView());
     // After the others: the first start's question waits for their popups.
     const ui::HvscCommands hvscCommands = hvscWindow_.draw(hvsc);
     ImGui::Render();
@@ -2015,8 +2034,25 @@ void App::renderFrame()
     applyCommands(commands, snapshot);
     applySettingsEdits(settingsEdits, snapshot);
     applyThemeEdits(themeEdits);
+    applyAboutCommands(aboutCommands);
     applyHvscCommands(hvscCommands);
     notePanels();
+}
+
+ui::AboutView App::aboutView() const
+{
+    return aboutViewFor(prefDir_);
+}
+
+void App::applyAboutCommands(const ui::AboutCommands& c)
+{
+    std::string error;
+    if (c.openFolder && !openInFileManager(pathFromUtf8(*c.openFolder), error)) {
+        logError("couldn't open %s in the file manager: %s", c.openFolder->c_str(), error.c_str());
+    }
+    if (c.reveal && !revealInFileManager(pathFromUtf8(*c.reveal), error)) {
+        logError("couldn't show %s in the file manager: %s", c.reveal->c_str(), error.c_str());
+    }
 }
 
 void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
@@ -2040,6 +2076,18 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     if (c.openHvsc) {
         openHvscWindow();
+    }
+    if (c.openAbout) {
+        aboutWindow_.open();
+        scheduler_.requestFrame();
+    }
+    if (c.openLogFolder) {
+        const ui::AboutView about = aboutView();
+        if (!about.logFile.empty()) {
+            ui::AboutCommands open;
+            open.openFolder = utf8FromPath(pathFromUtf8(about.logFile).parent_path());
+            applyAboutCommands(open);
+        }
     }
     if (c.openFirstStart) {
         if (hvscUpdater_ && hvscUpdater_->snapshot().job == hvsc::Updater::Job::Update) {

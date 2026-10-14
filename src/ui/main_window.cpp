@@ -2,6 +2,7 @@
 
 #include "widgets.h"
 
+#include <flipsid/ui/about_window.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
@@ -573,7 +574,8 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
     const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
     const bool form = (focused != nullptr && focused->RootWindow != nullptr &&
                        (std::strcmp(focused->RootWindow->Name, settingsWindowName) == 0 ||
-                        std::strcmp(focused->RootWindow->Name, hvscWindowName) == 0)) ||
+                        std::strcmp(focused->RootWindow->Name, hvscWindowName) == 0 ||
+                        std::strcmp(focused->RootWindow->Name, aboutWindowName) == 0)) ||
                       ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
     // Tab goes round the lists and their filter boxes, from a filter box being typed in too.
     // The key itself is claimed (not a shortcut's route), or ImGui's navigation would take
@@ -759,6 +761,16 @@ void MainWindow::drawMenuBar(Commands& commands)
         if (ImGui::MenuItem("Reset Layout")) {
             resetLayout_ = true;
         }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Help")) {
+        if (ImGui::MenuItem("About flipSID\xE2\x80\xA6")) {
+            commands.openAbout = true;
+        }
+        if (ImGui::MenuItem("Open Log Folder")) {
+            commands.openLogFolder = true;
+        }
+        ImGui::SetItemTooltip("For a problem report: the log of this run and of the one before");
         ImGui::EndMenu();
     }
 #ifndef NDEBUG

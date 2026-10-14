@@ -450,6 +450,22 @@ recording feature (§8) will need.
     The permissive ones (SDL3, ImGui, ImPlot, miniaudio, yyjson, libebur128, libarchive,
     liblzma) are named by their pins only: all of them would add about 36 MB zipped,
     SDL3 alone 17 MB.
+  - **Debug symbols beside the package** (user decision, 2026-10-15): Release is
+    compiled with debug info (`-g`, MSVC `/Zi`), and `flipsid_configure_app` splits it
+    off so the app ships as stripped as before: macOS `dsymutil` to
+    `flipSID.app.dSYM`, then `strip -S` and an ad-hoc `codesign` (strip breaks the
+    linker's signature); Windows `/DEBUG /PDBALTPATH:%_PDB%` with `/OPT:REF /OPT:ICF`
+    writes `flipsid.pdb`; Linux/MinGW `objcopy --only-keep-debug` to `flipsid.debug`,
+    `strip --strip-all` and a `.gnu_debuglink`. The packager zips it as
+    `<name>-symbols.zip` beside the zip, not in it: kept with the release, not handed out.
+    Measured on macOS arm64: the app 5,085,008 bytes (+5 KB, the full signature), no
+    build paths in it, the `.dSYM` 54 MB with the same UUID, and `atos` turns an address
+    into `flipsid::App::requestQuit(bool) (app_ultimate.cpp:272)`. Windows and Linux are
+    written, not run.
+  - **Crashes** (2026-10-15): README.txt asks for the log (and `.log.1`), and on macOS
+    the newest `flipSID-<date>.ips` in `~/Library/Logs/DiagnosticReports`; Help > About
+    opens the log folder. A handler of our own (a minidump on Windows, a backtrace in the
+    log elsewhere) is #360.
   - **First start on an unsigned build** (user decision, 2026-10-15): README.txt says
     what to do. macOS: "is damaged" means the missing signature (the bundle has only the
     linker's ad-hoc signature, no `_CodeSignature` seal), and `xattr -cr flipSID.app`
@@ -3255,6 +3271,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1). Since #151 also "Play through this computer" and the list of Ultimate devices (§7.1). Since #309 that list is "Output devices" and holds USB SID devices too (§7.3). Since #334 a HardSID row has a **Play on** line of toggle buttons (`Auto`, `6581 (Socket 1)`, ... one per fitted socket, the current one held down; the labels' form since #342), and its editor a folded **Defaults** section: the SIDs that 6581, 8580, 2SID and 3SID tunes play on while Play on is Auto (§7.3, "Play on in the row and the defaults as built") |
 | Status bar | State; one item per active output, in this order (since #333, see below): the emulation's profile, each active Ultimate, each ticked HardSID entry; "No audio device" (#297); underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB. Until #333 the emulation's item read profile · chips · clock · engine and a sample rate item followed it |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
+| About window (2026-10-15) | Help > About flipSID… (Help also has Open Log Folder): the version and build (release or debug), what it's built with (SDL, Dear ImGui), the platform, and the log file and settings folder as paths that open in the file manager; **Open Log Folder** (this run's flipsid.log and the one before's .1), **Copy Version** (the log's first line, for a report) and Close. Floating, sized to its content, Esc closes it, and it keeps the player's keys while focused like the Settings and HVSC windows. For testers' reports until the crash handler (#360) [PROPOSED] |
 
 **Engine panel tooltips** (the user, 2026-10-07: "for every parameter please write good
 descriptions on hover what they are") **[PROPOSED]**:

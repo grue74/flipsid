@@ -67,15 +67,26 @@ endfunction()
 # For executables we ship. Outside Debug the linker drops unreferenced code and data and
 # unused shared-library references; Release and MinSizeRel also strip symbols.
 # RelWithDebInfo keeps its symbols for profiling and crash analysis.
+#
+# Release is compiled with debug info (CMakeLists.txt), and its symbols go to a file beside
+# the app instead, which the release package keeps next to its zip (DESIGN §2.2): macOS
+# flipSID.app.dSYM, Windows flipsid.pdb, elsewhere flipsid.debug. The app itself is as
+# stripped as before.
 function(flipsid_configure_app target)
     flipsid_configure_target(${target})
     set(optimized "$<NOT:$<CONFIG:Debug>>")
     set(shipping "$<CONFIG:Release,MinSizeRel>")
+    set(splitSymbols FALSE)
+    if(CMAKE_BUILD_TYPE STREQUAL "Release")
+        set(splitSymbols TRUE)
+    endif()
     if(MSVC)
         # Only for the shipping configs: RelWithDebInfo links /INCREMENTAL, which /OPT:ICF
-        # overrides with a warning. Release links without /DEBUG, so it has no symbols to
-        # strip (no PDB is written).
-        target_link_options(${target} PRIVATE "$<${shipping}:/OPT:REF;/OPT:ICF>")
+        # overrides with a warning. /DEBUG writes the PDB beside the exe; /OPT:REF and
+        # /OPT:ICF keep the exe what it was without it, and /PDBALTPATH keeps the build
+        # machine's path out of it.
+        target_link_options(${target} PRIVATE "$<${shipping}:/OPT:REF;/OPT:ICF>"
+            "$<$<CONFIG:Release>:/DEBUG;/PDBALTPATH:%_PDB%>")
     elseif(APPLE)
         # An executable exports every default-visibility global, and ld64 keeps exported
         # symbols as dead-strip roots, so the empty export list is what lets -dead_strip
@@ -86,11 +97,41 @@ function(flipsid_configure_app target)
             "$<${optimized}:-Wl,-dead_strip;-Wl,-dead_strip_dylibs;-Wl,-exported_symbols_list,/dev/null>")
         # -x drops the (now all local) symbols and -S any debug info, so the linker's
         # output needs no separate strip, which would also have to redo the ad-hoc
-        # signature arm64 needs.
-        target_link_options(${target} PRIVATE "$<${shipping}:-Wl,-x;-Wl,-S>")
+        # signature arm64 needs. Release keeps the debug map (-S after dsymutil instead).
+        target_link_options(${target} PRIVATE "$<${shipping}:-Wl,-x>" "$<$<CONFIG:MinSizeRel>:-Wl,-S>")
+        if(splitSymbols)
+            get_target_property(bundle ${target} MACOSX_BUNDLE)
+            if(bundle)
+                set(dsym "$<TARGET_BUNDLE_DIR:${target}>.dSYM")
+            else()
+                set(dsym "$<TARGET_FILE:${target}>.dSYM")
+            endif()
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND dsymutil "$<TARGET_FILE:${target}>" -o "${dsym}"
+                COMMAND strip -S "$<TARGET_FILE:${target}>"
+                COMMAND codesign --force --sign - "$<TARGET_FILE:${target}>"
+                COMMENT "Symbols of ${target} to its .dSYM"
+                VERBATIM)
+        else()
+            target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:-Wl,-S>")
+        endif()
     else()
         target_link_options(${target} PRIVATE
             "$<${optimized}:-Wl,--gc-sections;-Wl,--as-needed>"
-            "$<${shipping}:-s>")
+            "$<$<CONFIG:MinSizeRel>:-s>")
+        if(splitSymbols AND CMAKE_OBJCOPY AND CMAKE_STRIP)
+            # The debug link names the .debug file, for gdb to find it beside the app.
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "$<TARGET_FILE_NAME:${target}>"
+                        "$<TARGET_FILE_BASE_NAME:${target}>.debug"
+                COMMAND "${CMAKE_STRIP}" --strip-all "$<TARGET_FILE_NAME:${target}>"
+                COMMAND "${CMAKE_OBJCOPY}" "--add-gnu-debuglink=$<TARGET_FILE_BASE_NAME:${target}>.debug"
+                        "$<TARGET_FILE_NAME:${target}>"
+                WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>"
+                COMMENT "Symbols of ${target} to its .debug file"
+                VERBATIM)
+        else()
+            target_link_options(${target} PRIVATE "$<$<CONFIG:Release>:-s>")
+        endif()
     endif()
 endfunction()

@@ -167,6 +167,8 @@ struct Commands {
     std::optional<ExportPlaylist> exportPlaylist;
     bool openSettings = false; // show the Settings window
     bool openHvsc = false; // show the HVSC window (File > HVSC..., the status bar's item)
+    bool openAbout = false; // Help > About flipSID...
+    bool openLogFolder = false; // Help > Open Log Folder
     // Ask "Where are your SID files?" again (the empty Browser's button; hvsc_window.h).
     bool openFirstStart = false;
     bool quit = false;

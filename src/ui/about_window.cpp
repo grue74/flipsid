@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "widgets.h"
+#include <flipsid/common/file_io.h>
+#include <flipsid/ui/about_window.h>
+#include <flipsid/ui/fonts.h>
+#include <imgui.h>
+
+#include <string>
+
+namespace flipsid::ui {
+
+std::string versionLine(const AboutView& view)
+{
+    std::string line = "flipSID " + view.version + " (" + view.build + " build)";
+    if (!view.libraries.empty()) {
+        line += ", " + view.libraries;
+    }
+    if (!view.platform.empty()) {
+        line += ", " + view.platform;
+    }
+    return line;
+}
+
+void AboutWindow::open()
+{
+    open_ = true;
+    focus_ = true;
+}
+
+AboutCommands AboutWindow::draw(const AboutView& view)
+{
+    AboutCommands commands;
+    if (!open_) {
+        return commands;
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (focus_) {
+        ImGui::SetNextWindowFocus();
+        focus_ = false;
+    }
+    constexpr ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize;
+    if (!ImGui::Begin(aboutWindowName, &open_, flags)) {
+        ImGui::End();
+        return commands;
+    }
+    // Escape closes it, as the Settings and HVSC windows do.
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::Shortcut(ImGuiKey_Escape)) {
+        open_ = false;
+    }
+    const float width = ImGui::GetFontSize() * 30.0f;
+    const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+
+    ImGui::PushFont(fonts().heading, fonts().titleSize);
+    ImGui::TextUnformatted("flipSID");
+    ImGui::PopFont();
+    ImGui::Text("Version %s (%s build)", view.version.c_str(), view.build.c_str());
+    widgets::wrappedText("A small, fast player for Commodore 64 SID music. Free software under the "
+                         "GNU General Public License, version 2 or later.",
+                         width, ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    ImGui::Spacing();
+
+    if (ImGui::BeginTable("##about", 2, ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("label");
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+        const auto row = [](const char* label) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            widgets::textDim(label);
+            ImGui::TableNextColumn();
+        };
+        row("Built with");
+        ImGui::TextUnformatted(view.libraries.c_str());
+        row("Platform");
+        ImGui::TextUnformatted(view.platform.c_str());
+        if (!view.logFile.empty()) {
+            row("Log");
+            if (widgets::pathText("log", view.logFile, widgets::PathKind::File, width, dim)) {
+                commands.reveal = view.logFile;
+            }
+        }
+        if (!view.settingsFolder.empty()) {
+            row("Settings");
+            if (widgets::pathText("settings", view.settingsFolder, widgets::PathKind::Folder, width, dim)) {
+                commands.openFolder = view.settingsFolder;
+            }
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Spacing();
+
+    // A crash or a problem report wants the log, and which build it came from.
+    ImGui::BeginDisabled(view.logFile.empty());
+    if (ImGui::Button("Open Log Folder")) {
+        commands.openFolder = fileio::utf8FromPath(fileio::pathFromUtf8(view.logFile).parent_path());
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("The log of this run (flipsid.log) and of the one before (flipsid.log.1)");
+    ImGui::SameLine();
+    if (ImGui::Button("Copy Version")) {
+        ImGui::SetClipboardText(versionLine(view).c_str());
+    }
+    ImGui::SetItemTooltip("%s", versionLine(view).c_str());
+    ImGui::SameLine();
+    if (ImGui::Button("Close")) {
+        open_ = false;
+    }
+    ImGui::End();
+    return commands;
+}
+
+} // namespace flipsid::ui

@@ -11,7 +11,9 @@
 # and fonts' own license files, and an index of them) and source/ (git archive of the
 # commit, so the GPL's source goes with every copy, and in source/libraries/ the pinned
 # clones of the GPL and LGPL libraries the app is built from). A .sha256 file is written
-# beside it.
+# beside it, and <name>-symbols.zip with the app's debug symbols (flipSID.app.dSYM,
+# flipsid.pdb or flipsid.debug, which the Release build writes beside the app): not for
+# users, but kept with the release so a crash report from it can be read.
 #
 # The source zip has to be the source of the binary, so a tree with uncommitted changes to
 # tracked files is refused; ALLOW_DIRTY=ON packages it anyway, with the changes in the
@@ -81,13 +83,26 @@ string(TIMESTAMP date "%Y-%m-%d")
 
 set(stage "${OUT_DIR}/${name}")
 set(zip "${OUT_DIR}/${name}.zip")
-file(REMOVE_RECURSE "${stage}" "${zip}" "${zip}.sha256")
+set(symbolsStage "${OUT_DIR}/${name}-symbols")
+set(symbolsZip "${OUT_DIR}/${name}-symbols.zip")
+file(REMOVE_RECURSE "${stage}" "${zip}" "${zip}.sha256" "${symbolsStage}" "${symbolsZip}")
 file(MAKE_DIRECTORY "${stage}/licenses" "${stage}/source/libraries")
 message(STATUS "package_release: ${name} from ${BUILD_DIR}")
 
 # --- The app ---------------------------------------------------------------------------
 
 set(appDir "${BUILD_DIR}/apps/flipsid")
+if(PLATFORM MATCHES "^macos")
+    set(symbols "${appDir}/flipSID.app.dSYM")
+elseif(PLATFORM MATCHES "^windows")
+    set(symbols "${appDir}/flipsid.pdb")
+else()
+    set(symbols "${appDir}/flipsid.debug")
+endif()
+if(NOT EXISTS "${symbols}")
+    message(FATAL_ERROR "package_release: no ${symbols}: a Release build writes it beside the "
+                        "app (cmake/flipsid_options.cmake); build the preset again")
+endif()
 if(PLATFORM MATCHES "^macos")
     if(NOT IS_DIRECTORY "${appDir}/flipSID.app")
         message(FATAL_ERROR "package_release: no ${appDir}/flipSID.app: build the preset first")
@@ -306,6 +321,16 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${zip}" --format=zip "${na
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "package_release: making ${zip} failed")
 endif()
+# The symbols, beside the package: the same name with -symbols.
+file(MAKE_DIRECTORY "${symbolsStage}")
+file(COPY "${symbols}" DESTINATION "${symbolsStage}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${symbolsZip}" --format=zip "${name}-symbols"
+    WORKING_DIRECTORY "${OUT_DIR}" RESULT_VARIABLE result)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "package_release: making ${symbolsZip} failed")
+endif()
+file(REMOVE_RECURSE "${symbolsStage}")
+
 file(SHA256 "${zip}" sha)
 get_filename_component(zipName "${zip}" NAME)
 file(WRITE "${zip}.sha256" "${sha}  ${zipName}\n")
@@ -318,5 +343,7 @@ foreach(libZip IN LISTS libZips)
     math(EXPR libBytes "${libBytes} + ${bytes}")
 endforeach()
 message(STATUS "package_release: ${zip}")
+file(SIZE "${symbolsZip}" symbolsBytes)
 message(STATUS "package_release:   ${zipBytes} bytes (in it flipSID's source zip ${sourceBytes}, "
                "the libraries' ${libBytes}), sha256 ${sha}")
+message(STATUS "package_release: ${symbolsZip}, ${symbolsBytes} bytes (keep it; not for users)")
