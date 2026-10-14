@@ -2,10 +2,11 @@
 
 A small, fast, cross-platform (Windows, macOS, Linux) native player for Commodore 64 SID
 music, written in C++20. It plays through emulation (reSIDfp, reSID, resid-fp) and
-through real SID chips: Ultimate devices over the network and the HardSID 4U over USB.
+through real SID chips: Ultimate devices over the network and HardSID USB devices (the
+4U today; the UPlay and the Uno are recognised but not played yet).
 
 - Design, scope and decisions: [`docs/DESIGN.md`](docs/DESIGN.md).
-- HardSID 4U support: [`docs/hardsid-usb.md`](docs/hardsid-usb.md).
+- HardSID USB support (the 4U): [`docs/hardsid-usb.md`](docs/hardsid-usb.md).
 - License: GPL-2.0-or-later, see [`COPYING`](COPYING).
 
 ## Special thanks

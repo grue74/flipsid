@@ -2467,6 +2467,34 @@ Asked for by the user; the details below are **[PROPOSED]**.
   Duplicates takes them out, the first of each staying. **Cmd/Ctrl+A** selects every
   shown row. With a
   filter only Liked Songs' matching songs show there.
+- **Total length** (#348, user request 2026-10-13; not built). The status line also says
+  how long the playlist is: "452 entries · 1 d 2 h 13 min 5 s · 3 without a length ·
+  3 duplicates".
+  - Each entry's length by the usual order: the entry's override, then the collection's
+    override, then HVSC's Songlengths (§4.3).
+  - An entry with no length set isn't counted, and the line warns: "3 without a
+    length", in the warning colour.
+  - Units from years down to seconds: the biggest one that applies, then every smaller
+    one for accuracy ("13 min 5 s", "2 d 4 h 13 min 5 s").
+  - Recalculated when the playlist's contents change, when a length override is made
+    (the entry's or the collection's) and when the songlengths are reloaded. More often
+    is fine, but never every frame.
+  - **[PROPOSED]**, to settle while building: a month is 30 days and a year 365;
+    duplicates count each time; with a filter on, which total shows.
+- **Files from outside the collection** (#351, user report 2026-10-13; not built). A
+  dropped file that isn't in the collection plays and shows grey, which stays. Three
+  things change:
+  - **Tune Info**: it shows nothing for such a file today. A file whose MD5 the
+    collection knows gets the collection's Tune Info (lengths, STIL); one it doesn't
+    know gets what the file says (header, MD5, path) and a line that it isn't in the
+    collection.
+  - **Speed**: a drop is slow. Measure first; the rows should appear at once and the
+    details fill in from a background thread.
+  - **Import**: an optional "Import to collection…" copies such files into the
+    collection and repoints the entries. A drop alone copies nothing. **[PROPOSED]**: a
+    folder of the user's own at the collection's top, which an HVSC update keeps
+    (§8.1); a file the collection already has isn't copied, the entry points at the
+    collection's tune.
 - **Add to**: every tune, folder, liked song and search result menu has an "Add to"
   submenu with each playlist (Liked Songs aside: that's Like) and New Playlist (a new one
   with them, opened); the playlist rows' menu has it too (copies). The older "Add to
@@ -3018,6 +3046,28 @@ HVSC MD5 + subtune like everything else (§4.1): play count, first played, last 
 - #184 (rating, and play count as shown in Tune Info) uses the same file.
 - Tunes played on an Ultimate device count the same.
 
+**Play statistics** (#343, user request 2026-10-12): totals on top of the history, kept
+on this computer only.
+
+- As asked: a setting "Collect play statistics", **on by default**; a separate "Delete
+  statistics…" button that warns first that the data is wiped and can't be recovered; a
+  file in user data (§4.5), JSON with a `schema` version.
+- What is counted: plays per tune (MD5 + subtune), listening time, plays per artist (a
+  tune with several authors counts for each), plays per chip (6581 or 8580; a multi-SID
+  tune counts for each of its chips).
+- Per week, month and year too, for "this week you listened for 3 h 20 min" and "last
+  year your favourite artist was Rob Hubbard".
+- **[PROPOSED]** A play is the "heard" rule above (30 s of real playback, or the end of
+  a shorter tune): one rule for both. A rewind inside a tune adds no second play.
+- **[PROPOSED]** Listening time is the playback time measured, with parts heard again
+  after a rewind, without pauses and fast-forward; not the tune's default length, which
+  is wrong for skipped and looping tunes.
+- **[PROPOSED]** Stored per day (local date); weeks, months and years are summed from
+  the days.
+- **[OPEN]** How the author field is split and what "<?>" counts as; the header's chip
+  or the chip it was played as; one file with the history or its own; where it shows (a
+  Statistics window); the file's size after a year, to be measured.
+
 ## 5. UI
 
 Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
@@ -3556,6 +3606,14 @@ The modes as built (#153, 2026-10-03) **[PROPOSED]**:
   the Browser's selected folder (the whole collection when nothing is selected), the
   search results or the playlist, whichever panel has the focus. With the play history
   (§4.7) an "unheard only" option.
+  - Asked for again on 2026-10-12 as a "discover" button. Which subtune the pick plays
+    is **[OPEN]**: a random one among those that aren't sound effects or jingles (#330,
+    §4.3), or the tune's start song.
+  - **Random playlist** (#338, user request 2026-10-12): the same pick made many times
+    into a normal playlist, narrowed by the search's filters (§5.4), e.g. "50 random
+    1986 Hubbard tunes". A one-shot snapshot, unlike a smart playlist (#263, §8), which
+    would re-roll. Where it lives (an action in the search or a dialog of its own), the
+    count or playing time, and the subtune question above are **[OPEN]**.
 
 ### 5.3 Tune info viewer (v1)
 
@@ -4171,6 +4229,15 @@ firmware, the TCP command socket on port 64. As an output target, the player:
   Stereo, output mode, LEDs) but no filter curves. The SID player's autoconfig
   overwrites the chip's mode register on each start, so flipSID would have to re-apply
   them after `runners:sidplay` (not verified by ear) **[OPEN]**.
+- **The whole SID setup, shown and perhaps set** (#340, user request 2026-10-12)
+  **[OPEN]**: one view in the device control window of every SID source (socket 1 and
+  2, UltiSID 1 and 2): what it is, enabled or not, its address, model and mixer level.
+  - Beyond #275 (detected socket chips) and #276 (FPGASID): the UltiSIDs' own settings,
+    the socket settings a real 6581 or 8580 uses, and SID addressing as one table.
+    Their item names and ranges aren't inventoried yet.
+  - On the 1541 Ultimate-II+ too, which starts with an inventory: nothing was run on a
+    cartridge yet.
+  - Read-only first, editing second. Changes stay in memory, as everywhere here.
 
 The REST API is inventoried in [ultimate-rest-api.md](ultimate-rest-api.md) (2026-10-07):
 every call in firmware 3.15a, the version it appeared in, and which are Ultimate 64 only.
@@ -4266,13 +4333,43 @@ A future feature (user request 2026-10-10) **[PROPOSED]**:
   the start delay without a cable (the idea in ultimate-rest-api.md).
 - **Not for recording**: that stays on an audio interface (§8), since the user doesn't
   trust the stream's quality. A wired network is expected; Wi-Fi drops packets.
+- **A wired network is required, not just expected** (tested 2026-10-12, U64 Elite,
+  3.15a, on Wi-Fi): `streams/audio:start` answers 500 "No Operational Network
+  Interface" and sends nothing. The "Listen on this computer" switch has to say "plug
+  in a network cable" for that answer. With a cable it is still untested
+  ([ultimate-rest-api.md](ultimate-rest-api.md), "Streams on Wi-Fi don't start").
 - To verify on the device: the packet format (unverified, from the Ultimate's
   documentation: a 2-byte sequence number and 192 stereo 16-bit samples per packet) and
   the sample rates (about 48 kHz, tied to the PAL or NTSC clock).
 
-### 7.3 USB SID devices: HardSID 4U (#261, #262, #291–#316, #329, #333, #334)
+**Future: finding devices on the network** (#339, user idea 2026-10-12) **[OPEN]**
+
+- A "Find devices" action that scans the computer's own subnet for Ultimates, so the
+  address needn't be typed.
+- **To investigate before anything is built**: how legal and how welcome such a scan is
+  on a home network, a workplace network and public Wi-Fi (computer-misuse laws,
+  acceptable-use policies, intrusion detection that blocks a scanning host); what
+  comparable apps do; and whether the firmware announces itself (mDNS, SSDP or a
+  broadcast answer; unverified), which would need no scan at all.
+- If built: only on a click, never in the background; only the own private subnet,
+  capped at a /24; a short-timeout call to the REST API's version on port 80; found
+  devices are offered, not added. **[PROPOSED]**
+
+### 7.3 USB SID devices: HardSID USB (#261, #262, #291–#316, #329, #333, #334)
 
 #### Scope and status
+
+**What "HardSID" means here** (user decision, 2026-10-12): the **HardSID USB** family,
+USB vendor id 0x6581, not the older ISA and PCI HardSID cards. Its three models:
+
+| Model | USB product id | SIDs | In flipSID |
+|---|---|---|---|
+| HardSID 4U | 0x8580 | 4 | Plays (this section) |
+| HardSID UPlay | 0x8581 | 2 | Recognised, reported "not supported yet" (#304) |
+| HardSID Uno | 0x8582 | 1 | Recognised, reported "not supported yet" (#304) |
+
+Where this document says "HardSID" or "the unit" without a model, it means the 4U, the
+only one built and tested.
 
 A **[PROPOSED]** design, planned on 2026-10-10 from source reading, one USB capture and
 two reviews. What is marked "user decision, 2026-10-10" is decided.
@@ -6245,9 +6342,41 @@ replay" isn't among them any more: the running gate does it in the first version
 
 - **Visuals** (§5.9): a live register panel (#285), per-voice scopes and meters (#169),
   and a spectrum analyser and oscilloscope of the mix (#286). Built on core/sidstate.
+- **Play statistics** (#343, §4.7): listening time, top artists and chips, per week,
+  month and year; a setting (on by default) and a delete button.
 - **Play history** (#287, §4.7): recently played, a heard counter, and filtering and
-  sorting by heard. **Surprise me** (#288, §5.2). **Typo-tolerant search** (#289, §5.4).
+  sorting by heard. **Surprise me** (#288, §5.2) and a **random playlist** with filters
+  (#338, §5.2). **Typo-tolerant search** (#289, §5.4).
 - **U64 audio streamed back** to the host (#290, §7.1).
+- **An Ultimate's SID setup, shown and configured** (#340, §7.1): UltiSIDs, FPGASID
+  and real SIDs, on the U64 and the 1541 Ultimate-II+. **[OPEN]**
+- **Mini player** (#346, user request 2026-10-12): a View menu item that swaps the
+  window between a small size (the top bar only) and the full one, with the dock
+  layout coming back untouched. What the small size shows, and staying on top, are
+  **[OPEN]**.
+- **Translations** (#347, user decision 2026-10-12): the UI in other languages, from
+  language files a user can add. The strings are literals today, and sentences built
+  from parts need templates; fonts and fixed widths to check. **[OPEN]**
+- **Looked at and left out** (user decisions 2026-10-12): Wake via WiFi (didn't work on the user's U64 Elite),
+  device config backup (no use case), "similar songs" (search, All by Author and the
+  filters cover it), a built-in user guide (the tooltips do that for now; the user test
+  will tell).
+- **Remote control** (#344, user idea 2026-10-12) **[OPEN]**: driving the desktop
+  flipSID from a phone or another computer. Two shapes: a local HTTP server with a small
+  web page, or a hosted service the player
+  connects out to.
+  - To decide first: which shape; security (off by default, local addresses only, a
+    pairing token, play controls but no settings); the protocol (our own JSON +
+    WebSocket, or an MPD-compatible one that existing phone clients speak).
+  - The hosted shape needs TLS, which flipSID doesn't have (§10): size to be measured.
+- **An Ultimate's own files in the Browser** (#345, user request 2026-10-12)
+  **[OPEN]**: browse the SIDs on the device's storage, play them in place or import
+  them. The REST API has no directory listing that we found (`:info` only; unverified
+  for folders), so listing and fetching probably need the device's FTP server.
+  Read-only on the device.
+- **Finding Ultimates on the network** (#339, §7.1): a subnet scan on a click, after a
+  look at where scanning is allowed and whether the devices announce themselves.
+  **[OPEN]**
 - **USB SID output**: a HardSID 4U as an output device, beside the Ultimates (#261,
   #262, §7.3).
 - **Assembly64 search and download**, an idea only (no task) **[OPEN]**: its API
@@ -7267,10 +7396,16 @@ most worth a look. Each names the section with the details.
   oscillator × envelope, or patch the engines for the filtered voices? **[OPEN]** The
   register panel's layout, the `$D418` sample channel as a fourth scope, and our own FFT.
   **[PROPOSED]**
+- Play statistics (§4.7, #343): what a play is (the "heard" rule), listening time as
+  measured playback, days as the stored period **[PROPOSED]**; the author split, which
+  chip counts, the file and the window **[OPEN]**.
 - Play history (§4.7, #287): heard after 30 s, Recently Played holding 100, one
-  `history.json`. Surprise me's sources (§5.2, #288). Fuzzy search's distances and its
+  `history.json`. Surprise me's sources (§5.2, #288); which subtune a random pick plays,
+  and the random playlist's place and size (#338), are **[OPEN]**. Fuzzy search's distances and its
   ranking below exact hits (§5.4, #289). **[PROPOSED]**
 - U64 audio streamed back (§7.1, #290): for listening and sync only, not recording.
+- Finding Ultimates by a subnet scan (§7.1, #339): whether to build it at all, pending
+  the look at legality on home, workplace and public networks. **[OPEN]**
   **[PROPOSED]**
 - Assembly64 (§8): ask its maintainers for a client id, or leave it out? **[OPEN]**
 - Themes (§5.8): which of the four candidates (Graphite, Basic Blue, SID Chip, Paper)
@@ -7657,7 +7792,9 @@ the user was away; each line is the assistant's choice.
   its register sequences go into a GPL-2.0-or-later binary? To settle before that task
   (#307). **[OPEN]**
 - USBSID-Pico: its driver is GPL-3.0-or-later; a driver of our own (#305), or leave it
-  out. **[OPEN]**
+  out. **[OPEN]** The reference for either is the device author's host driver,
+  <https://github.com/LouDnl/USBSID-Pico-driver> (user, 2026-10-13); its licence as it is
+  today wasn't re-checked.
 - Windows: whether the 4U has MS OS descriptors (without them Zadig is needed), and
   whether the vendor driver really fails on Windows 11 (unverified). Checked in #314.
   **[OPEN]**

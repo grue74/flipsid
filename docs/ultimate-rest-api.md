@@ -150,8 +150,22 @@ Nothing below has been run on a cartridge; "all" is from the source.
 | `PUT /v1/drives/<d>:set_mode` | `mode` | 3.11 | depends | 1541/1571/1581 |
 | `GET /v1/files/<path>:info` | – | 3.11 | all | size and extension; works on folders. Paths are per device (here `/USB1/`, `/Temp/`; `/Usb0` gave 404) |
 | `PUT /v1/files/<path>:create_d64/d71/d81/dnp` | `tracks`?, `diskname`? | 3.11 | all | new empty images (`dnp` needs `tracks`) |
-| `PUT /v1/streams/<s>:start` | `ip` | 3.11 | **U64** | `video`/`audio`/`debug` to `ip[:port]` (ports 11000–11002). Not compiled on cartridges (bare 404) |
+| `PUT /v1/streams/<s>:start` | `ip` | 3.11 | **U64** | `video`/`audio`/`debug` to `ip[:port]` (ports 11000–11002). Not compiled on cartridges (bare 404). **Needs the wired network**: on Wi-Fi it answers 500 `{"errors":["No Operational Network Interface"]}` and sends nothing (tested 2026-10-12, see below) |
 | `PUT /v1/streams/<s>:stop` | – | 3.11 | **U64** | as start |
+
+**Streams on Wi-Fi don't start** (tested 2026-10-12 on the Ultimate 64 Elite, firmware
+3.15a, reached over its Wi-Fi interface):
+
+- `PUT /v1/streams/audio:start?ip=<host>:11001` answered **500** with
+  `"No Operational Network Interface"`. No UDP packet arrived at the host in 4 s.
+  `:stop` afterwards answered 200.
+- The host's firewall was off, and the device answered `/v1/info` on the same address,
+  so the network itself worked.
+- Read from the error text, not from the firmware source: the stream uses the wired
+  Ethernet interface only. Not tested: the same call with a cable plugged in, the
+  `video` and `debug` streams, and whether a start from the device's own menu or the
+  port 64 command socket behaves the same.
+- For a client: treat this 500 as "plug in a network cable", not as a failure to retry.
 
 Changes by version: 3.11 has 46 calls, 3.12–3.14e 49 (`info`, `menu_button`, `measure`),
 3.15/3.15a 53 (`menu_screen`, `heap`, `input` GET/POST). Nothing was removed. 3.15a
