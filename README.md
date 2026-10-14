@@ -29,6 +29,9 @@ Human-designed, agent-built, human-tested.
 
 - Browses and searches the **High Voltage SID Collection**: title, author, released, path,
   STIL and the BUGlist, with filters and sortable columns.
+- **Downloads HVSC** for you on the first start, and updates it to a new release in
+  place, keeping your own folders beside it. An optional weekly check says when a new
+  release is out; nothing is downloaded without a click.
 - Song lengths from `Songlengths.md5`, with your own lengths on top.
 - Works without HVSC too, or with only `Songlengths.md5` and `STIL.txt`: open or drop any
   `.sid` file.
