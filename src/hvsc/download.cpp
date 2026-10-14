@@ -441,6 +441,38 @@ DownloadResult fetchText(std::string_view address, std::string& text, std::size_
     }
 }
 
+std::optional<std::uint64_t> remoteFileSize(std::string_view address, const http::CancelToken* cancel,
+                                            const http::Timeouts& timeouts)
+{
+    std::string error;
+    auto url = parseHttpUrl(address, error);
+    if (!url) {
+        return std::nullopt;
+    }
+    for (int redirects = 0;; ++redirects) {
+        http::Request request = requestFor(*url);
+        request.method = "HEAD";
+        const http::Response response = http::perform(request, timeouts, cancel);
+        if (!response.ok()) {
+            return std::nullopt;
+        }
+        if (isRedirect(response.status)) {
+            DownloadResult failure;
+            const auto next = redirects < maxRedirects ? redirectTarget(*url, response, failure) : std::nullopt;
+            if (!next) {
+                return std::nullopt;
+            }
+            url = next;
+            continue;
+        }
+        const http::Header* length = response.header("Content-Length");
+        if (response.status != 200 || length == nullptr) {
+            return std::nullopt;
+        }
+        return number(trimmed(length->value));
+    }
+}
+
 std::optional<int> parseHvscRelease(std::string_view text)
 {
     while (!text.empty()) {

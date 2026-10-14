@@ -1991,7 +1991,35 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     ImGui::SameLine();
     ImGui::TextUnformatted(nameOf(settings));
     stateLabel(device.state, device.problem);
+    // A test's result follows the state for a while (user request, 2026-10-12): "Ready ·
+    // Test: the unit answers". Where the panel is too narrow for it, it is the next line.
+    const ImVec4& noteColor = device.testFailed ? widgets::errorColor() : dim;
+    bool noteBelow = false;
+    if (!device.testNote.empty()) {
+        const std::string_view separator = device.state.empty() ? "" : "\xC2\xB7 "; // middle dot
+        const float width =
+            ImGui::CalcTextSize(separator.data(), separator.data() + separator.size()).x
+            + ImGui::CalcTextSize(device.testNote.data(),
+                                  device.testNote.data() + device.testNote.size()).x;
+        ImGui::SameLine();
+        noteBelow = ImGui::GetCursorScreenPos().x + width > ImGui::GetCurrentWindow()->WorkRect.Max.x;
+        if (noteBelow) {
+            ImGui::NewLine();
+        } else {
+            if (!separator.empty()) {
+                ImGui::TextDisabled("%s", "\xC2\xB7");
+                ImGui::SameLine();
+            }
+            ImGui::PushStyleColor(ImGuiCol_Text, noteColor);
+            ImGui::TextUnformatted(device.testNote.data(),
+                                   device.testNote.data() + device.testNote.size());
+            ImGui::PopStyleColor();
+        }
+    }
     ImGui::Indent();
+    if (noteBelow) {
+        textIn(noteColor, device.testNote);
+    }
     textDim(device.facts);
     if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
         editUsbSidDevice(settings);
@@ -2007,6 +2035,12 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     ImGui::EndDisabled();
     itemTooltip("Opens the unit and reads its status. Makes no sound and doesn't touch what "
                 "it plays.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Debug")) {
+        openUsbSidDebug(settings.id);
+    }
+    itemTooltip("Opens a window with everything the unit's driver reports, one value a line: "
+                "the clock, the queue, the drift and every counter. It can be docked.");
     ImGui::SameLine();
     if (ImGui::SmallButton("Remove") || (isSelected && deviceRemoveAsked_)) {
         ImGui::OpenPopup("##removeDevice");
@@ -2026,14 +2060,12 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     if (!device.plan.empty()) {
         textIn(dim, device.plan);
     }
-    if (!device.health.empty()) {
-        textIn(dim, device.health);
-    }
     for (const std::string& warning : device.warnings) {
         textIn(dim, warning);
     }
-    if (!device.test.empty()) {
-        textIn(device.testFailed ? widgets::errorColor() : dim, device.test);
+    // A clock measurement is long and ends in an offer: it keeps a line of its own.
+    if (!device.calibration.empty()) {
+        textIn(device.calibrationFailed ? widgets::errorColor() : dim, device.calibration);
     }
     // "Play on" (#334): a setting, so its buttons work whether or not the entry is ticked
     // or plays. With no socket fitted there is nothing to choose. Last in the row, under
@@ -2083,6 +2115,71 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     ImGui::Unindent();
 }
 
+void MainWindow::openUsbSidDebug(std::string id)
+{
+    usbSidDebug_ = std::move(id);
+    usbSidDebugFocus_ = true;
+    usbSidDebugHidden_.clear();
+}
+
+// A HardSID entry's Debug window (#342): what the SID-out service says of its unit, one
+// value a line. A tab after Output at first, and dockable like the Filter curves panel.
+void MainWindow::drawUsbSidDebug(const OutputView& output)
+{
+    if (usbSidDebug_.empty()) {
+        return;
+    }
+    const auto device = std::ranges::find_if(
+        output.usbSidDevices,
+        [&](const OutputView::UsbSidDevice& item) { return item.settings->id == usbSidDebug_; });
+    if (device == output.usbSidDevices.end()) {
+        // The entry was removed: its window goes with it.
+        usbSidDebug_.clear();
+        return;
+    }
+    // One id for every entry, so the window stays where it was put, and a renamed entry
+    // only changes the title.
+    const std::string title = std::string(nameOf(*device->settings)) + " (debug)"
+                              + usbSidDebugWindowId;
+    const float font = ImGui::GetFontSize();
+    // Its size while it floats: with no shown, docked Output panel, or once dragged out.
+    ImGui::SetNextWindowSize(ImVec2(font * 24.0f, font * 46.0f), ImGuiCond_FirstUseEver);
+    // The first time ever (no place in the ini file yet), a tab of the node that has the
+    // Output panel: appearing last, it comes after Output. Later the saved place decides.
+    // Not one of the layout's panels, or every saved layout would be rebuilt once for it.
+    // With Output closed it floats: a tab there would bring a hidden column back.
+    if (const ImGuiID node = showOutput_ ? widgets::dockNodeOf(outputPanelName) : 0) {
+        ImGui::SetNextWindowDockID(node, ImGuiCond_FirstUseEver);
+    }
+    if (usbSidDebugFocus_) {
+        // Only on the click: in front when it floats, the selected tab when it is docked.
+        ImGui::SetNextWindowFocus();
+        usbSidDebugFocus_ = false;
+    }
+    bool open = true;
+    if (ImGui::Begin(title.c_str(), &open)) {
+        if (ImGui::BeginTable("values", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg
+                                               | ImGuiTableFlags_ScrollY)) {
+            ImGui::TableSetupColumn("name");
+            ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+            for (const OutputView::UsbSidDevice::DebugValue& value : device->debug) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                widgets::textDim(value.name);
+                ImGui::TableNextColumn();
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextUnformatted(value.value.data(), value.value.data() + value.value.size());
+                ImGui::PopTextWrapPos();
+            }
+            ImGui::EndTable();
+        }
+    }
+    ImGui::End();
+    if (!open) {
+        usbSidDebug_.clear();
+    }
+}
+
 // The editor's "Defaults" (#334): per kind of tune the SIDs it plays on while "Play on" is
 // Auto, as a small table of combos under a header that is shut while nothing is set.
 void MainWindow::drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth)
@@ -2114,7 +2211,7 @@ void MainWindow::drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth)
     }
     // In UsbSidChip's order.
     const char* chipNames[] = {"Not used", "6581", "8580"};
-    const float combo = ImGui::GetFontSize() * 6.5f;
+    const float combo = ImGui::GetFontSize() * 9.5f; // "8580 (Socket 4)" and the arrow
     if (ImGui::BeginTable("usbSidDefaults", 4, ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableNextRow();
         for (int column = 1; column < 4; ++column) {
@@ -2134,10 +2231,11 @@ void MainWindow::drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth)
                 ImGui::TableNextColumn();
                 ImGui::PushID(static_cast<int>(sid));
                 const std::optional<std::size_t> now = usbSidDefaultSocket(edit, chosen[sid]);
+                // As the row's "Play on" buttons say a socket.
                 char preview[24] = "Auto";
                 if (now) {
-                    std::snprintf(preview, sizeof(preview), "[%zu] %s", *now + 1,
-                                  chipNames[static_cast<int>(edit.sockets[*now])]);
+                    std::snprintf(preview, sizeof(preview), "%s (Socket %zu)",
+                                  chipNames[static_cast<int>(edit.sockets[*now])], *now + 1);
                 } else if (!chosen[sid].empty()) {
                     std::snprintf(preview, sizeof(preview), "Not fitted");
                 }

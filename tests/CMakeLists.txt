@@ -66,6 +66,7 @@ add_executable(flipsid_tests
     ui_search_test.cpp
     ui_settings_test.cpp
     ui_browser_tree_test.cpp
+    ui_hvsc_test.cpp
     ui_library_hvsc_test.cpp
     ui_library_panels_test.cpp
     ui_playlist_m3u_test.cpp
@@ -90,6 +91,8 @@ add_executable(flipsid_tests
     hvsc_download_test.cpp
     hvsc_install_test.cpp
     hvsc_unpack_test.cpp
+    hvsc_updater_test.cpp
+    hvsc_view_test.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE

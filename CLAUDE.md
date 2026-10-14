@@ -12,7 +12,7 @@ DESIGN section before starting a task.
 - libsidplayfp **3.x** (reSIDfp) + **classic reSID 1.0** and Antti Lankila's original
   **resid-fp** (libsidplayfp 0.1.1, patched copies) through our own sidbuilders.
 - miniaudio for audio output/capture. **Not** SDL audio.
-- HardSID 4U output (DESIGN §7.3): IOKit directly on macOS, libusb 1.0.30 on Linux and
+- HardSID USB output (the 4U today; UPlay and Uno are #304; DESIGN §7.3): IOKit directly on macOS, libusb 1.0.30 on Linux and
   Windows. Never libusb on macOS: its interface claim panics the kernel there.
 - yyjson for JSON, libebur128 for loudness, libFLAC (recording), bundled `sidid.cfg`.
 - libarchive 3.8.9 (7z reader only) with liblzma from xz 5.8.4, for unpacking HVSC's

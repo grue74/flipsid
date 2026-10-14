@@ -1,5 +1,9 @@
-# HVSC collection (local copy, not part of the repo)
+# HVSC collection (local copy, not part of the repo), and what an update of it leaves
+# beside it while it runs or after a cancel (DESIGN §8.1)
 /C64Music/
+/C64Music.download/
+/C64Music.new/
+/C64Music.old*/
 
 # C64 KERNAL/BASIC/CHARGEN ROM images (copyrighted, user-supplied)
 /roms/

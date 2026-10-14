@@ -19,6 +19,7 @@
 #include <flipsid/settings/settings.h>
 #include <flipsid/ui/filter_curves_panel.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/hvsc_window.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/library_view.h>
 #include <flipsid/ui/playlist_panel.h>
@@ -80,8 +81,10 @@ struct OutputView {
         std::string_view message;             // why it failed or is in use
         std::span<const std::string> warnings;
         std::string_view plan;                // the tune's chips and their sockets
-        std::string_view health;              // the clock, the queue and the counters, while it plays
         std::string_view test;                // the last test, or the one running
+        // The same after the row's state, for a while after the result came: "Test: the
+        // unit answers". Empty for a clock measurement, which keeps its line.
+        std::string_view testNote;
         bool testFailed = false;
         bool testRunning = false;
         bool playing = false;                 // the unit plays a tune: no socket test
@@ -95,6 +98,9 @@ struct OutputView {
         // Its item on the status bar while it is ticked (DESIGN §5): "6581 on 4U socket
         // 1", or its state; empty for none. A click opens the "Play on" menu.
         std::string_view statusText;
+        // The tune plays on its unit. While a tune plays, only such an entry has its
+        // item; with nothing playing every ticked entry has one, with its state.
+        bool statusPlays = false;
         std::string_view statusTooltip;
         bool statusWarning = false;           // a SID on the other model, or not played
         bool statusProblem = false;           // failed, in use
@@ -103,11 +109,19 @@ struct OutputView {
         struct PlayOnChoice {
             std::uint8_t playOn = 0;          // UsbSidDeviceSettings::playOn
             std::string_view label;           // the menu's: "Socket 1: 6581, R4AR 3789"
-            std::string_view button;          // "Auto", "[1] 6581"
+            std::string_view button;          // "Auto", "6581 (Socket 1)"
             std::string_view tooltip;         // the button's
             bool current = false;
         };
         std::span<const PlayOnChoice> playOnChoices;
+        // The lines of its Debug window (#342), one value each: the state, the clock, the
+        // queue, the counters. Only filled for the entry MainWindow::usbSidDebugDevice()
+        // names, so a closed window costs nothing.
+        struct DebugValue {
+            std::string_view name;            // "Queue"
+            std::string_view value;           // "98 ms"
+        };
+        std::span<const DebugValue> debug;
     };
     std::span<const UsbSidDevice> usbSidDevices;
     // A device is an active output and pause and seek are off: an Ultimate can do neither,
@@ -152,6 +166,9 @@ struct Commands {
     };
     std::optional<ExportPlaylist> exportPlaylist;
     bool openSettings = false; // show the Settings window
+    bool openHvsc = false; // show the HVSC window (File > HVSC..., the status bar's item)
+    // Ask "Where are your SID files?" again (the empty Browser's button; hvsc_window.h).
+    bool openFirstStart = false;
     bool quit = false;
 
     bool playPause = false; // play when paused or stopped, pause when playing
@@ -323,10 +340,11 @@ struct Commands {
 class MainWindow {
 public:
     // notice: a message from the app for the status bar (e.g. "folders can't be opened
-    // yet"); empty for none.
+    // yet"); empty for none. hvsc: what the HVSC window shows too, for the status bar's
+    // item ("HVSC #86 is available", an update's progress).
     Commands draw(const PlayerSnapshot& player, const OutputView& output,
                   std::string_view notice = {}, const LibraryView& library = {},
-                  const ProfilesView& profiles = {});
+                  const ProfilesView& profiles = {}, const HvscView& hvsc = {});
 
     // Shows this profile in the Engine panel (one just made by Save as new).
     void editProfile(std::string id);
@@ -342,12 +360,18 @@ public:
     void openFilterCurves() { showFilterCurves_ = true; }
     // Brings the Output panel to the front of its tabs (a debug action).
     void showOutputPanel() { showOutput_ = true; focusOutput_ = true; }
+    // The default layout on the next frame, as View > Reset Layout asks for it.
+    void resetLayout() { resetLayout_ = true; }
     // The HardSID editor, as "Add device..." and a row's Edit open it (debug actions).
     void addUsbSidDevice();
     void editUsbSidDevice(const UsbSidDeviceSettings& device);
     // The status bar's "Play on" menu of this HardSID entry (by id), as a click on its
     // item opens it (a debug action).
     void openUsbSidPlayOnMenu(std::string id) { playOnMenuAsked_ = std::move(id); }
+    // The Debug window of this HardSID entry (by id), as its row's Debug button opens it
+    // and brings it in front, as a window or as its node's tab (a debug action), and the entry whose values the open window shows; empty: closed.
+    void openUsbSidDebug(std::string id);
+    const std::string& usbSidDebugDevice() const { return usbSidDebug_; }
     // The selected row of the Output panel's device list, by id; empty when none.
     const std::string& selectedOutputDevice() const { return deviceSelected_; }
 
@@ -371,7 +395,8 @@ public:
     void setPanelVisibility(const std::map<std::string, bool>& panels);
 
     // The two sides around the playlist, hidden and shown together (the top bar's
-    // buttons): the library's panels on the left, the info panels on the right.
+    // buttons): the library's panels on the left, the info panels on the right. A HardSID
+    // Debug window docked in the info column is part of that side while it is there.
     enum class Side { Library, Info };
     bool sideShown(Side side) const;
     void toggleSide(Side side);
@@ -412,7 +437,7 @@ private:
                          Commands& commands);
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                        std::string_view notice, const ProfilesView& profiles,
-                       Commands& commands);
+                       const HvscView& hvsc, Commands& commands);
     // The top bar, at `pos`, `size` big; its height is topBarHeight().
     float topBarHeight() const;
     void drawTopBar(const PlayerSnapshot& player, const LibraryView& library, const ImVec2& pos,
@@ -513,6 +538,7 @@ private:
     bool drawRemovePopup(const char* name);
     void drawUsbSidEditor(const OutputView& output, Commands& commands);
     void drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth);
+    void drawUsbSidDebug(const OutputView& output);
     std::string deviceSelected_;
     bool deviceScroll_ = false;        // bring the selected row into view
     std::size_t devicePageRows_ = 1;   // rows a page key moves by, from the last draw
@@ -529,6 +555,18 @@ private:
     bool usbSidEditIsNew_ = false;
     bool usbSidEditOpen_ = false; // open the popup on the next frame
     bool usbSidDefaultsFold_ = false; // set the editor's Defaults section open or shut once
+    // The entry the Debug window shows (#342), by id; empty: no window. One window, which
+    // follows the row whose Debug was clicked: one unit plays at a time. Not kept across
+    // restarts, and not one of the layout's panels: a tab after Output the first time,
+    // and where the user put it after that.
+    std::string usbSidDebug_;
+    bool usbSidDebugFocus_ = false; // bring it to the front (or select its tab) once
+    // The entry whose window was hidden with the info side, as a tab of that column, to
+    // bring it back with the side.
+    std::string usbSidDebugHidden_;
+    // Whether the open window is a tab of the info side's column (of a node that Tune
+    // Info, Engine or Output is docked in): it is hidden and shown with the side then.
+    bool usbSidDebugInInfoSide() const;
     std::array<char, 128> usbSidName_{};
     std::array<std::array<char, 64>, usbSidSockets> usbSidSocketNames_{}; // each SID's own
     // The Ultimate device editor: the device being added or edited.
@@ -573,6 +611,11 @@ std::optional<LikeRequest> toggledLike(const PlayerSnapshot& player, const Liked
 // The panel names, which also key their docking state in the ini file.
 inline constexpr const char* enginePanelName = "Engine";
 inline constexpr const char* outputPanelName = "Output";
+// The HardSID Debug window's id, after its title ("<name> (debug)"): the same for every
+// entry and name, so it keeps its place in the ini file. Not "###usbSidDebug": the first
+// build of #342 (2026-10-12, never released) saved the window's floating place under that
+// id, and a saved place keeps the window from its default tab after Output.
+inline constexpr const char* usbSidDebugWindowId = "###usbSidDebugTab";
 // The top bar's window, which isn't a panel: it's always there.
 inline constexpr const char* topBarName = "##TopBar";
 

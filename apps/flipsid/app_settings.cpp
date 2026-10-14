@@ -79,6 +79,7 @@ void App::loadSettings(const std::string& prefDir)
         settingsStore_ = std::make_unique<SettingsStore>(pathOf(prefDir) / "settings.json");
         SettingsStore::Status status{};
         SettingsRead read = settingsStore_->load(&status);
+        settingsLoaded_ = status;
         const std::string file = fileio::utf8FromPath(settingsStore_->path());
         switch (status) {
         case SettingsStore::Status::Loaded:
@@ -128,6 +129,7 @@ void App::loadSettings(const std::string& prefDir)
     beforePlayer_.volume = settings_.volume;
     beforePlayer_.muted = settings_.muted;
     beforePlayer_.songEnd = songEndOptions();
+    loadHvsc(prefDir);
 }
 
 void App::savedWindowSize(int& width, int& height, SDL_DisplayID display) const
@@ -289,19 +291,11 @@ void App::notePanels()
 void App::checkSettingsPaths()
 {
     ui::SettingsStatus status;
-    if (!settings_.hvscPath.empty()) {
-        const std::filesystem::path hvsc = pathOf(settings_.hvscPath);
-        const std::filesystem::path documents = hvsc / "DOCUMENTS";
-        if (!exists(hvsc, true)) {
-            status.hvsc = {"Not found", true};
-        } else if (!exists(documents / "Songlengths.md5", false)) {
-            status.hvsc = {"No DOCUMENTS/Songlengths.md5 here: is this HVSC's C64Music folder?", true};
-        } else {
-            status.hvsc.text = exists(documents / "STIL.txt", false)
-                                   ? "HVSC with Songlengths.md5 and STIL.txt"
-                                   : "HVSC with Songlengths.md5 (no STIL.txt)";
-        }
-    }
+    // A folder of SIDs without HVSC's documents is a choice (DESIGN §8.1, decision 5): a
+    // warning, not a problem. The release is for the line that opens the HVSC window.
+    SettingsHvscCheck hvsc = settingsHvscCheck(settings_.hvscPath);
+    status.hvsc = std::move(hvsc.status);
+    status.hvscRelease = std::move(hvsc.release);
     status.songlengths = fileStatus(settings_.songlengthsPath);
     status.stil = fileStatus(settings_.stilPath);
     pathStatus_ = std::move(status);
@@ -320,6 +314,9 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
 {
     if (edits.browse) {
         showSettingsPicker(*edits.browse);
+    }
+    if (edits.openHvsc) {
+        openHvscWindow();
     }
     if (!edits.settings) {
         return;
@@ -342,7 +339,13 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     if (romsChanged) {
         logPath("ROM folder", changed.romDirectory);
     }
+    const bool hvscChanged = changed.hvscPath != settings_.hvscPath;
     settings_.hvscPath = changed.hvscPath;
+    if (changed.hvsc.checkReleases != settings_.hvsc.checkReleases) {
+        logInfo("settings: new HVSC releases %s", changed.hvsc.checkReleases ? "are checked for, about weekly"
+                                                                            : "aren't checked for");
+        settings_.hvsc.checkReleases = changed.hvsc.checkReleases;
+    }
     settings_.songlengthsPath = changed.songlengthsPath;
     settings_.stilPath = changed.stilPath;
     settings_.romDirectory = changed.romDirectory;
@@ -385,6 +388,9 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     checkSettingsPaths();
     applySongEnd();
     applyLibrarySources(); // Songlengths.md5 too: the player gets it with the new index
+    if (hvscChanged) {
+        probeHvsc(); // which release the new folder is, for the HVSC window and the status bar
+    }
 
     if (romsChanged && player_) {
         player_->setRomDirectory(romDirectoryInUse());

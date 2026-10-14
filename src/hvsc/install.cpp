@@ -6,6 +6,8 @@
 #include <flipsid/hvsc/download.h>
 
 #include <algorithm>
+#include <iterator>
+#include <string_view>
 #include <system_error>
 
 namespace flipsid::hvsc {
@@ -52,21 +54,107 @@ fs::path asideFolderFor(const fs::path& collection)
     }
 }
 
+std::string lowered(std::string text)
+{
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return text;
+}
+
+bool listed(const std::vector<TopEntry>& entries, const fs::path& name)
+{
+    return std::any_of(entries.begin(), entries.end(), [&](const TopEntry& e) { return e.name == name; });
+}
+
+// Is `entry` what the file system finds in `folder` (whose entries are `entries`) under
+// `name`? installRelease() asks the file system, and on the volumes macOS and Windows make
+// by default "DEMOS" finds a folder spelled "Demos": that one is replaced. Where both
+// spellings are listed the volume tells them apart, and only the exact one is.
+bool answersTo(const fs::path& folder, const std::vector<TopEntry>& entries, const TopEntry& entry,
+               const fs::path& name)
+{
+    if (entry.name == name) {
+        return true;
+    }
+    if (lowered(fileio::utf8FromPath(entry.name)) != lowered(fileio::utf8FromPath(name)) ||
+        listed(entries, name)) {
+        return false;
+    }
+    std::error_code ec;
+    return fs::exists(fs::symlink_status(folder / name, ec));
+}
+
+// What HVSC has at its top (install.h says which of this is a guess). A folder or a file:
+// installRelease() replaces by the name alone.
+bool isHvscTopName(const fs::path& folder, const std::vector<TopEntry>& entries, const TopEntry& entry)
+{
+    constexpr std::string_view certain[] = {"DEMOS", "DOCUMENTS", "GAMES", "MUSICIANS", "update", "readme.1st"};
+    for (const std::string_view name : certain) {
+        if (answersTo(folder, entries, entry, fs::path(name))) {
+            return true;
+        }
+    }
+    // "10_Years_HVSC_1.d64", "20_Years_HVSC.d64": a number, then the words. The guessed
+    // names can't be asked for one by one, so any spelling of them counts as HVSC's: that
+    // way round a wrong guess only leaves a kept file off the list. They are files.
+    if (entry.folder) {
+        return false;
+    }
+    const std::string name = lowered(fileio::utf8FromPath(entry.name));
+    const std::size_t digits = name.find_first_not_of("0123456789");
+    if (digits != 0 && digits != std::string::npos &&
+        std::string_view(name).substr(digits).starts_with("_years_hvsc")) {
+        return true;
+    }
+    return name.starts_with("hvsc_intro_");
+}
+
 } // namespace
+
+std::vector<std::string> ownTopEntries(const fs::path& collection)
+{
+    std::vector<std::string> own;
+    const std::vector<TopEntry> entries = topEntries(collection);
+    for (const TopEntry& entry : entries) {
+        if (!isHvscTopName(collection, entries, entry)) {
+            own.push_back(shown(entry));
+        }
+    }
+    return own;
+}
+
+std::vector<std::string> hvscTopEntries(const fs::path& collection)
+{
+    std::vector<std::string> theirs;
+    const std::vector<TopEntry> entries = topEntries(collection);
+    for (const TopEntry& entry : entries) {
+        if (isHvscTopName(collection, entries, entry)) {
+            theirs.push_back(shown(entry));
+        }
+    }
+    return theirs;
+}
 
 InstallPlan planInstall(const fs::path& release, const fs::path& collection)
 {
     InstallPlan plan;
     const std::vector<TopEntry> fresh = topEntries(release);
     const std::vector<TopEntry> present = topEntries(collection);
-    const auto has = [](const std::vector<TopEntry>& entries, const fs::path& name) {
-        return std::any_of(entries.begin(), entries.end(), [&](const TopEntry& e) { return e.name == name; });
-    };
+    // As installRelease() decides it: by what the file system finds under the release's
+    // name, which on a volume that ignores case is also a folder spelled another way.
     for (const TopEntry& entry : fresh) {
-        (has(present, entry.name) ? plan.replaced : plan.added).push_back(shown(entry));
+        std::error_code ec;
+        const bool there = fs::exists(fs::symlink_status(collection / entry.name, ec));
+        (there ? plan.replaced : plan.added).push_back(shown(entry));
     }
     for (const TopEntry& entry : present) {
-        if (!has(fresh, entry.name)) {
+        const bool goes = std::any_of(fresh.begin(), fresh.end(), [&](const TopEntry& f) {
+            return answersTo(collection, present, entry, f.name);
+        });
+        if (!goes) {
             plan.kept.push_back(shown(entry));
         }
     }

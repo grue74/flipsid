@@ -14,6 +14,7 @@ add_library(flipsid_ui STATIC
     fonts.cpp
     format.cpp
     frame_scheduler.cpp
+    hvsc_window.cpp
     main_window.cpp
     player_frames.cpp
     player_panels.cpp

@@ -387,11 +387,19 @@ recording feature (§8) will need.
     - Actions for profiles (#241, §4.2): `ab`, `draft`, `engine`, `save`, `saveas`,
       `revert`, `restore`, `asksaveas`, `askdelete`, `askrestore`, `advanced`, `picker`, `stereo`, `clock`;
       `filtercurves` opens the Filter curves panel (#248).
+    - Actions for HVSC's download and update (#181, §8.1): `hvsc` (the window),
+      `hvsc:check`, `hvsc:update`, `hvsc:cancel`, `hvsc:folder:<folder>`, `hvsc:status`
+      (logs the updater's state), `firststart` (the dialog), `firststart:folder:<folder>`,
+      `firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`.
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
 - **CI [PROPOSED]** (GitLab, `.gitlab-ci.yml` + `ci/`): one job per platform builds a
   release preset, runs `ctest` and keeps the app plus `COPYING` as a 2-week artifact.
+  **Not running**: CI/CD is disabled on the GitLab project (user request), and the files
+  are kept, inert. Builds are checked locally on each platform. Which CI system, and
+  when, is #132, reset to its start on 2026-10-14 and not important yet (user decision)
+  **[OPEN]**.
 
   | Job | Runner | Preset | Starts |
   |---|---|---|---|
@@ -2500,6 +2508,43 @@ Asked for by the user; the details below are **[PROPOSED]**.
   Duplicates takes them out, the first of each staying. **Cmd/Ctrl+A** selects every
   shown row. With a
   filter only Liked Songs' matching songs show there.
+- **Total length** (#348, user request 2026-10-13; not built). The status line also says
+  how long the playlist is: "452 entries · 1 d 2 h 13 min 5 s · 3 without a length ·
+  3 duplicates".
+  - Each entry's length by the usual order: the entry's override, then the collection's
+    override, then HVSC's Songlengths (§4.3).
+  - An entry with no length set isn't counted, and the line warns: "3 without a
+    length", in the warning colour.
+  - Units from years down to seconds: the biggest one that applies, then every smaller
+    one for accuracy ("13 min 5 s", "2 d 4 h 13 min 5 s").
+  - Recalculated when the playlist's contents change, when a length override is made
+    (the entry's or the collection's) and when the songlengths are reloaded. More often
+    is fine, but never every frame.
+  - **[PROPOSED]**, to settle while building: a month is 30 days and a year 365;
+    duplicates count each time; with a filter on, which total shows.
+- **Files from outside the collection** (#351, user report 2026-10-13, decisions
+  2026-10-14; not built). A dropped file that isn't in the collection plays and shows
+  grey, which stays. What changes:
+  - **The collection's copy**: a dropped file whose MD5 the collection knows is added as
+    the collection's tune, pointing at its file, not the dropped path (user decision,
+    2026-10-14). **Exact MD5 only** (user decision): a near match, another version of a
+    collection tune, is a future task (#355).
+    - Example: `~/Downloads/Last_Ninja.sid` has the size (35,617 B), title, author and
+      released of #85's `MUSICIANS/D/Daglish_Ben/Last_Ninja.sid`, but its header's chip
+      and clock flags are 0 and 2 data bytes differ (probably an older HVSC version).
+      It is an unknown tune.
+  - **Tune Info**: it shows nothing for such a file today. One the collection doesn't
+    know gets what the file says (header, MD5, path) and a line that it isn't in the
+    collection.
+  - **Speed**: a drop is slow, one file included (2026-10-14: the "all subtunes or one"
+    menu takes too long). Measure first. The menu and the rows should appear at once,
+    from the headers alone; the MD5, the collection lookup and the details fill in from a
+    background thread, with one playlist save per drop.
+  - **Import**: an optional "Import to collection…" copies such files into the
+    collection and repoints the entries (the user, 2026-10-14: a good way). A drop alone
+    copies nothing. **[PROPOSED]**: a folder of the user's own at the collection's top,
+    which an HVSC update keeps (§8.1); a file the collection already has is never
+    copied.
 - **Add to**: every tune, folder, liked song and search result menu has an "Add to"
   submenu with each playlist (Liked Songs aside: that's Like) and New Playlist (a new one
   with them, opened); the playlist rows' menu has it too (copies). The older "Add to
@@ -2912,6 +2957,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | Group | Members |
 |---|---|
 | `paths` | `hvsc`, `songlengths`, `stil`, `roms` (UTF-8; unset ones written as `null`) |
+| `hvsc` | Built (#181, §8.1) **[PROPOSED]**, a new group with no schema change. `source` (where releases come from; `null`: `http://hvsc.brona.dk/HVSC`; the file only, no widget), `checkReleases` (default off; the first-start dialog's tick writes it), `lastCheck` (when the source last answered, Unix seconds; 0: never), `latestSeen` (the release it had then, 0–9999; 0: none), `asked` (the first-start dialog was answered or skipped) |
 | `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused, its clock and stereo too |
 | `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before), `localOutput` (off: flipSID's audio muted while the emulation runs, for Ultimate output; #151) |
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
@@ -3050,6 +3096,28 @@ HVSC MD5 + subtune like everything else (§4.1): play count, first played, last 
 - #184 (rating, and play count as shown in Tune Info) uses the same file.
 - Tunes played on an Ultimate device count the same.
 
+**Play statistics** (#343, user request 2026-10-12): totals on top of the history, kept
+on this computer only.
+
+- As asked: a setting "Collect play statistics", **on by default**; a separate "Delete
+  statistics…" button that warns first that the data is wiped and can't be recovered; a
+  file in user data (§4.5), JSON with a `schema` version.
+- What is counted: plays per tune (MD5 + subtune), listening time, plays per artist (a
+  tune with several authors counts for each), plays per chip (6581 or 8580; a multi-SID
+  tune counts for each of its chips).
+- Per week, month and year too, for "this week you listened for 3 h 20 min" and "last
+  year your favourite artist was Rob Hubbard".
+- **[PROPOSED]** A play is the "heard" rule above (30 s of real playback, or the end of
+  a shorter tune): one rule for both. A rewind inside a tune adds no second play.
+- **[PROPOSED]** Listening time is the playback time measured, with parts heard again
+  after a rewind, without pauses and fast-forward; not the tune's default length, which
+  is wrong for skipped and looping tunes.
+- **[PROPOSED]** Stored per day (local date); weeks, months and years are summed from
+  the days.
+- **[OPEN]** How the author field is split and what "<?>" counts as; the header's chip
+  or the chip it was played as; one file with the history or its own; where it shows (a
+  Statistics window); the file's size after a year, to be measured.
+
 ## 5. UI
 
 Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
@@ -3092,7 +3160,9 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
   library side's before the tabs, the info side's where the close X was), and View >
   Library Side / Info Side, hide and show the Browser and Search, or Tune Info, Engine
   and Output, at once; the Playlist takes the room. Shown again, a side brings back the
-  panels that were open when it was hidden (all of them after a restart). The Playlist
+  panels that were open when it was hidden (all of them after a restart). A HardSID
+  Debug window docked in the info column goes and comes with that side (§7.3 "The Debug
+  window"). The Playlist
   itself can't be closed or undocked, and nothing docks over it: its node has no dock
   tab bar, and the panel draws its own (ready for several playlists as tabs).
   **[PROPOSED]**
@@ -3112,7 +3182,7 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, also a "Playing" section: subtune ("4 / 9", the start one when it's another), "Time" ("1:23 / 3:00", noting a default length or play forever), and a red "Needs" row when a BASIC tune has no BASIC ROM (§4.6). Since 2026-10-03, when it took Now Playing's place over Transport; Engine and Output have the right column |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. First, "Defaults", open (the user, 2026-10-07: which profile a tune gets is the first thing to set): the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes); then "Profiles", closed at first (the user: Defaults open, Profiles closed), a collapsible section holding the profile editor, with "Advanced" indented inside it (the user, 2026-10-07): the profile picker (6581s, then 8580s, a header each; a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. After it, for reSIDfp and reSID, a collapsed **"Experimental"**, indented like Advanced (the user, 2026-10-07: every engine's power-user values in one section of their own, so most won't bother with them), which no preset sets: a dim note that these are for experimenting and most people won't need them; reSIDfp's adds that fitting the presets found no chip-specific difference in them (DAC leakage 0.06 dB at most, the 6581 offset 0.02–0.09 dB; the DC blocker wasn't tried) and has DAC leakage, the 6581 offset (6581 profiles; the DAC code beside the value) and the DC blocker (its kΩ and cutoff beside it); reSID's has the resampler's **Passband** (Hz) and **Gain** (%), greyed out unless the sound resamples (#247, under Advanced until then), and **External filter** ("The C64's output stage", on by default, §2.4). Lankila has none yet (#245). Sliders like Advanced's (Cmd/Ctrl+click types) [PROPOSED]. **Tooltips** on every control (the user, 2026-10-07; below). Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
-| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1). Since #151 also "Play through this computer" and the list of Ultimate devices (§7.1). Since #309 that list is "Output devices" and holds USB SID devices too (§7.3). Since #334 a HardSID row has a **Play on** line of toggle buttons (`Auto`, `[1] 6581`, ... one per fitted socket, the current one held down), and its editor a folded **Defaults** section: the SIDs that 6581, 8580, 2SID and 3SID tunes play on while Play on is Auto (§7.3, "Play on in the row and the defaults as built") |
+| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1). Since #151 also "Play through this computer" and the list of Ultimate devices (§7.1). Since #309 that list is "Output devices" and holds USB SID devices too (§7.3). Since #334 a HardSID row has a **Play on** line of toggle buttons (`Auto`, `6581 (Socket 1)`, ... one per fitted socket, the current one held down; the labels' form since #342), and its editor a folded **Defaults** section: the SIDs that 6581, 8580, 2SID and 3SID tunes play on while Play on is Auto (§7.3, "Play on in the row and the defaults as built") |
 | Status bar | State; one item per active output, in this order (since #333, see below): the emulation's profile, each active Ultimate, each ticked HardSID entry; "No audio device" (#297); underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB. Until #333 the emulation's item read profile · chips · clock · engine and a sample rate item followed it |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it |
 
@@ -3327,8 +3397,8 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
 
   A profile with a draft shows "(modified)" after its name (#241).
 
-  A click shows the profile in the Engine panel. Before a tune is heard, it shows the
-  engine that will play. The "Emulated as" line below is what the log says, with the
+  A click shows the profile in the Engine panel. Before a tune is heard, it says
+  `Emulation` (2026-10-12; until then the engine that would play). The "Emulated as" line below is what the log says, with the
   profile's reasons. **[PROPOSED]**
 - **The status bar's outputs** (#333, user request 2026-10-11; built 2026-10-11). The
   bar says where the tune plays: one item per active output, in a fixed order, and
@@ -3336,13 +3406,29 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
 
   | Output | When it has an item | The item | Tooltip | Click |
   |---|---|---|---|---|
-  | Emulation | "Play through this computer" is on and a real audio device is open (not the null device) | The profile's name: `My 6581`, `My 6581 (modified)` for a draft, the compared profile's name in the warning colour during a Compare. Before a tune is heard: the engine, `reSIDfp resample` | Profile, chips, clock, engine and ROMs with their reasons, as before; plus `Sample rate: 48 kHz (the device runs at 44.1 kHz, and miniaudio converts)` | The profile in the Engine panel |
+  | Emulation | "Play through this computer" is on and a real audio device is open (not the null device) | The profile's name: `My 6581`, `My 6581 (modified)` for a draft, the compared profile's name in the warning colour during a Compare. Before a tune is heard: `Emulation` | Profile, chips, clock, engine and ROMs with their reasons, as before; plus `Sample rate: 48 kHz (the device runs at 44.1 kHz, and miniaudio converts)` | The profile in the Engine panel |
   | Ultimate | The device is ticked | Its name: `U64 Elite`. When it isn't playing: `U64 Elite: sending`, `: checking`, `: skipped`, `: failed` (the last two in the error colour) | The error or skip reason, or "Plays the tune's 2 SIDs itself."; then "Which of its SIDs play is the device's own setting." | Its row on the Output panel |
   | HardSID | The entry is ticked | `6581 on 4U socket 1`: the chip that is in the socket, the entry's name, the socket (§7.3, "The status bar and the SID switch as built", has every form). Not playing: `4U: ready`, `: opening`, `: not connected`, `: in use`, `: failed`, `: asleep`, `: waiting` | Each SID's chip, socket and name, and why when it isn't the tune's model | The "Play on" menu (§7.3) |
 
   - The **sample rate item is gone** (the user: "omit the 48 kHz thingie"). The rate
     is in the emulation item's tooltip and on the Output panel.
-  - Underruns, Load, Muted and the volume, "No audio device" (#297), "No audio output",
+  - **With nothing playing** (user request, 2026-10-12): at the start the bar said
+    `Nothing loaded · reSIDfp resample · Underruns 0`, an engine no tune had chosen and
+    a figure with nothing to count, and no device. Now:
+
+    | State | Emulation item | Ultimate, HardSID items | Underruns, Load |
+    |---|---|---|---|
+    | Nothing loaded | `Emulation` | Every ticked one: `U64 Elite`, `4U: ready`, `4U: not connected` | Hidden |
+    | Stopped | `Emulation` (user request, 2026-10-12: Stop returns it from the profile's name) | Every ticked one, with its state | Hidden |
+    | Paused | The profile's name | Only those the tune plays on | Hidden |
+    | Playing, loading, seeking | The profile's name | Only those the tune plays on | Shown |
+
+    The emulation item is there only while "Play through this computer" is on, as
+    before. Its tooltip with nothing heard: "This computer plays the next tune. The
+    tune's profile decides the chip and the engine." **[PROPOSED]**: Stopped lists
+    every ticked device like Nothing loaded, and Paused counts as playing; the underrun
+    count is still in the log and comes back on the bar with the next Play.
+  - Muted and the volume, "No audio device" (#297), "No audio output",
     errors and timed notices are as they were. With nothing to play the tune at all
     (this computer's sound off, no device ticked): `No output active` in the warning colour,
     a click for the Output panel. **[PROPOSED]**
@@ -3353,8 +3439,9 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
     nothing of the device's SID configuration (sockets, UltiSID, addresses), so the
     item has the name and the tooltip says the rest is the device's. Reading
     `/v1/configs` for it would be a new task.
-  - **[PROPOSED]** A ticked device has an item whatever its state, so a HardSID that is
-    unplugged or an Ultimate that failed is seen on the bar, not only on the Output tab.
+  - A ticked device has an item whatever its state only while nothing plays. While a
+    tune plays, a device the tune isn't on has none (user decision, 2026-10-11: the bar
+    says where the tune plays, not what is ticked); the Output tab's row says why.
   - The texts are pure functions with tests: `playingStatus()` and
     `ultimateStatusItem()` in `ui/format`, `describeUsbSidStatus()` and
     `usbSidPlayOnChoices()` in the app's `sid_out_view`.
@@ -3569,6 +3656,14 @@ The modes as built (#153, 2026-10-03) **[PROPOSED]**:
   the Browser's selected folder (the whole collection when nothing is selected), the
   search results or the playlist, whichever panel has the focus. With the play history
   (§4.7) an "unheard only" option.
+  - Asked for again on 2026-10-12 as a "discover" button. Which subtune the pick plays
+    is **[OPEN]**: a random one among those that aren't sound effects or jingles (#330,
+    §4.3), or the tune's start song.
+  - **Random playlist** (#338, user request 2026-10-12): the same pick made many times
+    into a normal playlist, narrowed by the search's filters (§5.4), e.g. "50 random
+    1986 Hubbard tunes". A one-shot snapshot, unlike a smart playlist (#263, §8), which
+    would re-roll. Where it lives (an action in the search or a dialog of its own), the
+    count or playing time, and the subtune question above are **[OPEN]**.
 
 ### 5.3 Tune info viewer (v1)
 
@@ -4184,6 +4279,15 @@ firmware, the TCP command socket on port 64. As an output target, the player:
   Stereo, output mode, LEDs) but no filter curves. The SID player's autoconfig
   overwrites the chip's mode register on each start, so flipSID would have to re-apply
   them after `runners:sidplay` (not verified by ear) **[OPEN]**.
+- **The whole SID setup, shown and perhaps set** (#340, user request 2026-10-12)
+  **[OPEN]**: one view in the device control window of every SID source (socket 1 and
+  2, UltiSID 1 and 2): what it is, enabled or not, its address, model and mixer level.
+  - Beyond #275 (detected socket chips) and #276 (FPGASID): the UltiSIDs' own settings,
+    the socket settings a real 6581 or 8580 uses, and SID addressing as one table.
+    Their item names and ranges aren't inventoried yet.
+  - On the 1541 Ultimate-II+ too, which starts with an inventory: nothing was run on a
+    cartridge yet.
+  - Read-only first, editing second. Changes stay in memory, as everywhere here.
 
 The REST API is inventoried in [ultimate-rest-api.md](ultimate-rest-api.md) (2026-10-07):
 every call in firmware 3.15a, the version it appeared in, and which are Ultimate 64 only.
@@ -4279,13 +4383,43 @@ A future feature (user request 2026-10-10) **[PROPOSED]**:
   the start delay without a cable (the idea in ultimate-rest-api.md).
 - **Not for recording**: that stays on an audio interface (§8), since the user doesn't
   trust the stream's quality. A wired network is expected; Wi-Fi drops packets.
+- **A wired network is required, not just expected** (tested 2026-10-12, U64 Elite,
+  3.15a, on Wi-Fi): `streams/audio:start` answers 500 "No Operational Network
+  Interface" and sends nothing. The "Listen on this computer" switch has to say "plug
+  in a network cable" for that answer. With a cable it is still untested
+  ([ultimate-rest-api.md](ultimate-rest-api.md), "Streams on Wi-Fi don't start").
 - To verify on the device: the packet format (unverified, from the Ultimate's
   documentation: a 2-byte sequence number and 192 stereo 16-bit samples per packet) and
   the sample rates (about 48 kHz, tied to the PAL or NTSC clock).
 
-### 7.3 USB SID devices: HardSID 4U (#261, #262, #291–#316, #329, #333, #334)
+**Future: finding devices on the network** (#339, user idea 2026-10-12) **[OPEN]**
+
+- A "Find devices" action that scans the computer's own subnet for Ultimates, so the
+  address needn't be typed.
+- **To investigate before anything is built**: how legal and how welcome such a scan is
+  on a home network, a workplace network and public Wi-Fi (computer-misuse laws,
+  acceptable-use policies, intrusion detection that blocks a scanning host); what
+  comparable apps do; and whether the firmware announces itself (mDNS, SSDP or a
+  broadcast answer; unverified), which would need no scan at all.
+- If built: only on a click, never in the background; only the own private subnet,
+  capped at a /24; a short-timeout call to the REST API's version on port 80; found
+  devices are offered, not added. **[PROPOSED]**
+
+### 7.3 USB SID devices: HardSID USB (#261, #262, #291–#316, #329, #333, #334)
 
 #### Scope and status
+
+**What "HardSID" means here** (user decision, 2026-10-12): the **HardSID USB** family,
+USB vendor id 0x6581, not the older ISA and PCI HardSID cards. Its three models:
+
+| Model | USB product id | SIDs | In flipSID |
+|---|---|---|---|
+| HardSID 4U | 0x8580 | 4 | Plays (this section) |
+| HardSID UPlay | 0x8581 | 2 | Recognised, reported "not supported yet" (#304) |
+| HardSID Uno | 0x8582 | 1 | Recognised, reported "not supported yet" (#304) |
+
+Where this document says "HardSID" or "the unit" without a model, it means the 4U, the
+only one built and tested.
 
 A **[PROPOSED]** design, planned on 2026-10-10 from source reading, one USB capture and
 two reviews. What is marked "user decision, 2026-10-10" is decided.
@@ -4921,14 +5055,15 @@ step 15 "again" is its first contact.
   (`HardSID 4U, USB 0-1.2, sockets 6581 6581 - -`; the USB part once the unit was found,
   by the service or by a Test); since #334 the **Play on** buttons ("Play on in the row
   and the defaults as built"); the service's reason in the error colour; the tune's
-  plan (`SID 1 (6581) on socket 1: R4AR 3789`); the health line while it plays; warnings
+  plan (`SID 1 (6581) on socket 1: R4AR 3789`); warnings
   (a chip on a socket of the other model, a chip with no socket, no socket set, another
-  entry has the unit); the last test's result; Edit, Test, Remove.
-- **The health line** has the figures of the service's 5 s log line, read from
-  `SidOutStatus` every loop and drawn with the player's own frames: `Clock 999718.2 Hz
-  over 42 s, queue 98 ms, drift -120 cycles, trim 4; writes 123456, late 0, underruns 0,
-  busy 3, timeouts 0, aborts 1, dropped 0, lost 0`. "Dropped" is dropped records plus
-  backlog overflows; "lost" is the stream's.
+  entry has the unit); Edit, Test, Debug, Remove. Since #342 the last test's result
+  follows the state for 30 s instead of having a line, and the health line is the Debug
+  window's ("The row since #342").
+- **The health line** (#309 to #342) had the figures of the service's 5 s log line on the
+  row while a tune played: `Clock 999718.2 Hz over 42 s, queue 98 ms, drift -120 cycles,
+  trim 4; writes 123456, ...`. Since #342 the Debug window has them, one a line ("The
+  row since #342").
 - **States**: the service's seven, for the entry it drives; "Waiting" for another ticked
   entry, with "One unit plays at a time: X has it". Ticking stays free (the first ticked
   entry drives, as the service decided); the UI doesn't untick the others.
@@ -5028,12 +5163,13 @@ Decided here, all **[PROPOSED]**:
 | A Test of an entry on another port while a unit is open | Refused: "another HardSID entry has its unit open" | The provider keeps one transport; a second unit is #315 |
 | Row selection | One selected row, by id, for both kinds; no Shift range and no Alt move | The rows stay in the order added, which decides who drives the unit |
 | Enter and Delete | The list's only while no button has the keyboard cursor | A button focused by Tab keeps its own Enter |
-| The test result | Stays on the row until the next test | The Ultimate's Test leaves its product and firmware the same way |
+| The test result | Stayed on the row until the next test; since #342 after the state, for 30 s ("The row since #342") | The Ultimate's Test leaves its product and firmware the same way |
 | "No socket has a chip set" | A dim warning on an unticked row; the service's Failed with that reason on a ticked one | The row said nothing before it was ticked |
 
-Not built: the row's facts don't list the SIDs' names; the health line isn't refreshed
-while the window shows no playing frames (it is as old as the last frame); the Ultimate
-editor's buttons have no tooltips (as before).
+Not built: the row's facts don't list the SIDs' names; the Ultimate
+editor's buttons have no tooltips (as before). (The health line's values were as old as
+the last frame while no tune played; the Debug window refreshes itself, "The Debug
+window".)
 
 #### The transport as built (#310)
 
@@ -5343,22 +5479,23 @@ unit**: the tests use the simulated unit, and the app runs for the screenshots h
 unticked entry in a scratch settings directory.
 
 **The row's buttons.** The last line of a HardSID row, under Edit, Test and Remove
-(user decision, 2026-10-11; it was under the facts line, and the buttons read `1: 6581`):
+(user decision, 2026-10-11; it was under the facts line, and the buttons read `1: 6581`,
+then `[1] 6581` until the user's request of 2026-10-12, #342):
 
 ```
-Edit  Test  Remove
-Play on  Auto | [1] 6581 | [2] 6581 | [3] 6581 | [4] 8580
+Edit  Test  Debug  Remove
+Play on  Auto | 6581 (Socket 1) | 6581 (Socket 2) | 6581 (Socket 3) | 8580 (Socket 4)
 ```
 
-- `Auto`, then one button per socket that has a chip, `[<n>] <chip>`. The current choice
+- `Auto`, then one button per socket that has a chip, `<chip> (Socket <n>)`. The current choice
   is drawn held down, in the colours of the top bar's shuffle and repeat. In a narrow
   panel the buttons wrap under the first one.
 - A press is #333's command (`Commands::usbSidPlayOn`): it sets `playOn`, saves, and
   the service moves a playing tune at once. The status bar's menu stays, with the same
   choices; the editor's combo is gone.
 - The buttons work whether or not the entry is ticked or plays: it is a setting. A
-  socket with no chip has no button, except the one `playOn` still names (`3: no
-  chip`, held down; the automatic choice plays, as since #333). An entry with no socket
+  socket with no chip has no button, except the one `playOn` still names (`no chip
+  (Socket 3)`, held down; the automatic choice plays, as since #333). An entry with no socket
   set has no "Play on" line.
 - **Tooltips**: the SID's name first when it has one, then what the choice does, then
   that it applies at once and its key.
@@ -5384,7 +5521,7 @@ of the tune's SIDs.
 | 2SID 8580 tunes | SID 1, SID 2 | `"2sid8580"` |
 | 3SID 8580 tunes | SID 1, SID 2, SID 3 | `"3sid8580"` |
 
-- A combo shows `Auto` or `[4] 8580`, and lists "Automatic" and the entry's fitted SIDs
+- A combo shows `Auto` or `8580 (Socket 4)` (the buttons' form, #342), and lists "Automatic" and the entry's fitted SIDs
   as `Socket 4: 8580, R5 3691`. It works on the editor's own copy, so a socket fitted
   a moment ago can be chosen before Save.
 - **Stored by the SID's id** (`sids[n].id`), so a rename changes nothing and a SID
@@ -5427,8 +5564,8 @@ of the tune's SIDs.
   tune's chip is the 8580)`. The service's tune line says `(default)`.
 - Examples on the user's unit (6581, 6581, 6581, 8580), with "2SID 8580 tunes" set to
   sockets 4 and 1: a 2SID 8580 tune plays on 4+1 with no warning (the automatic plan
-  gives the same sockets, with one); with Play on `[2] 6581` it plays on 2+1; with Play
-  on `[1] 6581` on 1+4.
+  gives the same sockets, with one); with Play on `6581 (Socket 2)` it plays on 2+1; with
+  Play on `6581 (Socket 1)` on 1+4.
 - **Mid-tune**, like "Play on": `SchedulerConfig::defaults` differs, and
   `Scheduler::configure()` plans again. Other sockets for the playing tune: abort,
   silence, a `Begin`, the registers on the new sockets, no reset and no reopen (41 to 45
@@ -5452,6 +5589,121 @@ Also:
   row's Test.
 - **Binary size**: no new dependency. The Release arm64 app is 4,764,376 B with it
   (4,731,304 B was the figure of #333).
+
+#### The row since #342: socket labels, the Debug window, the test result
+
+Built on 2026-10-12 (user request of that day, three changes to a HardSID row). The
+tests use hand-made statuses and a headless window. The app run for the screenshots
+found a HardSID 4U on the machine: the row's Test passed on it, and the entry was ticked
+for a moment (opened, Ready, closed). **No tune was played on the unit.**
+
+**Socket labels.** `<chip> (Socket <n>)`: `8580 (Socket 4)`, `no chip (Socket 3)`
+(`usbSidSocketShort()`), on the row's "Play on" buttons and as the preview of the
+editor's Defaults combos (9.5 em wide, from 6.5). `Auto` stays. The longer wordings
+stay: the status bar's `6581 on 4U socket 1`, the menus' `Socket 4: 8580, R5 3691`. Three
+fitted sockets no longer fit beside `Auto` in the default layout: the last wraps under
+the first, as before in a narrow panel.
+
+**The Debug window.** A **Debug** button on each HardSID row, between Test and Remove,
+opens "<name> (debug)" (`Hardsid (debug)`; the name the row shows: the user's, or the
+kind's default; "HardSID debug: <name>" until the user's request of 2026-10-12): a
+two-column table, one value a line.
+
+| Lines | When there is a value |
+|---|---|
+| State, Message, Unit, Sockets, Play on, Pitch, Clock offset set, Clock set, Test | Always (the entry's settings and the row's texts) |
+| Clock measured, Measured over, Measured offset (ppm against 1 MHz), Gate, Epoch, Tune clock, SID 1 to SID 3 (`6581 on socket 1: R4AR 3789`), Queue (ms), Backlog (records), Unsent (ops), Drift and Trim (cycles), Latency (ms) | While the unit is open (Ready, Playing); the tune's lines only with a tune |
+| Scheduler, Writes, Late, Underruns, Busy, Timeouts, Aborts, Dropped, Backlog overflows, Lost, Silences, Resets, Resets skipped, Primes, Device result, Wedged, Stale clock, Opens, Losses, Asleep | While the service drives this entry, also after a loss: the counters say what led to it |
+
+- A line with no value shows `–`; the lines are the same in every state, so the table
+  doesn't jump **[PROPOSED]**. "Dropped" and "Backlog overflows" are apart here (the
+  health line added them).
+- **As data**: `describeUsbSidDebug()` (`apps/flipsid/sid_out_view.*`) makes the
+  name and value pairs from the entry and `SidOutStatus`; `src/ui` only draws
+  `OutputView::UsbSidDevice::debug`. The app fills it for the entry
+  `MainWindow::usbSidDebugDevice()` names and for no other, so a closed window costs
+  nothing.
+- **Refresh**: the status is copied every loop and drawn with the player's own frames
+  while a tune plays, and a change of state asks for a frame, as for the health line.
+  The other values (queue, counters, measured clock) change with no change of state, so
+  a paused or stopped tune left them as old as the last frame (review of #342). Now,
+  while the window is open and the app's window is visible, each loop compares the
+  values the unit has with the ones last drawn; when they differ, one frame is asked
+  for 250 ms later (`usbSidDebugRefreshTime`, `UsbSidDebugRefresh`), and the look at
+  that frame decides whether another follows. So: at most 4 extra frames a second while
+  values move, none once they stand still, none with the window closed **[PROPOSED]**.
+  - Not covered: a value that changes while the loop sleeps and nothing wakes it (no
+    tune, no state change, no input). The service only wakes the app on a change of
+    state, message or test; not verified that no counter moves in that case.
+- **One window** **[PROPOSED]**, which follows the row whose Debug was clicked last: one
+  unit plays at a time. Its ImGui id is `###usbSidDebugTab` whatever the entry, so it
+  stays where it was put or docked, and a renamed entry only changes the title. Removing
+  the entry closes it.
+  - The id was `###usbSidDebug` in the first build of #342 (the morning of 2026-10-12,
+    never released). An ini file from that build has a floating place under it, and a
+    saved place keeps the window from its default tab (review: seen in the user's own
+    ini file). The new id leaves that entry unused, so the first open is a tab after
+    Output there too **[PROPOSED]**. The old `[Window][usbSidDebug]` lines stay in such
+    a file, unused (ImGui writes back the entries it loaded).
+- **Place** (user request, 2026-10-12; it floated until docked before): the first time
+  it is ever opened it is a tab of the right column, after Output (`Tune Info | Engine |
+  Output | Hardsid (debug)`), and in front. After that the ini file decides: moved,
+  floated or docked elsewhere, it comes back there, and nothing forces it back.
+  - How: `SetNextWindowDockID(<the Output panel's dock node>, ImGuiCond_FirstUseEver)`
+    before `Begin`, which ImGui ignores once the window has saved settings. It is not in
+    `panelNames[]`: `layoutKnowsAllPanels()` would then rebuild every saved layout once.
+  - The node is the one the Output panel is a tab of. With Output closed (alone, or
+    with the info side hidden), floating, or its node gone, the window floats, 24 x 46
+    em: a tab would bring a hidden column back (review, 2026-10-12; it docked into
+    Output's remembered node before).
+  - View > Reset Layout puts a window that has a place (open, or closed with one in the
+    ini file) back after Output **[PROPOSED]**; one never opened gets it at its first
+    open anyway.
+- **With the info side** (review, 2026-10-12) **[PROPOSED]**: while the window is a tab
+  of the info column (a node that Tune Info, Engine or Output is docked in), it is part
+  of that side. The side button and View > Info Side hide it with the panels, so the
+  column closes, and bring it back with them, its tab in front or not as it was; hidden,
+  it asks the app for no values. Before, it stayed as the column's only tab while the
+  button showed the side as hidden.
+  - Opened by `usbsid:debug` while the side is hidden, with a saved place in the column:
+    the column comes back with that tab alone and the side counts as shown, so the
+    button hides it. Shown again, the side brings back the panels remembered from
+    before; all three when none was open.
+  - Floating, or docked anywhere else, it is not the side's and stays.
+  - Hidden with the side, it isn't kept across a restart (as the window itself isn't),
+    and it stays away when its entry was removed meanwhile.
+- **The Debug button** (and `usbsid:debug`) opens the window when it is closed and
+  brings it in front: its tab is selected when it is docked behind another, and a
+  floating one comes to the front. It doesn't toggle: a click with the window in front
+  changes nothing; the window's own close button (or the tab's) closes it. The focus is
+  asked for on the click's frame only, so the user can go back to Output and stay there.
+  The window takes the keyboard focus like any panel brought forward; the player's keys
+  work in it as in a panel (tested with F; Space is `handleShortcuts`' like it). The
+  device list's keys need the focus back in the list, by a click on a row or Tab: not
+  verified (read from the code, the list's keys ask for its own focus).
+- It is closed at startup: whether it is open isn't kept across restarts, only where it
+  goes **[PROPOSED]**. Not one of the layout's panels and not in the View menu.
+- The row's health line is gone: the window has its figures.
+- Debug action: `usbsid:debug` (the first entry's window).
+
+**The test result.** The row's Test, and a socket's Test of the editor, no longer leave
+a line under the row. The result follows the state on the row's first line, after a
+middle dot: `Ready · Test: the unit answers`, `Not connected · Test failed: <why>`,
+and while it runs `Test: reading the status…`.
+
+- It goes **30 s** after the result came (`usbSidTestNoteTime`); a running test shows
+  for as long as it runs. A new test replaces it and starts the 30 s again (a result is
+  new by `SidOutTestResult::serial`).
+- A failed result is in the error colour, the others dim.
+- `describeUsbSidRow()` decides it, with the result's age passed in
+  (`UsbSidRowText::testNote`). The app notes when a result came (`App::updateSidOut()`)
+  and asks the frame scheduler for a frame at the 30 s (`requestFrameAt`), as a timed
+  notice does: no polling.
+- An unticked entry has no state: the result stands alone after the name. Where the
+  panel is too narrow for it, it goes on the next line, wrapped **[PROPOSED]**.
+- Unchanged: the editor shows its sentence until the next test (`UsbSidRowText::test`),
+  and a clock measurement keeps its own line under the row, with its progress and its
+  offer in the editor.
 
 #### The null audio device as built (#297)
 
@@ -5842,7 +6094,7 @@ and that transport comes instead (not re-measured).
 | Unplugged mid-tune | `Gone` from a transfer, or the hotplug flag | Not connected, with a 30 s notice: "re-plug it, or switch it off if a note still sounds". The player pauses only when nothing else is audible (local output off and no Ultimate active); otherwise the rest plays on. A re-plug joins with `Begin` + snapshot |
 | Wedged device | 3 timeouts in a row, with status reads and sends counted separately (a unit that answers its status while refusing every package is wedged too: #298); or more than one package in the unit with a still play cursor for 500 ms (an idle unit's cursor rests for good, so one package doesn't count), which the device only measures (`cursorStillUs()`) and the scheduler judges, since only it knows how long its packages are | Failed: "not responding: switch the HardSID off and on" (third-party notes: only the power switch recovers it) |
 | In use | `ACCESS` at the claim, or on macOS at the open with an owner in the registry: another program, or a second flipSID | In use, naming the owner where the system does. Tried again when the entry is ticked, on a re-plug and at a tune start. Never hangs |
-| Stream overflow | A refused write | Counted, `Sync`, shown in the health line |
+| Stream overflow | A refused write | Counted, `Sync`, shown in the row's Debug window (the health line until #342) |
 | Late write | A record older than the device's position | Sent with the minimum gap; counted |
 | Stale clock | No fresh `SidClock` for 50 ms while running | Silence; restore when it returns |
 | System sleep | The OS's will-sleep notice (macOS: `IORegisterForSystemPower`; unverified) | Silence and close before the sleep; the wake counts as a re-plug |
@@ -5861,7 +6113,7 @@ unit was held by the user's own flipSID for the whole task. Checklist steps 20 a
 | Unplugged mid-tune | Seen by `Gone` or the hotplug flag; Not connected; a re-plug opens the unit and the tune joins with `Begin` + snapshot (#262); one start only (#310) | The 30 s notice; the pause rule; the resume; `SidOutStatus::losses` | A tune *started* with no unit and nothing audible isn't paused **[OPEN]** |
 | Wedged device | 3 timeouts in a row in the driver (#298), the still cursor in the scheduler (#308), Failed with "not responding: switch the HardSID off and on", reopened after 250 ms, 1 s and 4 s (#262) | The notice and the pause rule, as for an unplug; a test of each case from the scheduler through the real driver | |
 | In use | In use with the owner's name; tried again when ticked, on a re-plug, at a tune start and by the row's Test (#262, #309, #310) | Picked up by itself when the owner lets go, on macOS; the notice when an open unit is taken | No pick-up by time on Linux and Windows: libusb only learns it by a claim |
-| Stream overflow, late write, stale clock | Built (#299, #308): counted, `Sync`, the health line; silence and restore | Nothing | |
+| Stream overflow, late write, stale clock | Built (#299, #308): counted, `Sync`, the health line (the Debug window since #342); silence and restore | Nothing | |
 | System sleep | Nothing: a held note would sound through the sleep (the unit has its own supply) | `SidOutService::suspend()` and `resume()`; `platform::SystemPower` on macOS; a guard for a host that stood still | Windows and Linux get no notice: stubs, **not verified** |
 | App Nap, idle sleep | The service thread's QoS (`USER_INTERACTIVE`) only | `platform::ActivityHold` while the unit plays, macOS | Whether macOS throttles the tick without it: **not measured** |
 | No audio device | The null device keeps the clock running (#297) | A lost unit pauses the player when the null device is the only output | |
@@ -5994,10 +6246,11 @@ All doctest; none touches USB.
 | `engines_tee_test.cpp` | A bit-identical render with and without the tee, on all three engines; the records of a hand-made PSID; the filter-off mask; nothing when not live; the shadow after a reset; the session-create time |
 | `player_sid_stream_test.cpp` (built, #299) | Null backend: the same audio with and without a stream, on each engine; the records against a session's own; `Begin` on play, after a seek, when the reader asks and when a stream is attached mid-tune; nothing during a fast-forward; `End` and a revoked end; `Sync` on an engine switch and after an overflow; `Stop` on a failure, a stale session and a detach; `running` across pause, stop, a hold, a park and the device latency; an audible clock that never steps back across a switch, and keeps running through it (#310); a prepared player joining a stream attached later without a recreated session (#310); the reset request; the audible cycle against the session's own cycle count, under 1 frame of error for each engine (over 10 minutes in a release build, 66 s; the first 20 s in a debug build). **Not run under TSan** (as for `sidout_stream_test.cpp`) |
 | `audio_output_test.cpp`, `settings_test.cpp`, `ui_test.cpp` | The null-device path (built, #297, with `device_policy_test.cpp` and a case in `player_test.cpp`); the `usbSid` group and its unknown members, both socket forms, SID ids that are taken, a SID's unknown members after a move; the mixed device list drawn headless: every control's tooltip, the keys and the selection after a removal and an add, the editor's socket Test buttons on and off, Save keeping the port, the ppm and the ids (#309). Tab order isn't tested |
-| `ui_device_list_test.cpp`, `sid_out_view_test.cpp` (#309) | The list model (each key, the ends, no selection, after a removal); the rows' texts: facts, every state, the plan with SID names, mismatch and dropped-chip warnings, the health line, test results, a waiting entry, the id generator; the status bar's plan warning (#310) |
+| `ui_device_list_test.cpp`, `sid_out_view_test.cpp` (#309) | The list model (each key, the ends, no selection, after a removal); the rows' texts: facts, every state, the plan with SID names, mismatch and dropped-chip warnings, the Debug window's values and its refresh rule (the health line until #342), test results and the 30 s note, a waiting entry, the id generator; the status bar's plan warning (#310) |
 | `sidout_calibration_test.cpp` (#311) | `ClockMeter`: the figure and the bound from reads of a known width; steps the play cursor didn't show; a 60 ms read at each end not deciding the bound. `ClockCalibration` against the simulated unit on a virtual clock: 3 minutes at −46, 0, +282 and −1,500 ppm, each inside its bound and under ±20 ppm, delays only, 12,000 packages, never more than 8 in the unit, the unit never idle; 30 s too rough to store; a 60 ms stall at the end of the run; a 300 ms stall (the unit runs empty, the timing starts over, the result is rougher and not storable); Busy and a timeout waited out, Gone ending the run; the length kept to its range |
 | `sidout_service_test.cpp` (#311) | A pitch mode and a clock offset changed mid-tune, from a real `Player`: a new epoch, the frequencies scaled or not, no reopen. The calibration request on the real clock: no unit; a unit 400 ppm fast measured inside its bound in 1.5 s, with no write, 100 packages, no socket reset and the unit closed and empty; a cancel inside a second and a quit inside the budget, each with one abort; a cancel with nothing running not cancelling the next run; a unit that takes no package given up after 2 s; the ticked entry's idle unit borrowed and given back; refused while a tune plays, allowed while it is paused, and the tune going on afterwards. `sidOutConfigOf()`: the offset in Hz, clamped, and the pitch mode |
 | #333: `sidout_plan_test.cpp`, `sidout_scheduler_test.cpp`, `sidout_service_test.cpp`, `sid_out_view_test.cpp`, `ui_format_test.cpp`, `ui_test.cpp` | The plan with "Play on": a table of 25 rows (tune x sockets x `playOn`: each socket for a 6581 and an 8580 tune, a socket with no chip and a value out of range, 2SID and 3SID tunes, a SID too many). The scheduler: a `playOn` that changes nothing sends nothing; one that moves the tune aborts, asks for a `Begin`, leaves the old socket with control 0 and `$18 = 0` as its last write and restores the snapshot on the new one, with no reset and no late write; and back. The service with a real `Player`: three moves mid-tune (6581 to 6581, to the 8580, back to automatic), each one prime, one silence, no reset, no reopen, no late or lost write, the sweep going on within 12 frames; no restart for the socket it has; a socket with no chip ignored; the next tune on the chosen socket; a silent quit. The item's texts for every row of the table above, the menu's rows, the row's note; an Ultimate's item; the emulation's line. Headless frames: the bar's line for each set of outputs, the three items' tooltips and what they say, the menu by a click, by `openUsbSidPlayOnMenu()` and by the keyboard, its command, and no command for the current row; the editor's new combo in the index-based tests |
+| #342: `sid_out_view_test.cpp`, `ui_test.cpp` | The socket labels (`8580 (Socket 4)`, `no chip (Socket 3)`); the Debug window's lines for a playing, a lost, a waiting and an unticked entry, and before the service exists; the test note: running, passed, failed, a socket's, gone at 30 s, none for a measurement; headless: the note on the row's first line with and without a state and when too long, the measurement's own line, the Debug button opening a dockable window with one value a line (floating where the ini file has it), its title `<name> (debug)`, a rename, another row, a removed entry, its close button, closed and opened again by the button, the button clicked again with the window floating in front (no toggle); the first open as the last tab of Output's node and in front, also with the first build's floating `[Window][usbSidDebug]` entry in the ini file, F (play forever) with the focus in the tab, the button selecting its tab from behind Output, the same place after closing, a place the user chose kept, Reset Layout, floating at first with Output undocked, closed, or the info side hidden; the info side hiding and showing a tab of its column (in front again, the panels as they were, no values asked for meanwhile), the tab opened alone into the hidden column counted as the side, a removed entry not coming back, a window docked elsewhere or floating left alone |
 | #334: `sidout_plan_test.cpp`, `settings_test.cpp`, `sidout_service_test.cpp`, `sid_out_view_test.cpp`, `ui_test.cpp` | The plan with defaults: a table of 34 rows (the kind of tune x the sockets x one default x `playOn`: the other model on purpose, another model's or count's default, mixed and unknown models, a default with a socket not fitted, incomplete, twice or out of range, "Play on" inside and outside a 2SID and a 3SID default, "Play on" a socket with no chip), no default being the plan of #333 for every tune and `playOn`, and the user's unit with all six set. The settings: all six members written, a round trip with gaps and a stale id, a file without the member, hand-written `#4`, four kinds of bad value noted, a newer version's member kept. `checkUsbSidDefault()`: each state and its note, a rename and a moved SID. `sidOutConfigOf()`: ids to sockets, only usable defaults. `finishUsbSidDevices()`: `#2` becomes the new SID's id. The service with a real `Player`: a default set mid-tune moves the tune five times (to another 6581, to the 8580, under and after a "Play on", back to automatic), each one prime, one silence, no reset, no reopen, nothing late or lost; another kind's default, one that names the socket in use and one with no chip stop nothing. The texts: the buttons' labels and tooltips, the item's "your default" forms for mono and 2SID tunes, the row's note. Headless frames: the row's six buttons in two rows, their tooltips, which is drawn held down, the command of a press and of keys 0 to 4, nothing for the current one, the row selected by the click; the editor's section shut and opened, 12 combos with tooltips, their choices, a SID with no id, the other-model and incomplete notes, the taken SID not offered, Save's settings, a stale and a repeated choice shown, and the dialog's height on its first frame |
 | `sid_out_view_test.cpp`, `ui_test.cpp` (#311) | The measurement's texts: running with and without a figure, done, too rough, out of range, the host fell behind, cancelled, refused, another entry's. The editor's frames: the three new controls and their tooltips, Measure and its Cancel, off for a new entry, while a tune plays and while a test runs, the Use button filling the field and going away, the pitch combo, a typed offset and its clamp, Save and Cancel ending a running measurement |
 | `sidout_service_test.cpp` (#312) | A unit in use asked about every 2 s and opened when its owner lets go, a new owner named, nothing asked while unticked, unplugged while in use, and no asking without a named owner; a suspend mid-tune (silent and closed inside 500 ms, the silence the last thing sent, nothing opened or sent while asleep, not by an arrival or a tune start) and the resume (a new epoch, the tune's own values on from there, no loss), a unit gone after the wake (a loss after the grace, not at once); a suspend with no unit, and one that cuts a measurement short; a host that stood still for 2.3 s (silence, a second open, a new start, no loss); `losses` after an unplug and a wedge |
@@ -6025,7 +6278,7 @@ Each step belongs to the task that ends in `verifying` with it:
 |---|---|---|
 | 0a–14 | #261, the bring-up | The probe; it also exercises the USB transport task's code (#298) |
 | 15 | #262, the first tune | No Output tab yet: the entry is made by hand in `settings.json` (`usbSid.devices`, with `active` and the sockets set), and the figures come from the log, where the app writes the service's status every few seconds while a stream runs |
-| 15 again, briefly | #309, the Output devices list | The same tune from a ticked row; the health line shows the same figures |
+| 15 again, briefly | #309, the Output devices list | The same tune from a ticked row; the row's Debug window (the health line until #342) shows the same figures |
 | 16 | #311, pitch correction | The option, the offset and Measure are built and tested without the unit; the step itself, and a first Measure, are still to do (`docs/hardsid-usb.md`, "What to check for #311") |
 | 17, 18 | #310, transport | Lifts the pause and seek gate. Run by debug actions with the speaker off (bring-up runs 21 and 22): the log's part passes; the part by ear is still to do |
 | 20, 21 | #312, failures | Built and tested without the unit ("Failures as built"); the steps are still to do, by `docs/hardsid-usb.md`, "What to try for #312" |
@@ -6050,7 +6303,7 @@ Each step belongs to the task that ends in `verifying` with it:
 | 12 | `probe drift` and `probe drift --variant b --socket N`, two 10-minute runs with the same package count (40,000) and the same nominal span: (a) packages of one 15,000-cycle delay; (b) packages of 126 × (a 4-cycle delay + a write of 0 to `$02`, which is 0 after the reset) plus one delay that brings each to 15,000 cycles (254 words, a full shape A) | (a): device cycles per host second give the ppm setting, with its sign. ((b) − (a)) ÷ (packages × 126): what a delay and write pair costs, expected 0 |
 | 13 | `probe gap`: gate on, then off 4 cycles later, 10 times a second for 10 s; then off-on. Then `probe digi`: a synthetic 8 kHz `$D418` tone | Silence, then a steady tone: a lost second write is heard as the opposite. The digi tone is clean. If not, again with 8 cycles |
 | 14 | `probe replug`: unplug and re-plug during a held note | Gone within 250 ms; the re-plug is seen and reopens; whether the note drones is written down |
-| 15 | flipSID: a mono PAL 6581 tune | It plays; the service's status (in the log for #262, in the health line once the list exists) shows device cycles per second within 0.1 % of the calibrated clock and no underruns; stop and quit are silent |
+| 15 | flipSID: a mono PAL 6581 tune | It plays; the service's status (in the log for #262, in the row's Debug window since #342) shows device cycles per second within 0.1 % of the calibrated clock and no underruns; stop and quit are silent |
 | 16 | The pitch option on and off, with "Play through this computer" on | Corrected: a slow beat against the emulation. Raw: plainly sharp, about 6.6 Hz at A4 |
 | 17 | Pause, resume, seek, subtune, song end, next tune; Compare a 6581 profile with an 8580 one | Each goes silent or carries on as it should; late writes stay 0 after the first package of an epoch, and the count at each tune start is written down; the row shows the socket change |
 | 18 | A 2SID tune, on sockets 3 and 4 | Both chips are heard; the row shows the plan and the mismatch warning |
@@ -6091,6 +6344,7 @@ test on the hardware with the checklist steps named above.
 | #333 | F: Status bar by active output, and the HardSID's quick SID switch ("The status bar and the SID switch as built"; added 2026-10-11, not in the totals below; priority and hours as in TimeOnTrack) | – | – | #310 | yes |
 | #316 | F: SID hardware tuning: drift trim, queue depth, digis | p2 | 3 | #310 | yes |
 | #334 | F: "Play on" as buttons on the HardSID row, and defaults per kind of tune in the editor ("Play on in the row and the defaults as built"; added 2026-10-11, not in the totals below; priority and hours as in TimeOnTrack) | – | – | #333 | yes |
+| #342 | F: HardSID row: socket labels `<chip> (Socket <n>)`, a Debug window, the test result after the state ("The row since #342"; added 2026-10-12, not in the totals below; priority and hours as in TimeOnTrack) | – | – | #334 | yes |
 | #329 | F: Named SIDs as override targets ("The Output tab as built", "Planned for #329"; the socket preferences for multi-SID tunes went to #334; added 2026-10-11, not in the totals below; priority, hours and blockers as in TimeOnTrack) | – | – | #309 | yes |
 | #314 | F: HardSID setup on Linux (udev) and Windows (Zadig); libusb notice (#243) | p2 | 5 | #291, #262 | yes |
 
@@ -6134,13 +6388,69 @@ replay" isn't among them any more: the running gate does it in the first version
 | #315 | F: Several HardSID units at once; one unit driven by two ticked entries (mirroring) | 5 |
 | #307 | F: Optionally use ACID64's silence and reset sequences (ACID64 is GPL-3.0-or-later: settle the licence question first) | 2 |
 
+Playback comparisons (user decisions, 2026-10-14; p2, 10 h, not urgent: the rest of the
+software comes first). The real C64 is the ground truth, and ACID64 tells a difference
+that is the HardSID's own from one that is flipSID's.
+
+- **Recorded**, through the user's Focusrite Scarlett (now available; the bring-up's "the
+  Mac can't capture the 4U's audio" no longer holds). The 4U and the C64 go through the
+  same input at the same settings.
+- **The same chips**: the 4U's socket 3 gets a SID of the user's own in place of its
+  6581 (the HardSID entry's socket models follow), and the same chip plays in the real
+  C64; or two chips from the user's SIDFX C64, which allows 2SID tunes on both.
+- **Tunes of several kinds**: plain, heavy filter use, `$D418` digis, pulse-width or
+  test-bit digis, multi-speed, 2SID; the list is kept with the results.
+- **Judged twice**: the assistant aligns each pair and compares pitch and tempo drift,
+  level, the spectrum over time, the filter, digi timing, and the start and end; the user
+  listens and looks at the same pairs.
+- **The outcome**: no difference found by either means HardSID support works well. A
+  difference sends the same tunes through ACID64 on the same 4U (#353): if ACID64 has it
+  too it is the HardSID's own, otherwise a bug task.
+
+| Task | Title | h |
+|---|---|---|
+| #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip | 6 |
+| #353 | F: Compare flipSID's HardSID playback with ACID64's on the same 4U (after #354, if it finds a difference) | 4 |
+
 ## 8. Future features (not in v1)
 
 - **Visuals** (§5.9): a live register panel (#285), per-voice scopes and meters (#169),
   and a spectrum analyser and oscilloscope of the mix (#286). Built on core/sidstate.
+- **Play statistics** (#343, §4.7): listening time, top artists and chips, per week,
+  month and year; a setting (on by default) and a delete button.
 - **Play history** (#287, §4.7): recently played, a heard counter, and filtering and
-  sorting by heard. **Surprise me** (#288, §5.2). **Typo-tolerant search** (#289, §5.4).
+  sorting by heard. **Surprise me** (#288, §5.2) and a **random playlist** with filters
+  (#338, §5.2). **Typo-tolerant search** (#289, §5.4).
 - **U64 audio streamed back** to the host (#290, §7.1).
+- **An Ultimate's SID setup, shown and configured** (#340, §7.1): UltiSIDs, FPGASID
+  and real SIDs, on the U64 and the 1541 Ultimate-II+. **[OPEN]**
+- **Mini player** (#346, user request 2026-10-12): a View menu item that swaps the
+  window between a small size (the top bar only) and the full one, with the dock
+  layout coming back untouched. What the small size shows, and staying on top, are
+  **[OPEN]**.
+- **Translations** (#347, user decision 2026-10-12): the UI in other languages, from
+  language files a user can add. The strings are literals today, and sentences built
+  from parts need templates; fonts and fixed widths to check. **[OPEN]**
+- **Looked at and left out** (user decisions 2026-10-12): Wake via WiFi (didn't work on the user's U64 Elite),
+  device config backup (no use case), "similar songs" (search, All by Author and the
+  filters cover it), a built-in user guide (the tooltips do that for now; the user test
+  will tell).
+- **Remote control** (#344, user idea 2026-10-12) **[OPEN]**: driving the desktop
+  flipSID from a phone or another computer. Two shapes: a local HTTP server with a small
+  web page, or a hosted service the player
+  connects out to.
+  - To decide first: which shape; security (off by default, local addresses only, a
+    pairing token, play controls but no settings); the protocol (our own JSON +
+    WebSocket, or an MPD-compatible one that existing phone clients speak).
+  - The hosted shape needs TLS, which flipSID doesn't have (§10): size to be measured.
+- **An Ultimate's own files in the Browser** (#345, user request 2026-10-12)
+  **[OPEN]**: browse the SIDs on the device's storage, play them in place or import
+  them. The REST API has no directory listing that we found (`:info` only; unverified
+  for folders), so listing and fetching probably need the device's FTP server.
+  Read-only on the device.
+- **Finding Ultimates on the network** (#339, §7.1): a subnet scan on a click, after a
+  look at where scanning is allowed and whether the devices announce themselves.
+  **[OPEN]**
 - **USB SID output**: a HardSID 4U as an output device, beside the Ultimates (#261,
   #262, §7.3).
 - **Assembly64 search and download**, an idea only (no task) **[OPEN]**: its API
@@ -6163,9 +6473,10 @@ replay" isn't among them any more: the running gate does it in the first version
 - **Export to WAV/FLAC** (#180): render tunes or whole playlists to files.
 - **Export to compressed formats** (#252): MP3, AAC, ALAC, AIFF or others, the formats
   TBD. Each encoder is weighed for licence and size (AAC has no free encoder on Linux).
-- **HVSC download and update** (#181, §8.1): decided 2026-10-11, and built up to the UI:
-  download, unpack, check, install. The first-start dialog and the updater window are
-  to do.
+- **HVSC download and update** (#181, §8.1): decided 2026-10-11 and built by 2026-10-12
+  on macOS: download, unpack, check, install, the first-start dialog, the HVSC window
+  and the weekly release check. The UI's details are **[PROPOSED]**; Linux and Windows
+  are untested.
 - **Per-voice mute/solo** (#258) with libsidplayfp's own `mute(sid, voice, on)`, so no
   library patch. Our reSID and Lankila builders still have to be checked for it.
 - **Research: the filter off while seeking** (#259): forward seeks fast-forward at about
@@ -6215,13 +6526,15 @@ replay" isn't among them any more: the running gate does it in the first version
 
 ### 8.1 HVSC download and update (#181)
 
-Planned and decided with the user on 2026-10-11. **Built that day, without any UI**:
-the download, the unpacking, and the installing over a collection (`src/hvsc`), tested
-against hvsc.brona.dk and HVSC #85. **To do**: the first-start dialog, the release check
-at startup with its setting, and the updater window (decisions 5, 8 and 9), then a hand
-test. The two new libraries build with MSVC and the hvsc tests pass there (#350); Linux
-and MinGW are unverified (#337). Findings
-are from hvsc.brona.dk and HVSC #85 on that day.
+Planned and decided with the user on 2026-10-11. **The engine was built that day**: the
+download, the unpacking, and the installing over a collection (`src/hvsc`), tested
+against hvsc.brona.dk and HVSC #85. **The UI was built on 2026-10-12** (decisions 5, 8
+and 9): the first-start dialog, the HVSC window, the release check at startup with its
+setting, the status bar item and the Settings line. See "The UI as built" below; what it
+decides beyond the user's decisions is **[PROPOSED]**. Tested on macOS. The two new
+libraries build with MSVC and the hvsc tests pass there (#350); Linux and MinGW builds
+are unverified (#337), and the UI hasn't been tried on Windows or Linux.
+Findings are from hvsc.brona.dk and HVSC #85 on those days.
 
 **What HVSC publishes**
 
@@ -6340,8 +6653,9 @@ a broken download, not a forged one.
    top is kept as it is. A file the user put **inside** one of HVSC's folders is
    replaced with the rest, which the text says too. It also says how much free space is
    needed and doesn't go on without it: the archive plus the release unpacked beside
-   the old collection, asked for as 6 times the archive plus 32 MB, **541 MB for #85**
-   (the old collection's 376 MB comes back at the end).
+   the old collection, asked for as 6 times the archive plus 32 MiB, **542.5 MB for
+   #85**, which the window shows as "543 MB" (the old collection's 376 MB comes back at
+   the end). (This line said 541 MB until 2026-10-12: the 32 MiB had been added as 32.)
    - **As built, 2026-10-11** (`hvsc/install.h`, `hvsc/update.h`).
      `updateCollection()` is the whole way: download to `C64Music.download/` (the part
      stays after a failure or a cancel, and a whole archive is used again), unpack into
@@ -6350,13 +6664,49 @@ a broken download, not a forged one.
      entries that the release also has goes aside (`C64Music.old/`), the release's goes
      in, and the old ones are deleted when all are in. A failure on the way moves them
      back, so the collection is the old one or the new one. `planInstall()` gives the
-     three lists for the window: added, replaced, kept.
+     three lists (added, replaced, kept), but it needs the unpacked release, so the
+     window shows them **after** the update. Before the click it shows the rule in
+     words and the collection's own top entries (`ownTopEntries()`), see "The UI as
+     built".
+   - **#85's archive has 16 entries at its top** (seen in a fresh install, 2026-10-12):
+     the five folders, `readme.1st`, and ten disk images (`10_Years_HVSC*.d64/.d71/.d81/
+     .dfi`, `20_Years_HVSC.d64`, `HVSC_Intro_41`–`44.d64`). `ownTopEntries()` leaves
+     them off the "yours, kept" list by name pattern (`<n>_Years_HVSC*`, `HVSC_Intro_*`).
    - "HVSC's own" is what the **new** release has at its top. A folder an older release
      had and the new one dropped would count as the user's and stay; HVSC's top folders
      haven't changed in the releases looked at.
    - Free space is checked when the server has said the archive's size, at the start of
-     the download. A damaged or wrong archive is deleted so the next try fetches it
+     the download, and since 2026-10-12 also when a whole archive is already waiting. A
+     damaged or wrong archive is deleted so the next try fetches it
      again; a cancel while unpacking keeps it.
+   - **Names are the file system's** (2026-10-12). `installRelease()` asks the disk
+     whether an entry is there, and on a volume that ignores case (what macOS and Windows
+     make by default) `DEMOS` finds a folder spelled `Demos`, which is then replaced.
+     `planInstall()` and `ownTopEntries()` decide the same way now, so neither list says
+     "kept" of a folder that goes; before, they compared the bytes. On a volume that
+     tells the spellings apart, `Demos` is the user's own and stays. The guessed disk
+     image names count as HVSC's in any spelling.
+   - **Where it refuses to start** (`updateObstacle()`, `UpdateError::Folder`; nothing
+     is fetched or removed first). **[PROPOSED]**
+     - **A folder that isn't an HVSC** (no `hv_sids.txt` that names a release, no
+       `Songlengths.md5`) **with entries under HVSC's top names**: a download into
+       `~/Stuff` would have replaced the user's own `Demos` or `Documents` folder with
+       everything in it. HVSC's folders still go in beside anything else there.
+     - **`<collection>.download` or `<collection>.new` that isn't the update's own.**
+       The update empties and removes both, so each gets a marker file
+       (`.flipsid-update`) when it is made; a folder of that name with things in it and
+       no marker is somebody else's (a release unpacked by hand, say) and is left
+       alone. An empty one is taken. A part left by a build from before the marker
+       counts as foreign: remove the folder by hand once.
+     - **A collection that is a disk of its own** (a drive's root or a mount point): the
+       work folders beside it would be on another volume, where the last step's renames
+       can't reach. The message says to use a folder on it. Mount points aren't told
+       on Windows (unverified there): the install fails at its first rename, with the
+       collection as it was.
+   - **A symbolic link is followed first** (`resolvedCollection()`): the work folders
+     are beside the folder the link leads to, on its volume, where the free space is
+     measured too. Beside the link, the archive and 376 MB unpacked went to a disk
+     nobody had checked, and the install could never succeed.
    - Tests (`hvsc_install_test.cpp`): the lists, the swap with the user's folders kept,
      a failed swap undone, and the whole update from a loopback server (broken and
      resumed download, wrong release, not an archive, HTTPS redirect, cancel while
@@ -6372,9 +6722,208 @@ a broken download, not a forged one.
    demand. Nothing is downloaded without a click.
 9. **UI**: its own **HVSC updater window** (an ImGui window, File ▸ HVSC…): installed
    version, the check, what will be replaced and kept, the space needed, progress (MB,
-   then files unpacked) and Cancel. Playing goes on meanwhile. Settings ▸ Library shows
+   then files unpacked) and Cancel. Playing goes on meanwhile. Settings ▸ HVSC shows
    the version and opens it; the empty Browser offers the first-start dialog again.
    Afterwards the usual rescan.
+
+**The UI as built** (2026-10-12; macOS). Everything in this block that the decisions
+above don't say is the assistant's choice and **[PROPOSED]**; the list for review is in
+"Open questions".
+
+*Where the code is*
+
+| Part | Where | Notes |
+|---|---|---|
+| The worker | `hvsc/updater.h`, `hvsc::Updater` | One job at a time on its own thread (a check or an update); a mutex-guarded `Snapshot`; `onChange` on state and phase changes and at the end only. `releaseCheckDue()` is there too |
+| The window and the dialog | `ui/hvsc_window.h`, `ui::HvscWindow` | Pure ImGui: an `HvscView` of texts and numbers in, `HvscCommands` out. `flipsid::ui` doesn't link `flipsid::hvsc` |
+| The policy | `apps/flipsid/hvsc_view.h` (in `flipsid_cli`) | No SDL: when the dialog is due, what is at a folder, the folder checks, the view from the settings and a snapshot. Unit-tested (`hvsc_view_test.cpp`) |
+| The glue | `apps/flipsid/app_hvsc.cpp` | Owns the updater, polls it every 250 ms while it is busy, applies a finished job |
+
+*Settings* (`settings.json`, a new `hvsc` group, `schema` still 1; §4.5): `source`
+(`null`: `http://hvsc.brona.dk/HVSC`; no widget, decision 4), `checkReleases`,
+`lastCheck` (Unix seconds), `latestSeen`, `asked`.
+
+*The first-start dialog* ("Where are your SID files?", a modal)
+
+- **When**: at startup while `hvsc.asked` is false, no HVSC folder, Songlengths.md5 or
+  STIL.txt is set, and the settings file was read or doesn't exist yet. Never after a
+  damaged or unreadable settings file, without a settings directory, or in the
+  self-test. Continue and Skip both set `asked`; quitting without an answer doesn't.
+  **[PROPOSED]**
+- **"Use a folder I have" is the selected choice**, so Continue is off until a folder is
+  given and one click never starts an 85 MB download. **[PROPOSED]**
+- Both choices have a typed path field beside Browse…, because the macOS folder sheet
+  can fail to appear (#207). **[PROPOSED]**
+- A folder without `DOCUMENTS/Songlengths.md5` gets the warning of decision 5 in the
+  warning colour and can be used. Settings' HVSC folder says the same, where it was an
+  error before. **[PROPOSED]**
+- **The download's default folder** is `C64Music` in the user data directory; on Windows
+  `%LOCALAPPDATA%\flipSID\C64Music`, beside the index cache, so 376 MB doesn't roam with
+  the profile (Windows unverified). **[PROPOSED]**
+- **Download** opens the HVSC window and starts the update. The HVSC folder is set only
+  **after** the install succeeds, so the Browser never shows a folder that isn't there
+  yet. **[PROPOSED]**
+- The tick "Check for new HVSC releases" is on in the dialog. **The setting itself
+  defaults to off**: users from before the dialog were never asked, so they get no
+  startup traffic until they tick it in Settings or the HVSC window. **[PROPOSED]**
+- The empty Browser has "Choose or download…", which shows the dialog again. Asked
+  again, **the tick starts as the setting is**, not on, so Continue doesn't turn the
+  weekly check back on for a user who turned it off. **[PROPOSED]**
+- **While HVSC is being downloaded** that button opens the HVSC window instead (the
+  progress and Cancel): the dialog's answers would be dropped, since one job runs at a
+  time, or overtaken at the download's end. **[PROPOSED]**
+- **A typed folder has to be a whole path.** "C64Music" would be wherever the app was
+  started from (`/` from the Finder), so the field says "Give the whole path, from the
+  disk's root" and the button stays off. A `~` at the start is the home folder (not on
+  Windows), and the line under the field says where that is. Settings' own HVSC field
+  is as before: the library takes it as typed. **[PROPOSED]**
+- **The Download field's line** also says what the engine would refuse (decision 6,
+  "Where it refuses to start"), as a problem that keeps the button off: things of the
+  user's under HVSC's names, a `.download` or `.new` folder in the way, a disk of its
+  own.
+
+*The HVSC window* (File ▸ HVSC…, after Refresh Library, no shortcut; floating, sized to
+its content, Escape closes it)
+
+- **What is there**: "HVSC #85 installed" with the folder, "HVSC, release unknown"
+  (documents but no `hv_sids.txt`), "Not an HVSC collection" or "No HVSC installed".
+  The release is `hvsc::installedRelease()`, read on a thread of its own at startup,
+  when the folder changes, when the window opens or the app comes to the front with it
+  open, at "Check now" and after an update. So the HVSC window's facts and the status
+  bar item don't stall the UI over a folder on a dead network drive, and a quit doesn't
+  wait for that read. **Settings' HVSC line and the folder fields' checks still read on
+  the UI thread** (`checkSettingsPaths()`, `checkHvscFolder()`), as Settings' path
+  check always did: with the collection on an unreachable mount, opening Settings
+  waits for it. Moving those is a task of its own.
+- **Until that read has answered** the window says "Looking at the folder…" and offers
+  neither an update nor a download: "Not an HVSC collection" with a live Download
+  button into the default folder would be wrong for an HVSC on a slow drive, and its
+  download would take the collection's place in the settings. **[PROPOSED]**
+- **Check now**, the result ("HVSC #86 is available", "Up to date (#85)", the failure in
+  the error colour), the time of the last answer, and the weekly tick.
+- **Before the click**: decision 6's rule in words, the collection's own top entries as
+  "Yours, kept", the download size and the free space needed and available. The exact
+  added, replaced and kept lists come after the update. There is no stop between
+  unpacking and installing to confirm them. **[PROPOSED]**
+- **Sizes**: "Check now" also asks the archive's size with a HEAD request
+  (`remoteFileSize()`), so the window can say "84.8 MB" and "543 MB needed"; until then
+  it says "about 85 MB" and "about 540 MB". Sizes are decimal, as HVSC's site gives
+  them: decision 6's 542.5 MB reads "543 MB". The update button is off when the free
+  space is short (by #85's size while the real one isn't known), or when something is
+  in the update's way ("Where it refuses to start"), which the window names; the
+  engine's own checks stay behind it. "Check now" reads the free space again, so the
+  button comes back after room was made. **[PROPOSED]**
+- **Buttons**: "Update to #86" (highlighted), "Install #85 again" when up to date (a
+  repair, decision 1), "Install the latest release" before any check. Without an HVSC
+  in the folder: a folder field with the default, Browse… and "Download HVSC".
+  **[PROPOSED]**
+- **While it runs**: "Downloading HVSC #85" with "31.2 of 84.8 MB", "Unpacking" with
+  "12,340 files unpacked", "Installing…", and Cancel. Cancel is off while installing,
+  which only renames and must finish. An update that wasn't told the release (the first
+  start's, or the button before any check) first shows "Looking for the latest
+  release…", with Cancel, and "HVSC: starting" in the status bar; the last try's result
+  is off the screen while a new one runs. **Closing the window doesn't stop the job**;
+  the status bar shows it. **[PROPOSED]**
+- **Afterwards**: "HVSC #85 is installed: 61,324 files." and the three lists (folded
+  when long), or what failed. A cancel is said in the normal colour, with the note that
+  the download goes on from there. With Settings' own Songlengths.md5 or STIL.txt set,
+  a note says they still come from there (they go before the collection's, §3).
+  **[PROPOSED]**
+- **After a good update**: a download into a new folder sets the HVSC folder, which
+  starts the usual scan; an update in place calls `LibraryService::refresh(false)` (the
+  changed `hv_sids.txt` makes it read every file). With the window closed, the result
+  shows in the status bar for 30 s.
+- **A folder chosen while it downloaded stays**: the download's folder becomes the HVSC
+  folder only when the setting is still what it was when the download started. If the
+  user set another one meanwhile (Settings), the result says where the download is and
+  that it isn't the HVSC folder. **[PROPOSED]**
+
+*The release check* (decision 8)
+
+- At startup, after the first frame, when the tick is on, a settings file can be
+  written, an HVSC release is installed, and the last answer is 7 days old or older (or
+  in the future: the clock was set back). **[PROPOSED]**
+- **Only an answer is stamped** (`lastCheck`, `latestSeen`). A failed startup check is
+  logged and tried again at the next start; only "Check now" shows the failure. When
+  the two meet (the user presses "Check now" while the weekly check runs, or before it
+  could start), the check that runs is the user's and its failure shows.
+  **[PROPOSED]**
+- The check fetches `hv_sids.txt` (37 bytes) and, when that names a release, sends the
+  HEAD request for the archive's size: two requests, no download. Decision 8 says "only
+  `hv_sids.txt`"; the HEAD could be left to "Check now". **[PROPOSED]**
+- **The status bar item** "HVSC #86 is available" sits between the outputs and
+  "Underruns" while `latestSeen` is above the installed release, so it survives
+  restarts. A click opens the window; there is no dismiss. While a job runs the same
+  place shows "HVSC #85: 42 %", "HVSC #85: unpacking". (The item has an ID of its own:
+  by its text, a click that saw the percentage change between press and release was
+  lost.) **[PROPOSED]**
+- Turning the tick on doesn't check at once; the next start does.
+
+*Running, quitting, power*
+
+- **Quit during an update**: no question. The window is hidden, the job is cancelled
+  and waited for (`Updater::stop()`) before the settings are saved; the part stays and
+  the next try resumes it. While unpacking that wait includes deleting what was
+  unpacked (seconds); while installing the quit waits for the install. **[PROPOSED]**
+- **What a job that ended in that wait found goes into the settings**, which are saved
+  next: a check's answer is stamped, and a first download that was being put in place
+  becomes the HVSC folder. Before, the result was dropped: a complete HVSC on the disk,
+  no folder set, and no question at the next start. Only the settings are touched (the
+  library and the windows are on their way out); the next start scans.
+- **The wait can't be cut short while the system looks up the server's name**
+  (`getaddrinfo()` isn't interrupted, `http.h`): with a resolver that doesn't answer,
+  the process stays for as long as that takes (tens of seconds; not measured), with no
+  window. Doing the lookup on a thread that can be left behind would end it; that
+  touches the HTTP client the Ultimate shares, so it is a task of its own. **[OPEN]**
+- The read of the collection's folder isn't waited for at a quit: its thread is left to
+  end by itself and touches neither the app nor the log from then on.
+- An `ActivityHold` ("Updating HVSC") is held while an update runs, so macOS doesn't nap
+  the unpacking behind a hidden window. **[PROPOSED]**
+- The UI draws 4 frames a second for the progress while a job runs and the window is
+  visible, none when hidden; the end wakes the loop either way.
+- **Two flipSIDs updating the same collection at once**: nothing stops it. The engine
+  has no lock, and the second run deletes the first's `C64Music.new/`. **[OPEN]**
+- The folders an update leaves beside the repo's own `C64Music/` (`.download`, `.new`,
+  `.old*`) are git-ignored.
+
+*Debug actions* (§2.2): `hvsc`, `hvsc:check`, `hvsc:update`, `hvsc:cancel`,
+`hvsc:folder:<folder>`, `hvsc:status`, `firststart`, `firststart:folder:<folder>`,
+`firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`.
+`hvsc:folder:` and `firststart:folder:` have the folder looked at at once, so
+`hvsc:update` takes it with the window closed too; `hvsc:update` does nothing before the
+collection's folder was looked at; the `firststart` answers carry the tick as the dialog
+would start with it.
+
+*Size*: the Release app (arm64, `build/release`) went from 4,780,968 to 5,046,616
+bytes, **+266 KB**, when the app first linked `flipsid::hvsc`: libarchive's 7z reader
+and liblzma (169 KB measured alone, decision 2), the download code, the updater and the
+window. That is the first arm64 build over the 5 MB target (§2.5). The universal
+binary, Windows and Linux aren't measured.
+
+*Tested live, 2026-10-12* (a Debug build with its own `FLIPSID_PREF_DIR`, driven by
+debug actions, screenshots read back):
+
+- The dialog at a first start; a plain folder's warning; Skip; "use a folder".
+- **One download from hvsc.brona.dk**: cancelled at 7.3 of 84.8 MB, started again and
+  resumed from the part; 25 s for the rest, 18 s unpacking, 0.2 s installing; 61,324
+  files; the folder became the collection and the library indexed 61,157 tunes.
+- "Up to date (#85)" with the real sizes, "Install #85 again" (not run).
+- A newer release, by a settings file that said #86: the status bar item, "Update to
+  #86", the own entries listed. The update itself wasn't run (there is no #86).
+- The weekly check at a start with an old `lastCheck`: asked, answered #85, stamped.
+- A check against a dead address: the failure in the window.
+- A quit 2 s into a download: the job stopped in 14 ms, the part stayed, the settings
+  were saved.
+- **Not tested**: an update in place over an older release in the app (the engine's
+  tests cover it), the folder pickers, the mouse, a quit while unpacking or installing
+  in the app (its parts have unit tests: `Updater::stop()`, `stampHvscCheck()`,
+  `hvscFolderToAdopt()`), the status bar's result with the window closed, a failed
+  download's messages other than "can't connect", Linux and Windows.
+- **The review's fixes of 2026-10-12** (everything above that names "Where it refuses
+  to start", "Looking at the folder…", the whole path, the quit's wait and the tick
+  asked again) have unit tests and headless UI tests but **weren't run live in the
+  app**; nothing was tested across two volumes or on a mount point (the tests have one
+  volume), and the case-ignoring path was run on APFS only.
 
 **Work, as tasks** (about 34 h; #181 is the umbrella)
 
@@ -6384,9 +6933,9 @@ a broken download, not a forged one.
 | HTTP client: body to a file, ranges and resume, redirects, progress: **done** | 5 |
 | The unpacker with progress and cancel, tests on a small hand-made archive: **done** | 6 |
 | Install and replace: temporary tree, checks, swap, disk space, kept folders: **done** | 6 |
-| First-start dialog, folder check and warning, the release check and its setting | 5 |
-| Updater window, Settings line, status bar notice | 6 |
-| Hand test on the three platforms | 2 |
+| First-start dialog, folder check and warning, the release check and its setting: **done on macOS** | 5 |
+| Updater window, Settings line, status bar notice: **done on macOS** | 6 |
+| Hand test on the three platforms: macOS by debug actions (above); the user's own hand test, Linux and Windows to do | 2 |
 
 ## 9. Far-future features (sparsely defined)
 
@@ -6436,6 +6985,15 @@ a broken download, not a forged one.
   160 KB per architecture. The LZMA SDK's small reader (91 KB) doesn't open HVSC's
   archives; miniz can't (no zip since #74); unrar's licence isn't GPL compatible.
   Update packages aren't used: the full release every time.
+- **HVSC's UI** (§8.1, "The UI as built", 2026-10-12) **[PROPOSED]**: a window of its
+  own with one worker thread, not a Settings page (an update runs for a minute and has
+  progress and Cancel) and not the status bar's notice (a load clears it, and it can't
+  be clicked). The exact added/replaced/kept lists are shown after the update, since
+  they need the unpacked release; a confirmation stop between unpacking and installing
+  was set aside (one more click for a rule the window has already said). The release
+  check is off for users who were never asked. The folder pickers have their own
+  dialog purposes, not `SettingsPath` values, because a pick fills a field and sets
+  nothing.
 - **Graphs**: ImPlot (MIT, epezent/implot, mirrored as `extlib/epezent-implot`) for the
   filter curves (#248, the user's pick, 2026-10-07): built on ImGui, so no second UI
   stack, about 210 KB. Pinned to a master commit (`09e2ba7`, 2026-09-18), because its
@@ -6888,8 +7446,9 @@ most worth a look. Each names the section with the details.
   (~0.6 MB per architecture) (§2.5). **[OPEN]**
 - Linux floor: glibc 2.29+ and GLIBCXX_3.4.26 rule out Debian 10 and RHEL 8. Accept that as
   "distros from ~2020", or build on an older base (§2.2)? **[OPEN]**
-- macOS CI needs GitLab Premium (the group is on Free): Premium, a self-hosted runner on a
-  Mac, or keep checking macOS builds locally (§2.2). **[OPEN]**
+- Which CI system, if any, and when (#132, §2.2): CI/CD is off on the GitLab project and
+  builds are checked locally; not important yet (user decision 2026-10-14). GitLab's
+  macOS runners need Premium (the group is on Free). **[OPEN]**
 - MinGW as a shipping Windows toolchain: runtime DLLs next to the exe, or `-static`
   (+1.06 MB, over budget) (§2.2). **[OPEN]**
 - Windows: built with MSVC and run on Windows 11 (#350, §2.2). Still to try by hand: the
@@ -6914,10 +7473,16 @@ most worth a look. Each names the section with the details.
   oscillator × envelope, or patch the engines for the filtered voices? **[OPEN]** The
   register panel's layout, the `$D418` sample channel as a fourth scope, and our own FFT.
   **[PROPOSED]**
+- Play statistics (§4.7, #343): what a play is (the "heard" rule), listening time as
+  measured playback, days as the stored period **[PROPOSED]**; the author split, which
+  chip counts, the file and the window **[OPEN]**.
 - Play history (§4.7, #287): heard after 30 s, Recently Played holding 100, one
-  `history.json`. Surprise me's sources (§5.2, #288). Fuzzy search's distances and its
+  `history.json`. Surprise me's sources (§5.2, #288); which subtune a random pick plays,
+  and the random playlist's place and size (#338), are **[OPEN]**. Fuzzy search's distances and its
   ranking below exact hits (§5.4, #289). **[PROPOSED]**
 - U64 audio streamed back (§7.1, #290): for listening and sync only, not recording.
+- Finding Ultimates by a subnet scan (§7.1, #339): whether to build it at all, pending
+  the look at legality on home, workplace and public networks. **[OPEN]**
   **[PROPOSED]**
 - Assembly64 (§8): ask its maintainers for a client id, or leave it out? **[OPEN]**
 - Themes (§5.8): which of the four candidates (Graphite, Basic Blue, SID Chip, Paper)
@@ -7080,6 +7645,73 @@ didn't decide, all **[PROPOSED]**:
   filters. How a smart playlist looks and is edited so that it's understandable is
   still to design. **[OPEN]**
 
+**HVSC download and update (#181, §8.1, "The UI as built", 2026-10-12)**: built while
+the user was away; each line is the assistant's choice.
+
+- The first-start dialog shows only when nothing is set up, the settings file was read
+  or is new, and it wasn't answered before (`hvsc.asked`); Skip counts as an answer.
+  **[PROPOSED]**
+- "Use a folder I have" is the selected choice, so no download starts on one click.
+  Make "Download HVSC" the default instead? **[PROPOSED]**
+- The download's default folder: `C64Music` in the user data directory, on Windows in
+  `%LOCALAPPDATA%\flipSID`. **[PROPOSED]**
+- The HVSC folder is set only after a first download is installed. **[PROPOSED]**
+- "Check for new HVSC releases" defaults to off for existing users; the dialog's tick
+  is on. **[PROPOSED]**
+- A folder of SIDs without HVSC's documents is a warning in Settings too, not an error.
+  **[PROPOSED]**
+- Before the click the window gives the rule and the user's own top entries; the exact
+  lists come after. No confirmation stop between unpacking and installing.
+  **[PROPOSED]**
+- The check also asks the archive's size (a HEAD request), at startup too. Sizes are
+  decimal: #85 needs 542.5 MB, shown as "543 MB". **[PROPOSED]**
+- A failed startup check is only logged and retried at the next start; only an answer
+  is stamped. **[PROPOSED]**
+- The status bar item "HVSC #86 is available" stays until the update, with no dismiss.
+  **[PROPOSED]**
+- "Install #85 again" when up to date; "Download HVSC" with a folder field when the
+  folder isn't an HVSC. **[PROPOSED]**
+- Closing the window doesn't stop the job; Cancel is off while installing; a quit
+  cancels without asking and waits, with the window hidden. **[PROPOSED]**
+- Typed path fields beside Browse… on both of the dialog's choices (#207).
+  **[PROPOSED]**
+- After an update: the result text, a cancel in the normal colour, the note when
+  Settings' own Songlengths.md5 or STIL.txt still go first. **[PROPOSED]**
+- An `ActivityHold` while an update runs. **[PROPOSED]**
+- The startup check runs only with the tick on, an HVSC release installed and a
+  settings file that can be written. **[PROPOSED]**
+- From the review of 2026-10-12, each a behaviour the user hasn't seen:
+  - No download into a folder that isn't an HVSC but has entries under HVSC's top
+    names (they would be deleted); the button is off and the line says which. Ask for
+    a confirmation instead? **[PROPOSED]**
+  - `.download` and `.new` beside the collection carry a marker file; one without it
+    that has things in it stops the update instead of being emptied. **[PROPOSED]**
+  - A collection that is a mount point or a drive's root is refused, with the advice
+    to use a folder on it. Work inside the collection instead? **[PROPOSED]**
+  - A symbolic link to the collection is followed, and the work folders are beside
+    its target. **[PROPOSED]**
+  - A typed folder must be a whole path; `~` is the home folder. **[PROPOSED]**
+  - "Looking at the folder…" with no update or download button until the collection's
+    folder was read. **[PROPOSED]**
+  - The dialog asked again starts its tick as the setting is; during a download the
+    empty Browser's button opens the HVSC window. **[PROPOSED]**
+  - A download's folder becomes the HVSC folder only if the setting wasn't changed
+    meanwhile. **[PROPOSED]**
+  - "Check now" and coming back to the app with the HVSC window open read the free
+    space again. **[PROPOSED]**
+- A quit waits for a name lookup that can't be interrupted (window hidden, process
+  stays). Needs an abandonable lookup in the shared HTTP client: a task to make.
+  **[OPEN]**
+- Settings' HVSC line and the folder fields still read the disk on the UI thread (a
+  dead network drive stalls them). A task to make. **[OPEN]**
+- Mount points aren't detected on Windows. **[OPEN]**
+- The new `hvsc` settings group (`source`, `checkReleases`, `lastCheck`, `latestSeen`,
+  `asked`), schema still 1 (§4.5). **[PROPOSED]**
+- The arm64 Release app is now 5.05 MB, over the 5 MB target (+266 KB for all of
+  #181 in the app). **[OPEN]** with the size budget (§2.5).
+- Two flipSIDs updating the same collection at once: no lock. **[OPEN]**
+- The Linux and Windows builds and the UI there are untested (#337). **[OPEN]**
+
 **Hardware output (§7.3, planned 2026-10-10; on the hardware since then, see its "Scope and status")**
 
 - For the user: do the voltage jumper and the filter capacitors of each socket match
@@ -7172,6 +7804,16 @@ didn't decide, all **[PROPOSED]**:
   2026-10-11, not built). **[PROPOSED]**: an override on a multi-SID tune pins the
   first SID only; an override wins over the entry's "Play on" (#333), which wins over
   the defaults (#334). **[OPEN]**: how it fits with a per-profile socket (#303).
+- The HardSID row since #342 (§7.3 "The row since #342"; user request 2026-10-12).
+  **[PROPOSED]**, for review: one Debug window that follows the last row clicked, not one
+  per entry; its lines and their names, and `–` for a value there is none of; it isn't
+  in the View menu and isn't reopened at the next start; a test result too long for the
+  row's first line goes on the next.
+  - Its place (user request 2026-10-12: titled `<name> (debug)`, a tab after Output the
+    first time, Debug brings it in front). **[PROPOSED]**: Reset Layout puts it back
+    after Output; as a tab of the info column it is hidden and shown with the info side;
+    its id is `###usbSidDebugTab`, so the floating place the first build of #342 saved
+    doesn't keep it from the default tab. With Output closed it floats at first.
 - "Play on" on the row and the defaults (#334, §7.3 "Play on in the row and the
   defaults as built"; **not run on the unit**). **[PROPOSED]**, for review: keys 0 to 4
   on the selected row; one SID twice in a kind is refused by the combos; a kind counts
@@ -7193,6 +7835,11 @@ didn't decide, all **[PROPOSED]**:
   **[OPEN]**: a keyboard shortcut that cycles the SIDs; reading an Ultimate's SID
   configuration for its item; whether the 40–60 ms gap of a switch is short enough, or
   the old socket's 40 ms silence should run beside the new socket's start.
+- The status bar with nothing playing (§5 "The status bar's outputs"; user request
+  2026-10-12). **[PROPOSED]**, for review: Stopped lists every ticked device like
+  Nothing loaded, and Paused counts as playing; a device's item says its state
+  (`4U: ready`, `4U: not connected`), not its name alone; Underruns is hidden with Load
+  whenever nothing renders, so a count from the last tune isn't on the bar after Stop.
 - The device list (#309, settings #294) **[PROPOSED]**: the heading "Output devices";
   Ultimates first, then USB devices; `usbSid.devices` beside `ultimate.devices`; a new
   entry's sockets unset;
@@ -7222,7 +7869,9 @@ didn't decide, all **[PROPOSED]**:
   its register sequences go into a GPL-2.0-or-later binary? To settle before that task
   (#307). **[OPEN]**
 - USBSID-Pico: its driver is GPL-3.0-or-later; a driver of our own (#305), or leave it
-  out. **[OPEN]**
+  out. **[OPEN]** The reference for either is the device author's host driver,
+  <https://github.com/LouDnl/USBSID-Pico-driver> (user, 2026-10-13); its licence as it is
+  today wasn't re-checked.
 - Windows: whether the 4U has MS OS descriptors (without them Zadig is needed), and
   whether the vendor driver really fails on Windows 11 (unverified). Checked in #314.
   **[OPEN]**

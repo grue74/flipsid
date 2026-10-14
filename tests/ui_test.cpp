@@ -18,6 +18,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -769,11 +770,9 @@ struct DeviceRows {
             usbSidItems[0].state = "Playing";
             usbSidItems[0].facts = "HardSID 4U, USB 0-1.2, sockets 6581 6581 - -";
             usbSidItems[0].plan = "SID 1 (6581) on socket 1, SID 2 (8580) on socket 2";
-            usbSidItems[0].health = "Clock 999718.2 Hz over 42 s, queue 98 ms, drift -120 cycles, "
-                                    "trim 4; writes 123456, late 0, underruns 0, busy 3, timeouts "
-                                    "0, aborts 1, dropped 0, lost 0";
             usbSidItems[0].warnings = usbSidWarnings;
             usbSidItems[0].test = "Test: the unit answers.";
+            usbSidItems[0].testNote = "Test: the unit answers";
         }
     }
 
@@ -843,7 +842,7 @@ TEST_CASE("ui: the Output panel's devices: every control has a tooltip")
     const ImVec2 empty(panel->InnerRect.Min.x + 8.0f, panel->InnerRect.Min.y + 6.0f);
     const std::vector<Hoverable> found = sweepHoverables(*panel, frame);
     // Device, Volume, Mute, Stereo, Local output; per device the switch, Edit, Test,
-    // Remove; Add device.
+    // Remove, and a HardSID's Debug; Add device.
     CHECK(found.size() >= 22);
     for (const Hoverable& item : found) {
         CAPTURE(item.at.x);
@@ -863,6 +862,719 @@ std::string loggedText()
     std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
     std::erase(text, '\r');
     return text;
+}
+
+TEST_CASE("ui: a HardSID row says a test's result after its state, and a measurement below (#342)")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    std::string text; // the last frame's
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            const OutputView output = rows.view();
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+            window.draw(snapshot, output, {}, {}, ProfilesView{});
+            text = loggedText();
+            ImGui::LogFinish();
+            ImGui::Render();
+            CHECK(ImGui::GetCurrentContext()->ErrorCountCurrentFrame == 0);
+        }
+    };
+    frames(3);
+    ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(panel != nullptr);
+    ImGui::FocusWindow(panel);
+    frames(3);
+    // The line a text is on.
+    const auto lineOf = [&](std::string_view what) {
+        const std::size_t at = text.find(what);
+        if (at == std::string::npos) {
+            return std::string();
+        }
+        const std::size_t begin = text.rfind('\n', at);
+        const std::size_t end = text.find('\n', at);
+        return text.substr(begin == std::string::npos ? 0 : begin + 1,
+                           end == std::string::npos ? end : end - (begin + 1));
+    };
+
+    // After the state, on the row's first line; the editor's sentence isn't the row's.
+    std::string line = lineOf("Test: the unit answers");
+    CHECK(line.find("4U 6581") != std::string::npos);
+    CHECK(line.find("Playing \xC2\xB7 Test: the unit answers") != std::string::npos);
+    CHECK(text.find("Test: the unit answers.") == std::string::npos);
+
+    // 30 s later the app's note is empty: the state alone.
+    rows.usbSidItems[0].testNote = {};
+    frames(2);
+    CHECK(text.find("Test: the unit answers") == std::string::npos);
+    CHECK(text.find("\xC2\xB7 Test") == std::string::npos);
+    CHECK(lineOf("4U 6581").find("Playing") != std::string::npos);
+
+    // An entry that isn't ticked has no state: the note alone, without the dot.
+    rows.usbSidItems[1].testNote = "Test failed: not connected";
+    rows.usbSidItems[1].testFailed = true;
+    frames(2);
+    line = lineOf("Test failed: not connected");
+    CHECK(line.find("HardSID") != std::string::npos);
+    CHECK(line.find("\xC2\xB7") == std::string::npos);
+    rows.usbSidItems[1].testNote = {};
+    rows.usbSidItems[1].testFailed = false;
+
+    // A note the panel is too narrow for goes under the name, whole.
+    const std::string longNote = "Socket 2 test failed: " + std::string(400, 'w');
+    rows.usbSidItems[0].testNote = longNote;
+    frames(2);
+    CHECK(text.find("Socket 2 test failed: www") != std::string::npos);
+    CHECK(lineOf("Socket 2 test failed").find("4U 6581") == std::string::npos);
+    CHECK(panel->ScrollMax.x == 0.0f);
+    rows.usbSidItems[0].testNote = {};
+
+    // A clock measurement keeps its own line under the row, with no note.
+    rows.usbSidItems[0].calibration = "The unit's clock runs 46 ppm slow (\xC2\xB1" "4 ppm).";
+    rows.usbSidItems[0].test = rows.usbSidItems[0].calibration;
+    frames(2);
+    line = lineOf("The unit's clock runs 46 ppm slow");
+    CHECK_FALSE(line.empty());
+    CHECK(line.find("4U 6581") == std::string::npos);
+}
+
+// The window of a HardSID entry's Debug button, whatever its title says.
+ImGuiWindow* usbSidDebugWindow()
+{
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if (std::string_view(window->Name).ends_with(usbSidDebugWindowId)) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+
+// The ini file of a run in which the Debug window was dragged out of its tab and left
+// floating at 40,60.
+std::string iniWithFloatingUsbSidDebug()
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            window.draw(snapshot, rows.view(), {}, {}, ProfilesView{});
+            ImGui::Render();
+        }
+    };
+    frames(3);
+    window.openUsbSidDebug("c");
+    frames(3);
+    ImGui::DockBuilderDockWindow(usbSidDebugWindowId, 0);
+    frames(2);
+    ImGuiWindow* debug = usbSidDebugWindow();
+    REQUIRE(debug != nullptr);
+    ImGui::SetWindowPos(debug, ImVec2(40.0f, 60.0f));
+    frames(2);
+    return ImGui::SaveIniSettingsToMemory();
+}
+
+TEST_CASE("ui: a HardSID row's Debug opens a dockable window with one value a line (#342)")
+{
+    // A place of its own in the ini file, floating: it is left there, not docked (the
+    // first open without one is the next test's).
+    const std::string ini = iniWithFloatingUsbSidDebug();
+    REQUIRE(ini.find("usbSidDebugTab]\nPos=40,60\n") != std::string::npos);
+    HeadlessImGui imgui;
+    ImGui::LoadIniSettingsFromMemory(ini.c_str(), ini.size());
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    using Value = OutputView::UsbSidDevice::DebugValue;
+    const std::vector<Value> values = {{"State", "Playing"}, {"Queue", "98 ms"}, {"Writes", "123456"}};
+    std::string text; // the last frame's
+    Commands last;
+    const auto frame = [&] {
+        // As the app does: the values of the entry whose window is open, and no other's.
+        OutputView output = rows.view();
+        std::vector<OutputView::UsbSidDevice> items(output.usbSidDevices.begin(), output.usbSidDevices.end());
+        for (OutputView::UsbSidDevice& item : items) {
+            if (item.settings->id == window.usbSidDebugDevice()) {
+                item.debug = values;
+            }
+        }
+        output.usbSidDevices = items;
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+        last = window.draw(snapshot, output, {}, {}, ProfilesView{});
+        text = loggedText();
+        ImGui::LogFinish();
+        ImGui::Render();
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            CHECK(frame() == 0);
+        }
+    };
+    frames(3);
+    ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(panel != nullptr);
+    ImGui::FocusWindow(panel);
+    frames(3);
+    // Closed until asked for, and then nothing of it is drawn or wanted.
+    CHECK(window.usbSidDebugDevice().empty());
+    CHECK(usbSidDebugWindow() == nullptr);
+    CHECK(text.find("(debug)") == std::string::npos);
+
+    // The first HardSID row's buttons: Edit, Test, Debug, Remove (an Ultimate's are three).
+    ImGuiWindow* list = deviceListOf(*panel);
+    REQUIRE(list != nullptr);
+    std::vector<Hoverable> buttons;
+    {
+        const std::vector<Hoverable> found = byRow(sweepHoverables(*panel, frame));
+        for (std::size_t i = 0; i < found.size() && buttons.empty(); ++i) {
+            const auto sameRow = [&](const Hoverable& item) { return item.at.y == found[i].at.y; };
+            if (found[i].at.y >= list->Pos.y && std::ranges::count_if(found, sameRow) == 4) {
+                buttons.assign(found.begin() + static_cast<std::ptrdiff_t>(i),
+                               found.begin() + static_cast<std::ptrdiff_t>(i + 4));
+            }
+        }
+    }
+    REQUIRE(buttons.size() == 4);
+    io.AddMousePosEvent(buttons[2].at.x, buttons[2].at.y);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(1);
+    io.AddMouseButtonEvent(0, false);
+    frames(3);
+    // The button asks the app for nothing: the window is the UI's own.
+    CHECK_FALSE(last.checkUsbSid);
+    CHECK_FALSE(last.usbSidDevices);
+    CHECK(window.usbSidDebugDevice() == "c");
+    ImGuiWindow* debug = usbSidDebugWindow();
+    REQUIRE(debug != nullptr);
+    CHECK(debug->Active);
+    CHECK(std::string_view(debug->Name) == "4U 6581 (debug)###usbSidDebugTab");
+    CHECK(text.find("4U 6581 (debug)\n") != std::string::npos);
+    // Floating where the ini file has it, and free to dock; not one of the layout's panels.
+    CHECK((debug->Flags & ImGuiWindowFlags_NoDocking) == 0);
+    CHECK_FALSE(debug->DockIsActive);
+    CHECK(debug->DockId == 0);
+    CHECK(debug->Pos.x == 40.0f);
+    CHECK(debug->Pos.y == 60.0f);
+    CHECK(ImGui::GetCurrentContext()->NavWindow == debug); // in front
+    for (const auto& [name, shown] : window.panelVisibility()) {
+        CAPTURE(name);
+        CHECK(name.find("debug") == std::string::npos);
+    }
+    // One value a line: its name, then the value.
+    for (const Value& value : values) {
+        CAPTURE(value.name);
+        CHECK(text.find("\n| " + std::string(value.name) + " | " + std::string(value.value) + " |")
+              != std::string::npos);
+    }
+
+    // A renamed entry: the same window under its new name.
+    rows.usbSids[0].name = "Studio 4U";
+    frames(2);
+    CHECK(usbSidDebugWindow() == debug);
+    CHECK(text.find("Studio 4U (debug)\n") != std::string::npos);
+
+    // Another row's Debug (the debug action's way in): the one window follows it.
+    window.openUsbSidDebug("d");
+    frames(2);
+    CHECK(window.usbSidDebugDevice() == "d");
+    CHECK(usbSidDebugWindow() == debug);
+    CHECK(text.find("HardSID 4U (debug)\n") != std::string::npos);
+    CHECK(text.find("| Queue | 98 ms |") != std::string::npos);
+
+    // Its entry removed: the window goes, and nothing is asked of the app any more.
+    rows.usbSids.pop_back();
+    rows.refresh();
+    frames(2);
+    CHECK(window.usbSidDebugDevice().empty());
+    CHECK_FALSE(debug->Active);
+    CHECK(text.find("(debug)") == std::string::npos);
+
+    // Closed by its own button too.
+    window.openUsbSidDebug("c");
+    frames(2);
+    REQUIRE(debug->Active);
+    CHECK(window.usbSidDebugDevice() == "c");
+    const ImVec2 close(debug->Pos.x + debug->Size.x - ImGui::GetFontSize() * 0.9f,
+                       debug->Pos.y + debug->TitleBarHeight * 0.5f);
+    io.AddMousePosEvent(close.x, close.y);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(1);
+    io.AddMouseButtonEvent(0, false);
+    frames(3);
+    CHECK(window.usbSidDebugDevice().empty());
+    CHECK_FALSE(debug->Active);
+    // And opened again by the row's button, in front, where it was.
+    ImGui::FocusWindow(panel);
+    frames(2);
+    io.AddMousePosEvent(buttons[2].at.x, buttons[2].at.y);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(1);
+    io.AddMouseButtonEvent(0, false);
+    frames(3);
+    CHECK(window.usbSidDebugDevice() == "c");
+    CHECK(debug->Active);
+    CHECK(debug->DockId == 0);
+    CHECK(ImGui::GetCurrentContext()->NavWindow == debug);
+    // The button again with the window open and in front (floating clear of the row):
+    // it stays open and in front, the button doesn't toggle.
+    REQUIRE_FALSE(debug->Rect().Contains(buttons[2].at));
+    io.AddMousePosEvent(buttons[2].at.x, buttons[2].at.y);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(1);
+    CHECK(ImGui::GetCurrentContext()->NavWindow != debug); // the click took the focus
+    io.AddMouseButtonEvent(0, false);
+    frames(3);
+    CHECK(window.usbSidDebugDevice() == "c");
+    CHECK(debug->Active);
+    CHECK(ImGui::GetCurrentContext()->NavWindow == debug);
+    // And asked for by the debug action's way in.
+    window.openUsbSidDebug("c");
+    frames(2);
+    CHECK(window.usbSidDebugDevice() == "c");
+    CHECK(debug->Active);
+    io.AddMousePosEvent(close.x, close.y);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(1);
+    io.AddMouseButtonEvent(0, false);
+    frames(3);
+    CHECK(window.usbSidDebugDevice().empty());
+    // An id nobody has opens nothing.
+    window.openUsbSidDebug("nobody");
+    frames(2);
+    CHECK(window.usbSidDebugDevice().empty());
+}
+
+// The tab in front of a docked window's node.
+ImGuiID selectedTabOf(const ImGuiWindow& window)
+{
+    return window.DockNode != nullptr && window.DockNode->TabBar != nullptr
+               ? window.DockNode->TabBar->SelectedTabId : 0;
+}
+
+TEST_CASE("ui: the HardSID Debug window is a tab after Output at first, and Debug brings it in front")
+{
+    HeadlessImGui imgui;
+    // The floating place the first build of #342 saved, under the id it had then: it
+    // doesn't count as a place of the window's.
+    const std::string_view stale = "[Window][usbSidDebug]\nPos=416,133\nSize=616,874\nCollapsed=0\n";
+    ImGui::LoadIniSettingsFromMemory(stale.data(), stale.size());
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    Commands last;
+    const auto frame = [&] {
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        last = window.draw(snapshot, rows.view(), {}, {}, ProfilesView{});
+        ImGui::Render();
+        return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
+    };
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            CHECK(frame() == 0);
+        }
+    };
+    frames(3);
+    ImGuiWindow* output = ImGui::FindWindowByName(outputPanelName);
+    ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    REQUIRE(output != nullptr);
+    REQUIRE(tuneInfo != nullptr);
+    REQUIRE(browser != nullptr);
+    REQUIRE(output->DockNode != nullptr);
+    // The default layout: Tune Info in front of the right column, the window closed.
+    CHECK(selectedTabOf(*output) == tuneInfo->TabId);
+    CHECK(usbSidDebugWindow() == nullptr);
+    CHECK(ImGui::FindWindowSettingsByID(ImHashStr(usbSidDebugWindowId)) == nullptr);
+
+    // The first open ever: a tab of Output's node, the last one, and the one in front.
+    window.openUsbSidDebug("c");
+    frames(3);
+    ImGuiWindow* debug = usbSidDebugWindow();
+    REQUIRE(debug != nullptr);
+    CHECK(std::string_view(debug->Name) == "4U 6581 (debug)###usbSidDebugTab");
+    CHECK(debug->Active);
+    CHECK(debug->DockIsActive);
+    CHECK(debug->DockId == output->DockId);
+    REQUIRE(debug->DockNode == output->DockNode);
+    CHECK(selectedTabOf(*debug) == debug->TabId);
+    CHECK_FALSE(debug->Hidden);
+    {
+        const ImGuiTabBar* bar = debug->DockNode->TabBar;
+        REQUIRE(bar != nullptr);
+        std::vector<ImGuiTabItem> tabs(bar->Tabs.begin(), bar->Tabs.end());
+        std::ranges::sort(tabs, {}, &ImGuiTabItem::Offset);
+        REQUIRE(tabs.size() == 4);
+        CHECK(tabs[0].ID == tuneInfo->TabId);
+        CHECK(tabs[2].ID == output->TabId);
+        CHECK(tabs[3].ID == debug->TabId);
+    }
+    // The player's keys aren't the window's: with the focus in it they still work (F,
+    // play forever: Space is refused while an Ultimate plays, as in these rows).
+    CHECK(ImGui::GetCurrentContext()->NavWindow == debug);
+    CHECK_FALSE(io.WantTextInput);
+    {
+        bool playForever = false;
+        io.AddKeyEvent(ImGuiKey_F, true);
+        CHECK(frame() == 0);
+        playForever = playForever || last.playForever;
+        io.AddKeyEvent(ImGuiKey_F, false);
+        CHECK(frame() == 0);
+        playForever = playForever || last.playForever;
+        CHECK(playForever);
+        CHECK(ImGui::GetCurrentContext()->NavWindow == debug);
+        CHECK(window.usbSidDebugDevice() == "c");
+    }
+
+    // It stays in front by itself, and no later frame takes the focus back to it.
+    ImGui::FocusWindow(output);
+    frames(4);
+    CHECK(selectedTabOf(*debug) == output->TabId);
+    CHECK(window.usbSidDebugDevice() == "c"); // still open, behind Output
+    CHECK(debug->Hidden);
+
+    // The row's Debug button, with Output in front: its tab is selected.
+    {
+        ImGuiWindow* list = deviceListOf(*output);
+        REQUIRE(list != nullptr);
+        std::vector<Hoverable> buttons;
+        const std::vector<Hoverable> found = byRow(sweepHoverables(*output, frame));
+        for (std::size_t i = 0; i < found.size() && buttons.empty(); ++i) {
+            const auto sameRow = [&](const Hoverable& item) { return item.at.y == found[i].at.y; };
+            if (found[i].at.y >= list->Pos.y && std::ranges::count_if(found, sameRow) == 4) {
+                buttons.assign(found.begin() + static_cast<std::ptrdiff_t>(i),
+                               found.begin() + static_cast<std::ptrdiff_t>(i + 4));
+            }
+        }
+        REQUIRE(buttons.size() == 4);
+        CHECK(selectedTabOf(*debug) == output->TabId);
+        io.AddMousePosEvent(buttons[2].at.x, buttons[2].at.y);
+        frames(2);
+        io.AddMouseButtonEvent(0, true);
+        frames(1);
+        io.AddMouseButtonEvent(0, false);
+        frames(3);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    }
+    CHECK(window.usbSidDebugDevice() == "c");
+    CHECK(debug->DockNode == output->DockNode);
+    CHECK(selectedTabOf(*debug) == debug->TabId);
+    CHECK_FALSE(debug->Hidden);
+    // Asked for again while in front: nothing changes, and it isn't closed.
+    window.openUsbSidDebug("c");
+    frames(3);
+    CHECK(window.usbSidDebugDevice() == "c");
+    CHECK(selectedTabOf(*debug) == debug->TabId);
+
+    // Closed (its entry gone) and opened again: the same place, in front again.
+    window.openUsbSidDebug("d");
+    frames(2);
+    CHECK(std::string_view(debug->Name) == "HardSID 4U (debug)###usbSidDebugTab");
+    rows.usbSids.pop_back();
+    rows.refresh();
+    frames(3);
+    CHECK(window.usbSidDebugDevice().empty());
+    CHECK_FALSE(debug->Active);
+    ImGui::FocusWindow(tuneInfo);
+    frames(2);
+    CHECK(selectedTabOf(*output) == tuneInfo->TabId);
+    window.openUsbSidDebug("c");
+    frames(3);
+    CHECK(debug->Active);
+    CHECK(debug->DockId == output->DockId);
+    CHECK(selectedTabOf(*debug) == debug->TabId);
+
+    // Moved by the user (here: to the Browser's node): the default place isn't forced
+    // back, not on a click and not after it was closed.
+    REQUIRE(browser->DockId != 0);
+    REQUIRE(browser->DockId != output->DockId);
+    ImGui::DockBuilderDockWindow(usbSidDebugWindowId, browser->DockId);
+    frames(3);
+    CHECK(debug->DockId == browser->DockId);
+    window.openUsbSidDebug("c");
+    frames(3);
+    CHECK(debug->DockId == browser->DockId);
+    CHECK(selectedTabOf(*debug) == debug->TabId);
+    rows.usbSids.clear();
+    rows.refresh();
+    frames(3);
+    CHECK_FALSE(debug->Active);
+    rows = DeviceRows{};
+    rows.refresh();
+    window.openUsbSidDebug("c");
+    frames(3);
+    CHECK(debug->Active);
+    CHECK(debug->DockId == browser->DockId);
+    CHECK(selectedTabOf(*debug) == debug->TabId);
+
+    // View > Reset Layout: back after Output with the panels.
+    window.resetLayout();
+    frames(3);
+    CHECK(debug->Active);
+    CHECK(debug->DockId == output->DockId);
+    CHECK(debug->DockId != browser->DockId);
+    {
+        const ImGuiTabBar* bar = debug->DockNode->TabBar;
+        REQUIRE(bar != nullptr);
+        std::vector<ImGuiTabItem> tabs(bar->Tabs.begin(), bar->Tabs.end());
+        std::ranges::sort(tabs, {}, &ImGuiTabItem::Offset);
+        REQUIRE(tabs.size() == 4);
+        CHECK(tabs[2].ID == output->TabId);
+        CHECK(tabs[3].ID == debug->TabId);
+    }
+}
+
+TEST_CASE("ui: the HardSID Debug window floats at first when the Output panel isn't docked")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            window.draw(snapshot, rows.view(), {}, {}, ProfilesView{});
+            ImGui::Render();
+        }
+    };
+    frames(3);
+    ImGuiWindow* output = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(output != nullptr);
+    ImGui::DockBuilderDockWindow(outputPanelName, 0); // pulled out of the column
+    frames(3);
+    REQUIRE(output->DockId == 0);
+    window.openUsbSidDebug("c");
+    frames(3);
+    ImGuiWindow* debug = usbSidDebugWindow();
+    REQUIRE(debug != nullptr);
+    CHECK(debug->Active);
+    CHECK(debug->DockId == 0);
+    CHECK_FALSE(debug->DockIsActive);
+    CHECK(ImGui::GetCurrentContext()->NavWindow == debug);
+}
+
+TEST_CASE("ui: the HardSID Debug window floats at first while the Output panel is closed")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            window.draw(snapshot, rows.view(), {}, {}, ProfilesView{});
+            ImGui::Render();
+        }
+    };
+    frames(3);
+    ImGuiWindow* output = ImGui::FindWindowByName(outputPanelName);
+    ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    REQUIRE(output != nullptr);
+    REQUIRE(tuneInfo != nullptr);
+    // Output closed, its column still there with Tune Info and Engine: no tab in it.
+    window.setPanelVisibility({{outputPanelName, false}});
+    frames(3);
+    REQUIRE_FALSE(output->Active);
+    REQUIRE(output->DockId != 0); // it remembers its node
+    window.openUsbSidDebug("c");
+    frames(3);
+    ImGuiWindow* debug = usbSidDebugWindow();
+    REQUIRE(debug != nullptr);
+    CHECK(debug->Active);
+    CHECK(debug->DockId == 0);
+    CHECK_FALSE(debug->DockIsActive);
+    CHECK(tuneInfo->DockIsActive);
+    CHECK(window.sideShown(MainWindow::Side::Info));
+
+}
+
+TEST_CASE("ui: the HardSID Debug window floats at first while the info side is hidden")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            window.draw(snapshot, rows.view(), {}, {}, ProfilesView{});
+            ImGui::Render();
+        }
+    };
+    frames(3);
+    ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    ImGuiWindow* playlist = ImGui::FindWindowByName(playlistPanelName);
+    REQUIRE(tuneInfo != nullptr);
+    REQUIRE(playlist != nullptr);
+    window.toggleSide(MainWindow::Side::Info);
+    frames(3);
+    REQUIRE_FALSE(window.sideShown(MainWindow::Side::Info));
+    const float wide = playlist->Size.x;
+    // The debug action's way in (the row's button is hidden with Output): no tab that
+    // would bring the hidden column back.
+    window.openUsbSidDebug("c");
+    frames(3);
+    ImGuiWindow* debug = usbSidDebugWindow();
+    REQUIRE(debug != nullptr);
+    CHECK(debug->Active);
+    CHECK(debug->DockId == 0);
+    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK_FALSE(tuneInfo->Active);
+    CHECK(playlist->Size.x == doctest::Approx(wide));
+}
+
+TEST_CASE("ui: the HardSID Debug window as a tab of the info side is hidden and shown with it")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 3400.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    const PlayerSnapshot snapshot = playingSnapshot();
+    DeviceRows rows;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            window.draw(snapshot, rows.view(), {}, {}, ProfilesView{});
+            ImGui::Render();
+            CHECK(ImGui::GetCurrentContext()->ErrorCountCurrentFrame == 0);
+        }
+    };
+    frames(3);
+    ImGuiWindow* output = ImGui::FindWindowByName(outputPanelName);
+    ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    ImGuiWindow* playlist = ImGui::FindWindowByName(playlistPanelName);
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    REQUIRE(output != nullptr);
+    REQUIRE(tuneInfo != nullptr);
+    REQUIRE(playlist != nullptr);
+    REQUIRE(browser != nullptr);
+    window.setPanelVisibility({{enginePanelName, false}});
+    window.openUsbSidDebug("c");
+    frames(3);
+    ImGuiWindow* debug = usbSidDebugWindow();
+    REQUIRE(debug != nullptr);
+    REQUIRE(debug->DockId == output->DockId);
+    REQUIRE(selectedTabOf(*debug) == debug->TabId);
+    const float narrow = playlist->Size.x;
+
+    // The info side hidden: the Debug tab goes with the panels, the column closes, and
+    // the app is asked for no values meanwhile.
+    CHECK(window.sideShown(MainWindow::Side::Info));
+    window.toggleSide(MainWindow::Side::Info);
+    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK(window.usbSidDebugDevice().empty());
+    frames(3);
+    CHECK_FALSE(debug->Active);
+    CHECK_FALSE(output->Active);
+    CHECK(playlist->Size.x > narrow * 1.2f);
+    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    // Shown again: the panels that were open, and the tab, where and as it was.
+    window.toggleSide(MainWindow::Side::Info);
+    frames(3);
+    CHECK(window.sideShown(MainWindow::Side::Info));
+    CHECK(window.usbSidDebugDevice() == "c");
+    CHECK(debug->Active);
+    CHECK(debug->DockId == output->DockId);
+    CHECK(selectedTabOf(*debug) == debug->TabId);
+    CHECK(output->Active);
+    CHECK_FALSE(window.panelVisibility().at(enginePanelName));
+    CHECK(playlist->Size.x == doctest::Approx(narrow));
+
+    // Opened while the side is hidden, by the debug action: its saved place is in the
+    // column, so the column is back with that tab alone, and the side counts as shown.
+    window.toggleSide(MainWindow::Side::Info);
+    frames(3);
+    REQUIRE(window.usbSidDebugDevice().empty());
+    window.openUsbSidDebug("d");
+    frames(3);
+    CHECK(debug->Active);
+    CHECK(debug->DockId == output->DockId);
+    CHECK_FALSE(output->Active);
+    CHECK(window.sideShown(MainWindow::Side::Info));
+    // The side button hides it, and then brings back the panels hidden before it and the
+    // window.
+    window.toggleSide(MainWindow::Side::Info);
+    frames(3);
+    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK_FALSE(debug->Active);
+    CHECK(playlist->Size.x > narrow * 1.2f);
+    window.toggleSide(MainWindow::Side::Info);
+    frames(3);
+    CHECK(output->Active);
+    CHECK(tuneInfo->Active);
+    CHECK_FALSE(window.panelVisibility().at(enginePanelName));
+    CHECK(debug->Active);
+    CHECK(window.usbSidDebugDevice() == "d");
+
+    // Hidden with the side, its entry removed meanwhile: it doesn't come back.
+    window.toggleSide(MainWindow::Side::Info);
+    rows.usbSids.pop_back();
+    rows.refresh();
+    frames(2);
+    window.toggleSide(MainWindow::Side::Info);
+    frames(3);
+    CHECK(output->Active);
+    CHECK_FALSE(debug->Active);
+    CHECK(window.usbSidDebugDevice().empty());
+
+    // Elsewhere (the Browser's node, or floating), it isn't the info side's: it stays.
+    window.openUsbSidDebug("c");
+    frames(2);
+    ImGui::DockBuilderDockWindow(usbSidDebugWindowId, browser->DockId);
+    frames(3);
+    REQUIRE(debug->DockId == browser->DockId);
+    window.toggleSide(MainWindow::Side::Info);
+    frames(3);
+    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK(debug->Active);
+    CHECK(window.usbSidDebugDevice() == "c");
+    window.toggleSide(MainWindow::Side::Info);
+    frames(2);
+    ImGui::DockBuilderDockWindow(usbSidDebugWindowId, 0);
+    frames(3);
+    REQUIRE(debug->DockId == 0);
+    window.toggleSide(MainWindow::Side::Info);
+    frames(3);
+    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK(debug->Active);
+    CHECK(window.usbSidDebugDevice() == "c");
 }
 
 // What a frame draws as text, by ImGui's own log capture.
@@ -930,10 +1642,11 @@ TEST_CASE("ui: the null audio device shows as a silent computer, not as an error
     CHECK(text.find("device latency") != std::string::npos);
 }
 
-// The status bar's line of a frame's text (drawnText()'s form): the one with the underruns.
-std::string statusLineOf(const std::string& text)
+// The status bar's line of a frame's text (drawnText()'s form): the one with the underruns
+// while a tune plays, else the one that begins with `state`.
+std::string statusLineOf(const std::string& text, std::string_view state = "Underruns")
 {
-    const std::size_t at = text.find("Underruns");
+    const std::size_t at = text.find(state);
     if (at == std::string::npos) {
         return {};
     }
@@ -977,10 +1690,11 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     rows.ultimateItems[0].message = {};
     const std::vector<OutputView::UsbSidDevice::PlayOnChoice> choices = {
         {0, "Automatic", "Auto", "Automatic.", true},
-        {1, "Socket 1: 6581, R4AR 3789", "[1] 6581", "R4AR 3789", false},
-        {2, "Socket 2: 6581", "[2] 6581", "Socket 2", false},
+        {1, "Socket 1: 6581, R4AR 3789", "6581 (Socket 1)", "R4AR 3789", false},
+        {2, "Socket 2: 6581", "6581 (Socket 2)", "Socket 2", false},
     };
     rows.usbSidItems[0].statusText = "6581 on 4U socket 1 (R4AR 3789)";
+    rows.usbSidItems[0].statusPlays = true;
     rows.usbSidItems[0].statusTooltip = "6581 in socket 1, R4AR 3789\nClick to choose the SID "
                                         "that plays.";
     rows.usbSidItems[0].playOnChoices = choices;
@@ -1111,14 +1825,38 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     CHECK(openMenu() == nullptr);
     io.AddMousePosEvent(empty.x, empty.y);
 
-    // A SID on the other model, an entry that isn't playing: still one item each.
+    // A SID on the other model keeps its item; an entry the tune isn't on has none while
+    // the tune plays.
     rows.usbSidItems[0].statusWarning = true;
     rows.usbSidItems[1].statusText = "HardSID 4U: waiting";
     rows.usbSidItems[1].statusTooltip = "One unit plays at a time: 4U 6581 has it.";
     frames(3);
     line = statusLineOf(text);
-    CHECK(line.find("6581 on 4U socket 1 (R4AR 3789)" + dot + "HardSID 4U: waiting" + dot +
-                    "Underruns") != std::string::npos);
+    CHECK(line.find("6581 on 4U socket 1 (R4AR 3789)" + dot + "Underruns") != std::string::npos);
+    CHECK(line.find("waiting") == std::string::npos);
+
+    // Stopped, nothing plays: every ticked output has its item, and the figures are gone.
+    snapshot.state = PlayState::Stopped;
+    rows.ultimateItems[0].state = "Idle";
+    frames(3);
+    line = statusLineOf(text, "Stopped");
+    CAPTURE(line);
+    CHECK(line.find("My 6581") == std::string::npos);
+    CHECK(line.find("Stopped" + dot + "Emulation" + dot + "Party C64" + dot +
+                    "6581 on 4U socket 1 (R4AR 3789)" + dot + "HardSID 4U: waiting") !=
+          std::string::npos);
+    CHECK(line.find("Underruns") == std::string::npos);
+    CHECK(line.find("Load") == std::string::npos);
+    // Paused is a tune that plays: where it plays, and no figures either.
+    snapshot.state = PlayState::Paused;
+    frames(3);
+    line = statusLineOf(text, "Paused");
+    CHECK(line.find("Party C64") == std::string::npos);
+    CHECK(line.find("waiting") == std::string::npos);
+    CHECK(line.find("6581 on 4U socket 1") != std::string::npos);
+    CHECK(line.find("Underruns") == std::string::npos);
+    snapshot.state = PlayState::Playing;
+    rows.ultimateItems[0].state = "Playing";
     rows.usbSidItems[1].statusText = {};
 
     // "Play through this computer" off: the emulation has no item.
@@ -1168,16 +1906,30 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
           std::string::npos);
     output.localOutput = true;
 
-    // Nothing loaded: the engine the next tune gets, and no more.
+    // Nothing loaded: no tune says which profile or engine, so the outputs that are on
+    // are just named, and there are no figures.
     PlayerSnapshot idle;
     idle.requestedEngine.sound = defaultSound(Engine::ReSidFp);
     snapshot = idle;
     profiles = {};
+    rows.ultimates[0].active = true;
+    rows.ultimateItems[0].state = "Idle";
+    rows.usbSidItems[0].statusText = "4U: ready";
+    rows.usbSidItems[0].statusPlays = false;
     frames(3);
-    line = statusLineOf(text);
+    line = statusLineOf(text, "Nothing loaded");
     CAPTURE(line);
-    CHECK(line.find("Nothing loaded" + dot + "reSIDfp resample" + dot + "Underruns 0") != std::string::npos);
+    CHECK(line.find("Nothing loaded" + dot + "Emulation" + dot + "Party C64" + dot + "4U: ready") !=
+          std::string::npos);
+    CHECK(line.find("resample") == std::string::npos);
+    CHECK(line.find("Underruns") == std::string::npos);
     CHECK(line.find("Load") == std::string::npos);
+    // Nothing ticked: the emulation alone.
+    rows.ultimates[0].active = false;
+    rows.usbSidItems[0].statusText = {};
+    frames(3);
+    line = statusLineOf(text, "Nothing loaded");
+    CHECK(line == "Nothing loaded" + dot + "Emulation");
 }
 
 TEST_CASE("ui: the Output panel's device list: the keys, and the selection after a change")
@@ -1388,7 +2140,6 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
     const PlayerSnapshot snapshot = playingSnapshot();
     DeviceRows rows;
     rows.usbSidItems[0].state = "Ready";
-    rows.usbSidItems[0].health = {};
 
     std::optional<Commands::SocketTest> test;
     std::optional<std::vector<UsbSidDeviceSettings>> usbSids;
@@ -1544,13 +2295,13 @@ TEST_CASE("ui: a HardSID row's Play on buttons: Auto and each fitted socket (#33
     using Choice = OutputView::UsbSidDevice::PlayOnChoice;
     std::vector<Choice> first = {
         {0, "Automatic", "Auto", "Automatic: each SID of a tune plays on a chip of its own model.", true},
-        {1, "Socket 1: 6581, R4AR 3789", "[1] 6581", "R4AR 3789\nEvery tune plays on the 6581 in socket 1.", false},
-        {2, "Socket 2: 6581", "[2] 6581", "Every tune plays on the 6581 in socket 2.", false},
+        {1, "Socket 1: 6581, R4AR 3789", "6581 (Socket 1)", "R4AR 3789\nEvery tune plays on the 6581 in socket 1.", false},
+        {2, "Socket 2: 6581", "6581 (Socket 2)", "Every tune plays on the 6581 in socket 2.", false},
     };
     std::vector<Choice> second = {
         {0, "Automatic", "Auto", "Automatic: each SID of a tune plays on a chip of its own model.", false},
-        {3, "Socket 3: 6581", "[3] 6581", "Every tune plays on the 6581 in socket 3.", false},
-        {4, "Socket 4: 8580", "[4] 8580", "Every tune plays on the 8580 in socket 4.", true},
+        {3, "Socket 3: 6581", "6581 (Socket 3)", "Every tune plays on the 6581 in socket 3.", false},
+        {4, "Socket 4: 8580", "8580 (Socket 4)", "Every tune plays on the 8580 in socket 4.", true},
     };
     bool withButtons = false;
     std::optional<Commands::UsbSidPlayOn> playOn;
@@ -1606,7 +2357,7 @@ TEST_CASE("ui: a HardSID row's Play on buttons: Auto and each fitted socket (#33
     withButtons = true;
     frames(3);
     CHECK(text.find("Play on") != std::string::npos);
-    for (const char* label : {"Auto", "[1] 6581", "[2] 6581", "[3] 6581", "[4] 8580"}) {
+    for (const char* label : {"Auto", "6581 (Socket 1)", "6581 (Socket 2)", "6581 (Socket 3)", "8580 (Socket 4)"}) {
         CAPTURE(label);
         CHECK(text.find(label) != std::string::npos);
     }
@@ -1726,7 +2477,6 @@ TEST_CASE("ui: the HardSID editor: the defaults per kind of tune (#334)")
     const PlayerSnapshot snapshot = playingSnapshot();
     DeviceRows rows;
     rows.usbSidItems[0].state = "Ready";
-    rows.usbSidItems[0].health = {};
     // The user's unit. Socket 3 was fitted just now: its SID has no id yet.
     rows.usbSids[0].sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::Mos6581,
                                UsbSidChip::Mos8580};
@@ -1833,7 +2583,7 @@ TEST_CASE("ui: the HardSID editor: the defaults per kind of tune (#334)")
 
     // 6581 tunes on socket 3, whose SID has no id yet.
     choose(17, 5, 3);
-    CHECK(text.find("[3] 6581") != std::string::npos);
+    CHECK(text.find("6581 (Socket 3)") != std::string::npos);
     // 8580 tunes on socket 1: the other model is allowed, and said.
     CHECK(text.find("holds a 6581") == std::string::npos);
     choose(23, 5, 1);
@@ -1907,7 +2657,6 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     const PlayerSnapshot snapshot = playingSnapshot();
     DeviceRows rows;
     rows.usbSidItems[0].state = "Ready";
-    rows.usbSidItems[0].health = {};
 
     std::optional<std::string> measure;
     int cancels = 0;
@@ -2038,7 +2787,6 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSids = *std::exchange(usbSids, std::nullopt);
     rows.refresh();
     rows.usbSidItems[0].state = "Ready";
-    rows.usbSidItems[0].health = {};
     frames(3);
     CHECK_FALSE(editor->Active);
 
@@ -2059,7 +2807,6 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSids = *std::exchange(usbSids, std::nullopt);
     rows.refresh();
     rows.usbSidItems[0].state = "Ready";
-    rows.usbSidItems[0].health = {};
     frames(3);
 
     window.editUsbSidDevice(rows.usbSids[0]);

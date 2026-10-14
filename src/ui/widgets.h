@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace flipsid::ui::widgets {
@@ -70,6 +71,13 @@ void statusLineEnd();
 // Text in the theme's secondary colour.
 void textDim(std::string_view text);
 
+// Text in `color`, wrapped `width` wide from where the cursor is: for a window that sizes
+// itself to its content, where nothing may wrap at the window's own width.
+void wrappedText(std::string_view text, float width, const ImVec4& color);
+
+// A text field on a std::string, which grows as needed (as imgui_stdlib's does).
+bool inputString(const char* id, const char* hint, std::string& text);
+
 // Text that copies itself to the clipboard when clicked.
 void copyableText(const char* id, std::string_view text);
 
@@ -101,5 +109,10 @@ void drawPlayMark(float left, float width, float y);
 ImU32 likedColor();
 // A heart as a frameless toggle, a line of text high. Returns true when clicked.
 bool heartToggle(const char* id, bool liked, const char* tooltip);
+
+// The dock node a window is a tab of, by its name, shown or closed (a closed panel keeps
+// its node; one not drawn yet in this run has it in the ini file); 0 when it floats or
+// its node is gone.
+ImGuiID dockNodeOf(const char* windowName);
 
 } // namespace flipsid::ui::widgets

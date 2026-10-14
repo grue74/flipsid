@@ -322,6 +322,54 @@ TEST_CASE("downloadFile: the failures")
     }
 }
 
+TEST_CASE("remoteFileSize: a HEAD says how big the archive is")
+{
+    {
+        // The answer to a HEAD has the length and no body.
+        SeriesServer server({"HTTP/1.1 200 OK\r\nContent-Length: 84827547\r\nAccept-Ranges: bytes\r\n\r\n"});
+        CHECK(remoteFileSize(server.url(), nullptr, fast) == std::optional<std::uint64_t>(84'827'547));
+        REQUIRE(server.requests().size() == 1);
+        CHECK(server.requests()[0].find("HEAD /HVSC/file.7z HTTP/1.1\r\n") == 0);
+        CHECK(server.requests()[0].find("User-Agent: flipSID\r\n") != std::string::npos);
+    }
+    {
+        // Through redirects, like the download itself.
+        SeriesServer server({"HTTP/1.1 302 Found\r\nLocation: /mirror/file.7z\r\nContent-Length: 0\r\n\r\n",
+                             "HTTP/1.1 200 OK\r\nContent-Length: 5000000000\r\n\r\n"});
+        CHECK(remoteFileSize(server.url(), nullptr, fast) == std::optional<std::uint64_t>(5'000'000'000));
+        REQUIRE(server.requests().size() == 2);
+        CHECK(server.requests()[1].find("HEAD /mirror/file.7z HTTP/1.1\r\n") == 0);
+    }
+    {
+        // No answer worth a number.
+        SeriesServer missing({"HTTP/1.1 404 Not Found\r\nContent-Length: 162\r\n\r\n"});
+        CHECK_FALSE(remoteFileSize(missing.url(), nullptr, fast));
+        SeriesServer silent({"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"});
+        CHECK_FALSE(remoteFileSize(silent.url(), nullptr, fast));
+        SeriesServer odd({"HTTP/1.1 200 OK\r\nContent-Length: lots\r\n\r\n"});
+        CHECK_FALSE(remoteFileSize(odd.url(), nullptr, fast));
+        SeriesServer https({"HTTP/1.1 301 Moved\r\nLocation: https://hvsc.brona.dk/HVSC/x.7z\r\nContent-Length: 0\r\n\r\n"});
+        CHECK_FALSE(remoteFileSize(https.url(), nullptr, fast));
+        std::vector<std::string> circle(8, "HTTP/1.1 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\n\r\n");
+        SeriesServer around(circle);
+        CHECK_FALSE(remoteFileSize(around.url(), nullptr, fast));
+        CHECK(around.requests().size() == 6); // the first and 5 redirects
+    }
+    {
+        CHECK_FALSE(remoteFileSize("https://hvsc.brona.dk/HVSC/x.7z", nullptr, fast));
+        // Nothing listens there.
+        std::uint16_t port = 0;
+        NetInit net;
+        closeSocket(listenOnLoopback(port));
+        CHECK_FALSE(remoteFileSize("http://127.0.0.1:" + std::to_string(port) + "/x", nullptr, fast));
+        // Cancelled before it starts.
+        SeriesServer server({"HTTP/1.1 200 OK\r\nContent-Length: 870\r\n\r\n"});
+        http::CancelToken cancel;
+        cancel.cancel();
+        CHECK_FALSE(remoteFileSize(server.url(), &cancel, fast));
+    }
+}
+
 TEST_CASE("fetchText and parseHvscRelease: the release check")
 {
     {

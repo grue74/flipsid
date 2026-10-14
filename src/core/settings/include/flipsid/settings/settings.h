@@ -181,6 +181,21 @@ UsbSidDefaultCheck checkUsbSidDefault(const UsbSidDeviceSettings& device, UsbSid
 // Settings::skipShorterSeconds' default: over most effects and jingles, under most tunes.
 inline constexpr std::uint32_t defaultSkipShorterSeconds = 15;
 
+// HVSC download and update (DESIGN §8.1, #181).
+struct HvscSettings {
+    // Where releases come from, an http:// address of the folder the archives are in.
+    // Empty = the updater's own (hvsc::defaultHvscSource). No widget: the file only.
+    std::string source;
+    // Ask the source about weekly, at startup, whether there is a newer release. Off until
+    // the user says so: the first-start dialog's tick writes it.
+    bool checkReleases = false;
+    std::int64_t lastCheck = 0; // when the source last answered, Unix seconds; 0 = never
+    int latestSeen = 0;         // the release it had then; 0 = none
+    bool asked = false;         // the first-start dialog was answered or skipped
+
+    bool operator==(const HvscSettings&) const = default;
+};
+
 struct Settings {
     static constexpr int schemaVersion = 1;
 
@@ -191,6 +206,7 @@ struct Settings {
     std::string songlengthsPath; // a Songlengths.md5
     std::string stilPath;        // a STIL.txt
     std::string romDirectory;    // C64 KERNAL, BASIC and character ROMs (VICE's layout)
+    HvscSettings hvsc;
 
     // Output (the Output panel).
     std::string outputDevice; // AudioDeviceInfo::id; empty = the system default
@@ -269,6 +285,7 @@ inline constexpr std::uint32_t maxUltimateConnectTimeoutMs = 30 * 1000;
 inline constexpr std::uint32_t minUltimateRequestTimeoutMs = 1000;
 inline constexpr std::uint32_t maxUltimateRequestTimeoutMs = 60 * 1000;
 inline constexpr std::int32_t maxUsbSidClockPpm = 2000;
+inline constexpr int maxHvscRelease = 9999; // HvscSettings::latestSeen; what hv_sids.txt can say
 
 // What parseSettings() and SettingsStore::load() found.
 struct SettingsRead {

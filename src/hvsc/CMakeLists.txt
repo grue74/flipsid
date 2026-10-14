@@ -1,13 +1,15 @@
 # hvsc: getting HVSC onto the disk (DESIGN §8.1). `download` fetches a release over plain
 # HTTP with ultimate's client (resumable), `unpack` turns its 7z archive into a folder
 # through libarchive's 7z reader, `install` puts that folder in place of the collection
-# and keeps the user's own folders, and `update` is the three in a row.
+# and keeps the user's own folders, and `update` is the three in a row. `updater` is the
+# worker thread an app runs them on.
 
 add_library(flipsid_hvsc STATIC
     download.cpp
     install.cpp
     unpack.cpp
     update.cpp
+    updater.cpp
 )
 add_library(flipsid::hvsc ALIAS flipsid_hvsc)
 

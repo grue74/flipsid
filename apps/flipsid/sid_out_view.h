@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // What a HardSID entry's row on the Output tab says (DESIGN §7.3, "The Output tab as
-// built"): its state, the facts line, the socket plan, the health line and the last
-// test, as text made from the entry and the SID-out service's status. No UI type is here,
-// so the tests read the texts without a window.
+// built"): its state, the facts line, the socket plan and the last test, and the values
+// of its Debug window, as text made from the entry and the SID-out service's status. No
+// UI type is here, so the tests read the texts without a window.
 
 #pragma once
 
 #include <flipsid/settings/settings.h>
 #include <flipsid/sidout/sid_out_service.h>
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -44,8 +45,11 @@ struct UsbSidRowText {
     std::string message;                // why it failed or is in use
     std::vector<std::string> warnings;
     std::string plan;                   // the tune's chips and their sockets
-    std::string health;                 // while it plays
     std::string test;                   // the last test of this entry, or the one running
+    // The same for the row, after its state: "Test: the unit answers", gone
+    // usbSidTestNoteTime after the result came. Empty for a measurement, whose text has
+    // a line of its own.
+    std::string testNote;
     bool testFailed = false;
     bool testRunning = false;
     bool playing = false;               // the unit plays a tune: no socket test
@@ -60,8 +64,9 @@ struct UsbSidStatusItem {
     std::string tooltip;
     bool warning = false;  // a SID plays on the other model or isn't played; no unit
     bool problem = false;  // failed, or in use: the error colour
-    // The tune plays on the unit: only then is the item on the status bar, which says
-    // where the tune plays, not what is ticked (user decision, 2026-10-11).
+    // The tune plays on the unit. While a tune plays, only then is the item on the status
+    // bar, which says where the tune plays, not what is ticked (user decision,
+    // 2026-10-11); with nothing playing, every ticked entry's is (2026-10-12).
     bool plays = false;
     bool operator==(const UsbSidStatusItem&) const = default;
 };
@@ -70,7 +75,7 @@ struct UsbSidStatusItem {
 struct UsbSidPlayOnChoice {
     std::uint8_t playOn = 0;  // UsbSidDeviceSettings::playOn: 0 automatic, 1-4 a socket
     std::string label;        // "Automatic", "Socket 1: 6581, R4AR 3789"
-    std::string button;       // "Auto", "[1] 6581"
+    std::string button;       // "Auto", "6581 (Socket 1)"
     std::string tooltip;      // the button's: the SID's name, and what the choice does
     bool current = false;
     bool operator==(const UsbSidPlayOnChoice&) const = default;
@@ -87,9 +92,10 @@ std::string usbSidSocketsText(const UsbSidDeviceSettings& device);
 // when it has no chip either). `socket` counts from 0.
 std::string usbSidSocketLabel(const UsbSidDeviceSettings& device, std::size_t socket);
 
-// The figures the service logs every 5 s, for the row: the measured clock, the queue,
-// drift and trim, and the counters. `deviceHz` is the entry's calibrated clock.
-std::string sidOutHealthLine(const sidout::SidOutStatus& status, double deviceHz);
+// The short form of a socket, as the row's "Play on" buttons and the editor's Defaults
+// say it (user request, 2026-10-12): "8580 (Socket 4)", "no chip (Socket 2)". `socket`
+// counts from 0.
+std::string usbSidSocketShort(UsbSidChip chip, std::size_t socket);
 
 // "SID 1 (6581) on socket 1, SID 2 (8580) on socket 2"; empty with no tune. With the
 // entry, a named SID is said too: "on socket 1: R4AR 3789".
@@ -138,10 +144,56 @@ private:
     Pause pause_ = Pause::None; // asked of the player, then seen in its state
 };
 
+// A test's result stays after the row's state for this long (user request, 2026-10-12).
+inline constexpr std::chrono::seconds usbSidTestNoteTime{30};
+
 // `status` is null before the service exists. `driver` names the entry that has the
-// unit, for a Waiting one.
+// unit, for a Waiting one. `sinceTest`: how long ago the last test's result came, for
+// testNote; a test that still runs shows whatever it is.
 UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole role,
-                                std::string_view driver, const sidout::SidOutStatus* status);
+                                std::string_view driver, const sidout::SidOutStatus* status,
+                                std::chrono::nanoseconds sinceTest = {});
+
+// A line of the entry's Debug window (#342): "Queue" and "98 ms".
+struct UsbSidDebugValue {
+    std::string name;
+    std::string value;
+    bool operator==(const UsbSidDebugValue&) const = default;
+};
+
+// What a value says that there is none of.
+inline constexpr const char* usbSidDebugNone = "\xE2\x80\x93"; // en dash
+
+// Everything the service says of the entry's unit, one value a line: the row's state and
+// texts, the entry's clock, the tune's plan, the queue, drift and trim, and every counter.
+// The lines are the same in every state, so the table doesn't jump: what only a unit that
+// is open has (the plan, the measured clock, the queue) is usbSidDebugNone otherwise, and
+// so are the service's own figures for an entry it doesn't drive. Arguments as for
+// describeUsbSidRow().
+std::vector<UsbSidDebugValue> describeUsbSidDebug(const UsbSidDeviceSettings& device,
+                                                  UsbSidRole role, std::string_view driver,
+                                                  const sidout::SidOutStatus* status);
+
+// The Debug window's values move without a change of state (the queue, the counters, the
+// measured clock), and nothing else asks for a frame then: a paused tune's queue drains
+// unseen. While the window shows other values than the unit has now, it is drawn again
+// this much later, and again until a look finds nothing new.
+inline constexpr std::chrono::milliseconds usbSidDebugRefreshTime{250};
+
+// When to draw the Debug window again, asked once a loop. Pure logic, so the rule is
+// tested without a window: one frame outstanding at a time, and none while the values
+// stand still or the window is closed.
+class UsbSidDebugRefresh {
+public:
+    using TimePoint = std::chrono::steady_clock::time_point;
+
+    // `stale`: the window is open and the last frame's values aren't the unit's now.
+    // The time to ask a frame for, if one is to be asked for.
+    std::optional<TimePoint> update(bool stale, TimePoint now);
+
+private:
+    std::optional<TimePoint> at_;  // the frame asked for and not due yet
+};
 
 // `status` and `driver` as for describeUsbSidRow().
 UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSidRole role,

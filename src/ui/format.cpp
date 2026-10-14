@@ -602,11 +602,11 @@ PlayingStatus playingStatus(const PlayerSnapshot& snapshot, const PlayingProfile
     PlayingStatus status;
     const std::uint32_t count = std::min<std::uint32_t>(snapshot.sidCount, 3);
     if (count == 0 || !snapshot.tuneHeard) {
-        // What will play: the engine of the settings new sessions get.
-        const SidSound& sound = snapshot.requestedEngine.sound;
-        status.line = std::string(engineName(sound.engine())) + " " +
-                      std::string(samplingName(sound.sampling));
-        status.details = "The engine the next tune plays with";
+        // No tune says which profile plays yet, and so which engine (user request,
+        // 2026-10-12): the item only says that this computer plays.
+        status.line = "Emulation";
+        status.details = "This computer plays the next tune. The tune's profile decides the "
+                         "chip and the engine.";
         return status;
     }
 

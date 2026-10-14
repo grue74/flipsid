@@ -208,9 +208,27 @@ void App::updateSidOut(const PlayerSnapshot& snapshot)
     if (!sidOut_) {
         return;
     }
-    // A copy a loop: the counters of the health line move while a tune plays, and the
-    // frames that show them are the player's own.
+    // A copy a loop: the row's texts and the Debug window's values are made from it.
     sidout::SidOutStatus status = sidOut_->status();
+    const auto now = Clock::now();
+    // A result is new by its test's number too: the same one twice is two results.
+    const bool finished = status.test.state == sidout::SidOutTestState::Passed
+                          || status.test.state == sidout::SidOutTestState::Failed;
+    if (finished && (status.test.serial != sidOutStatus_.test.serial
+                     || status.test.state != sidOutStatus_.test.state)) {
+        sidOutTestAt_ = now;
+    }
+    // The row says the result for a while (usbSidTestNoteTime); the frame that takes it
+    // away is asked for here, as a timed notice's is.
+    if (sidOutTestAt_) {
+        const auto until = *sidOutTestAt_ + usbSidTestNoteTime;
+        if (now >= until) {
+            sidOutTestAt_.reset();
+            scheduler_.requestFrame();
+        } else {
+            scheduler_.requestFrameAt(until);
+        }
+    }
     const bool changed = status.state != sidOutStatus_.state || status.id != sidOutStatus_.id
                          || status.message != sidOutStatus_.message
                          || status.unit != sidOutStatus_.unit
@@ -221,6 +239,23 @@ void App::updateSidOut(const PlayerSnapshot& snapshot)
     if (changed) {
         scheduler_.requestFrame();
         noteSidOutPlan();
+    }
+
+    // The Debug window's other values (the queue, the counters, the measured clock) change
+    // with no change of state, and with a tune paused or stopped no frame would show them.
+    // Only an open window pays for the look; the frame comes usbSidDebugRefreshTime later,
+    // and the look after it decides whether another does.
+    const std::string& debugged = mainWindow_.usbSidDebugDevice();
+    bool stale = false;
+    if (!debugged.empty() && scheduler_.visible()) {
+        const auto device =
+            std::ranges::find(settings_.usbSidDevices, debugged, &UsbSidDeviceSettings::id);
+        stale = device != settings_.usbSidDevices.end()
+                && describeUsbSidDebug(*device, sidOutRole(*device), sidOutDriver_,
+                                       &sidOutStatus_) != sidOutDebug_;
+    }
+    if (const auto at = sidOutDebugRefresh_.update(stale, now)) {
+        scheduler_.requestFrameAt(*at);
     }
 
     // A lost unit: the notice, and a pause when nothing else is audible; then the resume.
@@ -272,31 +307,44 @@ void App::noteSidOutPlan()
     sidOutPlanNoticed_ = std::move(warning);
 }
 
+UsbSidRole App::sidOutRole(const UsbSidDeviceSettings& device) const
+{
+    return !sidOutDriven_.empty() && device.id == sidOutDriven_ ? UsbSidRole::Driven
+           : device.active                                      ? UsbSidRole::Waiting
+                                                                : UsbSidRole::Off;
+}
+
 void App::fillSidOutView(ui::OutputView& view) const
 {
     const std::vector<UsbSidDeviceSettings>& devices = settings_.usbSidDevices;
     sidOutRows_.clear();
     sidOutRows_.reserve(devices.size());
+    // No time: the result is older than the row says it for.
+    const std::chrono::nanoseconds sinceTest =
+        sidOutTestAt_ ? std::chrono::nanoseconds(Clock::now() - *sidOutTestAt_)
+                      : std::chrono::nanoseconds::max();
+    // Only the entry whose Debug window is open pays for its values.
+    const std::string& debugged = mainWindow_.usbSidDebugDevice();
+    sidOutDebug_.clear();
+    sidOutDebugViews_.clear();
     for (const UsbSidDeviceSettings& device : devices) {
-        const UsbSidRole role = !sidOutDriven_.empty() && device.id == sidOutDriven_
-                                    ? UsbSidRole::Driven
-                                    : device.active ? UsbSidRole::Waiting : UsbSidRole::Off;
-        sidOutRows_.push_back(
-            describeUsbSidRow(device, role, sidOutDriver_, sidOut_ ? &sidOutStatus_ : nullptr));
+        const UsbSidRole role = sidOutRole(device);
+        const sidout::SidOutStatus* status = sidOut_ ? &sidOutStatus_ : nullptr;
+        sidOutRows_.push_back(describeUsbSidRow(device, role, sidOutDriver_, status, sinceTest));
+        if (!debugged.empty() && device.id == debugged) {
+            sidOutDebug_ = describeUsbSidDebug(device, role, sidOutDriver_, status);
+            for (const UsbSidDebugValue& value : sidOutDebug_) {
+                sidOutDebugViews_.push_back({value.name, value.value});
+            }
+        }
     }
     sidOutItems_.clear();
     sidOutChoices_.clear();
     sidOutChoiceViews_.clear();
     for (const UsbSidDeviceSettings& device : devices) {
-        const UsbSidRole role = !sidOutDriven_.empty() && device.id == sidOutDriven_
-                                    ? UsbSidRole::Driven
-                                    : device.active ? UsbSidRole::Waiting : UsbSidRole::Off;
+        const UsbSidRole role = sidOutRole(device);
         sidOutItems_.push_back(
             describeUsbSidStatus(device, role, sidOutDriver_, sidOut_ ? &sidOutStatus_ : nullptr));
-        if (!sidOutItems_.back().plays) {
-            // Ticked, but the tune isn't on it: the Output panel's row says why.
-            sidOutItems_.back() = {};
-        }
         sidOutChoices_.push_back(usbSidPlayOnChoices(device));
         auto& views = sidOutChoiceViews_.emplace_back();
         for (const UsbSidPlayOnChoice& choice : sidOutChoices_.back()) {
@@ -317,8 +365,8 @@ void App::fillSidOutView(ui::OutputView& view) const
         item.message = row.message;
         item.warnings = row.warnings;
         item.plan = row.plan;
-        item.health = row.health;
         item.test = row.test;
+        item.testNote = row.testNote;
         item.testFailed = row.testFailed;
         item.testRunning = row.testRunning;
         item.playing = row.playing;
@@ -328,10 +376,14 @@ void App::fillSidOutView(ui::OutputView& view) const
         item.calibrationProgress = row.calibration.progress;
         item.calibrationOffer = row.calibration.offer;
         item.statusText = sidOutItems_[i].text;
+        item.statusPlays = sidOutItems_[i].plays;
         item.statusTooltip = sidOutItems_[i].tooltip;
         item.statusWarning = sidOutItems_[i].warning;
         item.statusProblem = sidOutItems_[i].problem;
         item.playOnChoices = sidOutChoiceViews_[i];
+        if (devices[i].id == debugged) {
+            item.debug = sidOutDebugViews_;
+        }
         sidOutViews_.push_back(item);
     }
     view.usbSidDevices = sidOutViews_;

@@ -8,6 +8,8 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -98,22 +100,153 @@ TEST_CASE("sid out view: a SID goes by its name, or by its socket and chip")
     CHECK(usbSidSocketLabel(device, 4).empty());
 }
 
-TEST_CASE("sid out view: the health line has the figures the service logs")
+// A value of the Debug window by its name; "?" for a name it doesn't have.
+std::string debugValue(const std::vector<UsbSidDebugValue>& values, std::string_view name)
 {
+    const auto found = std::ranges::find(values, name, &UsbSidDebugValue::name);
+    return found != values.end() ? found->value : std::string("?");
+}
+
+TEST_CASE("sid out view: the Debug window has every figure of the service, one a line (#342)")
+{
+    UsbSidDeviceSettings device = unit();
+    device.sids[0].name = "R4AR 3789";
+    device.clockPpm = -2000;
     SidOutStatus status = playing();
-    CHECK(sidOutHealthLine(status, 1'000'000.0)
-          == "Clock 999718.2 Hz over 42 s, queue 98 ms, drift -120 cycles, trim 4; writes 123456, "
-             "late 2, underruns 1, busy 3, timeouts 5, aborts 6, dropped 8, lost 9");
+    status.scheduler.queuedCycles = 499'000;
+    status.opens = 2;
+    status.losses = 1;
+    status.scheduler.running = true;
+    status.scheduler.format.clockMilliHz = 985'248'611;
+    status.scheduler.backlog = 12;
+    status.scheduler.unsentOps = 3;
+    status.scheduler.silences = 4;
+    status.scheduler.resets = 2;
+    status.scheduler.primes = 5;
+    status.scheduler.deviceResult = sidout::DeviceResult::Busy;
+    std::vector<UsbSidDebugValue> values =
+        describeUsbSidDebug(device, UsbSidRole::Driven, "4U 6581", &status);
+    const auto value = [&](std::string_view name) { return debugValue(values, name); };
+    // A name once each, and no line without a value.
+    for (const UsbSidDebugValue& line : values) {
+        CAPTURE(line.name);
+        CHECK(std::ranges::count(values, line.name, &UsbSidDebugValue::name) == 1);
+        CHECK_FALSE(line.value.empty());
+    }
+    CHECK(values.front() == UsbSidDebugValue{"State", "Playing"});
+    CHECK(value("Message") == usbSidDebugNone);
+    CHECK(value("Unit") == "HardSID 4U, USB 0-1.2");
+    CHECK(value("Sockets") == "6581 6581 - 8580");
+    CHECK(value("Play on") == "automatic");
+    CHECK(value("Pitch") == "corrected");
+    CHECK(value("Clock offset set") == "-2000 ppm");
+    CHECK(value("Clock set") == "998000.0 Hz");
+    CHECK(value("Clock measured") == "999718.2 Hz");
+    CHECK(value("Measured over") == "42 s");
+    CHECK(value("Measured offset") == "-282 ppm");
+    CHECK(value("Scheduler") == sidout::schedulerStateName(SchedulerState::Playing));
+    CHECK(value("Gate") == "running");
+    CHECK(value("Epoch") == "3");
+    CHECK(value("Tune clock") == "985248.611 Hz");
+    CHECK(value("SID 1") == "6581 on socket 1: R4AR 3789");
+    CHECK(value("SID 2") == "8580 on socket 2");
+    CHECK(value("SID 3") == usbSidDebugNone);
     // The queue is in the unit's own milliseconds.
-    CHECK(sidOutHealthLine(status, 980'000.0).find("queue 100 ms") != std::string::npos);
+    CHECK(value("Queue") == "500 ms");
+    CHECK(value("Backlog") == "12 records");
+    CHECK(value("Unsent") == "3 ops");
+    CHECK(value("Drift") == "-120 cycles");
+    CHECK(value("Trim") == "4 cycles");
+    CHECK(value("Latency") == "30 ms");
+    CHECK(value("Writes") == "123456");
+    CHECK(value("Late") == "2");
+    CHECK(value("Underruns") == "1");
+    CHECK(value("Busy") == "3");
+    CHECK(value("Timeouts") == "5");
+    CHECK(value("Aborts") == "6");
+    CHECK(value("Dropped") == "7");
+    CHECK(value("Backlog overflows") == "1");
+    CHECK(value("Lost") == "9");
+    CHECK(value("Silences") == "4");
+    CHECK(value("Resets") == "2");
+    CHECK(value("Resets skipped") == "0");
+    CHECK(value("Primes") == "5");
+    CHECK(value("Device result") == "busy");
+    CHECK(value("Wedged") == "no");
+    CHECK(value("Stale clock") == "no");
+    CHECK(value("Opens") == "2");
+    CHECK(value("Losses") == "1");
+    CHECK(value("Asleep") == "no");
+    CHECK(value("Test") == usbSidDebugNone);
+    const std::size_t lines = values.size();
+
     // Under a second of playing there is no clock figure yet.
     status.measuredSeconds = 0.0;
     status.measuredHz = 0.0;
-    CHECK(sidOutHealthLine(status, 1'000'000.0).starts_with("Clock not measured yet, queue 98 ms"));
-    CHECK(sidOutHealthLine(SidOutStatus{}, 0.0).starts_with("Clock not measured yet, queue 0 ms"));
+    values = describeUsbSidDebug(device, UsbSidRole::Driven, "4U 6581", &status);
+    CHECK(value("Clock measured") == "not measured yet");
+    CHECK(value("Measured over") == usbSidDebugNone);
+    CHECK(value("Measured offset") == usbSidDebugNone);
+    // A third SID that found no socket; "Play on" as it is set.
+    status.scheduler.format.chips = 3;
+    device.playOn = 4;
+    values = describeUsbSidDebug(device, UsbSidRole::Driven, "4U 6581", &status);
+    CHECK(value("SID 3") == "any model, not played");
+    CHECK(value("Play on") == "socket 4");
+
+    // A lost unit: what only an open one has is gone, and the counters stay to say what
+    // led to it. The lines are the same ones.
+    status.state = ServiceState::Failed;
+    status.message = "the unit stopped answering";
+    status.scheduler.state = SchedulerState::NoDevice;
+    status.scheduler.deviceResult = sidout::DeviceResult::Timeout;
+    status.scheduler.wedged = true;
+    values = describeUsbSidDebug(device, UsbSidRole::Driven, "4U 6581", &status);
+    CHECK(values.size() == lines);
+    CHECK(value("State") == "Failed");
+    CHECK(value("Message") == "The unit stopped answering.");
+    for (const char* name : {"Clock measured", "Gate", "Epoch", "Tune clock", "SID 1", "SID 2",
+                             "SID 3", "Queue", "Backlog", "Unsent", "Drift", "Trim", "Latency"}) {
+        CAPTURE(name);
+        CHECK(value(name) == usbSidDebugNone);
+    }
+    CHECK(value("Scheduler") == sidout::schedulerStateName(SchedulerState::NoDevice));
+    CHECK(value("Writes") == "123456");
+    CHECK(value("Timeouts") == "5");
+    CHECK(value("Device result") == "timeout");
+    CHECK(value("Wedged") == "yes");
+    CHECK(value("Losses") == "1");
+    CHECK(value("Clock set") == "998000.0 Hz");
+
+    // An entry the service doesn't drive has the settings' values and its own test only:
+    // not the other entry's counters.
+    status = playing();
+    status.test = {1, SidOutTestState::Failed, SidOutTestKind::Status, device.id, 0, {}, "not connected", {}};
+    for (const UsbSidRole role : {UsbSidRole::Off, UsbSidRole::Waiting}) {
+        CAPTURE(static_cast<int>(role));
+        UsbSidDeviceSettings other = device;
+        status.id = "cafe0009";
+        values = describeUsbSidDebug(other, role, "4U 8580", &status);
+        CHECK(values.size() == lines);
+        CHECK(value("State") == (role == UsbSidRole::Off ? "Off" : "Waiting"));
+        CHECK(value("Sockets") == "6581 6581 - 8580");
+        CHECK(value("Clock set") == "998000.0 Hz");
+        for (const char* name : {"Unit", "Scheduler", "Queue", "SID 1", "Writes", "Lost",
+                                 "Device result", "Wedged", "Opens", "Losses", "Asleep"}) {
+            CAPTURE(name);
+            CHECK(value(name) == usbSidDebugNone);
+        }
+        CHECK(value("Test") == "Test failed: not connected.");
+    }
+    // Before the service exists.
+    values = describeUsbSidDebug(device, UsbSidRole::Off, {}, nullptr);
+    CHECK(values.size() == lines);
+    CHECK(value("State") == "Off");
+    CHECK(value("Writes") == usbSidDebugNone);
+    CHECK(value("Test") == usbSidDebugNone);
 }
 
-TEST_CASE("sid out view: the driven entry shows the state, the plan, its warnings and the health line")
+TEST_CASE("sid out view: the driven entry shows the state, the plan and its warnings")
 {
     UsbSidDeviceSettings device = unit();
     device.sids[0].name = "R4AR 3789";
@@ -127,8 +260,8 @@ TEST_CASE("sid out view: the driven entry shows the state, the plan, its warning
     CHECK(sidOutPlanText(status.scheduler) == "SID 1 (6581) on socket 1, SID 2 (8580) on socket 2");
     REQUIRE(row.warnings.size() == 1);
     CHECK(row.warnings[0] == "SID 2 is a 8580 in the tune, and plays on the 6581 in socket 2.");
-    CHECK(row.health == sidOutHealthLine(status, 1'000'000.0));
     CHECK(row.test.empty());
+    CHECK(row.testNote.empty());
 
     // A third chip that found no socket.
     status.scheduler.format.chips = 3;
@@ -138,14 +271,13 @@ TEST_CASE("sid out view: the driven entry shows the state, the plan, its warning
     REQUIRE(row.warnings.size() == 2);
     CHECK(row.warnings[1] == "SID 3 has no socket to play on and isn't heard.");
 
-    // Open with a tune held: the plan stays, the health line goes.
+    // Open with a tune held: the plan stays.
     status.state = ServiceState::Ready;
     status.scheduler.state = SchedulerState::Held;
     row = describeUsbSidRow(device, UsbSidRole::Driven, "4U 6581", &status);
     CHECK(row.state == "Ready");
     CHECK_FALSE(row.playing);
     CHECK_FALSE(row.plan.empty());
-    CHECK(row.health.empty());
     // No tune: neither.
     status.scheduler.state = SchedulerState::Idle;
     row = describeUsbSidRow(device, UsbSidRole::Driven, "4U 6581", &status);
@@ -367,7 +499,6 @@ TEST_CASE("sid out view: a second ticked entry waits and says who has the unit")
     REQUIRE(row.warnings.size() == 1);
     CHECK(row.warnings[0]
           == "One unit plays at a time: 4U 8580 has it. Untick that one to play through this entry.");
-    CHECK(row.health.empty());
     CHECK(row.plan.empty());
     // One unit: while it plays, no entry's sockets can be tested.
     CHECK(row.playing);
@@ -417,7 +548,95 @@ TEST_CASE("sid out view: the last test shows on its own entry's row")
     other.id = "cafe0009";
     row = describeUsbSidRow(other, UsbSidRole::Off, {}, &status);
     CHECK(row.test.empty());
+    CHECK(row.testNote.empty());
     CHECK_FALSE(row.testFailed);
+}
+
+TEST_CASE("sid out view: an open Debug window is drawn again while its values move (#342)")
+{
+    using std::chrono::milliseconds;
+    CHECK(usbSidDebugRefreshTime == milliseconds(250));
+    UsbSidDebugRefresh refresh;
+    const UsbSidDebugRefresh::TimePoint start{};
+    // Closed, or showing what the unit has: no frame, however often the loop comes by.
+    CHECK_FALSE(refresh.update(false, start));
+    CHECK_FALSE(refresh.update(false, start + milliseconds(5000)));
+
+    // Other values now: one frame, a little later, and no second one before it is due.
+    const auto at = start + milliseconds(6000);
+    CHECK(refresh.update(true, at) == at + milliseconds(250));
+    CHECK_FALSE(refresh.update(true, at + milliseconds(20)));
+    CHECK_FALSE(refresh.update(true, at + milliseconds(249)));
+    // Still moving when it is due (a tune plays, a queue drains): the next one.
+    CHECK(refresh.update(true, at + milliseconds(250)) == at + milliseconds(500));
+    CHECK_FALSE(refresh.update(true, at + milliseconds(260)));
+    // The values stand still: that was the last frame.
+    CHECK_FALSE(refresh.update(false, at + milliseconds(500)));
+    CHECK_FALSE(refresh.update(false, at + milliseconds(9000)));
+    // And they move again.
+    CHECK(refresh.update(true, at + milliseconds(9000)) == at + milliseconds(9250));
+    // Closed with a frame outstanding: it comes, and nothing follows it.
+    CHECK_FALSE(refresh.update(false, at + milliseconds(9100)));
+    CHECK_FALSE(refresh.update(false, at + milliseconds(9250)));
+}
+
+TEST_CASE("sid out view: a test's result follows the row's state for 30 s (#342)")
+{
+    using std::chrono::milliseconds;
+    using std::chrono::seconds;
+    CHECK(usbSidTestNoteTime == seconds(30));
+    const UsbSidDeviceSettings device = unit();
+    SidOutStatus status;
+    const auto note = [&](std::chrono::nanoseconds since) {
+        return describeUsbSidRow(device, UsbSidRole::Off, {}, &status, since).testNote;
+    };
+    // While it runs, whatever the time says: that is the last result's.
+    status.test = {1, SidOutTestState::Running, SidOutTestKind::Status, device.id, 0, {}, {}, {}};
+    CHECK(note(seconds(0)) == "Test: reading the status\xE2\x80\xA6");
+    CHECK(note(seconds(3600)) == "Test: reading the status\xE2\x80\xA6");
+    CHECK(note(std::chrono::nanoseconds::max()) == "Test: reading the status\xE2\x80\xA6");
+
+    // The result, without the full stop of the editor's line, and then nothing.
+    status.test.state = SidOutTestState::Passed;
+    CHECK(note(seconds(0)) == "Test: the unit answers");
+    CHECK(note(milliseconds(29'999)) == "Test: the unit answers");
+    CHECK(note(seconds(30)).empty());
+    CHECK(note(std::chrono::nanoseconds::max()).empty());
+    // The editor's line stays, and so does what the row's Test button goes by.
+    UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Off, {}, &status, seconds(31));
+    CHECK(row.test == "Test: the unit answers.");
+    CHECK_FALSE(row.testRunning);
+
+    // A failure is in the error colour for as long as it shows.
+    status.test.state = SidOutTestState::Failed;
+    status.test.message = "not connected";
+    row = describeUsbSidRow(device, UsbSidRole::Off, {}, &status, seconds(1));
+    CHECK(row.testNote == "Test failed: not connected");
+    CHECK(row.testFailed);
+    status.test.message.clear();
+    CHECK(note(seconds(1)) == "Test failed");
+    CHECK(note(seconds(30)).empty());
+
+    // The editor's socket test says its socket.
+    status.test = {2, SidOutTestState::Running, SidOutTestKind::Tone, device.id, 1, {}, {}, {}};
+    CHECK(note(seconds(40)) == "Socket 2 test: playing a tone\xE2\x80\xA6");
+    status.test.state = SidOutTestState::Passed;
+    CHECK(note(seconds(0)) == "Socket 2 test: the tone was sent, and the silence after it");
+    CHECK(note(seconds(30)).empty());
+    status.test.state = SidOutTestState::Failed;
+    status.test.message = "a tune is playing: stop it first";
+    CHECK(note(seconds(29)) == "Socket 2 test failed: a tune is playing: stop it first");
+
+    // A clock measurement has its own line and its offer: no note, at any time.
+    status.test = {3, SidOutTestState::Running, SidOutTestKind::Calibrate, device.id, 0, {}, {}, {}};
+    status.test.calibration.totalSeconds = 180.0;
+    row = describeUsbSidRow(device, UsbSidRole::Off, {}, &status, seconds(0));
+    CHECK(row.testNote.empty());
+    CHECK_FALSE(row.calibration.text.empty());
+    status.test.state = SidOutTestState::Failed;
+    row = describeUsbSidRow(device, UsbSidRole::Off, {}, &status, seconds(0));
+    CHECK(row.testNote.empty());
+    CHECK(row.test == row.calibration.text);
 }
 
 TEST_CASE("sid out view: a clock measurement says how far it is, then the figure with its bound")
@@ -753,9 +972,11 @@ TEST_CASE("sid out view: the Play on choices: Automatic and every fitted socket 
     };
     CHECK(shortOf(device)
           == std::vector<Short>{{0, "Automatic", "Auto", true},
-                                {1, "Socket 1: 6581, R4AR 3789", "[1] 6581", false},
-                                {2, "Socket 2: 6581", "[2] 6581", false},
-                                {4, "Socket 4: 8580", "[4] 8580", false}});
+                                {1, "Socket 1: 6581, R4AR 3789", "6581 (Socket 1)", false},
+                                {2, "Socket 2: 6581", "6581 (Socket 2)", false},
+                                {4, "Socket 4: 8580", "8580 (Socket 4)", false}});
+    CHECK(usbSidSocketShort(UsbSidChip::Mos8580, 3) == "8580 (Socket 4)");
+    CHECK(usbSidSocketShort(UsbSidChip::None, 1) == "no chip (Socket 2)");
     // A button's tooltip: the SID's name first, when it has one, then what the choice does.
     std::vector<UsbSidPlayOnChoice> choices = usbSidPlayOnChoices(device);
     CHECK(choices[0].tooltip.starts_with("Automatic: each SID of a tune plays on a chip of its "
@@ -769,13 +990,14 @@ TEST_CASE("sid out view: the Play on choices: Automatic and every fitted socket 
     std::vector<Short> rows = shortOf(device);
     REQUIRE(rows.size() == 4);
     CHECK_FALSE(rows[0].current);
-    CHECK(rows[3] == Short{4, "Socket 4: 8580", "[4] 8580", true});
+    CHECK(rows[3] == Short{4, "Socket 4: 8580", "8580 (Socket 4)", true});
 
     // What is set shows even when its socket has no chip.
     device.playOn = 3;
     rows = shortOf(device);
     REQUIRE(rows.size() == 5);
-    CHECK(rows[3] == Short{3, "Socket 3: no chip (the automatic choice plays)", "[3] no chip", true});
+    CHECK(rows[3] == Short{3, "Socket 3: no chip (the automatic choice plays)", "no chip (Socket 3)",
+                           true});
     CHECK_FALSE(rows[0].current);
     CHECK(usbSidPlayOnChoices(device)[3].tooltip
           == "Socket 3 has no chip any more, so the automatic choice plays.");

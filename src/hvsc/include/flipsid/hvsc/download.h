@@ -84,6 +84,13 @@ DownloadResult fetchText(std::string_view url, std::string& text, std::size_t ma
                          const http::CancelToken* cancel = nullptr,
                          const http::Timeouts& timeouts = {});
 
+// How big the file at `url` is, asked with a HEAD and following redirects like
+// downloadFile(): what a release's archive will take, before any of it is fetched. nullopt
+// when the server can't be asked, doesn't answer 200 or doesn't say (no Content-Length).
+// Blocks like the others.
+std::optional<std::uint64_t> remoteFileSize(std::string_view url, const http::CancelToken* cancel = nullptr,
+                                            const http::Timeouts& timeouts = {});
+
 // The release number in HVSC's hv_sids.txt ("Release 85" on a line of its own, after
 // comment lines); nullopt when there's none.
 std::optional<int> parseHvscRelease(std::string_view hvSidsTxt);
