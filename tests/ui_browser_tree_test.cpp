@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Browser panel's model (ui/browser_tree.h) on a small hand-made collection: the order
 // of the rows, opening and closing folders, finding a tune's row, the filter, a new

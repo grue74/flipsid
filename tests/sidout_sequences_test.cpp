@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Our own silence and reset sequences for real SIDs (DESIGN §7.3): the registers they
 // write and in which order, the gaps, the one settle wait, and what they must never

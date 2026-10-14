@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What the Tune info panel shows (DESIGN §5.3), as formatted text: the header's fields,
 // where the tune is in HVSC, its song lengths and where they come from, its STIL entry

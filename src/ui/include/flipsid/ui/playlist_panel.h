@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Playlist panel (DESIGN §4.4, §5): the playlist as a table, the entry that plays
 // marked as the lists mark it (▶ and the playing colour, only when it was played from

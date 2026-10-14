@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // HVSC's SID Tune Information List (DOCUMENTS/STIL.txt, format in DOCUMENTS/STIL.faq):
 // what's known about a tune beyond its header, such as the tunes it covers, the names and

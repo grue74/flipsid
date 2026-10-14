@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // From a tune's register writes to device ops (DESIGN §7.3, "Modules and data flow"): the
 // step between whatever collects the writes (the write tee's sink) and a driver's

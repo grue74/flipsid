@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 // AudioRing: geometry, wrap-around, flush and end-of-stream on one thread, then a render
 // thread and a device thread passing a counting sequence.
 

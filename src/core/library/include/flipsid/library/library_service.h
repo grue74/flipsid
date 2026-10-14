@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The library as the app uses it (DESIGN §3 core/library): it loads the index cache and
 // the DOCUMENTS files, checks the collection for changes, rebuilds the index when they

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Reads the real DOCUMENTS/STIL.txt and BUGlist.txt of a local HVSC copy, spot-checks
 // known entries and reports the load time, memory and any oddities. Optional (CLAUDE.md):

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The theme editor (DESIGN §5.8, #273): a floating window that edits the current theme
 // while the UI shows each change at once. Easy mode has the base colours that everything

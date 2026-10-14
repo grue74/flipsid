@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // When the app runs, stops and reopens the audio device: pure decisions with the time
 // passed in, so they're unit-tested without a device. The app carries them out.

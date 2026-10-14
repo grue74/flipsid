@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Renders flipSID's icon masters (assets/icon/*.svg, from make_icon.py) into what the
 # platforms use, next to them in assets/icon/ (DESIGN §5, "App icon"):

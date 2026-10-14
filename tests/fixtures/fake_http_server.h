@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // In-process HTTP servers on 127.0.0.1 that answer with scripted bytes: FakeServer one
 // connection (the HTTP client's tests, ultimate_http_test.cpp), SeriesServer several in

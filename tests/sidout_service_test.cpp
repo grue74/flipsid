@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The SID-out service (DESIGN §7.3, "The service as built"): the thread around the
 // scheduler, with a fake provider and the simulated unit of sidout_sim_device.h. Nothing

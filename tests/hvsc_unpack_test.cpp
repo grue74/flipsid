@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // hvsc/unpack.h on fixtures/data/unpack_sample.7z: 870 bytes, hand-made (no HVSC file in
 // it), packed the way HVSC packs its releases: one solid block of PPMd for the documents

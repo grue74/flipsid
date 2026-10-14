@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 // hardsid_probe: the bring-up tool for a HardSID 4U (DESIGN §7.3, "Bring-up checklist";
 // docs/hardsid-usb.md). A manual check on real hardware, not a unit test: it makes sound,
 // and its results are judged by ear or read off the status. Built with the tests so it

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library's PSID/RSID header parser on hand-made headers: every field, the fix-ups
 // libsidplayfp also makes, broken and truncated files, fuzzed ones (it must never read

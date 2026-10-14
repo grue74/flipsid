@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The worker that runs update.h's blocking calls for an app (DESIGN §8.1): one job at a
 // time on its own thread, a release check or an update, with a snapshot of how far it is

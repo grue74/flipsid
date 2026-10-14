@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Browser panel's model (DESIGN §5 Browser): the library's folder tree flattened into
 // the rows the panel draws, so a list clipper can show 61k tunes by drawing only the rows

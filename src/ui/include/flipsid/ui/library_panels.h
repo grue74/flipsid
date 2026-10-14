@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The library's panels (DESIGN §5): the Browser, HVSC's folder tree with a filter box, and
 // Tune info, everything known about the selected tune (§5.3). Like the player's panels

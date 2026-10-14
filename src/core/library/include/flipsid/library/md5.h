@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // MD5 (RFC 1321), for tune identity (DESIGN §4.1). HVSC's Songlengths.md5 has keyed tunes
 // by the MD5 of the whole .sid file since HVSC #68 (libsidplayfp's

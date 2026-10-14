@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library's collection scan and index cache on a small hand-made collection
 // (fixtures/fake_collection.h): what a scan finds, what a later scan reads again after

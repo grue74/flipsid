@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The bytes a tune is played from. The player reads a tune's files once, when it's
 // loaded, and builds every later session of it (subtune change, seek, engine switch) from

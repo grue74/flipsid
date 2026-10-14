@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/sidout: the record stream (sid_stream.h). The ring and its order, the 128 slots
 // kept for markers, what a full ring costs and how it is counted, the markers and their

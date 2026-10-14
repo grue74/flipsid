@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A HardSID 4U over a UsbTransport (DESIGN §7.3, "Protocol as we will implement it"): the
 // open sequence, the status read, package submission under the fill rule, the

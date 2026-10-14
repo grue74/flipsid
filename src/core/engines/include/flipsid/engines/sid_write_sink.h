@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The write tee (DESIGN §7.3): a builder that wraps whichever builder the factory made and
 // hands every SID register write on to a sink, for USB SID devices. The emulation runs on

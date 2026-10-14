@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // ultimate's HTTP client against an in-process loopback server that answers with scripted
 // bytes: framing (Content-Length, chunked, until close), statuses, the failures (refused,

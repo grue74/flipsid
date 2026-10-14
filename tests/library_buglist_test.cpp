@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // BUGlist.txt parsing (flipsid/library/buglist.h) on a hand-made snippet in HVSC's format.
 // library_stil_hvsc_test.cpp reads the real file.

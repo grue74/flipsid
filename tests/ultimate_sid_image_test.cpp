@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The PSID/RSID header as far as the Ultimate output needs it, on hand-made files, and
 // which end addresses the firmware's SID player can't take without the last-page fix.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // PSID/RSID headers (HVSC's DOCUMENTS/SID_file_format.txt), read without libsidplayfp so
 // the library can index 61k tunes quickly and on any thread. TuneInfo is the compact

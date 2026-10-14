@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What the filter curve graphs draw (DESIGN §5, "Filter curves"; #248): real chips'
 // measured cutoff curves, the cutoff the Lankila engine's 6581 presets were fitted with,

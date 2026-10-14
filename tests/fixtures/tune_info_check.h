@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Checks core/library's header parser against libsidplayfp's reading of the same file,
 // for the hand-made headers (library_tune_info_test.cpp) and the real collection

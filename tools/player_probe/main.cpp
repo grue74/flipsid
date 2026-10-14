@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 // player_probe: drives the Player on a real audio device (or the null one) and prints its
 // snapshots, or measures what seeks and engine switches cost on real tunes. A manual check
 // of the player on each platform, not a unit test: it needs tunes and makes sound.

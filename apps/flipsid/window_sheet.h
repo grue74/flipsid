@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // macOS: whether a window has a sheet attached, i.e. whether the file dialog SDL was asked
 // to show on it is showing. SDL opens its file dialogs as sheets

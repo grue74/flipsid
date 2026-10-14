@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // lib/cmake/resid: the rand() flipSID gives reSID, which fills each chip's input-noise
 // table in filter8580new.h with rand() % (1 << 19).

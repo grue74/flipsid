@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // For the player tests: a stand-in for the audio device that reads the ring on its own
 // thread and keeps everything it read, and reference renders made the way the player

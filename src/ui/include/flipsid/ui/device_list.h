@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Output panel's device list as a model: where the keys move its one selected row,
 // and which row is selected after one is removed. Plain indices, so the tests need no

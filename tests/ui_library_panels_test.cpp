@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Browser and Tune Info panels drawn by ImGui without a window (fixtures/
 // headless_imgui.h), over a small hand-made collection: every state draws, the keys move

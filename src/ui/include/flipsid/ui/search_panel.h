@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Search panel (DESIGN §5.4): a field that searches the library as you type, filters,
 // and a table of the results that sorts by any column. Enter or a double-click plays the

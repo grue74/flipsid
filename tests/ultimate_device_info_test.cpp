@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What an Ultimate says about itself: GET /v1/info as the U64 Elite and a cartridge answer
 // it, the product table, firmware order and the last-page fix, and config item values.

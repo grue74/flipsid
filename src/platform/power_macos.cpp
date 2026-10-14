@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Plain C++: IOKit's C API for the power notices, and NSProcessInfo through the
 // Objective-C runtime's C API (as apps/flipsid/macos/ does), so the build needs no

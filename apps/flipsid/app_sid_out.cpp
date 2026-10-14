@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // USB SID hardware as an output (DESIGN §7.3, #262, #309): the lifecycle of the SID-out
 // service, and what the Output tab's HardSID rows show and ask for. Nothing of it exists

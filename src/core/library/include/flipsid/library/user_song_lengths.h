@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The user's own song lengths (DESIGN §4.3, #143): a subtune's length everywhere it
 // plays, in front of HVSC's Songlengths.md5. songlengths.user.md5 in the settings

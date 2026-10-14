@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Which profile and clock a tune plays with (DESIGN §4.2, "Resolution order"). The
 // profile decides the chip; the tune's header only decides which profile a tune gets

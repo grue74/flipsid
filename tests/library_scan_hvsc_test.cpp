@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library's scan, cache, index and search on the local HVSC copy (optional: skipped
 // without it). Checks the scan against the files on disk and Songlengths.md5, and prints

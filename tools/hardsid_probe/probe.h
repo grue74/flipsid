@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // hardsid_probe's shared pieces: the options, the tracing transport that prints every
 // transfer, the simulated unit behind --dry-run, and the Session that paces packages and

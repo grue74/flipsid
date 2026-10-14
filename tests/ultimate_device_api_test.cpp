@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // ultimate's REST calls as a device sees them: a loopback server answers each connection
 // with a scripted reply and keeps the request, so the test checks the method, the encoded

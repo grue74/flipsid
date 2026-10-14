@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The REST calls flipSID makes to one Ultimate (docs/ultimate-rest-api.md), behind an
 // interface so the service's tests can use a fake device. Every call blocks, and belongs

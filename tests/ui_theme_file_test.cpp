@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Theme files (DESIGN §5.8): theme.json's parsing and fallbacks, writing it back, theme
 // folders and their relative paths, and font files that aren't there.

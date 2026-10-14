@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The HVSC window and the first start's question (hvsc_window.h, DESIGN §8.1), drawn by
 // ImGui without a window: what each state says, what the buttons ask of the app, and the

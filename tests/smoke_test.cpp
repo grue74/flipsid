@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+//
 // Checks that the test setup and the non-UI third-party wrappers work, before any module
 // has tests of its own.
 

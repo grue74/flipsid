@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A library index made from the fake collection (fake_collection.h): scanned, with its
 // Songlengths.md5, STIL.txt and BUGlist.txt, or from its Songlengths.md5 alone. For the

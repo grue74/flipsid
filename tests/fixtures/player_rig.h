@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // For the player tests: a Player on miniaudio's null backend, and helpers to compare what
 // it rendered with reference renders.

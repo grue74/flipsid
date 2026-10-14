@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Finds a C64 ROM set (VICE's layout) for the tests that need the real ROMs: since
 // 2026-10-06 the repository has flipSID's own in assets/roms (DESIGN §4.6).

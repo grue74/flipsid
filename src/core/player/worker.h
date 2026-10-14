@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The player's worker thread: runs the UI's commands. It reads and parses tunes, creates
 // sessions and fast-forwards them, hands them to the render thread and destroys the ones

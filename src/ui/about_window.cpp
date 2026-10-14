@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 
 #include "widgets.h"
 #include <flipsid/common/file_io.h>
@@ -58,6 +59,7 @@ AboutCommands AboutWindow::draw(const AboutView& view)
     ImGui::TextUnformatted("flipSID");
     ImGui::PopFont();
     ImGui::Text("Version %s (%s build)", view.version.c_str(), view.build.c_str());
+    ImGui::TextUnformatted(copyrightNotice);
     widgets::wrappedText("A small, fast player for Commodore 64 SID music. Free software under the "
                          "GNU General Public License, version 2 or later.",
                          width, ImGui::GetStyleColorVec4(ImGuiCol_Text));

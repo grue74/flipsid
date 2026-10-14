@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The SID record stream (DESIGN §7.3, "Stream and markers"): how a tune's register writes
 // get from the render thread to the SID-out service thread, with the markers that tell the

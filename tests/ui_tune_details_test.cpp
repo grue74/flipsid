@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What the Tune info panel shows (ui/tune_details.h), made from a small hand-made
 // collection: the header's fields, where the tune is, its song lengths and where they come

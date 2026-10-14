@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+//
 // Checks that ext::sidplayfp and ext::residfp load and play a tune, using a hand-made
 // PSID built in memory so the test needs neither HVSC nor a fixture file on disk.
 

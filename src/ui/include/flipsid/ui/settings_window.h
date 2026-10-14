@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Settings window (File > Settings..., Cmd/Ctrl+,): where HVSC is, or a Songlengths.md5
 // and STIL.txt on their own (DESIGN §1 goal 6), the C64 ROM folder (§4.6), and the song-end

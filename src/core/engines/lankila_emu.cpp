@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Ported to libsidplayfp 3.x and modified for flipSID from libsidplayfp 0.1.1's
 // builders/residfp-builder/residfp.cpp:

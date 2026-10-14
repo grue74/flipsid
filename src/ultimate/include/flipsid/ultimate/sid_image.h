@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Just enough of a PSID/RSID file to tell whether an Ultimate's SID player can play it
 // (docs/ultimate-rest-api.md, "Firmware bug: tunes that reach the last page of memory"):

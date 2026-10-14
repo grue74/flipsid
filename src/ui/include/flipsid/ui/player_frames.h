@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The frames the UI draws for the player's sake (DESIGN §5.1), on top of the ones input
 // asks for: while a tune plays, one when the position display reaches its next whole

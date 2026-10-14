@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // flipSID's settings (DESIGN §4.5): a typed struct, and the settings.json file in the
 // settings directory that holds it. The app passes the directory in (it comes from

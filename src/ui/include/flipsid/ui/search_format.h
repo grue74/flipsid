@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Text the Search panel shows (DESIGN §5.4), and parsing what's typed into its filters.
 // Plain functions without ImGui, so they're unit-tested.

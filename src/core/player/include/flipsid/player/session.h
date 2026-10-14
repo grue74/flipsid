@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A Session is one emulation of one subtune: a SidTune, a builder and a sidplayfp engine,
 // plus the buffers that turn its output into float frames for the AudioRing. The player's

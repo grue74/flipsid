@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Tune info panel (library_panels.h, DESIGN §5.3): the selected tune's details as
 // tune_details.h formats them, made again only when the selection, the playing tune or the

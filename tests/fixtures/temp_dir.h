@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A temporary directory of the test's own, removed with everything in it when the test
 // ends, failed checks included. The name is unique per process and per instance, so test

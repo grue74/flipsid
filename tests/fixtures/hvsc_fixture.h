@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Finds the optional local HVSC copy for the tests in the "hvsc" suite (CLAUDE.md). A test
 // that can't find it prints "HVSC not found", calls test::markSkipped() and returns, which

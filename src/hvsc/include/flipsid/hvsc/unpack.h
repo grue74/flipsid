@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Unpacking an HVSC release (DESIGN §8.1): a 7z archive into a folder. HVSC #85 is one
 // solid archive of 85 MB that becomes 376 MB in 61,324 files, and decoding it takes about

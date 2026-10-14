@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // How subtunes end (DESIGN §4.3): the silence detector on made-up buffers, and the player
 // ending subtunes at their length, with a fade-out, on silence, or never, and moving on to

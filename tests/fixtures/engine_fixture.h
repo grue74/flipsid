@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Renders a tune through an engine set up by core/engines' factory, the way the player
 // will: makeBuilder(), makeSidConfig(), config(), load(), applyAfterLoad().

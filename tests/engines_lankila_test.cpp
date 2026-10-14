@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/engines: the Lankila engine (Antti Lankila's resid-fp from libsidplayfp 0.1.1,
 // lankila_builder.h) renders the hand-made PSIDs in tests/fixtures/psid_fixture.h: the

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // macOS: SDL's OpenGL context runs a CVDisplayLink for its whole life, which SDL uses to
 // pace vsync'd buffer swaps. Its thread wakes at the display's refresh rate, 60 to 120

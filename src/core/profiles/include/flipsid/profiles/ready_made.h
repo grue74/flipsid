@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The ready-made profiles (DESIGN §4.2): the engines' defaults for each chip, SOASC's
 // fitted chips for reSIDfp, and resid-fp's community presets for Lankila, one sound each.

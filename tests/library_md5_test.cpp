@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library's MD5: RFC 1321's test suite, incremental hashing across block boundaries,
 // and the hex form Songlengths.md5 uses. That it matches HVSC and libsidplayfp's

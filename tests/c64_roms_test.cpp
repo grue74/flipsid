@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The C64 ROMs (core/player's c64_roms.h): finding them in a folder, and handing them to
 // sessions. Made-up images of the right sizes stand in for the real ones, which are

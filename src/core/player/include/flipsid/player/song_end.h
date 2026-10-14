@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // How subtunes end (DESIGN §4.3): at their length, from HVSC's Songlengths.md5 or a default
 // for tunes it doesn't know, or, for those, after a stretch of silence; optionally with a

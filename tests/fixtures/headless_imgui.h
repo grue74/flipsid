@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // An ImGui context with a pretend platform and renderer, like ImGui's own imgui_impl_null
 // backend: textures are marked uploaded, nothing is drawn. For tests that draw whole

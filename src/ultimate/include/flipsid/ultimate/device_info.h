@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What an Ultimate tells about itself (DESIGN §7.1, docs/ultimate-rest-api.md): GET /v1/info
 // names the product and firmware, which decide whether it is a cartridge in a real C64 or a

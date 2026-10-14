@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The power side of src/platform (DESIGN §7.3, "Failures as built"): that the hold and the
 // sleep watch can be taken and given back. Whether the system then keeps its hands off the

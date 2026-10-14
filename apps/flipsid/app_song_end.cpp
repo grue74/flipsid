@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The app's side of song lengths and ends (app.h, DESIGN §4.3): HVSC's Songlengths.md5,
 // as the library loaded it for its index, handed to the player as its length lookup, and

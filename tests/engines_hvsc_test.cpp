@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/engines on a real tune from the local HVSC copy (optional: skipped without it).
 // Also prints each engine's render speed, which is only meaningful in a Release build.

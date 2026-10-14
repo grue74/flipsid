@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Help > About flipSID... (about_window.h), drawn by ImGui without a window: the version
 // line a report needs, and the window as one of the forms that keep their keys.
@@ -37,6 +38,7 @@ TEST_CASE("about: the version line is what the log's first line says")
     view.libraries.clear();
     view.platform.clear();
     CHECK(versionLine(view) == "flipSID 0.1.0 (release build)");
+    CHECK(std::string(copyrightNotice) == "Copyright (C) 2026 Max A. Vilkki a.k.a. codise");
 }
 
 TEST_CASE("about: the window opens in front, keeps the player's keys, and Escape closes it")

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // hvsc/updater.h: the worker an app runs the release check and the update on, against
 // loopback servers and fixtures/data/unpack_sample.7z (hand-made, "Release 1"), as

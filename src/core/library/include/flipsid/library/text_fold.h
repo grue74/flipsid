@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Text as the library's search compares it (search.h, DESIGN §5.4): case and accents
 // don't matter, so "hruske" finds "Hruške" and "MORK" finds "Mörk", and a line break in a

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Whether the tests run under a sanitizer (the tsan and asan presets), and whether checks
 // that need the machine's full attention apply.

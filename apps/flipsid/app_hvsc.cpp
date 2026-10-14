@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The app's side of HVSC's download and update (app.h, DESIGN §8.1): the updater and its
 // one worker thread, the HVSC window and the first start's question, the release check

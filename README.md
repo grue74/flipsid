@@ -7,7 +7,7 @@ through real SID chips: Ultimate devices over the network and HardSID USB device
 
 - Design, scope and decisions: [`docs/DESIGN.md`](docs/DESIGN.md).
 - HardSID USB support (the 4U): [`docs/hardsid-usb.md`](docs/hardsid-usb.md).
-- License: GPL-2.0-or-later, see [`COPYING`](COPYING).
+- Copyright (C) 2026 Max A. Vilkki a.k.a. codise. License: GPL-2.0-or-later, see [`COPYING`](COPYING).
 
 Human-designed, agent-built, human-tested.
 

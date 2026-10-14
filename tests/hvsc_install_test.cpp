@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // hvsc/install.h on folders made here, and hvsc/update.h end to end: a loopback server
 // hands out fixtures/data/unpack_sample.7z (hand-made, "Release 1") as if it were an HVSC

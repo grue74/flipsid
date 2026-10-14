@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/engines: the write tee (DESIGN §7.3, sid_write_sink.h). Around any engine's builder
 // it leaves the rendered samples bit for bit as they are, and hands the sink the tune's

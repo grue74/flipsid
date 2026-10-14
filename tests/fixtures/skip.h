@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Tests that can't run here (the "hvsc" suite without a local HVSC copy) skip themselves:
 // they print why and call markSkipped() before returning. When every test that ran was

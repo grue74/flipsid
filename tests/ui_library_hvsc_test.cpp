@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Browser's tree and filter and the Tune info details over the local HVSC copy
 // (optional: skipped without it): every folder opened at once, every tune's row and

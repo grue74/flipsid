@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Browser panel (library_panels.h): the filter box, the folder tree as a virtual list
 // (only the rows in view are drawn, so 61k tunes cost what 40 do), and the library's

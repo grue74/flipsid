@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The emulation settings a SID profile carries (DESIGN §2.4, §4.2), independent of
 // libsidplayfp's types so that profiles, playlists and the UI don't need its headers.

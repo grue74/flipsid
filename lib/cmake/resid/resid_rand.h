@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // flipSID's stand-in for the C library's rand() in reSID. The generated siddefs.h includes
 // it, so every reSID header and source sees it (update_generated.sh).

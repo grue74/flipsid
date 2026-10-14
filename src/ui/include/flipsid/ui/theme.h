@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Themes (DESIGN §5.8): every colour the UI draws, the fonts by role and the style
 // metrics, in one struct. Colours are tokens with stable names: ImGui's style colours,

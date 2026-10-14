@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Fetching an HVSC release over plain HTTP (DESIGN §8.1; user decision 2026-10-11: no
 // HTTPS). hvsc.brona.dk serves the archives that way, with byte ranges, so a download

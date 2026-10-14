@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // SID profiles (DESIGN §4.2): each one complete sound (an engine with its settings for one
 // chip model, the filter, the gain) that tunes, playlist entries and the user's defaults

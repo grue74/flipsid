@@ -9,6 +9,7 @@ over USB.
   Version:   @FLIPSID_VERSION@ (@FLIPSID_COMMIT@, built @FLIPSID_DATE@)
   Platform:  @FLIPSID_PLATFORM@
   Home page: https://gitlab.com/dahliazone/c64/flipsid
+  Copyright: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
   License:   GPL-2.0-or-later (see COPYING.txt); the source code is in source/
 
 

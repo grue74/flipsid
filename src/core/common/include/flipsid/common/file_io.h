@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Reading and replacing the files flipSID keeps in its settings directory (DESIGN §4.5):
 // settings and the library's index cache now, profiles and playlists later. Paths are

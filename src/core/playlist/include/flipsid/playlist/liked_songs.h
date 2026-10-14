@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Liked Songs (DESIGN §4.4), like Spotify's: the subtunes the user has liked, newest first,
 // kept in liked.json in the settings directory. A file of its own, so it's easy to copy

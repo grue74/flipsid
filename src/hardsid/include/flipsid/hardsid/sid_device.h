@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A HardSidDevice as core/sidout's SidDevice (DESIGN §7.3, "Modules and data flow"): the
 // scheduler's side of the driver. A thin adapter, so that HardSidDevice stays the concrete

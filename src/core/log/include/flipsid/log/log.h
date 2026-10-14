@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // flipSID's log: one plain-text file per user, <pref dir>/logs/flipsid.log, with every line
 // echoed to stderr. On Windows the app has no console, so the file is the only output;

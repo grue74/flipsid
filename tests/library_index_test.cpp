@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library's index on a small hand-made collection (fixtures/fake_collection.h): the
 // tunes in browser order and what each says, the folder tree, lookups by path and MD5,

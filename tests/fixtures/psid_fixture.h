@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Hand-made PSID tunes built in memory, and helpers to render and measure them, so the
 // engine tests need neither HVSC nor fixture files on disk.

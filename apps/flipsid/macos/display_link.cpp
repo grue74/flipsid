@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Plain C++: the Objective-C runtime and CoreVideo both have C APIs, which spares the
 // build an Objective-C++ language setup for one lookup.

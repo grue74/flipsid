@@ -205,7 +205,8 @@ foreach(clone IN LISTS clones)
 endforeach()
 
 set(index "Third-party components in flipSID ${version}\n\n")
-string(APPEND index "flipSID itself is GPL-2.0-or-later (COPYING.txt, one folder up). It is built\n"
+string(APPEND index "flipSID itself is Copyright (C) 2026 Max A. Vilkki a.k.a. codise,\n"
+                    "GPL-2.0-or-later (COPYING.txt, one folder up). It is built\n"
                     "with these, each from a pinned git clone (lib/fetch_externals.sh in the\n"
                     "source). Their license texts are in this folder; the GPL and LGPL ones'\n"
                     "source is in source/libraries/, as built.\n\n")

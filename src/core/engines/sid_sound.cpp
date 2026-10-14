@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The sound's own rules (engine_settings.h): the engine switch, a profile's model, the
 // presets' names and the range checks. No libsidplayfp: profiles and the UI use them.

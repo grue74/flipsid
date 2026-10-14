@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Search over the library index (DESIGN §5.4): words in any of a tune's title, author,
 // released, path, STIL entry and BUGlist entry, plus filters on what the header and the

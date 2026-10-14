@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The app's side of Liked Songs (app.h, DESIGN §4.4): liked.json in the settings
 // directory, loaded with the settings and saved with them, and the panels' likes.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Playlists to and from .m3u files (DESIGN §4.4, #155, #317): between core/playlist's
 // m3u.h, which knows the text, and the library's index, which knows the tunes. No ImGui:

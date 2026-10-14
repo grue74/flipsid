@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A USB SID entry's defaults (#334, DESIGN §7.3 "Play on in the row and the defaults as
 // built"): which installed SIDs a 6581 or 8580 tune of one, two or three SIDs plays on,

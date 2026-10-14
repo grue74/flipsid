@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What the user has selected in the library, which the Tune info panel follows (DESIGN
 // §5.3): a tune, known by its HVSC MD5 (§4.1) with its HVSC path as a hint, or a folder.

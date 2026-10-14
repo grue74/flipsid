@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // HVSC's song length database, DOCUMENTS/Songlengths.md5 (DESIGN §4.3). It works from a
 // full HVSC or on its own: the file alone gives every HVSC tune's lengths by MD5, and its

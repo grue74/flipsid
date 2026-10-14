@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The command line as UTF-8 on every platform, for the developer tools. On Windows a plain
 // main() gets its arguments in the ANSI code page, which can't name every file, and which

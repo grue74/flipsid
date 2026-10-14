@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A profile's sound as the members of its "engine" object (DESIGN §4.2, §4.5), inside
 // core/profiles: profile.cpp writes and reads profiles with it, profile_store.cpp keeps a

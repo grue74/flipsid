@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A simulated SID device for the scheduler's tests (DESIGN §7.3, "Tests without
 // hardware"): a unit that executes what it is sent on a virtual clock, the way a

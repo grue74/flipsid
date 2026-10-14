@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The SID-out service (DESIGN §7.3, "The service as built"): the one thread that owns a
 // Scheduler and its SidDevice. It opens the unit, ticks the scheduler against the host's

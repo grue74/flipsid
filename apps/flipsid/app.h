@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The flipSID app: the SDL window with an OpenGL 3.3 core context, Dear ImGui on top, the
 // event-driven main loop (DESIGN §5.1), the player with its audio output, and the library

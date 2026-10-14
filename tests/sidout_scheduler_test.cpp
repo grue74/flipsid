@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/sidout: the scheduler (scheduler.h) against a simulated device and a clock of the
 // test's own. A small stand-in for the player renders a tune's writes 150 ms ahead of an

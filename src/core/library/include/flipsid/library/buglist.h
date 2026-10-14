@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // HVSC's list of tunes with known bugs (DOCUMENTS/BUGlist.txt): bad rips, wrong notes,
 // tunes that fall out of sync. It's in STIL's format (stil.h), with BUG fields that are

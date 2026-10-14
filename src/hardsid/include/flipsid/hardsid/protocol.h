@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The HardSID 4U's wire protocol as flipSID speaks it (DESIGN §7.3, "Protocol as we will
 // implement it"): the constants, the encoder that packs device ops into 512-byte

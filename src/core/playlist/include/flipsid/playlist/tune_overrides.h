@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What the user has chosen for a tune everywhere it plays (DESIGN §4.2's tune assignments,
 // §4.4 "Overrides", #158): the chip it's played as, or one profile. Known by the tune's

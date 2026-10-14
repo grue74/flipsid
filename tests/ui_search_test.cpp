@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Search panel (DESIGN §5.4): its text and range parsing, the filter tags, the query
 // throttle, and whole frames of the panel over a small hand-made collection, with typed

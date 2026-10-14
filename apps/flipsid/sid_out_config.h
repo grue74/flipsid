@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // From the settings' USB SID entries to what the SID-out service drives (DESIGN §7.3,
 // "Device model and the Output tab"). One unit at a time: the first ticked entry.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // hvsc/download.h and the HTTP client's body sink against an in-process loopback server
 // that answers one connection after another with scripted bytes: a plain download, one

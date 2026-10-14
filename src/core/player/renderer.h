@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The player's render thread: plays the current Session into the AudioRing, and ends it
 // where the subtune ends (song_end.h). See player.h.

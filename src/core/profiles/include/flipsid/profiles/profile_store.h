@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The SID profiles (DESIGN §4.2): the ready-made ones and the user's own, their unsaved
 // changes (drafts), and which one is the default for each chip, kept in profiles.json in

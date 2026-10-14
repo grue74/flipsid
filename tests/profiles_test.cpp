@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/profiles: the profile model (one complete sound, schema 2), its hash and JSON, the
 // ready-made profiles, and reading schema-1 profiles. The set, drafts and profiles.json:

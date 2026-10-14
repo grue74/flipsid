@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // How the playlist plays (DESIGN §5.2): a setting (settings.h keeps it) that the playlist's
 // play order follows (playlist.h).

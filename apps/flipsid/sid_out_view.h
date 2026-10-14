@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What a HardSID entry's row on the Output tab says (DESIGN §7.3, "The Output tab as
 // built"): its state, the facts line, the socket plan and the last test, and the values

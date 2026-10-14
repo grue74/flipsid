@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The HardSID 4U as core/sidout's DeviceProvider (DESIGN §7.3, "The service as built"):
 // what the SID-out service gets its unit from. It makes the USB host when the service

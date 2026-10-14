@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The app's side of the settings (app.h): loading them at startup, applying them to the
 // window, the player and the panels, noticing changes, saving them, and the Settings

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The browser's filter box (DESIGN §5 Browser): the tunes whose title, author, released or
 // HVSC path contain every word of a text, so the folder tree can be narrowed to them.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The write tee (DESIGN §7.3): WriteTeeBuilder wraps another sidbuilder, and each of its
 // chips, a WriteTeeEmu, stands in front of one chip of that builder. libsidplayfp talks to

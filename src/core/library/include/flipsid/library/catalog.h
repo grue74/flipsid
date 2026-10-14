@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What a scan of a tune collection found (scanner.h): every folder with its modification
 // time, and every tune file with its size, modification time, HVSC MD5 (§4.1) and header.

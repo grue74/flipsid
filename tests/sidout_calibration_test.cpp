@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/sidout's clock calibration (DESIGN §7.3, "Pitch and calibration as built"): the
 // arithmetic of the figure and its bound, and whole runs against the simulated unit on a

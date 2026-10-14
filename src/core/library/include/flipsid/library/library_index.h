@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The library index (DESIGN §3 core/library): a tune per entry with what the browser, the
 // search and the tune info panel show, a folder tree, lookups by MD5 (§4.1) and by HVSC

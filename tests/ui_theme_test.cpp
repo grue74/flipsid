@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Themes (DESIGN §5.8): the token tables, deriving colours from a theme's base colours,
 // overrides, and applying a theme to ImGui's style and the font roles.

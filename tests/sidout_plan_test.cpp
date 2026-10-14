@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/sidout: planSockets() (socket_plan.h), the default plan: the first installed SIDs
 // of the tune's model on any socket, else chips of the other model; for models that

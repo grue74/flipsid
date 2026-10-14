@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The player panels' logic without ImGui: times shown and typed, tune and engine texts,
 // relative seeks, and which engine settings the Engine panel offers.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Decides when the UI renders (DESIGN §5.1). The event loop sleeps in
 // SDL_WaitEventTimeout() for as long as timeUntilNextFrame() allows and renders only when

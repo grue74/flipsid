@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The filter curve graphs (DESIGN §5, "Filter curves"; #248): the Filter curves panel, with
 // real chips' measured cutoff curves next to what a profile plays and the filter's

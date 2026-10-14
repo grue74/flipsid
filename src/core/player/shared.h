@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What the player's three threads share: the queues between them, the snapshots they
 // publish and a few atomics. See player.h for the overall design.

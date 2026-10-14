@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/engines: every engine, set up by the factory, renders the hand-made PSIDs in
 // tests/fixtures/psid_fixture.h, and each setting audibly does what it says. The Lankila

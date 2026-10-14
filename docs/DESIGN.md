@@ -54,10 +54,12 @@ Target size: **under 5 MB** per platform, excluding HVSC. The universal macOS fi
 at M1) is over it if the budget counts per shipped file, and since M2 so is the MinGW
 Windows exe (5.45 MB) (§2.5, **[OPEN]**).
 
-Licence files: `COPYING` holds the GPL-2.0 text, and every source added since M1 starts
-with `SPDX-License-Identifier: GPL-2.0-or-later` (three older test files don't yet;
-ported files keep their upstream copyright headers) **[PROPOSED]**. No copyright holder
-line yet **[OPEN]**. A third-party notices file (SDL: zlib; ImGui, ImPlot, yyjson,
+Licence files: `COPYING` holds the GPL-2.0 text, and every source starts with
+`SPDX-License-Identifier: GPL-2.0-or-later` and `SPDX-FileCopyrightText: Copyright (C)
+2026 Max A. Vilkki a.k.a. codise` (ported files keep their upstream copyright headers
+beside it) **[PROPOSED]**. **The copyright holder** (user decision, 2026-10-15): "Copyright
+(C) 2026 Max A. Vilkki a.k.a. codise", also in README.md, the packages' README.txt and
+licence index, the About window and the macOS Info.plist (Finder's Get Info). A third-party notices file (SDL: zlib; ImGui, ImPlot, yyjson,
 libebur128: MIT; miniaudio: MIT-0; the fonts: OFL; the measured filter curves' credits,
 §5.7; libusb: LGPL-2.1-or-later, for the Linux and Windows builds once USB SID output
 is built, §7.3: the macOS build doesn't link it; libarchive: BSD-2-Clause and liblzma:
@@ -7600,8 +7602,6 @@ most worth a look. Each names the section with the details.
   **[PROPOSED]**
 - Set `FLIPSID_TEST_REALTIME=0` in the CI jobs? Hosted runners are shared, and the one
   unexplained test failure under load was probably a real-time check (§2.2). **[OPEN]**
-- Licence: `COPYING` and SPDX lines are in; which copyright holder to name, and the
-  third-party notices file with packaging (§2). **[OPEN]**
 - macOS bundle id `com.dahliazone.flipsid` (§2.2). **[PROPOSED]**
 
 **UI**

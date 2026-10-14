@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Measuring a unit's clock against the host's (DESIGN §7.3, "Pitch and calibration as
 // built"): packages of one delay each, no SID register written, timed by the steps of the

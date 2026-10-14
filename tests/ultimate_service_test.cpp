@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // ultimate's service against fake devices: a hand-written DeviceApi that records every
 // call, answers from a script, and can hold sidplay until the test lets it go (or the

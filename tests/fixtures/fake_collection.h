@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A small HVSC-like collection written into a temporary folder for core/library's scan,
 // index, search and service tests: hand-made PSID/RSID files in MUSICIANS/, GAMES/, DEMOS/

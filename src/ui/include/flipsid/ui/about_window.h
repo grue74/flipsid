@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Help > About flipSID...: the version and build, what it's built with, and where the log
 // and the settings are, with a way to open them and to copy the version for a report
@@ -42,5 +43,7 @@ private:
 };
 
 inline constexpr const char* aboutWindowName = "About flipSID";
+// flipSID's own copyright, as README.md, README.txt and the macOS Info.plist say it.
+inline constexpr const char* copyrightNotice = "Copyright (C) 2026 Max A. Vilkki a.k.a. codise";
 
 } // namespace flipsid::ui

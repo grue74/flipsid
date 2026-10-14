@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The clock adapter (DESIGN §7.3, "Clock, tempo, pitch and drift"): turns a tune's register
 // writes, stamped in C64 CPU cycles, into device ops on a SID device's own clock. A

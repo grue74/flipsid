@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/player with a SID stream attached (DESIGN §7.3): the sessions run behind the write
 // tee, and the render thread sends the tune's writes, the markers and the audible clock.

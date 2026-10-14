@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library's tree filter (the browser's filter box) on a small hand-made collection:
 // which names it looks at, words and folding as search.h has them, narrowing while

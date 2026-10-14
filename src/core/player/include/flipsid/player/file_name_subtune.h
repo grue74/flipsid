@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A subtune in a tune's file name (DESIGN §5, #208): "Commando.3.sid" asks for subtune 3.
 // Users make "playlists" of copies of one tune this way, one file per subtune, and the

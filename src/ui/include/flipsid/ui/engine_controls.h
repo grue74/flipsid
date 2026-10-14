@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Which emulation settings the Engine panel offers, and its profile picker's rows and
 // keys. Only what the profile's engine can do is shown (EngineCaps), so the basic player

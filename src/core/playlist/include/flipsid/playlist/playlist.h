@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Playlists (DESIGN §4.4): each in its own file in the settings directory's playlists/
 // folder, playlists/<id>.json. The id is the file's name, made when the playlist is and

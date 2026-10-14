@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The whole way from "there is a newer HVSC" to the collection being it (DESIGN §8.1):
 // download the release's archive (hvsc/download.h, resumable), unpack it beside the

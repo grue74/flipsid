@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Text the player panels show, and parsing what the user types into them. Plain
 // functions without ImGui, so they're unit-tested.

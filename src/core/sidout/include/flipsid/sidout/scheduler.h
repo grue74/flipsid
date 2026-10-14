@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The scheduler (DESIGN §7.3, "Scheduler, pacing and the running gate"): takes the record
 // stream from the render thread and feeds a SidDevice so that the hardware executes stream

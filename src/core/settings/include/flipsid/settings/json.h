@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Thin helpers over yyjson for flipSID's own files (settings now; profiles and playlists
 // later, DESIGN §4.2, §4.4). They read forgivingly: a member that is missing keeps the

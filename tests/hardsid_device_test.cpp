@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // HardSidDevice over a mocked UsbTransport and a clock of the test's own (DESIGN §7.3,
 // "Protocol as we will implement it" and "Failures"): the open sequence and its order, the

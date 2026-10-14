@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // flipsid-render: renders a tune to a WAV file offline, through the same sessions the
 // player plays (engines factory, fixed power-on delay per tune), and measures its EBU R128

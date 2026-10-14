@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // "Reveal in Finder" and its equivalents: shows a file or folder in the system's file
 // manager. SDL has no call for it (SDL_OpenURL() opens a folder but can't select a file in

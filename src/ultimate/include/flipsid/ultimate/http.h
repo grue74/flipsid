@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // A minimal HTTP/1.1 client for the Ultimate's REST API (DESIGN §7.1, docs/ultimate-rest-api.md).
 // The devices sit on the LAN and speak plain HTTP, so this is BSD sockets / Winsock and no

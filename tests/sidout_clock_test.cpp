@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/sidout's clock adapter (DESIGN §7.3, "Clock, tempo, pitch and drift"): the tempo
 // conversion is exact however the cycles arrive, frequency registers are rescaled to the

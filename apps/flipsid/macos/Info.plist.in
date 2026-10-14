@@ -33,6 +33,6 @@
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Free software under the GNU GPL, version 2 or later.</string>
+	<string>Copyright (C) 2026 Max A. Vilkki a.k.a. codise. Free software under the GNU GPL, version 2 or later.</string>
 </dict>
 </plist>

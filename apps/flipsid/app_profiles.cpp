@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The app's side of SID profiles (app.h, DESIGN §4.2): profiles.json in the settings
 // directory, the player's settings lookup, which resolves each tune's profile and clock on

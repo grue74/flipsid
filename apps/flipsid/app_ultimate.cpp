@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Ultimate devices as outputs (DESIGN §7.1, #267, #151). The UltimateService has a worker
 // per device; this side feeds it the settings and follows the player. Whatever starts a

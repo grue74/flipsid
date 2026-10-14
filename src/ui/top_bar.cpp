@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The top bar (DESIGN §5): the transport, the play modes, a display of what plays in the
 // manner of a hi-fi's LCD, the volume, and a seek bar across the window. It's fixed rather

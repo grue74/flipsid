@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/profiles: the profile set (drafts, deleting, Restore default profiles, defaults) and
 // profiles.json (schema 2, seeding the ready-made profiles, converting schema 1).

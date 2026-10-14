@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The library as the panels show it: what the app's LibraryService (library_service.h)
 // and the Browser's filter have at the start of the frame. The panels only read it; they

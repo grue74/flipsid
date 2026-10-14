@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // macOS: SDL's own menu bar has Window > Close on Cmd+W, which closes the window and so
 // quits flipSID, and which AppKit reads before the key reaches the window. Cmd+W closes a

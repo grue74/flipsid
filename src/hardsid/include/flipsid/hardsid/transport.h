@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The thin USB seam under the HardSID driver (DESIGN §7.3, "Modules and data flow" and
 // "libusb and per-platform setup"). HardSidDevice talks to a UsbTransport and nothing

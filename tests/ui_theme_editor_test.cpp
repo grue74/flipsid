@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The theme editor (DESIGN §5.8, #273): drawn headless, every section, and what its edits
 // ask the app for. Also the helpers its New and Duplicate use.

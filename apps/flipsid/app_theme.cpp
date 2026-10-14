@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Themes (DESIGN §5.8, #217): finding the theme folders, switching between them (fonts and
 // style, between frames), and whether a theme's banner replaces flipSID's own.

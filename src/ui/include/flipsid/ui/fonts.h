@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The UI fonts by role (DESIGN §5.5, §5.8): the theme picks a font and a size for each of
 // text, headings, monospace (addresses, MD5s, registers), the display and effects. The

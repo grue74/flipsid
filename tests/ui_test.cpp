@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The ui module without a window: embedded fonts, the theme, and whole frames of the main
 // window drawn by ImGui with a stand-in renderer.

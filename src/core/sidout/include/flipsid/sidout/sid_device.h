@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // SidDevice: the boundary between core/sidout and a driver for SID hardware that the host
 // feeds with cycle-stamped writes (DESIGN §7.3, "Modules and data flow"). The scheduler

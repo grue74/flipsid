@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Reading and writing .m3u and .m3u8 playlists (DESIGN §4.4, #155, #317): what other SID
 // players write and read. Only the text is handled here; whoever imports finds the tunes

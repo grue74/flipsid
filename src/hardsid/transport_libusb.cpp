@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // UsbHost and UsbTransport over libusb 1.0.30: the only file that includes libusb.h
 // (DESIGN §7.3, "libusb and per-platform setup"). Synchronous transfers on the caller's

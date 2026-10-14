@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The HVSC window (File > HVSC...) and the first-start question "Where are your SID
 // files?" (DESIGN §8.1, decisions 5, 8 and 9): which release is installed, the check for

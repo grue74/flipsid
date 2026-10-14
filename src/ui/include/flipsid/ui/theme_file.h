@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Theme files (DESIGN §5.8): a theme is a folder, themes/<id>/theme.json, plus the files
 // it names by a path relative to that folder (fonts, the banner). Sharing one is copying

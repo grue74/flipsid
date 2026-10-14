@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // hardsid_probe's commands: one for each step of the bring-up checklist that the probe
 // runs (DESIGN §7.3, "Bring-up checklist", steps 2-14), and `silence`, the remedy by hand

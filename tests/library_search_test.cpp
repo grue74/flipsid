@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library's search (DESIGN §5.4) on a small hand-made collection: folding, words and
 // phrases, ranking, every filter, narrowing while typing, and cancelling.

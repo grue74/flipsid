@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Loading flipSID's own JSON files (settings.json, profiles.json) from the settings
 // directory the same way: a file that isn't there is the defaults, one that isn't the

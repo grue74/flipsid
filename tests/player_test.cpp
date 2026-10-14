@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/player end to end: the worker and render threads playing the hand-made tunes into
 // an AudioOutput on miniaudio's null backend. Most tests don't start the device and read

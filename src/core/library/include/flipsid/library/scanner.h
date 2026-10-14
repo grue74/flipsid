@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Scans a tune collection (HVSC's C64Music/, or any folder of .sid files) into a Catalog
 // (catalog.h): every tune's HVSC MD5 and header. Reading 61k files is what takes the time,

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+//
 // Checks libsidplayfp's HVSC MD5 for a few tunes against DOCUMENTS/Songlengths.md5 in a
 // local HVSC copy. Optional (CLAUDE.md): without HVSC, or with a copy that lacks those
 // tunes, it skips itself (fixtures/skip.h), and CTest's flipsid_hvsc_tests entry reports

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Chip presets (DESIGN §2.4, "Chip presets"): named values for one chip model's own
 // settings in reSIDfp and in reSID, fitted to real chips. Each is named after the one chip SOASC

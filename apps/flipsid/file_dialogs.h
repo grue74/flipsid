@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The parts of the app's file dialogs (File > Open and the Settings window's pickers) that
 // don't need SDL, so they're unit-tested without a window.

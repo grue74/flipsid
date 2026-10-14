@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library's Songlengths.md5 parser and loader on small hand-made databases: the
 // format as HVSC has it, the edge cases a hand-edited file has, and loading from disk on

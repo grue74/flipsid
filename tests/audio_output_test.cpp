@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 // OutputStage (what the device callback does) driven by hand, and AudioOutput on
 // miniaudio's null backend, which consumes audio in real time without any hardware.
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Draws flipSID's icon, a SID chip lying on its back with its legs in the air, as SVG
 # (DESIGN §5, "App icon"). Writes the masters into assets/icon/; render_icons.sh turns them

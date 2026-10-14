@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // How flipSID silences and resets a real SID: plain register lists of our own, derived
 // from how the chip works and not taken from another player, so the binary stays

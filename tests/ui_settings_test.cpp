@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The Settings window and what the main window does for the settings (File > Settings,
 // Cmd/Ctrl+,, which panels are open), drawn by ImGui without a window.

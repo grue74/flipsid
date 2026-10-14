@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 // SpscQueue: edge cases on one thread, then a producer and a consumer thread that check
 // nothing is lost, duplicated or reordered.
 

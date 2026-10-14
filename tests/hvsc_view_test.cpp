@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What the app decides about HVSC's download and update without a window
 // (apps/flipsid/hvsc_view.h): when the first start's question is due, what is found at a

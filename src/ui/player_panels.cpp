@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The player's panels: Engine and Output, and Tune Info's rows for what plays
 // (main_window.h). The transport is the top bar's (top_bar.cpp).

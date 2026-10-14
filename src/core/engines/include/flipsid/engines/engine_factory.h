@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Turns EngineSettings into what libsidplayfp needs: a builder (the SID emulation) and a
 // SidConfig. Used off the audio thread: both allocate.

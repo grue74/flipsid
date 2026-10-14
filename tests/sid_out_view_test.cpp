@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // What a HardSID entry's row on the Output tab says (apps/flipsid/sid_out_view.h), from
 // the entry and a SID-out status made by hand. No service, no window.

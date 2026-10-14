@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Which socket each of a tune's SIDs plays on (DESIGN §7.3, "Sockets, chips and
 // profiles"). Nothing detects the chips in a unit: the user says what each socket holds.

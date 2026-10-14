@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/sidout: from a tune's writes to device ops (write_ops.h). The order across chips,
 // the sockets, the chips that have none, and the filler at a chunk's end, which must never

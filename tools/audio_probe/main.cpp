@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 // audio_probe: plays a sine through a real audio device with AudioOutput and reports what
 // it saw (device, rates, frames played, underruns, device events). A manual check of the
 // output path on each platform, not a unit test: it needs a sound device and makes sound.

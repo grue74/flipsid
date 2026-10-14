@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Playlists to and from .m3u files (ui/playlist_m3u.h, #155, #317): what's exported comes
 // back as it was, on the fake collection (no HVSC needed).

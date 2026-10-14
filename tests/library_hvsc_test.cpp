@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // core/library on the local HVSC copy (optional: skipped without it): the real
 // Songlengths.md5, and every tune's MD5 and header against Songlengths.md5 and

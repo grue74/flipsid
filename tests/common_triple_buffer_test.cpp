@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 // TripleBuffer: the reader always gets the newest complete snapshot, never a torn one.
 
 #include <flipsid/common/triple_buffer.h>

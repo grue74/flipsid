@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Everything inside the app window: the menu bar, the top bar (the transport, what plays
 // and a seek bar), the status bar, and a dockspace with the player's panels (Engine,
