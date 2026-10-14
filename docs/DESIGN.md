@@ -2485,20 +2485,29 @@ Asked for by the user; the details below are **[PROPOSED]**.
     is fine, but never every frame.
   - **[PROPOSED]**, to settle while building: a month is 30 days and a year 365;
     duplicates count each time; with a filter on, which total shows.
-- **Files from outside the collection** (#351, user report 2026-10-13; not built). A
-  dropped file that isn't in the collection plays and shows grey, which stays. Three
-  things change:
-  - **Tune Info**: it shows nothing for such a file today. A file whose MD5 the
-    collection knows gets the collection's Tune Info (lengths, STIL); one it doesn't
+- **Files from outside the collection** (#351, user report 2026-10-13, decisions
+  2026-10-14; not built). A dropped file that isn't in the collection plays and shows
+  grey, which stays. What changes:
+  - **The collection's copy**: a dropped file whose MD5 the collection knows is added as
+    the collection's tune, pointing at its file, not the dropped path (user decision,
+    2026-10-14). **Exact MD5 only** (user decision): a near match, another version of a
+    collection tune, is a future task (#355).
+    - Example: `~/Downloads/Last_Ninja.sid` has the size (35,617 B), title, author and
+      released of #85's `MUSICIANS/D/Daglish_Ben/Last_Ninja.sid`, but its header's chip
+      and clock flags are 0 and 2 data bytes differ (probably an older HVSC version).
+      It is an unknown tune.
+  - **Tune Info**: it shows nothing for such a file today. One the collection doesn't
     know gets what the file says (header, MD5, path) and a line that it isn't in the
     collection.
-  - **Speed**: a drop is slow. Measure first; the rows should appear at once and the
-    details fill in from a background thread.
+  - **Speed**: a drop is slow, one file included (2026-10-14: the "all subtunes or one"
+    menu takes too long). Measure first. The menu and the rows should appear at once,
+    from the headers alone; the MD5, the collection lookup and the details fill in from a
+    background thread, with one playlist save per drop.
   - **Import**: an optional "Import to collection…" copies such files into the
-    collection and repoints the entries. A drop alone copies nothing. **[PROPOSED]**: a
-    folder of the user's own at the collection's top, which an HVSC update keeps
-    (§8.1); a file the collection already has isn't copied, the entry points at the
-    collection's tune.
+    collection and repoints the entries (the user, 2026-10-14: a good way). A drop alone
+    copies nothing. **[PROPOSED]**: a folder of the user's own at the collection's top,
+    which an HVSC update keeps (§8.1); a file the collection already has is never
+    copied.
 - **Add to**: every tune, folder, liked song and search result menu has an "Add to"
   submenu with each playlist (Liked Songs aside: that's Like) and New Playlist (a new one
   with them, opened); the playlist rows' menu has it too (copies). The older "Add to
