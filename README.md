@@ -97,11 +97,11 @@ zip is a `.sha256` file. The zip holds one folder with the app (with `roms/` and
 `themes/` beside it, or inside `flipSID.app`), `README.txt` (from
 [`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `COPYING.txt`, `licenses/`
 (the shipped libraries' and fonts' licenses, with an index) and `source/` (the commit's
-source as a zip). Until the first public release, README.txt opens with a "private
+source as a zip, and the GPL and LGPL libraries' source in `source/libraries/`). Until the first public release, README.txt opens with a "private
 preview" notice (`-DPREVIEW=OFF` to the packaging script leaves it out).
 
 A tree with uncommitted changes to tracked files is refused, since the source zip has to
-be the build's own. So far only the Windows package has been built and tried; signing,
+be the build's own. The Windows and macOS packages have been built and tried; signing,
 installers and the CI's use of the script are still to do (DESIGN §2.2, "Release
 packages").
 

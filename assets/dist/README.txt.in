@@ -15,6 +15,20 @@ over USB.
 Getting started
 ---------------
 
+flipSID isn't signed by Apple or Microsoft yet, so the system warns
+about it the first time:
+
+  macOS     If it says flipSID "is damaged and can't be opened", that is
+            the missing signature, not a broken download. Open Terminal,
+            type  xattr -cr  and a space, drag flipSID.app onto the
+            window (that types its path), press Return, and open the app
+            again. If it says instead that Apple can't check it for
+            malicious software, open System Settings > Privacy &
+            Security and click "Open Anyway" beside the note about
+            flipSID.
+  Windows   If SmartScreen says "Windows protected your PC", click
+            "More info", then "Run anyway".
+
 Start @FLIPSID_APP@. The first time, flipSID asks where your SID files are:
 
   - Use a folder you have: HVSC's C64Music folder, or any folder of
@@ -45,6 +59,7 @@ Keys
   Tab               the next panel
   Ctrl+O            open a tune
   Ctrl+F            search the library
+  Ctrl+W            close the playlist tab in front
   Ctrl+,            settings
   Ctrl+Q            quit
 
@@ -123,9 +138,11 @@ Problems and source code
 Report problems at https://gitlab.com/dahliazone/c64/flipsid/-/issues,
 with the log file (see above) if you can.
 
-source/ has flipSID's own source code for this build. The libraries it
-is built from are pinned git clones, fetched by lib/fetch_externals.sh
-(or .cmd) in that source; their licenses are in licenses/.
+source/ has flipSID's own source code for this build, and in
+source/libraries/ the source of the GPL and LGPL libraries in it, at
+the commits it was built from. All the libraries are pinned git clones,
+fetched by lib/fetch_externals.sh (or .cmd) in flipSID's source; their
+licenses are in licenses/.
 
 
 Thanks

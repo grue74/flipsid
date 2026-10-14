@@ -9,7 +9,9 @@
 # are inside the bundle). The zip holds one folder, flipSID-<version>-<platform>/, with the
 # app, README.txt (assets/dist/README.txt.in), COPYING.txt, licenses/ (the shipped libraries'
 # and fonts' own license files, and an index of them) and source/ (git archive of the
-# commit, so the GPL's source goes with every copy). A .sha256 file is written beside it.
+# commit, so the GPL's source goes with every copy, and in source/libraries/ the pinned
+# clones of the GPL and LGPL libraries the app is built from). A .sha256 file is written
+# beside it.
 #
 # The source zip has to be the source of the binary, so a tree with uncommitted changes to
 # tracked files is refused; ALLOW_DIRTY=ON packages it anyway, with the changes in the
@@ -80,7 +82,7 @@ string(TIMESTAMP date "%Y-%m-%d")
 set(stage "${OUT_DIR}/${name}")
 set(zip "${OUT_DIR}/${name}.zip")
 file(REMOVE_RECURSE "${stage}" "${zip}" "${zip}.sha256")
-file(MAKE_DIRECTORY "${stage}/licenses" "${stage}/source")
+file(MAKE_DIRECTORY "${stage}/licenses" "${stage}/source/libraries")
 message(STATUS "package_release: ${name} from ${BUILD_DIR}")
 
 # --- The app ---------------------------------------------------------------------------
@@ -126,7 +128,8 @@ else()
 endif()
 string(APPEND contents
     "  licenses/         the licenses of the libraries and fonts flipSID uses\n"
-    "  source/           flipSID's source code, as a zip\n"
+    "  source/           flipSID's source code, and the GPL and LGPL libraries'\n"
+    "                    (source/libraries/), as zips\n"
     "  COPYING.txt       the GNU General Public License, version 2\n"
     "  README.txt        this file")
 if(PLATFORM MATCHES "^windows")
@@ -189,7 +192,8 @@ endforeach()
 set(index "Third-party components in flipSID ${version}\n\n")
 string(APPEND index "flipSID itself is GPL-2.0-or-later (COPYING.txt, one folder up). It is built\n"
                     "with these, each from a pinned git clone (lib/fetch_externals.sh in the\n"
-                    "source). Their license texts are in this folder.\n\n")
+                    "source). Their license texts are in this folder; the GPL and LGPL ones'\n"
+                    "source is in source/libraries/, as built.\n\n")
 foreach(entry IN LISTS components)
     string(REPLACE "|" ";" fields "${entry}")
     list(GET fields 0 label)
@@ -198,6 +202,7 @@ foreach(entry IN LISTS components)
     list(GET fields 3 file)
     list(GET fields 4 target)
     set(at "")
+    set(sourceNote "")
     if(NOT clone STREQUAL "")
         set(cloneDir "${SOURCE_DIR}/lib/${clone}")
         if(NOT IS_DIRECTORY "${cloneDir}")
@@ -206,6 +211,23 @@ foreach(entry IN LISTS components)
         execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${cloneDir}" describe --tags --always HEAD
             OUTPUT_VARIABLE at OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
         set(from "${cloneDir}/${file}")
+        # The GPL and LGPL ones go with the binary as source too, the pinned commit as it
+        # is built (the clones are never edited; the build glue is in flipSID's own zip).
+        # The permissive ones are named by their pins in lib/fetch_externals.*.
+        if(spdx MATCHES "GPL")
+            string(REGEX REPLACE "[^A-Za-z0-9._-]" "_" pin "${at}")
+            set(libZip "${stage}/source/libraries/${clone}-${pin}.zip")
+            execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${cloneDir}" archive --format=zip
+                    "--prefix=${clone}/" -o "${libZip}" HEAD
+                RESULT_VARIABLE result)
+            if(NOT result EQUAL 0)
+                message(FATAL_ERROR "package_release: git archive of lib/${clone} failed")
+            endif()
+            get_filename_component(libZipName "${libZip}" NAME)
+            set(sourceNote ", source in source/libraries/${libZipName}")
+        else()
+            set(sourceNote "")
+        endif()
     else()
         set(from "${SOURCE_DIR}/${file}")
     endif()
@@ -223,7 +245,7 @@ foreach(entry IN LISTS components)
     if(NOT at STREQUAL "")
         string(APPEND index " ${at}")
     endif()
-    string(APPEND index "\n      ${spdx}: ${where}\n")
+    string(APPEND index "\n      ${spdx}: ${where}${sourceNote}\n")
 endforeach()
 string(APPEND index
     "\nData\n\n"
@@ -289,5 +311,12 @@ get_filename_component(zipName "${zip}" NAME)
 file(WRITE "${zip}.sha256" "${sha}  ${zipName}\n")
 file(SIZE "${zip}" zipBytes)
 file(SIZE "${sourceZip}" sourceBytes)
+file(GLOB libZips "${stage}/source/libraries/*.zip")
+set(libBytes 0)
+foreach(libZip IN LISTS libZips)
+    file(SIZE "${libZip}" bytes)
+    math(EXPR libBytes "${libBytes} + ${bytes}")
+endforeach()
 message(STATUS "package_release: ${zip}")
-message(STATUS "package_release:   ${zipBytes} bytes (the source zip in it: ${sourceBytes}), sha256 ${sha}")
+message(STATUS "package_release:   ${zipBytes} bytes (in it flipSID's source zip ${sourceBytes}, "
+               "the libraries' ${libBytes}), sha256 ${sha}")

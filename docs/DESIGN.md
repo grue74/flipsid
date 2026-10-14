@@ -440,10 +440,22 @@ recording feature (§8) will need.
     saying the GPL would allow passing it on but it isn't ready for general use yet.
     `-DPREVIEW=OFF` to `package_release.cmake` leaves it out; the scripts don't pass it.
   - **`source/`** (user decision, 2026-10-15): `git archive` of the commit as
-    `flipSID-<version>-src.zip`, 2.7 MB, so the GPL source goes with every copy. It has
-    flipSID's own tree only; the libraries are named by their pins in
-    `lib/fetch_externals.*`. A tree with uncommitted changes is refused; `--allow-dirty`
-    packages them anyway (`git stash create`), named `-dirty`.
+    `flipSID-<version>-src.zip`, 2.7 MB, so the GPL source goes with every copy. A tree
+    with uncommitted changes is refused; `--allow-dirty` packages them anyway (`git stash
+    create`), named `-dirty`.
+  - **`source/libraries/`** (user decision, 2026-10-15): the GPL and LGPL libraries'
+    source too, `git archive` of each pinned clone as `<clone>-<git describe>.zip`:
+    libsidplayfp, libresidfp, resid-fp 0.1.1 and reSID, plus libusb except on macOS.
+    1.13 MB on macOS (about 0.5 MB more with libusb); the licence index names each zip.
+    The permissive ones (SDL3, ImGui, ImPlot, miniaudio, yyjson, libebur128, libarchive,
+    liblzma) are named by their pins only: all of them would add about 36 MB zipped,
+    SDL3 alone 17 MB.
+  - **First start on an unsigned build** (user decision, 2026-10-15): README.txt says
+    what to do. macOS: "is damaged" means the missing signature (the bundle has only the
+    linker's ad-hoc signature, no `_CodeSignature` seal), and `xattr -cr flipSID.app`
+    clears it; "can't check it for malicious software" takes Privacy & Security > Open
+    Anyway. Windows: SmartScreen's "More info" > "Run anyway". Which message a tester
+    sees wasn't tried here (it needs a downloaded, quarantined copy).
   - **`licenses/`**: each shipped library's own license file (SDL3, Dear ImGui, ImPlot,
     miniaudio, yyjson, libebur128, libsidplayfp, libresidfp, resid-fp 0.1.1,
     libarchive, liblzma, libusb except on macOS) and the two embedded fonts, with an
@@ -454,10 +466,14 @@ recording feature (§8) will need.
   - Windows, 2026-10-15 (`31234d5`): the zip is 5,769,356 bytes (exe 6,078,464, source
     zip 2,694,988); `release.ps1` with the tests took 287 s, `release.sh --skip-tests`
     from Git Bash 5 s on a built tree. The unpacked exe started (`--version`).
-  - Not yet: the macOS and Linux packages (written, not run), signing and notarising,
+  - macOS, 2026-10-15 (`6f0a437`): `release.sh --skip-tests` from an empty
+    `build/release-universal` took 255 s; the zip is 8,266,782 bytes. Unpacked: a
+    universal binary (x86_64 and arm64) of 10,765,800 bytes, about 5.4 MB an
+    architecture, twice the single-architecture size budget by design; no libusb symbols
+    in it (IOKit, §7.3); five theme folders; `--version` ran.
+  - Not yet: the Linux package (written, not run), signing and notarising,
     an installer, a DMG or AppImage, and the CI using the script (its `dist/` lacks
-    `roms/` and `themes/`). **[OPEN]** whether the source zip should carry the `lib/`
-    clones' sources too (#243 asks; they'd add tens of MB).
+    `roms/` and `themes/`).
   Already in M1:
   - macOS builds the bundle `flipSID.app` (executable `flipSID.app/Contents/MacOS/flipSID`),
     bundle id `com.dahliazone.flipsid` **[PROPOSED]**. Its Info.plist sets Retina support,
