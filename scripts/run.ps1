@@ -127,7 +127,7 @@ function Import-MsvcEnvironment {
 
     Step "importing the MSVC environment ($vcvars)"
     $bat = Join-Path ([IO.Path]::GetTempPath()) "flipsid-vcvars-$PID.cmd"
-    Set-Content -LiteralPath $bat -Encoding ASCII -Value "@call `"$vcvars`" >nul || exit /b 1`r`n@set"
+    Set-Content -LiteralPath $bat -Encoding ASCII -Value "@call `"$vcvars`" >nul 2>&1 || exit /b 1`r`n@set"
     try {
         $lines = & $bat
         if ($LASTEXITCODE -ne 0) { Fail @('vcvars64.bat failed.') }

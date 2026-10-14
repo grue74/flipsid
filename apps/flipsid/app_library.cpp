@@ -26,10 +26,6 @@ namespace {
 
 using Clock = ui::FrameScheduler::Clock;
 
-// How often the browser's progress line is redrawn while the library is busy: the
-// service's scan progress is a set of counters that nothing announces.
-constexpr auto libraryPollInterval = std::chrono::milliseconds(250);
-
 // Release builds log a search only when it took this long from the keystroke to the
 // screen; debug builds log them all.
 constexpr double slowSearchSeconds = 0.1;
@@ -135,15 +131,8 @@ void App::updateLibrary()
     if (!library_) {
         return;
     }
+    // The frames that show its scan's progress come from scheduleProgressFrames().
     libraryStatus_ = library_->status();
-    const auto now = Clock::now();
-    if (libraryStatus_.activity == library::LibraryActivity::Idle) {
-        libraryPollAt_.reset();
-    } else if (!libraryPollAt_ || now >= *libraryPollAt_) {
-        // One poll outstanding at a time, however often the loop comes by.
-        libraryPollAt_ = now + libraryPollInterval;
-        scheduler_.requestFrameAt(*libraryPollAt_);
-    }
     if (libraryStatus_.generation != libraryGeneration_) {
         libraryGeneration_ = libraryStatus_.generation;
         scheduler_.requestFrame();
@@ -162,6 +151,7 @@ ui::LibraryView App::libraryView()
     ui::LibraryView view;
     view.configured = !settings_.hvscPath.empty() || !settings_.songlengthsPath.empty() ||
                       !settings_.stilPath.empty();
+    view.hvscFolderSet = !settings_.hvscPath.empty();
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
     view.skipShorterMs = settings_.skipShorterSeconds * 1000;
     view.liked = liked_;

@@ -28,6 +28,12 @@ endfunction()
 # For every compiled target a lib/cmake/<lib> wrapper defines. Keep it to settings that
 # don't change the library's behaviour; its warnings stay its own business.
 function(flipsid_configure_third_party target)
+    if(MSVC)
+        # Their sources are UTF-8 too. Without it cl reads them in the build machine's ANSI
+        # code page: on a Japanese Windows (932) libusb's strerror.c fails with "newline in
+        # constant", and elsewhere non-ASCII literals would silently come out wrong.
+        target_compile_options(${target} PRIVATE /utf-8)
+    endif()
     flipsid_enable_section_gc(${target})
 endfunction()
 
@@ -48,7 +54,10 @@ function(flipsid_configure_target target)
     if(MSVC)
         # /utf-8: sources and literals are UTF-8 (composer names, STIL text).
         # /Zc:__cplusplus: report the real standard instead of 199711L.
-        target_compile_options(${target} PRIVATE /utf-8 /Zc:__cplusplus)
+        # /Zc:preprocessor: the standard preprocessor, as on the other compilers. With the
+        # traditional one, trompeloeil v49 takes __VA_OPT__ for granted once __cplusplus
+        # says C++20 and IN_SEQUENCE() doesn't compile.
+        target_compile_options(${target} PRIVATE /utf-8 /Zc:__cplusplus /Zc:preprocessor)
     endif()
     flipsid_enable_section_gc(${target})
 endfunction()

@@ -350,7 +350,9 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
 void MainWindow::drawThemeMenu(Commands& commands)
 {
     // The list is read again as the menu opens, so a theme folder just copied in shows up.
-    const bool wasOpen = ImGui::IsPopupOpen("Theme", ImGuiPopupFlags_AnyPopupLevel);
+    // By id: ImGui asserts on a string id with AnyPopupLevel (the id is BeginMenu()'s, the
+    // label's in this window).
+    const bool wasOpen = ImGui::IsPopupOpen(ImGui::GetID("Theme"), ImGuiPopupFlags_AnyPopupLevel);
     if (!ImGui::BeginMenu("Theme")) {
         return;
     }

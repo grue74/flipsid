@@ -308,15 +308,52 @@ recording feature (§8) will need.
 - **Windows without Windows**: a MinGW-w64 GCC 12 cross build in Docker (Debian bookworm)
   builds everything; all 165 test cases passed under wine 8 at M1, and after M2's fixes
   (2026-09-28) the build has no warnings and its Windows test groups pass. These Docker
-  images are local; no Dockerfile is in the repo. MSVC, real Windows and PowerShell 5.1
-  haven't run yet: the CI `windows` job will be the first MSVC build.
+  images are local; no Dockerfile is in the repo.
+- **Windows, MSVC** (#350, 2026-10-13): the first MSVC build and the first run on real
+  Windows. Windows 11, VS 2022 17.14 (MSVC 19.44, its own CMake 3.31 and Ninja 1.12),
+  x64, system code page 932 (Japanese). After the fixes below both presets build with no
+  warnings in our code, and Release ctest passes (944 test cases, 272 s; Debug 411 s).
+  The app starts (first frame 215–223 ms), plays through WASAPI with 0 underruns, opens a
+  tune with Japanese and Finnish letters in its path, and plays on an Ultimate 64 Elite
+  (firmware 3.15a). `ci/build.ps1`, `scripts/run.ps1` and the tools ran too. **Not
+  tested**: a HardSID 4U (no unit; libusb starts and reports hotplug), the file dialogs
+  and anything else that needs clicking, Windows 10, and a clean machine without
+  Visual Studio.
+  - What stopped the build: libarchive 3.8.9's configure ("libgcc not found" where the C
+    library has no `regcomp`; `POSIX_REGEX_LIB` is now `NONE`) and its missing `bcrypt`
+    link; libusb's UTF-8 `strerror.c` under code page 932 (third-party targets get
+    `/utf-8` now); and three constructs MSVC rejects (a `std::array` iterator taken as a
+    pointer, a pointer to a using-declared overloaded member, a friend function returning
+    `auto` used to reach private members).
+  - `/Zc:preprocessor` for our targets: with the traditional preprocessor trompeloeil
+    v49's `IN_SEQUENCE()` doesn't compile once `__cplusplus` says C++20. Windows SDKs
+    before 10.0.20348 warn in their own headers with it (not tried).
+  - Warnings: `/W4` less C4127 and C4702, which the other compilers' sets have no match
+    for, and `_CRT_SECURE_NO_WARNINGS`.
+  - Two bugs the tests found. A cancelled or failed HardSID test or calibration was
+    reported as passed: `endTest(ok && why.empty(), std::move(why))` relied on the order
+    of its arguments, and MSVC moves first. And NTFS gives a folder's old time in its
+    parent's listing for a while after a file is added, so the scan after a first scan
+    listed such folders again and rewrote the cache; the scanner now asks the folder
+    itself (the handle it opens for the file ID anyway).
+  - Tests that assumed another platform: ImGui's log capture ends lines with CR LF on
+    Windows; a refused connect on loopback takes about 2 s; a clock compared whole
+    although the render thread stamps it once a loop. The test binary asks for the 1 ms
+    timer resolution the app gets from SDL (`timeBeginPeriod(1)`): at the default 15.6 ms
+    two player tests missed their windows in about 1 run in 4.
+  - Speed, Release, Ryzen 9 5900X, a hand-made one-voice tune (not Commando, so only
+    roughly comparable with §2.4's table): reSIDfp resample 15×, reSID resample 17×,
+    reSID fast interpolate 73×, Lankila resample 20× real time.
+  - `flipsid.exe` is 5,711,872 B, over the 5 MB target (§2.5); it needs no VC++ runtime
+    DLL.
   - GCC 12 has `-Wrestrict` turned off (GCC 12 only): its warnings in 5 files are false
     positives in libstdc++'s string code (GCC bug 105329). **[PROPOSED]**
   - Under wine the tests need `LANG=C.UTF-8`, or the ones with non-ASCII folder names fail.
     Under wine a rewritten cache file kept its time, so the service test reads the cache
     instead; folder times in the fake HVSC are set with `SetFileTime` on Windows.
   - MSVC links its runtime statically (`/MT`, every target including SDL), so the Windows
-    zip needs no VC++ Redistributable. Not built yet. **[PROPOSED]**
+    zip needs no VC++ Redistributable (checked with `dumpbin /dependents`, #350).
+    **[PROPOSED]**
   - MinGW keeps the dynamic runtime: `libstdc++-6.dll`, `libgcc_s_seh-1.dll` and
     `libwinpthread-1.dll` would ship next to the exe, and `-static` adds 1.06 MB (measured
     on an earlier build). Whether MinGW is a shipping toolchain at all is **[OPEN]**.
@@ -382,6 +419,45 @@ recording feature (§8) will need.
   - Linux and macOS install CMake **4.0.3** from pip, the version the local checks used,
     so a CMake release can't change the build unannounced.
 - Packaging via CPack: DMG (macOS), zip/installer (Windows), AppImage/tarball (Linux).
+- **Release packages, first version** (2026-10-15, user direction; built on Windows):
+  `scripts/release.ps1` and `scripts/release.sh` (the same options and steps; the .sh
+  runs on Windows from Git Bash too) check the clones, git and a tree without uncommitted
+  changes to tracked files, set up MSVC on Windows as `run.*` do, then configure, build
+  and test the platform's release preset (`windows-release`, `release-universal`,
+  `release`), and call `cmake/package_release.cmake` (`cmake -P`, so the packaging itself
+  is one script on every platform) **[PROPOSED]**:
+  - Into `build/dist/`: `flipSID-<version>[-g<commit>][-dirty]-<platform>.zip` and a
+    `.sha256` file; platforms `windows-x64`, `macos-universal`, `linux-<uname -m>`. A
+    build of the tag `v<version>` is named by the version alone.
+  - The zip holds one folder: the app (with `roms/` and `themes/` beside it, or inside
+    `flipSID.app`), `README.txt` from `assets/dist/README.txt.in` (version, commit and
+    date, getting started, keys, what's where, where flipSID keeps its files, HardSID
+    setup, command line), `COPYING.txt`, `licenses/` and `source/`. Texts get CRLF on
+    Windows. The GPL goes in as `COPYING.txt` (user decision, 2026-10-15): Windows has no
+    program for a file without an extension. The repository keeps `COPYING`.
+  - **A private preview** (user decision, 2026-10-15): until the first public release
+    README.txt opens with a boxed notice, "PRIVATE PREVIEW BUILD - PLEASE DON'T SHARE IT",
+    saying the GPL would allow passing it on but it isn't ready for general use yet.
+    `-DPREVIEW=OFF` to `package_release.cmake` leaves it out; the scripts don't pass it.
+  - **`source/`** (user decision, 2026-10-15): `git archive` of the commit as
+    `flipSID-<version>-src.zip`, 2.7 MB, so the GPL source goes with every copy. It has
+    flipSID's own tree only; the libraries are named by their pins in
+    `lib/fetch_externals.*`. A tree with uncommitted changes is refused; `--allow-dirty`
+    packages them anyway (`git stash create`), named `-dirty`.
+  - **`licenses/`**: each shipped library's own license file (SDL3, Dear ImGui, ImPlot,
+    miniaudio, yyjson, libebur128, libsidplayfp, libresidfp, resid-fp 0.1.1,
+    libarchive, liblzma, libusb except on macOS) and the two embedded fonts, with an
+    index of names, versions (`git describe` of each clone) and SPDX ids, and the data
+    credits (the filter curves, the presets, the ROMs). reSID has no file of its own; it's
+    GPL like COPYING. Packaging fails when a `lib/` clone that isn't test-only has no
+    entry (#243).
+  - Windows, 2026-10-15 (`31234d5`): the zip is 5,769,356 bytes (exe 6,078,464, source
+    zip 2,694,988); `release.ps1` with the tests took 287 s, `release.sh --skip-tests`
+    from Git Bash 5 s on a built tree. The unpacked exe started (`--version`).
+  - Not yet: the macOS and Linux packages (written, not run), signing and notarising,
+    an installer, a DMG or AppImage, and the CI using the script (its `dist/` lacks
+    `roms/` and `themes/`). **[OPEN]** whether the source zip should carry the `lib/`
+    clones' sources too (#243 asks; they'd add tens of MB).
   Already in M1:
   - macOS builds the bundle `flipSID.app` (executable `flipSID.app/Contents/MacOS/flipSID`),
     bundle id `com.dahliazone.flipsid` **[PROPOSED]**. Its Info.plist sets Retina support,
@@ -1218,7 +1294,7 @@ Release, stripped, in bytes:
 | macOS universal | **5,499,368 (x86_64 2,874,512 + arm64 2,615,784), over 5 MB** | – | not measured |
 | Linux aarch64, GCC 10 | 3,684,256 | 3,725,224 | 4,553,080 (+828 KB) |
 | Windows x86_64, MinGW-w64 GCC 12 `-O3`, runtime DLLs not included | 4,248,576; +1.06 MB with `-static` (earlier build) | 4,306,432 | **5,454,336 (+1.15 MB), over 5 MB** |
-| Windows x86_64, MSVC `/MT` | not measured yet | | |
+| Windows x86_64, MSVC 19.44 `/MT` `/O2` | – | – | not measured; **5,711,872 on 2026-10-13 (`76f99a9` plus #350), over 5 MB; 6,065,664 (+353,792) on 2026-10-14 with the HVSC UI (#181), the first that links libarchive and liblzma** |
 
 - **What M2 added** (macOS arm64):
   - The settings store and ROMs: +227 KB (2,665,784 → 2,898,360). yyjson is 137 KB of
@@ -3570,7 +3646,8 @@ In M1 (measured 2026-09, Mac mini M2, macOS 26, Release unless noted):
   frames are capped at the display's rate. No animations exist yet, so the animation-rate
   setting isn't built (the seek bar moves once a second, §5).
 - **M2 added**: a frame every 250 ms while the library is busy (scan progress, polled only
-  then); a frame when the library, a filter or a search has new results (their threads
+  then; since 2026-10-14 at the "Display refresh" rate, asked for after each frame, as an
+  HVSC update's: see §8.1's UI); a frame when the library, a filter or a search has new results (their threads
   wake the loop); and the settings save 1 s after the last change, timed by the event
   loop's wait, so an idle app still sleeps. A search's throttle asks for at most 10
   searches a second while typing (§5.4). Measured idle: 13 frames in 26 s including
@@ -3683,6 +3760,12 @@ resolved profile (M4) **[PROPOSED]**:
 - Sections: Header, Library (HVSC path, MD5, file), Song lengths (a grid with the start
   subtune and default lengths marked), the STIL entry, the composer folder's STIL entry,
   and BUGlist.
+- The HVSC path and MD5 copy themselves on a click. **The file** (2026-10-14, the user)
+  gives a menu on a click, either button: "Show in Explorer" ("Reveal in Finder", "Show
+  in File Manager"), its folder with it selected, then "Copy Path". It is written with
+  the system's separators: on Windows the library's '/' joins gave
+  `C:\…\C64Music/MUSICIANS/…`, and so did the copy. The same menu is on the HVSC
+  window's collection folder, which it opens (§8.1).
 - Formatting: load as a range (`$1000–$1FFF`); RSID speed reads "set by the tune (RSID)";
   the per-subtune speed column appears only when speeds differ; lengths show milliseconds
   only when they aren't whole seconds; default lengths are dimmed. Details for one tune
@@ -6055,7 +6138,7 @@ what the runs of 2026-10-10 settled; the rest is open:
 |---|---|---|---|
 | macOS (no libusb: `transport_iokit.cpp`) | The wrapper still compiles `os/darwin_usb.c os/events_posix.c os/threads_posix.c`, unused | IOKit, CoreFoundation | None: a vendor-class device and an unsandboxed app (verified on macOS 26.6.2). Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
 | Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (unverified on a distro) |
-| Windows (not compiled yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
+| Windows (compiles with MSVC and starts, #350; no unit opened yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
 
 Read in libusb 1.0.30's source, not run. The Darwin rows no longer describe flipSID on
 macOS; they stay as the record of what libusb would do there:
@@ -6524,8 +6607,9 @@ download, the unpacking, and the installing over a collection (`src/hvsc`), test
 against hvsc.brona.dk and HVSC #85. **The UI was built on 2026-10-12** (decisions 5, 8
 and 9): the first-start dialog, the HVSC window, the release check at startup with its
 setting, the status bar item and the Settings line. See "The UI as built" below; what it
-decides beyond the user's decisions is **[PROPOSED]**. Tested on macOS only: Linux and
-Windows builds of the two new libraries are unverified (#337), and so is the UI there.
+decides beyond the user's decisions is **[PROPOSED]**. Tested on macOS. The two new
+libraries build with MSVC and the hvsc tests pass there (#350); Linux and MinGW builds
+are unverified (#337), and the UI hasn't been tried on Windows or Linux.
 Findings are from hvsc.brona.dk and HVSC #85 on those days.
 
 **What HVSC publishes**
@@ -6579,7 +6663,7 @@ a broken download, not a forged one.
      it libarchive turns LZMA off, and the reader says "LZMA codec is unsupported"), so
      the wrapper gives it the answers and our `liblzma` target. libarchive's configure
      checks add about a minute to the first configure of a build directory. Built on
-     macOS only; **Linux and Windows are unverified**.
+     macOS and, since #350, with MSVC; **Linux and MinGW are unverified**.
    - **The unpacker as built** (`src/hvsc`, `hvsc/unpack.h`): `unpackArchive(archive,
      into, progress)` enables only the 7z reader, writes plain files and folders with
      our own code (no links, nothing of libarchive's disk writer), refuses a name that
@@ -6729,7 +6813,7 @@ above don't say is the assistant's choice and **[PROPOSED]**; the list for revie
 | The worker | `hvsc/updater.h`, `hvsc::Updater` | One job at a time on its own thread (a check or an update); a mutex-guarded `Snapshot`; `onChange` on state and phase changes and at the end only. `releaseCheckDue()` is there too |
 | The window and the dialog | `ui/hvsc_window.h`, `ui::HvscWindow` | Pure ImGui: an `HvscView` of texts and numbers in, `HvscCommands` out. `flipsid::ui` doesn't link `flipsid::hvsc` |
 | The policy | `apps/flipsid/hvsc_view.h` (in `flipsid_cli`) | No SDL: when the dialog is due, what is at a folder, the folder checks, the view from the settings and a snapshot. Unit-tested (`hvsc_view_test.cpp`) |
-| The glue | `apps/flipsid/app_hvsc.cpp` | Owns the updater, polls it every 250 ms while it is busy, applies a finished job |
+| The glue | `apps/flipsid/app_hvsc.cpp` | Owns the updater, redraws its progress while it is busy (below), applies a finished job |
 
 *Settings* (`settings.json`, a new `hvsc` group, `schema` still 1; §4.5): `source`
 (`null`: `http://hvsc.brona.dk/HVSC`; no widget, decision 4), `checkReleases`,
@@ -6787,6 +6871,21 @@ its content, Escape closes it)
   the UI thread** (`checkSettingsPaths()`, `checkHvscFolder()`), as Settings' path
   check always did: with the collection on an unreachable mount, opening Settings
   waits for it. Moving those is a task of its own.
+- **The folder** (the user, 2026-10-14): a click on its path (either button) gives a menu,
+  "Open in Explorer" ("Open in Finder", "Open in File Manager") and "Copy Path". It opens
+  the folder itself (`openInFileManager()`: Explorer's "explore", `open`, SDL_OpenURL()),
+  not its parent with it selected as the Browser's "Show in Explorer" does for a tune.
+  **"Change Folder…"** under it is Settings' HVSC folder picker, so the collection can be
+  changed here after an install; it is off while a job runs, which writes to the folder
+  it started with. Nothing is moved or deleted. Tried on Windows 11.
+- **A folder that isn't there** (moved or deleted; the user, 2026-10-14): the probe says
+  so (`HvscFacts::missing`), and the window says "The collection's folder isn't there"
+  in the error colour, with the path (no Open: nothing to open), "Moved or deleted?
+  Change Folder… to where it is now, or download HVSC into it again below", and the
+  download field set to that path. **At startup** the first probe that finds it missing
+  opens the window, once; later it doesn't pop up. **The Browser's "N problems"** opens
+  the HVSC window on a click when an HVSC folder is set, else Settings (where
+  Songlengths.md5 and STIL.txt of their own are). Tried on Windows 11.
 - **Until that read has answered** the window says "Looking at the folder…" and offers
   neither an update nor a download: "Not an HVSC collection" with a live Download
   button into the default folder would be wrong for an HVSC on a slow drive, and its
@@ -6808,7 +6907,11 @@ its content, Escape closes it)
 - **Buttons**: "Update to #86" (highlighted), "Install #85 again" when up to date (a
   repair, decision 1), "Install the latest release" before any check. Without an HVSC
   in the folder: a folder field with the default, Browse… and "Download HVSC".
-  **[PROPOSED]**
+  **[PROPOSED]** The field holds the collection's folder when one is set (an empty
+  folder, or a folder of SIDs, whose own entries at the top are kept), else the default,
+  and is set again whenever the collection changes: after "Change Folder…" it pointed
+  at the old folder (the user, 2026-10-14). A folder typed into it stays while the
+  collection does.
 - **While it runs**: "Downloading HVSC #85" with "31.2 of 84.8 MB", "Unpacking" with
   "12,340 files unpacked", "Installing…", and Cancel. Cancel is off while installing,
   which only renames and must finish. An update that wasn't told the release (the first
@@ -6816,6 +6919,14 @@ its content, Escape closes it)
   release…", with Cancel, and "HVSC: starting" in the status bar; the last try's result
   is off the screen while a new one runs. **Closing the window doesn't stop the job**;
   the status bar shows it. **[PROPOSED]**
+- **Progress frames** (2026-10-14, Windows): the updater announces phases and the end,
+  not the megabytes and files, so while it runs (or the library scans) each frame asks
+  for the next at the "Display refresh" rate, 15 a second by default (the user: the bars
+  move at the rate a playing tune redraws). They're asked for after the frame, as the
+  player's are. The 250 ms poll asked before it: a frame that started just after the
+  deadline took it, the loop slept until the next input, and the bars stood still for
+  seconds (seen on Windows 11 with an alternative of this UI, kept on the branch
+  `hvsc-wizard-alt`; the library's progress line had the same flaw).
 - **Afterwards**: "HVSC #85 is installed: 61,324 files." and the three lists (folded
   when long), or what failed. A cancel is said in the normal colour, with the note that
   the download goes on from there. With Settings' own Songlengths.md5 or STIL.txt set,
@@ -7443,9 +7554,11 @@ most worth a look. Each names the section with the details.
   macOS runners need Premium (the group is on Free). **[OPEN]**
 - MinGW as a shipping Windows toolchain: runtime DLLs next to the exe, or `-static`
   (+1.06 MB, over budget) (§2.2). **[OPEN]**
-- Windows has only run under wine (MinGW); the first MSVC build and real Windows run come
-  with the CI `windows` job (§2.2).
-- MSVC runtime linked statically (`/MT`), not built yet (§2.2, §10). **[PROPOSED]**
+- Windows: built with MSVC and run on Windows 11 (#350, §2.2). Still to try by hand: the
+  dialogs and panels, a HardSID 4U (#314), Windows 10, a machine without Visual Studio.
+- The MSVC exe is 6.07 MB (5.71 MB before the HVSC UI linked libarchive), over the 5 MB
+  target (§2.5). **[OPEN]**
+- MSVC runtime linked statically (`/MT`) (§2.2, §10). **[PROPOSED]**
 - Toolchain minimums: GCC 10, Clang with libstdc++ 10 or libc++, MSVC 19.29, AppleClang
   from Xcode 13 (§2.2). **[PROPOSED]**
 - Pin check: configure stops when a `lib/` clone isn't at its pin; should it only warn by

@@ -13,9 +13,10 @@
 # dead-stripping): __TEXT 56,842 B on arm64 and 67,205 B on x86_64, __DATA about 1.9 KB.
 # What it adds to the app is measured once something links it (#291).
 #
-# Built and link-checked on macOS only (arm64 and x86_64). The Linux and Windows branches
-# are read from the clone's Makefile.am, configure.ac and msvc/ project files and have
-# not been compiled (unverified).
+# Built and link-checked on macOS (arm64 and x86_64) and with MSVC 19.44 (x64), where
+# hardsid_probe starts it and it reports hotplug; no device has been opened through it on
+# Windows yet. The Linux branch is read from the clone's Makefile.am and configure.ac and
+# has not been compiled (unverified).
 
 set(libusbDir "${FLIPSID_LIB_DIR}/libusb/libusb")
 set(libusbGenerated "${CMAKE_CURRENT_LIST_DIR}/generated")

@@ -2006,6 +2006,7 @@ void App::renderFrame()
     if (player_) {
         playerFrames_.schedule(scheduler_, now, snapshot, outputOpen_);
     }
+    scheduleProgressFrames(now);
     if (++framesRendered_ == 1 && started_) {
         logInfo("first frame %lld ms after start", elapsedMs(*started_, now));
     }

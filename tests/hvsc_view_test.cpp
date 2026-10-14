@@ -187,6 +187,8 @@ TEST_CASE("hvsc view: the facts of an HVSC, a plain folder and a missing one")
 
     const HvscFacts missing = hvscFactsAt(utf8(dir / "nowhere"));
     CHECK_FALSE(missing.isHvsc);
+    CHECK(missing.missing);
+    CHECK_FALSE(hvscFactsAt(utf8(dir / "sids")).missing);
     CHECK(hvscFactsAt({}) == HvscFacts());
 }
 
@@ -469,7 +471,8 @@ TEST_CASE("hvsc view: facts about another folder than the settings' aren't shown
     CHECK(hvscView(input).factsPending);
     input.facts = hvscFactsAt(settings.hvscPath); // looked at: a folder that isn't there
     CHECK_FALSE(hvscView(input).factsPending);
-    CHECK(ui::hvscInstalledText(hvscView(input)) == "Not an HVSC collection");
+    CHECK(hvscView(input).collectionMissing);
+    CHECK(ui::hvscInstalledText(hvscView(input)) == "The collection's folder isn't there");
 
     // No collection at all: the window offers the download.
     Settings none;

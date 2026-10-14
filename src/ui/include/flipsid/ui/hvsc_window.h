@@ -39,6 +39,9 @@ struct HvscView {
     // It has HVSC's documents, whatever release: updated in place. Otherwise the window
     // offers a download into a folder (none set, an empty one, a plain folder of SIDs).
     bool isHvsc = false;
+    // The collection's folder isn't there (moved or deleted): said so, with Change Folder…
+    // and the download into where it was.
+    bool collectionMissing = false;
     // The app hasn't looked at the collection's folder yet (it reads it on a thread of its
     // own, and a drive that sleeps takes its time): `installed` and `isHvsc` say nothing,
     // and the window offers neither an update nor a download until they do.
@@ -117,6 +120,8 @@ struct HvscCommands {
     // What was typed or picked into a field: look at it (HvscView::folderCheck,
     // downloadFolderCheck).
     std::vector<HvscFolderPath> checkFolders;
+    std::optional<std::string> openFolder; // open this folder (UTF-8) in the file manager
+    bool chooseCollection = false;         // pick another folder as the collection (Settings')
 
     // The first start's answers. Continue gives one of the first two, and the tick as
     // setCheckReleases.
@@ -145,7 +150,8 @@ private:
     bool focus_ = false;
     // What is in the two fields, by HvscFolder.
     std::string drafts_[2];
-    bool downloadDefaulted_ = false; // the Download field got the default folder once
+    // The collection the Download field was last set for (draw()); none yet at first.
+    std::optional<std::string> downloadFor_;
     // A field's content was set from outside (the default, a picker): have it looked at.
     bool recheck_[2] = {};
     // The first start's answers so far.

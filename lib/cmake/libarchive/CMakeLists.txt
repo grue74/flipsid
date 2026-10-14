@@ -13,7 +13,7 @@
 # that enables only the 7z reader against an empty one): +169 KB on arm64, +155 KB on
 # x86_64, liblzma included.
 #
-# Built on macOS only (arm64 and x86_64) so far; Linux and Windows are unverified.
+# Built on macOS (arm64 and x86_64) and Windows (MSVC 19.44, x64); Linux is unverified.
 
 if(NOT TARGET liblzma)
     message(FATAL_ERROR "libarchive: add lib/cmake/xz first (it needs the liblzma target).")
@@ -49,6 +49,10 @@ set(ENABLE_CNG OFF)
 set(ENABLE_XATTR OFF)
 set(ENABLE_ACL OFF)
 set(ENABLE_ICONV OFF)
+# No POSIX regex library either (only bsdtar's -s uses one). Left on AUTO, a platform
+# whose C library has no regcomp (MSVC) goes on to look for PCRE, and 3.8.9 stops the
+# configure there with "libgcc not found" because ENABLE_LIBGCC is off.
+set(POSIX_REGEX_LIB "NONE" CACHE STRING "" FORCE)
 
 # LZMA from our liblzma target. libarchive asks CMake's FindLibLZMA, which looks for a
 # built library file and tests it for functions; ours isn't built at configure time and
@@ -74,6 +78,13 @@ add_library(ext::archive ALIAS archive_static)
 
 # Its headers need this to leave the DLL import marks off.
 target_compile_definitions(archive_static INTERFACE LIBARCHIVE_STATIC)
+
+# Windows: archive_util.c calls BCryptGenRandom for temporary file names whatever
+# ENABLE_CNG says, and libarchive only links bcrypt with CNG on. Through the property:
+# libarchive uses target_link_libraries()'s plain signature, which rules out the keyword one.
+if(WIN32)
+    set_property(TARGET archive_static APPEND PROPERTY INTERFACE_LINK_LIBRARIES bcrypt)
+endif()
 
 # Third-party warnings aren't ours to fix.
 if(MSVC)

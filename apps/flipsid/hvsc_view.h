@@ -57,6 +57,7 @@ std::string defaultHvscFolder(const std::string& prefDir, const std::string& loc
 // own and keeps the answer.
 struct HvscFacts {
     std::string collection; // the settings' HVSC folder it was asked about, as it is there
+    bool missing = false;   // no folder there: moved, deleted, or on a drive that is gone
     bool isHvsc = false;    // it has HVSC's documents: updated in place
     std::optional<int> installed;        // hvsc::installedRelease()
     std::vector<std::string> ownEntries; // hvsc::ownTopEntries(), for an HVSC

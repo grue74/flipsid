@@ -392,6 +392,9 @@ private:
     // stamp, the collection's folder, the rescan), and while one runs its progress is
     // polled and the hold against App Nap kept.
     void updateHvsc();
+    // After a frame, while HVSC updates or the library scans: the next frame, at the
+    // "Display refresh" rate, for their progress.
+    void scheduleProgressFrames(ui::FrameScheduler::TimePoint now);
     ui::HvscView hvscView();
     void applyHvscCommands(const ui::HvscCommands& commands);
     void openHvscWindow();
@@ -412,7 +415,6 @@ private:
     std::unique_ptr<hvsc::Updater> hvscUpdater_;
     std::uint64_t hvscJobsSeen_ = 0;     // Updater::Snapshot::finished
     std::uint8_t hvscLoggedState_ = 0;   // the state and phase the log last named
-    std::optional<ui::FrameScheduler::TimePoint> hvscPollAt_;
     platform::ActivityHold hvscAwake_;   // an update with the window hidden isn't napped
     struct HvscProbe {
         std::thread thread;
@@ -427,6 +429,7 @@ private:
     bool hvscProbeAgain_ = false;
     HvscFacts hvscFacts_;                // as of the last probe
     bool hvscStartupCheck_ = false;      // the weekly check waits for the first facts
+    bool hvscStartupFacts_ = false;      // the first facts aren't in: a missing folder opens the window
     bool hvscUserCheck_ = false;         // the running check was asked for: its failure shows
     std::string hvscPathAtUpdate_;       // the settings' HVSC folder when the update started
     std::string hvscCheckMessage_;       // why that one failed
@@ -594,7 +597,6 @@ private:
     std::filesystem::path libraryCache_;
     library::LibraryStatus libraryStatus_; // as of the last updateLibrary()
     std::uint64_t libraryGeneration_ = 0;
-    std::optional<ui::FrameScheduler::TimePoint> libraryPollAt_;
     std::unique_ptr<library::TreeFilterWorker> browserFilter_;
     std::string browserFilterText_;
     std::shared_ptr<const library::LibraryIndex> filteredIndex_; // what the filter ran on

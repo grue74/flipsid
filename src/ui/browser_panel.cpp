@@ -7,6 +7,7 @@
 #include "widgets.h"
 
 #include <flipsid/ui/fonts.h>
+#include <flipsid/ui/format.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/search_format.h>
@@ -29,13 +30,6 @@ using library::LibraryTune;
 // Formatted rows kept at most; the view shows a few dozen at a time.
 constexpr std::size_t maxCachedRows = 4096;
 
-#if defined(__APPLE__)
-constexpr const char* revealLabel = "Reveal in Finder";
-#elif defined(_WIN32)
-constexpr const char* revealLabel = "Show in Explorer";
-#else
-constexpr const char* revealLabel = "Show in File Manager";
-#endif
 
 std::string grouped(std::uint64_t value)
 {
@@ -1955,7 +1949,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     }
 }
 
-void BrowserPanel::drawStatus(const LibraryView& library)
+void BrowserPanel::drawStatus(const LibraryView& library, Commands& commands)
 {
     const library::LibraryStatus* status = library.status;
     const auto& index = library.index;
@@ -2027,11 +2021,20 @@ void BrowserPanel::drawStatus(const LibraryView& library)
                                          ? std::string("1 problem")
                                          : std::to_string(status->problems.size()) + " problems";
         ImGui::TextColored(widgets::errorColor(), "%s", problems.c_str());
+        // Where they're mended: the HVSC window for the collection's folder (another
+        // folder, or the download into it), Settings for the other sources.
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                (library.hvscFolderSet ? commands.openHvsc : commands.openSettings) = true;
+            }
+        }
         if (ImGui::BeginItemTooltip()) {
             ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
             for (const std::string& problem : status->problems) {
                 ImGui::BulletText("%s", problem.c_str());
             }
+            widgets::textDim(library.hvscFolderSet ? "Click to open the HVSC window" : "Click to open Settings");
             ImGui::PopTextWrapPos();
             ImGui::EndTooltip();
         }
@@ -2227,7 +2230,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         }
         widgets::statusLineStart();
     }
-    drawStatus(library);
+    drawStatus(library, commands);
     widgets::statusLineEnd();
     ImGui::End();
 }

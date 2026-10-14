@@ -28,6 +28,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -276,7 +277,7 @@ std::vector<std::uint8_t> makeBasicRsid()
     put16(0x14, 0);      // speed: RSIDs have none
     put16(0x76, 0x0016); // BASIC, PAL, 6581
     // $0801: a program whose first line link is 0, its end.
-    for (const std::uint8_t byte : {0x01, 0x08, 0x00, 0x00, 0x00}) {
+    for (const std::uint8_t byte : std::initializer_list<std::uint8_t>{0x01, 0x08, 0x00, 0x00, 0x00}) {
         file.push_back(byte);
     }
     return file;

@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <ostream>
 #include <type_traits>
 #include <variant>
 

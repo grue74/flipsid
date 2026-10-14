@@ -10,6 +10,18 @@
 
 #include <atomic>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <mmsystem.h>
+#endif
+
 namespace {
 
 std::atomic<int> testsStarted{0};
@@ -43,6 +55,13 @@ void flipsid::test::markSkipped()
 
 int main(int argc, char** argv)
 {
+#ifdef _WIN32
+    // The timer resolution the app runs with: SDL asks for 1 ms when it starts (DESIGN,
+    // "Windows: SDL raises the timer resolution"), and most tests never start SDL. At
+    // Windows' default a sleep of 1 ms takes about 15.6 ms, which is longer than the windows
+    // some player tests have to act in (a sink at 4x speed, a clock sampled every 1 ms).
+    timeBeginPeriod(1);
+#endif
     doctest::Context context(argc, argv);
     const int result = context.run();
     if (context.shouldExit() || result != 0) {

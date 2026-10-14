@@ -231,7 +231,7 @@ private:
     std::vector<PlaylistEntry> likedEntries() const;
     // Where a liked song plays from: the collection's file, else the one it was liked from.
     std::string likedFile(std::uint32_t song) const;
-    void drawStatus(const LibraryView& library);
+    void drawStatus(const LibraryView& library, Commands& commands);
     const TuneRowText& rowText(std::uint32_t tune);
 
     BrowserTree tree_;

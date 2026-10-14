@@ -17,6 +17,19 @@
 
 namespace flipsid::ui {
 
+// What the file manager's "show this file" and "open this folder" are called on each
+// platform.
+#if defined(__APPLE__)
+inline constexpr const char* revealLabel = "Reveal in Finder";
+inline constexpr const char* openFolderLabel = "Open in Finder";
+#elif defined(_WIN32)
+inline constexpr const char* revealLabel = "Show in Explorer";
+inline constexpr const char* openFolderLabel = "Open in Explorer";
+#else
+inline constexpr const char* revealLabel = "Show in File Manager";
+inline constexpr const char* openFolderLabel = "Open in File Manager";
+#endif
+
 // "m:ss". Minutes don't roll over into hours ("75:03"), the way HVSC's Songlengths.md5
 // writes lengths. Rounds down, so a position shows the second it's in.
 std::string formatTime(std::uint64_t ms);

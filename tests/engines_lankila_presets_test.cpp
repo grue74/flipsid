@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <ostream>
 #include <set>
 #include <string_view>
 

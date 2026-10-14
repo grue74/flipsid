@@ -135,7 +135,7 @@ import_msvc_environment() {
     step "importing the MSVC environment ($vcvars)"
     tmp="$(mktemp -d)"
     bat="$tmp/vcvars.cmd"
-    printf '@call "%s" >nul || exit /b 1\r\n@set\r\n' "$vcvars" >"$bat"
+    printf '@call "%s" >nul 2>&1 || exit /b 1\r\n@set\r\n' "$vcvars" >"$bat"
     # The short (8.3) form keeps spaces in the temp path away from cmd's quote handling.
     if ! vcvars_env="$(cmd //c "$(cygpath -d "$bat")")"; then
         rm -rf "$tmp"

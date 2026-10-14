@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <optional>
 #include <random>
 #include <string>
@@ -287,13 +288,13 @@ TEST_CASE("tune header: extra SIDs")
     }
     SUBCASE("invalid addresses")
     {
-        for (const std::uint8_t invalid : {0x00, 0x40, 0x41, 0x43, 0x80, 0xD0, 0xDF, 0xFF}) {
+        for (const std::uint8_t invalid : std::initializer_list<std::uint8_t>{0x00, 0x40, 0x41, 0x43, 0x80, 0xD0, 0xDF, 0xFF}) {
             CAPTURE(int(invalid));
             header.secondSid = invalid;
             header.thirdSid = 0;
             CHECK(parse(header).sidCount() == 1);
         }
-        for (const std::uint8_t valid : {0x42, 0x7E, 0xE0, 0xFE}) {
+        for (const std::uint8_t valid : std::initializer_list<std::uint8_t>{0x42, 0x7E, 0xE0, 0xFE}) {
             CAPTURE(int(valid));
             header.secondSid = valid;
             CHECK(parse(header).sidCount() == 2);
@@ -412,7 +413,7 @@ TEST_CASE("tune header: errors")
     CHECK(errorFor({'P', 'S', 'I', 'D'}) == TuneHeaderError::Truncated);
 
     Header header;
-    for (const std::uint16_t version : {0, 5, 0x0200, 0xFFFF}) {
+    for (const std::uint16_t version : std::initializer_list<std::uint16_t>{0, 5, 0x0200, 0xFFFF}) {
         CAPTURE(version);
         header.version = version;
         CHECK(errorFor(build(header)) == TuneHeaderError::UnsupportedVersion);
@@ -449,7 +450,7 @@ TEST_CASE("tune header: errors")
 
 TEST_CASE("tune header: every truncation of a file fails cleanly")
 {
-    for (const std::uint16_t version : {1, 2, 3, 4}) {
+    for (const std::uint16_t version : std::initializer_list<std::uint16_t>{1, 2, 3, 4}) {
         Header header;
         header.version = version;
         const std::vector<std::uint8_t> file = build(header);
@@ -520,7 +521,7 @@ TEST_CASE("tune header: fuzzed files never crash")
 {
     std::mt19937 random(0x5eed);
     std::vector<std::vector<std::uint8_t>> seeds;
-    for (const std::uint16_t version : {1, 2, 3, 4}) {
+    for (const std::uint16_t version : std::initializer_list<std::uint16_t>{1, 2, 3, 4}) {
         Header header;
         header.version = version;
         header.secondSid = 0x42;

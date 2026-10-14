@@ -34,6 +34,7 @@ struct DetailRow {
     bool mono = false;     // addresses and MD5s: JetBrains Mono (DESIGN §5.5)
     bool copyable = false; // a click copies the value
     bool dim = false;      // secondary: a file path, a "none"
+    bool file = false;     // a file on disk: a click offers its folder and Copy Path
 };
 
 // One row of the Tune Info's lengths grid (the player's flipsid::SubtuneLength is the

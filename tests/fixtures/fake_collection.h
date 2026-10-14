@@ -19,6 +19,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,7 +83,7 @@ inline std::vector<std::uint8_t> makeTuneFile(const TuneSpec& spec)
     put16(0x76, spec.flags);
     file[0x7A] = spec.secondSid;
     // Load address $1000, then init: rts, play: rts.
-    for (const std::uint8_t byte : {0x00, 0x10, 0x60, 0x60, 0x60}) {
+    for (const std::uint8_t byte : std::initializer_list<std::uint8_t>{0x00, 0x10, 0x60, 0x60, 0x60}) {
         file.push_back(byte);
     }
     file.push_back(spec.dataByte);

@@ -42,20 +42,18 @@ using namespace test;
 // process-wide (tests/sanitizers/tsan.supp), so a render depends on how many samples were
 // rendered before it and two identical ones differ. The index is private, with no way to
 // set it. An explicit instantiation may name private members, though, which is what this
-// uses to hand out the two member pointers: with the index back at 0 before each render,
-// reSIDfp repeats itself bit for bit, and can be compared with and without the tee.
-template <typename Tag, auto member>
-struct Expose {
-    friend auto exposed(Tag) { return member; }
+// uses to hand out a function that reaches the index: with it back at 0 before each
+// render, reSIDfp repeats itself bit for bit, and can be compared with and without the tee.
+// Through a static member rather than the usual friend function returning auto, which MSVC
+// 19.44 won't call (C3779, "cannot be used before it is defined").
+void (*resetNoiseIndex)(reSIDfp::FilterModelConfig&) = nullptr;
+template <auto noise, auto index>
+struct ExposeNoiseIndex {
+    static void reset(reSIDfp::FilterModelConfig& model) { (model.*noise).*index = 0; }
+    static inline const bool exposed = (resetNoiseIndex = &reset, true);
 };
-struct NoiseTag {
-    friend auto exposed(NoiseTag);
-};
-struct NoiseIndexTag {
-    friend auto exposed(NoiseIndexTag);
-};
-template struct Expose<NoiseTag, &reSIDfp::FilterModelConfig::rnd>;
-template struct Expose<NoiseIndexTag, &reSIDfp::FilterModelConfig::Randomnoise::index>;
+template struct ExposeNoiseIndex<&reSIDfp::FilterModelConfig::rnd,
+                                 &reSIDfp::FilterModelConfig::Randomnoise::index>;
 
 void resetResidfpNoise()
 {
@@ -64,7 +62,7 @@ void resetResidfpNoise()
         reSIDfp::FilterModelConfig8580::getInstance(),
     };
     for (reSIDfp::FilterModelConfig* model : models) {
-        (model->*exposed(NoiseTag{})).*exposed(NoiseIndexTag{}) = 0;
+        resetNoiseIndex(*model);
     }
 }
 

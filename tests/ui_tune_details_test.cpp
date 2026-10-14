@@ -13,6 +13,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -41,6 +42,15 @@ const DetailRow& rowNamed(const std::vector<DetailRow>& rows, std::string_view l
     }
     FAIL("no row " << label);
     return rows.front();
+}
+
+// A path as the File row writes it: with the system's separators.
+std::string native(std::string path)
+{
+#ifdef _WIN32
+    std::ranges::replace(path, '/', '\\');
+#endif
+    return path;
 }
 
 constexpr std::uint32_t defaultLength = 180'000;
@@ -190,6 +200,9 @@ TEST_CASE("tune details: a tune in the collection")
     CHECK(library.at("MD5") == FakeCollection::md5Of(collection.tunes()[0]).hex());
     CHECK(library.at("File").ends_with("Commando.sid"));
     CHECK(rowNamed(commando.library, "MD5").copyable);
+    // The file on disk: its folder and Copy Path; the HVSC path isn't one.
+    CHECK(rowNamed(commando.library, "File").file);
+    CHECK_FALSE(rowNamed(commando.library, "HVSC path").file);
 
     REQUIRE(commando.lengths.size() == 3);
     CHECK(commando.lengths[0].length == "3:55.594");
@@ -309,7 +322,8 @@ TEST_CASE("tune details: a playing file the index doesn't have")
     CHECK(header.at("Chip") == "6581");
     const auto library = rowMap(details.library);
     CHECK(library.at("HVSC path") == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
-    CHECK(library.at("File") == "/somewhere/else/Commando copy.sid");
+    CHECK(library.at("File") == native("/somewhere/else/Commando copy.sid"));
+    CHECK(rowNamed(details.library, "File").file);
     REQUIRE(details.lengths.size() == 3);
     CHECK(details.lengths[1].length == "1:01.288");
     CHECK(details.lengths[1].known);
@@ -371,7 +385,8 @@ TEST_CASE("tune details: from Songlengths.md5 alone")
     CHECK(mergedHeader.at("Chip") == "6581");
     const auto library = rowMap(merged.library);
     CHECK(library.at("HVSC path") == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
-    CHECK(library.at("File") == "/elsewhere/Commando.sid");
+    CHECK(library.at("File") == native("/elsewhere/Commando.sid"));
+    CHECK(rowNamed(merged.library, "File").file);
     REQUIRE(merged.lengths.size() == 3);
     CHECK(merged.lengths[0].known);
     CHECK(merged.stil.size() == 1);
@@ -439,7 +454,7 @@ TEST_CASE("tune details: a file the index doesn't have, from its own header (#35
     CHECK(header.contains("Load"));
     const auto library = rowMap(details.library);
     CHECK(library.at("MD5") == md5.hex());
-    CHECK(library.at("File") == utf8);
+    CHECK(library.at("File") == native(utf8));
     CHECK(library.at("Collection") == "Not in the collection");
     CHECK_FALSE(library.contains("HVSC path"));
     CHECK(details.lengths.size() == 4); // the header's subtunes, at the default length

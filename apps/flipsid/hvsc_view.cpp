@@ -116,6 +116,10 @@ HvscFacts hvscFactsAt(const std::string& collection)
     if (folder.empty()) {
         return facts;
     }
+    if (!isFolder(folder)) {
+        facts.missing = true;
+        return facts;
+    }
     facts.installed = hvsc::installedRelease(folder);
     facts.isHvsc = facts.installed.has_value() || hasSonglengths(folder);
     if (facts.isHvsc) {
@@ -317,6 +321,7 @@ ui::HvscView hvscView(const HvscViewInput& input)
     if (known) {
         view.installed = input.facts.installed;
         view.isHvsc = input.facts.isHvsc;
+        view.collectionMissing = input.facts.missing;
         view.ownEntries = input.facts.ownEntries;
         view.freeBytes = input.facts.freeBytes;
         view.updateProblem = input.facts.obstacle;

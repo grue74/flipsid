@@ -7,6 +7,7 @@
 
 #include "fixtures/headless_imgui.h"
 
+#include <flipsid/ui/format.h>
 #include <flipsid/ui/hvsc_window.h>
 #include <flipsid/ui/main_window.h>
 
@@ -51,6 +52,7 @@ struct Fixture {
             stopped = stopped || commands.stop || commands.playPause;
             got.check = got.check || hvsc.check;
             got.cancel = got.cancel || hvsc.cancel;
+            got.chooseCollection = got.chooseCollection || hvsc.chooseCollection;
             got.skipFirstStart = got.skipFirstStart || hvsc.skipFirstStart;
             const auto take = [](auto& to, auto& from) {
                 if (from) {
@@ -62,6 +64,7 @@ struct Fixture {
             take(got.browse, hvsc.browse);
             take(got.useFolder, hvsc.useFolder);
             take(got.download, hvsc.download);
+            take(got.openFolder, hvsc.openFolder);
             for (HvscFolderPath& folder : hvsc.checkFolders) {
                 got.checkFolders.push_back(std::move(folder));
             }
@@ -479,6 +482,43 @@ TEST_CASE("ui hvsc: up to date, the same release can be installed again; a faile
     CHECK_FALSE(f.got.update);
 }
 
+TEST_CASE("ui hvsc: the download's folder follows the collection's")
+{
+    Fixture f;
+    // An HVSC, then another folder chosen as the collection (Change Folder…) that has none:
+    // the download goes there, not to where the old one was.
+    f.view = installed85();
+    f.window.open();
+    f.frames(3);
+    f.view.collection = "/music/empty";
+    f.view.installed.reset();
+    f.view.isHvsc = false;
+    f.clear();
+    f.frames(2);
+    CHECK(has(f.text, "Download HVSC"));
+    REQUIRE_FALSE(f.got.checkFolders.empty());
+    CHECK(f.got.checkFolders.back() == HvscFolderPath{HvscFolder::Download, "/music/empty"});
+    f.press(hvscWindowName, "###update");
+    REQUIRE(f.got.update);
+    CHECK(f.got.update->folder == "/music/empty");
+
+    // A folder typed stays while the collection does.
+    f.clear();
+    f.typeInto(hvscWindowName, "##folder", "/big/disk/HVSC");
+    f.frames(2);
+    f.press(hvscWindowName, "###update");
+    REQUIRE(f.got.update);
+    CHECK(f.got.update->folder == "/big/disk/HVSC");
+
+    // No collection: the app's default again.
+    f.view.collection.clear();
+    f.clear();
+    f.frames(2);
+    f.press(hvscWindowName, "###update");
+    REQUIRE(f.got.update);
+    CHECK(f.got.update->folder == "/home/me/flipSID/C64Music");
+}
+
 TEST_CASE("ui hvsc: with no HVSC, a folder to download it into")
 {
     Fixture f;
@@ -539,7 +579,8 @@ TEST_CASE("ui hvsc: with no HVSC, a folder to download it into")
     f.press(hvscWindowName, "###update");
     CHECK_FALSE(f.got.update);
 
-    // A folder of SIDs as the collection: the same offer.
+    // A folder of SIDs as the collection: the same offer, into that folder (its SIDs at
+    // the top are kept, decision 6).
     f.view.downloadFolderCheck = {};
     f.view.collection = "/music/sids";
     f.clear();
@@ -547,7 +588,7 @@ TEST_CASE("ui hvsc: with no HVSC, a folder to download it into")
     CHECK(has(f.text, "Not an HVSC collection"));
     f.press(hvscWindowName, "###update");
     REQUIRE(f.got.update);
-    CHECK(f.got.update->folder == "/picked/C64Music");
+    CHECK(f.got.update->folder == "/music/sids");
 }
 
 TEST_CASE("ui hvsc: a running update: progress, Cancel, and closing the window")
@@ -948,6 +989,91 @@ TEST_CASE("ui hvsc: the status bar's item, and its click")
     CHECK(has(f.text, "HVSC #86: unpacking"));
     CHECK(f.openHvsc);
     io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+}
+
+TEST_CASE("ui hvsc: the collection's folder: open it, copy it, or change it")
+{
+    Fixture f;
+    // Not the system's clipboard: a test mustn't touch what the user copied.
+    static std::string clipboard;
+    clipboard.clear();
+    ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) {
+        clipboard = text;
+    };
+    f.view = installed85();
+    f.window.open();
+    f.frames(3);
+    ImGuiWindow* window = Fixture::shown(hvscWindowName);
+    REQUIRE(window != nullptr);
+
+    // The path is where the mouse turns into a hand.
+    ImGuiIO& io = ImGui::GetIO();
+    const float x = window->Pos.x + 40.0f;
+    float at = -1.0f;
+    for (float y = window->Pos.y + 2.0f; y < window->Pos.y + window->Size.y && at < 0.0f; y += 3.0f) {
+        io.AddMousePosEvent(x, y);
+        f.frame();
+        if (ImGui::GetMouseCursor() == ImGuiMouseCursor_Hand) {
+            at = y;
+        }
+    }
+    REQUIRE(at >= 0.0f);
+
+    const auto openMenu = [&] {
+        io.AddMousePosEvent(x, at);
+        f.frame();
+        io.AddMouseButtonEvent(0, true);
+        f.frame();
+        io.AddMouseButtonEvent(0, false);
+        f.frames(2);
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        REQUIRE_FALSE(g.OpenPopupStack.empty());
+        return g.OpenPopupStack.back().Window;
+    };
+    ImGuiWindow* menu = openMenu();
+    REQUIRE(menu != nullptr);
+    f.press(menu->Name, "Copy Path");
+    CHECK(clipboard == f.view.collection);
+    CHECK_FALSE(f.got.openFolder);
+
+    menu = openMenu();
+    REQUIRE(menu != nullptr);
+    f.press(menu->Name, openFolderLabel);
+    REQUIRE(f.got.openFolder);
+    CHECK(*f.got.openFolder == f.view.collection);
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    ImGui::GetPlatformIO().Platform_SetClipboardTextFn = nullptr;
+
+    // Another folder: Settings' picker, but not while a job writes to this one.
+    f.clear();
+    f.press(hvscWindowName, "Change Folder\xE2\x80\xA6");
+    CHECK(f.got.chooseCollection);
+    f.clear();
+    f.view.state = HvscView::State::Downloading;
+    f.frames(2);
+    f.press(hvscWindowName, "Change Folder\xE2\x80\xA6");
+    CHECK_FALSE(f.got.chooseCollection);
+}
+
+TEST_CASE("ui hvsc: a collection whose folder is gone: change it, or download into it")
+{
+    Fixture f;
+    f.view.collection = "/music/C64Music";
+    f.view.collectionMissing = true;
+    f.view.defaultDownloadFolder = "/home/me/flipSID/C64Music";
+    f.window.open();
+    f.frames(3);
+    CHECK(has(f.text, "The collection's folder isn't there"));
+    CHECK(has(f.text, "/music/C64Music"));
+    CHECK(has(f.text, "Moved or deleted?"));
+
+    f.press(hvscWindowName, "Change Folder\xE2\x80\xA6");
+    CHECK(f.got.chooseCollection);
+    // The download goes where it was, not to the default folder.
+    f.clear();
+    f.press(hvscWindowName, "###update");
+    REQUIRE(f.got.update);
+    CHECK(f.got.update->folder == "/music/C64Music");
 }
 
 TEST_CASE("ui hvsc: the empty Browser asks the first start's question again")

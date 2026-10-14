@@ -6,6 +6,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <shellapi.h> // ShellExecuteW()
 #elif defined(__APPLE__)
 #include <spawn.h>
 #include <sys/wait.h>
@@ -45,14 +46,32 @@ bool revealInFileManager(const std::filesystem::path& path, std::string& error)
     return true;
 }
 
+bool openInFileManager(const std::filesystem::path& folder, std::string& error)
+{
+    // "explore" opens the folder in Explorer, whatever is registered for folders.
+    const auto result = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(nullptr, L"explore", std::filesystem::path(folder).make_preferred().c_str(),
+                      nullptr, nullptr, SW_SHOWNORMAL));
+    if (result <= 32) { // its documented failure range
+        error = std::system_category().message(static_cast<int>(GetLastError()));
+        return false;
+    }
+    return true;
+}
+
 #elif defined(__APPLE__)
 
-bool revealInFileManager(const std::filesystem::path& path, std::string& error)
+namespace {
+
+// `open -R path` (select) or `open path` (a folder's contents).
+bool runOpen(bool select, const std::filesystem::path& path, std::string& error)
 {
     std::string file = path.string();
     char open[] = "open";
-    char select[] = "-R";
-    char* argv[] = {open, select, file.data(), nullptr};
+    char selectFlag[] = "-R";
+    char* withFlag[] = {open, selectFlag, file.data(), nullptr};
+    char* plain[] = {open, file.data(), nullptr};
+    char** argv = select ? withFlag : plain;
     pid_t pid = 0;
     const int result = posix_spawn(&pid, "/usr/bin/open", nullptr, nullptr, argv, environ);
     if (result != 0) {
@@ -67,6 +86,18 @@ bool revealInFileManager(const std::filesystem::path& path, std::string& error)
         }
     }).detach();
     return true;
+}
+
+} // namespace
+
+bool revealInFileManager(const std::filesystem::path& path, std::string& error)
+{
+    return runOpen(true, path, error);
+}
+
+bool openInFileManager(const std::filesystem::path& folder, std::string& error)
+{
+    return runOpen(false, folder, error);
 }
 
 #else
@@ -102,6 +133,11 @@ bool revealInFileManager(const std::filesystem::path& path, std::string& error)
     std::error_code ec;
     const std::filesystem::path folder =
         std::filesystem::is_directory(path, ec) ? path : path.parent_path();
+    return openInFileManager(folder, error);
+}
+
+bool openInFileManager(const std::filesystem::path& folder, std::string& error)
+{
     if (!SDL_OpenURL(fileUrl(folder).c_str())) {
         error = SDL_GetError();
         return false;
