@@ -136,7 +136,9 @@ recording feature (§8) will need.
   or empty, and no transition in flight), and starts it again before any command that
   plays or makes a transition (25 ms on Core Audio). A running device keeps a Mac from
   idle sleep (coreaudiod's `PreventUserIdleSystemSleep`) and wakes every period (0.45 % of
-  a core while paused, Debug, §5.1). **[PROPOSED]**
+  a core while paused, Debug, §5.1). **[PROPOSED]** The start isn't always that quick: 122
+  restarts in a user's macOS logs took 2–721 ms (median 28 ms), so the first tune after a
+  pause sometimes starts 0.5 s late (#357, not yet investigated).
 - miniaudio settings **[PROPOSED]**: f32, shared mode, 10 ms period × 3, low-latency
   profile, callbacks of any size, resampler low-pass at order 8 (against aliased SID
   treble), stream and client name "flipSID". miniaudio never changes a device's own

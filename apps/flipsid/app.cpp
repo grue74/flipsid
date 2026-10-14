@@ -288,7 +288,9 @@ void handleQuitSignals()
     std::thread([signals] {
         for (int received = 0;;) {
             int number = 0;
-            if (sigwait(&signals, &number) != 0) {
+            // macOS's sigwait() reports an interrupted wait (a debugger attaching, two
+            // signals back to back) as success with no signal: that is no quit request.
+            if (sigwait(&signals, &number) != 0 || number == 0) {
                 continue;
             }
 #ifndef NDEBUG
