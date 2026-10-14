@@ -1,0 +1,293 @@
+# Packages a built release preset as the zip a user downloads (DESIGN §2.2, "Release
+# packages"). Run in script mode after the build, from scripts/release.sh or .ps1:
+#
+#   cmake -DBUILD_DIR=build/windows-release -DPLATFORM=windows-x64 \
+#         [-DOUT_DIR=build/dist] [-DALLOW_DIRTY=ON] [-DPREVIEW=OFF] -P cmake/package_release.cmake
+#
+# PLATFORM names the zip and picks the layout: windows-x64 and linux-<arch> take
+# flipsid(.exe) with roms/ and themes/ beside it, macos-universal takes flipSID.app (they
+# are inside the bundle). The zip holds one folder, flipSID-<version>-<platform>/, with the
+# app, README.txt (assets/dist/README.txt.in), COPYING.txt, licenses/ (the shipped libraries'
+# and fonts' own license files, and an index of them) and source/ (git archive of the
+# commit, so the GPL's source goes with every copy). A .sha256 file is written beside it.
+#
+# The source zip has to be the source of the binary, so a tree with uncommitted changes to
+# tracked files is refused; ALLOW_DIRTY=ON packages it anyway, with the changes in the
+# source zip (git stash create) and "-dirty" in the name. Untracked files are never in it.
+
+cmake_minimum_required(VERSION 3.25)
+
+get_filename_component(SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+foreach(var BUILD_DIR PLATFORM)
+    if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
+        message(FATAL_ERROR "package_release: -D${var}=... is needed")
+    endif()
+endforeach()
+if(NOT DEFINED OUT_DIR OR OUT_DIR STREQUAL "")
+    set(OUT_DIR "${SOURCE_DIR}/build/dist")
+endif()
+get_filename_component(BUILD_DIR "${BUILD_DIR}" ABSOLUTE BASE_DIR "${SOURCE_DIR}")
+get_filename_component(OUT_DIR "${OUT_DIR}" ABSOLUTE BASE_DIR "${SOURCE_DIR}")
+
+find_package(Git REQUIRED)
+
+function(git_out out)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" ${ARGN}
+        WORKING_DIRECTORY "${SOURCE_DIR}"
+        OUTPUT_VARIABLE text OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "package_release: git ${ARGN} failed")
+    endif()
+    set(${out} "${text}" PARENT_SCOPE)
+endfunction()
+
+# --- What is packaged ------------------------------------------------------------------
+
+file(READ "${SOURCE_DIR}/CMakeLists.txt" topList)
+if(NOT topList MATCHES "project\\(flipsid[^)]*VERSION ([0-9]+\\.[0-9]+\\.[0-9]+)")
+    message(FATAL_ERROR "package_release: no VERSION in project() of CMakeLists.txt")
+endif()
+set(version "${CMAKE_MATCH_1}")
+
+git_out(commit rev-parse --short=10 HEAD)
+git_out(changes status --porcelain --untracked-files=no)
+set(tree HEAD)
+set(suffix "")
+if(NOT changes STREQUAL "")
+    if(NOT ALLOW_DIRTY)
+        message(FATAL_ERROR "package_release: tracked files have uncommitted changes, so the "
+                            "source zip wouldn't be this build's source. Commit them, or "
+                            "pass -DALLOW_DIRTY=ON for a test package.\n${changes}")
+    endif()
+    # A commit of the working tree that no branch points at: the archive's tree.
+    git_out(tree stash create)
+    set(suffix "-dirty")
+    set(commit "${commit}, with uncommitted changes")
+endif()
+# A build of the version's tag is named by the version alone; any other commit adds its hash.
+execute_process(COMMAND "${GIT_EXECUTABLE}" describe --tags --exact-match HEAD
+    WORKING_DIRECTORY "${SOURCE_DIR}" OUTPUT_VARIABLE tag ERROR_QUIET
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+set(name "flipSID-${version}")
+if(NOT tag STREQUAL "v${version}")
+    git_out(short rev-parse --short=7 HEAD)
+    string(APPEND name "-g${short}")
+endif()
+string(APPEND name "${suffix}-${PLATFORM}")
+string(TIMESTAMP date "%Y-%m-%d")
+
+set(stage "${OUT_DIR}/${name}")
+set(zip "${OUT_DIR}/${name}.zip")
+file(REMOVE_RECURSE "${stage}" "${zip}" "${zip}.sha256")
+file(MAKE_DIRECTORY "${stage}/licenses" "${stage}/source")
+message(STATUS "package_release: ${name} from ${BUILD_DIR}")
+
+# --- The app ---------------------------------------------------------------------------
+
+set(appDir "${BUILD_DIR}/apps/flipsid")
+if(PLATFORM MATCHES "^macos")
+    if(NOT IS_DIRECTORY "${appDir}/flipSID.app")
+        message(FATAL_ERROR "package_release: no ${appDir}/flipSID.app: build the preset first")
+    endif()
+    file(COPY "${appDir}/flipSID.app" DESTINATION "${stage}")
+    set(appName "flipSID.app")
+    set(contents "  flipSID.app       the app, with the C64 ROMs and the themes inside it\n")
+    set(newline LF)
+else()
+    if(PLATFORM MATCHES "^windows")
+        set(exeSuffix ".exe")
+        set(newline CRLF) # Notepad before Windows 10 1809 shows LF files as one line
+    else()
+        set(exeSuffix "")
+        set(newline LF)
+    endif()
+    set(exe "${appDir}/flipsid${exeSuffix}")
+    if(NOT EXISTS "${exe}")
+        message(FATAL_ERROR "package_release: no ${exe}: build the preset first")
+    endif()
+    foreach(dir roms themes)
+        if(NOT IS_DIRECTORY "${appDir}/${dir}")
+            message(FATAL_ERROR "package_release: no ${appDir}/${dir}: the build copies it beside the app")
+        endif()
+    endforeach()
+    file(COPY "${exe}" "${appDir}/roms" "${appDir}/themes" DESTINATION "${stage}")
+    set(appName "flipsid${exeSuffix}")
+    # Its description in README.txt's list, in the column the other lines have.
+    set(appLine "  ${appName}")
+    string(LENGTH "${appLine}" length)
+    math(EXPR pad "20 - ${length}")
+    string(REPEAT " " ${pad} spaces)
+    string(APPEND appLine "${spaces}the app\n")
+    string(JOIN "" contents
+        "${appLine}"
+        "  roms/C64/         the C64 KERNAL, BASIC and CHARGEN ROMs\n"
+        "  themes/           the built-in themes, with their fonts and licenses\n")
+endif()
+string(APPEND contents
+    "  licenses/         the licenses of the libraries and fonts flipSID uses\n"
+    "  source/           flipSID's source code, as a zip\n"
+    "  COPYING.txt       the GNU General Public License, version 2\n"
+    "  README.txt        this file")
+if(PLATFORM MATCHES "^windows")
+    string(REPLACE "/" "\\" contents "${contents}")
+endif()
+
+# A text file with the platform's line ends, the same from any host (file(WRITE) turns
+# "\n" into CRLF on a Windows host and not elsewhere). Its text is kept as is: every "@"
+# goes in as @AT@, so a license's "@...@" isn't taken for a variable.
+function(write_text path text)
+    string(REPLACE "\r\n" "\n" text "${text}")
+    string(REPLACE "@" "@AT@" text "${text}")
+    set(AT "@")
+    file(CONFIGURE OUTPUT "${path}" CONTENT "${text}" @ONLY NEWLINE_STYLE ${newline})
+endfunction()
+
+# COPYING.txt: Windows has no program for a file without an extension, and asks.
+file(READ "${SOURCE_DIR}/COPYING" text)
+write_text("${stage}/COPYING.txt" "${text}")
+
+# --- Licenses --------------------------------------------------------------------------
+
+# What the app links or embeds, as "name|lib/ clone, or empty|license|file, relative to
+# the clone or to the source tree|the name it gets in licenses/". The test-only libraries
+# (doctest, trompeloeil) aren't shipped. The themes' fonts have their licenses in themes/.
+set(components
+    "SDL 3|SDL3|Zlib|LICENSE.txt|SDL3.txt"
+    "Dear ImGui|ocornut-imgui|MIT|LICENSE.txt|imgui.txt"
+    "ImPlot|implot|MIT|LICENSE|implot.txt"
+    "miniaudio|miniaudio|MIT-0 or Unlicense|LICENSE|miniaudio.txt"
+    "yyjson|yyjson|MIT|LICENSE|yyjson.txt"
+    "libebur128|libebur128|MIT|COPYING|libebur128.txt"
+    "libsidplayfp|libsidplayfp|GPL-2.0-or-later|COPYING|libsidplayfp.txt"
+    "libresidfp (reSIDfp)|libresidfp|GPL-2.0-or-later|COPYING|libresidfp.txt"
+    "resid-fp (Antti Lankila, libsidplayfp 0.1.1)|residfp-2011|GPL-2.0-or-later|COPYING|residfp-2011.txt"
+    "reSID 1.0 (VICE)|resid|GPL-2.0-or-later||"
+    "libarchive|libarchive|BSD-2-Clause|COPYING|libarchive.txt"
+    "liblzma (XZ Utils)|xz|0BSD|COPYING.0BSD|xz-liblzma.txt"
+    "Inter (font)||OFL-1.1|assets/fonts/Inter-LICENSE.txt|Inter.txt"
+    "JetBrains Mono (font)||OFL-1.1|assets/fonts/JetBrainsMono-LICENSE.txt|JetBrainsMono.txt")
+if(NOT PLATFORM MATCHES "^macos")
+    # macOS drives the HardSID through IOKit and doesn't link libusb (DESIGN §7.3).
+    list(APPEND components "libusb|libusb|LGPL-2.1-or-later|COPYING|libusb.txt")
+endif()
+
+# A library added to lib/ without an entry above would ship without its notice: stop.
+set(testOnly doctest trompeloeil cmake)
+file(GLOB clones LIST_DIRECTORIES true RELATIVE "${SOURCE_DIR}/lib" "${SOURCE_DIR}/lib/*")
+foreach(clone IN LISTS clones)
+    if(NOT IS_DIRECTORY "${SOURCE_DIR}/lib/${clone}" OR clone IN_LIST testOnly)
+        continue()
+    endif()
+    if(clone STREQUAL "libusb" OR ";${components};" MATCHES "\\|${clone}\\|")
+        continue()
+    endif()
+    message(FATAL_ERROR "package_release: lib/${clone} has no license entry in this script's "
+                        "list of components (or add it to testOnly if it isn't shipped)")
+endforeach()
+
+set(index "Third-party components in flipSID ${version}\n\n")
+string(APPEND index "flipSID itself is GPL-2.0-or-later (COPYING.txt, one folder up). It is built\n"
+                    "with these, each from a pinned git clone (lib/fetch_externals.sh in the\n"
+                    "source). Their license texts are in this folder.\n\n")
+foreach(entry IN LISTS components)
+    string(REPLACE "|" ";" fields "${entry}")
+    list(GET fields 0 label)
+    list(GET fields 1 clone)
+    list(GET fields 2 spdx)
+    list(GET fields 3 file)
+    list(GET fields 4 target)
+    set(at "")
+    if(NOT clone STREQUAL "")
+        set(cloneDir "${SOURCE_DIR}/lib/${clone}")
+        if(NOT IS_DIRECTORY "${cloneDir}")
+            message(FATAL_ERROR "package_release: lib/${clone} is missing (lib/fetch_externals.sh)")
+        endif()
+        execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${cloneDir}" describe --tags --always HEAD
+            OUTPUT_VARIABLE at OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        set(from "${cloneDir}/${file}")
+    else()
+        set(from "${SOURCE_DIR}/${file}")
+    endif()
+    if(target STREQUAL "")
+        set(where "COPYING.txt (the same license as flipSID's)")
+    else()
+        if(NOT EXISTS "${from}")
+            message(FATAL_ERROR "package_release: ${label}'s license isn't at ${from}")
+        endif()
+        file(READ "${from}" text)
+        write_text("${stage}/licenses/${target}" "${text}")
+        set(where "${target}")
+    endif()
+    string(APPEND index "  ${label}")
+    if(NOT at STREQUAL "")
+        string(APPEND index " ${at}")
+    endif()
+    string(APPEND index "\n      ${spdx}: ${where}\n")
+endforeach()
+string(APPEND index
+    "\nData\n\n"
+    "  The measured 6581 filter curves (assets/fc-curves in the source) and the\n"
+    "  resid-fp filter presets (sidplay2.ini's [Filter...] sections) come from\n"
+    "  Antti Lankila's GPL-2.0 sidplay-residfp project. The curves were measured by\n"
+    "  Antti Lankila, Grue, KruLLo, Lord Nightmare, Nata, Trurl and ZrX on their own\n"
+    "  chips; the chip presets carry their names.\n"
+    "\n"
+    "  The C64 ROMs (KERNAL, BASIC, CHARGEN) are copyrighted and shipped as separate\n"
+    "  files, as VICE does; they can be left out.\n")
+write_text("${stage}/licenses/README.txt" "${index}")
+
+# --- README.txt and the source ---------------------------------------------------------
+
+set(FLIPSID_VERSION "${version}")
+set(FLIPSID_COMMIT "${commit}")
+set(FLIPSID_DATE "${date}")
+set(FLIPSID_PLATFORM "${PLATFORM}")
+set(FLIPSID_APP "${appName}")
+set(FLIPSID_CONTENTS "${contents}")
+# Until the first public release every package is a private preview (the user,
+# 2026-10-15): README.txt opens with a notice. PREVIEW=OFF leaves it out.
+if(NOT DEFINED PREVIEW)
+    set(PREVIEW ON)
+endif()
+if(PREVIEW)
+    string(JOIN "\n" FLIPSID_PREVIEW_NOTE
+        "**********************************************************************"
+        "*                                                                    *"
+        "*   PRIVATE PREVIEW BUILD - PLEASE DON'T SHARE IT                    *"
+        "*                                                                    *"
+        "*   This is a test build of flipSID for the people it was sent to.   *"
+        "*   The GPL would let you pass it on, but please don't share it      *"
+        "*   further yet: it isn't ready for general use. Thank you!          *"
+        "*                                                                    *"
+        "**********************************************************************"
+        ""
+        "")
+else()
+    set(FLIPSID_PREVIEW_NOTE "")
+endif()
+
+configure_file("${SOURCE_DIR}/assets/dist/README.txt.in" "${stage}/README.txt" @ONLY NEWLINE_STYLE ${newline})
+
+set(sourceZip "${stage}/source/flipSID-${version}-src.zip")
+execute_process(COMMAND "${GIT_EXECUTABLE}" archive --format=zip "--prefix=flipSID-${version}/"
+        -o "${sourceZip}" "${tree}"
+    WORKING_DIRECTORY "${SOURCE_DIR}" RESULT_VARIABLE result)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "package_release: git archive failed")
+endif()
+
+# --- The zip ---------------------------------------------------------------------------
+
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${zip}" --format=zip "${name}"
+    WORKING_DIRECTORY "${OUT_DIR}" RESULT_VARIABLE result)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "package_release: making ${zip} failed")
+endif()
+file(SHA256 "${zip}" sha)
+get_filename_component(zipName "${zip}" NAME)
+file(WRITE "${zip}.sha256" "${sha}  ${zipName}\n")
+file(SIZE "${zip}" zipBytes)
+file(SIZE "${sourceZip}" sourceBytes)
+message(STATUS "package_release: ${zip}")
+message(STATUS "package_release:   ${zipBytes} bytes (the source zip in it: ${sourceBytes}), sha256 ${sha}")

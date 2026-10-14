@@ -419,6 +419,45 @@ recording feature (§8) will need.
   - Linux and macOS install CMake **4.0.3** from pip, the version the local checks used,
     so a CMake release can't change the build unannounced.
 - Packaging via CPack: DMG (macOS), zip/installer (Windows), AppImage/tarball (Linux).
+- **Release packages, first version** (2026-10-15, user direction; built on Windows):
+  `scripts/release.ps1` and `scripts/release.sh` (the same options and steps; the .sh
+  runs on Windows from Git Bash too) check the clones, git and a tree without uncommitted
+  changes to tracked files, set up MSVC on Windows as `run.*` do, then configure, build
+  and test the platform's release preset (`windows-release`, `release-universal`,
+  `release`), and call `cmake/package_release.cmake` (`cmake -P`, so the packaging itself
+  is one script on every platform) **[PROPOSED]**:
+  - Into `build/dist/`: `flipSID-<version>[-g<commit>][-dirty]-<platform>.zip` and a
+    `.sha256` file; platforms `windows-x64`, `macos-universal`, `linux-<uname -m>`. A
+    build of the tag `v<version>` is named by the version alone.
+  - The zip holds one folder: the app (with `roms/` and `themes/` beside it, or inside
+    `flipSID.app`), `README.txt` from `assets/dist/README.txt.in` (version, commit and
+    date, getting started, keys, what's where, where flipSID keeps its files, HardSID
+    setup, command line), `COPYING.txt`, `licenses/` and `source/`. Texts get CRLF on
+    Windows. The GPL goes in as `COPYING.txt` (user decision, 2026-10-15): Windows has no
+    program for a file without an extension. The repository keeps `COPYING`.
+  - **A private preview** (user decision, 2026-10-15): until the first public release
+    README.txt opens with a boxed notice, "PRIVATE PREVIEW BUILD - PLEASE DON'T SHARE IT",
+    saying the GPL would allow passing it on but it isn't ready for general use yet.
+    `-DPREVIEW=OFF` to `package_release.cmake` leaves it out; the scripts don't pass it.
+  - **`source/`** (user decision, 2026-10-15): `git archive` of the commit as
+    `flipSID-<version>-src.zip`, 2.7 MB, so the GPL source goes with every copy. It has
+    flipSID's own tree only; the libraries are named by their pins in
+    `lib/fetch_externals.*`. A tree with uncommitted changes is refused; `--allow-dirty`
+    packages them anyway (`git stash create`), named `-dirty`.
+  - **`licenses/`**: each shipped library's own license file (SDL3, Dear ImGui, ImPlot,
+    miniaudio, yyjson, libebur128, libsidplayfp, libresidfp, resid-fp 0.1.1,
+    libarchive, liblzma, libusb except on macOS) and the two embedded fonts, with an
+    index of names, versions (`git describe` of each clone) and SPDX ids, and the data
+    credits (the filter curves, the presets, the ROMs). reSID has no file of its own; it's
+    GPL like COPYING. Packaging fails when a `lib/` clone that isn't test-only has no
+    entry (#243).
+  - Windows, 2026-10-15 (`31234d5`): the zip is 5,769,356 bytes (exe 6,078,464, source
+    zip 2,694,988); `release.ps1` with the tests took 287 s, `release.sh --skip-tests`
+    from Git Bash 5 s on a built tree. The unpacked exe started (`--version`).
+  - Not yet: the macOS and Linux packages (written, not run), signing and notarising,
+    an installer, a DMG or AppImage, and the CI using the script (its `dist/` lacks
+    `roms/` and `themes/`). **[OPEN]** whether the source zip should carry the `lib/`
+    clones' sources too (#243 asks; they'd add tens of MB).
   Already in M1:
   - macOS builds the bundle `flipSID.app` (executable `flipSID.app/Contents/MacOS/flipSID`),
     bundle id `com.dahliazone.flipsid` **[PROPOSED]**. Its Info.plist sets Retina support,

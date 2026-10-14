@@ -1,0 +1,140 @@
+@FLIPSID_PREVIEW_NOTE@flipSID @FLIPSID_VERSION@
+======================================================================
+
+A small, fast player for Commodore 64 SID music. It plays through
+emulation (reSIDfp, classic reSID and the original resid-fp) and through
+real SID chips: Ultimate devices over the network and the HardSID 4U
+over USB.
+
+  Version:   @FLIPSID_VERSION@ (@FLIPSID_COMMIT@, built @FLIPSID_DATE@)
+  Platform:  @FLIPSID_PLATFORM@
+  Home page: https://gitlab.com/dahliazone/c64/flipsid
+  License:   GPL-2.0-or-later (see COPYING.txt); the source code is in source/
+
+
+Getting started
+---------------
+
+Start @FLIPSID_APP@. The first time, flipSID asks where your SID files are:
+
+  - Use a folder you have: HVSC's C64Music folder, or any folder of
+    .sid files.
+  - Download HVSC: the High Voltage SID Collection, over 60,000 tunes
+    with their song lengths and notes. About 85 MB comes down and
+    unpacks to about 380 MB. Tunes can be played while it downloads.
+  - Skip: flipSID works without a collection too. Open a tune with
+    Ctrl+O, or drop .sid files and folders on the window.
+
+File > HVSC... shows the collection's release, checks for a new one,
+and updates it in place: HVSC's own folders are replaced, anything else
+of yours at the top of the collection is kept. With "Check for new HVSC
+releases" ticked, flipSID asks the HVSC server about once a week and
+says in the status bar when a new release is out. Nothing is downloaded
+without a click.
+
+
+Keys
+----
+
+  Space             play / pause
+  Escape            stop
+  Left / Right      previous / next subtune
+  Shift+Left/Right  seek 10 seconds back / forward
+  L                 like or unlike the subtune that plays (Liked Songs)
+  F                 play forever (no song ends)
+  Tab               the next panel
+  Ctrl+O            open a tune
+  Ctrl+F            search the library
+  Ctrl+,            settings
+  Ctrl+Q            quit
+
+On macOS, Cmd takes the place of Ctrl.
+
+
+What is in this package
+-----------------------
+
+@FLIPSID_CONTENTS@
+
+
+The C64 ROMs (KERNAL, BASIC and CHARGEN) are copyrighted. flipSID ships
+them as separate files, as VICE does, so they can be left out: most
+tunes play without them, BASIC tunes and a few others don't. A ROM
+folder of your own can be set in Settings instead.
+
+
+Where flipSID keeps its files
+-----------------------------
+
+Settings, SID profiles, playlists and the log (logs/flipsid.log):
+
+  Windows   %APPDATA%\flipSID
+  macOS     ~/Library/Application Support/flipSID
+  Linux     ~/.local/share/flipSID (or $XDG_DATA_HOME/flipSID)
+
+The library's index cache, rebuilt whenever it is missing:
+
+  Windows   %LOCALAPPDATA%\flipSID
+  macOS     ~/Library/Caches/flipSID
+  Linux     ~/.cache/flipSID (or $XDG_CACHE_HOME/flipSID)
+
+HVSC downloaded by flipSID goes, unless you choose another folder, to
+%LOCALAPPDATA%\flipSID\C64Music on Windows and to C64Music in the
+settings folder elsewhere. Removing flipSID: delete this folder (or the
+app) and the folders above.
+
+
+Requirements
+------------
+
+  Windows   Windows 10 or later, 64-bit (x64). No runtime to install.
+  macOS     macOS 11 or later, Apple silicon or Intel.
+  Linux     a distribution from about 2020 on, 64-bit.
+
+A graphics driver with OpenGL 3.3 is needed on every platform.
+
+
+Real SID chips
+--------------
+
+  Ultimate devices (Ultimate 64, 1541 Ultimate-II+): add the device in
+  the Output panel by its network address. Playback goes over the
+  network; the device can't pause.
+
+  HardSID 4U (USB): macOS needs no setup. On Windows the unit needs the
+  WinUSB driver: remove the vendor driver, reboot, and bind WinUSB to
+  the HardSID with Zadig (https://zadig.akeo.ie). On Linux it needs a
+  udev rule that gives your user access to USB device 6581:8580. Both
+  are untested with flipSID so far.
+
+
+Command line
+------------
+
+  flipsid [--subtune N] [file.sid]
+  flipsid --version | --help | --self-test
+
+A file name like Commando.3.sid plays subtune 3.
+
+
+Problems and source code
+------------------------
+
+Report problems at https://gitlab.com/dahliazone/c64/flipsid/-/issues,
+with the log file (see above) if you can.
+
+source/ has flipSID's own source code for this build. The libraries it
+is built from are pinned git clones, fetched by lib/fetch_externals.sh
+(or .cmd) in that source; their licenses are in licenses/.
+
+
+Thanks
+------
+
+flipSID stands on more than thirty years of SID emulation work: Dag Lem
+(reSID), Antti Lankila (resid-fp), Leandro Nini (reSIDfp, libsidplayfp),
+Simon White and Michael Schwendt (libsidplay2), the VICE team, the HVSC
+crew, Stone Oakvalley (SOASC), the people who measured their chips'
+filter curves, and the authors of SDL, Dear ImGui, ImPlot, miniaudio,
+yyjson, libebur128, libusb, libarchive and XZ Utils. The full list is in
+README.md in the source.

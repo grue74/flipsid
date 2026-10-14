@@ -70,6 +70,41 @@ Human-designed, agent-built, human-tested.
 - Every library is a pinned clone built from source into one binary of about 5 MB (the
   target, excluding HVSC). No system packages and no plugins.
 
+## Building a release
+
+Fetch the pinned libraries once (`lib/fetch_externals.sh`, or `lib\fetch_externals.cmd`
+on Windows), then run the release script for your platform:
+
+```sh
+scripts/release.sh          # macOS, Linux, and Windows from Git Bash or MSYS2
+scripts\release.ps1         # Windows PowerShell 5.1 or PowerShell 7
+```
+
+Both take the same options: `--clean` (an empty build directory first), `--skip-tests`
+and `--allow-dirty` (package uncommitted changes, for a test package). On Windows they
+set up the Visual Studio environment themselves (the "Desktop development with C++"
+workload). They configure, build and test the platform's release preset, then package it
+with `cmake/package_release.cmake` into `build/dist/`:
+
+| Platform | Preset | Package |
+|---|---|---|
+| Windows | `windows-release` | `flipSID-<version>-windows-x64.zip` |
+| macOS | `release-universal` | `flipSID-<version>-macos-universal.zip` |
+| Linux | `release` | `flipSID-<version>-linux-<arch>.zip` |
+
+A build of any commit but the tag `v<version>` gets `-g<commit>` in its name. Beside each
+zip is a `.sha256` file. The zip holds one folder with the app (with `roms/` and
+`themes/` beside it, or inside `flipSID.app`), `README.txt` (from
+[`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `COPYING.txt`, `licenses/`
+(the shipped libraries' and fonts' licenses, with an index) and `source/` (the commit's
+source as a zip). Until the first public release, README.txt opens with a "private
+preview" notice (`-DPREVIEW=OFF` to the packaging script leaves it out).
+
+A tree with uncommitted changes to tracked files is refused, since the source zip has to
+be the build's own. So far only the Windows package has been built and tried; signing,
+installers and the CI's use of the script are still to do (DESIGN §2.2, "Release
+packages").
+
 ## Special thanks
 
 flipSID is built on the shoulders of giants: more than thirty years of SID emulation
