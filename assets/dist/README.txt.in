@@ -10,7 +10,8 @@ over USB.
   Platform:  @FLIPSID_PLATFORM@
   Home page: https://gitlab.com/dahliazone/c64/flipsid
   Copyright: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
-  License:   GPL-2.0-or-later (see COPYING.txt); the source code is in source/
+  License:   GPL-2.0-or-later (see COPYING.txt)
+  Source:    @FLIPSID_SOURCE@, beside this package
 
 
 Getting started
@@ -148,11 +149,13 @@ If flipSID crashes, please say what you were doing and send:
     ~/Library/Logs/DiagnosticReports (in Finder: Go > Go to Folder...).
     It's also behind "Report..." in the dialog macOS shows.
 
-source/ has flipSID's own source code for this build, and in
-source/libraries/ the source of the GPL and LGPL libraries in it, at
-the commits it was built from. All the libraries are pinned git clones,
-fetched by lib/fetch_externals.sh (or .cmd) in flipSID's source; their
-licenses are in licenses/.
+The source code of this build comes beside this package, as
+
+  @FLIPSID_SOURCE@
+
+flipSID's own, with every library it is built from in lib/, at the
+commits it was built from, so it builds as it is (README.md in it says
+how). The libraries' licenses are in licenses/.
 
 
 Thanks

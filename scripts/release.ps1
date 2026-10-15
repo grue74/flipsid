@@ -17,10 +17,11 @@
 #      runtime DLLs), then runs its tests (ctest, about 5 minutes).
 #   3. Packages it with cmake\package_release.cmake into build\dist\:
 #      flipSID-<version>[-g<commit>]-windows-x64.zip and its .sha256. The zip holds the
-#      app, roms\, themes\, README.txt, COPYING, licenses\ and source\ (the commit's
-#      source as a zip, and the GPL and LGPL libraries'). Beside it, -symbols.zip (and its
-#      .sha256) is the same package with flipsid.pdb beside the exe: keep it with the
-#      release to read crash reports, don't hand it out.
+#      app, roms\, themes\, README.txt, COPYING.txt and licenses\. Beside it, each with a
+#      .sha256: -symbols.zip, the same package with flipsid.pdb beside the exe (keep it
+#      with the release to read crash reports, don't hand it out), and
+#      flipSID-<version>[-g<commit>]-source.zip, the repo with every lib\ clone, which
+#      builds as it is.
 #      A build of the tag v<version> is named by the version alone.
 #
 # The Visual Studio environment is set up as scripts\run.ps1 does: from a developer prompt

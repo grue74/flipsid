@@ -96,9 +96,13 @@ A build of any commit but the tag `v<version>` gets `-g<commit>` in its name. Be
 zip is a `.sha256` file. The zip holds one folder with the app (with `roms/` and
 `themes/` beside it, or inside `flipSID.app`), `README.txt` (from
 [`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `COPYING.txt`, `licenses/`
-(the shipped libraries' and fonts' licenses, with an index) and `source/` (the commit's
-source as a zip, and the GPL and LGPL libraries' source in `source/libraries/`). Until the first public release, README.txt opens with a "private
-preview" notice (`-DPREVIEW=OFF` to the packaging script leaves it out).
+(the shipped libraries' and fonts' licenses, with an index). Until the first public
+release, README.txt opens with a "private preview" notice (`-DPREVIEW=OFF` to the
+packaging script leaves it out).
+
+The source goes beside the packages as `flipSID-<version>-source.zip` (the same for every
+platform): the repository at the commit with every `lib/` clone at its pin, so it builds
+offline as it is, without `fetch_externals`. About 44 MB, most of it SDL3.
 
 Beside each zip, `-symbols.zip` is the full package again with the app's debug symbols
 beside the app (`flipSID.app.dSYM`, `flipsid.pdb` or `flipsid.debug`), with its own

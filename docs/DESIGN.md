@@ -434,24 +434,29 @@ recording feature (§8) will need.
   - The zip holds one folder: the app (with `roms/` and `themes/` beside it, or inside
     `flipSID.app`), `README.txt` from `assets/dist/README.txt.in` (version, commit and
     date, getting started, keys, what's where, where flipSID keeps its files, HardSID
-    setup, command line), `COPYING.txt`, `licenses/` and `source/`. Texts get CRLF on
+    setup, command line), `COPYING.txt` and `licenses/`. Texts get CRLF on
     Windows. The GPL goes in as `COPYING.txt` (user decision, 2026-10-15): Windows has no
     program for a file without an extension. The repository keeps `COPYING`.
   - **A private preview** (user decision, 2026-10-15): until the first public release
     README.txt opens with a boxed notice, "PRIVATE PREVIEW BUILD - PLEASE DON'T SHARE IT",
     saying the GPL would allow passing it on but it isn't ready for general use yet.
     `-DPREVIEW=OFF` to `package_release.cmake` leaves it out; the scripts don't pass it.
-  - **`source/`** (user decision, 2026-10-15): `git archive` of the commit as
-    `flipSID-<version>-src.zip`, 2.7 MB, so the GPL source goes with every copy. A tree
-    with uncommitted changes is refused; `--allow-dirty` packages them anyway (`git stash
-    create`), named `-dirty`.
-  - **`source/libraries/`** (user decision, 2026-10-15): the GPL and LGPL libraries'
-    source too, `git archive` of each pinned clone as `<clone>-<git describe>.zip`:
-    libsidplayfp, libresidfp, resid-fp 0.1.1 and reSID, plus libusb except on macOS.
-    1.13 MB on macOS (about 0.5 MB more with libusb); the licence index names each zip.
-    The permissive ones (SDL3, ImGui, ImPlot, miniaudio, yyjson, libebur128, libarchive,
-    liblzma) are named by their pins only: all of them would add about 36 MB zipped,
-    SDL3 alone 17 MB.
+  - **The source as its own zip** (user decision, 2026-10-15; it was `source/` in the
+    package, with only the GPL and LGPL libraries): `flipSID-<version>[-g<commit>][-dirty]-source.zip`
+    beside the packages, without a platform in its name since it is the same for all. It
+    is the repo (`git archive` of the commit) with every `lib/` clone at its pin
+    (`git archive` of each, test-only doctest and trompeloeil too) in `lib/`, so it
+    configures and builds offline as a checkout does after `fetch_externals`: one
+    download is the complete source of the release, whatever the licence of each part.
+    44.3 MB (SDL3 17 MB, libarchive 7.7 MB, miniaudio 4.6 MB). Text is LF whatever the
+    host's `core.autocrlf` (the `lib/cmake` patches and hashes expect it); symbolic links
+    become copies of their file (libusb's `README.md`), as `cmake -E tar` leaves them
+    out of a zip. Submodules (libsidplayfp's, miniaudio's) aren't built and aren't in
+    it. A tree with uncommitted changes is refused; `--allow-dirty` packages them anyway
+    (`git stash create`), named `-dirty`. An edited `lib/` clone is refused the same
+    way. README.txt and the licence index name the zip. Built from, unpacked, with the
+    `windows-release` preset: works (on Windows, unpacked under a short path: the build
+    tree's paths pass 250 characters in a deep folder).
   - **Debug symbols beside the package** (user decision, 2026-10-15): Release is
     compiled with debug info (`-g`, MSVC `/Zi`), and `flipsid_configure_app` splits it
     off so the app ships as stripped as before: macOS `dsymutil` to

@@ -8,9 +8,10 @@
 # flipsid(.exe) with roms/ and themes/ beside it, macos-universal takes flipSID.app (they
 # are inside the bundle). The zip holds one folder, flipSID-<version>-<platform>/, with the
 # app, README.txt (assets/dist/README.txt.in), COPYING.txt, licenses/ (the shipped libraries'
-# and fonts' own license files, and an index of them) and source/ (git archive of the
-# commit, so the GPL's source goes with every copy, and in source/libraries/ the pinned
-# clones of the GPL and LGPL libraries the app is built from). A .sha256 file is written
+# and fonts' own license files, and an index of them). Beside it, <version>-source.zip
+# (without the platform: it is the same for all) is the whole repo at the commit with every
+# lib/ clone at its pin, the tree the app was built from, so it builds offline as it is and
+# the GPL's source goes out with the release. A .sha256 file is written
 # beside it, and <name>-symbols.zip: the same package with the app's debug symbols beside
 # the app (flipSID.app.dSYM, flipsid.pdb or flipsid.debug, which the Release build writes),
 # so it alone runs and debugs the release: not for users, but kept with the release so a
@@ -79,16 +80,20 @@ if(NOT tag STREQUAL "v${version}")
     git_out(short rev-parse --short=7 HEAD)
     string(APPEND name "-g${short}")
 endif()
-string(APPEND name "${suffix}-${PLATFORM}")
+string(APPEND name "${suffix}")
+set(sourceName "${name}-source")
+string(APPEND name "-${PLATFORM}")
 string(TIMESTAMP date "%Y-%m-%d")
 
 set(stage "${OUT_DIR}/${name}")
 set(zip "${OUT_DIR}/${name}.zip")
 set(symbolsStage "${OUT_DIR}/${name}-symbols")
 set(symbolsZip "${OUT_DIR}/${name}-symbols.zip")
+set(sourceStage "${OUT_DIR}/${sourceName}")
+set(sourceZip "${OUT_DIR}/${sourceName}.zip")
 file(REMOVE_RECURSE "${stage}" "${zip}" "${zip}.sha256" "${symbolsStage}" "${symbolsZip}"
-     "${symbolsZip}.sha256")
-file(MAKE_DIRECTORY "${stage}/licenses" "${stage}/source/libraries")
+     "${symbolsZip}.sha256" "${sourceStage}" "${sourceZip}" "${sourceZip}.sha256")
+file(MAKE_DIRECTORY "${stage}/licenses")
 message(STATUS "package_release: ${name} from ${BUILD_DIR}")
 
 # --- The app ---------------------------------------------------------------------------
@@ -153,8 +158,6 @@ else()
 endif()
 string(APPEND contents
     "  licenses/         the licenses of the libraries and fonts flipSID uses\n"
-    "  source/           flipSID's source code, and the GPL and LGPL libraries'\n"
-    "                    (source/libraries/), as zips\n"
     "  COPYING.txt       the GNU General Public License, version 2\n"
     "  README.txt        this file")
 set(symbolsContents "${appLine}${symbolsLine}${contents}")
@@ -221,8 +224,9 @@ set(index "Third-party components in flipSID ${version}\n\n")
 string(APPEND index "flipSID itself is Copyright (C) 2026 Max A. Vilkki a.k.a. codise,\n"
                     "GPL-2.0-or-later (COPYING.txt, one folder up). It is built\n"
                     "with these, each from a pinned git clone (lib/fetch_externals.sh in the\n"
-                    "source). Their license texts are in this folder; the GPL and LGPL ones'\n"
-                    "source is in source/libraries/, as built.\n\n")
+                    "source). Their license texts are in this folder, and their source, as\n"
+                    "built, is in lib/ of the -source zip beside this package:\n"
+                    "${sourceName}.zip.\n\n")
 foreach(entry IN LISTS components)
     string(REPLACE "|" ";" fields "${entry}")
     list(GET fields 0 label)
@@ -231,7 +235,6 @@ foreach(entry IN LISTS components)
     list(GET fields 3 file)
     list(GET fields 4 target)
     set(at "")
-    set(sourceNote "")
     if(NOT clone STREQUAL "")
         set(cloneDir "${SOURCE_DIR}/lib/${clone}")
         if(NOT IS_DIRECTORY "${cloneDir}")
@@ -240,23 +243,6 @@ foreach(entry IN LISTS components)
         execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${cloneDir}" describe --tags --always HEAD
             OUTPUT_VARIABLE at OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
         set(from "${cloneDir}/${file}")
-        # The GPL and LGPL ones go with the binary as source too, the pinned commit as it
-        # is built (the clones are never edited; the build glue is in flipSID's own zip).
-        # The permissive ones are named by their pins in lib/fetch_externals.*.
-        if(spdx MATCHES "GPL")
-            string(REGEX REPLACE "[^A-Za-z0-9._-]" "_" pin "${at}")
-            set(libZip "${stage}/source/libraries/${clone}-${pin}.zip")
-            execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${cloneDir}" archive --format=zip
-                    "--prefix=${clone}/" -o "${libZip}" HEAD
-                RESULT_VARIABLE result)
-            if(NOT result EQUAL 0)
-                message(FATAL_ERROR "package_release: git archive of lib/${clone} failed")
-            endif()
-            get_filename_component(libZipName "${libZip}" NAME)
-            set(sourceNote ", source in source/libraries/${libZipName}")
-        else()
-            set(sourceNote "")
-        endif()
     else()
         set(from "${SOURCE_DIR}/${file}")
     endif()
@@ -274,7 +260,7 @@ foreach(entry IN LISTS components)
     if(NOT at STREQUAL "")
         string(APPEND index " ${at}")
     endif()
-    string(APPEND index "\n      ${spdx}: ${where}${sourceNote}\n")
+    string(APPEND index "\n      ${spdx}: ${where}\n")
 endforeach()
 string(APPEND index
     "\nData\n\n"
@@ -296,6 +282,7 @@ set(FLIPSID_DATE "${date}")
 set(FLIPSID_PLATFORM "${PLATFORM}")
 set(FLIPSID_APP "${appName}")
 set(FLIPSID_CONTENTS "${contents}")
+set(FLIPSID_SOURCE "${sourceName}.zip")
 # Until the first public release every package is a private preview (the user,
 # 2026-10-15): README.txt opens with a notice. PREVIEW=OFF leaves it out.
 if(NOT DEFINED PREVIEW)
@@ -320,13 +307,74 @@ endif()
 
 configure_file("${SOURCE_DIR}/assets/dist/README.txt.in" "${stage}/README.txt" @ONLY NEWLINE_STYLE ${newline})
 
-set(sourceZip "${stage}/source/flipSID-${version}-src.zip")
-execute_process(COMMAND "${GIT_EXECUTABLE}" archive --format=zip "--prefix=flipSID-${version}/"
-        -o "${sourceZip}" "${tree}"
-    WORKING_DIRECTORY "${SOURCE_DIR}" RESULT_VARIABLE result)
+# The source zip: the repo as git archive makes it, with every lib/ clone at its pin in
+# lib/, so it configures and builds offline as a checkout does after lib/fetch_externals.
+# The same for every platform, so it isn't named by one. Text as it is in the repos (LF),
+# whatever the host's core.autocrlf: the lib/cmake patches and hashes expect it. No
+# submodules: the libsidplayfp and miniaudio ones aren't checked out or built.
+function(archive_into repo prefix treeish)
+    set(tar "${OUT_DIR}/${sourceName}.tar")
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${repo}" -c core.autocrlf=false archive
+            --format=tar "--prefix=${prefix}" -o "${tar}" "${treeish}"
+        RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "package_release: git archive of ${repo} failed")
+    endif()
+    # Quiet: on Windows it warns about each symbolic link it skips, made below.
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${tar}"
+        WORKING_DIRECTORY "${OUT_DIR}" RESULT_VARIABLE result
+        OUTPUT_VARIABLE log ERROR_VARIABLE log)
+    file(REMOVE "${tar}")
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "package_release: unpacking the archive of ${repo} failed\n${log}")
+    endif()
+    # cmake -E tar leaves symbolic links out of a zip (libusb's README.md -> README), and
+    # can't make them on Windows without a privilege: each becomes a copy of its file.
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${repo}" ls-tree -r "${treeish}"
+        OUTPUT_VARIABLE entries RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "package_release: git ls-tree of ${repo} failed")
+    endif()
+    string(REGEX MATCHALL "120000 blob [0-9a-f]+\t[^\n]+" links "${entries}")
+    foreach(link IN LISTS links)
+        string(REGEX REPLACE "^120000 blob ([0-9a-f]+)\t(.*)$" "\\1;\\2" fields "${link}")
+        list(GET fields 0 blob)
+        list(GET fields 1 path)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${repo}" cat-file blob "${blob}"
+            OUTPUT_VARIABLE target)
+        get_filename_component(linkDir "${OUT_DIR}/${prefix}${path}" DIRECTORY)
+        set(linkPath "${OUT_DIR}/${prefix}${path}")
+        file(REMOVE "${linkPath}")
+        if(NOT EXISTS "${linkDir}/${target}" OR IS_DIRECTORY "${linkDir}/${target}")
+            message(FATAL_ERROR "package_release: ${repo}'s link ${path} -> ${target} isn't a file")
+        endif()
+        file(COPY_FILE "${linkDir}/${target}" "${linkPath}")
+    endforeach()
+endfunction()
+archive_into("${SOURCE_DIR}" "${sourceName}/" "${tree}")
+set(sourceClones "")
+foreach(clone IN LISTS clones)
+    set(cloneDir "${SOURCE_DIR}/lib/${clone}")
+    if(NOT EXISTS "${cloneDir}/.git")
+        continue()
+    endif()
+    # The clones are never edited (CLAUDE.md); one that is wouldn't be the built source.
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${cloneDir}" status --porcelain
+            --untracked-files=no --ignore-submodules
+        OUTPUT_VARIABLE cloneChanges OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT cloneChanges STREQUAL "" AND NOT ALLOW_DIRTY)
+        message(FATAL_ERROR "package_release: lib/${clone} has changes; its source in the "
+                            "zip would be its pinned commit, not what was built.\n${cloneChanges}")
+    endif()
+    archive_into("${cloneDir}" "${sourceName}/lib/${clone}/" HEAD)
+    list(APPEND sourceClones "${clone}")
+endforeach()
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${sourceZip}" --format=zip "${sourceName}"
+    WORKING_DIRECTORY "${OUT_DIR}" RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
-    message(FATAL_ERROR "package_release: git archive failed")
+    message(FATAL_ERROR "package_release: making ${sourceZip} failed")
 endif()
+file(REMOVE_RECURSE "${sourceStage}")
 
 # --- The zip ---------------------------------------------------------------------------
 
@@ -349,23 +397,13 @@ if(NOT result EQUAL 0)
 endif()
 file(REMOVE_RECURSE "${symbolsStage}")
 
-foreach(out IN ITEMS "${zip}" "${symbolsZip}")
+foreach(out IN ITEMS "${zip}" "${symbolsZip}" "${sourceZip}")
     file(SHA256 "${out}" outSha)
     get_filename_component(outName "${out}" NAME)
     file(WRITE "${out}.sha256" "${outSha}  ${outName}\n")
+    file(SIZE "${out}" outBytes)
+    message(STATUS "package_release: ${out}, ${outBytes} bytes, sha256 ${outSha}")
 endforeach()
-file(SHA256 "${zip}" sha)
-file(SIZE "${zip}" zipBytes)
-file(SIZE "${sourceZip}" sourceBytes)
-file(GLOB libZips "${stage}/source/libraries/*.zip")
-set(libBytes 0)
-foreach(libZip IN LISTS libZips)
-    file(SIZE "${libZip}" bytes)
-    math(EXPR libBytes "${libBytes} + ${bytes}")
-endforeach()
-message(STATUS "package_release: ${zip}")
-file(SIZE "${symbolsZip}" symbolsBytes)
-message(STATUS "package_release:   ${zipBytes} bytes (in it flipSID's source zip ${sourceBytes}, "
-               "the libraries' ${libBytes}), sha256 ${sha}")
-message(STATUS "package_release: ${symbolsZip}, ${symbolsBytes} bytes: the package with the "
-               "symbols (keep it; not for users)")
+list(JOIN sourceClones ", " sourceClones)
+message(STATUS "package_release: the -symbols zip is the package with the symbols (keep it; "
+               "not for users); the -source zip has the repo and lib/: ${sourceClones}")
