@@ -477,11 +477,21 @@ recording feature (§8) will need.
     opens the log folder. A handler of our own (a minidump on Windows, a backtrace in the
     log elsewhere) is #360.
   - **First start on an unsigned build** (user decision, 2026-10-15): README.txt says
-    what to do. macOS: "is damaged" means the missing signature (the bundle has only the
-    linker's ad-hoc signature, no `_CodeSignature` seal), and `xattr -cr flipSID.app`
-    clears it; "can't check it for malicious software" takes Privacy & Security > Open
-    Anyway. Windows: SmartScreen's "More info" > "Run anyway". Which message a tester
-    sees wasn't tried here (it needs a downloaded, quarantined copy).
+    what to do. macOS: Apple "could not verify" it takes Privacy & Security > Open
+    Anyway; "is damaged" (a broken seal) takes `xattr -cr flipSID.app`. Windows:
+    SmartScreen's "More info" > "Run anyway". The dialogs themselves weren't seen here
+    (they need a downloaded copy); `spctl` rejects a quarantined copy, as expected.
+  - **The macOS signature** (2026-10-15): the build's ad-hoc `codesign` of the
+    executable seals the whole bundle, but only when the app links: a theme or ROM
+    copied in by a later build breaks the seal (checked: "a sealed resource is missing
+    or invalid"), and a downloaded app with a broken seal is "damaged". The packager
+    signs the staged `flipSID.app` again, ad-hoc, and fails unless
+    `codesign --verify --deep --strict` passes; the UUIDs still match the `.dSYM`.
+    Ad-hoc or a self-signed certificate only changes which warning a tester sees, not
+    whether there is one: only a Developer ID certificate (Apple Developer Program, as
+    an individual) with notarisation opens without Open Anyway. A self-signed one
+    would keep macOS's permissions (e.g. local network) across updates, which ad-hoc
+    (identified by its hash) doesn't. Which to get is the user's. **[OPEN]**
   - **`licenses/`**: each shipped library's own license file (SDL3, Dear ImGui, ImPlot,
     miniaudio, yyjson, libebur128, libsidplayfp, libresidfp, resid-fp 0.1.1,
     libarchive, liblzma, libusb except on macOS) and the two embedded fonts, with an
@@ -497,7 +507,12 @@ recording feature (§8) will need.
     universal binary (x86_64 and arm64) of 10,765,800 bytes, about 5.4 MB an
     architecture, twice the single-architecture size budget by design; no libusb symbols
     in it (IOKit, §7.3); five theme folders; `--version` ran.
-  - Not yet: the Linux package (written, not run), signing and notarising,
+  - macOS, 2026-10-15 (`dbc4a88`): `release.sh` with the tests took 413 s; the zip
+    5,698,919 bytes, `-symbols` 39,185,040, `-source` 44,197,219. Unpacked with
+    `ditto` (as Finder does): sealed, `codesign --verify --deep --strict` passes,
+    `--version` runs, the `.dSYM` UUIDs match both slices. The source zip, unpacked,
+    built the `release` preset and passed its tests.
+  - Not yet: the Linux package (written, not run), Developer ID signing and notarising,
     an installer, a DMG or AppImage, and the CI using the script (its `dist/` lacks
     `roms/` and `themes/`).
   Already in M1:
@@ -7611,6 +7626,10 @@ most worth a look. Each names the section with the details.
 - Set `FLIPSID_TEST_REALTIME=0` in the CI jobs? Hosted runners are shared, and the one
   unexplained test failure under load was probably a real-time check (§2.2). **[OPEN]**
 - macOS bundle id `com.dahliazone.flipsid` (§2.2). **[PROPOSED]**
+- Signing: packages are ad-hoc signed (macOS) and unsigned (Windows), so testers click
+  through a warning once. A Developer ID with notarisation (macOS) or a code-signing
+  certificate (Windows) would remove it; which, if any, and when (§2.2, "The macOS
+  signature"). **[OPEN]**
 
 **UI**
 

@@ -128,6 +128,19 @@ if(PLATFORM MATCHES "^macos")
         message(FATAL_ERROR "package_release: no ${appDir}/flipSID.app: build the preset first")
     endif()
     file(COPY "${appDir}/flipSID.app" DESTINATION "${stage}")
+    # The build's signature seals the bundle only when the app links: a theme or ROM the
+    # build copied in later breaks the seal, and macOS calls a downloaded app with a
+    # broken seal "damaged". Sealed again here, ad-hoc (no identity: DESIGN §2.2), and
+    # checked. Signing keeps LC_UUID, so the .dSYM still matches.
+    execute_process(COMMAND codesign --force --sign - "${stage}/flipSID.app"
+        RESULT_VARIABLE result OUTPUT_VARIABLE log ERROR_VARIABLE log)
+    if(result EQUAL 0)
+        execute_process(COMMAND codesign --verify --deep --strict "${stage}/flipSID.app"
+            RESULT_VARIABLE result OUTPUT_VARIABLE log ERROR_VARIABLE log)
+    endif()
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "package_release: signing flipSID.app failed\n${log}")
+    endif()
     set(appName "flipSID.app")
     set(appLine "  flipSID.app       the app, with the C64 ROMs and the themes inside it\n")
     set(contents "")

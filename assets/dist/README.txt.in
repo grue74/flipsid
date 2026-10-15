@@ -20,14 +20,13 @@ Getting started
 flipSID isn't signed by Apple or Microsoft yet, so the system warns
 about it the first time:
 
-  macOS     If it says flipSID "is damaged and can't be opened", that is
-            the missing signature, not a broken download. Open Terminal,
-            type  xattr -cr  and a space, drag flipSID.app onto the
-            window (that types its path), press Return, and open the app
-            again. If it says instead that Apple can't check it for
-            malicious software, open System Settings > Privacy &
-            Security and click "Open Anyway" beside the note about
-            flipSID.
+  macOS     If it says Apple could not verify flipSID is free of
+            malware, click Done, open System Settings > Privacy &
+            Security, click "Open Anyway" beside the note about flipSID
+            and confirm. If it says flipSID "is damaged and can't be
+            opened" instead, open Terminal, type  xattr -cr  and a space,
+            drag flipSID.app onto the window (that types its path),
+            press Return, and open the app again.
   Windows   If SmartScreen says "Windows protected your PC", click
             "More info", then "Run anyway".
 
