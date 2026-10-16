@@ -6481,6 +6481,7 @@ test on the hardware with the checklist steps named above.
 | #342 | F: HardSID row: socket labels `<chip> (Socket <n>)`, a Debug window, the test result after the state ("The row since #342"; added 2026-10-12, not in the totals below; priority and hours as in TimeOnTrack) | – | – | #334 | yes |
 | #329 | F: Named SIDs as override targets ("The Output tab as built", "Planned for #329"; the socket preferences for multi-SID tunes went to #334; added 2026-10-11, not in the totals below; priority, hours and blockers as in TimeOnTrack) | – | – | #309 | yes |
 | #314 | F: HardSID setup on Linux (udev) and Windows (Zadig); libusb notice (#243) | p2 | 5 | #291, #262 | yes |
+| #361 | F: HardSID 4U on Windows: timer resolution, no-driver hint, sleep and wake (found by reading the code, 2026-10-16: Windows rounds the 2 ms scheduler and poll waits up to about 15.6 ms without `timeBeginPeriod(1)`; a unit without WinUSB fails as "the system refused to open the unit" instead of naming Zadig; `src/platform` power is a stub off macOS. Unverified on hardware; added 2026-10-16, not in the totals below) | p1 | 8 | – | yes |
 
 - **First note from the probe**: libusb 4 + codec 6 + transport 6 + sequences 2 +
   #261 8 = **26 h**.
