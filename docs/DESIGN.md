@@ -6588,6 +6588,11 @@ that is the HardSID's own from one that is flipSID's.
   **[OPEN]**
 - **USB SID output**: a HardSID 4U as an output device, beside the Ultimates (#261,
   #262, §7.3).
+- **Network SID Device output** (#362, user request 2026-10-20) **[OPEN]**: play to a
+  NetSID server (the JSidplay2 / ACID64 protocol, TCP 6581: JSidDevice, SID-Device,
+  idunSID, SidPi) as another output device beside the Ultimates and USB SID devices.
+  Whether to add it, and whether flipSID should also be a server, are undecided.
+  Protocol notes and gotchas: [network-sid-device.md](network-sid-device.md).
 - **Assembly64 search and download**, an idea only (no task) **[OPEN]**: its API
   (`hackerswithstyle.se/leet`) wants a `client-id` header that the server checks against
   a list of known clients (seen in Phosphor's source, 2026-10-10, which sends another
