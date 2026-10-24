@@ -160,6 +160,7 @@ struct DefaultProfile {
 struct Commands {
     bool openFile = false; // show the open-file dialog
     bool importPlaylist = false; // show the dialog for playlist files (.m3u) to import
+    bool reloadPlaylists = false; // read the playlists folder again (#366)
     // Write a playlist as an .m3u file, after asking where (DESIGN §4.4, #317).
     struct ExportPlaylist {
         std::string playlist;   // its id; empty: the Playlist panel's open one

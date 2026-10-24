@@ -718,6 +718,11 @@ void MainWindow::drawMenuBar(Commands& commands)
         }
         ImGui::SetItemTooltip("Make playlists from .m3u files; they can be dropped on the window too");
         exportPlaylistMenu({}, true, commands);
+        if (ImGui::MenuItem("Reload Playlists from Disk")) {
+            commands.reloadPlaylists = true;
+        }
+        ImGui::SetItemTooltip("Read the playlists folder again: files added, changed or removed outside "
+                              "flipSID");
         if (ImGui::MenuItem("Close Playlist Tab", widgets::shortcutLabel('W'), false,
                             !playlist_.activePlaylist().empty())) {
             closeFrontPlaylist();
@@ -775,7 +780,7 @@ void MainWindow::drawMenuBar(Commands& commands)
         if (ImGui::MenuItem("Open Playlists Folder")) {
             commands.openPlaylistsFolder = true;
         }
-        ImGui::SetItemTooltip("A playlist file is read when flipSID starts");
+        ImGui::SetItemTooltip("A playlist file is read when flipSID starts, and with File > Reload Playlists from Disk");
         if (ImGui::MenuItem("Open Log Folder")) {
             commands.openLogFolder = true;
         }

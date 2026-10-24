@@ -115,19 +115,8 @@ void App::loadPlaylists(const std::string& prefDir)
         PlaylistSlot slot;
         slot.id = id;
         slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / fileio::pathFromUtf8(id + ".json"));
-        PlaylistStore::Status status{};
-        PlaylistRead read = slot.store->load(&status);
-        const std::string name = fileio::utf8FromPath(slot.store->path());
-        if (status == PlaylistStore::Status::Corrupt) {
-            logWarn("playlists: %s isn't a playlist; it's kept as an empty one", name.c_str());
-        } else if (status == PlaylistStore::Status::Unreadable) {
-            logWarn("playlists: %s can't be read; not saving it this session", name.c_str());
-        }
-        for (const std::string& note : read.notes) {
-            logWarn("playlists: %s: %s", id.c_str(), note.c_str());
-        }
-        slot.saved = read.playlist;
-        slot.playlist = std::make_shared<const Playlist>(std::move(read.playlist));
+        slot.saved = readPlaylistFile(*slot.store);
+        slot.playlist = std::make_shared<const Playlist>(slot.saved);
         playlists_.push_back(std::move(slot));
     }
     logInfo("playlists: %zu in %s", playlists_.size(), fileio::utf8FromPath(playlistsFolder_).c_str());
@@ -171,6 +160,117 @@ void App::loadPlaylists(const std::string& prefDir)
     }
     mainWindow_.playlistPanel().setOpenPlaylists(std::move(open), current(settings_.activePlaylist));
     expandWholeEntries();
+}
+
+Playlist App::readPlaylistFile(PlaylistStore& store)
+{
+    PlaylistStore::Status status{};
+    PlaylistRead read = store.load(&status);
+    const std::string name = fileio::utf8FromPath(store.path());
+    if (status == PlaylistStore::Status::Corrupt) {
+        logWarn("playlists: %s isn't a playlist; it's kept as an empty one", name.c_str());
+    } else if (status == PlaylistStore::Status::Unreadable) {
+        logWarn("playlists: %s can't be read; not saving it this session", name.c_str());
+    }
+    for (const std::string& note : read.notes) {
+        logWarn("playlists: %s: %s", name.c_str(), note.c_str());
+    }
+    return std::move(read.playlist);
+}
+
+void App::reloadPlaylists()
+{
+    if (playlistsFolder_.empty()) {
+        return;
+    }
+    std::size_t added = 0;
+    std::size_t changed = 0;
+    std::size_t removed = 0;
+    // Gone: a file that was there (one made this session but not saved yet has none).
+    for (auto it = playlists_.begin(); it != playlists_.end();) {
+        std::error_code error;
+        const bool saved = it->saved.name != "\x01";
+        if (it->store && saved && !std::filesystem::exists(it->store->path(), error)) {
+            logInfo("playlists: \"%s\" (%s) is gone from the folder", it->playlist->name.c_str(),
+                    fileio::utf8FromPath(it->store->path().filename()).c_str());
+            if (playingPlaylist_ == it->id) {
+                // What plays goes on, but nothing follows it.
+                playingEntry_.reset();
+                playingPlaylist_.clear();
+            }
+            mainWindow_.playlistPanel().closePlaylist(it->id);
+            it = playlists_.erase(it);
+            ++removed;
+        } else {
+            ++it;
+        }
+    }
+    // Changed: what the file has isn't what was last read or written. This session's
+    // edits that weren't saved yet stay when the file is as it was.
+    for (PlaylistSlot& slot : playlists_) {
+        std::error_code error;
+        if (!slot.store || !std::filesystem::exists(slot.store->path(), error)) {
+            continue;
+        }
+        Playlist onDisk = readPlaylistFile(*slot.store);
+        if (onDisk == slot.saved) {
+            continue;
+        }
+        logInfo("playlists: \"%s\" changed on disk: read again, %zu entries", onDisk.name.c_str(),
+                onDisk.entries.size());
+        const auto oldOf = matchEntries(*slot.playlist, onDisk);
+        slot.saved = onDisk;
+        changePlaylist(slot.id, std::move(onDisk), oldOf);
+        ++changed;
+    }
+    // New: files no playlist has.
+    for (const std::string& id : playlistIdsIn(playlistsFolder_)) {
+        const bool known = id == ui::likedPlaylistId || std::ranges::any_of(playlists_, [&](const PlaylistSlot& slot) {
+            return fileIdOf(slot) == id;
+        });
+        if (known) {
+            continue;
+        }
+        PlaylistSlot slot;
+        // Its file's name, unless a renamed playlist still has that id this session.
+        slot.id = id;
+        for (int n = 2; slotOf(slot.id) != nullptr; ++n) {
+            slot.id = id + "#" + std::to_string(n);
+        }
+        slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / fileio::pathFromUtf8(id + ".json"));
+        slot.saved = readPlaylistFile(*slot.store);
+        slot.playlist = std::make_shared<const Playlist>(slot.saved);
+        logInfo("playlists: \"%s\" (%s.json) is new in the folder, %zu entries", slot.playlist->name.c_str(),
+                id.c_str(), slot.playlist->entries.size());
+        const std::string newId = slot.id;
+        playlists_.push_back(std::move(slot));
+        expandWholeEntries(newId);
+        ++added;
+    }
+    const bool likedChangedOnDisk = reloadLiked();
+    logInfo("playlists: reloaded from disk: %zu new, %zu changed, %zu gone%s", added, changed, removed,
+            likedChangedOnDisk ? ", Liked Songs changed" : "");
+    std::string notice = "Playlists reloaded";
+    if (added + changed + removed == 0 && !likedChangedOnDisk) {
+        notice += ": nothing had changed.";
+    } else {
+        std::string parts;
+        const auto part = [&](std::size_t n, const char* what) {
+            if (n != 0) {
+                parts += (parts.empty() ? "" : ", ") + std::to_string(n) + " " + what;
+            }
+        };
+        part(added, "new");
+        part(changed, "changed");
+        part(removed, "gone");
+        if (likedChangedOnDisk) {
+            parts += parts.empty() ? "Liked Songs changed" : ", Liked Songs changed";
+        }
+        notice += ": " + parts + ".";
+    }
+    showTimedNotice(std::move(notice));
+    settingsChanged();
+    scheduler_.requestFrame();
 }
 
 std::string App::fileIdOf(const PlaylistSlot& slot)
@@ -589,6 +689,9 @@ void App::removeEntries(const std::string& id, const std::vector<std::size_t>& r
 
 void App::applyPlaylistCommands(const ui::Commands& c)
 {
+    if (c.reloadPlaylists) {
+        reloadPlaylists();
+    }
     if (c.newPlaylist) {
         createPlaylist(c.newPlaylist->name, c.newPlaylist->entries, true);
     }

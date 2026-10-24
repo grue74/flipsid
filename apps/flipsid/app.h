@@ -253,6 +253,14 @@ private:
         Playlist saved; // what the file has
     };
     void loadPlaylists(const std::string& prefDir);
+    // A playlist's file, read; what couldn't be used is logged.
+    static Playlist readPlaylistFile(PlaylistStore& store);
+    // Reload Playlists from Disk (#366): files added to the folder become playlists, ones
+    // removed close (what plays from one plays on with nothing after), changed ones are
+    // read again, and Liked Songs' file too.
+    void reloadPlaylists();
+    // Liked Songs' file read again when it changed on disk. Returns whether it had.
+    bool reloadLiked();
     // The name of the playlist's file without ".json" (#363): its id when it was read,
     // until a rename renames the file. What settings keep, for the next start.
     static std::string fileIdOf(const PlaylistSlot& slot);
@@ -688,7 +696,8 @@ private:
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
     // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), renameplaylist:<name>
-    // (the tab in front, as Rename… would), output (the Output
+    // (the tab in front, as Rename… would), reloadplaylists (File > Reload Playlists from
+    // Disk), output (the Output
     // panel to the front), ultimate:on / ultimate:off (every Ultimate device's checkbox),
     // usbsid:on / usbsid:off (every USB SID entry's, which claims or lets go of the unit),
     // usbsid:check (the first entry's Test: a status read), usbsid:test:<n> (a tone on its

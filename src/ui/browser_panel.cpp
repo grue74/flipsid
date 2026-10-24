@@ -1143,6 +1143,9 @@ void BrowserPanel::drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, 
         if (ImGui::MenuItem("New Playlist")) {
             commands.askNewPlaylist = std::vector<PlaylistEntry>{};
         }
+        if (ImGui::MenuItem("Reload Playlists from Disk")) {
+            commands.reloadPlaylists = true;
+        }
         ImGui::EndPopup();
     }
 }

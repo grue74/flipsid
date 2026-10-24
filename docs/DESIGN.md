@@ -2690,7 +2690,7 @@ Asked for by the user; the details below are **[PROPOSED]**.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
   debug actions.
 
-#### Playlist file names (user request 2026-10-24; #363 built 2026-10-24)
+#### Playlist file names (user request 2026-10-24; #363, #366 built 2026-10-24)
 
 Found when the user copied a friend's playlist into `playlists/`: it loaded (it's read at
 start), but as "Playlist", and nothing in the app imports a `.json`. What was asked for
@@ -2723,7 +2723,11 @@ and what's planned:
   2026-10-24), but they follow it.
 - **Reload Playlists from Disk** (#366), in the File menu and the Playlists folder's
   menu: new files appear, removed ones go (their tabs close, and a playing one plays to
-  its end with nothing after), and changed ones are read again.
+  its end with nothing after), and changed ones are read again, Liked Songs' too. A file
+  is changed when what it holds isn't what flipSID last read or wrote; then the file
+  wins over this session's edits not saved yet (#367 will ask instead). A note in the
+  status bar says what changed. Debug action `reloadplaylists`; `renameplaylist:<name>`
+  renames the tab in front.
 - **Changes made outside flipSID** (#367): the size, time and hash of what was last read
   or written are kept. Before a save, and when the window gets focus, a changed file
   gets a bar on its playlist with three options: Save Anyway, Use the File, or Merge

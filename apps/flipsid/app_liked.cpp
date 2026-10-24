@@ -76,6 +76,31 @@ void App::loadLiked(const std::string& prefDir)
     liked_ = std::make_shared<const LikedSongs>(std::move(read.liked));
 }
 
+bool App::reloadLiked()
+{
+    if (!likedStore_) {
+        return false;
+    }
+    std::error_code error;
+    LikedSongs onDisk;
+    if (std::filesystem::exists(likedStore_->path(), error)) {
+        LikedSongsRead read = likedStore_->load();
+        for (const std::string& note : read.notes) {
+            logWarn("liked songs: %s", note.c_str());
+        }
+        onDisk = std::move(read.liked);
+    }
+    if (onDisk == savedLiked_) {
+        return false;
+    }
+    logInfo("liked songs: changed on disk: read again, %zu", onDisk.songs().size());
+    const auto was = likedPlaylist();
+    savedLiked_ = onDisk;
+    liked_ = std::make_shared<const LikedSongs>(std::move(onDisk));
+    likedChanged(was);
+    return true;
+}
+
 void App::saveLiked()
 {
     if (!likedStore_ || *liked_ == savedLiked_) {

@@ -1717,6 +1717,8 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
+    } else if (action == "reloadplaylists") {
+        commands.reloadPlaylists = true;
     } else if (action.starts_with("renameplaylist:")) {
         // The tab in front, as its Rename… would.
         commands.renamePlaylist =
