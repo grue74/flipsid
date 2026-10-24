@@ -298,6 +298,14 @@ struct Commands {
         std::vector<PlaylistEntry> entries;
     };
     std::optional<NewPlaylist> newPlaylist;
+    // The bar on a playlist whose file changed outside flipSID while it has changes here
+    // too (#367): which of its buttons.
+    struct OutsideChange {
+        enum class Choice { SaveAnyway, UseFile, Merge };
+        std::string playlist;
+        Choice choice = Choice::SaveAnyway;
+    };
+    std::optional<OutsideChange> outsideChange;
     struct RenamePlaylist {
         std::string playlist;
         std::string name;

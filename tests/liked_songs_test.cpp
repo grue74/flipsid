@@ -222,4 +222,27 @@ TEST_CASE("liked.json: the store")
     CHECK(readText(broken.badCopyPath()) == "{oops");
 }
 
+TEST_CASE("liked.json: changed outside and here too, merged from what both had (#367)")
+{
+    LikedSongs base;
+    base.like(song('a', 1));
+    base.like(song('b', 1));
+    base.like(song('c', 1)); // c, b, a
+
+    LikedSongs ours = base;
+    ours.unlike(song('b', 1).md5, 1);
+    ours.like(song('d', 1)); // d, c, a
+
+    LikedSongs theirs = base;
+    theirs.unlike(song('a', 1).md5, 1);
+    theirs.like(song('e', 1)); // e, c, b
+
+    const LikedSongs merged = mergeLikedSongs(base, ours, theirs);
+    REQUIRE(merged.songs().size() == 3);
+    CHECK(merged.songs()[0].md5 == song('d', 1).md5);
+    CHECK(merged.songs()[1].md5 == song('e', 1).md5);
+    CHECK(merged.songs()[2].md5 == song('c', 1).md5);
+    CHECK(mergeLikedSongs(base, base, theirs) == theirs);
+}
+
 } // namespace flipsid

@@ -73,6 +73,7 @@ void App::loadLiked(const std::string& prefDir)
     }
     // Moved: saved in a playlist's form at once, so it can be shared as one.
     savedLiked_ = moved ? LikedSongs{} : read.liked;
+    likedStamp_ = stampOf(likedStore_->path());
     liked_ = std::make_shared<const LikedSongs>(std::move(read.liked));
 }
 
@@ -90,9 +91,11 @@ bool App::reloadLiked()
         }
         onDisk = std::move(read.liked);
     }
-    if (onDisk == savedLiked_) {
+    likedStamp_ = stampOf(likedStore_->path());
+    if (onDisk == savedLiked_ && !likedTheirs_) {
         return false;
     }
+    likedTheirs_.reset();
     logInfo("liked songs: changed on disk: read again, %zu", onDisk.songs().size());
     const auto was = likedPlaylist();
     savedLiked_ = onDisk;
@@ -101,9 +104,62 @@ bool App::reloadLiked()
     return true;
 }
 
+bool App::checkLikedFile()
+{
+    if (!likedStore_ || likedTheirs_) {
+        return false;
+    }
+    const auto stamp = stampOf(likedStore_->path());
+    if (stamp == likedStamp_ || (!stamp && !likedStamp_)) {
+        return false;
+    }
+    LikedSongs onDisk;
+    if (stamp) {
+        LikedSongsRead read = likedStore_->load();
+        onDisk = std::move(read.liked);
+    }
+    likedStamp_ = stamp;
+    if (onDisk == savedLiked_) {
+        return false;
+    }
+    if (*liked_ == savedLiked_) {
+        logInfo("liked songs: changed outside flipSID: read again, %zu", onDisk.songs().size());
+        const auto was = likedPlaylist();
+        savedLiked_ = onDisk;
+        liked_ = std::make_shared<const LikedSongs>(std::move(onDisk));
+        likedChanged(was);
+    } else {
+        logWarn("liked songs: changed outside flipSID while there are likes here; asking");
+        likedTheirs_ = std::move(onDisk);
+        mainWindow_.playlistPanel().openPlaylist(std::string(ui::likedPlaylistId));
+    }
+    scheduler_.requestFrame();
+    return true;
+}
+
 void App::saveLiked()
 {
     if (!likedStore_ || *liked_ == savedLiked_) {
+        return;
+    }
+    // Not over a file changed outside flipSID (#367): the user is asked first.
+    if (!likedTheirs_) {
+        checkLikedFile();
+    }
+    if (likedTheirs_) {
+        if (quitting_ && !playlistsFolder_.empty()) {
+            // Kept beside it, as a playlist (a liked songs file is one).
+            const std::string copy = uniquePlaylistFileStem(
+                "Liked Songs (unsaved)", [&](const std::string& folded) { return playlistIdTaken(folded, nullptr); });
+            const std::filesystem::path file = playlistsFolder_ / fileio::pathFromUtf8(copy + ".json");
+            std::string error;
+            if (fileio::writeFileAtomically(file, serializeLikedSongs(*liked_), error)) {
+                logWarn("liked songs: changed outside flipSID and not decided on: this session's kept as "
+                        "the playlist %s.json", copy.c_str());
+            } else {
+                logError("liked songs: couldn't keep this session's as %s.json: %s", copy.c_str(), error.c_str());
+            }
+        }
         return;
     }
     std::string error;
@@ -111,6 +167,7 @@ void App::saveLiked()
     std::filesystem::create_directories(likedStore_->path().parent_path(), made);
     if (likedStore_->save(*liked_, error)) {
         savedLiked_ = *liked_;
+        likedStamp_ = stampOf(likedStore_->path());
         logInfo("liked songs: saved, %zu", liked_->songs().size());
     } else {
         // Tried again with the next change; the songs stay liked meanwhile.

@@ -531,6 +531,74 @@ std::vector<std::size_t> duplicateRows(const Playlist& playlist)
     return rows;
 }
 
+std::vector<std::optional<std::size_t>> matchEntries(const Playlist& was, const Playlist& now)
+{
+    std::vector<std::optional<std::size_t>> oldOf(now.entries.size());
+    std::vector<bool> taken(was.entries.size(), false);
+    for (std::size_t i = 0; i < now.entries.size(); ++i) {
+        for (std::size_t j = 0; j < was.entries.size(); ++j) {
+            if (!taken[j] && was.entries[j].md5 == now.entries[i].md5 &&
+                was.entries[j].subtune == now.entries[i].subtune) {
+                oldOf[i] = j;
+                taken[j] = true;
+                break;
+            }
+        }
+    }
+    return oldOf;
+}
+
+Playlist mergePlaylists(const Playlist& base, const Playlist& ours, const Playlist& theirs)
+{
+    const auto oursFrom = matchEntries(base, ours);
+    const auto theirsFrom = matchEntries(base, theirs);
+    // Base entry -> ours that kept it.
+    std::vector<std::optional<std::size_t>> oursOf(base.entries.size());
+    for (std::size_t i = 0; i < oursFrom.size(); ++i) {
+        if (oursFrom[i]) {
+            oursOf[*oursFrom[i]] = i;
+        }
+    }
+    // What both added, the same tune and subtune: once, as the file has it.
+    Playlist addedByUs;
+    std::vector<std::size_t> addedRows;
+    for (std::size_t i = 0; i < ours.entries.size(); ++i) {
+        if (!oursFrom[i]) {
+            addedByUs.entries.push_back(ours.entries[i]);
+            addedRows.push_back(i);
+        }
+    }
+    Playlist addedByThem;
+    for (std::size_t i = 0; i < theirs.entries.size(); ++i) {
+        if (!theirsFrom[i]) {
+            addedByThem.entries.push_back(theirs.entries[i]);
+        }
+    }
+    const auto bothAdded = matchEntries(addedByThem, addedByUs);
+
+    Playlist merged;
+    merged.name = ours.name != base.name ? ours.name : theirs.name;
+    for (std::size_t i = 0; i < theirs.entries.size(); ++i) {
+        const PlaylistEntry& entry = theirs.entries[i];
+        if (const auto b = theirsFrom[i]) {
+            const auto o = oursOf[*b];
+            if (!o) {
+                continue; // removed here
+            }
+            // Changed here (and maybe there too): this session's.
+            merged.entries.push_back(ours.entries[*o] != base.entries[*b] ? ours.entries[*o] : entry);
+        } else {
+            merged.entries.push_back(entry);
+        }
+    }
+    for (std::size_t k = 0; k < addedByUs.entries.size(); ++k) {
+        if (!bothAdded[k]) {
+            merged.entries.push_back(addedByUs.entries[k]);
+        }
+    }
+    return merged;
+}
+
 std::string newPlaylistId(std::span<const std::string> taken)
 {
     static std::mt19937 random{std::random_device{}()};

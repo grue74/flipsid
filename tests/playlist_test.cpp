@@ -430,4 +430,41 @@ TEST_CASE("play order: an edit while shuffled keeps the round, and new entries p
     CHECK(std::ranges::equal(plain.order(), std::vector<std::size_t>{0, 1, 2, 3}));
 }
 
+TEST_CASE("playlists: a file changed outside and here too is merged from what both had (#367)")
+{
+    Playlist base;
+    base.name = "Party";
+    base.entries = {entry('a', 1), entry('b', 1), entry('c', 1), entry('d', 1)};
+
+    Playlist ours = base;
+    ours.entries.erase(ours.entries.begin() + 1); // b removed here
+    ours.entries[1].lengthMs = 60000;             // c changed here
+    ours.entries.push_back(entry('e', 1));       // e added here
+    ours.entries.push_back(entry('f', 1));       // f added on both sides
+
+    Playlist theirs = base;
+    theirs.name = "Party!";                        // renamed there
+    theirs.entries.erase(theirs.entries.begin() + 3); // d removed there
+    theirs.entries.insert(theirs.entries.begin(), entry('7', 1)); // 7 added there
+    theirs.entries[3].chip = 8580;                 // c changed there too: ours wins
+    theirs.entries.push_back(entry('f', 1));
+
+    const Playlist merged = mergePlaylists(base, ours, theirs);
+    CHECK(merged.name == "Party!");
+    REQUIRE(merged.entries.size() == 5);
+    CHECK(merged.entries[0].md5 == entry('7', 1).md5);
+    CHECK(merged.entries[1].md5 == entry('a', 1).md5);
+    CHECK(merged.entries[2].md5 == entry('c', 1).md5);
+    CHECK(merged.entries[2].lengthMs == 60000u);
+    CHECK(merged.entries[2].chip == 0);
+    CHECK(merged.entries[3].md5 == entry('f', 1).md5);
+    CHECK(merged.entries[4].md5 == entry('e', 1).md5);
+
+    // Renamed here: this session's name.
+    ours.name = "Mine";
+    CHECK(mergePlaylists(base, ours, theirs).name == "Mine");
+    // Nothing changed here: the file's.
+    CHECK(mergePlaylists(base, base, theirs) == theirs);
+}
+
 } // namespace flipsid

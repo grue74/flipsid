@@ -124,6 +124,8 @@ private:
     void drawTabBar(PlaylistSides& sides, Commands& commands);
     void drawTabMenu(const PlaylistItem& item, Commands& commands);
     void drawRenameAndDelete(Commands& commands);
+    // Its file changed outside flipSID with changes here too (#367): which to keep.
+    void drawOutsideBar(const PlaylistItem& item, Commands& commands);
     // Tunes or rows dropped on another playlist (its tab): added, or copied (moved with
     // Shift).
     void acceptOnPlaylist(const std::string& id, Commands& commands);

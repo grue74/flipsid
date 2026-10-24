@@ -162,6 +162,26 @@ bool LikedSongs::unlike(const library::Md5& md5, std::uint32_t subtune)
     return true;
 }
 
+LikedSongs mergeLikedSongs(const LikedSongs& base, const LikedSongs& ours, const LikedSongs& theirs)
+{
+    LikedSongs merged;
+    for (const LikedSong& song : theirs.songs_) {
+        if (base.contains(song.md5, song.subtune) && !ours.contains(song.md5, song.subtune)) {
+            continue; // unliked here
+        }
+        merged.songs_.push_back(song);
+    }
+    // Liked here: on top, in this session's order.
+    std::vector<LikedSong> liked;
+    for (const LikedSong& song : ours.songs_) {
+        if (!base.contains(song.md5, song.subtune) && !merged.contains(song.md5, song.subtune)) {
+            liked.push_back(song);
+        }
+    }
+    merged.songs_.insert(merged.songs_.begin(), liked.begin(), liked.end());
+    return merged;
+}
+
 bool parseLikedSongs(std::string_view text, LikedSongsRead& read)
 {
     read = LikedSongsRead{};

@@ -98,6 +98,17 @@ std::vector<std::size_t> duplicateRows(const Playlist& playlist);
 // Removes the entries at `rows` (any order).
 void removeEntries(Playlist& playlist, std::span<const std::size_t> rows);
 
+// For each entry of `now`, the entry of `was` it is (the first not taken yet with the same
+// tune and subtune); nullopt for one that `was` doesn't have.
+std::vector<std::optional<std::size_t>> matchEntries(const Playlist& was, const Playlist& now);
+
+// A playlist file changed outside flipSID while this session changed it too (#367): both
+// sets of changes, from `base`, what both last agreed on (what was last read or written).
+// The file's (`theirs`) entries in its order, without those this session removed, an
+// entry this session changed in its form (a length, a chip); then this session's added
+// entries. The name is this session's when it renamed it, else the file's.
+Playlist mergePlaylists(const Playlist& base, const Playlist& ours, const Playlist& theirs);
+
 // A playlist id of before 2026-10-24, and the one used without a settings directory: 8
 // random lowercase hex digits ("3f09a1c2"), not among `taken`.
 std::string newPlaylistId(std::span<const std::string> taken = {});

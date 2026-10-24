@@ -116,6 +116,10 @@ inline constexpr std::string_view likedPlaylistId = "liked";
 struct PlaylistItem {
     std::string id;
     std::shared_ptr<const Playlist> playlist;
+    // Its file changed (or was removed) outside flipSID while it has changes here too
+    // (#367): the Playlist panel shows a bar to choose what's kept.
+    enum class Outside { None, Changed, Removed };
+    Outside outside = Outside::None;
     bool liked() const { return id == likedPlaylistId; }
 };
 

@@ -71,8 +71,14 @@ public:
     bool operator==(const LikedSongs&) const = default;
 
 private:
+    friend LikedSongs mergeLikedSongs(const LikedSongs&, const LikedSongs&, const LikedSongs&);
     std::vector<LikedSong> songs_;
 };
+
+// liked.json changed outside flipSID while this session liked or unliked songs too
+// (#367): both sets of changes, from `base` (what was last read or written). The file's
+// songs in its order, without those unliked here, then those liked here on top.
+LikedSongs mergeLikedSongs(const LikedSongs& base, const LikedSongs& ours, const LikedSongs& theirs);
 
 inline constexpr int likedSongsSchemaVersion = 1;
 inline constexpr const char* likedSongsName = "Liked Songs";

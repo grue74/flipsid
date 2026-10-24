@@ -2690,7 +2690,7 @@ Asked for by the user; the details below are **[PROPOSED]**.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
   debug actions.
 
-#### Playlist file names (user request 2026-10-24; #363, #366 built 2026-10-24)
+#### Playlist file names (user request 2026-10-24; #363, #366, #367 built 2026-10-24)
 
 Found when the user copied a friend's playlist into `playlists/`: it loaded (it's read at
 start), but as "Playlist", and nothing in the app imports a `.json`. What was asked for
@@ -2728,11 +2728,26 @@ and what's planned:
   wins over this session's edits not saved yet (#367 will ask instead). A note in the
   status bar says what changed. Debug action `reloadplaylists`; `renameplaylist:<name>`
   renames the tab in front.
-- **Changes made outside flipSID** (#367): the size, time and hash of what was last read
-  or written are kept. Before a save, and when the window gets focus, a changed file
-  gets a bar on its playlist with three options: Save Anyway, Use the File, or Merge
-  (both sets of entries, without duplicate MD5 + subtune). Nothing is written to it
-  until one is chosen.
+- **Changes made outside flipSID** (#367, built 2026-10-24): the size and time of each
+  file as last read or written are kept. Before a save, and when the window gets focus,
+  a file whose size or time differs is read and compared with what flipSID last read or
+  wrote (a touched file is no change). Then **[PROPOSED]**, decided while the user was
+  away:
+  - No changes here (the usual case, since a change is saved after 1 s): the file is
+    read again without a question, and a note says so. A removed file closes its
+    playlist; a new file in the folder becomes a playlist (on focus).
+  - Changes here too: the playlist's tab opens with a bar: **Save Anyway** (this
+    session's over the file's), **Use the File**, or **Merge**. Removed: **Keep It** or
+    **Remove It**. Nothing is written to the file until one is chosen.
+  - Merge is three-way, from what both last had (`mergePlaylists()`): the file's entries
+    in its order, without those removed here; an entry changed here (a length, a chip)
+    is this session's; then the entries added here; an entry added on both sides once.
+    The name is this session's if it was renamed here. Liked Songs' merge is the file's
+    likes without those unliked here, with those liked here on top.
+  - Quitting without choosing: this session's playlist is kept beside the file as
+    "<name> (unsaved).json" (Liked Songs': "Liked Songs (unsaved).json", which loads as
+    a playlist). Nothing is lost.
+  - Debug actions: `checkplaylists` (as focus), `outside:save|file|merge`.
 - **Import and export of flipSID's own `.json`** (#365): Import Playlist… and drops
   take `.json` too, as a new playlist (a new file and unique name, opened in a tab) like
   an M3U import. Export Playlist gets "As flipSID Playlist (.json)…", the lossless one,
@@ -7980,6 +7995,9 @@ didn't decide, all **[PROPOSED]**:
 - HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
   **[OPEN]**
 - STIL covers and artists in lists, menus and while playing (#376, §4.4). **[OPEN]**
+- Playlist files changed outside flipSID (#367, §4.4 "Playlist file names"): read again
+  without asking when there are no changes here; the bar's three choices only when both
+  changed; an undecided one kept as "<name> (unsaved).json" at quit. **[PROPOSED]**
 - Smart playlists (#263, §8): wanted (user decision, 2026-10-08), now that search has
   filters. How a smart playlist looks and is edited so that it's understandable is
   still to design. **[OPEN]**

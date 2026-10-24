@@ -159,7 +159,9 @@ ui::LibraryView App::libraryView()
     view.playingList = playingList_;
     // Liked Songs first, then the user's by name.
     if (liked_) {
-        view.playlists.push_back(ui::PlaylistItem{std::string(ui::likedPlaylistId), likedPlaylist()});
+        view.playlists.push_back(ui::PlaylistItem{std::string(ui::likedPlaylistId), likedPlaylist(),
+                                                  likedTheirs_ ? ui::PlaylistItem::Outside::Changed
+                                                               : ui::PlaylistItem::Outside::None});
     }
     std::vector<const PlaylistSlot*> sorted;
     for (const PlaylistSlot& slot : playlists_) {
@@ -173,7 +175,10 @@ ui::LibraryView App::libraryView()
         return lower(a->playlist->name) < lower(b->playlist->name);
     });
     for (const PlaylistSlot* slot : sorted) {
-        view.playlists.push_back(ui::PlaylistItem{slot->id, slot->playlist});
+        view.playlists.push_back(ui::PlaylistItem{slot->id, slot->playlist,
+                                                  slot->gone    ? ui::PlaylistItem::Outside::Removed
+                                                  : slot->theirs ? ui::PlaylistItem::Outside::Changed
+                                                                 : ui::PlaylistItem::Outside::None});
     }
     view.playingPlaylist = playingPlaylist_;
     view.profiles = profiles_;

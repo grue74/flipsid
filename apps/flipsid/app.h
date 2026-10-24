@@ -246,11 +246,25 @@ private:
     // Playlists (app_playlist.cpp, DESIGN §4.4): playlists/<id>.json, loaded with the
     // settings and saved with them; the panel's edits; playing them. Liked Songs is one
     // too, made from liked_ (its id is ui::likedPlaylistId).
+    // A file as it was last read or written: when its size or time differs, it may have
+    // been changed outside flipSID (#367).
+    struct FileStamp {
+        std::uintmax_t size = 0;
+        std::filesystem::file_time_type time{};
+        bool operator==(const FileStamp&) const = default;
+    };
+    static std::optional<FileStamp> stampOf(const std::filesystem::path& file); // nullopt: none
     struct PlaylistSlot {
         std::string id;
         std::unique_ptr<PlaylistStore> store; // null without a settings directory
         std::shared_ptr<const Playlist> playlist = std::make_shared<const Playlist>();
         Playlist saved; // what the file has
+        std::optional<FileStamp> stamp; // of the file, when it was last read or written
+        // Changed outside flipSID while there are changes here too (#367): what the file
+        // has now, or `gone` when it was removed. Nothing is written to it until the user
+        // picks one of the bar's choices.
+        std::optional<Playlist> theirs;
+        bool gone = false;
     };
     void loadPlaylists(const std::string& prefDir);
     // A playlist's file, read; what couldn't be used is logged.
@@ -261,6 +275,15 @@ private:
     void reloadPlaylists();
     // Liked Songs' file read again when it changed on disk. Returns whether it had.
     bool reloadLiked();
+    // Files changed outside flipSID (#367), looked for when the window gets focus and
+    // before a save: one without changes here is read again; one with changes here too
+    // gets a bar on its playlist (theirs/gone) and its tab opens. New files are added on
+    // focus. Returns whether anything changed.
+    bool checkPlaylistFiles(bool newFiles);
+    enum class Outside { Same, Read, Asked, Gone };
+    Outside checkPlaylistFile(PlaylistSlot& slot);
+    bool checkLikedFile();
+    void resolveOutsideChange(const ui::Commands::OutsideChange& choice);
     // The name of the playlist's file without ".json" (#363): its id when it was read,
     // until a rename renames the file. What settings keep, for the next start.
     static std::string fileIdOf(const PlaylistSlot& slot);
@@ -656,6 +679,9 @@ private:
     bool advanceSubtunes_ = true;
     std::vector<std::string> droppedFiles_; // a drop's files, until it's complete
     LikedSongs savedLiked_; // what the file has
+    std::optional<FileStamp> likedStamp_;       // of its file, as last read or written
+    std::optional<LikedSongs> likedTheirs_;     // changed outside with changes here (#367)
+    bool quitting_ = false; // the last save: a playlist still asked about is kept as a copy
 
     std::unique_ptr<ProfileStore> profileStore_; // null without a settings directory
     std::unique_ptr<TuneOverridesStore> tuneOverridesStore_; // likewise
@@ -697,7 +723,8 @@ private:
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
     // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), renameplaylist:<name>
     // (the tab in front, as Rename… would), reloadplaylists (File > Reload Playlists from
-    // Disk), output (the Output
+    // Disk), checkplaylists (as the window getting focus does), outside:save /
+    // outside:file / outside:merge (the tab in front's bar about its file), output (the Output
     // panel to the front), ultimate:on / ultimate:off (every Ultimate device's checkbox),
     // usbsid:on / usbsid:off (every USB SID entry's, which claims or lets go of the unit),
     // usbsid:check (the first entry's Test: a status read), usbsid:test:<n> (a tone on its

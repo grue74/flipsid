@@ -526,6 +526,7 @@ int App::run(const CommandLine& commandLine)
     library_.reset();
     browserFilter_.reset();
     notePanels();
+    quitting_ = true;
     saveSettings();
     stopAudio();
     releaseSidOut();
@@ -1190,6 +1191,8 @@ void App::handleEvent(const SDL_Event& event)
         if (hvscWindow_.isOpen()) {
             probeHvsc();
         }
+        // Or from an editor, a sync tool or a friend's file copied in (#367).
+        checkPlaylistFiles(true);
         break;
 
     default:
@@ -1719,6 +1722,15 @@ void App::runDebugAction()
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
     } else if (action == "reloadplaylists") {
         commands.reloadPlaylists = true;
+    } else if (action == "checkplaylists") {
+        checkPlaylistFiles(true); // as the window getting focus does
+    } else if (action.starts_with("outside:")) {
+        // The tab in front's bar: outside:save, outside:file or outside:merge.
+        using Choice = ui::Commands::OutsideChange::Choice;
+        const std::string which = action.substr(8);
+        commands.outsideChange = ui::Commands::OutsideChange{
+            mainWindow_.playlistPanel().activePlaylist(),
+            which == "file" ? Choice::UseFile : which == "merge" ? Choice::Merge : Choice::SaveAnyway};
     } else if (action.starts_with("renameplaylist:")) {
         // The tab in front, as its Rename… would.
         commands.renamePlaylist =

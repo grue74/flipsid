@@ -52,29 +52,6 @@ constexpr std::uintmax_t maxPlaylistBytes = 4 * 1024 * 1024;
 
 } // namespace
 
-namespace {
-
-// For each entry of `now`, its place in `was` (the first not taken yet, by tune and
-// subtune): how Liked Songs' entries are followed through a like or an unlike.
-std::vector<std::optional<std::size_t>> matchEntries(const Playlist& was, const Playlist& now)
-{
-    std::vector<std::optional<std::size_t>> oldOf(now.entries.size());
-    std::vector<bool> taken(was.entries.size(), false);
-    for (std::size_t i = 0; i < now.entries.size(); ++i) {
-        for (std::size_t j = 0; j < was.entries.size(); ++j) {
-            if (!taken[j] && was.entries[j].md5 == now.entries[i].md5 &&
-                was.entries[j].subtune == now.entries[i].subtune) {
-                oldOf[i] = j;
-                taken[j] = true;
-                break;
-            }
-        }
-    }
-    return oldOf;
-}
-
-} // namespace
-
 void App::loadPlaylists(const std::string& prefDir)
 {
     if (prefDir.empty()) {
@@ -116,6 +93,7 @@ void App::loadPlaylists(const std::string& prefDir)
         slot.id = id;
         slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / fileio::pathFromUtf8(id + ".json"));
         slot.saved = readPlaylistFile(*slot.store);
+        slot.stamp = stampOf(slot.store->path());
         slot.playlist = std::make_shared<const Playlist>(slot.saved);
         playlists_.push_back(std::move(slot));
     }
@@ -160,6 +138,189 @@ void App::loadPlaylists(const std::string& prefDir)
     }
     mainWindow_.playlistPanel().setOpenPlaylists(std::move(open), current(settings_.activePlaylist));
     expandWholeEntries();
+}
+
+std::optional<App::FileStamp> App::stampOf(const std::filesystem::path& file)
+{
+    std::error_code error;
+    const auto size = std::filesystem::file_size(file, error);
+    if (error) {
+        return std::nullopt;
+    }
+    const auto time = std::filesystem::last_write_time(file, error);
+    if (error) {
+        return std::nullopt;
+    }
+    return FileStamp{size, time};
+}
+
+App::Outside App::checkPlaylistFile(PlaylistSlot& slot)
+{
+    if (!slot.store || slot.theirs || slot.gone) {
+        return Outside::Same;
+    }
+    const auto stamp = stampOf(slot.store->path());
+    if (stamp == slot.stamp) {
+        return Outside::Same;
+    }
+    const bool edited = *slot.playlist != slot.saved;
+    if (!stamp) {
+        if (!slot.stamp) {
+            return Outside::Same; // never saved yet
+        }
+        if (!edited) {
+            return Outside::Gone;
+        }
+        slot.gone = true;
+    } else {
+        Playlist onDisk = readPlaylistFile(*slot.store);
+        slot.stamp = stamp;
+        if (onDisk == slot.saved) {
+            return Outside::Same; // touched, or saved again as it was
+        }
+        if (!edited) {
+            logInfo("playlists: \"%s\" changed outside flipSID: read again, %zu entries", onDisk.name.c_str(),
+                    onDisk.entries.size());
+            const auto oldOf = matchEntries(*slot.playlist, onDisk);
+            slot.saved = onDisk;
+            changePlaylist(slot.id, std::move(onDisk), oldOf);
+            return Outside::Read;
+        }
+        slot.theirs = std::move(onDisk);
+    }
+    logWarn("playlists: \"%s\" was %s outside flipSID while it has changes here; asking", slot.playlist->name.c_str(),
+            slot.gone ? "removed" : "changed");
+    mainWindow_.playlistPanel().openPlaylist(slot.id);
+    scheduler_.requestFrame();
+    return Outside::Asked;
+}
+
+bool App::checkPlaylistFiles(bool newFiles)
+{
+    if (playlistsFolder_.empty()) {
+        return false;
+    }
+    std::size_t read = 0;
+    std::size_t asked = 0;
+    std::size_t removed = 0;
+    for (auto it = playlists_.begin(); it != playlists_.end();) {
+        switch (checkPlaylistFile(*it)) {
+        case Outside::Same:
+            break;
+        case Outside::Read:
+            ++read;
+            break;
+        case Outside::Asked:
+            ++asked;
+            break;
+        case Outside::Gone:
+            logInfo("playlists: \"%s\" was removed outside flipSID", it->playlist->name.c_str());
+            if (playingPlaylist_ == it->id) {
+                playingEntry_.reset();
+                playingPlaylist_.clear();
+            }
+            mainWindow_.playlistPanel().closePlaylist(it->id);
+            it = playlists_.erase(it);
+            ++removed;
+            continue;
+        }
+        ++it;
+    }
+    std::size_t added = 0;
+    for (const std::string& id : newFiles ? playlistIdsIn(playlistsFolder_) : std::vector<std::string>()) {
+        const bool known = id == ui::likedPlaylistId || std::ranges::any_of(playlists_, [&](const PlaylistSlot& slot) {
+            return fileIdOf(slot) == id;
+        });
+        if (known || id.ends_with(".renaming")) {
+            continue;
+        }
+        PlaylistSlot slot;
+        slot.id = id;
+        for (int n = 2; slotOf(slot.id) != nullptr; ++n) {
+            slot.id = id + "#" + std::to_string(n);
+        }
+        slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / fileio::pathFromUtf8(id + ".json"));
+        slot.saved = readPlaylistFile(*slot.store);
+        slot.stamp = stampOf(slot.store->path());
+        slot.playlist = std::make_shared<const Playlist>(slot.saved);
+        logInfo("playlists: \"%s\" (%s.json) was added outside flipSID, %zu entries", slot.playlist->name.c_str(),
+                id.c_str(), slot.playlist->entries.size());
+        const std::string newId = slot.id;
+        playlists_.push_back(std::move(slot));
+        expandWholeEntries(newId);
+        ++added;
+    }
+    const bool liked = checkLikedFile();
+    if (read + asked + removed + added == 0 && !liked) {
+        return false;
+    }
+    std::string parts;
+    const auto part = [&](std::size_t n, const char* what) {
+        if (n != 0) {
+            parts += (parts.empty() ? "" : ", ") + std::to_string(n) + " " + what;
+        }
+    };
+    part(added, "added");
+    part(read + (liked && !likedTheirs_ ? 1 : 0), "read again");
+    part(removed, "removed");
+    part(asked + (likedTheirs_ ? 1 : 0), "to decide on");
+    showTimedNotice("Playlists changed outside flipSID: " + parts + ".");
+    settingsChanged();
+    scheduler_.requestFrame();
+    return true;
+}
+
+void App::resolveOutsideChange(const ui::Commands::OutsideChange& c)
+{
+    using Choice = ui::Commands::OutsideChange::Choice;
+    const char* what = c.choice == Choice::SaveAnyway ? "this session's kept"
+                       : c.choice == Choice::UseFile  ? "the file's used"
+                                                      : "both merged";
+    if (c.playlist == ui::likedPlaylistId) {
+        if (!likedTheirs_) {
+            return;
+        }
+        LikedSongs theirs = std::move(*likedTheirs_);
+        likedTheirs_.reset();
+        const auto was = likedPlaylist();
+        if (c.choice == Choice::UseFile) {
+            liked_ = std::make_shared<const LikedSongs>(theirs);
+        } else if (c.choice == Choice::Merge) {
+            liked_ = std::make_shared<const LikedSongs>(mergeLikedSongs(savedLiked_, *liked_, theirs));
+        }
+        savedLiked_ = std::move(theirs); // what the file has: anything else is saved
+        likedChanged(was);
+        logInfo("liked songs: changed outside flipSID: %s", what);
+    } else if (PlaylistSlot* slot = slotOf(c.playlist); slot != nullptr && (slot->theirs || slot->gone)) {
+        logInfo("playlists: \"%s\" changed outside flipSID: %s", slot->playlist->name.c_str(), what);
+        if (slot->gone) {
+            slot->gone = false;
+            if (c.choice == Choice::UseFile) {
+                // Removed there: removed here too.
+                ui::Commands remove;
+                remove.deletePlaylist = slot->id;
+                applyPlaylistCommands(remove);
+                return;
+            }
+            slot->saved.name = "\x01"; // saved again
+            slot->stamp.reset();
+        } else {
+            Playlist theirs = std::move(*slot->theirs);
+            slot->theirs.reset();
+            const Playlist base = slot->saved;
+            slot->saved = theirs;
+            if (c.choice == Choice::UseFile) {
+                const auto oldOf = matchEntries(*slot->playlist, theirs);
+                changePlaylist(slot->id, std::move(theirs), oldOf);
+            } else if (c.choice == Choice::Merge) {
+                Playlist merged = mergePlaylists(base, *slot->playlist, theirs);
+                const auto oldOf = matchEntries(*slot->playlist, merged);
+                changePlaylist(slot->id, std::move(merged), oldOf);
+            }
+        }
+    }
+    settingsChanged();
+    scheduler_.requestFrame();
 }
 
 Playlist App::readPlaylistFile(PlaylistStore& store)
@@ -213,9 +374,12 @@ void App::reloadPlaylists()
             continue;
         }
         Playlist onDisk = readPlaylistFile(*slot.store);
-        if (onDisk == slot.saved) {
+        slot.stamp = stampOf(slot.store->path());
+        slot.gone = false;
+        if (onDisk == slot.saved && !slot.theirs) {
             continue;
         }
+        slot.theirs.reset();
         logInfo("playlists: \"%s\" changed on disk: read again, %zu entries", onDisk.name.c_str(),
                 onDisk.entries.size());
         const auto oldOf = matchEntries(*slot.playlist, onDisk);
@@ -239,6 +403,7 @@ void App::reloadPlaylists()
         }
         slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / fileio::pathFromUtf8(id + ".json"));
         slot.saved = readPlaylistFile(*slot.store);
+        slot.stamp = stampOf(slot.store->path());
         slot.playlist = std::make_shared<const Playlist>(slot.saved);
         logInfo("playlists: \"%s\" (%s.json) is new in the folder, %zu entries", slot.playlist->name.c_str(),
                 id.c_str(), slot.playlist->entries.size());
@@ -248,6 +413,7 @@ void App::reloadPlaylists()
         ++added;
     }
     const bool likedChangedOnDisk = reloadLiked();
+    likedTheirs_.reset();
     logInfo("playlists: reloaded from disk: %zu new, %zu changed, %zu gone%s", added, changed, removed,
             likedChangedOnDisk ? ", Liked Songs changed" : "");
     std::string notice = "Playlists reloaded";
@@ -313,6 +479,7 @@ bool App::renameFile(PlaylistSlot& slot)
         return false;
     }
     logInfo("playlists: %s.json renamed %s.json", now.c_str(), wanted.c_str());
+    slot.stamp = stampOf(slot.store->path());
     return true;
 }
 
@@ -458,11 +625,34 @@ void App::savePlaylists()
         if (!slot.store || *slot.playlist == slot.saved) {
             continue;
         }
+        // Not over a file changed outside flipSID (#367): the user is asked first.
+        if (!slot.theirs && !slot.gone) {
+            checkPlaylistFile(slot);
+        }
+        if (slot.theirs || slot.gone) {
+            if (quitting_) {
+                // Never asked: this session's playlist is kept beside the file, as a copy.
+                const std::string copy = uniquePlaylistFileStem(
+                    slot.playlist->name + " (unsaved)",
+                    [&](const std::string& folded) { return playlistIdTaken(folded, nullptr); });
+                PlaylistStore store(playlistsFolder_ / fileio::pathFromUtf8(copy + ".json"));
+                std::string error;
+                if (store.save(*slot.playlist, error)) {
+                    logWarn("playlists: \"%s\" changed outside flipSID and wasn't decided on: this "
+                            "session's kept as %s.json", slot.playlist->name.c_str(), copy.c_str());
+                } else {
+                    logError("playlists: couldn't keep \"%s\" as %s.json: %s", slot.playlist->name.c_str(),
+                             copy.c_str(), error.c_str());
+                }
+            }
+            continue;
+        }
         std::string error;
         std::error_code made;
         std::filesystem::create_directories(playlistsFolder_, made);
         if (slot.store->save(*slot.playlist, error)) {
             slot.saved = *slot.playlist;
+            slot.stamp = stampOf(slot.store->path());
             logInfo("playlists: saved \"%s\", %zu entries", slot.playlist->name.c_str(),
                     slot.playlist->entries.size());
         } else {
@@ -691,6 +881,9 @@ void App::applyPlaylistCommands(const ui::Commands& c)
 {
     if (c.reloadPlaylists) {
         reloadPlaylists();
+    }
+    if (c.outsideChange) {
+        resolveOutsideChange(*c.outsideChange);
     }
     if (c.newPlaylist) {
         createPlaylist(c.newPlaylist->name, c.newPlaylist->entries, true);

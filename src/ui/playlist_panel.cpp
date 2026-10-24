@@ -12,6 +12,7 @@
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/search_format.h>
+#include <flipsid/ui/theme.h>
 #include <flipsid/ui/tune_details.h>
 
 #include <imgui.h>
@@ -264,6 +265,41 @@ std::optional<std::size_t> PlaylistPanel::dropPlace(float x, float y) const
         }
     }
     return playlist_->entries.size(); // below the rows
+}
+
+void PlaylistPanel::drawOutsideBar(const PlaylistItem& item, Commands& commands)
+{
+    using Choice = Commands::OutsideChange::Choice;
+    const bool removed = item.outside == PlaylistItem::Outside::Removed;
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(themeColor(Color::Warning), "%s",
+                       removed ? "This playlist's file was removed outside flipSID, and it has changes here "
+                                 "too. Nothing is saved until you choose."
+                               : "This playlist's file was changed outside flipSID, and it has changes here "
+                                 "too. Nothing is saved until you choose.");
+    ImGui::PopTextWrapPos();
+    const auto choose = [&](Choice choice) {
+        commands.outsideChange = Commands::OutsideChange{item.id, choice};
+    };
+    if (ImGui::Button(removed ? "Keep It" : "Save Anyway")) {
+        choose(Choice::SaveAnyway);
+    }
+    ImGui::SetItemTooltip(removed ? "Save this playlist again, as it is here"
+                                  : "Write this playlist as it is here over the file's changes");
+    ImGui::SameLine();
+    if (ImGui::Button(removed ? "Remove It" : "Use the File")) {
+        choose(Choice::UseFile);
+    }
+    ImGui::SetItemTooltip(removed ? "Remove it here too" : "Read the file, leaving out the changes made here");
+    if (!removed) {
+        ImGui::SameLine();
+        if (ImGui::Button("Merge")) {
+            choose(Choice::Merge);
+        }
+        ImGui::SetItemTooltip("Keep the changes made in both: the file's order, without what was removed "
+                              "here, with what was added here at the end");
+    }
+    ImGui::Separator();
 }
 
 void PlaylistPanel::askHowToAdd(std::vector<WholeTune> tunes, std::optional<std::size_t> before,
@@ -1387,6 +1423,10 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         drawHowToAdd(commands);
         ImGui::End();
         return;
+    }
+    if (const PlaylistItem* item = library.findPlaylist(active_);
+        item != nullptr && item->outside != PlaylistItem::Outside::None) {
+        drawOutsideBar(*item, commands);
     }
     if (!playlist_->entries.empty()) {
         ImGui::SetNextItemWidth(-FLT_MIN);
