@@ -297,4 +297,18 @@ TEST_CASE("liked songs: several liked at once keep their order (#372), at a plac
     CHECK(order(moved) == "abc");
 }
 
+TEST_CASE("liked songs: a colour marker, kept in the file (#368)")
+{
+    LikedSongs liked;
+    liked.like(song('a', 1));
+    CHECK(liked.setMarker(song('a', 1).md5, 1, "green"));
+    CHECK_FALSE(liked.setMarker(song('a', 1).md5, 1, "green"));
+    CHECK_FALSE(liked.setMarker(song('b', 1).md5, 1, "green")); // not liked
+    LikedSongsRead read;
+    REQUIRE(parseLikedSongs(serializeLikedSongs(liked), read));
+    CHECK(read.liked.songs()[0].marker == "green");
+    CHECK(liked.setMarker(song('a', 1).md5, 1, ""));
+    CHECK_FALSE(contains(serializeLikedSongs(liked), "marker"));
+}
+
 } // namespace flipsid

@@ -533,4 +533,27 @@ TEST_CASE("playlists: where listening stopped is found again after edits (#371)"
     CHECK_FALSE(findEntryNear(playlist, entry('e', 1).md5, 1, 0)); // removed
 }
 
+TEST_CASE("playlist: an entry's colour marker is kept, in the file and an .m3u's line (#368)")
+{
+    Playlist playlist;
+    playlist.entries = {entry('a', 1), entry('b', 2)};
+    playlist.entries[1].marker = "yellow";
+    const std::string text = serializePlaylist(playlist);
+    CHECK(contains(text, "\"marker\": \"yellow\""));
+    PlaylistRead read;
+    REQUIRE(parsePlaylist(text, read));
+    CHECK(read.notes.empty());
+    CHECK(read.playlist == playlist);
+    CHECK(read.playlist.entries[0].marker.empty());
+
+    // A colour a newer flipSID has stays as it is.
+    PlaylistRead newer;
+    REQUIRE(parsePlaylist(R"({"schema": 1, "entries": [{"md5": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "marker": "teal"}]})", newer));
+    CHECK(newer.playlist.entries[0].marker == "teal");
+
+    const auto again = parseM3uEntryJson(m3uEntryJson(playlist.entries[1]));
+    REQUIRE(again);
+    CHECK(again->marker == "yellow");
+}
+
 } // namespace flipsid

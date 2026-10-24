@@ -22,7 +22,8 @@
 //                    "file": "/Users/me/C64Music/MUSICIANS/H/...",
 //                    "title": "Commando", "author": "Rob Hubbard",
 //                    "lengthMs": 83500,                           (absent: the tune's own)
-//                    "chip": "8580", "profile": "<id>" } ] }      (absent: the tune's own)
+//                    "chip": "8580", "profile": "<id>",         (absent: the tune's own)
+//                    "marker": "yellow" } ] }                    (absent: none)
 // "chip" and "profile" are the entry's own too (#158): the chip it's played as (that
 // chip's default profile), or one profile.
 // "lengthMs" is the entry's own length (#320): how long it plays in this playlist,
@@ -66,6 +67,8 @@ struct PlaylistEntry {
     // 0: as its header says), or with one profile (its id; empty: none). A profile wins.
     std::uint16_t chip = 0;
     std::string profile;
+    // Its colour marker (#368): one of markerColors' names; empty for none.
+    std::string marker;
     // Members this version doesn't know, as compact JSON with sorted keys; empty for none.
     std::string extra;
 
@@ -143,6 +146,10 @@ std::string uniquePlaylistName(std::string_view wanted, std::span<const std::str
 // empty for 0. And back: 0 for anything else.
 std::string_view chipOverrideName(std::uint16_t chip);
 std::uint16_t chipOverrideFromName(std::string_view name);
+
+// The colours an entry can be marked with (#368), by the names files keep. One marker per
+// entry; the UI picks the colours from the theme.
+inline constexpr const char* markerColors[] = {"red", "orange", "yellow", "green", "blue", "purple"};
 
 inline constexpr int playlistSchemaVersion = 1;
 // An entry's own length: 1 ms to 24 h (the default length's limit).

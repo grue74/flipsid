@@ -250,6 +250,13 @@ struct Commands {
         std::vector<std::size_t> rows;
     };
     std::optional<PlaylistRows> removeFromPlaylist;
+    // Colour markers (#368): set on these rows (empty marker: cleared).
+    struct SetMarker {
+        std::string playlist;
+        std::vector<std::size_t> rows;
+        std::string marker;
+    };
+    std::optional<SetMarker> setMarker;
     struct PlaylistMove {
         std::string playlist;
         std::vector<std::size_t> rows;

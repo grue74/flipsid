@@ -37,6 +37,13 @@ enum class Color : std::uint8_t {
     CurveChip,      // the measured chip the inline graph shows
     CurveOther,     // other measured chips
     CurveMarker,    // the cutoff marker
+    // The colour markers of playlist entries (#368), in markerColors' order.
+    MarkerRed,
+    MarkerOrange,
+    MarkerYellow,
+    MarkerGreen,
+    MarkerBlue,
+    MarkerPurple,
     Count
 };
 

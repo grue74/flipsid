@@ -112,6 +112,15 @@ ImVec4 playingColor();
 // The playing row's mark, ▶, centred in the gap a list leaves before its name (a tree
 // row's arrow space, Search's gutter), so the name doesn't move. `y` is the line's top.
 void drawPlayMark(float left, float width, float y);
+// A colour marker's colour (#368, playlist.h's markerColors), from the theme; nullopt for a
+// name this version doesn't have.
+std::optional<ImU32> markerColor(std::string_view name);
+// Its dot, centred in a slot `width` wide at (left, y), a text line high.
+void drawMarkerDot(float left, float width, float y, ImU32 color);
+// Marker ▸: the colours with their dots, and No Marker. Returns the one picked ("" for
+// none); `current` is ticked.
+std::optional<std::string> markerMenu(std::string_view current);
+
 // Where listening stopped in a playlist (#371): the play mark's outline, dim.
 void drawStoppedMark(float left, float width, float y);
 

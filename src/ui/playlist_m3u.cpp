@@ -161,6 +161,7 @@ M3uImport entriesFromM3u(const M3u& m3u, const library::LibraryIndex* index,
             tune->entry.lengthMs = carried->lengthMs;
             tune->entry.chip = carried->chip;
             tune->entry.profile = carried->profile;
+            tune->entry.marker = carried->marker;
             tune->entry.extra = carried->extra;
         }
         result.entries.push_back(std::move(tune->entry));

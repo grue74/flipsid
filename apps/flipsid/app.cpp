@@ -1745,6 +1745,12 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
+    } else if (action.starts_with("marker:")) {
+        // marker:<row>:<colour> (empty: none), on the tab in front's row (from 0).
+        const std::size_t colon = action.find(':', 7);
+        commands.setMarker = ui::Commands::SetMarker{
+            mainWindow_.playlistPanel().activePlaylist(), {std::strtoull(action.c_str() + 7, nullptr, 10)},
+            colon == std::string::npos ? std::string() : action.substr(colon + 1)};
     } else if (action.starts_with("removeentry:")) {
         // A row of the tab in front (from 0), as Remove would.
         commands.removeFromPlaylist = ui::Commands::PlaylistRows{

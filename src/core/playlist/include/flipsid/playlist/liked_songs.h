@@ -13,7 +13,8 @@
 //     "entries": [ { "md5": "<32 hex digits>", "subtune": 3,
 //                    "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",   (HVSC's, or absent)
 //                    "file": "/Users/me/C64Music/MUSICIANS/H/...",       (the local file)
-//                    "liked": "2026-10-03T08:20:00Z" } ] }
+//                    "liked": "2026-10-03T08:20:00Z",
+//                    "marker": "yellow" } ] }                      (absent: none, #368)
 // Before 2026-10-24 the list was "songs", which is still read. Read forgivingly, like
 // settings.json; members this version doesn't know are kept with their song.
 //
@@ -41,6 +42,7 @@ struct LikedSong {
     std::string hvscPath;      // "/MUSICIANS/..."; empty when the tune wasn't in the library
     std::string file;          // the local file, UTF-8; empty when unknown
     std::int64_t likedAt = 0;  // seconds since 1970-01-01 UTC
+    std::string marker;        // its colour marker (#368, playlist.h's markerColors); empty: none
     // Members this version doesn't know, as compact JSON with sorted keys; empty for none.
     std::string extra;
 
@@ -68,6 +70,8 @@ public:
     std::size_t likeAll(std::vector<LikedSong> songs, std::optional<std::size_t> before = std::nullopt);
     // Returns whether it was liked.
     bool unlike(const library::Md5& md5, std::uint32_t subtune);
+    // Sets a song's colour marker (#368); empty clears it. Returns whether it changed.
+    bool setMarker(const library::Md5& md5, std::uint32_t subtune, const std::string& marker);
     // Moves the songs at `rows` (any order, no duplicates) in front of song `before`
     // (songs().size(): to the end), as moveEntries() does a playlist's: the order is the
     // user's, and a new like still goes first.

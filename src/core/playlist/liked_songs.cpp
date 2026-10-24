@@ -55,6 +55,9 @@ void writeKnown(json::Writer& writer, const LikedSong& song)
         writer.string("file", song.file);
     }
     writer.string("liked", isoUtc(song.likedAt));
+    if (!song.marker.empty()) {
+        writer.string("marker", song.marker);
+    }
 }
 
 } // namespace
@@ -194,6 +197,18 @@ void LikedSongs::move(std::span<const std::size_t> rows, std::size_t before)
     songs_ = std::move(moved);
 }
 
+bool LikedSongs::setMarker(const library::Md5& md5, std::uint32_t subtune, const std::string& marker)
+{
+    const auto it = std::ranges::find_if(songs_, [&](const LikedSong& s) {
+        return s.md5 == md5 && s.subtune == subtune;
+    });
+    if (it == songs_.end() || it->marker == marker) {
+        return false;
+    }
+    it->marker = marker;
+    return true;
+}
+
 bool LikedSongs::unlike(const library::Md5& md5, std::uint32_t subtune)
 {
     const auto it = std::ranges::find_if(songs_, [&](const LikedSong& s) {
@@ -258,6 +273,7 @@ bool parseLikedSongs(std::string_view text, LikedSongsRead& read)
         LikedSong all;
         all.hvscPath = "/";
         all.file = "/";
+        all.marker = "-";
         writeKnown(writer, all);
     }
 
@@ -305,6 +321,9 @@ bool parseLikedSongs(std::string_view text, LikedSongsRead& read)
             } else {
                 reader.note("liked", "expected a time such as 2026-10-03T08:20:00Z");
             }
+        }
+        if (const auto marker = reader.string("marker")) {
+            song.marker = *marker;
         }
         if (yyjson_mut_val* extra = json::missingMembers(known.get(), value, knownSong)) {
             song.extra = json::writeCompact(json::sortedCopy(known.get(), extra));

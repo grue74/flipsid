@@ -50,6 +50,9 @@ void writeKnown(json::Writer& writer, const PlaylistEntry& entry)
     if (!entry.profile.empty()) {
         writer.string("profile", entry.profile);
     }
+    if (!entry.marker.empty()) {
+        writer.string("marker", entry.marker);
+    }
 }
 
 // One entry from its JSON object; nullopt (noted) without a usable MD5.
@@ -67,6 +70,7 @@ std::optional<PlaylistEntry> readEntry(yyjson_val* value, const std::string& pat
         all.lengthMs = 1;
         all.chip = 6581;
         all.profile = "-";
+        all.marker = "-";
         writeKnown(writer, all);
     }
     const json::Reader reader(value, path, &notes);
@@ -112,6 +116,9 @@ std::optional<PlaylistEntry> readEntry(yyjson_val* value, const std::string& pat
     }
     if (const auto profile = reader.string("profile")) {
         entry.profile = *profile;
+    }
+    if (const auto marker = reader.string("marker")) {
+        entry.marker = *marker; // a colour this version doesn't have stays, unshown
     }
     if (yyjson_mut_val* extra = json::missingMembers(known.get(), value, knownEntry)) {
         entry.extra = json::writeCompact(json::sortedCopy(known.get(), extra));
@@ -311,6 +318,7 @@ std::string m3uEntryJson(const PlaylistEntry& entry)
     carried.lengthMs = entry.lengthMs;
     carried.chip = entry.chip;
     carried.profile = entry.profile;
+    carried.marker = entry.marker;
     carried.extra = entry.extra;
     const json::MutDoc doc(yyjson_mut_doc_new(nullptr));
     if (!doc) {

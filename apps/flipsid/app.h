@@ -319,6 +319,8 @@ private:
                     std::optional<std::size_t> before, bool play);
     void removeEntries(const std::string& id, const std::vector<std::size_t>& rows);
     void applyPlaylistCommands(const ui::Commands& commands);
+    // Colour markers on entries (#368); Liked Songs' are kept with its songs.
+    void setMarker(const ui::Commands::SetMarker& marker);
     // Where an entry plays from: the collection's file, else the one it was added from.
     std::string entryFile(const PlaylistEntry& entry) const;
     // byHand: picked by the user, which starts a shuffled order again from it.
@@ -731,7 +733,7 @@ private:
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
     // addtoplaylist:<HVSC path>[#<subtune>][@<row>], removeentry:<row> (the tab in front's,
-    // from 0), nextentry / previousentry (the transport's buttons while a playlist plays),
+    // from 0), marker:<row>:<colour> (a colour marker on it; no colour: none), nextentry / previousentry (the transport's buttons while a playlist plays),
     // resume (Play with nothing loaded: where listening stopped in the tab in front), playentry:<n> (from 1), renameplaylist:<name>
     // (the tab in front, as Rename… would), reloadplaylists (File > Reload Playlists from
     // Disk), checkplaylists (as the window getting focus does), outside:save /

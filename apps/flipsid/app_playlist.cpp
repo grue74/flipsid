@@ -923,6 +923,51 @@ void App::removeEntries(const std::string& id, const std::vector<std::size_t>& r
     changePlaylist(id, std::move(playlist), oldOf);
 }
 
+void App::setMarker(const ui::Commands::SetMarker& c)
+{
+    const auto current = playlistOf(c.playlist);
+    if (!current) {
+        return;
+    }
+    std::size_t changed = 0;
+    if (c.playlist == ui::likedPlaylistId) {
+        // Kept with the liked song, in its file.
+        LikedSongs liked = *liked_;
+        for (const std::size_t row : c.rows) {
+            if (row < current->entries.size()) {
+                const PlaylistEntry& entry = current->entries[row];
+                changed += liked.setMarker(entry.md5, entry.subtune, c.marker) ? 1 : 0;
+            }
+        }
+        if (changed != 0) {
+            const auto was = likedPlaylist();
+            liked_ = std::make_shared<const LikedSongs>(std::move(liked));
+            likedChanged(was);
+        }
+    } else {
+        Playlist playlist = *current;
+        for (const std::size_t row : c.rows) {
+            if (row < playlist.entries.size() && playlist.entries[row].marker != c.marker) {
+                playlist.entries[row].marker = c.marker;
+                ++changed;
+            }
+        }
+        if (changed != 0) {
+            std::vector<std::optional<std::size_t>> same(playlist.entries.size());
+            for (std::size_t i = 0; i < same.size(); ++i) {
+                same[i] = i;
+            }
+            changePlaylist(c.playlist, std::move(playlist), same);
+        }
+    }
+    if (changed != 0) {
+        logInfo("playlists: \"%s\": %zu entr%s marked %s", current->name.c_str(), changed, changed == 1 ? "y" : "ies",
+                c.marker.empty() ? "with nothing" : c.marker.c_str());
+        settingsChanged();
+        scheduler_.requestFrame();
+    }
+}
+
 void App::applyPlaylistCommands(const ui::Commands& c)
 {
     if (c.reloadPlaylists) {
@@ -1083,6 +1128,9 @@ void App::applyPlaylistCommands(const ui::Commands& c)
                 changePlaylist(c.setEntrySound->playlist, std::move(playlist), same);
             }
         }
+    }
+    if (c.setMarker) {
+        setMarker(*c.setMarker);
     }
     if (c.removeFromPlaylist) {
         removeEntries(c.removeFromPlaylist->playlist, c.removeFromPlaylist->rows);

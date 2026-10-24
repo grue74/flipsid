@@ -123,6 +123,7 @@ PlaylistEntry playlistEntry(const LikedSong& song, const LibraryIndex* index)
     entry.subtune = song.subtune;
     entry.hvscPath = song.hvscPath;
     entry.file = song.file;
+    entry.marker = song.marker;
     if (index != nullptr) {
         if (const auto tunes = index->findMd5(song.md5); !tunes.empty()) {
             const LibraryTune& t = index->tune(tunes.front());

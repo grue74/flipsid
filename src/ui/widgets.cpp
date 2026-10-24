@@ -5,12 +5,15 @@
 
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/playlist/playlist.h>
 #include <flipsid/ui/theme.h>
 
 #include <imgui_internal.h> // ImFormatString
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <string>
 
 namespace flipsid::ui::widgets {
@@ -569,6 +572,52 @@ void drawPlayMark(float left, float width, float y)
     const float markWidth = ImGui::CalcTextSize(mark).x;
     ImGui::GetWindowDrawList()->AddText(ImVec2(std::round(left + (width - markWidth) * 0.5f), y),
                                         ImGui::GetColorU32(playingColor()), mark);
+}
+
+std::optional<ImU32> markerColor(std::string_view name)
+{
+    for (std::size_t i = 0; i < std::size(markerColors); ++i) {
+        if (name == markerColors[i]) {
+            return ImGui::GetColorU32(
+                themeColor(static_cast<Color>(static_cast<std::size_t>(Color::MarkerRed) + i)));
+        }
+    }
+    return std::nullopt;
+}
+
+void drawMarkerDot(float left, float width, float y, ImU32 color)
+{
+    const float radius = std::round(ImGui::GetFontSize() * 0.28f);
+    ImGui::GetWindowDrawList()->AddCircleFilled(
+        ImVec2(left + width * 0.5f, y + ImGui::GetTextLineHeight() * 0.5f), radius, color);
+}
+
+std::optional<std::string> markerMenu(std::string_view current)
+{
+    std::optional<std::string> picked;
+    if (!ImGui::BeginMenu("Marker")) {
+        return picked;
+    }
+    // The dot goes in the room the label's leading spaces leave.
+    constexpr const char* room = "      ";
+    const float slot = ImGui::CalcTextSize(room).x;
+    for (const char* name : markerColors) {
+        std::string label = std::string(room) + name;
+        label[std::strlen(room)] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        if (ImGui::MenuItem(label.c_str(), nullptr, current == name)) {
+            picked = name;
+        }
+        if (const auto color = markerColor(name)) {
+            drawMarkerDot(ImGui::GetItemRectMin().x, slot, ImGui::GetItemRectMin().y,
+                          *color);
+        }
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("No Marker", nullptr, false, !current.empty())) {
+        picked = std::string();
+    }
+    ImGui::EndMenu();
+    return picked;
 }
 
 void drawStoppedMark(float left, float width, float y)

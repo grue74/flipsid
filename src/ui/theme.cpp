@@ -116,6 +116,12 @@ constexpr ColorTokenInfo tokenTable[] = {
     {"curve.chip", "Graphs"},
     {"curve.other", "Graphs"},
     {"curve.marker", "Graphs"},
+    {"marker.red", "Marks"},
+    {"marker.orange", "Marks"},
+    {"marker.yellow", "Marks"},
+    {"marker.green", "Marks"},
+    {"marker.blue", "Marks"},
+    {"marker.purple", "Marks"},
 };
 static_assert(std::size(tokenTable) == colorCount, "a colour token without a name");
 
@@ -517,6 +523,17 @@ ThemeColors deriveColors(const BaseColors& base)
     setOwn(Color::CurveChip, mix(warning, error, 0.4f));
     setOwn(Color::CurveOther, mix(text, surface, 0.45f));
     setOwn(Color::CurveMarker, accent);
+    // Saturated enough to tell apart on both: darker on a light theme.
+    const auto marker = [&](float r, float g, float b) {
+        const ImVec4 v(r, g, b, 1.0f);
+        return light ? mix(v, black, 0.15f) : mix(v, white, 0.10f);
+    };
+    setOwn(Color::MarkerRed, marker(0.93f, 0.27f, 0.27f));
+    setOwn(Color::MarkerOrange, marker(0.98f, 0.55f, 0.15f));
+    setOwn(Color::MarkerYellow, marker(0.92f, 0.76f, 0.10f));
+    setOwn(Color::MarkerGreen, marker(0.25f, 0.75f, 0.35f));
+    setOwn(Color::MarkerBlue, marker(0.25f, 0.52f, 0.96f));
+    setOwn(Color::MarkerPurple, marker(0.66f, 0.38f, 0.95f));
     return c;
 }
 

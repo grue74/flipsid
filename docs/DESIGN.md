@@ -2784,11 +2784,11 @@ spaces at the start and end are trimmed, from a playlist's name too):
 Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), so
 "Mörkö" stays "Mörkö.json".
 
-#### Colour markers (user request 2026-10-24; #368, not built)
+#### Colour markers (user request 2026-10-24; #368 built 2026-10-24, #369 not built)
 
 - Entries can be marked with a colour, e.g. the first 10 songs yellow and the last 15
-  green. There's a fixed palette of 5–8 colours from the theme, readable in light and
-  dark.
+  green. Six colours: red, orange, yellow, green, blue and purple (`markerColors`),
+  theme tokens `marker.red` … `marker.purple`, a shade darker on light themes.
 - Marker ▸ in the row menu (the colours and Clear) sets or clears it for one entry or the
   selection.
 - The marker belongs to the entry: it moves with it, goes when the entry is removed, and
@@ -2797,7 +2797,12 @@ Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), s
   sharing. M3U export carries it in `#FLIPSID`, and an older flipSID keeps it as an
   unknown member.
 - Shown as a coloured dot in a narrow column at the row's left edge, so it doesn't
-  fight the selection and playing highlights (user decision, 2026-10-24).
+  fight the selection and playing highlights (user decision, 2026-10-24). The column is
+  there only while some entry of the playlist has a marker. Marker ▸ is after Copy to
+  Playlist in the row menu; the colour all the rows picked share is ticked. Debug action
+  `marker:<row>:<colour>`.
+- A like made from a marked playlist entry doesn't take its marker (a like is a tune
+  and a subtune).
 - **One marker per entry** (user decision, 2026-10-24). Liked Songs has them too, kept
   in its file like any playlist's (user decision, 2026-10-24).
 - **In the library too** (#369, user request 2026-10-24). The main use is marking where
