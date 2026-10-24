@@ -152,4 +152,9 @@ std::string speedRuns(const library::TuneInfo& info);
 // "$1000"
 std::string hexAddress(std::uint16_t address);
 
+// The names in an author field (#378), for Tune Info's Search items: "Rob Hubbard & Ben
+// Daglish" and "K.Hatlelid, M.Sokyrka" are two, split at "&" and ","; each trimmed, with
+// its handle in brackets kept ("Jori Olkkonen (Yip)"). HVSC's "<?>" is none.
+std::vector<std::string> authorNames(std::string_view author);
+
 } // namespace flipsid::ui

@@ -746,7 +746,8 @@ private:
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
     // addtoplaylist:<HVSC path>[#<subtune>][@<row>], removeentry:<row> (the tab in front's,
     // from 0), marker:<row>:<colour> (a colour marker on it; no colour: none),
-    // tunemarker:<HVSC path>:<colour> (the library's marker on that tune), nextentry / previousentry (the transport's buttons while a playlist plays),
+    // tunemarker:<HVSC path>:<colour> (the library's marker on that tune),
+    // tuneinfomenu:author / :released / :stil (Tune Info's value menus, #378), nextentry / previousentry (the transport's buttons while a playlist plays),
     // resume (Play with nothing loaded: where listening stopped in the tab in front), playentry:<n> (from 1), renameplaylist:<name>
     // (the tab in front, as Rename… would), reloadplaylists (File > Reload Playlists from
     // Disk), checkplaylists (as the window getting focus does), outside:save /

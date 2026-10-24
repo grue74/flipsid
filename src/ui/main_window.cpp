@@ -295,20 +295,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
             playlist_.askTuneLength(*std::exchange(commands.tunes.askLength, std::nullopt));
         }
         // The Show menus, the Browser's and Search's too.
-        const ShowRequests show = std::exchange(commands.show, {});
-        if (show.inBrowser) {
-            showInBrowser(*show.inBrowser);
-        }
-        if (show.author || show.folder) {
-            // Just that filter, and no words: all of them.
-            library::SearchFilters filters;
-            filters.folder = show.folder.value_or(std::string());
-            filters.author = show.author.value_or(std::string());
-            showSearch_ = true;
-            search_.focus();
-            search_.setText({});
-            search_.setFilters(std::move(filters));
-        }
+        applyShow(std::exchange(commands.show, {}));
         if (sides.toggleLibrary) {
             toggleSide(Side::Library);
         }
@@ -318,6 +305,8 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     }
     if (showTuneInfo_) {
         tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands);
+        // Its values' Search items (#378).
+        applyShow(std::exchange(commands.show, {}));
     }
     if (showFilterCurves_) {
         // The Engine panel's profile as it shows it: a slider being dragged, the draft, or
@@ -710,6 +699,24 @@ void MainWindow::seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Comm
     const std::uint64_t target = relativeSeekTarget(player.positionMs, pending, deltaMs);
     commands.seekMs = target;
     pendingSeekMs_ = target;
+}
+
+void MainWindow::applyShow(const ShowRequests& show)
+{
+    if (show.inBrowser) {
+        showInBrowser(*show.inBrowser);
+    }
+    if (show.author || show.folder || show.text || show.year) {
+        // Just that filter (or those words): all of them.
+        library::SearchFilters filters;
+        filters.folder = show.folder.value_or(std::string());
+        filters.author = show.author.value_or(std::string());
+        filters.minYear = filters.maxYear = show.year.value_or(0);
+        showSearch_ = true;
+        search_.focus();
+        search_.setText(show.text.value_or(std::string()));
+        search_.setFilters(std::move(filters));
+    }
 }
 
 void MainWindow::drawMenuBar(Commands& commands)

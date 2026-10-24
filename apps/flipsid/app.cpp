@@ -1745,6 +1745,10 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
+    } else if (action.starts_with("tuneinfomenu:")) {
+        // Tune Info's value menu (#378): tuneinfomenu:author, :released or :stil.
+        mainWindow_.tuneInfoPanel().openValueMenu(action.substr(13));
+        scheduler_.noteInput(); // a popup is hidden on its first frame, to measure it
     } else if (action.starts_with("tunemarker:")) {
         // tunemarker:<HVSC path>:<colour> (no colour: none), as the Browser's Marker menu.
         std::string path = action.substr(11);

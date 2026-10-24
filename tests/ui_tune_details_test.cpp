@@ -502,4 +502,15 @@ TEST_CASE("tune details: a file the index doesn't have, from its own header (#35
 }
 
 } // namespace
+TEST_CASE("tune details: an author field's names, for Tune Info's Search items (#378)")
+{
+    CHECK(authorNames("Rob Hubbard") == std::vector<std::string>{"Rob Hubbard"});
+    CHECK(authorNames("Rob Hubbard & Ben Daglish") == std::vector<std::string>{"Rob Hubbard", "Ben Daglish"});
+    CHECK(authorNames("K.Hatlelid, M.Sokyrka") == std::vector<std::string>{"K.Hatlelid", "M.Sokyrka"});
+    CHECK(authorNames("Jori Olkkonen (Yip)") == std::vector<std::string>{"Jori Olkkonen (Yip)"});
+    CHECK(authorNames("A (x, y) & B") == std::vector<std::string>{"A (x, y)", "B"});
+    CHECK(authorNames("<?>").empty());
+    CHECK(authorNames("").empty());
+}
+
 } // namespace flipsid::ui

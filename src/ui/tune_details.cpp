@@ -751,4 +751,33 @@ TuneDetails fileDetails(std::string_view file, const library::Md5& md5, const Li
     return details;
 }
 
+std::vector<std::string> authorNames(std::string_view author)
+{
+    std::vector<std::string> names;
+    std::size_t depth = 0; // a "," inside brackets isn't between names
+    std::string name;
+    const auto finish = [&] {
+        const std::size_t first = name.find_first_not_of(' ');
+        const std::size_t last = name.find_last_not_of(' ');
+        if (first != std::string::npos) {
+            std::string trimmed = name.substr(first, last - first + 1);
+            if (!isUnknownText(trimmed)) {
+                names.push_back(std::move(trimmed));
+            }
+        }
+        name.clear();
+    };
+    for (const char c : author) {
+        depth += c == '(' ? 1 : 0;
+        depth -= c == ')' && depth > 0 ? 1 : 0;
+        if (depth == 0 && (c == ',' || c == '&')) {
+            finish();
+        } else {
+            name.push_back(c);
+        }
+    }
+    finish();
+    return names;
+}
+
 } // namespace flipsid::ui

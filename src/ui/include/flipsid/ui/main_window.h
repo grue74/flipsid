@@ -453,9 +453,13 @@ public:
 
     // The Search panel, for what the user would otherwise type or click (debug actions).
     SearchPanel& searchPanel() { return search_; }
+    TuneInfoPanel& tuneInfoPanel() { return tuneInfo_; }
 
 private:
     void drawMenuBar(Commands& commands);
+    // The Show menus' and Tune Info's requests: the Browser at a tune, or Search with a
+    // filter or words.
+    void applyShow(const ShowRequests& show);
     void closeFrontPlaylist();
     void handleShortcuts(const PlayerSnapshot& player, const LibraryView& library,
                          Commands& commands);

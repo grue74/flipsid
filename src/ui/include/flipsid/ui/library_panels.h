@@ -278,6 +278,9 @@ public:
 
     bool followPlayback() const { return followPlayback_; }
     void setFollowPlayback(bool follow) { followPlayback_ = follow; }
+    // A value's menu opened at the next frame (#378, a debug action): "author", "released"
+    // or "stil" (the first STIL line that has one).
+    void openValueMenu(std::string which) { openMenu_ = std::move(which); }
 
 private:
     void update(const LibraryView& library, const PlayerSnapshot& player,
@@ -295,6 +298,7 @@ private:
     bool showsSelection_ = false;
     bool showsPlaying_ = false;
     std::shared_ptr<const LikedSongs> liked_;
+    std::string openMenu_; // openValueMenu()'s
     bool followPlayback_ = false;   // the toggle
     bool followingPlayback_ = false; // showing what plays, until the next selection
     bool shownFollowing_ = false;    // what details_ was made for

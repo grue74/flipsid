@@ -94,6 +94,8 @@ struct ShowRequests {
     std::optional<std::uint32_t> inBrowser; // the index's tune, selected in the Browser
     std::optional<std::string> author;      // Search: the author filter
     std::optional<std::string> folder;      // Search: this folder, "/MUSICIANS/H/Hubbard_Rob"
+    std::optional<std::string> text;        // Search: these words (Tune Info, #378)
+    std::optional<std::uint16_t> year;      // Search: the year filter, that year (#378)
 
     void take(ShowRequests&& other)
     {
@@ -105,6 +107,12 @@ struct ShowRequests {
         }
         if (other.folder) {
             folder = std::move(other.folder);
+        }
+        if (other.text) {
+            text = std::move(other.text);
+        }
+        if (other.year) {
+            year = other.year;
         }
     }
 };

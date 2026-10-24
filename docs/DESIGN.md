@@ -4033,12 +4033,16 @@ resolved profile (M4) **[PROPOSED]**:
 - A playing file that isn't in the index, or an index with only Songlengths.md5, gets its
   header from the player (so no per-subtune speeds) and its lengths, STIL and BUGlist
   from the index, by MD5 and path.
-- **Values to click** (#378, user request 2026-10-24, not built): the author, released
-  and a subtune's STIL ARTIST and TITLE (or NAME) open a menu with Search for It and
-  Copy. Any other value is copied with a click, which says "Copied". Paths keep their
+- **Values to click** (#378, user request 2026-10-24, built the same day): the author,
+  released and STIL's TITLE, ARTIST, NAME and AUTHOR lines open a menu with Search items
+  and Copy. Any other value (header and library rows, STIL comments) is copied with a
+  click, with a hand cursor, and its tooltip says "Copied" for 1.5 s. Paths keep their
   click (open the folder). Decided by the user (2026-10-24): an author field with
-  several names gets one Search item per name, and released searches by its year with
-  the year filter.
+  several names gets one Search item per name ("Search for Tunes by Rob Hubbard",
+  `authorNames()` splits at "&" and ",", not inside brackets), and released searches by
+  its year with the year filter ("Search for Tunes from 1989"). A STIL line searches for
+  its text as words. They open Search through the Show requests, which also carry words
+  and a year now. Debug action `tuneinfomenu:author|released|stil`.
 
 ### 5.4 Search (v1)
 

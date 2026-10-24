@@ -7,6 +7,7 @@
 
 #include "widgets.h"
 
+#include <flipsid/library/library_index.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/main_window.h>
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -53,6 +55,67 @@ bool beginTwoColumns(const char* id, float labelWidth)
     return true;
 }
 
+// What was copied last, and when: its tooltip says so for a moment (#378).
+struct Copied {
+    std::string value;
+    double at = -100.0;
+};
+Copied& lastCopied()
+{
+    static Copied copied;
+    return copied;
+}
+
+// The item before: its value copied with a click (#378), with a hand to say it can be.
+void clickToCopy(const std::string& value)
+{
+    if (value.empty() || !ImGui::IsItemHovered()) {
+        return;
+    }
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (ImGui::IsItemClicked()) {
+        ImGui::SetClipboardText(value.c_str());
+        lastCopied() = {value, ImGui::GetTime()};
+    }
+    const bool copied = lastCopied().value == value && ImGui::GetTime() - lastCopied().at < 1.5;
+    ImGui::SetTooltip("%s", copied ? "Copied" : "Click to copy");
+}
+
+// "Copy "<value>"" for a menu, cut short when it's long.
+std::string copyLabel(const std::string& value)
+{
+    constexpr std::size_t shown = 40;
+    std::string label = value.size() <= shown ? value : value.substr(0, shown) + "\xE2\x80\xA6";
+    return "Copy \"" + label + "\"";
+}
+
+// The item before (the author, the released line, a STIL title): a click opens its menu
+// of Search items and Copy (#378). `open`: opened by a debug action.
+void valueMenu(const char* id, const std::string& value, bool open, const std::function<void()>& searchItems)
+{
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ImGui::SetTooltip("Click to search for it or copy it");
+    }
+    if (ImGui::IsItemClicked() || open) {
+        ImGui::OpenPopup(id);
+    }
+    if (ImGui::BeginPopup(id)) {
+        searchItems();
+        ImGui::Separator();
+        if (ImGui::MenuItem(copyLabel(value).c_str())) {
+            ImGui::SetClipboardText(value.c_str());
+        }
+        ImGui::EndPopup();
+    }
+}
+
+// A STIL line that names something (a cover's title, its artist): searched for as words.
+bool namesSomething(const std::string& label)
+{
+    return label == "Title" || label == "Artist" || label == "Name" || label == "Author";
+}
+
 // The rows; a file row's "show it in its folder" goes to commands.reveal.
 void drawDetailRows(const char* id, const std::vector<DetailRow>& rows, float labelWidth,
                     Commands& commands)
@@ -84,18 +147,15 @@ void drawDetailRows(const char* id, const std::vector<DetailRow>& rows, float la
         if (row.mono) {
             ImGui::PopFont();
         }
-        if (row.copyable) {
-            if (ImGui::IsItemClicked()) {
-                ImGui::SetClipboardText(row.value.c_str());
-            }
-            ImGui::SetItemTooltip("Click to copy");
-        }
+        // Every value is copied with a click (#378).
+        clickToCopy(row.value);
         ImGui::PopID();
     }
     ImGui::EndTable();
 }
 
-void drawStil(const char* id, const std::vector<StilSection>& sections, float labelWidth)
+void drawStil(const char* id, const std::vector<StilSection>& sections, float labelWidth, Commands& commands,
+              std::string* openMenu)
 {
     ImGui::PushID(id);
     for (std::size_t i = 0; i < sections.size(); ++i) {
@@ -107,9 +167,26 @@ void drawStil(const char* id, const std::vector<StilSection>& sections, float la
         }
         ImGui::PushID(static_cast<int>(i));
         if (beginTwoColumns("lines", labelWidth)) {
-            for (const StilLine& line : section.lines) {
+            for (std::size_t j = 0; j < section.lines.size(); ++j) {
+                const StilLine& line = section.lines[j];
                 widgets::rowLabel(line.label.c_str());
+                ImGui::PushID(static_cast<int>(j));
                 wrappedText(line.text);
+                if (namesSomething(line.label)) {
+                    const bool open = openMenu != nullptr && *openMenu == "stil";
+                    if (open) {
+                        openMenu->clear();
+                    }
+                    valueMenu("##stilMenu", line.text, open, [&] {
+                        const std::string label = "Search for \"" + line.text + "\"";
+                        if (ImGui::MenuItem(label.c_str())) {
+                            commands.show.text = line.text;
+                        }
+                    });
+                } else {
+                    clickToCopy(line.text);
+                }
+                ImGui::PopID();
             }
             ImGui::EndTable();
         }
@@ -384,13 +461,39 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         }
         drawHeart(library, player, selection, commands);
     }
+    // A debug action's menu to open (openValueMenu()), once.
+    const auto takeOpenMenu = [this](std::string_view which) {
+        if (openMenu_ != which) {
+            return false;
+        }
+        openMenu_.clear();
+        return true;
+    };
     if (isUnknownText(details_.author)) {
         dimWrapped(details_.author);
     } else if (!details_.author.empty()) {
         wrappedText(details_.author);
+        // A Search item for each name (user decision 2026-10-24); Copy has them all.
+        valueMenu("##authorMenu", details_.author, takeOpenMenu("author"), [&] {
+            for (const std::string& name : authorNames(details_.author)) {
+                const std::string label = "Search for Tunes by " + name;
+                if (ImGui::MenuItem(label.c_str())) {
+                    commands.show.author = name;
+                }
+            }
+        });
     }
     if (!details_.released.empty()) {
         dimWrapped(details_.released);
+        // Its year as Search's year filter (user decision 2026-10-24).
+        const std::uint16_t year = library::releaseYear(details_.released);
+        valueMenu("##releasedMenu", details_.released, takeOpenMenu("released"), [&] {
+            char label[48];
+            std::snprintf(label, sizeof(label), "Search for Tunes from %u", static_cast<unsigned>(year));
+            if (ImGui::MenuItem(label, nullptr, false, year != 0)) {
+                commands.show.year = year;
+            }
+        });
     }
 
     const float labels = labelWidth(details_);
@@ -472,12 +575,12 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         if (!details_.stilFrom.empty()) {
             dimWrapped(details_.stilFrom);
         }
-        drawStil("stil", details_.stil, labels);
+        drawStil("stil", details_.stil, labels, commands, &openMenu_);
     }
     if (!details_.folderStil.empty()) {
         ImGui::SeparatorText("STIL for the folder");
         dimWrapped(details_.folderStilPath);
-        drawStil("folderStil", details_.folderStil, labels);
+        drawStil("folderStil", details_.folderStil, labels, commands, nullptr);
     }
     if (!details_.bugs.empty()) {
         ImGui::SeparatorText("Known bugs (BUGlist)");
