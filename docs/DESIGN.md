@@ -3437,7 +3437,8 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
     Length, Chip or Year orders each open folder's tunes by it (`BrowserTree::setSort()`,
     with Search's `sortHits()`); folders stay first by name, and Liked Songs and the
     Playlists folder keep their order. A third click goes back to the collection's
-    order. Not saved: each start shows the collection's order **[PROPOSED]**.
+    order. ImGui keeps the sort in `imgui.ini` with the table, so it's there after a
+    restart.
 - **Search** (built in M2): incremental search over title, author, released, path, STIL
   and BUGlist, with filters; a results table with sortable columns (§5.4).
 - **Tune Info** (built in M2): everything known about the selected tune (§5.3).
