@@ -171,15 +171,28 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     place(transportSize, tight, buttonRow);
     // Ultimate devices can't pause (DESIGN §7.1): Stop is the way to end what they play.
     const bool noPause = playing && externalPlayback_;
+    // Nothing loaded: Play goes on from where listening stopped in the tab in front (#371).
+    const bool resume = !loaded && library.resume.has_value();
+    if (resume) {
+        ImGui::EndDisabled();
+    }
     ImGui::BeginDisabled(noPause);
     if (widgets::iconButton("##playpause", playing ? Icon::Pause : Icon::Play, transportSize,
                             noPause ? "Pausing is off while an Ultimate device plays: Stop "
                                       "ends it on the device too"
+                            : resume  ? "Play from where you stopped in this playlist (Space)"
                             : playing ? "Pause (Space)"
                                       : "Play (Space)")) {
-        commands.playPause = true;
+        if (resume) {
+            commands.playEntry = Commands::EntryRef{library.resume->playlist, library.resume->row};
+        } else {
+            commands.playPause = true;
+        }
     }
     ImGui::EndDisabled();
+    if (resume) {
+        ImGui::BeginDisabled(true);
+    }
     place(transportSize, tight, buttonRow);
     if (widgets::iconButton("##stop", Icon::Stop, transportSize, "Stop (Esc)") &&
         player.state != PlayState::Stopped) {

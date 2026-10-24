@@ -161,7 +161,8 @@ ui::LibraryView App::libraryView()
     if (liked_) {
         view.playlists.push_back(ui::PlaylistItem{std::string(ui::likedPlaylistId), likedPlaylist(),
                                                   likedTheirs_ ? ui::PlaylistItem::Outside::Changed
-                                                               : ui::PlaylistItem::Outside::None});
+                                                               : ui::PlaylistItem::Outside::None,
+                                                  stoppedAt(std::string(ui::likedPlaylistId), *likedPlaylist())});
     }
     std::vector<const PlaylistSlot*> sorted;
     for (const PlaylistSlot& slot : playlists_) {
@@ -178,7 +179,16 @@ ui::LibraryView App::libraryView()
         view.playlists.push_back(ui::PlaylistItem{slot->id, slot->playlist,
                                                   slot->gone    ? ui::PlaylistItem::Outside::Removed
                                                   : slot->theirs ? ui::PlaylistItem::Outside::Changed
-                                                                 : ui::PlaylistItem::Outside::None});
+                                                                 : ui::PlaylistItem::Outside::None,
+                                                  stoppedAt(fileIdOf(*slot), *slot->playlist)});
+    }
+    if (!player_ || player_->snapshot().tune == nullptr) {
+        const std::string& front = mainWindow_.playlistPanel().activePlaylist();
+        for (const ui::PlaylistItem& item : view.playlists) {
+            if (item.id == front && item.stoppedAt) {
+                view.resume = ui::LibraryView::Resume{item.id, *item.stoppedAt};
+            }
+        }
     }
     view.playingPlaylist = playingPlaylist_;
     view.profiles = profiles_;

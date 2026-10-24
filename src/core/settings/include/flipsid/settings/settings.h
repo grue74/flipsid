@@ -248,6 +248,16 @@ struct Settings {
     // opens. A JSON array since ids can hold commas (#363); a comma-separated string before.
     std::optional<std::vector<std::string>> openPlaylists;
     std::string activePlaylist;
+    // Where listening stopped in each playlist (#371): the entry that last started, by its
+    // tune and subtune, its row only a hint. By playlist id (its file's name; "liked").
+    // Kept here, not in the playlist's file, so a shared file doesn't carry its place.
+    struct PlaylistPlace {
+        std::string md5; // 32 hex digits
+        std::uint32_t subtune = 0;
+        std::uint32_t row = 0;
+        bool operator==(const PlaylistPlace&) const = default;
+    };
+    std::map<std::string, PlaylistPlace> playlistPlaces;
     bool showBanner = true;  // the top bar's banner
     std::string bannerPath;  // the user's PNG or BMP for it, UTF-8; empty: flipSID's own
     // The user's banner fills the bar's whole height and reaches its right edge, without

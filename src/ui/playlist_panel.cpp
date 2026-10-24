@@ -1406,6 +1406,13 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         const PlaylistItem* now = library.findPlaylist(active_);
         playlist_ = now != nullptr ? now->playlist : nullptr;
     }
+    // The first time a tab shows this session: at where listening stopped (#371).
+    if (const PlaylistItem* item = library.findPlaylist(active_);
+        item != nullptr && item->stoppedAt && placed_.insert(active_).second && selected_.empty()) {
+        selected_ = {*item->stoppedAt};
+        anchor_ = cursor_ = *item->stoppedAt;
+        scrollToCursor_ = true;
+    }
     drawRenameAndDelete(commands);
     drawLengthQuestion(commands);
     if (!playlist_) {
@@ -1450,6 +1457,8 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
     const auto& entries = playlist_->entries;
     const LibraryIndex* index = library.index.get();
     const bool playlistPlays = library.playsFrom(active_) && marksPlaying(player);
+    const PlaylistItem* shownItem = library.findPlaylist(active_);
+    const std::optional<std::size_t> stoppedAt = shownItem != nullptr ? shownItem->stoppedAt : std::nullopt;
     bool rowTarget = false; // a row took the drop target this frame
 
     const auto acceptDrop = [&](std::optional<std::size_t> before, ImGuiDragDropFlags flags) {
@@ -1599,6 +1608,9 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     ImGui::SameLine(0.0f, 0.0f);
                     if (playing) {
                         widgets::drawPlayMark(start.x, gutter, start.y);
+                    } else if (stoppedAt == row && !playlistPlays) {
+                        // Where listening stopped (#371): the play mark's outline, dim.
+                        widgets::drawStoppedMark(start.x, gutter, start.y);
                     }
                     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter);
                     if (t == nullptr) {

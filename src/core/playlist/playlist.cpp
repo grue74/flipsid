@@ -586,6 +586,25 @@ std::vector<std::size_t> duplicateRows(const Playlist& playlist)
     return rows;
 }
 
+std::optional<std::size_t> findEntryNear(const Playlist& playlist, const library::Md5& md5,
+                                         std::uint32_t subtune, std::size_t hint)
+{
+    std::optional<std::size_t> best;
+    std::size_t bestDistance = 0;
+    for (std::size_t i = 0; i < playlist.entries.size(); ++i) {
+        const PlaylistEntry& entry = playlist.entries[i];
+        if (entry.md5 != md5 || entry.subtune != subtune) {
+            continue;
+        }
+        const std::size_t distance = i > hint ? i - hint : hint - i;
+        if (!best || distance < bestDistance) {
+            best = i;
+            bestDistance = distance;
+        }
+    }
+    return best;
+}
+
 std::vector<std::optional<std::size_t>> matchEntries(const Playlist& was, const Playlist& now)
 {
     std::vector<std::optional<std::size_t>> oldOf(now.entries.size());

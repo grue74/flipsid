@@ -449,7 +449,7 @@ public:
 private:
     void drawMenuBar(Commands& commands);
     void closeFrontPlaylist();
-    void handleShortcuts(const PlayerSnapshot& player, const LikedSongs* liked,
+    void handleShortcuts(const PlayerSnapshot& player, const LibraryView& library,
                          Commands& commands);
     void drawStatusBar(const PlayerSnapshot& player, const OutputView& output,
                        std::string_view notice, const ProfilesView& profiles,

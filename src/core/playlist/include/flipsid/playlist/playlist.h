@@ -98,6 +98,12 @@ std::vector<std::size_t> duplicateRows(const Playlist& playlist);
 // Removes the entries at `rows` (any order).
 void removeEntries(Playlist& playlist, std::span<const std::size_t> rows);
 
+// The entry with this tune and subtune nearest to row `hint` (the earlier of two as near):
+// where listening stopped, found again after the playlist changed (#371). nullopt when
+// there's none.
+std::optional<std::size_t> findEntryNear(const Playlist& playlist, const library::Md5& md5,
+                                         std::uint32_t subtune, std::size_t hint);
+
 // For each entry of `now`, the entry of `was` it is (the first not taken yet with the same
 // tune and subtune); nullopt for one that `was` doesn't have.
 std::vector<std::optional<std::size_t>> matchEntries(const Playlist& was, const Playlist& now);

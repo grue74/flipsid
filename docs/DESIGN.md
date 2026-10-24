@@ -2819,7 +2819,14 @@ Decided (user, 2026-10-24): **per playlist, kept in the settings**, not in the
 playlist's file (a shared file doesn't carry its sender's place). The entry that last
 started is remembered (by MD5 + subtune and its row as a hint). When the tab opens it's
 selected and scrolled to, with a small mark. Play with nothing loaded continues from it.
-Playlists only, not folders. The questions it was decided from:
+Playlists only, not folders. Built 2026-10-24: `ui.playlistPlaces` in `settings.json`
+(by the playlist's file name; "liked" for Liked Songs), set when an entry starts, moved
+with a rename and dropped with the playlist. The entry is found again with
+`findEntryNear()` (the same tune and subtune nearest the row, so edits don't lose it).
+The mark is the play mark's outline, dim, while the playlist isn't playing. The first
+time a tab shows in a session it's selected and scrolled to; Play and Space with nothing
+loaded play it from the tab in front. Debug action `resume`. The questions it was
+decided from:
 
 A playlist remembers its playing entry during a session. Keeping it across restarts
 would let listening through a playlist (or an author's folder) carry on after days

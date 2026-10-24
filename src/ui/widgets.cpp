@@ -571,6 +571,17 @@ void drawPlayMark(float left, float width, float y)
                                         ImGui::GetColorU32(playingColor()), mark);
 }
 
+void drawStoppedMark(float left, float width, float y)
+{
+    // The ▶'s place and size, drawn as an outline: the fonts have no hollow one.
+    const float size = ImGui::GetFontSize() * 0.55f;
+    const float x = std::round(left + (width - size) * 0.5f);
+    const float top = y + (ImGui::GetTextLineHeight() - size) * 0.5f;
+    ImGui::GetWindowDrawList()->AddTriangle(ImVec2(x, top), ImVec2(x, top + size),
+                                            ImVec2(x + size * 0.87f, top + size * 0.5f),
+                                            ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.5f);
+}
+
 ImGuiID dockNodeOf(const char* windowName)
 {
     ImGuiID node = 0;

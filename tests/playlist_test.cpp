@@ -521,4 +521,16 @@ TEST_CASE("play order: the playing entry removed, what plays goes on after its p
     CHECK_FALSE(order.fromGap(1, RepeatMode::All));
 }
 
+TEST_CASE("playlists: where listening stopped is found again after edits (#371)")
+{
+    Playlist playlist;
+    playlist.entries = {entry('a', 1), entry('b', 1), entry('c', 2), entry('b', 1), entry('d', 1)};
+    CHECK(findEntryNear(playlist, entry('c', 2).md5, 2, 2) == 2u);
+    CHECK(findEntryNear(playlist, entry('c', 2).md5, 2, 0) == 2u); // moved: still found
+    CHECK(findEntryNear(playlist, entry('b', 1).md5, 1, 4) == 3u); // the nearer copy
+    CHECK(findEntryNear(playlist, entry('b', 1).md5, 1, 2) == 1u); // as near: the earlier
+    CHECK_FALSE(findEntryNear(playlist, entry('c', 1).md5, 1, 2)); // another subtune
+    CHECK_FALSE(findEntryNear(playlist, entry('e', 1).md5, 1, 0)); // removed
+}
+
 } // namespace flipsid

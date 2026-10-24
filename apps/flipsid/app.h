@@ -291,6 +291,8 @@ private:
     // The name of the playlist's file without ".json" (#363): its id when it was read,
     // until a rename renames the file. What settings keep, for the next start.
     static std::string fileIdOf(const PlaylistSlot& slot);
+    // Where listening stopped in a playlist (#371), by its file id: the row, found again.
+    std::optional<std::size_t> stoppedAt(const std::string& fileId, const Playlist& playlist) const;
     // Whether a file name (folded, foldPlaylistId()) is another playlist's id or file, a
     // file in the folder, or Liked Songs'.
     bool playlistIdTaken(const std::string& folded, const PlaylistSlot* except);
@@ -729,7 +731,8 @@ private:
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
     // addtoplaylist:<HVSC path>[#<subtune>][@<row>], removeentry:<row> (the tab in front's,
-    // from 0), nextentry / previousentry (the transport's buttons while a playlist plays), playentry:<n> (from 1), renameplaylist:<name>
+    // from 0), nextentry / previousentry (the transport's buttons while a playlist plays),
+    // resume (Play with nothing loaded: where listening stopped in the tab in front), playentry:<n> (from 1), renameplaylist:<name>
     // (the tab in front, as Rename… would), reloadplaylists (File > Reload Playlists from
     // Disk), checkplaylists (as the window getting focus does), outside:save /
     // outside:file / outside:merge (the tab in front's bar about its file), output (the Output

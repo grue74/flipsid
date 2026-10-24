@@ -173,7 +173,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         pendingSeekMs_.reset();
     }
 
-    handleShortcuts(player, library.liked.get(), commands);
+    handleShortcuts(player, library, commands);
     // The menu bar and the status bar take their room from the viewport's edges; the top
     // bar and the dockspace share what's left.
     drawMenuBar(commands);
@@ -551,9 +551,10 @@ void MainWindow::closeFrontPlaylist()
     playlist_.closePlaylist(id);
 }
 
-void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs* liked,
+void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LibraryView& library,
                                  Commands& commands)
 {
+    const LikedSongs* liked = library.liked.get();
     // Global routes: they work whichever panel has focus, but a focused text field that
     // claims the chord still gets it first.
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, ImGuiInputFlags_RouteGlobal)) {
@@ -615,9 +616,13 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LikedSongs*
     }
     const bool loaded = player.tune != nullptr;
     // An Ultimate device can't pause (DESIGN §7.1), so Space only starts playback then.
-    if (ImGui::Shortcut(ImGuiKey_Space, keys) && loaded &&
-        !(externalPlayback_ && player.state == PlayState::Playing)) {
-        commands.playPause = true;
+    if (ImGui::Shortcut(ImGuiKey_Space, keys)) {
+        if (!loaded && library.resume) {
+            // Nothing loaded: on from where listening stopped in the tab in front (#371).
+            commands.playEntry = Commands::EntryRef{library.resume->playlist, library.resume->row};
+        } else if (loaded && !(externalPlayback_ && player.state == PlayState::Playing)) {
+            commands.playPause = true;
+        }
     }
     // Left and Right give way to a panel that has the focus and wants them (the Browser
     // opens and closes folders with them); everywhere else they're the player's.

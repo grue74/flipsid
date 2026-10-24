@@ -1594,6 +1594,17 @@ void App::runDebugAction()
         commands.nextSubtune = true;
     } else if (action == "previous") {
         commands.previousSubtune = true;
+    } else if (action == "resume") {
+        // As Play or Space with nothing loaded: on from where listening stopped (#371).
+        const std::string& front = mainWindow_.playlistPanel().activePlaylist();
+        const PlaylistSlot* slot = slotOf(front);
+        const auto playlist = playlistOf(front);
+        if (const auto row = playlist ? stoppedAt(slot != nullptr ? fileIdOf(*slot) : front, *playlist)
+                                      : std::nullopt) {
+            commands.playEntry = ui::Commands::EntryRef{front, *row};
+        } else {
+            logWarn("debug action: no place to go on from in %s", front.c_str());
+        }
     } else if (action == "nextentry") {
         commands.nextEntry = true; // the transport's Next while a playlist plays
     } else if (action == "previousentry") {

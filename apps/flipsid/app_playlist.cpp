@@ -144,6 +144,12 @@ void App::loadPlaylists(const std::string& prefDir)
         open.push_back(playlists_.front().id);
     }
     mainWindow_.playlistPanel().setOpenPlaylists(std::move(open), current(settings_.activePlaylist));
+    // Places of playlists that are gone, so they don't pile up.
+    std::erase_if(settings_.playlistPlaces, [this](const auto& place) {
+        return place.first != ui::likedPlaylistId && std::ranges::none_of(playlists_, [&](const PlaylistSlot& slot) {
+                   return fileIdOf(slot) == place.first;
+               });
+    });
     expandWholeEntries();
 }
 
@@ -448,6 +454,16 @@ void App::reloadPlaylists()
     scheduler_.requestFrame();
 }
 
+std::optional<std::size_t> App::stoppedAt(const std::string& fileId, const Playlist& playlist) const
+{
+    const auto it = settings_.playlistPlaces.find(fileId);
+    if (it == settings_.playlistPlaces.end()) {
+        return std::nullopt;
+    }
+    const auto md5 = library::Md5::fromHex(it->second.md5);
+    return md5 ? findEntryNear(playlist, *md5, it->second.subtune, it->second.row) : std::nullopt;
+}
+
 std::string App::fileIdOf(const PlaylistSlot& slot)
 {
     return slot.store ? fileio::utf8FromPath(slot.store->path().stem()) : slot.id;
@@ -489,6 +505,10 @@ bool App::renameFile(PlaylistSlot& slot)
     }
     logInfo("playlists: %s.json renamed %s.json", now.c_str(), wanted.c_str());
     slot.stamp = stampOf(slot.store->path());
+    if (const auto place = settings_.playlistPlaces.extract(now)) {
+        settings_.playlistPlaces[wanted] = place.mapped();
+        settingsChanged();
+    }
     return true;
 }
 
@@ -754,6 +774,11 @@ void App::playEntry(const std::string& id, std::size_t row, bool byHand)
     playingPlaylist_ = id;
     playingEntry_ = row;
     playOrder_.clearGap();
+    // Where listening stopped, for the next start (#371).
+    const PlaylistSlot* slot = slotOf(id);
+    settings_.playlistPlaces[slot != nullptr ? fileIdOf(*slot) : id] =
+        Settings::PlaylistPlace{entry.md5.hex(), entry.subtune, static_cast<std::uint32_t>(row)};
+    settingsChanged();
     // A subtune entry plays just that subtune; a whole tune all of them, or only its start
     // one.
     advanceSubtunes_ = entry.subtune == 0 && settings_.playModes.allSubtunes;
@@ -960,6 +985,7 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         });
         if (it != playlists_.end()) {
             logInfo("playlists: \"%s\" deleted (%s)", it->playlist->name.c_str(), it->id.c_str());
+            settings_.playlistPlaces.erase(fileIdOf(*it));
             if (it->store) {
                 std::error_code error;
                 std::filesystem::remove(it->store->path(), error);

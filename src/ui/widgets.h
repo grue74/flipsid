@@ -112,6 +112,8 @@ ImVec4 playingColor();
 // The playing row's mark, ▶, centred in the gap a list leaves before its name (a tree
 // row's arrow space, Search's gutter), so the name doesn't move. `y` is the line's top.
 void drawPlayMark(float left, float width, float y);
+// Where listening stopped in a playlist (#371): the play mark's outline, dim.
+void drawStoppedMark(float left, float width, float y);
 
 // The heart's colour when filled.
 ImU32 likedColor();

@@ -120,6 +120,8 @@ struct PlaylistItem {
     // (#367): the Playlist panel shows a bar to choose what's kept.
     enum class Outside { None, Changed, Removed };
     Outside outside = Outside::None;
+    // Where listening stopped in it (#371): the row of the entry that last started.
+    std::optional<std::size_t> stoppedAt{};
     bool liked() const { return id == likedPlaylistId; }
 };
 
@@ -167,6 +169,12 @@ struct LibraryView {
     std::vector<PlaylistItem> playlists;
     // The playlist and entry that plays when playingList is Playlist.
     std::string playingPlaylist;
+    // With nothing loaded, Play starts the tab in front where listening stopped (#371).
+    struct Resume {
+        std::string playlist;
+        std::size_t row = 0;
+    };
+    std::optional<Resume> resume;
     std::optional<std::size_t> playingEntry;
     // Whether what plays was started from the playlist `id`, and from its entry `row`.
     // playingEntry is a row of playingPlaylist only: another playlist has a row with that

@@ -205,6 +205,7 @@ private:
         std::array<char, 256> filterText{};
     };
     std::map<std::string, TabState> stash_;
+    std::set<std::string> placed_; // tabs put at where listening stopped this session (#371)
     std::string renaming_;
     std::array<char, 128> renameText_{};
     bool openRename_ = false;

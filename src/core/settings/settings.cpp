@@ -460,6 +460,22 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.string("activePlaylist")) {
         s.activePlaylist = *value;
     }
+    if (yyjson_val* places = ui.get("playlistPlaces"); yyjson_is_obj(places)) {
+        yyjson_obj_iter iter = yyjson_obj_iter_with(places);
+        while (yyjson_val* key = yyjson_obj_iter_next(&iter)) {
+            const std::string id(yyjson_get_str(key), yyjson_get_len(key));
+            const json::Reader place(yyjson_obj_iter_get_val(key), "ui.playlistPlaces." + id, &read.notes);
+            const auto md5 = place.string("md5");
+            const auto subtune = place.integer("subtune", 0, 256);
+            const auto row = place.integer("row", 0, std::numeric_limits<std::uint32_t>::max());
+            if (!place.valid() || !md5 || md5->size() != 32 || !subtune || !row) {
+                read.notes.push_back("ui.playlistPlaces." + id + ": expected md5, subtune and row; skipped");
+                continue;
+            }
+            s.playlistPlaces[id] = Settings::PlaylistPlace{*md5, static_cast<std::uint32_t>(*subtune),
+                                                           static_cast<std::uint32_t>(*row)};
+        }
+    }
     if (const auto value = ui.string("banner")) {
         s.bannerPath = *value;
     }
@@ -594,6 +610,15 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
         }
         yyjson_mut_obj_add_val(ui.doc(), ui.value(), "openPlaylists", open);
         ui.string("activePlaylist", s.activePlaylist);
+    }
+    if (!s.playlistPlaces.empty()) {
+        json::Writer places = ui.object("playlistPlaces");
+        for (const auto& [id, place] : s.playlistPlaces) {
+            json::Writer one = places.object(id);
+            one.string("md5", place.md5);
+            one.integer("subtune", place.subtune);
+            one.integer("row", place.row);
+        }
     }
     ui.boolean("bannerEdgeToEdge", s.bannerEdgeToEdge);
     ui.stringOrNull("theme", s.theme);

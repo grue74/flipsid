@@ -71,6 +71,8 @@ Settings unusualSettings()
     s.songlengthsPath = "C:\\Users\\Søren\\HVSC\\Songlengths.md5";
     s.stilPath = "/home/なまえ/STIL.txt";
     s.searchDuplicates = true;
+    s.playlistPlaces["Party, 2"] = Settings::PlaylistPlace{std::string(32, 'a'), 3, 41};
+    s.playlistPlaces["liked"] = Settings::PlaylistPlace{std::string(32, 'b'), 1, 0};
     s.romDirectory = "/opt/vice/data";
     s.hvsc = {.source = "http://peili.example:8080/HVSC", .checkReleases = true,
               .lastCheck = 1'791'800'000, .latestSeen = 86, .asked = true};
