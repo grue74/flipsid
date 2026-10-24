@@ -3382,6 +3382,10 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 
 ### Player window (M1 2026-09, extended in M2 2026-09-28)
 
+- **Dragging the playing song** (#380, user request 2026-10-24, not built): the display
+  is a drag source for the song that plays (its tune and subtune, one entry), dropped
+  on a playlist as rows from the Browser are. A click keeps its current actions.
+
 One window: **1280×800** at 100 % since M2 (M1: 1100×720; a saved size still wins), never
 more than 90 % of the screen, at least 480×320. ImGui's dark style with neutral greys.
 Panels dock inside the window only (no ImGui multi-viewports), and every dock node keeps
@@ -3966,8 +3970,9 @@ resolved profile (M4) **[PROPOSED]**:
 - **Values to click** (#378, user request 2026-10-24, not built): the author, released
   and a subtune's STIL ARTIST and TITLE (or NAME) open a menu with Search for It and
   Copy. Any other value is copied with a click, which says "Copied". Paths keep their
-  click (open the folder). **[OPEN]**: an author field with several names, one item per
-  name or not.
+  click (open the folder). Decided by the user (2026-10-24): an author field with
+  several names gets one Search item per name, and released searches by its year with
+  the year filter.
 
 ### 5.4 Search (v1)
 
