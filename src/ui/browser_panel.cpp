@@ -775,16 +775,19 @@ std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const Libra
 {
     std::optional<LikeRequest> picked;
     for (std::uint32_t s = 1; s <= tune.songs; ++s) {
-        char label[48];
-        std::snprintf(label, sizeof(label), "Subtune %u%s", s, s == tune.startSong ? "  (start)" : "");
+        // As the Add Subtune menus have it: the number and STIL's name for it.
+        const std::string label =
+            subtuneLabel(&index, tune.md5, tune.path, s) + (s == tune.startSong ? "  (start)" : "");
         std::string length;
         if (const auto ms = index.lengthMs(tune, s)) {
             length = formatSongLength(*ms);
         }
         const bool on = liked.contains(tune.md5, s);
-        if (ImGui::MenuItem(label, length.c_str(), on)) {
+        ImGui::PushID(static_cast<int>(s));
+        if (ImGui::MenuItem(label.c_str(), length.c_str(), on)) {
             picked = LikeRequest{tune.md5, s, !on, std::string(file)};
         }
+        ImGui::PopID();
     }
     return picked;
 }

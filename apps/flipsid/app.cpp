@@ -1646,6 +1646,11 @@ void App::runDebugAction()
         // A row of the open playlist, as a click selects it (0-based).
         mainWindow_.playlistPanel().selectEntry(std::strtoull(action.c_str() + 15, nullptr, 10),
                                                 mainWindow_.selection());
+    } else if (action.starts_with("playlistmenu:")) {
+        // That row's right-click menu, selecting it first as a right click does (0-based).
+        const std::size_t row = std::strtoull(action.c_str() + 13, nullptr, 10);
+        mainWindow_.playlistPanel().selectEntry(row, mainWindow_.selection());
+        mainWindow_.playlistPanel().openEntryMenu(row);
     } else if (action == "settings") {
         commands.openSettings = true;
     } else if (action == "about") {
@@ -2081,6 +2086,18 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     if (c.openAbout) {
         aboutWindow_.open();
         scheduler_.requestFrame();
+    }
+    if (c.openUserFolder && !prefDir_.empty()) {
+        ui::AboutCommands open;
+        open.openFolder = prefDir_;
+        applyAboutCommands(open);
+    }
+    if (c.openPlaylistsFolder && !playlistsFolder_.empty()) {
+        std::error_code error;
+        std::filesystem::create_directories(playlistsFolder_, error);
+        ui::AboutCommands open;
+        open.openFolder = utf8FromPath(playlistsFolder_);
+        applyAboutCommands(open);
     }
     if (c.openLogFolder) {
         const ui::AboutView about = aboutView();

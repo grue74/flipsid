@@ -946,9 +946,14 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     if (many) {
         ImGui::SetItemTooltip("This one, the one right-clicked");
     }
+    // In Liked Songs removing is unliking, and says so.
     char remove[64];
-    std::snprintf(remove, sizeof(remove), rows.size() == 1 ? "Remove" : "Remove %zu Entries",
-                  rows.size());
+    if (showsLiked()) {
+        std::snprintf(remove, sizeof(remove),
+                      rows.size() == 1 ? "Remove from Liked Songs" : "Remove %zu from Liked Songs", rows.size());
+    } else {
+        std::snprintf(remove, sizeof(remove), rows.size() == 1 ? "Remove" : "Remove %zu Entries", rows.size());
+    }
     if (ImGui::MenuItem(remove, "Delete")) {
         removeRows(rows, commands);
     }
@@ -957,6 +962,16 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     }
     if (ImGui::MenuItem("Move to Bottom")) {
         moveRows(rows, playlist_->entries.size(), commands);
+    }
+    // Copies of them in another playlist.
+    if (auto add = addToPlaylistsMenu(*library_, [&] {
+            std::vector<PlaylistEntry> entries;
+            for (const std::size_t r : rows) {
+                entries.push_back(playlist_->entries[r]);
+            }
+            return entries;
+        }, active_, "Copy to Playlist")) {
+        commands.addToPlaylist = std::move(add);
     }
     const auto tune = tuneOf(entry);
     if (const auto [songs, start] = songsOf(entry); !many && songs > 1 && ImGui::BeginMenu("Change Subtune")) {
@@ -978,7 +993,9 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     ImGui::Separator();
     drawOverrideMenus(row, rows, commands);
     ImGui::Separator();
-    if (library_->liked != nullptr && many) {
+    // In Liked Songs every row is liked, and Remove above unlikes.
+    const bool likes = library_->liked != nullptr && !showsLiked();
+    if (likes && many) {
         // Several: liked all, unless all are liked already, then all unliked.
         bool all = true;
         for (const std::size_t r : rows) {
@@ -996,7 +1013,7 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
                 }
             }
         }
-    } else if (library_->liked != nullptr) {
+    } else if (likes) {
         // A subtune entry is one song; a whole tune's subtunes are liked one by one.
         if (entry.subtune != 0) {
             const bool on = library_->liked->contains(entry.md5, entry.subtune);
@@ -1026,26 +1043,8 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     if (ImGui::MenuItem(many ? "Copy MD5s" : "Copy MD5")) {
         copy([](const PlaylistEntry& e) { return e.md5.hex(); });
     }
-    // Copies of them in another playlist.
-    if (auto add = addToPlaylistsMenu(*library_, [&] {
-            std::vector<PlaylistEntry> entries;
-            for (const std::size_t r : rows) {
-                entries.push_back(playlist_->entries[r]);
-            }
-            return entries;
-        }, active_)) {
-        commands.addToPlaylist = std::move(add);
-    }
-    ImGui::Separator();
     if (showsLiked()) {
-        // Liked Songs: removing is unliking, and there's no clearing all of it by mistake.
-        if (ImGui::MenuItem(many ? "Remove from Liked Songs" : "Remove from Liked Songs", "Delete")) {
-            removeRows(rows, commands);
-        }
-        return;
-    }
-    if (ImGui::MenuItem(many ? "Remove Entries" : "Remove Entry", "Delete")) {
-        removeRows(rows, commands);
+        return; // Liked Songs can't be cleared all at once by mistake
     }
     ImGui::Separator();
     if (ImGui::MenuItem("Clear Playlist")) {
@@ -1515,6 +1514,10 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     }
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !selected_.contains(row)) {
                         clickRow(row, selection);
+                    }
+                    if (menuRow_ == row) {
+                        menuRow_.reset();
+                        ImGui::OpenPopup("menu");
                     }
                     if (ImGui::BeginPopupContextItem("menu")) {
                         drawMenu(row, commands);

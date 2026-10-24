@@ -565,6 +565,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                                             tune->requestInRange()
                                         ? tune->request.subtune
                                         : 0;
+        const auto md5 = loaded ? library::Md5::fromHex(tune->md5) : std::nullopt;
         for (std::uint32_t i = 1; i <= count; ++i) {
             char label[64];
             const bool known = player.lengths && i <= player.lengths->size();
@@ -573,10 +574,16 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                                : start             ? "  (start)"
                                : i == named        ? "  (file name)"
                                                    : "";
-            std::snprintf(label, sizeof(label), "#%u   %s%s", i,
-                          known ? formatTime((*player.lengths)[i - 1].ms).c_str() : "", note);
+            std::snprintf(label, sizeof(label), "#%u   %s", i,
+                          known ? formatTime((*player.lengths)[i - 1].ms).c_str() : "");
+            // STIL's name for it (a cover's title), as the playlists and their menus show it.
+            const std::string name = md5 ? subtuneName(library.index.get(), *md5, {}, i) : std::string();
+            const std::string item = std::string(label) + (name.empty() ? "" : "   " + name) + note;
             const bool selected = i == player.subtune;
-            if (ImGui::Selectable(label, selected) && !selected) {
+            ImGui::PushID(static_cast<int>(i));
+            const bool clicked = ImGui::Selectable(item.c_str(), selected);
+            ImGui::PopID();
+            if (clicked && !selected) {
                 commands.subtune = i;
             }
             if (selected && ImGui::IsWindowAppearing()) {

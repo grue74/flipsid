@@ -768,6 +768,14 @@ void MainWindow::drawMenuBar(Commands& commands)
         if (ImGui::MenuItem("About flipSID\xE2\x80\xA6")) {
             commands.openAbout = true;
         }
+        if (ImGui::MenuItem("Open User Files Folder")) {
+            commands.openUserFolder = true;
+        }
+        ImGui::SetItemTooltip("Settings, playlists, Liked Songs, profiles and overrides");
+        if (ImGui::MenuItem("Open Playlists Folder")) {
+            commands.openPlaylistsFolder = true;
+        }
+        ImGui::SetItemTooltip("A playlist file is read when flipSID starts");
         if (ImGui::MenuItem("Open Log Folder")) {
             commands.openLogFolder = true;
         }

@@ -169,6 +169,8 @@ struct Commands {
     bool openSettings = false; // show the Settings window
     bool openHvsc = false; // show the HVSC window (File > HVSC..., the status bar's item)
     bool openAbout = false; // Help > About flipSID...
+    bool openUserFolder = false; // Help > Open User Files Folder (the settings folder)
+    bool openPlaylistsFolder = false; // Help > Open Playlists Folder
     bool openLogFolder = false; // Help > Open Log Folder
     // Ask "Where are your SID files?" again (the empty Browser's button; hvsc_window.h).
     bool openFirstStart = false;

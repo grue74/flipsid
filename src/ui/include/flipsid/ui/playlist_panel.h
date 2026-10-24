@@ -114,6 +114,8 @@ public:
     // The entry in this row of the open playlist selected, as a click selects it (a debug
     // action); nothing past the end.
     void selectEntry(std::size_t row, SelectionModel& selection);
+    // That row's right-click menu opened at the next frame (a debug action).
+    void openEntryMenu(std::size_t row) { menuRow_ = row; }
 
 private:
     void clickRow(std::size_t row, SelectionModel& selection);
@@ -168,6 +170,7 @@ private:
     const PlayerSnapshot* player_ = nullptr; // this frame's
     std::shared_ptr<const Playlist> playlist_;
     std::set<std::size_t> selected_;
+    std::optional<std::size_t> menuRow_; // openEntryMenu()'s
     std::optional<std::size_t> anchor_; // where a Shift-click's range starts
     // After a removal or a move: what to select when the changed playlist arrives (no rows:
     // nothing), and the cursor's row.

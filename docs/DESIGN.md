@@ -2509,6 +2509,12 @@ subtune**. **[PROPOSED]**
   the TITLE of the tune it covers; a one-subtune tune's file block): "#3 Rushin' In", in
   the playlist, Liked Songs and the subtune menus; the whole line in a tooltip when the
   column cuts it.
+- **Covers and artists outside Tune Info** (#376, user request 2026-10-24, to design):
+  a subtune's covered title already shows in the places above and while it plays, but
+  STIL's ARTIST ("Gioacchino Antonio Rossini" for Tom and Jerry's #3) only in Tune Info.
+  Tune rows don't say a tune has covers. (The display's subtune menu and Like ▸ lacked
+  the names too: fixed 2026-10-24, #377.) Whether and how to show these, to help find the right subtune, is
+  **[OPEN]**.
 - **Selecting with keys**: Up and Down move the selection (Page Up/Down a page of the
   rows in view, Home and End to either end, with Shift and Alt as the arrows have them);
   Shift+Up/Down grow or shrink
@@ -2547,7 +2553,10 @@ subtune**. **[PROPOSED]**
   play order plays. A subtune entry, or a whole tune with all subtunes off, plays with
   `SongEndOptions::advanceSubtunes` off, so the player stops after that one subtune
   instead of going on to the tune's next. Edits keep the playing entry's place; a removed
-  playing entry plays to its end and nothing follows. **[PROPOSED]**
+  playing entry plays to its end and nothing follows. **[PROPOSED]** Changed by the user
+  (2026-10-24, #373, not built): after a removed playing entry, the playlist goes on with
+  the entry that came after it (the next of the round in shuffle), and Next and Previous
+  work from there. Deleting the whole playlist still stops after the song.
 - **Play order** (`PlayOrder`): the playlist's, or shuffled, every entry once a round,
   starting from the one playing; with Repeat All a new round that doesn't start with the
   one that just played. An entry that ends gets the next one (itself with Repeat One);
@@ -2559,13 +2568,16 @@ subtune**. **[PROPOSED]**
 Asked for by the user; the details below are **[PROPOSED]**.
 
 - **Files**: one per playlist, `playlists/<id>.json` in the settings folder, in the
-  format above. The id (8 random hex digits) is the file's name, made once and never
+  format above (#363 plans files named after their playlists, see "Playlist file
+  names"). The id (8 random hex digits) is the file's name, made once and never
   changed: a rename changes the `name` inside, so tabs and settings keep the id. The one
   `playlist.json` of before moves into the folder on the first start (logged). Without any
   playlist, one called "Playlist" is made. Names are kept unique ("Party 2").
 - **Liked Songs is a playlist too** (`liked`): `liked.json` stays as it is, and the
   playlist is made from it, in its order. Adding to it likes (a whole tune: its start
-  subtune), removing unlikes; a new like goes to the top. Since #238 it can be reordered
+  subtune), removing unlikes; a new like goes to the top. Several liked at once (#372, user
+  request 2026-10-24, not built) go to the top in their source order (#1, #2, #3), not
+  reversed. Since #238 it can be reordered
   (the order is kept in `liked.json`); it can't be renamed, cleared or deleted.
 - **Tabs**: the Playlist panel has one tab per open playlist, closable, between the side
   buttons. Each keeps its selection, cursor, filter text and scroll (the table has the
@@ -2656,9 +2668,14 @@ Asked for by the user; the details below are **[PROPOSED]**.
     top, which an HVSC update keeps (§8.1), e.g. `flipSID Imports` (the scanner skips
     names that start with a dot); a file the collection already has is never copied.
   - Debug action `playlistselect:<row>` selects a row of the open playlist, as a click.
+    `playlistmenu:<row>` opens its right-click menu (2026-10-24).
 - **Add to**: every tune, folder, liked song and search result menu has an "Add to"
   submenu with each playlist (Liked Songs aside: that's Like) and New Playlist (a new one
-  with them, opened); the playlist rows' menu has it too (copies). The older "Add to
+  with them, opened); the playlist rows' menu has it too (copies), named **Copy to
+  Playlist** since 2026-10-24 and right after Move to Bottom: as "Add to" among the
+  clipboard items the user didn't find it. The same change took out the doubled Remove
+  items (Remove Entry at the bottom; in Liked Songs, Remove from Liked Songs twice and
+  Like): one Remove at the top, "Remove from Liked Songs" in Liked Songs. The older "Add to
   Playlist" items add to the tab in front.
 - **Drag and drop**: tunes dragged onto a playlist's Browser row, Liked Songs' row or a
   tab are added (a whole tune as all its subtunes; on Liked Songs, liked). Rows dragged
@@ -2670,6 +2687,110 @@ Asked for by the user; the details below are **[PROPOSED]**.
   mark on the row with the same number, seen with a playlist imported twice.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
   debug actions.
+
+#### Playlist file names (user request 2026-10-24; #363, #365, #366, #367 not built)
+
+Found when the user copied a friend's playlist into `playlists/`: it loaded (it's read at
+start), but as "Playlist", and nothing in the app imports a `.json`. What was asked for
+and what's planned:
+
+- **Any file name loads** (#363). Every `*.json` in `playlists/` is a playlist, except
+  names starting with a dot. Its file name without `.json` is its id, whatever the
+  characters. Today a name that isn't 1–64 of `a–z 0–9 - _` is skipped without a word.
+- **Files named after their playlists**. New Playlist, an import and Rename name the file
+  after the playlist ("ZOO 2026 covers.json"). On a clash with another playlist's id
+  or a file on disk, a number is added: "Party-002.json", "Party-003.json". The name and
+  the file name don't have to match: a file renamed by hand keeps its name inside. On
+  the first start, the existing `<8 hex digits>.json` files are renamed after their
+  names, once.
+- **Rename renames the file**, and a failed rename (a file open elsewhere on Windows)
+  keeps the old file name, logged. **[PROPOSED]**: the app's own references (tabs, the
+  playing playlist, the Browser's open rows) use an id for the session that doesn't
+  change with the file, so a rename doesn't need to chase them.
+- **Liked Songs is `playlists/liked.json`**, in the playlist format. Its entries keep
+  `liked` (when). The `liked.json` in the settings folder moves there once. It stays
+  special: it can't be renamed, cleared or deleted, adding to it likes, a new like goes
+  to the top, and the hearts come from it. The name `liked` is reserved, so a playlist
+  called "Liked" gets "Liked-002.json". **[PROPOSED]**
+- **Open tabs**: `ui.openPlaylists` becomes a JSON array, since an id can now hold a
+  comma, and ids without a file are dropped when it's read. Tabs lost to the renaming
+  are acceptable (the user, 2026-10-24).
+- **Reload Playlists from Disk** (#366), in the File menu and the Playlists folder's
+  menu: new files appear, removed ones go (their tabs close, and a playing one plays to
+  its end with nothing after), and changed ones are read again.
+- **Changes made outside flipSID** (#367): the size, time and hash of what was last read
+  or written are kept. Before a save, and when the window gets focus, a changed file
+  gets a bar on its playlist with three options: Save Anyway, Use the File, or Merge
+  (both sets of entries, without duplicate MD5 + subtune). Nothing is written to it
+  until one is chosen.
+- **Import and export of flipSID's own `.json`** (#365): Import Playlist… and drops
+  take `.json` too, as a new playlist (a new file and unique name, opened in a tab) like
+  an M3U import. Export Playlist gets "As flipSID Playlist (.json)…", the lossless one,
+  beside the M3U items (#317).
+- **Help menu** (#364, built 2026-10-24): Open User Files Folder (the settings folder)
+  and Open Playlists Folder come before Open Log Folder.
+
+**What any characters in a file name cost**, and how the name is made from a playlist's
+name (**[PROPOSED]**):
+
+| Problem | Where | What to do |
+|---|---|---|
+| `< > : " / \ \| ? *` and control characters aren't allowed | Windows (`/` and NUL everywhere; `:` shows as `/` in Finder) | replace each with `_` |
+| `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`9`, `LPT1`–`9` are devices, with any extension | Windows | add `_` |
+| Trailing dots and spaces are dropped; a leading dot hides the file | Windows; macOS and Linux | trim them |
+| "Party" and "party" are the same file | macOS and Windows (not Linux) | compare clashes case-insensitively, and ask the file system too |
+| "ö" can be one code point or two (NFC or NFD), and the bytes differ | macOS keeps either form, and files from a zip or another OS can have the other | compare the id as the bytes found on disk, never rebuilt from typed text. Two files that differ only in form both load (no Unicode library for one case) |
+| 255 bytes per name; 260 characters per path on Windows without long paths | all; Windows | cap at 100 bytes, cut at a UTF-8 character boundary |
+| Ids were comma-separated in `settings.json`, used in ImGui ids (`##`, `###` matter) and in debug actions | ours | a JSON array; `PushID()` instead of putting the id in labels |
+| A case-only rename ("party" to "Party") can be a no-op | macOS, Windows | rename in two steps through a temporary name |
+| Sync tools add "(conflicted copy)" files | Dropbox, iCloud | they load as extra playlists, which is the right result |
+
+Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), so
+"Mörkö" stays "Mörkö.json".
+
+#### Colour markers (user request 2026-10-24; #368, not built)
+
+- Entries can be marked with a colour, e.g. the first 10 songs yellow and the last 15
+  green. There's a fixed palette of 5–8 colours from the theme, readable in light and
+  dark.
+- Marker ▸ in the row menu (the colours and Clear) sets or clears it for one entry or the
+  selection.
+- The marker belongs to the entry: it moves with it, goes when the entry is removed, and
+  is copied with it to another playlist.
+- It's saved as an entry member (`"marker": "yellow"`), so it survives a restart and
+  sharing. M3U export carries it in `#FLIPSID`, and an older flipSID keeps it as an
+  unknown member.
+- Shown as a tint on the row's background or a dot in one column, to decide while
+  building.
+- **One marker per entry** (user decision, 2026-10-24). Whether Liked Songs has them
+  too is **[OPEN]**.
+- **In the library too** (#369, user request 2026-10-24). The main use is marking where
+  listening stopped, going through an author's tunes or a playlist, so the place isn't
+  lost after browsing elsewhere or a few days away.
+  - The same colours and Marker ▸ menu on Browser and Search rows, one per tune (a
+    subtune row's per subtune). It shows on every row of that tune.
+  - Kept by MD5 (and subtune) with the path as a hint, in a file of its own in the
+    settings folder (`markers.json`, with a `schema`).
+  - When the index is ready, a marker whose MD5 the collection no longer has (an HVSC
+    update, an edited file of the user's own) is cleared and logged. Nothing is cleared
+    before a full index or without a collection, or every marker would go.
+    **[PROPOSED]**: when the path hint now holds a file with a new MD5 (an update that
+    fixed the rip), the marker moves to it instead.
+
+#### Where listening stopped (user request 2026-10-24; #371, to design)
+
+A playlist remembers its playing entry during a session. Keeping it across restarts
+would let listening through a playlist (or an author's folder) carry on after days
+away, without setting a marker by hand (#368, #369). To settle in #371 **[OPEN]**:
+
+- What's kept: the last entry played per playlist, and maybe the position in it. Is it
+  kept in the playlist's file or in the settings? A shared playlist probably shouldn't
+  carry its sender's place.
+- Playlists only, or folders and Search too ("the last tune played from this folder")?
+- How it shows: a mark on the row, the row selected and scrolled to when the tab opens,
+  a Continue item.
+- When it moves: when an entry starts, or after it's been heard for some seconds.
+- Shuffle's round, and whether Play with nothing loaded continues from there.
 
 #### M3U import and export (#155, #317, 2026-10-10)
 
@@ -3048,7 +3169,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   it's converted. #247 adds members to the engine object without a schema change (§4.2),
   and so does reSID's `residExternalFilter` (2026-10-07): missing ones read as the
   defaults, and an older flipSID keeps them as extras.
-- #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`.
+- #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`. #363 plans to move it to `playlists/liked.json`.
 - #143 adds `songlengths.user.md5` (the user's own song lengths, §4.3).
 - #158 adds `overrides.json` (the chip or profile chosen for a tune everywhere, §4.4
   "Overrides") and `overrides.json.bad`.
@@ -3234,6 +3355,17 @@ on this computer only.
 Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 
 - **Browser** (built in M2): HVSC tree (MUSICIANS / GAMES / DEMOS), with a filter box.
+  - **Subtunes under their tune** (#374, user request 2026-10-24, not built): a tune
+    with several subtunes gets the tree arrow. A click on its arrow, icon or title opens
+    its subtunes, and a double click still plays the start subtune. A subtune row shows
+    "#3", STIL's name for it and its length, has the playing mark when it plays, and works
+    like a playlist entry (play, drag, Like, Add to, Show, Override, the copies).
+    Decided by the user (2026-10-24): a click on the title opens or closes the list as
+    well as selecting the tune, and Search's rows open the same way.
+  - **Year column** (#375, user request 2026-10-24, not built): the release year the
+    year filter already parses, hidden by default (the header's menu shows it), in the
+    Browser, Search and playlists. The Browser's columns become sortable too (user
+    decision, 2026-10-24).
 - **Search** (built in M2): incremental search over title, author, released, path, STIL
   and BUGlist, with filters; a results table with sortable columns (§5.4).
 - **Tune Info** (built in M2): everything known about the selected tune (§5.3).
@@ -3831,6 +3963,11 @@ resolved profile (M4) **[PROPOSED]**:
 - A playing file that isn't in the index, or an index with only Songlengths.md5, gets its
   header from the player (so no per-subtune speeds) and its lengths, STIL and BUGlist
   from the index, by MD5 and path.
+- **Values to click** (#378, user request 2026-10-24, not built): the author, released
+  and a subtune's STIL ARTIST and TITLE (or NAME) open a menu with Search for It and
+  Copy. Any other value is copied with a click, which says "Copied". Paths keep their
+  click (open the folder). **[OPEN]**: an author field with several names, one item per
+  name or not.
 
 ### 5.4 Search (v1)
 
@@ -3857,6 +3994,14 @@ Incremental search plus filters, over:
   `year:1985-1987`, `chip:6581`, `sids:2+`, `length:>3:00`, …), kept in sync with the
   filter tags, so a whole query is one line that can be saved or shared. A saved query is
   what a smart playlist would store (#263, §8).
+
+- **Duplicates hidden** (#370, user request 2026-10-24; not built): one row per MD5 by
+  default, HVSC's own copy first (`findMd5()`'s order), with a "Show duplicates"
+  checkbox (off, saved). The status line says how many are hidden. Exact MD5 only;
+  other versions of a tune are #355. On the user's collection (measured 2026-10-24),
+  HVSC's 61,157 files have no duplicates; the 1,762 files in `custom/` make all 1,569
+  duplicated MD5s (3,273 files).
+- Saved searches are smart playlists (#263, §8).
 
 **Built in M2** (#141, #147): the text search, every filter above except the player
 routine, "has a user song length" and "has a profile assignment" (#209, blocked by #142,
@@ -7811,6 +7956,13 @@ didn't decide, all **[PROPOSED]**:
   `TuneInfo` type (§3, "Library as built"). **[OPEN]**
 - HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
   **[OPEN]**
+- Playlist files named after the playlists, any characters, Liked Songs as
+  `playlists/liked.json`, and how names are made safe for every OS (#363, §4.4 "Playlist
+  file names"). **[PROPOSED]**
+- Colour markers on playlist entries (#368, §4.4): in Liked Songs too? **[OPEN]**
+- Remembering where listening stopped across restarts (#371, §4.4): what's kept, where,
+  and how it shows. **[OPEN]**
+- STIL covers and artists in lists, menus and while playing (#376, §4.4). **[OPEN]**
 - Smart playlists (#263, §8): wanted (user decision, 2026-10-08), now that search has
   filters. How a smart playlist looks and is edited so that it's understandable is
   still to design. **[OPEN]**
