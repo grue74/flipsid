@@ -8053,6 +8053,8 @@ didn't decide, all **[PROPOSED]**:
 - HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
   **[OPEN]**
 - STIL covers and artists in lists, menus and while playing (#376, §4.4). **[OPEN]**
+- Search's subtune rows (#374, §5 "Browser"): Search's keys still step over results
+  only, without Right/Left to open and close (the search field has those). **[PROPOSED]**
 - Playlist files changed outside flipSID (#367, §4.4 "Playlist file names"): read again
   without asking when there are no changes here; the bar's three choices only when both
   changed; an undecided one kept as "<name> (unsaved).json" at quit. **[PROPOSED]**
