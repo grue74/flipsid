@@ -178,7 +178,8 @@ void showMenu(const LibraryView& library, const library::Md5& md5, std::string_v
 std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::uint32_t tune);
 // Colour markers in the library (#369): a tune's Marker ▸ menu, and its marker's colour.
 std::optional<TuneMarkerRequest> tuneMarkerMenu(const LibraryView& library, const library::LibraryTune& tune);
-std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, const library::Md5& md5); // an ImU32
+std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, const library::Md5& md5,
+                                                std::uint32_t subtune = 0); // an ImU32
 
 // The "Like" item of a tune's context menu (Liked Songs, DESIGN §4.4): a toggle for a tune
 // with one subtune, else a submenu with one per subtune. `file` is where it plays from
@@ -198,6 +199,8 @@ public:
     // Lists a playlist's entries under its row, as its arrow does (place: among the
     // Playlists folder's playlists).
     void openPlaylistHere(std::uint32_t place) { tree_.setOpen({BrowserRow::Kind::Playlist, 1, place}, true); }
+    // A tune's subtunes shown under it (#374, a debug action).
+    void openTuneHere(std::uint32_t tune) { tree_.setOpen({BrowserRow::Kind::Tune, 0, tune}, true); }
     // What the filter box shows; the caller runs the filter.
     void setFilterText(std::string_view text);
     // Tab's stops (MainWindow): the keys go to the filter box, or to the list, next frame.
@@ -221,6 +224,10 @@ private:
     void drawLikedRow(std::size_t row, std::uint32_t song, bool selected, Commands& commands,
                       std::optional<std::size_t>& clicked, std::optional<std::size_t>& activated);
     void drawLikedMenu(std::uint32_t song, Commands& commands);
+    // One of a tune's subtunes, under it (#374).
+    void drawSubtuneRow(std::size_t row, const BrowserRow& subtune, bool selected, Commands& commands,
+                        std::optional<std::size_t>& clicked, std::optional<std::size_t>& activated);
+    void drawSubtuneMenu(std::uint32_t tune, std::uint32_t subtune, Commands& commands);
     void drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
                                 std::optional<std::size_t>& clicked);
     void drawPlaylistRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,

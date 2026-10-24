@@ -687,9 +687,10 @@ void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Com
                           "of each staying");
 }
 
-std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, const library::Md5& md5)
+std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, const library::Md5& md5,
+                                                std::uint32_t subtune)
 {
-    return library.tuneMarkers ? widgets::markerColor(library.tuneMarkers->find(md5)) : std::nullopt;
+    return library.tuneMarkers ? widgets::markerColor(library.tuneMarkers->find(md5, subtune)) : std::nullopt;
 }
 
 std::optional<TuneMarkerRequest> tuneMarkerMenu(const LibraryView& library, const LibraryTune& tune)
@@ -890,6 +891,9 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
     } else if (cursor_->kind == BrowserRow::Kind::Tune) {
         const LibraryTune& tune = index.tune(cursor_->item);
         selection.select({tune.md5, std::string(tune.path)}, SelectionModel::Source::Browser);
+    } else if (cursor_->kind == BrowserRow::Kind::Subtune) {
+        const LibraryTune& tune = index.tune(cursor_->item);
+        selection.select({tune.md5, std::string(tune.path), cursor_->list}, SelectionModel::Source::Browser);
     } else {
         selection.select({std::nullopt, std::string(index.folders()[cursor_->item].path)},
                          SelectionModel::Source::Browser);
@@ -922,6 +926,13 @@ void BrowserPanel::activate(std::size_t row, Commands& commands)
     if (r.kind == BrowserRow::Kind::PlaylistEntry) {
         if (r.list < tree_.playlists().size()) {
             commands.playEntry = Commands::EntryRef{tree_.playlists()[r.list], r.item};
+        }
+        return;
+    }
+    if (r.kind == BrowserRow::Kind::Subtune) {
+        // That subtune, as the library plays it (#374).
+        if (std::string file = tuneFile(*tree_.index(), r.item); !file.empty()) {
+            commands.playFile = PlayRequest{std::move(file), r.list};
         }
         return;
     }
@@ -989,7 +1000,7 @@ void BrowserPanel::handleKeys(SelectionModel& selection, Commands& commands)
         activate(current, commands);
     } else if (haveCurrent && (left || right)) {
         const BrowserRow row = rows[current];
-        const bool folder = row.isFolder();
+        const bool folder = tree_.opens(row); // a folder, or a tune with subtunes (#374)
         const bool open = folder && tree_.isOpen(row);
         if (left && open) {
             tree_.setOpen(row, false);
@@ -1591,6 +1602,98 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     }
 }
 
+void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool selected, Commands& commands,
+                                  std::optional<std::size_t>& clicked, std::optional<std::size_t>& activated)
+{
+    const LibraryIndex& index = *tree_.index();
+    const LibraryTune& t = index.tune(row.item);
+    const std::uint32_t s = row.list;
+    // As the playlists and Liked Songs show a subtune: "#3" and its STIL name.
+    const std::string label = subtuneLabel(&index, t.md5, t.path, s) + (s == t.startSong ? "  (start)" : "");
+    const bool playing = marking_ && playingList_ == PlayList::Library && playingMd5_ && t.md5 == *playingMd5_ &&
+                         playingSubtune_ == s;
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                               ImGuiTreeNodeFlags_Leaf;
+    if (selected) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    if (playing) {
+        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+    }
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    ImGui::TreeNodeEx("##subtune", flags, "%s", label.c_str());
+    if (playing) {
+        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y);
+    } else if (const auto color = libraryMarkerColor(*library_, t.md5, s)) {
+        widgets::drawMarkerDot(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, *color);
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        clicked = r;
+    }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        activated = r;
+    }
+    dragTunes([&] { return std::vector<PlaylistEntry>{playlistEntry(index, row.item, s)}; },
+              (tuneTitle(t) + " " + label).c_str());
+    if (ImGui::BeginPopupContextItem("menu")) {
+        drawSubtuneMenu(row.item, s, commands);
+        ImGui::EndPopup();
+    }
+    ImGui::TableNextColumn(); // Author: the tune's, on its row
+    ImGui::TableNextColumn(); // Songs
+    if (ImGui::TableNextColumn()) {
+        if (const auto ms = library_->lengthMs(t, s)) {
+            const bool users = library_->userLengths && library_->userLengths->lengthMs(t.md5, s);
+            textRight(formatTime(*ms) + (users ? "*" : ""));
+        }
+    }
+    if (playing) {
+        ImGui::PopStyleColor(2);
+    }
+}
+
+void BrowserPanel::drawSubtuneMenu(std::uint32_t tune, std::uint32_t subtune, Commands& commands)
+{
+    const LibraryIndex& index = *tree_.index();
+    const LibraryTune& t = index.tune(tune);
+    const std::string file = tuneFile(index, tune);
+    const bool playable = !file.empty();
+    if (ImGui::MenuItem("Play", "Enter", false, playable)) {
+        commands.playFile = PlayRequest{file, subtune};
+    }
+    const PlaylistEntry entry = playlistEntry(index, tune, subtune);
+    if (ImGui::MenuItem("Add to Active Playlist")) {
+        commands.addToPlaylist = PlaylistAdd{{entry}, std::nullopt};
+    }
+    if (auto add = addToPlaylistsMenu(*library_, [&] { return std::vector<PlaylistEntry>{entry}; })) {
+        commands.addToPlaylist = std::move(add);
+    }
+    showMenu(*library_, t.md5, t.path, commands.show);
+    ImGui::Separator();
+    {
+        const TuneRef ref{t.md5, std::string(t.path), subtune, 0};
+        overrideEverywhereMenu(*library_, player_, {&ref, 1}, commands.tunes);
+        resetEverywhereMenu(*library_, {&ref, 1}, commands.tunes);
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Copy HVSC Path")) {
+        ImGui::SetClipboardText(std::string(t.path).c_str());
+    }
+    if (ImGui::MenuItem("Copy MD5")) {
+        ImGui::SetClipboardText(t.md5.hex().c_str());
+    }
+    ImGui::Separator();
+    const bool liked = tree_.liked() != nullptr && tree_.liked()->contains(t.md5, subtune);
+    if (ImGui::MenuItem("Like", "L", liked)) {
+        commands.like = LikeRequest{t.md5, subtune, !liked, file};
+    }
+    const std::string current = library_->tuneMarkers ? library_->tuneMarkers->find(t.md5, subtune) : std::string();
+    if (const auto marker = widgets::markerMenu(current)) {
+        commands.setTuneMarker = TuneMarkerRequest{{TuneMarkerRequest::Tune{t.md5, subtune, std::string(t.path)}}, *marker};
+    }
+}
+
 void BrowserPanel::drawFolderMenu(std::uint32_t folder, Commands& commands)
 {
     const LibraryIndex& index = *tree_.index();
@@ -1665,6 +1768,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     std::optional<std::uint32_t> toggled;
     bool likedToggled = false;
     std::optional<BrowserRow> playlistToggled;
+    std::optional<BrowserRow> tuneToggled; // a tune's subtunes shown or hidden (#374)
 
     std::optional<std::size_t> scrollRow;
     if (scrollToCursor_ && cursor_) {
@@ -1692,6 +1796,15 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
             ImGui::PushID(static_cast<int>(row.list));
             ImGui::PushID(static_cast<int>(row.item * 8 + static_cast<std::uint32_t>(row.kind)));
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent * row.depth);
+            if (row.kind == BrowserRow::Kind::Subtune) {
+                drawSubtuneRow(r, row, selected, commands, clicked, activated);
+                if (scrollRow == r) {
+                    ImGui::ScrollToItem(scrollFlags);
+                }
+                ImGui::PopID();
+                ImGui::PopID();
+                continue;
+            }
             if (row.kind == BrowserRow::Kind::Liked) {
                 drawLikedRow(r, row.item, selected, commands, clicked, activated);
                 if (scrollRow == r) {
@@ -1855,16 +1968,30 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 } else if (dimName) {
                     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 }
-                flags |= ImGuiTreeNodeFlags_Leaf;
+                // A tune with several subtunes opens to show them (#374): the arrow, or a
+                // click on its name (user decision 2026-10-24), which selects it too.
+                const bool opens = tree_.opens(row);
+                if (opens) {
+                    flags |= ImGuiTreeNodeFlags_OpenOnArrow;
+                    ImGui::SetNextItemOpen(tree_.isOpen(row), ImGuiCond_Always);
+                } else {
+                    flags |= ImGuiTreeNodeFlags_Leaf;
+                }
                 const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing();
                 const ImVec2 nameStart = ImGui::GetCursorScreenPos();
                 ImGui::TreeNodeEx("##tune", flags, "%s", text.name.c_str());
+                if (opens && ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+                    tuneToggled = row;
+                }
+                // The marks go in the arrow's space, which a tune without subtunes doesn't
+                // use; with an arrow, in the indent in front of it.
+                const float markLeft = opens ? nameStart.x - indent : nameStart.x;
+                const float markWidth = opens ? indent : ImGui::GetTreeNodeToLabelSpacing();
                 if (playing) {
-                    // In the arrow's space, which a tune doesn't use: the name stays put.
-                    widgets::drawPlayMark(nameStart.x, ImGui::GetTreeNodeToLabelSpacing(), nameStart.y);
+                    widgets::drawPlayMark(markLeft, markWidth, nameStart.y);
                 } else if (const auto color = libraryMarkerColor(*library_, tune.md5)) {
-                    // Its colour marker (#369), in the same space.
-                    widgets::drawMarkerDot(nameStart.x, ImGui::GetTreeNodeToLabelSpacing(), nameStart.y, *color);
+                    // Its colour marker (#369).
+                    widgets::drawMarkerDot(markLeft, markWidth, nameStart.y, *color);
                 }
                 // A small heart after the name when any of its subtunes is liked.
                 if (tree_.liked() != nullptr && tree_.liked()->likedCount(tune.md5) > 0) {
@@ -1977,6 +2104,9 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     }
     if (playlistToggled) {
         tree_.setOpen(*playlistToggled, !tree_.isOpen(*playlistToggled));
+    }
+    if (tuneToggled) {
+        tree_.setOpen(*tuneToggled, !tree_.isOpen(*tuneToggled));
     }
     if (clicked) {
         select(*clicked, selection);

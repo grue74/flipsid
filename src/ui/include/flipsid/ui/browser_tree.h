@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -36,15 +37,26 @@ namespace flipsid::ui {
 struct BrowserRow {
     // LikedFolder is Liked Songs' row, and Liked one of its songs; PlaylistsFolder is the
     // Playlists folder, Playlist one of the playlists in it, and PlaylistEntry one of a
-    // playlist's entries.
-    enum class Kind : std::uint8_t { Folder, Tune, LikedFolder, Liked, PlaylistsFolder, Playlist, PlaylistEntry };
+    // playlist's entries. Subtune is one of a tune's subtunes, under it (#374).
+    enum class Kind : std::uint8_t {
+        Folder,
+        Tune,
+        LikedFolder,
+        Liked,
+        PlaylistsFolder,
+        Playlist,
+        PlaylistEntry,
+        Subtune
+    };
     Kind kind = Kind::Tune;
     std::uint16_t depth = 0; // 0 for the top folders
     // A folder or tune number in the index; for Liked, the song's place in Liked Songs; for
     // Playlist, its place in setPlaylists()'s list; for PlaylistEntry, the entry's place in
     // its playlist.
     std::uint32_t item = 0;
-    std::uint32_t list = 0; // PlaylistEntry: its playlist's place in setPlaylists()'s list
+    // PlaylistEntry: its playlist's place in setPlaylists()'s list; Subtune: the subtune
+    // (from 1), `item` being its tune.
+    std::uint32_t list = 0;
 
     bool isFolder() const
     {
@@ -81,6 +93,8 @@ public:
     // A folder row's, Liked Songs' too.
     bool isOpen(const BrowserRow& row) const;
     void setOpen(const BrowserRow& row, bool open);
+    // Whether a row opens and closes: a folder's, or a tune's with several subtunes (#374).
+    bool opens(const BrowserRow& row) const;
 
     // Liked Songs: shown at the top, closed until opened. With a filter, only the songs
     // whose tune matches it (and the folder only when there are any).
@@ -139,6 +153,8 @@ private:
     std::vector<BrowserRow> rows_;
     bool stale_ = true;
     library::SearchSort sort_;
+    // The tunes open to show their subtunes (#374), by HVSC path: the same after a rescan.
+    std::set<std::string, std::less<>> openTunes_;
 };
 
 // What a tune's row shows, formatted once and cached by the panel.

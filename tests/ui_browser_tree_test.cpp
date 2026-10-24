@@ -382,4 +382,41 @@ TEST_CASE("browser tree: a column's order for each folder's tunes, folders first
     CHECK(rowNames(tree) == byFile);
 }
 
+TEST_CASE("browser tree: a tune with several subtunes opens to show them (#374)")
+{
+    const FakeCollection collection(tunesWithIntro());
+    const auto index = test::buildFakeIndex(collection);
+    BrowserTree tree;
+    tree.setIndex(index);
+    const std::uint32_t commando = test::tuneAt(*index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    const std::uint32_t songs = index->tune(commando).songs;
+    REQUIRE(songs > 1);
+    const auto row = tree.revealTune(commando);
+    REQUIRE(row);
+    const BrowserRow tuneRow = tree.rows()[*row];
+    CHECK(tree.opens(tuneRow));
+    CHECK_FALSE(tree.isOpen(tuneRow));
+    const std::size_t before = tree.rows().size();
+
+    tree.setOpen(tuneRow, true);
+    CHECK(tree.isOpen(tuneRow));
+    REQUIRE(tree.rows().size() == before + songs);
+    const BrowserRow first = tree.rows()[*row + 1];
+    CHECK(first.kind == Kind::Subtune);
+    CHECK(first.item == commando);
+    CHECK(first.list == 1);
+    CHECK(first.depth == tuneRow.depth + 1);
+    CHECK(tree.rows()[*row + songs].list == songs);
+    // Up from a subtune: its tune.
+    CHECK(tree.parentRow(*row + 2) == row);
+    CHECK_FALSE(tree.opens(first));
+
+    // Kept by path: a new index of the same collection has it open still.
+    tree.setIndex(test::buildFakeIndex(collection));
+    CHECK(tree.rows().size() == before + songs);
+
+    tree.setOpen(tree.rows()[*row], false);
+    CHECK(tree.rows().size() == before);
+}
+
 } // namespace flipsid::ui

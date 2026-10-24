@@ -119,7 +119,18 @@ bool BrowserTree::isOpen(const BrowserRow& row) const
                std::find(openPlaylists_.begin(), openPlaylists_.end(), playlists_[row.item]) !=
                    openPlaylists_.end();
     }
+    if (row.kind == BrowserRow::Kind::Tune) {
+        return index_ != nullptr && row.item < index_->size() && openTunes_.contains(index_->tune(row.item).path);
+    }
     return row.kind == BrowserRow::Kind::Folder && isOpen(row.item);
+}
+
+bool BrowserTree::opens(const BrowserRow& row) const
+{
+    if (row.kind == BrowserRow::Kind::Tune) {
+        return index_ != nullptr && row.item < index_->size() && index_->tune(row.item).songs > 1;
+    }
+    return row.isFolder();
 }
 
 void BrowserTree::setOpen(const BrowserRow& row, bool open)
@@ -153,6 +164,14 @@ void BrowserTree::setOpen(const BrowserRow& row, bool open)
         }
     } else if (row.kind == BrowserRow::Kind::Folder) {
         setOpen(row.item, open);
+    } else if (row.kind == BrowserRow::Kind::Tune && opens(row) && isOpen(row) != open) {
+        const std::string path(index_->tune(row.item).path);
+        if (open) {
+            openTunes_.insert(path);
+        } else {
+            openTunes_.erase(path);
+        }
+        stale_ = true;
     }
 }
 
@@ -319,7 +338,7 @@ std::optional<std::size_t> BrowserTree::parentRow(std::size_t row)
     // Depth first: the parent is the nearest folder row above that's one level up.
     const auto depth = static_cast<std::uint16_t>(all[row].depth - 1);
     for (std::size_t i = row; i-- > 0;) {
-        if (all[i].isFolder() && all[i].depth == depth) {
+        if (opens(all[i]) && all[i].depth == depth) {
             return i;
         }
     }
@@ -406,7 +425,14 @@ void BrowserTree::addChildren(std::uint32_t folder, std::uint16_t depth)
     // A column's order, within the folder (#375).
     library::sortHits(*index_, tunes, sort_);
     for (const library::SearchHit& tune : tunes) {
-        rows_.push_back({BrowserRow::Kind::Tune, depth, tune.tune});
+        const BrowserRow row{BrowserRow::Kind::Tune, depth, tune.tune};
+        rows_.push_back(row);
+        // Its subtunes under it, in their order (#374).
+        if (!openTunes_.empty() && opens(row) && isOpen(row)) {
+            for (std::uint32_t s = 1; s <= index_->tune(tune.tune).songs; ++s) {
+                rows_.push_back({BrowserRow::Kind::Subtune, static_cast<std::uint16_t>(depth + 1), tune.tune, s});
+            }
+        }
     }
 }
 

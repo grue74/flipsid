@@ -1809,6 +1809,14 @@ void App::runDebugAction()
             mainWindow_.showInBrowser(*tune);
             scheduler_.requestFrame();
         }
+    } else if (action.starts_with("browsersubtunes:")) {
+        // A tune's subtunes under it in the Browser (#374), by HVSC path.
+        const auto index = library_ ? library_->index() : nullptr;
+        if (const auto tune = index ? index->findPath(action.substr(16)) : std::nullopt) {
+            mainWindow_.showInBrowser(*tune);
+            mainWindow_.browserPanel().openTuneHere(*tune);
+            scheduler_.requestFrame();
+        }
     } else if (action.starts_with("browserplaylist:")) {
         // As the arrow of the Browser's n-th playlist row would.
         mainWindow_.browserPanel().openPlaylistHere(static_cast<std::uint32_t>(std::atoi(action.c_str() + 16)));
