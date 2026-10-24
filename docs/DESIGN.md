@@ -2714,7 +2714,7 @@ and what's planned:
   `liked` (when). The `liked.json` in the settings folder moves there once. It stays
   special: it can't be renamed, cleared or deleted, adding to it likes, a new like goes
   to the top, and the hearts come from it. The name `liked` is reserved, so a playlist
-  called "Liked" gets "Liked-002.json". **[PROPOSED]**
+  called "Liked" gets "Liked-002.json" (the user, 2026-10-24).
 - **Open tabs**: `ui.openPlaylists` becomes a JSON array, since an id can now hold a
   comma, and ids without a file are dropped when it's read. Tabs lost to the renaming
   are acceptable (the user, 2026-10-24).
@@ -2734,7 +2734,8 @@ and what's planned:
   and Open Playlists Folder come before Open Log Folder.
 
 **What any characters in a file name cost**, and how the name is made from a playlist's
-name (**[PROPOSED]**):
+name (decided by the user, 2026-10-24: characters that can't be used become `_`, and
+spaces at the start and end are trimmed, from a playlist's name too):
 
 | Problem | Where | What to do |
 |---|---|---|
@@ -2763,10 +2764,10 @@ Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), s
 - It's saved as an entry member (`"marker": "yellow"`), so it survives a restart and
   sharing. M3U export carries it in `#FLIPSID`, and an older flipSID keeps it as an
   unknown member.
-- Shown as a tint on the row's background or a dot in one column, to decide while
-  building.
-- **One marker per entry** (user decision, 2026-10-24). Whether Liked Songs has them
-  too is **[OPEN]**.
+- Shown as a coloured dot in a narrow column at the row's left edge, so it doesn't
+  fight the selection and playing highlights (user decision, 2026-10-24).
+- **One marker per entry** (user decision, 2026-10-24). Liked Songs has them too, kept
+  in its file like any playlist's (user decision, 2026-10-24).
 - **In the library too** (#369, user request 2026-10-24). The main use is marking where
   listening stopped, going through an author's tunes or a playlist, so the place isn't
   lost after browsing elsewhere or a few days away.
@@ -2777,14 +2778,20 @@ Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), s
   - When the index is ready, a marker whose MD5 the collection no longer has (an HVSC
     update, an edited file of the user's own) is cleared and logged. Nothing is cleared
     before a full index or without a collection, or every marker would go.
-    **[PROPOSED]**: when the path hint now holds a file with a new MD5 (an update that
-    fixed the rip), the marker moves to it instead.
+    When the path hint now holds a file with a new MD5 (an update that fixed the rip),
+    the marker moves to it instead (user decision, 2026-10-24).
 
-#### Where listening stopped (user request 2026-10-24; #371, to design)
+#### Where listening stopped (user request 2026-10-24; #371)
+
+Decided (user, 2026-10-24): **per playlist, kept in the settings**, not in the
+playlist's file (a shared file doesn't carry its sender's place). The entry that last
+started is remembered (by MD5 + subtune and its row as a hint). When the tab opens it's
+selected and scrolled to, with a small mark. Play with nothing loaded continues from it.
+Playlists only, not folders. The questions it was decided from:
 
 A playlist remembers its playing entry during a session. Keeping it across restarts
 would let listening through a playlist (or an author's folder) carry on after days
-away, without setting a marker by hand (#368, #369). To settle in #371 **[OPEN]**:
+away, without setting a marker by hand (#368, #369). What was asked:
 
 - What's kept: the last entry played per playlist, and maybe the position in it. Is it
   kept in the playlist's file or in the settings? A shared playlist probably shouldn't
@@ -7964,12 +7971,6 @@ didn't decide, all **[PROPOSED]**:
   `TuneInfo` type (§3, "Library as built"). **[OPEN]**
 - HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
   **[OPEN]**
-- Playlist files named after the playlists, any characters, Liked Songs as
-  `playlists/liked.json`, and how names are made safe for every OS (#363, §4.4 "Playlist
-  file names"). **[PROPOSED]**
-- Colour markers on playlist entries (#368, §4.4): in Liked Songs too? **[OPEN]**
-- Remembering where listening stopped across restarts (#371, §4.4): what's kept, where,
-  and how it shows. **[OPEN]**
 - STIL covers and artists in lists, menus and while playing (#376, §4.4). **[OPEN]**
 - Smart playlists (#263, §8): wanted (user decision, 2026-10-08), now that search has
   filters. How a smart playlist looks and is edited so that it's understandable is
