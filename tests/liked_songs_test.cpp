@@ -261,4 +261,40 @@ TEST_CASE("liked.json: reads as a playlist, so it can be imported as one (#365)"
     CHECK(read.playlist.entries[0].hvscPath == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
 }
 
+TEST_CASE("liked songs: several liked at once keep their order (#372), at a place when dropped there (#381)")
+{
+    const auto order = [](const LikedSongs& liked) {
+        std::string digits;
+        for (const LikedSong& s : liked.songs()) {
+            digits += s.md5.hex().front();
+        }
+        return digits;
+    };
+    LikedSongs liked;
+    liked.like(song('a', 1));
+    liked.like(song('b', 1)); // b a
+
+    // On top, in their order.
+    LikedSongs top = liked;
+    CHECK(top.likeAll({song('c', 1), song('d', 1), song('e', 1)}) == 3);
+    CHECK(order(top) == "cdeba");
+
+    // Dropped in front of row 1 (a): there, in their order.
+    LikedSongs placed = liked;
+    CHECK(placed.likeAll({song('c', 1), song('d', 1)}, 1) == 2);
+    CHECK(order(placed) == "bcda");
+    // At the end.
+    LikedSongs end = liked;
+    end.likeAll({song('c', 1)}, 2);
+    CHECK(order(end) == "bac");
+
+    // One liked already: kept where it is without a place, moved with the rest to one.
+    LikedSongs again = liked;
+    CHECK(again.likeAll({song('c', 1), song('b', 1)}) == 1);
+    CHECK(order(again) == "cba");
+    LikedSongs moved = liked;
+    CHECK(moved.likeAll({song('b', 1), song('c', 1)}, 2) == 1);
+    CHECK(order(moved) == "abc");
+}
+
 } // namespace flipsid

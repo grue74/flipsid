@@ -242,6 +242,10 @@ private:
     void loadLiked(const std::string& prefDir);
     void saveLiked();
     void applyLike(const ui::LikeRequest& request);
+    // Several likes or unlikes at once: the liked ones in their order on top, or at
+    // `before` (a row of Liked Songs as shown) when they were dropped there (#372, #381).
+    void applyLikes(const std::vector<ui::LikeRequest>& requests, std::optional<std::size_t> before = std::nullopt);
+    LikedSong likedSongOf(const ui::LikeRequest& request) const;
 
     // Playlists (app_playlist.cpp, DESIGN §4.4): playlists/<id>.json, loaded with the
     // settings and saved with them; the panel's edits; playing them. Liked Songs is one
@@ -724,7 +728,7 @@ private:
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
-    // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), renameplaylist:<name>
+    // addtoplaylist:<HVSC path>[#<subtune>][@<row>], playentry:<n> (from 1), renameplaylist:<name>
     // (the tab in front, as Rename… would), reloadplaylists (File > Reload Playlists from
     // Disk), checkplaylists (as the window getting focus does), outside:save /
     // outside:file / outside:merge (the tab in front's bar about its file), output (the Output

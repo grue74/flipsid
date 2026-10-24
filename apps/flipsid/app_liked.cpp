@@ -175,43 +175,59 @@ void App::saveLiked()
     }
 }
 
-void App::applyLike(const ui::LikeRequest& request)
+LikedSong App::likedSongOf(const ui::LikeRequest& request) const
 {
-    LikedSongs liked = *liked_;
-    std::string what = request.md5.hex() + " #" + std::to_string(request.subtune);
-    if (request.liked) {
-        LikedSong song;
-        song.md5 = request.md5;
-        song.subtune = request.subtune;
-        song.file = request.file;
-        song.likedAt = static_cast<std::int64_t>(std::time(nullptr));
-        // The hints: HVSC's path from the index (the tune at the file liked, if it's there
-        // twice), and the index's file when the panel didn't know one.
-        if (library_) {
-            if (const auto index = library_->index()) {
-                const auto tunes = index->findMd5(request.md5);
-                for (const std::uint32_t tune : tunes) {
-                    const library::LibraryTune& t = index->tune(tune);
-                    const std::string file = fileio::utf8FromPath(index->filePath(t));
-                    if (song.hvscPath.empty() || (!song.file.empty() && file == song.file)) {
-                        song.hvscPath = std::string(t.path);
-                        what = song.hvscPath + " #" + std::to_string(request.subtune);
-                    }
-                    if (song.file.empty()) {
-                        song.file = file;
-                    }
+    LikedSong song;
+    song.md5 = request.md5;
+    song.subtune = request.subtune;
+    song.file = request.file;
+    song.likedAt = static_cast<std::int64_t>(std::time(nullptr));
+    // The hints: HVSC's path from the index (the tune at the file liked, if it's there
+    // twice), and the index's file when the panel didn't know one.
+    if (library_) {
+        if (const auto index = library_->index()) {
+            const auto tunes = index->findMd5(request.md5);
+            for (const std::uint32_t tune : tunes) {
+                const library::LibraryTune& t = index->tune(tune);
+                const std::string file = fileio::utf8FromPath(index->filePath(t));
+                if (song.hvscPath.empty() || (!song.file.empty() && file == song.file)) {
+                    song.hvscPath = std::string(t.path);
+                }
+                if (song.file.empty()) {
+                    song.file = file;
                 }
             }
         }
-        if (!liked.like(std::move(song))) {
-            return;
+    }
+    return song;
+}
+
+void App::applyLike(const ui::LikeRequest& request)
+{
+    applyLikes({request});
+}
+
+void App::applyLikes(const std::vector<ui::LikeRequest>& requests, std::optional<std::size_t> before)
+{
+    LikedSongs liked = *liked_;
+    std::vector<LikedSong> likes;
+    std::size_t removed = 0;
+    for (const ui::LikeRequest& request : requests) {
+        if (request.liked) {
+            likes.push_back(likedSongOf(request));
+            const LikedSong& song = likes.back();
+            logInfo("liked songs: liking %s #%u", song.hvscPath.empty() ? song.md5.hex().c_str() : song.hvscPath.c_str(),
+                    song.subtune);
+        } else if (liked.unlike(request.md5, request.subtune)) {
+            logInfo("liked songs: removed %s #%u", request.md5.hex().c_str(), request.subtune);
+            ++removed;
         }
-        logInfo("liked songs: liked %s", what.c_str());
-    } else {
-        if (!liked.unlike(request.md5, request.subtune)) {
-            return;
-        }
-        logInfo("liked songs: removed %s", what.c_str());
+    }
+    // Several in their order (#372), at a drop's place (#381).
+    const std::size_t count = likes.size();
+    const std::size_t added = liked.likeAll(std::move(likes), before);
+    if (added + removed == 0 && (!before || count == 0)) {
+        return;
     }
     const auto was = likedPlaylist();
     liked_ = std::make_shared<const LikedSongs>(std::move(liked));

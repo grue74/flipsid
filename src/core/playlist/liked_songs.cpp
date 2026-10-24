@@ -139,6 +139,50 @@ bool LikedSongs::like(LikedSong song)
     return true;
 }
 
+std::size_t LikedSongs::likeAll(std::vector<LikedSong> songs, std::optional<std::size_t> before)
+{
+    std::vector<std::pair<library::Md5, std::uint32_t>> keys;
+    for (const LikedSong& song : songs) {
+        keys.emplace_back(song.md5, song.subtune);
+    }
+    std::size_t added = 0;
+    // The last first: each goes on top of the ones after it.
+    for (auto it = songs.rbegin(); it != songs.rend(); ++it) {
+        added += like(std::move(*it)) ? 1 : 0;
+    }
+    if (before) {
+        // Taken out, then put back together in their order where the place was.
+        const std::size_t place = std::min(*before + added, songs_.size());
+        std::vector<LikedSong> placed(keys.size());
+        std::vector<bool> found(keys.size(), false);
+        std::vector<LikedSong> rest;
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < songs_.size(); ++i) {
+            const auto key = std::ranges::find(keys, std::pair(songs_[i].md5, songs_[i].subtune));
+            const auto k = static_cast<std::size_t>(key - keys.begin());
+            if (key != keys.end() && !found[k]) {
+                placed[k] = std::move(songs_[i]);
+                found[k] = true;
+            } else {
+                rest.push_back(std::move(songs_[i]));
+            }
+            if (i + 1 == place) {
+                at = rest.size();
+            }
+        }
+        std::vector<LikedSong> moved;
+        for (std::size_t k = 0; k < placed.size(); ++k) {
+            if (found[k]) {
+                moved.push_back(std::move(placed[k]));
+            }
+        }
+        rest.insert(rest.begin() + static_cast<std::ptrdiff_t>(at), std::make_move_iterator(moved.begin()),
+                    std::make_move_iterator(moved.end()));
+        songs_ = std::move(rest);
+    }
+    return added;
+}
+
 void LikedSongs::move(std::span<const std::size_t> rows, std::size_t before)
 {
     const std::vector<std::size_t> order = movedOrder(songs_.size(), rows, before);

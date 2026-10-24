@@ -2575,8 +2575,8 @@ Asked for by the user; the details below are **[PROPOSED]**.
 - **Liked Songs is a playlist too** (`liked`): made from `playlists/liked.json` (#363),
   in its order. Adding to it likes (a whole tune: its start
   subtune), removing unlikes; a new like goes to the top. Several liked at once (#372, user
-  request 2026-10-24, not built) go to the top in their source order (#1, #2, #3), not
-  reversed. Since #238 it can be reordered
+  request 2026-10-24, built the same day) go to the top in their source order (#1, #2,
+  #3), not reversed. Since #238 it can be reordered
   (the order is kept in `liked.json`); it can't be renamed, cleared or deleted.
 - **Tabs**: the Playlist panel has one tab per open playlist, closable, between the side
   buttons. Each keeps its selection, cursor, filter text and scroll (the table has the
@@ -2680,9 +2680,10 @@ Asked for by the user; the details below are **[PROPOSED]**.
   tab are added (a whole tune as all its subtunes; on Liked Songs, liked). Rows dragged
   from one playlist onto another (its tab or its Browser row) are **copied**, or **moved
   with Shift** (taken out of the first); within one playlist they're reordered, as before.
-  Into Liked Songs (#381, bug): a drop on a row likes the songs at the place the line
-  shows, and a drop on the rest of the panel likes them at the top (the newest). Today
-  the place is ignored and every drop goes to the top.
+  Into Liked Songs (#381, bug fixed 2026-10-24): a drop on a row likes the songs at the
+  place the line shows (songs liked already move there too), and a drop on the rest of
+  the panel likes them at the top (the newest; songs liked already stay where they
+  are). `LikedSongs::likeAll()`; debug action `addtoplaylist:<path>[#n][@row]`.
 - **Playing** follows the playlist an entry was started from, whatever tab is in front;
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
   Only that playlist marks the entry (#318, 2026-10-10): another playlist's tab showed the

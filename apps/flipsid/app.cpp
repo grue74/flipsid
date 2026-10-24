@@ -1694,8 +1694,14 @@ void App::runDebugAction()
         mainWindow_.setBrowserFilter(action.substr(14));
         commands.browserFilter = action.substr(14);
     } else if (action.starts_with("addtoplaylist:")) {
-        // A tune by HVSC path, "#<n>" after it for one subtune.
+        // A tune by HVSC path, "#<n>" after it for one subtune, "@<row>" for where it's
+        // dropped (in front of that row of the tab in front; without: as a drop beside the rows).
         std::string path = action.substr(14);
+        std::optional<std::size_t> before;
+        if (const auto at = path.rfind('@'); at != std::string::npos) {
+            before = static_cast<std::size_t>(std::atoi(path.c_str() + at + 1));
+            path.resize(at);
+        }
         std::uint32_t subtune = 0;
         if (const auto hash = path.rfind('#'); hash != std::string::npos) {
             subtune = static_cast<std::uint32_t>(std::atoi(path.c_str() + hash + 1));
@@ -1703,7 +1709,7 @@ void App::runDebugAction()
         }
         const auto index = library_ ? library_->index() : nullptr;
         if (const auto tune = index ? index->findPath(path) : std::nullopt) {
-            commands.addToPlaylist = ui::PlaylistAdd{{ui::playlistEntry(*index, *tune, subtune)}, std::nullopt};
+            commands.addToPlaylist = ui::PlaylistAdd{{ui::playlistEntry(*index, *tune, subtune)}, before};
         } else {
             logWarn("debug action: the library has no %s", path.c_str());
         }

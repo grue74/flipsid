@@ -61,6 +61,11 @@ public:
     // the path hints are brought up to date (where the new ones aren't empty). Returns
     // whether it's new.
     bool like(LikedSong song);
+    // Likes several at once: the new ones go to the top in their order, not reversed (#372).
+    // With `before` (a place in the list as it was, songs().size(): the end) all of them,
+    // the ones liked already too, are moved there, as a drop on a row puts them (#381).
+    // Returns how many are new.
+    std::size_t likeAll(std::vector<LikedSong> songs, std::optional<std::size_t> before = std::nullopt);
     // Returns whether it was liked.
     bool unlike(const library::Md5& md5, std::uint32_t subtune);
     // Moves the songs at `rows` (any order, no duplicates) in front of song `before`

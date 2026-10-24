@@ -241,8 +241,8 @@ void App::applyLibraryCommands(const ui::Commands& c)
     if (c.like) {
         applyLike(*c.like);
     }
-    for (const ui::LikeRequest& like : c.likes) {
-        applyLike(like);
+    if (!c.likes.empty()) {
+        applyLikes(c.likes);
     }
     applyPlaylistCommands(c);
     if (c.reveal) {

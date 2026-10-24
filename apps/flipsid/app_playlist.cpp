@@ -823,11 +823,14 @@ void App::addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
         return;
     }
     if (id == ui::likedPlaylistId) {
-        // Liked Songs: liking them. A whole tune gives its start subtune.
+        // Liked Songs: liking them, in their order, where they were dropped (no place: on
+        // top, as the newest). A whole tune gives its start subtune.
+        std::vector<ui::LikeRequest> likes;
         for (const PlaylistEntry& entry : entries) {
             const std::uint32_t subtune = entry.subtune != 0 ? entry.subtune : 1;
-            applyLike(ui::LikeRequest{entry.md5, subtune, true, entry.file});
+            likes.push_back(ui::LikeRequest{entry.md5, subtune, true, entry.file});
         }
+        applyLikes(likes, before);
         return;
     }
     const auto current = playlistOf(id);
