@@ -376,6 +376,9 @@ SortItem sortItem(const LibraryIndex& index, const SearchHit& hit, SortKey key)
                                     static_cast<unsigned>(tune.format) * 8u + tune.version)
                               : std::nullopt);
         break;
+    case SortKey::Year:
+        number(tune.year != 0 ? std::optional<std::uint64_t>(tune.year) : std::nullopt);
+        break;
     }
     return item;
 }

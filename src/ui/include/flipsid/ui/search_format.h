@@ -24,6 +24,9 @@ namespace flipsid::ui {
 std::string tuneTitle(const library::LibraryTune& tune);
 // Whether a title, author or released is HVSC's "<?>" (not known), which the panels dim.
 bool isUnknownText(std::string_view text);
+// The Year column's text (#375): the release year ("1989"), or HVSC's guess at one as it
+// writes it ("198?", "19??"); empty for none.
+std::string yearText(std::string_view released);
 // "6581", "8580", "either" (the header says both), "unknown"; with several SIDs their count
 // and models: "2× 8580", "2× 6581 + 8580".
 std::string tuneChipText(const library::LibraryTune& tune);

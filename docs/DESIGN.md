@@ -3425,10 +3425,19 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
     like a playlist entry (play, drag, Like, Add to, Show, Override, the copies).
     Decided by the user (2026-10-24): a click on the title opens or closes the list as
     well as selecting the tune, and Search's rows open the same way.
-  - **Year column** (#375, user request 2026-10-24, not built): the release year the
-    year filter already parses, hidden by default (the header's menu shows it), in the
-    Browser, Search and playlists. The Browser's columns become sortable too (user
-    decision, 2026-10-24).
+  - **Year column** (#375, user request 2026-10-24, built the same day): the release year
+    the year filter already parses, hidden by default (the header's menu shows it), in
+    the Browser, Search and playlists. HVSC's guesses show as written ("198?", `yearText()`)
+    and sort after the known years. It's the last column of each table: ImGui keeps a
+    table's widths and visibility by the columns' places, so one in the middle would have
+    shifted everyone's saved layout. Search sorts by it (`SortKey::Year`, also the
+    `sort:year` debug action). A playlist entry outside the collection shows no year
+    (its file's header isn't read for it).
+  - **Sortable Browser** (#375, user decision 2026-10-24): a click on Name, Author, Songs,
+    Length, Chip or Year orders each open folder's tunes by it (`BrowserTree::setSort()`,
+    with Search's `sortHits()`); folders stay first by name, and Liked Songs and the
+    Playlists folder keep their order. A third click goes back to the collection's
+    order. Not saved: each start shows the collection's order **[PROPOSED]**.
 - **Search** (built in M2): incremental search over title, author, released, path, STIL
   and BUGlist, with filters; a results table with sortable columns (§5.4).
 - **Tune Info** (built in M2): everything known about the selected tune (§5.3).

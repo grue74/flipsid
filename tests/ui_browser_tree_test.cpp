@@ -358,4 +358,28 @@ TEST_CASE("browser tree: Liked Songs first in the Playlists folder, newest first
     CHECK(tree.rows().size() == 9);
 }
 
+TEST_CASE("browser tree: a column's order for each folder's tunes, folders first (#375)")
+{
+    const FakeCollection collection(tunesWithIntro());
+    const auto index = test::buildFakeIndex(collection);
+    BrowserTree tree;
+    tree.setIndex(index);
+    tree.setOpen(test::folderAt(*index, "/DEMOS/"), true);
+    tree.setOpen(test::folderAt(*index, "/MUSICIANS/"), true);
+    tree.setOpen(test::folderAt(*index, "/MUSICIANS/H/"), true);
+    tree.setOpen(test::folderAt(*index, "/MUSICIANS/H/Hubbard_Rob/"), true);
+    const std::vector<std::string> byFile{"0:MUSICIANS/", "1:G/", "1:H/", "2:Hubbard_Rob/", "3:Commando.sid",
+                                          "3:Delta.sid", "0:GAMES/", "0:DEMOS/", "1:0-9/", "1:Intro.sid",
+                                          "0:my tunes/"};
+    CHECK(rowNames(tree) == byFile);
+
+    tree.setSort({library::SortKey::Title, true});
+    CHECK(rowNames(tree) == std::vector<std::string>{"0:MUSICIANS/", "1:G/", "1:H/", "2:Hubbard_Rob/",
+                                                     "3:Delta.sid", "3:Commando.sid", "0:GAMES/", "0:DEMOS/",
+                                                     "1:0-9/", "1:Intro.sid", "0:my tunes/"});
+    // Back to the collection's order.
+    tree.setSort({});
+    CHECK(rowNames(tree) == byFile);
+}
+
 } // namespace flipsid::ui

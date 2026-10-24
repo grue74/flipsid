@@ -273,6 +273,26 @@ bool isUnknownText(std::string_view text)
     return text == "<?>";
 }
 
+std::string yearText(std::string_view released)
+{
+    if (const std::uint16_t year = library::releaseYear(released); year != 0) {
+        return std::to_string(year);
+    }
+    // "198?", "19??": a century's digits, then digits or question marks, then not a digit.
+    if (released.size() < 4 || released[0] < '1' || released[0] > '2' || released[1] < '0' || released[1] > '9') {
+        return {};
+    }
+    for (std::size_t i = 2; i < 4; ++i) {
+        if ((released[i] < '0' || released[i] > '9') && released[i] != '?') {
+            return {};
+        }
+    }
+    if (released.size() > 4 && ((released[4] >= '0' && released[4] <= '9') || released[4] == '?')) {
+        return {};
+    }
+    return std::string(released.substr(0, 4));
+}
+
 std::string tuneChipText(const library::LibraryTune& tune)
 {
     if (!tune.hasHeader) {

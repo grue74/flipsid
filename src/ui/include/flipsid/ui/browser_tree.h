@@ -18,6 +18,7 @@
 #pragma once
 
 #include <flipsid/library/library_index.h>
+#include <flipsid/library/search.h>
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/playlist/liked_songs.h>
 
@@ -68,6 +69,10 @@ public:
     // Narrows the tree to a filter's tunes; null (or a result for another index) shows
     // everything. A new filter text opens every folder again.
     void setFilter(std::shared_ptr<const library::TreeFilterResult> filter);
+    // The order of each folder's tunes (#375): a column's, as Search sorts by it, or the
+    // collection's (Relevance). Folders stay first, by name.
+    void setSort(library::SearchSort sort);
+    library::SearchSort sort() const { return sort_; }
     bool filtering() const { return filter_ != nullptr; }
     const library::TreeFilterResult* filter() const { return filter_.get(); }
 
@@ -133,6 +138,7 @@ private:
     bool playlistsClosedWhileFiltering_ = false;
     std::vector<BrowserRow> rows_;
     bool stale_ = true;
+    library::SearchSort sort_;
 };
 
 // What a tune's row shows, formatted once and cached by the panel.

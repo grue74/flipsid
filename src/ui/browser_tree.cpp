@@ -82,6 +82,14 @@ void BrowserTree::setIndex(std::shared_ptr<const LibraryIndex> index)
     stale_ = true;
 }
 
+void BrowserTree::setSort(library::SearchSort sort)
+{
+    if (sort != sort_) {
+        sort_ = sort;
+        stale_ = true;
+    }
+}
+
 void BrowserTree::setFilter(std::shared_ptr<const library::TreeFilterResult> filter)
 {
     if (filter != nullptr && filter->index != index_) {
@@ -383,16 +391,22 @@ void BrowserTree::addChildren(std::uint32_t folder, std::uint16_t depth)
         }
     }
     const LibraryFolder& f = index_->folders()[folder];
+    std::vector<library::SearchHit> tunes;
     if (filter_ != nullptr) {
-        const auto& tunes = filter_->tunes;
-        auto it = std::lower_bound(tunes.begin(), tunes.end(), f.firstTune);
-        for (; it != tunes.end() && *it < f.ownTuneEnd; ++it) {
-            rows_.push_back({BrowserRow::Kind::Tune, depth, *it});
+        const auto& matching = filter_->tunes;
+        auto it = std::lower_bound(matching.begin(), matching.end(), f.firstTune);
+        for (; it != matching.end() && *it < f.ownTuneEnd; ++it) {
+            tunes.push_back({*it, 0});
         }
     } else {
         for (std::uint32_t t = f.firstTune; t < f.ownTuneEnd; ++t) {
-            rows_.push_back({BrowserRow::Kind::Tune, depth, t});
+            tunes.push_back({t, 0});
         }
+    }
+    // A column's order, within the folder (#375).
+    library::sortHits(*index_, tunes, sort_);
+    for (const library::SearchHit& tune : tunes) {
+        rows_.push_back({BrowserRow::Kind::Tune, depth, tune.tune});
     }
 }
 

@@ -12,6 +12,8 @@
 #include <flipsid/common/file_io.h>
 #include <flipsid/ui/tune_details.h>
 
+#include <flipsid/ui/search_format.h>
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -511,6 +513,17 @@ TEST_CASE("tune details: an author field's names, for Tune Info's Search items (
     CHECK(authorNames("A (x, y) & B") == std::vector<std::string>{"A (x, y)", "B"});
     CHECK(authorNames("<?>").empty());
     CHECK(authorNames("").empty());
+}
+
+TEST_CASE("search format: the Year column's text, HVSC's guesses too (#375)")
+{
+    CHECK(yearText("1989 Magic Bytes") == "1989");
+    CHECK(yearText("1987-88 Firebird") == "1987");
+    CHECK(yearText("198? Unknown") == "198?");
+    CHECK(yearText("19??") == "19??");
+    CHECK(yearText("<?>").empty());
+    CHECK(yearText("19871").empty());
+    CHECK(yearText("").empty());
 }
 
 } // namespace flipsid::ui

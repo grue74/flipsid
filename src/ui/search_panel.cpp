@@ -63,6 +63,8 @@ constexpr Column columns[] = {
     {"SIDs", SortKey::Sids, 0.0f, "3",
      ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_DefaultHide},
     {"Format", SortKey::Format, 0.0f, "RSID v4", ImGuiTableColumnFlags_DefaultHide},
+    // Last: the table keeps its columns' widths and visibility by their place (#375).
+    {"Year", SortKey::Year, 0.0f, "1989", ImGuiTableColumnFlags_DefaultHide},
 };
 
 int columnOf(SortKey key)
@@ -1048,6 +1050,8 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             }
             ImGui::TableNextColumn();
             text(tuneFormatText(tune));
+            ImGui::TableNextColumn();
+            text(yearText(tune.released));
             if (playing) {
                 ImGui::PopStyleColor(2);
             }

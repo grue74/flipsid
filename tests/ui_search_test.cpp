@@ -537,7 +537,7 @@ TEST_CASE("search panel: a sorted column stays in its place after a restart")
         h.frames(3);
         h.panel.setSort({SortKey::Length, true});
         h.frames(3);
-        REQUIRE(columnOrder() == "0 1 2 3 4 5 6 7 8 ");
+        REQUIRE(columnOrder() == "0 1 2 3 4 5 6 7 8 9 ");
         std::size_t size = 0;
         ini = ImGui::SaveIniSettingsToMemory(&size);
     }
@@ -547,7 +547,7 @@ TEST_CASE("search panel: a sorted column stays in its place after a restart")
     h.view.index = index;
     h.panel.setText("rob");
     h.frames(3);
-    CHECK(columnOrder() == "0 1 2 3 4 5 6 7 8 ");
+    CHECK(columnOrder() == "0 1 2 3 4 5 6 7 8 9 ");
     CHECK(h.panel.query().sort == library::SearchSort{SortKey::Length, true});
 }
 

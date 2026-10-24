@@ -1831,7 +1831,7 @@ void App::runDebugAction()
             {"author", library::SortKey::Author},       {"released", library::SortKey::Released},
             {"path", library::SortKey::Path},           {"subtunes", library::SortKey::Subtunes},
             {"length", library::SortKey::Length},       {"chip", library::SortKey::Chip},
-            {"sids", library::SortKey::Sids},           {"format", library::SortKey::Format},
+            {"sids", library::SortKey::Sids},           {"format", library::SortKey::Format}, {"year", library::SortKey::Year},
         };
         std::string_view spec = std::string_view(action).substr(5);
         library::SearchSort sort;

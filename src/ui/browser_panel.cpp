@@ -1940,6 +1940,9 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                         ImGui::TextUnformatted(text.chip.c_str());
                     }
                 }
+                if (ImGui::TableNextColumn()) {
+                    ImGui::TextUnformatted(yearText(tune.released).c_str());
+                }
                 if (playing) {
                     ImGui::PopStyleColor(2);
                 }
@@ -2221,25 +2224,43 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
                                  : "No tunes.");
         }
     } else {
+        // Sortable (#375, user decision 2026-10-24): a column's order for each folder's
+        // tunes, folders first by name; a third click goes back to the collection's order.
         constexpr ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
                                           ImGuiTableFlags_Resizable | ImGuiTableFlags_Hideable |
-                                          ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoPadOuterX;
+                                          ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoPadOuterX |
+                                          ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate;
         const ImVec2 size(0.0f, std::max(ImGui::GetContentRegionAvail().y - footer, footer));
-        if (ImGui::BeginTable("tree", 5, flags, size)) {
+        if (ImGui::BeginTable("tree", 6, flags, size)) {
             const float digit = ImGui::CalcTextSize("0").x;
             ImGui::TableSetupScrollFreeze(0, 1);
+            using library::SortKey;
+            const auto id = [](SortKey key) { return static_cast<ImGuiID>(key); };
             // Names get most of the room: in an author's folder the Author column says the
             // same on every row, and a cut author or title shows whole in the row's tooltip.
             ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch |
-                                                ImGuiTableColumnFlags_NoHide, 3.4f);
-            ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-            ImGui::TableSetupColumn("Songs", ImGuiTableColumnFlags_WidthFixed,
-                                    std::max(ImGui::CalcTextSize("Songs").x, digit * 3.0f));
-            ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed,
-                                    std::max(ImGui::CalcTextSize("Length").x, digit * 5.5f));
+                                                ImGuiTableColumnFlags_NoHide, 3.4f, id(SortKey::Title));
+            ImGui::TableSetupColumn("Author", ImGuiTableColumnFlags_WidthStretch, 1.2f, id(SortKey::Author));
+            ImGui::TableSetupColumn("Songs", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_PreferSortDescending,
+                                    std::max(ImGui::CalcTextSize("Songs").x, digit * 3.0f), id(SortKey::Subtunes));
+            ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_PreferSortDescending,
+                                    std::max(ImGui::CalcTextSize("Length").x, digit * 5.5f), id(SortKey::Length));
             ImGui::TableSetupColumn("Chip", ImGuiTableColumnFlags_WidthFixed,
-                                    ImGui::CalcTextSize("2\xC3\x97 6581").x);
+                                    ImGui::CalcTextSize("2\xC3\x97 6581").x, id(SortKey::Chip));
+            // Hidden until the header's menu shows it; last, as the table keeps its columns
+            // by their place.
+            ImGui::TableSetupColumn("Year", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultHide,
+                                    ImGui::CalcTextSize("1989").x, id(SortKey::Year));
             ImGui::TableHeadersRow();
+            if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs(); specs != nullptr && specs->SpecsDirty) {
+                library::SearchSort sort;
+                if (specs->SpecsCount > 0) {
+                    sort.key = static_cast<SortKey>(specs->Specs[0].ColumnUserID);
+                    sort.descending = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+                }
+                tree_.setSort(sort);
+                specs->SpecsDirty = false;
+            }
             if (focusList_) {
                 ImGui::SetWindowFocus();
                 focusList_ = false;

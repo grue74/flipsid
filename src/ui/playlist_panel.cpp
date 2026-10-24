@@ -1501,7 +1501,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         // column got more room (2026-10-06) than the widths saved before. Each playlist's
         // table under its own id keeps its own scroll.
         ImGui::PushID(active_.c_str());
-        if (ImGui::BeginTable("entries", 4, flags, size)) {
+        if (ImGui::BeginTable("entries", 5, flags, size)) {
             if (focusList_) {
                 // The table's own scrolling window, where the keys are handled.
                 ImGui::SetWindowFocus();
@@ -1530,6 +1530,10 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                                     std::max(ImGui::CalcTextSize("Length").x, digit * 5.5f));
             ImGui::TableSetupColumn("Chip", ImGuiTableColumnFlags_WidthFixed,
                                     ImGui::CalcTextSize("2\xC3\x97 6581").x);
+            // Hidden until the header's menu shows it; last, as the table keeps its columns
+            // by their place (#375).
+            ImGui::TableSetupColumn("Year", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultHide,
+                                    ImGui::CalcTextSize("1989").x);
             ImGui::TableHeadersRow();
             const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
             // The colour markers' slot, in front of the play mark's, when any entry has one
@@ -1682,6 +1686,9 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                         } else {
                             ImGui::TextUnformatted(chip.c_str());
                         }
+                    }
+                    if (ImGui::TableNextColumn() && t != nullptr) {
+                        ImGui::TextUnformatted(yearText(t->released).c_str());
                     }
                     if (playing) {
                         ImGui::PopStyleColor(2);

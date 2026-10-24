@@ -106,6 +106,7 @@ enum class SortKey : std::uint8_t {
     Chip,     // 6581, 8580, either, mixed, unknown
     Sids,
     Format,   // PSID v1-v4, then RSID v2-v4
+    Year,     // releaseYear() (#375); kept last, since the panels keep columns by it
 };
 
 struct SearchSort {
