@@ -2784,7 +2784,7 @@ spaces at the start and end are trimmed, from a playlist's name too):
 Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), so
 "Mörkö" stays "Mörkö.json".
 
-#### Colour markers (user request 2026-10-24; #368 built 2026-10-24, #369 not built)
+#### Colour markers (user request 2026-10-24; #368, #369 built 2026-10-24)
 
 - Entries can be marked with a colour, e.g. the first 10 songs yellow and the last 15
   green. Six colours: red, orange, yellow, green, blue and purple (`markerColors`),
@@ -2808,15 +2808,22 @@ Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), s
 - **In the library too** (#369, user request 2026-10-24). The main use is marking where
   listening stopped, going through an author's tunes or a playlist, so the place isn't
   lost after browsing elsewhere or a few days away.
-  - The same colours and Marker ▸ menu on Browser and Search rows, one per tune (a
-    subtune row's per subtune). It shows on every row of that tune.
+  - The same colours and Marker ▸ menu on Browser and Search rows (the last item of a
+    tune's menu), one per tune (subtune markers are in the file's format for #374's
+    subtune rows). It shows on every row of that tune, as a dot in the space the play
+    mark uses (the arrow's in the Browser), which the play mark takes while that tune
+    plays. Liked Songs and playlists show their entries' own markers (#368), not these.
   - Kept by MD5 (and subtune) with the path as a hint, in a file of its own in the
     settings folder (`markers.json`, with a `schema`).
   - When the index is ready, a marker whose MD5 the collection no longer has (an HVSC
     update, an edited file of the user's own) is cleared and logged. Nothing is cleared
     before a full index or without a collection, or every marker would go.
     When the path hint now holds a file with a new MD5 (an update that fixed the rip),
-    the marker moves to it instead (user decision, 2026-10-24).
+    the marker moves to it instead (user decision, 2026-10-24). Checked once per index,
+    when it's of a scanned collection and the library is idle (`reconcileTuneMarkers()`);
+    the cached index of the last scan counts (a tune can only be marked once an index
+    has it, so the cache saved with that index has it too). Debug action
+    `tunemarker:<path>:<colour>`.
 
 #### Where listening stopped (user request 2026-10-24; #371)
 
@@ -3225,6 +3232,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   and so does reSID's `residExternalFilter` (2026-10-07): missing ones read as the
   defaults, and an older flipSID keeps them as extras.
 - #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`. #363 moved it to `playlists/liked.json` (2026-10-24).
+- #369 adds `markers.json`, the library's colour markers (§4.4 "Colour markers").
 - #143 adds `songlengths.user.md5` (the user's own song lengths, §4.3).
 - #158 adds `overrides.json` (the chip or profile chosen for a tune everywhere, §4.4
   "Overrides") and `overrides.json.bad`.

@@ -250,6 +250,9 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         if (search.like) {
             commands.like = std::move(search.like);
         }
+        if (search.setTuneMarker) {
+            commands.setTuneMarker = std::move(search.setTuneMarker);
+        }
         commands.tunes.take(std::move(search.tunes));
         commands.show.take(std::move(search.show));
         if (search.addToPlaylist) {

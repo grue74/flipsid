@@ -59,6 +59,7 @@ add_executable(flipsid_tests
     liked_songs_test.cpp
     playlist_test.cpp
     playlist_m3u_test.cpp
+    tune_markers_test.cpp
     tune_overrides_test.cpp
     render_options_test.cpp
     settings_test.cpp

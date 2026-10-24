@@ -991,6 +991,9 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                                          std::string(fileText.begin(), fileText.end()))) {
                     commands.like = std::move(like);
                 }
+                if (auto marker = tuneMarkerMenu(*library_, tune)) {
+                    commands.setTuneMarker = std::move(marker);
+                }
                 ImGui::EndPopup();
             }
             if (isSelected && scrollToSelection_) {
@@ -1009,6 +1012,10 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
                 const ImVec2 at = ImGui::GetCursorScreenPos();
                 widgets::drawPlayMark(at.x, gutter, at.y);
+            } else if (const auto color = libraryMarkerColor(*library_, tune.md5)) {
+                // Its colour marker (#369), in the play mark's gutter.
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                widgets::drawMarkerDot(at.x, gutter, at.y, *color);
             }
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter);
             text(tuneTitle(tune), !tune.hasHeader);

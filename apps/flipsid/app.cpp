@@ -1745,6 +1745,21 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
+    } else if (action.starts_with("tunemarker:")) {
+        // tunemarker:<HVSC path>:<colour> (no colour: none), as the Browser's Marker menu.
+        std::string path = action.substr(11);
+        std::string colour;
+        if (const auto colon = path.rfind(':'); colon != std::string::npos) {
+            colour = path.substr(colon + 1);
+            path.resize(colon);
+        }
+        const auto index = library_ ? library_->index() : nullptr;
+        if (const auto tune = index ? index->findPath(path) : std::nullopt) {
+            commands.setTuneMarker =
+                ui::TuneMarkerRequest{{ui::TuneMarkerRequest::Tune{index->tune(*tune).md5, 0, path}}, colour};
+        } else {
+            logWarn("debug action: the library has no %s", path.c_str());
+        }
     } else if (action.starts_with("marker:")) {
         // marker:<row>:<colour> (empty: none), on the tab in front's row (from 0).
         const std::size_t colon = action.find(':', 7);

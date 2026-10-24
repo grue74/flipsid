@@ -106,6 +106,7 @@ void App::loadSettings(const std::string& prefDir)
     // After the settings: a converted profiles.json may move its clock and stereo there.
     loadProfiles(prefDir);
     loadTuneOverrides(prefDir);
+    loadTuneMarkers(prefDir);
     loadUserLengths(prefDir);
     loadLiked(prefDir);
     loadPlaylists(prefDir);
@@ -196,7 +197,8 @@ void App::applyPlayerSettings()
 
 void App::settingsChanged()
 {
-    if (settingsStore_ || profileStore_ || tuneOverridesStore_ || likedStore_ || !playlistsFolder_.empty() ||
+    if (settingsStore_ || profileStore_ || tuneOverridesStore_ || tuneMarkersStore_ || likedStore_ ||
+        !playlistsFolder_.empty() ||
         !userLengthsFile_.empty()) {
         settingsSaveAt_ = Clock::now() + settingsSaveDelay;
     }
@@ -222,6 +224,7 @@ void App::saveSettings()
     settingsSaveAt_.reset();
     saveProfiles();
     saveTuneOverrides();
+    saveTuneMarkers();
     saveUserLengths();
     saveLiked();
     savePlaylists();

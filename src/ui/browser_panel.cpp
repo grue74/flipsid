@@ -687,6 +687,20 @@ void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Com
                           "of each staying");
 }
 
+std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, const library::Md5& md5)
+{
+    return library.tuneMarkers ? widgets::markerColor(library.tuneMarkers->find(md5)) : std::nullopt;
+}
+
+std::optional<TuneMarkerRequest> tuneMarkerMenu(const LibraryView& library, const LibraryTune& tune)
+{
+    const std::string current = library.tuneMarkers ? library.tuneMarkers->find(tune.md5) : std::string();
+    if (const auto marker = widgets::markerMenu(current)) {
+        return TuneMarkerRequest{{TuneMarkerRequest::Tune{tune.md5, 0, std::string(tune.path)}}, *marker};
+    }
+    return std::nullopt;
+}
+
 std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::uint32_t tune)
 {
     std::optional<PlaylistAdd> picked;
@@ -1051,6 +1065,9 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
     ImGui::Separator();
     if (auto like = likeMenu(tree_.liked().get(), index, t, file)) {
         commands.like = std::move(like);
+    }
+    if (auto marker = tuneMarkerMenu(*library_, t)) {
+        commands.setTuneMarker = std::move(marker);
     }
 }
 
@@ -1845,6 +1862,9 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 if (playing) {
                     // In the arrow's space, which a tune doesn't use: the name stays put.
                     widgets::drawPlayMark(nameStart.x, ImGui::GetTreeNodeToLabelSpacing(), nameStart.y);
+                } else if (const auto color = libraryMarkerColor(*library_, tune.md5)) {
+                    // Its colour marker (#369), in the same space.
+                    widgets::drawMarkerDot(nameStart.x, ImGui::GetTreeNodeToLabelSpacing(), nameStart.y, *color);
                 }
                 // A small heart after the name when any of its subtunes is liked.
                 if (tree_.liked() != nullptr && tree_.liked()->likedCount(tune.md5) > 0) {

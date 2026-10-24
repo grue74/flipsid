@@ -14,6 +14,7 @@
 #include <flipsid/library/user_song_lengths.h>
 #include <flipsid/playlist/liked_songs.h>
 #include <flipsid/playlist/playlist.h>
+#include <flipsid/playlist/tune_markers.h>
 #include <flipsid/playlist/tune_overrides.h>
 #include <flipsid/profiles/profile_store.h>
 
@@ -125,6 +126,17 @@ struct PlaylistItem {
     bool liked() const { return id == likedPlaylistId; }
 };
 
+// Colour markers in the library (#369): set on these tunes (empty marker: cleared).
+struct TuneMarkerRequest {
+    struct Tune {
+        library::Md5 md5;
+        std::uint32_t subtune = 0; // 0: the whole tune
+        std::string hvscPath;
+    };
+    std::vector<Tune> tunes;
+    std::string marker;
+};
+
 // Entries for a playlist, from the Browser, Search, Liked Songs or files, put in front
 // of entry `before` (nullopt: at the end).
 struct PlaylistAdd {
@@ -200,6 +212,7 @@ struct LibraryView {
     // tunes everywhere. Null in the unit tests that don't show any.
     std::shared_ptr<const ProfileSet> profiles;
     std::shared_ptr<const TuneOverrides> tuneOverrides;
+    std::shared_ptr<const TuneMarkers> tuneMarkers; // the library's colour markers (#369)
     // The user's own song lengths (#143), in front of the index's; null in the unit tests.
     std::shared_ptr<const library::UserSongLengths> userLengths;
     // A subtune's length everywhere it plays: the user's, else the index's

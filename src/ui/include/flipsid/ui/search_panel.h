@@ -65,6 +65,7 @@ struct SearchCommands {
     std::optional<library::SearchQuery> search; // LibraryService::search()
     std::optional<PlayRequest> play;
     std::optional<LikeRequest> like; // Liked Songs, from a row's menu
+    std::optional<TuneMarkerRequest> setTuneMarker; // a row's Marker menu (#369)
     std::optional<PlaylistAdd> addToPlaylist;
     TuneChanges tunes; // a row's Override Everywhere (#158, #143)
     ShowRequests show; // a row's Show menu

@@ -35,6 +35,7 @@
 #include <flipsid/player/player.h>
 #include <flipsid/playlist/liked_songs.h>
 #include <flipsid/playlist/playlist.h>
+#include <flipsid/playlist/tune_markers.h>
 #include <flipsid/playlist/tune_overrides.h>
 #include <flipsid/profiles/profile_store.h>
 #include <flipsid/profiles/resolve.h>
@@ -360,6 +361,12 @@ private:
     // overrides.json (tune_overrides.h, #158): what the user chose for tunes everywhere.
     void loadTuneOverrides(const std::string& prefDir);
     void saveTuneOverrides();
+    void loadTuneMarkers(const std::string& prefDir);
+    void saveTuneMarkers();
+    // After a full index: markers of tunes the collection no longer has follow their path
+    // or go (#369).
+    void reconcileTuneMarkers();
+    void setTuneMarkers(const ui::TuneMarkerRequest& c);
     // What a subtune resolves to, the playing entry's and the tune's choices included: the
     // same on the player's worker (installProfiles()) and for the panels.
     static ResolvedProfile resolveFor(const ProfileSet& profiles, const TuneOverrides& tunes,
@@ -697,6 +704,11 @@ private:
     std::unique_ptr<TuneOverridesStore> tuneOverridesStore_; // likewise
     std::shared_ptr<const TuneOverrides> tuneOverrides_ = std::make_shared<const TuneOverrides>();
     TuneOverrides savedTuneOverrides_;
+    // Colour markers in the library (#369): markers.json.
+    std::unique_ptr<TuneMarkersStore> tuneMarkersStore_;
+    std::shared_ptr<const TuneMarkers> tuneMarkers_ = std::make_shared<const TuneMarkers>();
+    TuneMarkers savedTuneMarkers_;
+    std::shared_ptr<const library::LibraryIndex> markersReconciledFor_;
     // Whether settings.json had playback.clock and output.stereo: a converted schema-1
     // profiles.json brings its clock and stereo only when it hadn't.
     bool settingsHadClock_ = false;
@@ -733,7 +745,8 @@ private:
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
     // addtoplaylist:<HVSC path>[#<subtune>][@<row>], removeentry:<row> (the tab in front's,
-    // from 0), marker:<row>:<colour> (a colour marker on it; no colour: none), nextentry / previousentry (the transport's buttons while a playlist plays),
+    // from 0), marker:<row>:<colour> (a colour marker on it; no colour: none),
+    // tunemarker:<HVSC path>:<colour> (the library's marker on that tune), nextentry / previousentry (the transport's buttons while a playlist plays),
     // resume (Play with nothing loaded: where listening stopped in the tab in front), playentry:<n> (from 1), renameplaylist:<name>
     // (the tab in front, as Rename… would), reloadplaylists (File > Reload Playlists from
     // Disk), checkplaylists (as the window getting focus does), outside:save /

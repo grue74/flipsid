@@ -145,6 +145,7 @@ void App::updateLibrary()
             browserFilter_->submit(filteredIndex_, browserFilterText_);
         }
     }
+    reconcileTuneMarkers();
 }
 
 ui::LibraryView App::libraryView()
@@ -193,6 +194,7 @@ ui::LibraryView App::libraryView()
     view.playingPlaylist = playingPlaylist_;
     view.profiles = profiles_;
     view.tuneOverrides = tuneOverrides_;
+    view.tuneMarkers = tuneMarkers_;
     view.userLengths = userLengths_;
     view.playingEntry = playingEntry_;
     view.playModes = settings_.playModes;
@@ -255,6 +257,9 @@ void App::applyLibraryCommands(const ui::Commands& c)
         applyLikes(c.likes);
     }
     applyPlaylistCommands(c);
+    if (c.setTuneMarker) {
+        setTuneMarkers(*c.setTuneMarker);
+    }
     if (c.reveal) {
         std::string error;
         if (!revealInFileManager(pathOf(*c.reveal), error)) {

@@ -163,6 +163,91 @@ void App::saveTuneOverrides()
     }
 }
 
+void App::loadTuneMarkers(const std::string& prefDir)
+{
+    if (prefDir.empty()) {
+        return; // nothing is saved
+    }
+    std::filesystem::path file;
+    try {
+        file = fileio::pathFromUtf8(prefDir) / "markers.json";
+    } catch (const std::exception&) {
+        return; // loadProfiles() said so
+    }
+    tuneMarkersStore_ = std::make_unique<TuneMarkersStore>(std::move(file));
+    std::vector<std::string> notes;
+    TuneMarkersStore::Status status{};
+    TuneMarkers markers = tuneMarkersStore_->load(notes, &status);
+    const std::string name = fileio::utf8FromPath(tuneMarkersStore_->path());
+    for (const std::string& note : notes) {
+        logWarn("markers: %s: %s", name.c_str(), note.c_str());
+    }
+    if (status == TuneMarkersStore::Status::Loaded) {
+        logInfo("markers: %zu, from %s", markers.markers().size(), name.c_str());
+    } else if (status == TuneMarkersStore::Status::Unreadable) {
+        logError("markers: %s couldn't be read; it isn't replaced this session", name.c_str());
+    }
+    savedTuneMarkers_ = markers;
+    tuneMarkers_ = std::make_shared<const TuneMarkers>(std::move(markers));
+}
+
+void App::saveTuneMarkers()
+{
+    if (!tuneMarkersStore_ || *tuneMarkers_ == savedTuneMarkers_) {
+        return;
+    }
+    std::string error;
+    if (tuneMarkersStore_->save(*tuneMarkers_, error)) {
+        savedTuneMarkers_ = *tuneMarkers_;
+        logInfo("markers: saved, %zu", tuneMarkers_->markers().size());
+    } else {
+        logError("markers: couldn't save: %s", error.c_str());
+    }
+}
+
+void App::reconcileTuneMarkers()
+{
+    // Only over a whole scanned collection, once the scan is done: an index from
+    // Songlengths.md5 alone, or a scan still on its way, would lose every marker.
+    const auto index = library_ ? library_->index() : nullptr;
+    if (!index || index == markersReconciledFor_ || tuneMarkers_->empty() ||
+        index->mode() != library::IndexMode::Collection || libraryStatus_.activity != library::LibraryActivity::Idle) {
+        return;
+    }
+    markersReconciledFor_ = index;
+    TuneMarkers markers = *tuneMarkers_;
+    const auto result = markers.reconcile(
+        [&](const library::Md5& md5) { return !index->findMd5(md5).empty(); },
+        [&](const std::string& path) -> std::optional<library::Md5> {
+            const auto tune = index->findPath(path);
+            return tune ? std::optional<library::Md5>(index->tune(*tune).md5) : std::nullopt;
+        });
+    if (result.moved + result.removed == 0) {
+        return;
+    }
+    logInfo("markers: %zu moved to the tune now at their path, %zu cleared (no such tune any more)", result.moved,
+            result.removed);
+    tuneMarkers_ = std::make_shared<const TuneMarkers>(std::move(markers));
+    settingsChanged();
+}
+
+void App::setTuneMarkers(const ui::TuneMarkerRequest& c)
+{
+    TuneMarkers markers = *tuneMarkers_;
+    std::size_t changed = 0;
+    for (const auto& tune : c.tunes) {
+        changed += markers.set(tune.md5, tune.subtune, c.marker, tune.hvscPath) ? 1 : 0;
+    }
+    if (changed == 0) {
+        return;
+    }
+    logInfo("markers: %zu tune%s marked %s", changed, changed == 1 ? "" : "s",
+            c.marker.empty() ? "with nothing" : c.marker.c_str());
+    tuneMarkers_ = std::make_shared<const TuneMarkers>(std::move(markers));
+    settingsChanged();
+    scheduler_.requestFrame();
+}
+
 ResolvedProfile App::resolveFor(const ProfileSet& profiles, const TuneOverrides& tunes,
                                 const std::optional<EntryOverrides>& entry,
                                 const SettingsQuery& query, const PlaybackOptions& playback)

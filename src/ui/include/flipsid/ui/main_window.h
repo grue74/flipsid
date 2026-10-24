@@ -257,6 +257,7 @@ struct Commands {
         std::string marker;
     };
     std::optional<SetMarker> setMarker;
+    std::optional<TuneMarkerRequest> setTuneMarker; // the library's colour markers (#369)
     struct PlaylistMove {
         std::string playlist;
         std::vector<std::size_t> rows;

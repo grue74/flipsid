@@ -173,6 +173,9 @@ void showMenu(const LibraryView& library, const library::Md5& md5, std::string_v
 // >", "Add All 11 Subtunes to >"). Returns what was picked; PlaylistAdd::playlist is
 // empty for the playlist in front.
 std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::uint32_t tune);
+// Colour markers in the library (#369): a tune's Marker ▸ menu, and its marker's colour.
+std::optional<TuneMarkerRequest> tuneMarkerMenu(const LibraryView& library, const library::LibraryTune& tune);
+std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, const library::Md5& md5); // an ImU32
 
 // The "Like" item of a tune's context menu (Liked Songs, DESIGN §4.4): a toggle for a tune
 // with one subtune, else a submenu with one per subtune. `file` is where it plays from
