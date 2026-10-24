@@ -97,6 +97,8 @@ public:
     void setText(std::string_view text);
     void setFilters(library::SearchFilters filters);
     void setSort(library::SearchSort sort);
+    // Every copy of a tune, or one per MD5 (#370); the Show Duplicates checkbox.
+    void setDuplicates(bool duplicates) { query_.duplicates = duplicates; }
     void selectRow(std::size_t row);
     void playSelected(); // as Enter does
     void openFilters();  // the Filters popup

@@ -120,6 +120,9 @@ struct SearchQuery {
     SearchFilters filters;
     // "= {}" lets {text, filters} leave it out without -Wmissing-field-initializers.
     SearchSort sort = {};
+    // Every copy of a tune (#370). Without, one per MD5: of the copies that match, the one
+    // findMd5() has first (HVSC's own), and the rest are SearchResults::hidden.
+    bool duplicates = false;
 
     bool operator==(const SearchQuery&) const = default;
 };
@@ -138,6 +141,9 @@ struct SearchResults {
     // without filters finds nothing; filters alone find every tune that passes them, in
     // browser order.
     std::vector<SearchHit> hits;
+    // Copies of a hit's tune that matched too, left out (SearchQuery::duplicates), in index
+    // order.
+    std::vector<std::uint32_t> hidden;
     bool cancelled = false; // stopped early; hits is incomplete
     bool narrowed = false;  // only the previous query's results were searched
     double seconds = 0.0;

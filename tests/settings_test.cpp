@@ -70,6 +70,7 @@ Settings unusualSettings()
     s.hvscPath = "/Users/Jyrki Mäkinen/Musiikki/C64Music";
     s.songlengthsPath = "C:\\Users\\Søren\\HVSC\\Songlengths.md5";
     s.stilPath = "/home/なまえ/STIL.txt";
+    s.searchDuplicates = true;
     s.romDirectory = "/opt/vice/data";
     s.hvsc = {.source = "http://peili.example:8080/HVSC", .checkReleases = true,
               .lastCheck = 1'791'800'000, .latestSeen = 86, .asked = true};

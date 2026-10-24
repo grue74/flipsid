@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <unordered_map>
 #include <utility>
 
 namespace flipsid::library {
@@ -379,6 +380,38 @@ SortItem sortItem(const LibraryIndex& index, const SearchHit& hit, SortKey key)
     return item;
 }
 
+// One hit per MD5 (#370): of the copies found, the one findMd5() puts first (HVSC's own),
+// with the best score of them.
+void hideDuplicates(const LibraryIndex& index, SearchResults& results)
+{
+    std::unordered_map<std::uint32_t, std::size_t> kept; // first copy's tune -> hit
+    std::vector<SearchHit> hits;
+    hits.reserve(results.hits.size());
+    for (const SearchHit& hit : results.hits) {
+        const auto copies = index.findMd5(index.tune(hit.tune).md5);
+        if (copies.size() < 2) {
+            hits.push_back(hit);
+            continue;
+        }
+        const auto [it, added] = kept.emplace(copies.front(), hits.size());
+        if (added) {
+            hits.push_back(hit);
+            continue;
+        }
+        SearchHit& other = hits[it->second];
+        const auto rank = [&](std::uint32_t tune) { return std::ranges::find(copies, tune) - copies.begin(); };
+        if (rank(hit.tune) < rank(other.tune)) {
+            results.hidden.push_back(other.tune);
+            other.tune = hit.tune;
+        } else {
+            results.hidden.push_back(hit.tune);
+        }
+        other.score = std::max(other.score, hit.score);
+    }
+    results.hits = std::move(hits);
+    std::ranges::sort(results.hidden);
+}
+
 SearchResults runSearch(std::shared_ptr<const LibraryIndex> indexPointer, const SearchQuery& query,
                         const std::atomic<bool>* cancel,
                         const std::vector<std::uint32_t>* within)
@@ -475,6 +508,9 @@ SearchResults runSearch(std::shared_ptr<const LibraryIndex> indexPointer, const 
         }
     }
 
+    if (!query.duplicates) {
+        hideDuplicates(index, results);
+    }
     sortByScore(results.hits);
     if (!results.cancelled) {
         sortHits(index, results.hits, query.sort);
@@ -621,10 +657,12 @@ SearchResults IncrementalSearch::run(std::shared_ptr<const LibraryIndex> index,
     terms_ = std::move(terms);
     filters_ = query.filters;
     matches_.clear();
-    matches_.reserve(results.hits.size());
+    matches_.reserve(results.hits.size() + results.hidden.size());
     for (const SearchHit& hit : results.hits) {
         matches_.push_back(hit.tune);
     }
+    // A hidden copy may be the only one that matches more words.
+    matches_.insert(matches_.end(), results.hidden.begin(), results.hidden.end());
     std::sort(matches_.begin(), matches_.end());
     return results;
 }

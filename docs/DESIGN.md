@@ -4043,9 +4043,12 @@ Incremental search plus filters, over:
   filter tags, so a whole query is one line that can be saved or shared. A saved query is
   what a smart playlist would store (#263, §8).
 
-- **Duplicates hidden** (#370, user request 2026-10-24; not built): one row per MD5 by
-  default, HVSC's own copy first (`findMd5()`'s order), with a "Show duplicates"
-  checkbox (off, saved). The status line says how many are hidden. Exact MD5 only;
+- **Duplicates hidden** (#370, user request 2026-10-24; built the same day): one row
+  per MD5 by default, with a "Show duplicates" checkbox on the status line (off, saved as
+  `ui.searchDuplicates`). Of the copies that match, the one shown is the first in
+  `findMd5()`'s order (HVSC's own), so a search that only a copy in `custom/` matches
+  still shows it. The status line says how many are hidden ("67 copies hidden" for
+  "hubbard"). Hidden copies stay in what typing more narrows, so none is lost. Exact MD5 only;
   other versions of a tune are #355. On the user's collection (measured 2026-10-24),
   HVSC's 61,157 files have no duplicates; the 1,762 files in `custom/` make all 1,569
   duplicated MD5s (3,273 files).

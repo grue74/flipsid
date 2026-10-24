@@ -429,4 +429,34 @@ TEST_CASE("search: cancelled, and no index")
 }
 
 } // namespace
+TEST_CASE("search: copies of a tune show once, HVSC's own, unless duplicates are asked for (#370)")
+{
+    std::vector<test::TuneSpec> tunes = test::defaultTunes();
+    test::TuneSpec copy = tunes[0];
+    copy.path = "AAA/Commando copy.sid";
+    tunes.push_back(copy);
+    FakeCollection collection(tunes);
+    const auto index = buildIndex(collection);
+
+    SearchQuery query{"commando", {}};
+    const SearchResults once = library::search(index, query);
+    CHECK(names(once) == std::vector<std::string>{"Commando.sid"});
+    REQUIRE(once.hidden.size() == 1);
+    CHECK(index->tune(once.hidden[0]).path == "/AAA/Commando copy.sid");
+
+    query.duplicates = true;
+    const SearchResults all = library::search(index, query);
+    CHECK(all.hits.size() == 2);
+    CHECK(all.hidden.empty());
+
+    // Only the copy matches: it shows.
+    CHECK(find(index, "aaa") == std::vector<std::string>{"Commando copy.sid"});
+
+    // Typing more narrows to the earlier results, hidden copies too.
+    library::IncrementalSearch incremental;
+    incremental.run(index, {"comm", {}});
+    const SearchResults narrowed = incremental.run(index, {"comm aaa", {}});
+    CHECK(names(narrowed) == std::vector<std::string>{"Commando copy.sid"});
+}
+
 } // namespace flipsid

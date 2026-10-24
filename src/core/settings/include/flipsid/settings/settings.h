@@ -242,6 +242,7 @@ struct Settings {
     // on the display (DESIGN §5.1). Input draws more, as it always does.
     std::uint32_t playingFps = 15;
     bool tuneInfoFollowsPlayback = false; // Tune Info shows each tune that starts playing
+    bool searchDuplicates = false; // Search shows every copy of a tune, not one per MD5 (#370)
     // The playlists open in tabs, by id (their file's name), in tab order (empty is none
     // open), and the one in front. Unset before a version with tabs: the first playlist
     // opens. A JSON array since ids can hold commas (#363); a comma-separated string before.

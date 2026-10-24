@@ -532,7 +532,20 @@ void SearchPanel::drawStatusLine(const LibraryView& library, SearchCommands& com
         } else {
             line = resultCountText(shown_->hits.size(), shown_->seconds);
         }
+        if (shown_ && !shown_->hidden.empty()) {
+            line += " \xC2\xB7 " + countText(shown_->hidden.size()) +
+                    (shown_->hidden.size() == 1 ? " copy hidden" : " copies hidden");
+        }
+        if (!queryIsEmpty(query_)) {
+            ImGui::AlignTextToFramePadding(); // level with the checkbox
+        }
         text(line, dim);
+        if (!queryIsEmpty(query_)) {
+            ImGui::SameLine();
+            ImGui::Checkbox("Show duplicates", &query_.duplicates);
+            ImGui::SetItemTooltip("Every copy of a tune (the same MD5, such as your own copies of HVSC "
+                                  "tunes); without, one per tune, HVSC's own first");
+        }
         if (index.mode() == IndexMode::SongLengthsOnly) {
             ImGui::SameLine();
             textDim("\xC2\xB7 from Songlengths.md5 alone: set the HVSC folder to play them");

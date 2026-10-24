@@ -115,6 +115,7 @@ void App::loadSettings(const std::string& prefDir)
     logInfo("C64 ROMs of flipSID's own: %s", bundledRoms_.empty() ? "not there (left out)" : bundledRoms_.c_str());
     mainWindow_.setPanelVisibility(settings_.panels);
     mainWindow_.setTuneInfoFollowsPlayback(settings_.tuneInfoFollowsPlayback);
+    mainWindow_.searchPanel().setDuplicates(settings_.searchDuplicates);
     for (const auto& [name, open] : mainWindow_.panelVisibility()) {
         settings_.panels[name] = open;
     }
@@ -268,6 +269,11 @@ void App::notePanels()
             settings_.panels[name] = open;
             changed = true;
         }
+    }
+    if (const bool duplicates = mainWindow_.searchPanel().query().duplicates;
+        duplicates != settings_.searchDuplicates) {
+        settings_.searchDuplicates = duplicates;
+        changed = true;
     }
     if (const bool follow = mainWindow_.tuneInfoFollowsPlayback(); follow != settings_.tuneInfoFollowsPlayback) {
         settings_.tuneInfoFollowsPlayback = follow;
