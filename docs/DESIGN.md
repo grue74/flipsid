@@ -3445,9 +3445,12 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 
 ### Player window (M1 2026-09, extended in M2 2026-09-28)
 
-- **Dragging the playing song** (#380, user request 2026-10-24, not built): the display
-  is a drag source for the song that plays (its tune and subtune, one entry), dropped
-  on a playlist as rows from the Browser are. A click keeps its current actions.
+- **Dragging the playing song** (#380, user request 2026-10-24, built the same day): the
+  display's title, author and released lines are a drag source for the song that plays
+  (its tune and the subtune heard, one entry; `playingEntry()`), dropped on a playlist
+  as rows from the Browser are. The subtune number and the time keep their clicks. A
+  file outside the collection is dragged as that file. Not driven by a debug action: a
+  drag needs the mouse.
 
 One window: **1280×800** at 100 % since M2 (M1: 1100×720; a saved size still wins), never
 more than 90 % of the screen, at least 480×320. ImGui's dark style with neutral greys.

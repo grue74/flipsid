@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace flipsid::ui {
@@ -354,6 +355,34 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     ImGui::End();
 }
 
+PlaylistEntry playingEntry(const PlayerSnapshot& player, const LibraryView& library)
+{
+    const TuneInfo& tune = *player.tune;
+    const std::uint32_t subtune = player.subtune != 0 ? player.subtune : tune.startSubtune;
+    const auto md5 = library::Md5::fromHex(tune.md5);
+    if (md5 && library.index) {
+        // The collection's tune, the one at the file that plays when it's there twice.
+        const auto tunes = library.index->findMd5(*md5);
+        for (const std::uint32_t t : tunes) {
+            if (library.index->filePath(library.index->tune(t)) == std::filesystem::path(std::u8string(
+                                                                       tune.path.begin(), tune.path.end()))) {
+                return playlistEntry(*library.index, t, subtune);
+            }
+        }
+        if (!tunes.empty()) {
+            return playlistEntry(*library.index, tunes.front(), subtune);
+        }
+    }
+    // A file outside the collection: as that file.
+    PlaylistEntry entry;
+    entry.md5 = md5.value_or(library::Md5{});
+    entry.subtune = subtune;
+    entry.file = tune.path;
+    entry.title = tune.title;
+    entry.author = tune.author;
+    return entry;
+}
+
 void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& library,
                              const ImVec2& min, const ImVec2& max, Commands& commands)
 {
@@ -558,6 +587,13 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         cut = displayLine(ImVec2(left, top + metrics.heading), textRight, tune->author, textColor) || cut;
         cut = displayLine(ImVec2(left, top + metrics.heading + metrics.body), textRight,
                           tune->released, dimColor) || cut;
+        // The song that plays can be dragged to a playlist from here (#380): its tune and
+        // the subtune heard, as a Browser row's would be. A click does nothing.
+        if (textRight > left) {
+            ImGui::SetCursorScreenPos(ImVec2(left, min.y));
+            ImGui::InvisibleButton("##song", ImVec2(textRight - left, height));
+            dragTunes([&] { return std::vector<PlaylistEntry>{playingEntry(player, library)}; }, title.c_str());
+        }
         if (cut && ImGui::IsMouseHoveringRect(ImVec2(left, min.y), ImVec2(textRight, max.y)) &&
             ImGui::IsWindowHovered()) {
             ImGui::SetTooltip("%s\n%s\n%s", title.c_str(), tune->author.c_str(),

@@ -86,6 +86,9 @@ std::vector<PlaylistEntry>& draggedTunes();
 // after the item; does nothing when it isn't being dragged. `entries` is called only then
 // (a folder's thousands of tunes are made once, at the start of a drag).
 void dragTunes(const std::function<std::vector<PlaylistEntry>()>& entries, const char* label);
+// The song that plays (a tune is loaded) as a playlist entry, for a drag from the display
+// (#380): the collection's tune when it has it, else the file.
+PlaylistEntry playingEntry(const PlayerSnapshot& player, const LibraryView& library);
 
 // In a drop target over a playlist (a tab, its Browser row): dragged tunes are added to
 // it, whole ones as their subtunes without the short ones (songSubtunes(); the index says

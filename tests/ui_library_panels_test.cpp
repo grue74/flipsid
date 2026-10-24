@@ -866,4 +866,32 @@ TEST_CASE("library panels: where files dropped from the file manager go in the p
     CHECK(ImGui::IsPopupOpen("##howToAdd", ImGuiPopupFlags_AnyPopupId));
 }
 
+TEST_CASE("library panels: the playing song dragged from the display is its tune and subtune (#380)")
+{
+    Fixture f;
+    const LibraryView view = f.view();
+    const library::LibraryIndex& index = *view.index;
+    const auto commando = index.findPath("/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    REQUIRE(commando);
+    auto tune = std::make_shared<TuneInfo>();
+    tune->md5 = index.tune(*commando).md5.hex();
+    tune->path = "/somewhere/else/Commando.sid";
+    tune->title = "Commando";
+    tune->startSubtune = 1;
+    PlayerSnapshot player;
+    player.tune = tune;
+    player.subtune = 3;
+    const PlaylistEntry inCollection = playingEntry(player, view);
+    CHECK(inCollection.md5 == index.tune(*commando).md5);
+    CHECK(inCollection.subtune == 3);
+    CHECK(inCollection.hvscPath == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+
+    // Not in the collection: the file.
+    tune->md5 = std::string(32, 'f');
+    const PlaylistEntry outside = playingEntry(player, view);
+    CHECK(outside.file == "/somewhere/else/Commando.sid");
+    CHECK(outside.subtune == 3);
+    CHECK(outside.title == "Commando");
+}
+
 } // namespace flipsid::ui
