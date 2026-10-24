@@ -416,6 +416,7 @@ void PlayOrder::reset(std::size_t count, std::optional<std::size_t> current, boo
 {
     order_.resize(count);
     std::iota(order_.begin(), order_.end(), std::size_t{0});
+    gap_.reset();
     shuffle_ = shuffle;
     random_.seed(seed);
     if (current && *current >= count) {
@@ -440,9 +441,29 @@ void PlayOrder::shuffleFrom(std::optional<std::size_t> first, std::optional<std:
 }
 
 void PlayOrder::update(std::span<const std::optional<std::size_t>> oldOf,
-                       std::optional<std::size_t> current)
+                       std::optional<std::size_t> current, std::optional<std::size_t> removedCurrent)
 {
+    if (removedCurrent) {
+        const auto it = std::ranges::find(order_, *removedCurrent);
+        gap_ = static_cast<std::size_t>(it - order_.begin());
+        if (it == order_.end()) {
+            gap_ = shuffle_ ? order_.size() : std::min(*removedCurrent, order_.size());
+        }
+    }
     if (!shuffle_) {
+        // In order: in front of the first entry that came after it.
+        if (gap_) {
+            const std::size_t next = *gap_ < order_.size() ? order_[*gap_] : std::numeric_limits<std::size_t>::max();
+            const std::size_t after = removedCurrent ? *removedCurrent + 1 : next;
+            std::size_t place = oldOf.size();
+            for (std::size_t i = 0; i < oldOf.size(); ++i) {
+                if (oldOf[i] && *oldOf[i] >= after) {
+                    place = i;
+                    break;
+                }
+            }
+            gap_ = place;
+        }
         order_.resize(oldOf.size());
         std::iota(order_.begin(), order_.end(), std::size_t{0});
         return;
@@ -463,13 +484,23 @@ void PlayOrder::update(std::span<const std::optional<std::size_t>> oldOf,
         }
     }
     std::vector<std::size_t> order;
-    for (const std::size_t old : order_) {
+    std::optional<std::size_t> gap;
+    for (std::size_t k = 0; k < order_.size(); ++k) {
+        if (gap_ && *gap_ == k) {
+            gap = order.size();
+        }
+        const std::size_t old = order_[k];
         if (old < newOf.size() && newOf[old]) {
             order.push_back(*newOf[old]);
         }
     }
-    // Added ones at random places after the one playing (all of them when none plays).
-    std::size_t from = 0;
+    if (gap_ && !gap) {
+        gap = order.size();
+    }
+    gap_ = gap;
+    // Added ones at random places after the one playing, or the gap it left (all of them
+    // when none plays).
+    std::size_t from = gap_.value_or(0);
     if (current) {
         if (const auto it = std::ranges::find(order, *current); it != order.end()) {
             from = static_cast<std::size_t>(it - order.begin()) + 1;
@@ -480,6 +511,30 @@ void PlayOrder::update(std::span<const std::optional<std::size_t>> oldOf,
         order.insert(order.begin() + static_cast<std::ptrdiff_t>(place(random_)), entry);
     }
     order_ = std::move(order);
+}
+
+std::optional<std::size_t> PlayOrder::fromGap(int step, RepeatMode repeat)
+{
+    if (!gap_ || order_.empty()) {
+        return std::nullopt;
+    }
+    const std::size_t gap = std::min(*gap_, order_.size());
+    if (step > 0 && gap < order_.size()) {
+        return order_[gap];
+    }
+    if (step < 0 && gap > 0) {
+        return order_[gap - 1];
+    }
+    if (repeat != RepeatMode::All) {
+        return std::nullopt;
+    }
+    if (step > 0) {
+        if (shuffle_) {
+            shuffleFrom(std::nullopt, std::nullopt);
+        }
+        return order_.front();
+    }
+    return order_.back();
 }
 
 std::optional<std::size_t> PlayOrder::next(std::size_t current, RepeatMode repeat)

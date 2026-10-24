@@ -728,7 +728,8 @@ private:
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
-    // addtoplaylist:<HVSC path>[#<subtune>][@<row>], playentry:<n> (from 1), renameplaylist:<name>
+    // addtoplaylist:<HVSC path>[#<subtune>][@<row>], removeentry:<row> (the tab in front's,
+    // from 0), nextentry / previousentry (the transport's buttons while a playlist plays), playentry:<n> (from 1), renameplaylist:<name>
     // (the tab in front, as Rename… would), reloadplaylists (File > Reload Playlists from
     // Disk), checkplaylists (as the window getting focus does), outside:save /
     // outside:file / outside:merge (the tab in front's bar about its file), output (the Output

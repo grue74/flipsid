@@ -208,9 +208,20 @@ public:
     // The playlist changed: for each new entry its old number, nullopt for one just added.
     // What's left of the order keeps its sequence, without the entries removed; added ones
     // go into the part not played yet, after `current` (shuffled: at random places in it,
-    // so they play this round; in order: where the playlist has them).
+    // so they play this round; in order: where the playlist has them). `removedCurrent`:
+    // the playing entry's old number when it was one of those removed (#373); the order
+    // keeps a gap where it was, so what plays goes on from there (fromGap()).
     void update(std::span<const std::optional<std::size_t>> oldOf,
-                std::optional<std::size_t> current);
+                std::optional<std::size_t> current,
+                std::optional<std::size_t> removedCurrent = std::nullopt);
+
+    // The playing entry was removed (#373): the entry after its place (step 1) or before
+    // it (-1), by the order and the repeat mode (Repeat One as Off: the one it repeated is
+    // gone); nullopt at either end without Repeat All, or without a gap.
+    std::optional<std::size_t> fromGap(int step, RepeatMode repeat);
+    bool hasGap() const { return gap_.has_value(); }
+    // An entry plays again: no gap.
+    void clearGap() { gap_.reset(); }
 
     // The entry after `current` (or before it), by the order and the repeat mode; nullopt
     // at either end without Repeat All. With Repeat One, next() is `current` itself:
@@ -225,6 +236,9 @@ private:
     void shuffleFrom(std::optional<std::size_t> first, std::optional<std::size_t> notFirst);
 
     std::vector<std::size_t> order_;
+    // Where the removed playing entry stood: in front of order_[*gap_] (order_.size(): at
+    // the end).
+    std::optional<std::size_t> gap_;
     bool shuffle_ = false;
     std::mt19937 random_;
 };

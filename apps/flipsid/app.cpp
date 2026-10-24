@@ -1594,6 +1594,10 @@ void App::runDebugAction()
         commands.nextSubtune = true;
     } else if (action == "previous") {
         commands.previousSubtune = true;
+    } else if (action == "nextentry") {
+        commands.nextEntry = true; // the transport's Next while a playlist plays
+    } else if (action == "previousentry") {
+        commands.previousEntry = true;
     } else if (action == "open") {
         commands.openFile = true;
     } else if (action == "import") {
@@ -1730,6 +1734,10 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
+    } else if (action.starts_with("removeentry:")) {
+        // A row of the tab in front (from 0), as Remove would.
+        commands.removeFromPlaylist = ui::Commands::PlaylistRows{
+            mainWindow_.playlistPanel().activePlaylist(), {std::strtoull(action.c_str() + 12, nullptr, 10)}};
     } else if (action == "reloadplaylists") {
         commands.reloadPlaylists = true;
     } else if (action == "checkplaylists") {

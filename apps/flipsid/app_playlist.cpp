@@ -225,6 +225,7 @@ bool App::checkPlaylistFiles(bool newFiles)
             if (playingPlaylist_ == it->id) {
                 playingEntry_.reset();
                 playingPlaylist_.clear();
+                playOrder_.clearGap();
             }
             mainWindow_.playlistPanel().closePlaylist(it->id);
             it = playlists_.erase(it);
@@ -365,6 +366,7 @@ void App::reloadPlaylists()
                 // What plays goes on, but nothing follows it.
                 playingEntry_.reset();
                 playingPlaylist_.clear();
+                playOrder_.clearGap();
             }
             mainWindow_.playlistPanel().closePlaylist(it->id);
             it = playlists_.erase(it);
@@ -531,8 +533,9 @@ void App::likedChanged(const std::shared_ptr<const Playlist>& was)
     if (playingPlaylist_ == ui::likedPlaylistId && was) {
         const auto now = likedPlaylist();
         const auto oldOf = matchEntries(*was, *now);
+        const auto playing = playingEntry_;
         followPlaying(oldOf);
-        playOrder_.update(oldOf, playingEntry_);
+        playOrder_.update(oldOf, playingEntry_, playing && !playingEntry_ ? playing : std::nullopt);
     }
 }
 
@@ -674,7 +677,7 @@ void App::followPlaying(const std::vector<std::optional<std::size_t>>& oldOf)
         return;
     }
     const auto it = std::ranges::find(oldOf, std::optional<std::size_t>(*playingEntry_));
-    // The playing entry, gone: what plays goes on, but nothing follows it.
+    // The playing entry, gone: what plays goes on, and the play order keeps its place.
     playingEntry_ = it != oldOf.end() ? std::optional<std::size_t>(static_cast<std::size_t>(it - oldOf.begin()))
                                       : std::nullopt;
 }
@@ -688,8 +691,11 @@ void App::changePlaylist(const std::string& id, Playlist playlist,
     }
     slot->playlist = std::make_shared<const Playlist>(std::move(playlist));
     if (playingPlaylist_ == id) {
+        const auto playing = playingEntry_;
         followPlaying(oldOf);
-        playOrder_.update(oldOf, playingEntry_);
+        // Removed while it plays: it plays to its end, then the playlist goes on from its
+        // place (#373).
+        playOrder_.update(oldOf, playingEntry_, playing && !playingEntry_ ? playing : std::nullopt);
         // What the playing entry has of its own may be new, or gone (#320, #158).
         if (playingList_ == ui::PlayList::Playlist && playingEntry_ &&
             *playingEntry_ < slot->playlist->entries.size()) {
@@ -747,6 +753,7 @@ void App::playEntry(const std::string& id, std::size_t row, bool byHand)
     playingList_ = ui::PlayList::Playlist;
     playingPlaylist_ = id;
     playingEntry_ = row;
+    playOrder_.clearGap();
     // A subtune entry plays just that subtune; a whole tune all of them, or only its start
     // one.
     advanceSubtunes_ = entry.subtune == 0 && settings_.playModes.allSubtunes;
@@ -760,7 +767,9 @@ void App::playEntry(const std::string& id, std::size_t row, bool byHand)
 
 void App::updatePlaylist(const PlayerSnapshot& s)
 {
-    const bool fromPlaylist = playingList_ == ui::PlayList::Playlist && playingEntry_.has_value();
+    // A removed playing entry still plays from the playlist (#373).
+    const bool fromPlaylist =
+        playingList_ == ui::PlayList::Playlist && (playingEntry_.has_value() || playOrder_.hasGap());
     // An entry that couldn't play (a BASIC tune without ROMs, a file that's gone) or that
     // stopped on an error: its error stays up in the status bar for a while, then the
     // playlist goes on.
@@ -769,7 +778,7 @@ void App::updatePlaylist(const PlayerSnapshot& s)
         if (fromPlaylist && s.state != PlayState::Playing && !settings_.playModes.stopAfterCurrent) {
             skipAt_ = std::chrono::steady_clock::now() + playlistErrorPause;
             scheduler_.requestFrameAt(*skipAt_);
-            logInfo("playlist: entry %zu didn't play; going on in %lld s", *playingEntry_ + 1,
+            logInfo("playlist: entry %zu didn't play; going on in %lld s", playingEntry_.value_or(0) + 1,
                     static_cast<long long>(
                         std::chrono::duration_cast<std::chrono::seconds>(playlistErrorPause).count()));
         }
@@ -797,7 +806,9 @@ void App::updatePlaylist(const PlayerSnapshot& s)
 
 void App::playNextEntry()
 {
-    if (const auto next = playOrder_.next(*playingEntry_, settings_.playModes.repeat)) {
+    const auto next = playingEntry_ ? playOrder_.next(*playingEntry_, settings_.playModes.repeat)
+                                    : playOrder_.fromGap(1, settings_.playModes.repeat);
+    if (next) {
         playEntry(playingPlaylist_, *next, false);
     } else {
         logInfo("playlists: played to the end of it");
@@ -957,6 +968,7 @@ void App::applyPlaylistCommands(const ui::Commands& c)
                 // What plays goes on, but nothing follows it.
                 playingEntry_.reset();
                 playingPlaylist_.clear();
+                playOrder_.clearGap();
             }
             mainWindow_.playlistPanel().closePlaylist(it->id);
             playlists_.erase(it);
@@ -1108,9 +1120,10 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         }
         scheduler_.requestFrame();
     }
-    if ((c.nextEntry || c.previousEntry) && playingEntry_) {
-        if (const auto to = playOrder_.skip(*playingEntry_, c.nextEntry ? 1 : -1,
-                                            settings_.playModes.repeat)) {
+    if ((c.nextEntry || c.previousEntry) && (playingEntry_ || playOrder_.hasGap())) {
+        const int step = c.nextEntry ? 1 : -1;
+        if (const auto to = playingEntry_ ? playOrder_.skip(*playingEntry_, step, settings_.playModes.repeat)
+                                          : playOrder_.fromGap(step, settings_.playModes.repeat)) {
             playEntry(playingPlaylist_, *to, false);
         }
     }

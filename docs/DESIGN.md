@@ -2552,11 +2552,15 @@ subtune**. **[PROPOSED]**
   ends (the player stops by itself: `PlayerSnapshot::endStops`), the next entry by the
   play order plays. A subtune entry, or a whole tune with all subtunes off, plays with
   `SongEndOptions::advanceSubtunes` off, so the player stops after that one subtune
-  instead of going on to the tune's next. Edits keep the playing entry's place; a removed
-  playing entry plays to its end and nothing follows. **[PROPOSED]** Changed by the user
-  (2026-10-24, #373, not built): after a removed playing entry, the playlist goes on with
-  the entry that came after it (the next of the round in shuffle), and Next and Previous
-  work from there. Deleting the whole playlist still stops after the song.
+  instead of going on to the tune's next. Edits keep the playing entry's place. A removed
+  playing entry plays to its end, then the playlist goes on with the entry that came
+  after it (the next of the round in shuffle), and Next and Previous work from there
+  (user decision 2026-10-24, #373, built the same day; before, nothing followed). The
+  play order keeps a gap where it stood (`PlayOrder::fromGap()`), which follows later
+  edits; several removed with it: the first left after them; the last one: the end, or
+  round again with Repeat All (Repeat One goes on as Off, what it repeated being gone).
+  Deleting the whole playlist still stops after the song. Debug actions
+  `removeentry:<row>`, `nextentry`, `previousentry`.
 - **Play order** (`PlayOrder`): the playlist's, or shuffled, every entry once a round,
   starting from the one playing; with Repeat All a new round that doesn't start with the
   one that just played. An entry that ends gets the next one (itself with Repeat One);
@@ -2686,6 +2690,7 @@ Asked for by the user; the details below are **[PROPOSED]**.
   are). `LikedSongs::likeAll()`; debug action `addtoplaylist:<path>[#n][@row]`.
 - **Playing** follows the playlist an entry was started from, whatever tab is in front;
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
+  Removing the playing entry lets the playlist go on after it (#373).
   Only that playlist marks the entry (#318, 2026-10-10): another playlist's tab showed the
   mark on the row with the same number, seen with a playlist imported twice.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`

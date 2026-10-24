@@ -467,4 +467,58 @@ TEST_CASE("playlists: a file changed outside and here too is merged from what bo
     CHECK(mergePlaylists(base, base, theirs) == theirs);
 }
 
+TEST_CASE("play order: the playing entry removed, what plays goes on after its place (#373)")
+{
+    // oldOf for removing `rows` from `size` entries.
+    const auto removing = [](std::size_t size, std::vector<std::size_t> rows) {
+        std::vector<std::optional<std::size_t>> oldOf;
+        for (std::size_t i = 0; i < size; ++i) {
+            if (std::ranges::find(rows, i) == rows.end()) {
+                oldOf.push_back(i);
+            }
+        }
+        return oldOf;
+    };
+    PlayOrder order;
+    order.reset(5, 2, false);
+    order.update(removing(5, {2}), std::nullopt, 2);
+    REQUIRE(order.hasGap());
+    CHECK(order.fromGap(1, RepeatMode::Off) == 2u);  // what was entry 3
+    CHECK(order.fromGap(-1, RepeatMode::Off) == 1u);
+
+    // Several removed with it: the first left after the block.
+    order.reset(6, 2, false);
+    order.update(removing(6, {1, 2, 3}), std::nullopt, 2);
+    CHECK(order.fromGap(1, RepeatMode::Off) == 1u); // what was entry 4
+    CHECK(order.fromGap(-1, RepeatMode::Off) == 0u);
+
+    // Another edit while it finishes: the gap moves with the entries.
+    order.update(removing(3, {0}), std::nullopt);
+    CHECK(order.fromGap(1, RepeatMode::Off) == 0u);
+    CHECK_FALSE(order.fromGap(-1, RepeatMode::Off));
+
+    // The last one: the end, or round again with Repeat All; Repeat One goes on as Off.
+    order.reset(3, 2, false);
+    order.update(removing(3, {2}), std::nullopt, 2);
+    CHECK_FALSE(order.fromGap(1, RepeatMode::Off));
+    CHECK_FALSE(order.fromGap(1, RepeatMode::One));
+    CHECK(order.fromGap(1, RepeatMode::All) == 0u);
+
+    // Shuffled: the next of the round.
+    order.reset(6, 0, true, 7);
+    const std::vector<std::size_t> round(order.order().begin(), order.order().end());
+    const std::size_t playing = round[2];
+    std::vector<std::optional<std::size_t>> oldOf = removing(6, {playing});
+    order.update(oldOf, std::nullopt, playing);
+    const auto newOf = [&](std::size_t old) {
+        return static_cast<std::size_t>(std::ranges::find(oldOf, std::optional<std::size_t>(old)) - oldOf.begin());
+    };
+    CHECK(order.fromGap(1, RepeatMode::Off) == newOf(round[3]));
+    CHECK(order.fromGap(-1, RepeatMode::Off) == newOf(round[1]));
+
+    // Playing again: no gap.
+    order.clearGap();
+    CHECK_FALSE(order.fromGap(1, RepeatMode::All));
+}
+
 } // namespace flipsid
