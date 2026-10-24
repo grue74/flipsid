@@ -2681,6 +2681,9 @@ Asked for by the user; the details below are **[PROPOSED]**.
   tab are added (a whole tune as all its subtunes; on Liked Songs, liked). Rows dragged
   from one playlist onto another (its tab or its Browser row) are **copied**, or **moved
   with Shift** (taken out of the first); within one playlist they're reordered, as before.
+  Into Liked Songs (#381, bug): a drop on a row likes the songs at the place the line
+  shows, and a drop on the rest of the panel likes them at the top (the newest). Today
+  the place is ignored and every drop goes to the top.
 - **Playing** follows the playlist an entry was started from, whatever tab is in front;
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
   Only that playlist marks the entry (#318, 2026-10-10): another playlist's tab showed the
