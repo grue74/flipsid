@@ -1220,7 +1220,7 @@ void App::handleEvent(const SDL_Event& event)
                     importPlaylists(*files);
                 } else if (exporting) {
                     rememberFolderOf(files->front());
-                    writePlaylistFile(exporting->playlist, exporting->fullPaths, files->front());
+                    writePlaylistFile(exporting->playlist, exporting->fullPaths, files->front(), exporting->json);
                 }
                 return;
             }
@@ -1602,6 +1602,10 @@ void App::runDebugAction()
         const bool full = action.starts_with("exportfull:");
         writePlaylistFile(mainWindow_.playlistPanel().activePlaylist(), full,
                           action.substr(full ? 11 : 7));
+    } else if (action.starts_with("exportjson:")) {
+        writePlaylistFile(mainWindow_.playlistPanel().activePlaylist(), false, action.substr(11), true);
+    } else if (action.starts_with("importfile:")) {
+        importPlaylists({action.substr(11)});
     } else if (action.starts_with("playentry:")) {
         commands.playEntry = ui::Commands::EntryRef{mainWindow_.playlistPanel().activePlaylist(),
                                                     static_cast<std::size_t>(std::atoi(action.c_str() + 10))};
@@ -2091,7 +2095,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         showImportDialog();
     }
     if (c.exportPlaylist) {
-        askExportPlaylist(c.exportPlaylist->playlist, c.exportPlaylist->fullPaths);
+        askExportPlaylist(c.exportPlaylist->playlist, c.exportPlaylist->fullPaths, c.exportPlaylist->json);
     }
     if (c.openSettings) {
         checkSettingsPaths();
@@ -2354,7 +2358,7 @@ void App::showOpenDialog()
 void App::showImportDialog()
 {
     static const SDL_DialogFileFilter filters[] = {
-        {"Playlists", "m3u;m3u8"},
+        {"Playlists", "m3u;m3u8;json"},
         {"All files", "*"},
     };
     showFileDialog(std::nullopt, false, filters, static_cast<int>(std::size(filters)),

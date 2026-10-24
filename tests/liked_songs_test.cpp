@@ -6,6 +6,7 @@
 #include "fixtures/temp_dir.h"
 
 #include <flipsid/playlist/liked_songs.h>
+#include <flipsid/playlist/playlist.h>
 
 #include <doctest/doctest.h>
 
@@ -243,6 +244,21 @@ TEST_CASE("liked.json: changed outside and here too, merged from what both had (
     CHECK(merged.songs()[1].md5 == song('e', 1).md5);
     CHECK(merged.songs()[2].md5 == song('c', 1).md5);
     CHECK(mergeLikedSongs(base, base, theirs) == theirs);
+}
+
+TEST_CASE("liked.json: reads as a playlist, so it can be imported as one (#365)")
+{
+    LikedSongs liked;
+    liked.like(song('a', 1, 100));
+    liked.like(song('b', 2, 200));
+    PlaylistRead read;
+    REQUIRE(parsePlaylist(serializeLikedSongs(liked), read));
+    CHECK(read.notes.empty());
+    CHECK(read.playlist.name == "Liked Songs");
+    REQUIRE(read.playlist.entries.size() == 2);
+    CHECK(read.playlist.entries[0].md5 == song('b', 2).md5);
+    CHECK(read.playlist.entries[0].subtune == 2);
+    CHECK(read.playlist.entries[0].hvscPath == "/MUSICIANS/H/Hubbard_Rob/Commando.sid");
 }
 
 } // namespace flipsid

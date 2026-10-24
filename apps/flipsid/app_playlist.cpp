@@ -44,7 +44,14 @@ bool isPlaylistFile(const std::filesystem::path& path)
 {
     std::string ext = fileio::utf8FromPath(path.extension());
     std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return std::tolower(c); });
-    return ext == ".m3u" || ext == ".m3u8";
+    return ext == ".m3u" || ext == ".m3u8" || ext == ".json";
+}
+
+bool isJsonFile(const std::filesystem::path& path)
+{
+    std::string ext = fileio::utf8FromPath(path.extension());
+    std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return std::tolower(c); });
+    return ext == ".json";
 }
 
 // A playlist file is a line per tune: 4 MB is tens of thousands of them.
@@ -1223,6 +1230,37 @@ void App::importPlaylists(const std::vector<std::string>& paths)
             failed = fileio::utf8FromPath(file.filename()) + " couldn't be read";
             continue;
         }
+        if (isJsonFile(file)) {
+            // flipSID's own (#365): as it is, overrides and all. A liked songs file of before
+            // 2026-10-24 ("songs") becomes a playlist of its songs.
+            PlaylistRead read;
+            const bool parsed = parsePlaylist(text, read);
+            for (const std::string& note : read.notes) {
+                logWarn("playlists: import of %s: %s", utf8.c_str(), note.c_str());
+            }
+            if (LikedSongsRead liked; parsed && read.playlist.entries.empty() && parseLikedSongs(text, liked)) {
+                read.playlist.name = likedSongsName;
+                for (const LikedSong& song : liked.liked.songs()) {
+                    read.playlist.entries.push_back(ui::playlistEntry(song, index.get()));
+                }
+            }
+            if (!parsed || read.playlist.entries.empty()) {
+                logWarn("playlists: nothing imported from %s (%s)", utf8.c_str(),
+                        parsed ? "no entries" : "not a flipSID playlist");
+                failed = fileio::utf8FromPath(file.filename()) +
+                         (parsed ? " has no entries" : " isn't a flipSID playlist");
+                continue;
+            }
+            logInfo("playlists: import of %s: %zu entries", utf8.c_str(), read.playlist.entries.size());
+            entryCount += read.playlist.entries.size();
+            const std::string id = createPlaylist(read.playlist.name, std::move(read.playlist.entries), made == 0);
+            expandWholeEntries(id);
+            if (const auto playlist = playlistOf(id)) {
+                lastName = playlist->name;
+            }
+            ++made;
+            continue;
+        }
         const M3u m3u = parseM3u(text);
         ui::M3uImport imported = ui::entriesFromM3u(m3u, index.get(), file.parent_path());
         for (const std::string& path : imported.notFound) {
@@ -1275,7 +1313,7 @@ void App::importPlaylists(const std::vector<std::string>& paths)
     showTimedNotice(std::move(notice));
 }
 
-void App::askExportPlaylist(const std::string& id, bool fullPaths)
+void App::askExportPlaylist(const std::string& id, bool fullPaths, bool json)
 {
     const std::string which = id.empty() ? mainWindow_.playlistPanel().activePlaylist() : id;
     const auto playlist = playlistOf(which);
@@ -1284,17 +1322,21 @@ void App::askExportPlaylist(const std::string& id, bool fullPaths)
                                  : "Nothing to export: no playlist is open.");
         return;
     }
-    static const SDL_DialogFileFilter filters[] = {
+    static const SDL_DialogFileFilter m3uFilters[] = {
         {"M3U playlist", "m3u;m3u8"},
         {"All files", "*"},
     };
-    exporting_ = ui::Commands::ExportPlaylist{which, fullPaths};
-    showFileDialog(std::nullopt, false, filters, static_cast<int>(std::size(filters)),
-                   dialogFolder(lastDirectory_) + playlistFileName(playlist->name) + ".m3u",
+    static const SDL_DialogFileFilter jsonFilters[] = {
+        {"flipSID playlist", "json"},
+        {"All files", "*"},
+    };
+    exporting_ = ui::Commands::ExportPlaylist{which, fullPaths, json};
+    showFileDialog(std::nullopt, false, json ? jsonFilters : m3uFilters, 2,
+                   dialogFolder(lastDirectory_) + playlistFileName(playlist->name) + (json ? ".json" : ".m3u"),
                    DialogUse::ExportPlaylist);
 }
 
-void App::writePlaylistFile(const std::string& id, bool fullPaths, const std::string& file)
+void App::writePlaylistFile(const std::string& id, bool fullPaths, const std::string& file, bool json)
 {
     const auto playlist = playlistOf(id);
     if (!playlist) {
@@ -1310,7 +1352,24 @@ void App::writePlaylistFile(const std::string& id, bool fullPaths, const std::st
     }
     // A dialog that doesn't add the extension itself (GTK's) gives the name as typed.
     if (!path.has_extension()) {
-        path += ".m3u";
+        path += json ? ".json" : ".m3u";
+    }
+    if (json) {
+        // As it's saved: lossless, and what Import Playlist reads back.
+        const std::string text = id == ui::likedPlaylistId ? serializeLikedSongs(*liked_) : serializePlaylist(*playlist);
+        std::string error;
+        if (text.empty() || !fileio::writeFileAtomically(path, text, error)) {
+            logError("playlists: export of \"%s\" to %s failed: %s", playlist->name.c_str(),
+                     fileio::utf8FromPath(path).c_str(), error.c_str());
+            showTimedNotice("The playlist wasn't exported: " + (error.empty() ? std::string("out of memory") : error));
+            return;
+        }
+        logInfo("playlists: \"%s\" exported to %s as flipSID's own file: %zu entries", playlist->name.c_str(),
+                fileio::utf8FromPath(path).c_str(), playlist->entries.size());
+        showTimedNotice("Exported \"" + playlist->name + "\" to " + fileio::utf8FromPath(path.filename()) + ": " +
+                        std::to_string(playlist->entries.size()) +
+                        (playlist->entries.size() == 1 ? " entry." : " entries."));
+        return;
     }
 
     const auto index = library_ ? library_->index() : nullptr;

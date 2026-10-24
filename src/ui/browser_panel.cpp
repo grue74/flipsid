@@ -651,6 +651,12 @@ void exportPlaylistMenu(std::string_view id, bool enabled, Commands& commands)
     }
     ImGui::SetItemTooltip("An .m3u file with each tune's whole path:\n"
                           "for any player on this computer");
+    ImGui::Separator();
+    if (ImGui::MenuItem("As flipSID Playlist (.json)\xE2\x80\xA6")) {
+        commands.exportPlaylist = Commands::ExportPlaylist{std::string(id), false, true};
+    }
+    ImGui::SetItemTooltip("flipSID's own file, with everything the playlist has (lengths, chips,\n"
+                          "profiles): for another flipSID, which imports it as it is");
     ImGui::EndMenu();
 }
 

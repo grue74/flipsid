@@ -2690,7 +2690,7 @@ Asked for by the user; the details below are **[PROPOSED]**.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
   debug actions.
 
-#### Playlist file names (user request 2026-10-24; #363, #366, #367 built 2026-10-24)
+#### Playlist file names (user request 2026-10-24; #363, #365, #366, #367 built 2026-10-24)
 
 Found when the user copied a friend's playlist into `playlists/`: it loaded (it's read at
 start), but as "Playlist", and nothing in the app imports a `.json`. What was asked for
@@ -2748,10 +2748,14 @@ and what's planned:
     "<name> (unsaved).json" (Liked Songs': "Liked Songs (unsaved).json", which loads as
     a playlist). Nothing is lost.
   - Debug actions: `checkplaylists` (as focus), `outside:save|file|merge`.
-- **Import and export of flipSID's own `.json`** (#365): Import Playlist… and drops
-  take `.json` too, as a new playlist (a new file and unique name, opened in a tab) like
-  an M3U import. Export Playlist gets "As flipSID Playlist (.json)…", the lossless one,
-  beside the M3U items (#317).
+- **Import and export of flipSID's own `.json`** (#365, built 2026-10-24): Import
+  Playlist… and drops take `.json` too, as a new playlist (a new file and unique name,
+  opened in a tab) like an M3U import, with every entry's overrides as they were. A
+  Liked Songs file imports as a playlist of its songs (the form of before 2026-10-24
+  too); an empty file imports nothing. Export Playlist has "As flipSID Playlist
+  (.json)…", the lossless one, below the M3U items (#317); Liked Songs exports in its
+  file's form, with when each was liked. Debug actions `exportjson:<path>` and
+  `importfile:<path>`.
 - **Help menu** (#364, built 2026-10-24): Open User Files Folder (the settings folder)
   and Open Playlists Folder come before Open Log Folder.
 

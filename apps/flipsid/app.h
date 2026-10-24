@@ -335,11 +335,13 @@ private:
     void importPlaylists(const std::vector<std::string>& paths);
     // Export Playlist (#317): asks where to save the playlist `id` (empty: the tab in
     // front) as an .m3u file, then writePlaylistFile() writes the one asked about.
-    void askExportPlaylist(const std::string& id, bool fullPaths);
+    void askExportPlaylist(const std::string& id, bool fullPaths, bool json = false);
     // The playlist as an .m3u file at `file` (UTF-8). fullPaths: each tune's file as it is
     // on this computer; else its path in the collection, as Phosphor has them, and the
     // whole path only for a tune outside it.
-    void writePlaylistFile(const std::string& id, bool fullPaths, const std::string& file);
+    // json: flipSID's own file instead (#365), the playlist as it's saved (Liked Songs' in
+    // its file's form, with when each was liked).
+    void writePlaylistFile(const std::string& id, bool fullPaths, const std::string& file, bool json = false);
     std::optional<ui::Commands::ExportPlaylist> exporting_; // while its save dialog shows
 
     // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
@@ -711,7 +713,8 @@ private:
     // drop:<file path> (as if dropped on the window), playlistselect:<row> (a row of the
     // open playlist, as clicked), import (File > Import Playlist),
     // export:<file path> and exportfull:<file path> (the playlist in front as an .m3u
-    // file, with collection or full paths), playentry:<row> (the playlist in front,
+    // file, with collection or full paths), exportjson:<file path> (as flipSID's .json),
+    // importfile:<file path> (as File > Import Playlist with that file), playentry:<row> (the playlist in front,
     // from 0), entrylength:<row>:<ms> (its own length there, 0 for none),
     // entrychip:<row>:<6581|8580|0> and tunechip:<row>:<6581|8580|0> (the chip it's played
     // as there, or its tune's everywhere), tunelength:<row>:<ms> (that row's song everywhere,

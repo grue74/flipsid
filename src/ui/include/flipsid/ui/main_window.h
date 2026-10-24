@@ -165,6 +165,7 @@ struct Commands {
     struct ExportPlaylist {
         std::string playlist;   // its id; empty: the Playlist panel's open one
         bool fullPaths = false; // each tune's whole path, not its path in the collection
+        bool json = false;      // flipSID's own playlist file instead (#365): everything kept
     };
     std::optional<ExportPlaylist> exportPlaylist;
     bool openSettings = false; // show the Settings window
