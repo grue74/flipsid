@@ -2809,8 +2809,7 @@ Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), s
   listening stopped, going through an author's tunes or a playlist, so the place isn't
   lost after browsing elsewhere or a few days away.
   - The same colours and Marker ▸ menu on Browser and Search rows (the last item of a
-    tune's menu), one per tune (subtune markers are in the file's format for #374's
-    subtune rows). It shows on every row of that tune, as a dot in the space the play
+    tune's menu), one per tune; a subtune row's (#374) is its own. It shows on every row of that tune, as a dot in the space the play
     mark uses (the arrow's in the Browser), which the play mark takes while that tune
     plays. Liked Songs and playlists show their entries' own markers (#368), not these.
   - Kept by MD5 (and subtune) with the path as a hint, in a file of its own in the
@@ -3418,13 +3417,22 @@ on this computer only.
 Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 
 - **Browser** (built in M2): HVSC tree (MUSICIANS / GAMES / DEMOS), with a filter box.
-  - **Subtunes under their tune** (#374, user request 2026-10-24, not built): a tune
-    with several subtunes gets the tree arrow. A click on its arrow, icon or title opens
-    its subtunes, and a double click still plays the start subtune. A subtune row shows
-    "#3", STIL's name for it and its length, has the playing mark when it plays, and works
-    like a playlist entry (play, drag, Like, Add to, Show, Override, the copies).
-    Decided by the user (2026-10-24): a click on the title opens or closes the list as
-    well as selecting the tune, and Search's rows open the same way.
+  - **Subtunes under their tune** (#374, user request 2026-10-24, built the same day): a
+    tune with several subtunes gets the tree arrow. A click on its arrow or title opens
+    its subtunes, and a double click still plays the start subtune (its two clicks open
+    and close). A subtune row shows "#3", STIL's name for it (and "(start)") and its
+    length (* for the user's), has the playing mark when it plays from the library, and
+    works like a playlist entry: Enter or a double click plays it, it drags to a
+    playlist, and its menu has Play, Add to Active Playlist, Add to, Show, Override, the
+    copies, Like and Marker (a subtune's own library marker, #369). Decided by the user
+    (2026-10-24): a click on the title opens or closes the list as well as selecting the
+    tune, and Search's rows open the same way. In the Browser, Right opens and Left
+    closes, as with folders; the open tunes are kept by HVSC path for the session, so a
+    rescan keeps them. With the arrow, a tune's play mark and marker dot sit in the
+    indent in front of it. In Search the arrow is after the play mark's gutter, and a
+    click in the Title column toggles; Search's keys still step over its results only
+    (Up, Down and the field's Left and Right are the text's) **[PROPOSED]**. Debug
+    actions `browsersubtunes:<path>`, `searchsubtunes:<row>`.
   - **Year column** (#375, user request 2026-10-24, built the same day): the release year
     the year filter already parses, hidden by default (the header's menu shows it), in
     the Browser, Search and playlists. HVSC's guesses show as written ("198?", `yearText()`)

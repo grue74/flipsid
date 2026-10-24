@@ -1809,6 +1809,10 @@ void App::runDebugAction()
             mainWindow_.showInBrowser(*tune);
             scheduler_.requestFrame();
         }
+    } else if (action.starts_with("searchsubtunes:")) {
+        // Search's n-th result (from 0) opened or closed to show its subtunes (#374).
+        mainWindow_.searchPanel().toggleSubtunesOf(std::strtoull(action.c_str() + 15, nullptr, 10));
+        scheduler_.requestFrame();
     } else if (action.starts_with("browsersubtunes:")) {
         // A tune's subtunes under it in the Browser (#374), by HVSC path.
         const auto index = library_ ? library_->index() : nullptr;

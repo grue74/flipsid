@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -98,6 +99,8 @@ public:
     void setText(std::string_view text);
     void setFilters(library::SearchFilters filters);
     void setSort(library::SearchSort sort);
+    // A result's subtunes shown under it, or hidden (#374, a debug action).
+    void toggleSubtunesOf(std::size_t row) { toggleSubtunes(row); }
     // Every copy of a tune, or one per MD5 (#370); the Show Duplicates checkbox.
     void setDuplicates(bool duplicates) { query_.duplicates = duplicates; }
     void selectRow(std::size_t row);
@@ -176,6 +179,23 @@ private:
     std::shared_ptr<const LikedSongs> liked_; // the library view's, for the rows' menus
     PlayList playingList_ = PlayList::Library; // what plays was started from
     bool marking_ = false;                     // marksPlaying()
+    std::uint32_t playingSubtune_ = 0;
+
+    // Tunes open to show their subtunes (#374), by HVSC path, and the rows that makes: a
+    // hit, or one of its subtunes under it.
+    struct DisplayRow {
+        std::size_t hit = 0;
+        std::uint32_t subtune = 0; // 0: the tune's own row
+    };
+    const std::vector<DisplayRow>& displayRows();
+    void toggleSubtunes(std::size_t hit);
+    void drawSubtuneRow(const DisplayRow& row, SelectionModel& selection, SearchCommands& commands);
+    std::set<std::string, std::less<>> openTunes_;
+    std::uint64_t openGeneration_ = 0;
+    std::vector<DisplayRow> displayRows_;
+    const library::SearchResults* displayFor_ = nullptr;
+    std::uint64_t displayGeneration_ = ~std::uint64_t{0};
+    std::uint32_t selectedSubtune_ = 0; // a subtune row of selectedRow_'s tune; 0: the tune
 };
 
 inline constexpr const char* searchPanelName = "Search";

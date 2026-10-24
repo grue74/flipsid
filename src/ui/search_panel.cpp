@@ -282,6 +282,7 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
     liked_ = library.liked;
     playingList_ = library.playingList;
     marking_ = marksPlaying(player);
+    playingSubtune_ = player.subtune;
 
     // Only the results of the query sent last: an older query's are stale.
     if (library.searchResults && library.searchResults != shown_ &&
@@ -847,12 +848,139 @@ void SearchPanel::moveSelection(std::ptrdiff_t delta, SelectionModel& selection)
     scrollToSelection_ = true;
 }
 
+const std::vector<SearchPanel::DisplayRow>& SearchPanel::displayRows()
+{
+    if (displayFor_ != shown_.get() || displayGeneration_ != openGeneration_) {
+        displayFor_ = shown_.get();
+        displayGeneration_ = openGeneration_;
+        displayRows_.clear();
+        if (shown_ && shown_->index) {
+            displayRows_.reserve(shown_->hits.size());
+            for (std::size_t hit = 0; hit < shown_->hits.size(); ++hit) {
+                displayRows_.push_back({hit, 0});
+                if (openTunes_.empty()) {
+                    continue;
+                }
+                const LibraryTune& tune = shown_->index->tune(shown_->hits[hit].tune);
+                if (tune.songs > 1 && openTunes_.contains(tune.path)) {
+                    for (std::uint32_t s = 1; s <= tune.songs; ++s) {
+                        displayRows_.push_back({hit, s});
+                    }
+                }
+            }
+        }
+    }
+    return displayRows_;
+}
+
+void SearchPanel::toggleSubtunes(std::size_t hit)
+{
+    if (!shown_ || !shown_->index || hit >= shown_->hits.size()) {
+        return;
+    }
+    const LibraryTune& tune = shown_->index->tune(shown_->hits[hit].tune);
+    if (tune.songs < 2) {
+        return;
+    }
+    if (const auto it = openTunes_.find(tune.path); it != openTunes_.end()) {
+        openTunes_.erase(it);
+        if (selectedRow_ == hit) {
+            selectedSubtune_ = 0; // its subtune row is gone
+        }
+    } else {
+        openTunes_.emplace(tune.path);
+    }
+    ++openGeneration_;
+}
+
+void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selection, SearchCommands& commands)
+{
+    const LibraryIndex& index = *shown_->index;
+    const std::uint32_t tuneNumber = shown_->hits[row.hit].tune;
+    const LibraryTune& tune = index.tune(tuneNumber);
+    const std::uint32_t s = row.subtune;
+    const bool isSelected = selectedRow_ == row.hit && selectedSubtune_ == s;
+    const bool playing = marking_ && playingList_ == PlayList::Library && playingMd5_ && tune.md5 == *playingMd5_ &&
+                         playingSubtune_ == s;
+    constexpr ImGuiSelectableFlags rowFlags = ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick;
+    const std::u8string path = index.filePath(tune).u8string();
+    const std::string file(path.begin(), path.end());
+    if (ImGui::Selectable("##subtune", isSelected, rowFlags)) {
+        selectedRow_ = row.hit;
+        selectedSubtune_ = s;
+        selected_ = Selected{shown_->index, tuneNumber};
+        selection.select(LibrarySelection{tune.md5, std::string(tune.path), s}, SelectionModel::Source::Search);
+        selectionGeneration_ = selection.generation();
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !file.empty()) {
+            commands.play = PlayRequest{file, s};
+        }
+    }
+    dragTunes([&] { return std::vector<PlaylistEntry>{playlistEntry(index, tuneNumber, s)}; }, tuneTitle(tune).c_str());
+    if (ImGui::BeginPopupContextItem("row")) {
+        if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
+            commands.play = PlayRequest{file, s};
+        }
+        const PlaylistEntry entry = playlistEntry(index, tuneNumber, s);
+        if (ImGui::MenuItem("Add to Active Playlist")) {
+            commands.addToPlaylist = PlaylistAdd{{entry}, std::nullopt};
+        }
+        if (auto add = addToPlaylistsMenu(*library_, [&] { return std::vector<PlaylistEntry>{entry}; })) {
+            commands.addToPlaylist = std::move(add);
+        }
+        showMenu(*library_, tune.md5, tune.path, commands.show);
+        ImGui::Separator();
+        const bool liked = liked_ != nullptr && liked_->contains(tune.md5, s);
+        if (ImGui::MenuItem("Like", "L", liked)) {
+            commands.like = LikeRequest{tune.md5, s, !liked, file};
+        }
+        const std::string current = library_->tuneMarkers ? library_->tuneMarkers->find(tune.md5, s) : std::string();
+        if (const auto marker = widgets::markerMenu(current)) {
+            commands.setTuneMarker = TuneMarkerRequest{{TuneMarkerRequest::Tune{tune.md5, s, std::string(tune.path)}}, *marker};
+        }
+        ImGui::EndPopup();
+    }
+    if (isSelected && scrollToSelection_) {
+        ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
+        scrollToSelection_ = false;
+    }
+    ImGui::SameLine(0.0f, 0.0f);
+    if (playing) {
+        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+    }
+    const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
+    // Under the title, in from it: "#3" and its STIL name, as the playlists show it.
+    const float indent = std::round(ImGui::GetFontSize() * 0.75f);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    // The marks under the tune's arrow, and the label in from its title.
+    if (playing) {
+        widgets::drawPlayMark(at.x + gutter, gutter, at.y);
+    } else if (const auto color = libraryMarkerColor(*library_, tune.md5, s)) {
+        widgets::drawMarkerDot(at.x + gutter, gutter, at.y, *color);
+    }
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter * 2.0f + indent);
+    text(subtuneLabel(&index, tune.md5, tune.path, s) + (s == tune.startSong ? "  (start)" : ""));
+    ImGui::TableNextColumn(); // Author
+    ImGui::TableNextColumn(); // Released
+    ImGui::TableNextColumn(); // Path
+    ImGui::TableNextColumn(); // Songs
+    ImGui::TableNextColumn();
+    if (const auto ms = library_->lengthMs(tune, s)) {
+        const bool users = library_->userLengths && library_->userLengths->lengthMs(tune.md5, s);
+        textRight(formatTime(*ms) + (users ? "*" : ""));
+    }
+    if (playing) {
+        ImGui::PopStyleColor(2);
+    }
+}
+
 void SearchPanel::select(std::size_t row, SelectionModel& selection)
 {
     if (!shown_ || !shown_->index || row >= shown_->hits.size()) {
         return;
     }
     selectedRow_ = row;
+    selectedSubtune_ = 0;
     const std::uint32_t tune = shown_->hits[row].tune;
     selected_ = Selected{shown_->index, tune};
     const LibraryTune& t = shown_->index->tune(tune);
@@ -872,7 +1000,8 @@ void SearchPanel::play(std::size_t row, SearchCommands& commands) const
         return;
     }
     const std::u8string path = file.u8string();
-    commands.play = PlayRequest{std::string(path.begin(), path.end()), 0};
+    // A subtune row picked under it (#374): that subtune.
+    commands.play = PlayRequest{std::string(path.begin(), path.end()), selectedRow_ == row ? selectedSubtune_ : 0};
 }
 
 void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
@@ -928,7 +1057,9 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
         play(*selectedRow_, commands);
     }
     playRequested_ = false;
-    const std::size_t rows = current ? shown_->hits.size() : 0;
+    // The hits, and the subtunes of those open (#374).
+    const std::vector<DisplayRow>& display = current ? displayRows() : displayRows_;
+    const std::size_t rows = current ? display.size() : 0;
     if (current && rows == 0 && sameSearch(shown_->query, query_)) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -937,23 +1068,45 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
 
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(rows));
-    if (scrollToSelection_ && selectedRow_ && *selectedRow_ < rows) {
-        clipper.IncludeItemByIndex(static_cast<int>(*selectedRow_));
+    if (scrollToSelection_ && selectedRow_ && rows != 0) {
+        for (std::size_t i = 0; i < display.size(); ++i) {
+            if (display[i].hit == *selectedRow_ && display[i].subtune == selectedSubtune_) {
+                clipper.IncludeItemByIndex(static_cast<int>(i));
+                break;
+            }
+        }
     }
     const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
+    std::optional<std::size_t> toggled; // after the loop: it changes the rows
     while (clipper.Step()) {
         const LibraryIndex& index = *shown_->index;
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-            const auto r = static_cast<std::size_t>(row);
+            const DisplayRow shownRow = display[static_cast<std::size_t>(row)];
+            if (shownRow.subtune != 0) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::PushID(row);
+                drawSubtuneRow(shownRow, selection, commands);
+                ImGui::PopID();
+                continue;
+            }
+            const auto r = shownRow.hit;
             const LibraryTune& tune = index.tune(shown_->hits[r].tune);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(row);
-            const bool isSelected = selectedRow_ == r;
+            const bool isSelected = selectedRow_ == r && selectedSubtune_ == 0;
             constexpr ImGuiSelectableFlags rowFlags =
                 ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick;
+            // The Title column's right edge: a click left of it opens or closes the
+            // subtunes (#374, user decision 2026-10-24), and selects the tune too.
+            const float titleRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            const bool opens = tune.songs > 1;
             if (ImGui::Selectable("##row", isSelected, rowFlags)) {
                 select(r, selection);
+                if (opens && ImGui::GetMousePos().x < titleRight) {
+                    toggled = r;
+                }
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                     play(r, commands);
                 }
@@ -1019,7 +1172,17 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 const ImVec2 at = ImGui::GetCursorScreenPos();
                 widgets::drawMarkerDot(at.x, gutter, at.y, *color);
             }
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter);
+            if (opens) {
+                // The tree's arrow, after the play mark's gutter.
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                const bool open = openTunes_.contains(tune.path);
+                const float size = ImGui::GetFontSize();
+                ImGui::RenderArrow(ImGui::GetWindowDrawList(),
+                                   ImVec2(at.x + gutter + (gutter - size * 0.7f) * 0.5f,
+                                          at.y + (ImGui::GetTextLineHeight() - size * 0.7f) * 0.5f),
+                                   ImGui::GetColorU32(ImGuiCol_Text), open ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+            }
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter * 2.0f);
             text(tuneTitle(tune), !tune.hasHeader);
 
             ImGui::TableNextColumn();
@@ -1059,6 +1222,9 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
         }
     }
     clipper.End();
+    if (toggled) {
+        toggleSubtunes(*toggled);
+    }
     // A selection that isn't in the clipped range any more (the list got shorter).
     scrollToSelection_ = false;
     ImGui::EndTable();
