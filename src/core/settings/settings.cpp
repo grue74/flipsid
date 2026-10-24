@@ -437,8 +437,22 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.boolean("showBanner")) {
         s.showBanner = *value;
     }
-    if (const auto value = ui.string("openPlaylists")) {
-        s.openPlaylists = *value;
+    if (yyjson_val* open = ui.get("openPlaylists"); yyjson_is_arr(open)) {
+        s.openPlaylists.emplace();
+        yyjson_arr_iter iter = yyjson_arr_iter_with(open);
+        while (yyjson_val* id = yyjson_arr_iter_next(&iter)) {
+            if (yyjson_is_str(id)) {
+                s.openPlaylists->emplace_back(yyjson_get_str(id), yyjson_get_len(id));
+            }
+        }
+    } else if (const auto value = ui.string("openPlaylists")) {
+        // Before 2026-10-24: comma-separated, when ids couldn't hold a comma.
+        s.openPlaylists.emplace();
+        for (std::string_view rest = *value; !rest.empty();) {
+            const std::size_t comma = rest.find(',');
+            s.openPlaylists->emplace_back(rest.substr(0, comma));
+            rest = comma == std::string_view::npos ? std::string_view() : rest.substr(comma + 1);
+        }
     }
     if (const auto value = ui.string("activePlaylist")) {
         s.activePlaylist = *value;
@@ -570,7 +584,11 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     ui.boolean("showBanner", s.showBanner);
     ui.stringOrNull("banner", s.bannerPath);
     if (s.openPlaylists) {
-        ui.string("openPlaylists", *s.openPlaylists);
+        yyjson_mut_val* open = yyjson_mut_arr(ui.doc());
+        for (const std::string& id : *s.openPlaylists) {
+            yyjson_mut_arr_add_strncpy(ui.doc(), open, id.data(), id.size());
+        }
+        yyjson_mut_obj_add_val(ui.doc(), ui.value(), "openPlaylists", open);
         ui.string("activePlaylist", s.activePlaylist);
     }
     ui.boolean("bannerEdgeToEdge", s.bannerEdgeToEdge);

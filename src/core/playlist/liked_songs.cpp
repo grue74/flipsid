@@ -197,9 +197,11 @@ bool parseLikedSongs(std::string_view text, LikedSongsRead& read)
         writeKnown(writer, all);
     }
 
-    yyjson_val* songs = top.get("songs");
+    // A playlist's "entries" since 2026-10-24 (#363); "songs" before.
+    const char* key = top.get("entries") != nullptr ? "entries" : "songs";
+    yyjson_val* songs = top.get(key);
     if (songs != nullptr && !yyjson_is_arr(songs)) {
-        top.note("songs", "expected an array");
+        top.note(key, "expected an array");
         return true;
     }
     // Kept in the file's order, which is newest first; like() would turn it around.
@@ -207,7 +209,7 @@ bool parseLikedSongs(std::string_view text, LikedSongsRead& read)
     std::size_t index = 0;
     yyjson_arr_iter iter = yyjson_arr_iter_with(songs);
     while (yyjson_val* value = yyjson_arr_iter_next(&iter)) {
-        const std::string path = "songs[" + std::to_string(index++) + "]";
+        const std::string path = std::string(key) + "[" + std::to_string(index++) + "]";
         if (!yyjson_is_obj(value)) {
             read.notes.push_back(path + ": expected an object");
             continue;
@@ -280,8 +282,9 @@ std::string serializeLikedSongs(const LikedSongs& liked, std::string_view preser
     }
     json::Writer top(doc.get(), root);
     top.integer("schema", schema);
+    top.string("name", likedSongsName);
     yyjson_mut_val* list = yyjson_mut_arr(doc.get());
-    yyjson_mut_obj_add_val(doc.get(), root, "songs", list);
+    yyjson_mut_obj_add_val(doc.get(), root, "entries", list);
     for (const LikedSong& song : liked.songs()) {
         yyjson_mut_val* object = yyjson_mut_obj(doc.get());
         yyjson_mut_arr_append(list, object);
@@ -294,6 +297,7 @@ std::string serializeLikedSongs(const LikedSongs& liked, std::string_view preser
         }
     }
     json::mergeMissing(doc.get(), root, oldRoot);
+    yyjson_mut_obj_remove_key(root, "songs"); // the list's name before (a file of before)
     return json::write(doc.get());
 }
 
@@ -321,7 +325,7 @@ LikedSongsRead LikedSongsStore::load(Status* status)
 bool LikedSongsStore::save(const LikedSongs& liked, std::string& error)
 {
     if (saveRefused_) {
-        error = "liked.json couldn't be read at startup, so it isn't replaced";
+        error = fileio::utf8FromPath(path_.filename()) + " couldn't be read at startup, so it isn't replaced";
         return false;
     }
     const std::string onDisk = json::readObjectFile(path_, maxFileBytes);

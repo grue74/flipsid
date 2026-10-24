@@ -753,6 +753,27 @@ TEST_CASE("settings: another process's clock and stereo survive a save of other 
     CHECK(parse(serializeSettings(ours, file, &base)).settings.clock == ClockMode::Pal);
 }
 
+TEST_CASE("settings: the open playlists are a JSON array; the old comma form is read (#363)")
+{
+    const SettingsRead none = parse(R"({"schema": 1})");
+    CHECK_FALSE(none.settings.openPlaylists);
+
+    const SettingsRead old = parse(R"({"schema": 1, "ui": {"openPlaylists": "3f09a1c2,liked", "activePlaylist": "liked"}})");
+    REQUIRE(old.settings.openPlaylists);
+    CHECK(*old.settings.openPlaylists == std::vector<std::string>{"3f09a1c2", "liked"});
+    CHECK(parse(R"({"schema": 1, "ui": {"openPlaylists": ""}})").settings.openPlaylists ==
+          std::vector<std::string>{});
+
+    Settings s;
+    s.openPlaylists = std::vector<std::string>{"Rock, Paper", "M\xC3\xB6rk\xC3\xB6", "liked"};
+    s.activePlaylist = "Rock, Paper";
+    const std::string text = serializeSettings(s, "");
+    CHECK(text.find("\"Rock, Paper\",") != std::string::npos);
+    const SettingsRead again = parse(text);
+    CHECK(again.settings.openPlaylists == s.openPlaylists);
+    CHECK(again.settings.activePlaylist == "Rock, Paper");
+}
+
 TEST_CASE("settings: the theme and its banner choice")
 {
     const SettingsRead none = parse(R"({"schema": 1})");

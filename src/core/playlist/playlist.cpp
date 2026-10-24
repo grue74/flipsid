@@ -3,6 +3,7 @@
 #include <flipsid/playlist/playlist.h>
 
 #include <flipsid/common/file_io.h>
+#include <flipsid/playlist/m3u.h>
 #include <flipsid/settings/json.h>
 
 #include <algorithm>
@@ -355,7 +356,7 @@ PlaylistRead PlaylistStore::load(Status* status)
 bool PlaylistStore::save(const Playlist& playlist, std::string& error)
 {
     if (saveRefused_) {
-        error = "playlist.json couldn't be read at startup, so it isn't replaced";
+        error = fileio::utf8FromPath(path_.filename()) + " couldn't be read at startup, so it isn't replaced";
         return false;
     }
     const std::string onDisk = json::readObjectFile(path_, maxFileBytes);
@@ -369,6 +370,44 @@ bool PlaylistStore::save(const Playlist& playlist, std::string& error)
         return false;
     }
     preserved_ = std::move(text);
+    return true;
+}
+
+bool PlaylistStore::rename(const std::filesystem::path& to, std::string& error)
+{
+    std::error_code code;
+    if (!std::filesystem::exists(path_, code)) {
+        path_ = to; // not saved yet: it's saved under the new name
+        return true;
+    }
+    if (std::filesystem::exists(to, code) && !std::filesystem::equivalent(path_, to, code)) {
+        error = fileio::utf8FromPath(to.filename()) + " is there already";
+        return false;
+    }
+    // "party" to "Party" on a case-insensitive file system can be a rename to itself,
+    // which does nothing: through another name first.
+    std::filesystem::path from = path_;
+    if (foldPlaylistId(fileio::utf8FromPath(from.filename())) ==
+        foldPlaylistId(fileio::utf8FromPath(to.filename()))) {
+        std::filesystem::path step = to;
+        step += ".renaming";
+        std::filesystem::rename(from, step, code);
+        if (code) {
+            error = code.message();
+            return false;
+        }
+        from = step;
+    }
+    std::filesystem::rename(from, to, code);
+    if (code) {
+        error = code.message();
+        if (from != path_) {
+            std::error_code back;
+            std::filesystem::rename(from, path_, back);
+        }
+        return false;
+    }
+    path_ = to;
     return true;
 }
 
@@ -504,11 +543,16 @@ std::string newPlaylistId(std::span<const std::string> taken)
     }
 }
 
+bool isGeneratedPlaylistId(std::string_view id)
+{
+    return id.size() == 8 && std::ranges::all_of(id, [](char c) {
+        return (c >= 'a' && c <= 'f') || (c >= '0' && c <= '9');
+    });
+}
+
 bool isPlaylistId(std::string_view id)
 {
-    return !id.empty() && id.size() <= 64 && std::ranges::all_of(id, [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
-    });
+    return !id.empty() && id.front() != '.';
 }
 
 std::vector<std::string> playlistIdsIn(const std::filesystem::path& folder)
@@ -518,9 +562,12 @@ std::vector<std::string> playlistIdsIn(const std::filesystem::path& folder)
     for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end;
          it.increment(error)) {
         const std::filesystem::path& path = it->path();
-        if (path.extension() != ".json" || !it->is_regular_file(error)) {
+        if (foldPlaylistId(fileio::utf8FromPath(path.extension())) != ".json" ||
+            !it->is_regular_file(error)) {
             continue;
         }
+        // The bytes the file system has (an "ö" may be one code point or two): rebuilding
+        // the name from typed text could name another file.
         const std::string id = fileio::utf8FromPath(path.stem());
         if (isPlaylistId(id)) {
             ids.push_back(id);
@@ -530,8 +577,36 @@ std::vector<std::string> playlistIdsIn(const std::filesystem::path& folder)
     return ids;
 }
 
+std::string foldPlaylistId(std::string_view text)
+{
+    std::string folded(text);
+    std::ranges::transform(folded, folded.begin(), [](unsigned char c) {
+        return c < 0x80 ? static_cast<char>(std::tolower(c)) : static_cast<char>(c);
+    });
+    return folded;
+}
+
+std::string uniquePlaylistFileStem(std::string_view name,
+                                   const std::function<bool(const std::string& folded)>& taken)
+{
+    std::string base = playlistFileName(name);
+    std::string stem = base;
+    for (int n = 2; taken(foldPlaylistId(stem)); ++n) {
+        char number[16];
+        std::snprintf(number, sizeof(number), "-%03d", n);
+        stem = base + number;
+    }
+    return stem;
+}
+
 std::string uniquePlaylistName(std::string_view wanted, std::span<const std::string> taken)
 {
+    while (!wanted.empty() && wanted.front() == ' ') {
+        wanted.remove_prefix(1);
+    }
+    while (!wanted.empty() && wanted.back() == ' ') {
+        wanted.remove_suffix(1);
+    }
     const std::string base = wanted.empty() ? std::string("Playlist") : std::string(wanted);
     const auto lower = [](std::string text) {
         std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

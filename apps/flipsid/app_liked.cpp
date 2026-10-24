@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
-// The app's side of Liked Songs (app.h, DESIGN §4.4): liked.json in the settings
-// directory, loaded with the settings and saved with them, and the panels' likes.
+// The app's side of Liked Songs (app.h, DESIGN §4.4): playlists/liked.json in the
+// settings directory, loaded with the settings and saved with them, and the panels' likes.
 
 #include "app.h"
 
@@ -22,12 +22,34 @@ void App::loadLiked(const std::string& prefDir)
     if (prefDir.empty()) {
         return; // loadSettings() said nothing is saved
     }
-    std::filesystem::path file;
+    std::filesystem::path pref;
     try {
-        file = fileio::pathFromUtf8(prefDir) / "liked.json";
+        pref = fileio::pathFromUtf8(prefDir);
     } catch (const std::exception&) {
         logWarn("liked songs: the settings directory's name isn't UTF-8; not saving them");
         return;
+    }
+    // A playlist's file among the playlists since 2026-10-24 (#363): liked.json beside
+    // settings.json moves there, once.
+    std::filesystem::path file = pref / "playlists" / "liked.json";
+    std::error_code error;
+    bool moved = false;
+    if (const std::filesystem::path old = pref / "liked.json"; std::filesystem::is_regular_file(old, error)) {
+        if (std::filesystem::exists(file, error)) {
+            logWarn("liked songs: %s is there too; %s is used, the other left as it is",
+                    fileio::utf8FromPath(old).c_str(), fileio::utf8FromPath(file).c_str());
+        } else {
+            std::filesystem::create_directories(file.parent_path(), error);
+            std::filesystem::rename(old, file, error);
+            if (error) {
+                logWarn("liked songs: couldn't move liked.json into playlists/: %s; using it where it is",
+                        error.message().c_str());
+                file = old;
+            } else {
+                logInfo("liked songs: liked.json moved to %s", fileio::utf8FromPath(file).c_str());
+                moved = true;
+            }
+        }
     }
     likedStore_ = std::make_unique<LikedSongsStore>(std::move(file));
     LikedSongsStore::Status status{};
@@ -49,7 +71,8 @@ void App::loadLiked(const std::string& prefDir)
     for (const std::string& note : read.notes) {
         logWarn("liked songs: %s", note.c_str());
     }
-    savedLiked_ = read.liked;
+    // Moved: saved in a playlist's form at once, so it can be shared as one.
+    savedLiked_ = moved ? LikedSongs{} : read.liked;
     liked_ = std::make_shared<const LikedSongs>(std::move(read.liked));
 }
 
@@ -59,6 +82,8 @@ void App::saveLiked()
         return;
     }
     std::string error;
+    std::error_code made;
+    std::filesystem::create_directories(likedStore_->path().parent_path(), made);
     if (likedStore_->save(*liked_, error)) {
         savedLiked_ = *liked_;
         logInfo("liked songs: saved, %zu", liked_->songs().size());

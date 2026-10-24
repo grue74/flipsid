@@ -93,9 +93,12 @@ void App::loadPlaylists(const std::string& prefDir)
     }
     playlistsFolder_ = pref / "playlists";
     std::error_code error;
-    // The one playlist of before (playlist.json) becomes the first in the folder.
+    // The one playlist of before (playlist.json) becomes the first in the folder (Liked
+    // Songs' file may be there already).
+    const auto ids = playlistIdsIn(playlistsFolder_);
     if (const std::filesystem::path old = pref / "playlist.json";
-        playlistIdsIn(playlistsFolder_).empty() && std::filesystem::is_regular_file(old, error)) {
+        std::ranges::all_of(ids, [](const std::string& id) { return id == ui::likedPlaylistId; }) &&
+        std::filesystem::is_regular_file(old, error)) {
         std::filesystem::create_directories(playlistsFolder_, error);
         const std::filesystem::path moved = playlistsFolder_ / (newPlaylistId() + ".json");
         std::filesystem::rename(old, moved, error);
@@ -111,7 +114,7 @@ void App::loadPlaylists(const std::string& prefDir)
         }
         PlaylistSlot slot;
         slot.id = id;
-        slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / (id + ".json"));
+        slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / fileio::pathFromUtf8(id + ".json"));
         PlaylistStore::Status status{};
         PlaylistRead read = slot.store->load(&status);
         const std::string name = fileio::utf8FromPath(slot.store->path());
@@ -128,23 +131,89 @@ void App::loadPlaylists(const std::string& prefDir)
         playlists_.push_back(std::move(slot));
     }
     logInfo("playlists: %zu in %s", playlists_.size(), fileio::utf8FromPath(playlistsFolder_).c_str());
+    // Files the app named "<8 hex digits>.json" before 2026-10-24 are named after their
+    // playlists now (#363), once; the open tabs follow them.
+    std::vector<std::pair<std::string, std::string>> renamed;
+    for (PlaylistSlot& slot : playlists_) {
+        if (isGeneratedPlaylistId(slot.id) && slot.store) {
+            const std::string was = slot.id;
+            if (renameFile(slot)) {
+                slot.id = fileIdOf(slot);
+                renamed.emplace_back(was, slot.id);
+            }
+        }
+    }
     if (playlists_.empty()) {
         // The first run: one to start with, saved once it has something.
         createPlaylist("Playlist", {}, false);
     }
     // The tabs that were open, and the one in front; the first playlist on the first run.
+    // Ids that have no file any more are dropped, so they don't pile up.
+    const auto current = [&](const std::string& id) {
+        for (const auto& [was, now] : renamed) {
+            if (id == was) {
+                return now;
+            }
+        }
+        return id;
+    };
     std::vector<std::string> open;
-    const std::string saved = settings_.openPlaylists.value_or("");
-    for (std::string_view rest = saved; !rest.empty();) {
-        const std::size_t comma = rest.find(',');
-        open.emplace_back(rest.substr(0, comma));
-        rest = comma == std::string_view::npos ? std::string_view() : rest.substr(comma + 1);
+    for (const std::string& saved : settings_.openPlaylists.value_or(std::vector<std::string>())) {
+        const std::string id = current(saved);
+        if (id == ui::likedPlaylistId || slotOf(id) != nullptr) {
+            open.push_back(id);
+        } else {
+            logInfo("playlists: the tab of %s closed: there's no such playlist", saved.c_str());
+        }
     }
     if (!settings_.openPlaylists) {
         open.push_back(playlists_.front().id);
     }
-    mainWindow_.playlistPanel().setOpenPlaylists(std::move(open), settings_.activePlaylist);
+    mainWindow_.playlistPanel().setOpenPlaylists(std::move(open), current(settings_.activePlaylist));
     expandWholeEntries();
+}
+
+std::string App::fileIdOf(const PlaylistSlot& slot)
+{
+    return slot.store ? fileio::utf8FromPath(slot.store->path().stem()) : slot.id;
+}
+
+bool App::playlistIdTaken(const std::string& folded, const PlaylistSlot* except)
+{
+    if (folded == ui::likedPlaylistId) {
+        return true; // Liked Songs' file
+    }
+    for (const PlaylistSlot& slot : playlists_) {
+        if (&slot != except &&
+            (foldPlaylistId(slot.id) == folded || foldPlaylistId(fileIdOf(slot)) == folded)) {
+            return true;
+        }
+    }
+    // A file nobody has read yet, or one put there since.
+    for (const std::string& id : playlistIdsIn(playlistsFolder_)) {
+        if (foldPlaylistId(id) == folded && (except == nullptr || id != fileIdOf(*except))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool App::renameFile(PlaylistSlot& slot)
+{
+    const std::string now = fileIdOf(slot);
+    const std::string wanted = uniquePlaylistFileStem(
+        slot.playlist->name, [&](const std::string& folded) { return playlistIdTaken(folded, &slot); });
+    if (!slot.store || wanted == now) {
+        return false;
+    }
+    std::string error;
+    if (!slot.store->rename(playlistsFolder_ / fileio::pathFromUtf8(wanted + ".json"), error)) {
+        logWarn("playlists: couldn't rename %s.json to %s.json: %s; it keeps its file's name", now.c_str(),
+                wanted.c_str(), error.c_str());
+        return false;
+    }
+    logInfo("playlists: %s.json renamed %s.json", now.c_str(), wanted.c_str());
+    return true;
 }
 
 App::PlaylistSlot* App::slotOf(std::string_view id)
@@ -202,12 +271,17 @@ std::string App::createPlaylist(std::string name, std::vector<PlaylistEntry> ent
         names.push_back(slot.playlist->name);
     }
     PlaylistSlot slot;
-    slot.id = newPlaylistId(ids);
-    if (!playlistsFolder_.empty()) {
-        slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / (slot.id + ".json"));
-    }
     Playlist playlist;
     playlist.name = uniquePlaylistName(name, names);
+    if (playlistsFolder_.empty()) {
+        slot.id = newPlaylistId(ids);
+    } else {
+        // Its file is named after it (#363); the id is that name for the session.
+        slot.id = uniquePlaylistFileStem(playlist.name, [&](const std::string& folded) {
+            return playlistIdTaken(folded, nullptr);
+        });
+        slot.store = std::make_unique<PlaylistStore>(playlistsFolder_ / fileio::pathFromUtf8(slot.id + ".json"));
+    }
     playlist.entries = std::move(entries);
     // Saved even when empty, so it's there next time.
     slot.saved.name = "\x01"; // never a name: makes the first save happen
@@ -558,6 +632,7 @@ void App::applyPlaylistCommands(const ui::Commands& c)
             playlist.name = uniquePlaylistName(c.renamePlaylist->name, names);
             logInfo("playlists: \"%s\" renamed \"%s\"", slot->playlist->name.c_str(), playlist.name.c_str());
             slot->playlist = std::make_shared<const Playlist>(std::move(playlist));
+            renameFile(*slot); // its id stays for the session
             settingsChanged();
             scheduler_.requestFrame();
         }

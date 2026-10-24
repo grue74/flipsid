@@ -2567,14 +2567,13 @@ subtune**. **[PROPOSED]**
 
 Asked for by the user; the details below are **[PROPOSED]**.
 
-- **Files**: one per playlist, `playlists/<id>.json` in the settings folder, in the
-  format above (#363 plans files named after their playlists, see "Playlist file
-  names"). The id (8 random hex digits) is the file's name, made once and never
-  changed: a rename changes the `name` inside, so tabs and settings keep the id. The one
+- **Files**: one per playlist, `playlists/<name>.json` in the settings folder, in the
+  format above, named after the playlist since #363 (2026-10-24, see "Playlist file
+  names"; before, 8 random hex digits). The file's name is the playlist's id. The one
   `playlist.json` of before moves into the folder on the first start (logged). Without any
   playlist, one called "Playlist" is made. Names are kept unique ("Party 2").
-- **Liked Songs is a playlist too** (`liked`): `liked.json` stays as it is, and the
-  playlist is made from it, in its order. Adding to it likes (a whole tune: its start
+- **Liked Songs is a playlist too** (`liked`): made from `playlists/liked.json` (#363),
+  in its order. Adding to it likes (a whole tune: its start
   subtune), removing unlikes; a new like goes to the top. Several liked at once (#372, user
   request 2026-10-24, not built) go to the top in their source order (#1, #2, #3), not
   reversed. Since #238 it can be reordered
@@ -2582,7 +2581,7 @@ Asked for by the user; the details below are **[PROPOSED]**.
 - **Tabs**: the Playlist panel has one tab per open playlist, closable, between the side
   buttons. Each keeps its selection, cursor, filter text and scroll (the table has the
   playlist's id). The open tabs and the one in front are saved in `settings.json`
-  (`ui.openPlaylists`, ids comma-separated in tab order, and `ui.activePlaylist`) and
+  (`ui.openPlaylists`, ids in tab order, a JSON array since #363, and `ui.activePlaylist`) and
   come back at the next start; before a version with tabs, the first playlist opens. Tabs
   can be dragged into another order, which is kept too. Tabs that don't fit get arrows at
   both ends of the strip: a click brings the next cut-off tab wholly in, holding one
@@ -2691,7 +2690,7 @@ Asked for by the user; the details below are **[PROPOSED]**.
 - Debug builds: `openplaylist:<id or name>`, `newplaylist:<name>` and `asknewplaylist`
   debug actions.
 
-#### Playlist file names (user request 2026-10-24; #363, #365, #366, #367 not built)
+#### Playlist file names (user request 2026-10-24; #363 built 2026-10-24)
 
 Found when the user copied a friend's playlist into `playlists/`: it loaded (it's read at
 start), but as "Playlist", and nothing in the app imports a `.json`. What was asked for
@@ -2705,19 +2704,23 @@ and what's planned:
   or a file on disk, a number is added: "Party-002.json", "Party-003.json". The name and
   the file name don't have to match: a file renamed by hand keeps its name inside. On
   the first start, the existing `<8 hex digits>.json` files are renamed after their
-  names, once.
+  names, once (a file named exactly 8 lowercase hex digits is taken for one of them), and
+  the open tabs follow them.
 - **Rename renames the file**, and a failed rename (a file open elsewhere on Windows)
-  keeps the old file name, logged. **[PROPOSED]**: the app's own references (tabs, the
-  playing playlist, the Browser's open rows) use an id for the session that doesn't
-  change with the file, so a rename doesn't need to chase them.
+  keeps the old file name, logged. The app's own references (tabs, the playing playlist,
+  the Browser's open rows) keep the id the file had when it was read (or made) for the
+  session, so a rename doesn't need to chase them; the settings get the file's name.
 - **Liked Songs is `playlists/liked.json`**, in the playlist format. Its entries keep
-  `liked` (when). The `liked.json` in the settings folder moves there once. It stays
+  `liked` (when). The `liked.json` in the settings folder moves there once and is
+  rewritten in the new form; when both are there, the old one is left alone. An older
+  flipSID doesn't look there, so going back starts its Liked Songs empty. It stays
   special: it can't be renamed, cleared or deleted, adding to it likes, a new like goes
   to the top, and the hearts come from it. The name `liked` is reserved, so a playlist
   called "Liked" gets "Liked-002.json" (the user, 2026-10-24).
-- **Open tabs**: `ui.openPlaylists` becomes a JSON array, since an id can now hold a
-  comma, and ids without a file are dropped when it's read. Tabs lost to the renaming
-  are acceptable (the user, 2026-10-24).
+- **Open tabs**: `ui.openPlaylists` is a JSON array, since an id can now hold a comma
+  (the comma-separated string of before is still read), and ids without a file are
+  dropped when it's read. Tabs lost to the renaming were acceptable (the user,
+  2026-10-24), but they follow it.
 - **Reload Playlists from Disk** (#366), in the File menu and the Playlists folder's
   menu: new files appear, removed ones go (their tabs close, and a playing one plays to
   its end with nothing after), and changed ones are read again.
@@ -3126,7 +3129,8 @@ folder at the top of the Browser. Decided with the user:
   the Browser and Search, the tune's menu has "Like" with one item per subtune (a plain
   toggle for a tune with one); the playing subtune is liked with the heart after Tune
   Info's title, or the L key.
-- **Its own file, `liked.json`** in the settings folder, so it's easy to copy to another
+- **Its own file, `liked.json`** in the settings folder (`playlists/liked.json` in a
+  playlist's form since #363), so it's easy to copy to another
   installation. An entry is the tune's HVSC MD5 and the subtune (the identity), HVSC's
   path (`path`) and the local file (`file`) as hints, and when it was liked (`liked`,
   ISO 8601 UTC). That's a playlist entry (`md5`, `subtune`, `path`) plus two members,
@@ -3179,7 +3183,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   it's converted. #247 adds members to the engine object without a schema change (§4.2),
   and so does reSID's `residExternalFilter` (2026-10-07): missing ones read as the
   defaults, and an older flipSID keeps them as extras.
-- #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`. #363 plans to move it to `playlists/liked.json`.
+- #214 adds `liked.json` (Liked Songs, §4.4) and `liked.json.bad`. #363 moved it to `playlists/liked.json` (2026-10-24).
 - #143 adds `songlengths.user.md5` (the user's own song lengths, §4.3).
 - #158 adds `overrides.json` (the chip or profile chosen for a tune everywhere, §4.4
   "Overrides") and `overrides.json.bad`.

@@ -131,12 +131,35 @@ TEST_CASE("liked.json: round trip, in the documented form")
     CHECK(contains(text, "\"file\": \"/Users/m\xC3\xA4k/C64Music"));
     CHECK(contains(text, "\"liked\": \"1970-01-01T00:03:20Z\""));
     CHECK(text.find("bbbb") < text.find("aaaa")); // newest first
+    // A playlist's document (#363), so it imports as one.
+    CHECK(contains(text, "\"name\": \"Liked Songs\""));
+    CHECK(contains(text, "\"entries\": ["));
+    CHECK_FALSE(contains(text, "\"songs\""));
 
     LikedSongsRead read;
     REQUIRE(parseLikedSongs(text, read));
     CHECK(read.notes.empty());
     CHECK(read.schema == 1);
     CHECK(read.liked == liked);
+}
+
+TEST_CASE("liked.json: the form of before 2026-10-24 (\"songs\") is read, and written as a playlist")
+{
+    const std::string old = R"({"schema": 1, "songs": [
+        {"md5": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "subtune": 2, "liked": "1970-01-01T00:03:20Z"},
+        {"md5": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "subtune": 1, "liked": "1970-01-01T00:01:40Z"}]})";
+    LikedSongsRead read;
+    REQUIRE(parseLikedSongs(old, read));
+    CHECK(read.notes.empty());
+    REQUIRE(read.liked.songs().size() == 2);
+    CHECK(read.liked.songs()[0].subtune == 2);
+
+    const std::string text = serializeLikedSongs(read.liked, old);
+    CHECK(contains(text, "\"entries\": ["));
+    CHECK_FALSE(contains(text, "\"songs\"")); // not carried over as an unknown member
+    LikedSongsRead again;
+    REQUIRE(parseLikedSongs(text, again));
+    CHECK(again.liked == read.liked);
 }
 
 TEST_CASE("liked.json: read forgivingly, keeping what this version doesn't know")

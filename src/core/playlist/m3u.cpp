@@ -235,17 +235,59 @@ std::string serializeM3u(std::string_view name, std::span<const M3uTrack> tracks
 std::string playlistFileName(std::string_view name)
 {
     std::string file;
-    for (const char c : name) {
-        const bool refused = static_cast<unsigned char>(c) < 0x20 || c == 0x7F ||
+    for (std::size_t i = 0; i < name.size();) {
+        const char c = name[i];
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80) {
+            // A whole UTF-8 character stays; a byte that isn't one (a Latin-1 .m3u's name)
+            // is '_', since Windows can't make a file name of it.
+            const std::size_t length = byte >= 0xF0 && byte <= 0xF4 ? 4 : byte >= 0xE0 ? 3 : byte >= 0xC2 ? 2 : 0;
+            bool whole = length != 0 && byte < 0xF5 && i + length <= name.size();
+            for (std::size_t k = 1; whole && k < length; ++k) {
+                whole = (static_cast<unsigned char>(name[i + k]) & 0xC0) == 0x80;
+            }
+            if (whole) {
+                file.append(name.substr(i, length));
+                i += length;
+            } else {
+                file.push_back('_');
+                ++i;
+            }
+            continue;
+        }
+        const bool refused = byte < 0x20 || c == 0x7F ||
                              std::string_view("\\/:*?\"<>|").find(c) != std::string_view::npos;
         file.push_back(refused ? '_' : c);
+        ++i;
     }
     const auto atEnd = [](char c) { return c == ' ' || c == '.'; };
-    while (!file.empty() && atEnd(file.back())) {
-        file.pop_back();
+    const auto trim = [&] {
+        while (!file.empty() && atEnd(file.back())) {
+            file.pop_back();
+        }
+        while (!file.empty() && atEnd(file.front())) {
+            file.erase(file.begin());
+        }
+    };
+    trim();
+    // Far below the file systems' 255 bytes, so the folder's path fits Windows' 260
+    // characters too; never in the middle of a UTF-8 character.
+    if (file.size() > maxPlaylistFileNameBytes) {
+        std::size_t cut = maxPlaylistFileNameBytes;
+        while (cut > 0 && (static_cast<unsigned char>(file[cut]) & 0xC0) == 0x80) {
+            --cut;
+        }
+        file.resize(cut);
+        trim();
     }
-    while (!file.empty() && atEnd(file.front())) {
-        file.erase(file.begin());
+    // Windows' devices are these names with any extension: "CON.json" can't be a file.
+    const std::size_t dot = file.find('.');
+    std::string base = file.substr(0, dot);
+    std::ranges::transform(base, base.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    const bool numbered = base.size() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) &&
+                          base[3] >= '1' && base[3] <= '9';
+    if (numbered || base == "CON" || base == "PRN" || base == "AUX" || base == "NUL") {
+        file.insert(dot == std::string::npos ? file.size() : dot, "_");
     }
     return file.empty() ? "playlist" : file;
 }

@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
-// Liked Songs (DESIGN §4.4), like Spotify's: the subtunes the user has liked, newest first,
-// kept in liked.json in the settings directory. A file of its own, so it's easy to copy
-// to another installation: a song is known by its tune's HVSC MD5 and its subtune, and
-// the paths it keeps are only hints, so moved folders don't lose it.
+// Liked Songs (DESIGN §4.4): the subtunes the user has liked, newest first, kept in
+// playlists/liked.json in the settings directory (#363; before 2026-10-24 liked.json
+// beside settings.json). A file of its own, so it's easy to copy to another installation:
+// a song is known by its tune's HVSC MD5 and its subtune, and the paths it keeps are only
+// hints, so moved folders don't lose it.
 //
-// The file:
-//   { "schema": 1,
-//     "songs": [ { "md5": "<32 hex digits>", "subtune": 3,
-//                  "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",   (HVSC's, or absent)
-//                  "file": "/Users/me/C64Music/MUSICIANS/H/...",       (the local file)
-//                  "liked": "2026-10-03T08:20:00Z" } ] }
-// An entry is a playlist entry (DESIGN §4.4: md5, subtune, path) plus when it was liked,
-// so Liked Songs can become a built-in playlist without a migration. Read forgivingly,
-// like settings.json; members this version doesn't know are kept with their song.
+// The file is a playlist (playlist.h), so it can be imported as one, with when each was
+// liked:
+//   { "schema": 1, "name": "Liked Songs",
+//     "entries": [ { "md5": "<32 hex digits>", "subtune": 3,
+//                    "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",   (HVSC's, or absent)
+//                    "file": "/Users/me/C64Music/MUSICIANS/H/...",       (the local file)
+//                    "liked": "2026-10-03T08:20:00Z" } ] }
+// Before 2026-10-24 the list was "songs", which is still read. Read forgivingly, like
+// settings.json; members this version doesn't know are kept with their song.
 //
 // Thread-safety: none. Loaded and saved on the UI thread.
 
@@ -74,6 +75,7 @@ private:
 };
 
 inline constexpr int likedSongsSchemaVersion = 1;
+inline constexpr const char* likedSongsName = "Liked Songs";
 
 // "2026-10-03T08:20:00Z" for a time in seconds since 1970 UTC, and back (nullopt for
 // anything else). Plain arithmetic, the same on every system.

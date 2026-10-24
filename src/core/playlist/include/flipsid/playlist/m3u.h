@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -71,10 +72,13 @@ struct M3uTrack {
 // the tracks. Line ends inside a name or a title become spaces.
 std::string serializeM3u(std::string_view name, std::span<const M3uTrack> tracks);
 
-// `name` as a file's name on every platform: the characters Windows refuses (\ / : * ? "
-// < > |) and control characters are '_', and dots and spaces at its ends are dropped.
-// "playlist" when nothing is left.
+// `name` as a file's name on every platform (DESIGN §4.4 "Playlist file names"): the
+// characters Windows refuses (\ / : * ? " < > |) and control characters are '_', dots and
+// spaces at its ends are dropped, it's cut to maxPlaylistFileNameBytes on a UTF-8
+// character's boundary, and Windows' device names get a '_' ("CON" is "CON_").
+// "playlist" when nothing is left. Without the extension.
 std::string playlistFileName(std::string_view name);
+inline constexpr std::size_t maxPlaylistFileNameBytes = 100;
 
 // A playlist's name from its file's name, without the folders and the extension:
 // "HVSC_Favorite_Top_100.m3u" is "HVSC Favorite Top 100". Underscores are spaces when the

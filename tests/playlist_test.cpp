@@ -55,26 +55,71 @@ TEST_CASE("playlists: ids, the folder's files and names that don't clash")
 {
     const std::string id = newPlaylistId();
     CHECK(id.size() == 8);
+    CHECK(isGeneratedPlaylistId(id));
     CHECK(isPlaylistId(id));
     const std::vector<std::string> taken{id};
     CHECK(newPlaylistId(taken) != id);
+    CHECK_FALSE(isGeneratedPlaylistId("Party"));
+    CHECK_FALSE(isGeneratedPlaylistId("3F09A1C2"));
+    // Any file name is one (#363), but a hidden one.
     CHECK(isPlaylistId("liked-songs_2"));
+    CHECK(isPlaylistId("Upper and Spaces, Commas"));
+    CHECK(isPlaylistId("M\xC3\xB6rk\xC3\xB6"));
     CHECK_FALSE(isPlaylistId(""));
-    CHECK_FALSE(isPlaylistId("../x"));
-    CHECK_FALSE(isPlaylistId("Upper"));
+    CHECK_FALSE(isPlaylistId(".hidden"));
 
     test::TempDir dir;
     CHECK(playlistIdsIn(dir / "missing").empty());
     std::filesystem::create_directories(dir / "playlists");
-    for (const char* name : {"b2.json", "a1.json", "notes.txt", "Bad Name.json"}) {
+    for (const char* name : {"b2.json", "a1.json", "notes.txt", "Bad Name.json", "Loud.JSON", ".tmp.json"}) {
         std::ofstream(dir / "playlists" / name) << "{}";
     }
-    CHECK(playlistIdsIn(dir / "playlists") == std::vector<std::string>{"a1", "b2"});
+    CHECK(playlistIdsIn(dir / "playlists") == std::vector<std::string>{"Bad Name", "Loud", "a1", "b2"});
 
     const std::vector<std::string> names{"Playlist", "party", "Party 2"};
     CHECK(uniquePlaylistName("Chill", names) == "Chill");
     CHECK(uniquePlaylistName("", names) == "Playlist 2");
     CHECK(uniquePlaylistName("Party", names) == "Party 3");
+    CHECK(uniquePlaylistName("  Chill  ", names) == "Chill"); // no spaces at the ends
+    CHECK(uniquePlaylistName("   ", names) == "Playlist 2");
+}
+
+TEST_CASE("playlists: a file named after its playlist, numbered on a clash (#363)")
+{
+    std::set<std::string> taken{"party", "party-002", "liked", "m\xC3\xB6rk\xC3\xB6"};
+    const auto isTaken = [&](const std::string& folded) { return taken.contains(folded); };
+    CHECK(uniquePlaylistFileStem("Chill", isTaken) == "Chill");
+    CHECK(uniquePlaylistFileStem("Party", isTaken) == "Party-003"); // case doesn't matter
+    CHECK(uniquePlaylistFileStem("Liked", isTaken) == "Liked-002"); // Liked Songs' file
+    CHECK(uniquePlaylistFileStem("M\xC3\xB6rk\xC3\xB6", isTaken) == "M\xC3\xB6rk\xC3\xB6-002");
+    CHECK(uniquePlaylistFileStem("AC/DC: best?", isTaken) == "AC_DC_ best_");
+    CHECK(foldPlaylistId("Party \xC3\x96") == "party \xC3\x96"); // ASCII only
+}
+
+TEST_CASE("playlists: a store renames its file, also when only the case changes (#363)")
+{
+    test::TempDir dir;
+    PlaylistStore store(dir / "Party.json");
+    std::string error;
+    // Not saved yet: only the path.
+    CHECK(store.rename(dir / "Chill.json", error));
+    CHECK(store.path() == dir / "Chill.json");
+    CHECK_FALSE(std::filesystem::exists(dir / "Chill.json"));
+
+    Playlist playlist;
+    playlist.name = "Chill";
+    REQUIRE(store.save(playlist, error));
+    CHECK(store.rename(dir / "chill.json", error));
+    CHECK(store.path() == dir / "chill.json");
+    CHECK(playlistIdsIn(dir.path()) == std::vector<std::string>{"chill"});
+
+    std::ofstream(dir / "Taken.json") << "{}";
+    CHECK_FALSE(store.rename(dir / "Taken.json", error));
+    CHECK_FALSE(error.empty());
+    CHECK(store.path() == dir / "chill.json");
+
+    CHECK(store.rename(dir / "M\xC3\xB6rk\xC3\xB6.json", error));
+    CHECK(store.load().playlist.name == "Chill");
 }
 
 TEST_CASE("playlist: duplicates are the entries that repeat an earlier one")

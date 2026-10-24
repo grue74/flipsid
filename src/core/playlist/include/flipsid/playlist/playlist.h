@@ -2,9 +2,12 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // Playlists (DESIGN §4.4): each in its own file in the settings directory's playlists/
-// folder, playlists/<id>.json. The id is the file's name, made when the playlist is and
-// never changed (a rename changes the name inside), so tabs and settings can keep it.
-// Until 2026-10-06 there was one, playlist.json; the app moves it there.
+// folder. Any "<name>.json" there is one, and its file's name is its id when it's read.
+// Files are named after their playlists ("Party.json", "Party-002.json" on a clash), and
+// a rename renames the file too (#363); the app keeps the id it read for the session, so
+// tabs and the playing playlist don't chase the file. Until 2026-10-24 the files were
+// "<8 hex digits>.json"; until 2026-10-06 there was one, playlist.json. The app renames
+// and moves them.
 //
 // An entry is a tune or one subtune of it. A whole tune plays its subtunes in turn (or only
 // its start subtune, PlayModes::allSubtunes), then the playlist moves on; a subtune entry
@@ -39,6 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <random>
 #include <span>
@@ -94,16 +98,28 @@ std::vector<std::size_t> duplicateRows(const Playlist& playlist);
 // Removes the entries at `rows` (any order).
 void removeEntries(Playlist& playlist, std::span<const std::size_t> rows);
 
-// A new playlist id: 8 random lowercase hex digits ("3f09a1c2"), not among `taken`.
+// A playlist id of before 2026-10-24, and the one used without a settings directory: 8
+// random lowercase hex digits ("3f09a1c2"), not among `taken`.
 std::string newPlaylistId(std::span<const std::string> taken = {});
-// Whether `id` could be one (what newPlaylistId() makes, or any lowercase letters, digits,
-// '-' and '_'): a file name that's safe on every platform.
+// Whether `id` is 8 lowercase hex digits, as newPlaylistId() makes: a file the app named
+// before files were named after their playlists.
+bool isGeneratedPlaylistId(std::string_view id);
+// Whether a file's name without ".json" can be a playlist's: anything but empty and a name
+// starting with a dot (hidden, or a temporary file).
 bool isPlaylistId(std::string_view id);
-// The ids of the playlists in `folder`: its <id>.json files, sorted. Empty when it isn't
-// there.
+// The ids of the playlists in `folder`: the names of its *.json files (any case of the
+// extension) without the extension, as the file system spells them, sorted. Empty when it
+// isn't there.
 std::vector<std::string> playlistIdsIn(const std::filesystem::path& folder);
-// `wanted`, or "wanted 2", "wanted 3"... the first that isn't among `taken` (ignoring
-// case). An empty `wanted` is "Playlist".
+// The file name (without ".json") for a playlist called `name`: playlistFileName() of it,
+// or with "-002", "-003"... when `taken` says the name is taken. `taken` gets a name
+// folded to lowercase ASCII, so "Party" and "party" clash, as they do on macOS and Windows.
+std::string uniquePlaylistFileStem(std::string_view name,
+                                   const std::function<bool(const std::string& folded)>& taken);
+// `text` with ASCII letters in lowercase: how file names are compared for clashes.
+std::string foldPlaylistId(std::string_view text);
+// `wanted` without spaces at its ends, or "wanted 2", "wanted 3"... the first that isn't
+// among `taken` (ignoring case). An empty `wanted` is "Playlist".
 std::string uniquePlaylistName(std::string_view wanted, std::span<const std::string> taken);
 
 // A chip override as files spell it, "6581" or "8580" (a profile's "model" spellings);
@@ -150,6 +166,11 @@ public:
 
     // Never fails: without a usable file, an empty playlist.
     PlaylistRead load(Status* status = nullptr);
+    // Renames the file to `to` (only the path, when there's no file yet). A rename that
+    // only changes letters' case goes through a temporary name, which case-insensitive
+    // file systems need. On failure returns false with the reason in error, and the path
+    // stays.
+    bool rename(const std::filesystem::path& to, std::string& error);
     // Refused after an Unreadable load. On failure returns false with the reason in error.
     bool save(const Playlist& playlist, std::string& error);
 

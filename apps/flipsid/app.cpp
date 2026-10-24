@@ -1717,6 +1717,10 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
+    } else if (action.starts_with("renameplaylist:")) {
+        // The tab in front, as its Rename… would.
+        commands.renamePlaylist =
+            ui::Commands::RenamePlaylist{mainWindow_.playlistPanel().activePlaylist(), action.substr(15)};
     } else if (action.starts_with("playentry:")) {
         // In the tab in front.
         commands.playEntry = ui::Commands::EntryRef{

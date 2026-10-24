@@ -274,11 +274,16 @@ void App::notePanels()
         changed = true;
     }
     // The playlist tabs.
-    std::string open;
+    // By their files' names, which a rename may have changed (#363).
+    const auto fileId = [this](const std::string& id) {
+        const PlaylistSlot* slot = slotOf(id);
+        return slot != nullptr ? fileIdOf(*slot) : id;
+    };
+    std::vector<std::string> open;
     for (const std::string& id : mainWindow_.playlistPanel().openPlaylists()) {
-        open += (open.empty() ? "" : ",") + id;
+        open.push_back(fileId(id));
     }
-    const std::string& active = mainWindow_.playlistPanel().activePlaylist();
+    const std::string active = fileId(mainWindow_.playlistPanel().activePlaylist());
     if (open != settings_.openPlaylists || active != settings_.activePlaylist) {
         settings_.openPlaylists = open;
         settings_.activePlaylist = active;

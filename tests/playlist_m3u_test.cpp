@@ -183,6 +183,14 @@ TEST_CASE("playlistFileName makes a file's name of a playlist's")
     CHECK(playlistFileName("Sm\xC3\xB6rg\xC3\xA5s") == "Sm\xC3\xB6rg\xC3\xA5s");
     CHECK(playlistFileName("") == "playlist");
     CHECK(playlistFileName("...") == "playlist");
+    // Windows' device names, a length that fits every file system, bytes that aren't UTF-8.
+    CHECK(playlistFileName("con") == "con_");
+    CHECK(playlistFileName("COM3.mix") == "COM3_.mix");
+    CHECK(playlistFileName("Console") == "Console");
+    CHECK(playlistFileName(std::string(150, 'a')).size() == maxPlaylistFileNameBytes);
+    const std::string umlauts = playlistFileName(std::string(99, 'a') + "\xC3\xB6\xC3\xB6");
+    CHECK(umlauts == std::string(99, 'a')); // not half an "ö"
+    CHECK(playlistFileName("Caf\xE9") == "Caf_");
 }
 
 TEST_CASE("playlistNameFromFile makes a name of a file's name")

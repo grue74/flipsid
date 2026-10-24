@@ -253,6 +253,15 @@ private:
         Playlist saved; // what the file has
     };
     void loadPlaylists(const std::string& prefDir);
+    // The name of the playlist's file without ".json" (#363): its id when it was read,
+    // until a rename renames the file. What settings keep, for the next start.
+    static std::string fileIdOf(const PlaylistSlot& slot);
+    // Whether a file name (folded, foldPlaylistId()) is another playlist's id or file, a
+    // file in the folder, or Liked Songs'.
+    bool playlistIdTaken(const std::string& folded, const PlaylistSlot* except);
+    // Renames the playlist's file after its name, when it isn't already. Returns whether
+    // it did; a failure is logged and the file keeps its name.
+    bool renameFile(PlaylistSlot& slot);
     void savePlaylists();
     PlaylistSlot* slotOf(std::string_view id);
     // Null for an id that isn't there.
@@ -678,7 +687,8 @@ private:
     // filter:<spec> (Search's filters, ui::applyFilterSpec()), sort:<column> or
     // sort:<column>:desc (title, author, ..., relevance), select:<row> (from 0),
     // playselected, filters (open the Filters popup), like (like or unlike what plays, as L),
-    // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), output (the Output
+    // addtoplaylist:<HVSC path>[#<subtune>], playentry:<n> (from 1), renameplaylist:<name>
+    // (the tab in front, as Rename… would), output (the Output
     // panel to the front), ultimate:on / ultimate:off (every Ultimate device's checkbox),
     // usbsid:on / usbsid:off (every USB SID entry's, which claims or lets go of the unit),
     // usbsid:check (the first entry's Test: a status read), usbsid:test:<n> (a tone on its
