@@ -431,7 +431,10 @@ recording feature (§8) will need.
   - Into `build/dist/`: `flipSID-<version>[-g<commit>][-dirty]-<platform>.zip` and a
     `.sha256` file; platforms `windows-x64`, `macos-universal`, `linux-<uname -m>`. A
     build of the tag `v<version>` is named by the version alone.
-  - The zip holds one folder: the app (with `roms/` and `themes/` beside it, or inside
+  - **Versions** (`project(VERSION)` in the top `CMakeLists.txt`): 0.1.0 went to the
+    private testers on 2026-10-15; 0.2.0 from 2026-10-25 (user decision), for what came
+    after it. No tags yet.
+  - The zip holds one folder: the app (with `themes/` beside it, or inside
     `flipSID.app`), `README.txt` from `assets/dist/README.txt.in` (version, commit and
     date, getting started, keys, what's where, where flipSID keeps its files, HardSID
     setup, command line), `COPYING.txt` and `licenses/`. Texts get CRLF on
