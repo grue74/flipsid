@@ -3842,7 +3842,7 @@ Keys **[PROPOSED]**:
   folders; a new filter scrolls to the selected row if it's still shown, else to the top.
 - Double-click or Enter plays. The right-click menu has Play, Play Subtune (with lengths),
   Reveal, Copy HVSC Path, Copy File Path and Copy MD5. A gear button after the filter box
-  (#407, user decision 2026-10-25, an outlined six-tooth gear, `Icon::Gear`) has Refresh
+  (#407, user decision 2026-10-25, a filled six-tooth gear, `Icon::Gear`) has Refresh
   (checks every file), Read Every Tune Again, **Browser Follows Search** and **Browser
   Follows Playback**; Search has the same gear menu in front of Filters
   (`listOptionsButton()`).

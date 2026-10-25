@@ -246,26 +246,26 @@ void drawIcon(Icon icon, ImVec2 min, ImVec2 max, ImU32 color)
         break;
     }
     case Icon::Gear: {
-        // The usual options symbol, outlined and simple (user decisions): the edge of six
-        // teeth as one line, and the hole.
-        const float line = std::max(1.0f, s * 0.22f);
-        const float inner = s * 1.05f; // between the teeth
-        const float outer = s * 1.45f; // the teeth's tops
+        // The usual options symbol, filled and simple (user decisions): a thick ring with
+        // six teeth, the hole left open.
+        const float line = std::max(1.0f, s * 0.45f);
+        const float ring = s * 1.0f;
+        draw->AddCircle(c, ring, color, 0, line);
+        const float inner = ring;
+        const float outer = s * 1.6f;
+        const float half = s * 0.38f;
         constexpr int teeth = 6;
-        constexpr float pi = 3.14159265f;
-        const float step = 2.0f * pi / teeth;
-        ImVec2 edge[static_cast<std::size_t>(teeth) * 4];
         for (int k = 0; k < teeth; ++k) {
-            // Each tooth's sides lean in a little, as a gear's do.
-            const float a = static_cast<float>(k) * step;
-            const float angles[4] = {a - step * 0.28f, a - step * 0.16f, a + step * 0.16f, a + step * 0.28f};
-            const float radii[4] = {inner, outer, outer, inner};
-            for (int i = 0; i < 4; ++i) {
-                edge[k * 4 + i] = ImVec2(c.x + std::cos(angles[i]) * radii[i], c.y + std::sin(angles[i]) * radii[i]);
-            }
+            const float a = static_cast<float>(k) * 2.0f * 3.14159265f / teeth;
+            const ImVec2 d(std::cos(a), std::sin(a));
+            const ImVec2 n(-d.y, d.x);
+            const ImVec2 quad[] = {
+                ImVec2(c.x + d.x * inner + n.x * half, c.y + d.y * inner + n.y * half),
+                ImVec2(c.x + d.x * outer + n.x * half * 0.8f, c.y + d.y * outer + n.y * half * 0.8f),
+                ImVec2(c.x + d.x * outer - n.x * half * 0.8f, c.y + d.y * outer - n.y * half * 0.8f),
+                ImVec2(c.x + d.x * inner - n.x * half, c.y + d.y * inner - n.y * half)};
+            draw->AddConvexPolyFilled(quad, 4, color);
         }
-        draw->AddPolyline(edge, teeth * 4, color, line, ImDrawFlags_Closed);
-        draw->AddCircle(c, s * 0.45f, color, 0, line);
         break;
     }
     case Icon::Speaker:
