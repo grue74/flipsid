@@ -235,6 +235,9 @@ struct Settings {
     ClockMode clock = ClockMode::Auto;
     // Files dropped on the window go to the end of the playlist; this plays the first.
     bool playDropped = true;
+    // A playlist takes no song (tune and subtune) twice: adding one that's there does
+    // nothing for it, and says so (#402).
+    bool noDuplicates = true;
 
     // UI.
     std::string lastDirectory; // where the open dialog starts, UTF-8

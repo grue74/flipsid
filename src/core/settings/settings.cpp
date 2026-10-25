@@ -419,6 +419,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = playback.boolean("playDropped")) {
         s.playDropped = *value;
     }
+    if (const auto value = playback.boolean("noDuplicates")) {
+        s.noDuplicates = *value;
+    }
     // Not the old "engine" group's clock: that was the defaults' before profiles, and is
     // left in the file unread, like any member this version doesn't know.
     read.hasClock = playback.get("clock") != nullptr;
@@ -597,6 +600,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     playback.boolean("allSubtunes", s.playModes.allSubtunes);
     playback.boolean("justSongs", s.playModes.justSongs);
     playback.boolean("playDropped", s.playDropped);
+    playback.boolean("noDuplicates", s.noDuplicates);
     playback.string("clock", nameOf(clockNames, s.clock));
 
     json::Writer ui = top.object("ui");

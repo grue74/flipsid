@@ -1542,11 +1542,14 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
       1/20 of the target position with reSIDfp (60 s ≈ 3 s), 1/30 with reSID. A test's
       reSID seek 0:06 → 0:07 took 72 ms, back to 0:05 433 ms (Release, under load); a
       Debug 1:01 → 1:00 took 15.7 s.
-    - **Fast, inexact rewind** (#397, user request 2026-10-25, not built): an option, off
-      by default (a menu and Settings), that skips the full emulation up to N seconds
-      before the target and emulates exactly only the last N (Settings, 0 s or more,
-      default 5 s). **[OPEN]** how cheap the skipped part can be, and whether long
-      forward seeks use it too.
+    - **Fast, inexact rewind** (#397, user request 2026-10-25, not built; Grue's idea):
+      an option, off by default (a menu and Settings), that emulates only the C64, not
+      the SID, up to N seconds before the target (the CPU, CIAs and VIC timing run, the
+      SID's writes are only remembered), then hands the SID emulation the registers and
+      runs it fully for the last N (Settings, 0 s or more, default 5 s), so envelopes and
+      filter settle before the sound. A tune that reads the SID back (OSC3, ENV3) falls
+      back to the exact seek. **[OPEN]** how to detach the SID in libsidplayfp without
+      editing its clone, and whether long forward seeks use it too.
     - A seek past the subtune's length ends it at once, as reaching the end does (§4.3).
     - A load that fails and cuts a lent seek short brings the tune back at the seek's
       target; a tune that jams while fast-forwarding stops, as a jam while playing does
@@ -2463,6 +2466,10 @@ it plays, from the right-click menus.
   **[PROPOSED]**
   - A fade-out lies inside the length (the tune still ends at its length) and falls off as
     a square. Every end gets at least a 5 ms ramp, so a cut doesn't click.
+  - **The start's click** (#404, a tester's suggestion 2026-10-25, not built): many tunes
+    pop when init sets the SID's registers. A short fade-in from init (5–20 ms), or the
+    DC blocker starting from the level init leaves, could hide it in the emulation (not
+    on real chips). **[OPEN]** whether it's on by default, and digi tunes.
   - A seek past the length ends the subtune at once.
   - An end that moves later (play forever turned on, or a longer length arriving) after
     the render thread reached the end but before the device played it lets the tune go
@@ -2603,7 +2610,19 @@ subtune**. **[PROPOSED]**
 - **Dropped files** (decided with the user, 2026-10-03): files and folders dropped
   on the window go into the playlist, all of one drop as one addition;
   with the setting "Play dropped files at once" (`playback.playDropped`, on by default,
-  Settings > Dropped files) the first of them plays too, from the playlist.
+  Settings ▸ Playback ▸ Playlists) the first of them plays too, from the playlist.
+- **No duplicates** (#402, user request 2026-10-25): "No duplicates in a playlist"
+  (`playback.noDuplicates`, on by default, Settings ▸ Playback ▸ Playlists). Adding a
+  song (the same tune and subtune) a playlist has already does nothing for it, by any
+  way of adding (menus, drag and drop, dropped files, copy or move from another
+  playlist), and says so in the status bar in the warning colour for 4 s: "Already in
+  "Chill": not added again.", "All 5 are already in …: none added.", or "Added 3 to
+  …; 2 were already there." Play on such an addition plays the entry that's there. A
+  Shift move leaves the ones not taken in their playlist. `newEntries()` in
+  `playlist.h`; `App::addEntries()` returns which went in. A whole-tune entry (subtune
+  0) isn't the same song as its subtunes. Reordering, Liked Songs (which never has a
+  song twice) and imports aren't affected, nor duplicates a playlist has already
+  (Remove Duplicates takes those out). Off: as before.
 - **Playing it**: an entry plays through `openFile()` with the list remembered; when it
   ends (the player stops by itself: `PlayerSnapshot::endStops`), the next entry by the
   play order plays. A subtune entry, or a whole tune with all subtunes off, plays with
@@ -4164,6 +4183,13 @@ resolved profile (M4) **[PROPOSED]**:
   its year with the year filter ("Search for Tunes from 1989"). A STIL line searches for
   its text as words. They open Search through the Show requests, which also carry words
   and a year now. Debug action `tuneinfomenu:author|released|stil`.
+- **For coders, later** (a tester's suggestions 2026-10-25, not built): the speed as
+  "Nx" from the CIA timer the tune sets (its latch against the frame's 19656 PAL /
+  17095 NTSC cycles), and the play routine's cost per call, min/avg/max, in cycles and
+  raster lines (#405); the memory init and play touch, zero page listed (#406). Both
+  need a hook into the emulated 6510 (play call start and return, memory accesses);
+  whether libsidplayfp allows one without editing its clone is to be found out.
+  **[OPEN]**
 
 ### 5.4 Search (v1)
 
@@ -4598,7 +4624,9 @@ Ultimate device playing (the emulation always runs, §7.1). They animate only wh
      (#217, after #139's own theme; specified 2026-10-08 in §5.8 with the editor #273
      and the built-in themes #274), and zooming the whole UI with Cmd/Ctrl+=, −, 0 and
      View menu items, as editors and browsers do (#218; it scales what the display's
-     content scale scales).
+     content scale scales). For weak or ageing eyesight (user request 2026-10-25): the
+     zoom is a setting too (Settings ▸ Display), and the content scale is to be checked
+     by hand on Windows and Linux (#218); a high-contrast theme is #403.
    - App icon (#213, 2026-10-03, §5); a build touches the bundle so Finder and the Dock
      refresh it.
    - Fixed (#212, 2026-10-03): on macOS flipSID started behind other apps and last in
@@ -7883,6 +7911,8 @@ most worth a look. Each names the section with the details.
 
 **Engines and sound**
 
+- The click at a tune's start (§4.3, #404): fade in from init, or start the DC blocker
+  at init's level; on by default or not, and digi tunes. **[OPEN]**
 - Wizball/WebSid (§2.4): offer a deliberately clean 6581 (e.g. a reSID 0.16 engine) as
   well as the chip presets calibrated on real chips (built)? **[OPEN]**
 - Defaults after the chip calibration (§2.4, "Chip presets"; listen to `out/presets/`

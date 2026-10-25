@@ -316,8 +316,10 @@ private:
     void followPlaying(const std::vector<std::optional<std::size_t>>& oldOf);
     // An empty id: the tab in front, or a new playlist when none is open.
     std::string targetPlaylist(const std::string& id);
-    void addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
-                    std::optional<std::size_t> before, bool play);
+    // Returns which of `entries` went in: with settings_.noDuplicates, not those the
+    // playlist has already (#402), which the status bar mentions.
+    std::vector<bool> addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
+                                 std::optional<std::size_t> before, bool play);
     void removeEntries(const std::string& id, const std::vector<std::size_t>& rows);
     void applyPlaylistCommands(const ui::Commands& commands);
     // Colour markers on entries (#368); Liked Songs' are kept with its songs.

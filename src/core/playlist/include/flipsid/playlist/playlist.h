@@ -97,6 +97,9 @@ std::optional<std::size_t> rowAfterRemoving(std::size_t row, std::span<const std
 // The entries that repeat an earlier one (the same tune and subtune), in order: what
 // "Remove Duplicates" takes out, the first of each staying.
 std::vector<std::size_t> duplicateRows(const Playlist& playlist);
+// Of `entries` to add to `playlist`, whether each would be new: not the same tune and
+// subtune as one already in it, nor as an earlier one of `entries` (#402).
+std::vector<bool> newEntries(const Playlist& playlist, std::span<const PlaylistEntry> entries);
 
 // Removes the entries at `rows` (any order).
 void removeEntries(Playlist& playlist, std::span<const std::size_t> rows);

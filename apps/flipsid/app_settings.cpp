@@ -372,6 +372,10 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         logInfo("settings: dropped files %s", changed.playDropped ? "play at once" : "are only added");
     }
     settings_.playDropped = changed.playDropped;
+    if (changed.noDuplicates != settings_.noDuplicates) {
+        logInfo("settings: playlists %s duplicates", changed.noDuplicates ? "take no" : "take");
+    }
+    settings_.noDuplicates = changed.noDuplicates;
     settings_.markCovers = changed.markCovers;
     if (changed.playingFps != settings_.playingFps) {
         logInfo("settings: %u frames a second while playing", changed.playingFps);

@@ -87,6 +87,7 @@ Settings unusualSettings()
     s.playModes = {.shuffle = true, .repeat = RepeatMode::One, .stopAfterCurrent = true,
                    .allSubtunes = false, .justSongs = false};
     s.playDropped = false;
+    s.noDuplicates = false;
     s.stereo = false;
     s.clock = ClockMode::Ntsc;
     s.lastDirectory = "/Volumes/Ünïcödé/tunes";

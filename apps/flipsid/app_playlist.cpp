@@ -852,11 +852,12 @@ std::string App::targetPlaylist(const std::string& id)
     return createPlaylist("Playlist", {}, true);
 }
 
-void App::addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
-                     std::optional<std::size_t> before, bool play)
+std::vector<bool> App::addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
+                                  std::optional<std::size_t> before, bool play)
 {
+    std::vector<bool> added(entries.size(), true);
     if (entries.empty()) {
-        return;
+        return added;
     }
     if (id == ui::likedPlaylistId) {
         // Liked Songs: liking them, in their order, where they were dropped (no place: on
@@ -867,13 +868,43 @@ void App::addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
             likes.push_back(ui::LikeRequest{entry.md5, subtune, true, entry.file});
         }
         applyLikes(likes, before);
-        return;
+        return added;
     }
     const auto current = playlistOf(id);
     if (!current) {
-        return;
+        return std::vector<bool>(entries.size(), false);
     }
     Playlist playlist = *current;
+    if (settings_.noDuplicates) {
+        added = newEntries(playlist, entries);
+        const auto already = static_cast<std::size_t>(std::count(added.begin(), added.end(), false));
+        if (already == entries.size()) {
+            // Nothing to do but say so; Play plays the one that's there.
+            logInfo("playlists: \"%s\": %zu entries already there, none added", playlist.name.c_str(), already);
+            showTimedNotice(already == 1 ? "Already in \"" + playlist.name + "\": not added again."
+                                         : "All " + std::to_string(already) + " are already in \"" + playlist.name +
+                                               "\": none added.",
+                            shortNoticeTime, true);
+            if (play) {
+                if (const auto row = findEntryNear(playlist, entries.front().md5, entries.front().subtune, 0)) {
+                    playEntry(id, *row);
+                }
+            }
+            return added;
+        }
+        if (already != 0) {
+            std::vector<PlaylistEntry> fresh;
+            for (std::size_t i = 0; i < entries.size(); ++i) {
+                if (added[i]) {
+                    fresh.push_back(std::move(entries[i]));
+                }
+            }
+            entries = std::move(fresh);
+            showTimedNotice("Added " + std::to_string(entries.size()) + " to \"" + playlist.name + "\"; " +
+                                std::to_string(already) + (already == 1 ? " was" : " were") + " already there.",
+                            shortNoticeTime, true);
+        }
+    }
     const std::size_t size = playlist.entries.size();
     const std::size_t at = std::min(before.value_or(size), size);
     const std::size_t count = entries.size();
@@ -892,6 +923,7 @@ void App::addEntries(const std::string& id, std::vector<PlaylistEntry> entries,
     if (play) {
         playEntry(id, at);
     }
+    return added;
 }
 
 void App::removeEntries(const std::string& id, const std::vector<std::size_t>& rows)
@@ -1001,9 +1033,19 @@ void App::applyPlaylistCommands(const ui::Commands& c)
             }
             logInfo("playlists: %zu entries %s from %s to %s", entries.size(), t.move ? "moved" : "copied",
                     t.from.c_str(), t.to.c_str());
-            addEntries(t.to, std::move(entries), std::nullopt, false);
+            const std::vector<bool> added = addEntries(t.to, std::move(entries), std::nullopt, false);
             if (t.move) {
-                removeEntries(t.from, t.rows);
+                // Those the other playlist had already stay where they were (#402).
+                std::vector<std::size_t> moved;
+                std::size_t i = 0;
+                for (const std::size_t row : t.rows) {
+                    if (row < from->entries.size()) {
+                        if (added[i++]) {
+                            moved.push_back(row);
+                        }
+                    }
+                }
+                removeEntries(t.from, moved);
             }
         }
     }

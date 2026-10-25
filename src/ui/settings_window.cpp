@@ -354,7 +354,13 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
             ImGui::EndTable();
         }
 
-        ImGui::SeparatorText("Dropped files");
+        ImGui::SeparatorText("Playlists");
+        if (ImGui::Checkbox("No duplicates in a playlist", &changed.noDuplicates)) {
+            any |= changed.noDuplicates != settings.noDuplicates;
+        }
+        ImGui::SetItemTooltip("A song (a tune's subtune) that's already in a playlist isn't added "
+                              "to it again, and the status bar says so. Liked Songs never has one "
+                              "twice anyway.");
         if (ImGui::Checkbox("Play dropped files at once", &changed.playDropped)) {
             any |= changed.playDropped != settings.playDropped;
         }

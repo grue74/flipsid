@@ -148,6 +148,15 @@ TEST_CASE("playlist: duplicates are the entries that repeat an earlier one")
     CHECK(duplicateRows(playlist).empty());
     playlist.entries = {entry('a', 1), entry('b', 1), entry('a', 2), entry('a', 1), entry('b', 1), entry('a', 1)};
     CHECK(duplicateRows(playlist) == std::vector<std::size_t>{3, 4, 5});
+
+    // What adding would bring in (#402): not what's there, nor a repeat in what's added.
+    Playlist two;
+    two.entries = {entry('a', 1), entry('b', 2)};
+    const std::vector<PlaylistEntry> adding = {entry('a', 1), entry('a', 2), entry('b', 1), entry('a', 2),
+                                               entry('b', 2)};
+    CHECK(newEntries(two, adding) == std::vector<bool>{false, true, true, false, false});
+    CHECK(newEntries(Playlist{}, adding) == std::vector<bool>{true, true, true, false, true});
+    CHECK(newEntries(two, {}).empty());
 }
 
 } // namespace

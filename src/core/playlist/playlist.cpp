@@ -606,6 +606,20 @@ std::vector<std::size_t> duplicateRows(const Playlist& playlist)
     return rows;
 }
 
+std::vector<bool> newEntries(const Playlist& playlist, std::span<const PlaylistEntry> entries)
+{
+    std::set<std::pair<std::string, std::uint32_t>> seen;
+    for (const PlaylistEntry& entry : playlist.entries) {
+        seen.emplace(entry.md5.hex(), entry.subtune);
+    }
+    std::vector<bool> fresh;
+    fresh.reserve(entries.size());
+    for (const PlaylistEntry& entry : entries) {
+        fresh.push_back(seen.emplace(entry.md5.hex(), entry.subtune).second);
+    }
+    return fresh;
+}
+
 std::optional<std::size_t> findEntryNear(const Playlist& playlist, const library::Md5& md5,
                                          std::uint32_t subtune, std::size_t hint)
 {
