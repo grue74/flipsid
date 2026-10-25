@@ -920,6 +920,7 @@ std::vector<bool> App::addEntries(const std::string& id, std::vector<PlaylistEnt
     }
     logInfo("playlists: \"%s\": added %zu entries at %zu", playlist.name.c_str(), count, at + 1);
     changePlaylist(id, std::move(playlist), oldOf);
+    mainWindow_.playlistPanel().showAdded(id, at, count);
     if (play) {
         playEntry(id, at);
     }

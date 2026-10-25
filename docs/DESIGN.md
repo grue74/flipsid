@@ -2611,6 +2611,11 @@ subtune**. **[PROPOSED]**
   on the window go into the playlist, all of one drop as one addition;
   with the setting "Play dropped files at once" (`playback.playDropped`, on by default,
   Settings ▸ Playback ▸ Playlists) the first of them plays too, from the playlist.
+- **What was added shows** (#409, Grue's feedback 2026-10-25): entries added to the
+  playlist in the front tab (a drop, the Add menus, dropped files, a copy or move from
+  another playlist) are selected and the list scrolls to the last of them, so building a
+  list by dropping tunes after the others shows each result. Another tab's additions
+  leave its view alone (`PlaylistPanel::showAdded()`). Scrolling while dragging is #390.
 - **No duplicates** (#402, user request 2026-10-25): "No duplicates in a playlist"
   (`playback.noDuplicates`, on by default, Settings ▸ Playback ▸ Playlists). Adding a
   song (the same tune and subtune) a playlist has already does nothing for it, by any

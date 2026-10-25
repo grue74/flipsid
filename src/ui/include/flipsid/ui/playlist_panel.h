@@ -66,6 +66,21 @@ public:
     // Saved with the settings.
     const std::vector<std::string>& openPlaylists() const { return open_; }
     const std::string& activePlaylist() const { return active_; }
+    // Entries [first, first + count) were just added to playlist `id` (#409): in the tab
+    // in front, they're selected and scrolled to once the changed playlist arrives, so a
+    // drop's result is seen. Another tab's are left alone.
+    void showAdded(const std::string& id, std::size_t first, std::size_t count)
+    {
+        if (id != active_ || count == 0) {
+            return;
+        }
+        PendingSelection pending;
+        for (std::size_t row = first; row < first + count; ++row) {
+            pending.rows.push_back(row);
+        }
+        pending.cursor = first + count - 1; // the last, so the list scrolls down to it
+        selectAfterChange_ = std::move(pending);
+    }
     void setOpenPlaylists(std::vector<std::string> open, std::string active);
     // A tab for the playlist (when it hasn't one), brought to the front.
     void openPlaylist(std::string_view id);
