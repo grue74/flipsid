@@ -241,6 +241,8 @@ public:
     // the last or first subtune. Goes by the subtune the player is on or moving to, which
     // snapshot().subtune shows only once it's heard.
     bool canStepSubtune(int step) const;
+    // Why it wouldn't (#399, stepLimit() in song_end.h).
+    StepLimit stepLimit(int step) const;
 
     // Continues from ms into the current subtune, keeping play/pause. Forward, the
     // playing emulation runs on to ms, so a seek costs the distance; backward, a new one

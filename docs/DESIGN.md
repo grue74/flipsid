@@ -1523,7 +1523,7 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
     next/previous start playing; seek keeps play or pause; stop means paused at the
     subtune's start with the ring already filled, so play starts at once. A failed load
     keeps the current tune playing; next/previous at the first or last subtune do
-    nothing. **[PROPOSED]** A stopped tune keeps its state until the next one has loaded
+    nothing but say so in the status bar (#399, below). **[PROPOSED]** A stopped tune keeps its state until the next one has loaded
     (it showed "Playing" for about 100 ms before, 2026-09-28). After an interrupted job,
     the tune comes back only once the command queue is empty.
   - **Seeks** skip `mix()` and emulate at about 20× real time with reSIDfp and 30× with
@@ -2302,6 +2302,13 @@ One setting keeps them out of the way.
   plays**: Play Subtune, a file name's number, and a playlist's subtune entries (the
   start subtune did until 2026-10-25, see above). From such
   a one, Next and Previous go to the nearest that isn't short.
+- **At the end, a notice** (#399, user request 2026-10-25): Next on the last subtune and
+  Previous on the first say so in the status bar for 4 s ("This is the tune's last
+  subtune.", "This tune has only one subtune."). When Just songs is why, it says that:
+  "No more songs: the subtunes after this one are shorter than 0:15 (Just songs)."
+  (`stepLimit()` in song_end.h: the tune's end, or the rule passing over the rest;
+  `Player::stepLimit()`.) Playing a playlist, its Next and Previous step through the
+  playlist, so this is for the arrow keys and for tunes from the Browser and Search.
 - **The mode button** (same decision): the transport's "All subtunes" button has three
   states and goes round like Repeat: **Just songs** (the default) → **All subtunes** →
   **Start subtune only**. `PlayModes::justSongs` (`playback.justSongs`, default on)
@@ -8003,7 +8010,7 @@ most worth a look. Each names the section with the details.
 - The M1 window: ImGui's dark style with neutral greys, the default panel layout, and
   volume −40..0 dB with no boost (§5). **[PROPOSED]**
 - Stop means paused at the subtune's start with the ring filled; next/previous at the
-  first or last subtune do nothing (§3). **[PROPOSED]**
+  first or last subtune do nothing but say why (§3, #399). **[PROPOSED]**
 - With no audio device the player stays busy and shows "Playing 0:00"; show "no output"
   instead (§3). **[OPEN]**
 - The M1 keys (Space, arrows, Shift+arrows, Esc; Tab for A/B until 2026-10-06) over

@@ -309,6 +309,7 @@ TEST_CASE("Player switches subtunes")
 
     // Out of range: next on the last or previous on the first does nothing.
     CHECK_FALSE(player.canStepSubtune(-1));
+    CHECK(player.stepLimit(-1) == StepLimit::Subtunes);
     CHECK(player.canStepSubtune(1));
     player.previousSubtune();
     CHECK_FALSE(player.snapshot().busy);

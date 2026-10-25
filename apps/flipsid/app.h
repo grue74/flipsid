@@ -651,7 +651,11 @@ private:
     static constexpr auto timedNoticeTime = std::chrono::seconds(30);
     std::string timedNotice_;
     ui::FrameScheduler::TimePoint timedNoticeUntil_{};
-    void showTimedNotice(std::string text);
+    // A hint about what a key or button just did: read at once, so gone sooner.
+    static constexpr auto shortNoticeTime = std::chrono::seconds(4);
+    void showTimedNotice(std::string text, std::chrono::seconds time = timedNoticeTime);
+    // At the last (first) subtune, why Next (Previous) does nothing (#399).
+    void noteStepLimit(int step, const PlayerSnapshot& s);
     // "Connecting to U64 Elite... 0.4s" while the emulation waits for slow devices; it
     // goes before every other status bar message.
     std::string ultimateConnecting_;

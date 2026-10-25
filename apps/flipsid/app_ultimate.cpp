@@ -661,10 +661,10 @@ void App::skipForUltimate(const PlayerSnapshot& s, const ultimate::DeviceStatus&
     showTimedNotice(shown);
 }
 
-void App::showTimedNotice(std::string text)
+void App::showTimedNotice(std::string text, std::chrono::seconds time)
 {
     timedNotice_ = std::move(text);
-    timedNoticeUntil_ = Clock::now() + timedNoticeTime;
+    timedNoticeUntil_ = Clock::now() + time;
     scheduler_.requestFrame();
 }
 

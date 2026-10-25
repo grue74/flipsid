@@ -80,6 +80,10 @@ std::vector<bool> skippedSubtunesOf(std::uint32_t subtunes, std::uint32_t skipSh
 // The subtune `step` (1 or -1) from `subtune` that isn't passed over, or 0 when there's
 // none that way. `subtune` itself may be one that is (picked by hand).
 std::uint32_t stepSubtune(std::uint32_t subtune, int step, const std::vector<bool>& skipped);
+// Why stepSubtune() finds none (#399): None when it finds one, Subtunes at the tune's last
+// (first) subtune, JustSongs when there are more that way but all are passed over.
+enum class StepLimit : std::uint8_t { None, Subtunes, JustSongs };
+StepLimit stepLimit(std::uint32_t subtune, int step, const std::vector<bool>& skipped);
 // The subtune that plays after `subtune` when they advance, or 0 (the tune ends).
 std::uint32_t nextSubtune(std::uint32_t subtune, const std::vector<bool>& skipped);
 // Where a whole tune starts when subtunes advance: its start subtune, or when that's one

@@ -323,15 +323,19 @@ void Player::selectSubtune(std::uint32_t subtune)
 
 bool Player::canStepSubtune(int step) const
 {
+    return stepLimit(step) == StepLimit::None;
+}
+
+StepLimit Player::stepLimit(int step) const
+{
     const Impl& d = *impl_;
     const PlayerSnapshot& s = d.snapshot;
     if (!s.tune) {
-        return true; // still loading: the worker checks (StepSubtune)
+        return StepLimit::None; // still loading: the worker checks (StepSubtune)
     }
     const auto status = d.shared.workerStatus.read();
-    return stepSubtune(status.subtune, step,
-                       skippedSubtunesOf(s.tune->subtunes, d.songEnd.skipShorterThanMs,
-                                       status.lengths.get())) != 0;
+    return flipsid::stepLimit(status.subtune, step,
+                              skippedSubtunesOf(s.tune->subtunes, d.songEnd.skipShorterThanMs, status.lengths.get()));
 }
 
 void Player::nextSubtune()

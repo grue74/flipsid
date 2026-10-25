@@ -15,6 +15,7 @@
 #include <flipsid/ui/context.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/tune_details.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/search_format.h>
 #include <flipsid/default_banner.h>
@@ -2164,6 +2165,26 @@ void App::applyAboutCommands(const ui::AboutCommands& c)
     }
 }
 
+void App::noteStepLimit(int step, const PlayerSnapshot& s)
+{
+    const StepLimit limit = player_->stepLimit(step);
+    if (limit == StepLimit::None || !s.tune) {
+        return;
+    }
+    std::string text;
+    if (limit == StepLimit::JustSongs) {
+        const std::string shorter = ui::formatSongLength(settings_.skipShorterSeconds * 1000);
+        text = step > 0 ? "No more songs: the subtunes after this one are shorter than " + shorter + " (Just songs)."
+                        : "No songs before this one: the subtunes before it are shorter than " + shorter +
+                              " (Just songs).";
+    } else if (s.tune->subtunes <= 1) {
+        text = "This tune has only one subtune.";
+    } else {
+        text = step > 0 ? "This is the tune's last subtune." : "This is the tune's first subtune.";
+    }
+    showTimedNotice(std::move(text), shortNoticeTime);
+}
+
 void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
 {
     if (c.quit) {
@@ -2269,8 +2290,11 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     if (c.stop || c.previousSubtune || c.nextSubtune || c.subtune) {
         logged_.seekRequested.reset(); // what the log would time is gone
     }
-    // Next and previous at the last or first subtune do nothing. The player knows which
-    // subtune it's moving to; s.subtune is the one still heard.
+    // Next and previous at the last or first subtune do nothing, and say so (#399). The
+    // player knows which subtune it's moving to; s.subtune is the one still heard.
+    if (c.nextSubtune || c.previousSubtune) {
+        noteStepLimit(c.nextSubtune ? 1 : -1, s);
+    }
     const bool stepsSubtune = (c.nextSubtune && player_->canStepSubtune(1)) ||
                               (c.previousSubtune && player_->canStepSubtune(-1));
     if (c.stop || stepsSubtune || c.subtune || c.seekMs) {

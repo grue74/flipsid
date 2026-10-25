@@ -50,6 +50,15 @@ std::uint32_t stepSubtune(std::uint32_t subtune, int step, const std::vector<boo
     return 0;
 }
 
+StepLimit stepLimit(std::uint32_t subtune, int step, const std::vector<bool>& skipped)
+{
+    if (stepSubtune(subtune, step, skipped) != 0) {
+        return StepLimit::None;
+    }
+    return stepSubtune(subtune, step, std::vector<bool>(skipped.size(), false)) != 0 ? StepLimit::JustSongs
+                                                                                    : StepLimit::Subtunes;
+}
+
 std::uint32_t nextSubtune(std::uint32_t subtune, const std::vector<bool>& skipped)
 {
     return stepSubtune(subtune, 1, skipped);

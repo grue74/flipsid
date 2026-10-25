@@ -170,6 +170,13 @@ TEST_CASE("skippedSubtunes: known short ones, never all, never the unknown")
     CHECK(stepSubtune(1, -1, skipped) == 0);
     CHECK(stepSubtune(2, 1, skipped) == 3);
     CHECK(stepSubtune(3, 0, skipped) == 0);
+    // Why there's none (#399): the tune's end, or Just songs passing over the rest.
+    CHECK(stepLimit(1, 1, skipped) == StepLimit::None);
+    CHECK(stepLimit(3, 1, skipped) == StepLimit::JustSongs);
+    CHECK(stepLimit(5, 1, skipped) == StepLimit::Subtunes);
+    CHECK(stepLimit(1, -1, skipped) == StepLimit::Subtunes);
+    CHECK(stepLimit(1, -1, std::vector<bool>{false, false}) == StepLimit::Subtunes);
+    CHECK(stepLimit(2, -1, std::vector<bool>{true, false}) == StepLimit::JustSongs);
     // A whole tune starts at its start subtune, else the next song, else the first.
     CHECK(firstSong(1, skipped) == 1);
     CHECK(firstSong(2, skipped) == 3);
