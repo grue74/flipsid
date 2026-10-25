@@ -4606,7 +4606,10 @@ firmware, the TCP command socket on port 64. As an output target, the player:
   with `songnr` to all active devices in parallel. It resets the machine itself (its
   player cartridge) and answers after loading, so there's no separate reset. flipSID
   waits for each 200 (or a timeout), then each device's start delay (defaults measured
-  in #145), then starts the emulation. Only the newest request counts when the user
+  in #145), then starts the emulation. **Known issue** (user report 2026-10-25, #387):
+  the offset between the emulation and a device differs from run to run, enough to hear
+  them out of sync; where the spread comes from (the 200's timing, the player's start
+  on the C64) is still to be measured. Only the newest request counts when the user
   clicks quickly. A failing device shows an error and the rest keep playing. Tunes a
   device can't play (the last-page bug on firmware without PR #960, or too big) are
   skipped everywhere, the emulation too (user decision 2026-10-08, #279): only while
