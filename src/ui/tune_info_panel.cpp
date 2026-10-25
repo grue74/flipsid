@@ -156,7 +156,7 @@ void drawDetailRows(const char* id, const std::vector<DetailRow>& rows, float la
 }
 
 void drawStil(const char* id, const std::vector<StilSection>& sections, float labelWidth, Commands& commands,
-              std::string* openMenu)
+              std::string* openMenu, bool markCovers)
 {
     ImGui::PushID(id);
     for (std::size_t i = 0; i < sections.size(); ++i) {
@@ -165,6 +165,14 @@ void drawStil(const char* id, const std::vector<StilSection>& sections, float la
             ImGui::Spacing();
             ScopedFont heading(fonts().heading);
             ImGui::TextUnformatted(section.heading.c_str());
+            // The star the lists show for a cover, so it reads as one.
+            if (markCovers && section.cover) {
+                ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                widgets::drawCoverIcon(at, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+                ImGui::Dummy(ImVec2(widgets::coverIconWidth(), ImGui::GetTextLineHeight()));
+                ImGui::SetItemTooltip("A cover");
+            }
         }
         ImGui::PushID(static_cast<int>(i));
         if (beginTwoColumns("lines", labelWidth)) {
@@ -424,7 +432,7 @@ void TuneInfoPanel::drawHeart(const LibraryView& library, const PlayerSnapshot& 
     }
     if (ImGui::BeginPopup("##likeSubtunes")) {
         ScopedFont body(fonts().text, fonts().textSize);
-        if (auto like = likeSubtuneItems(*liked, *index_, *tune, file)) {
+        if (auto like = likeSubtuneItems(*liked, library, *tune, file)) {
             commands.like = std::move(like);
         }
         ImGui::EndPopup();
@@ -587,12 +595,12 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         if (!details_.stilFrom.empty()) {
             dimWrapped(details_.stilFrom);
         }
-        drawStil("stil", details_.stil, labels, commands, &openMenu_);
+        drawStil("stil", details_.stil, labels, commands, &openMenu_, library.markCovers);
     }
     if (!details_.folderStil.empty()) {
         ImGui::SeparatorText("STIL for the folder");
         dimWrapped(details_.folderStilPath);
-        drawStil("folderStil", details_.folderStil, labels, commands, nullptr);
+        drawStil("folderStil", details_.folderStil, labels, commands, nullptr, false);
     }
     if (!details_.bugs.empty()) {
         ImGui::SeparatorText("Known bugs (BUGlist)");

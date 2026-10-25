@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace flipsid::ui {
 namespace {
@@ -980,17 +981,20 @@ std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryView& 
         std::snprintf(label, sizeof(label), "Like All %u Subtunes", tune.songs);
         likeItem(label, allSubtunes(whole, tune.songs), nullptr);
         ImGui::Separator();
-        picked = likeSubtuneItems(*liked, *library.index, tune, file);
+        picked = likeSubtuneItems(*liked, library, tune, file);
         ImGui::EndMenu();
     }
     return picked;
 }
 
-std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const LibraryIndex& index,
+std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const LibraryView& library,
                                             const LibraryTune& tune, std::string_view file)
 {
     std::optional<LikeRequest> picked;
+    const LibraryIndex& index = *library.index;
+    const std::vector<bool> passedOver = passedOverSubtunes(library, tune);
     for (std::uint32_t s = 1; s <= tune.songs; ++s) {
+        const bool dim = s <= passedOver.size() && passedOver[s - 1];
         // As the Add Subtune menus have it: the number and STIL's name for it.
         const SubtuneLabel label = subtuneLabelOf(&index, tune.md5, tune.path, s);
         std::string length;
@@ -998,12 +1002,18 @@ std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const Libra
             length = formatSongLength(*ms);
         }
         const bool on = liked.contains(tune.md5, s);
+        if (dim) {
+            pushPassedOver();
+        }
         ImGui::PushID(static_cast<int>(s));
         if (widgets::menuItemWithDim(label.text, label.by, s == tune.startSong ? "  (start)" : "", length.c_str(),
                                      on)) {
             picked = LikeRequest{tune.md5, s, !on, std::string(file)};
         }
         ImGui::PopID();
+        if (dim) {
+            popPassedOver();
+        }
     }
     return picked;
 }
@@ -2263,7 +2273,14 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 if (scrollRow == r) {
                     ImGui::ScrollToItem(scrollFlags);
                 }
+                if (menuTune_ == row.item) {
+                    ImGui::OpenPopup("menu");
+                    menuTune_.reset();
+                }
                 if (ImGui::BeginPopupContextItem("menu")) {
+                    if (!menuSubmenu_.empty()) {
+                        ImGui::OpenPopup(std::exchange(menuSubmenu_, {}).c_str());
+                    }
                     drawTuneMenu(row.item, commands);
                     ImGui::EndPopup();
                 }

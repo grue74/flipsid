@@ -2530,15 +2530,17 @@ subtune**. **[PROPOSED]**
     Seville] by Gioacchino Antonio Rossini". A row that was cut or shortened has the whole
     line in its tooltip.
   - **Long lines** end in "…" (`widgets::cutLine()`), with the tooltip.
-  - **A cover icon** (user decision 2026-10-25, replacing a "2 covers" text tag that
-    was too long): a small record half out of its sleeve, dim, after a subtune row that's
-    a cover (STIL has a TITLE for it), and after the row of a tune whose only subtune is
-    one (with "A cover: …" as its tooltip), in the Browser and Search. A cut row keeps
+  - **A cover icon**: a small filled star, dim (user decisions 2026-10-25: a "2 covers"
+    text tag was too long, then a record in its sleeve didn't read at that size). After a
+    subtune row that's a cover (STIL has a TITLE for it), and after the row of a tune whose
+    only subtune is one (with "A cover: …" as its tooltip), in the Browser and Search; and
+    after "Subtune 3" in Tune Info's STIL, so the star's meaning shows. A cut row keeps
     room for it. A tune with several subtunes has none on its own row. Settings ▸ Display
     ▸ **Mark covers in the lists** (`ui.markCovers`, default on) turns it off.
   - **Menus too**: the artist is dim in the subtune menus and the display's subtune list
     as well (`widgets::menuItemWithDim()`: the label keeps room for it in spaces, and it's
-    drawn dim into them).
+    drawn dim into them). On a line that's dim already (a subtune Just songs passes over)
+    it's fainter still. The Like ▸ menus dim those subtunes too, as Play Subtune does.
   - **Not done**: Search doesn't say which subtune a search matched (user: the results
     show it well enough).
 - **Selecting with keys**: Up and Down move the selection (Page Up/Down a page of the
@@ -2553,6 +2555,11 @@ subtune**. **[PROPOSED]**
   Copy as lines); Change Subtune shows for one only. **Show in Browser** (user request
   2026-10-08, #281) selects the right-clicked entry's tune in the Browser, which comes to
   the front; it's off for an entry that isn't in the collection.
+- **Reveal and Copy ▸** (user request 2026-10-25): the row menu has Reveal in Finder (Show
+  in Explorer, Show in File Manager) for the right-clicked entry's file, and a **Copy ▸**
+  submenu with HVSC Path, File Path and MD5 (one line per selected entry; HVSC Paths
+  leaves out entries outside the collection). The Browser's menus keep them as plain
+  items. **[PROPOSED]**: Copy ▸ in the Browser and Search too, for one menu everywhere.
 - **The Show menu** (user request 2026-10-11, #324) took Show in Browser's place in the
   playlist's, the Browser's (tunes and Liked Songs) and Search's row menus:
   - **In Browser**: with one file of that MD5 in the collection, an item; with several
@@ -8096,6 +8103,8 @@ didn't decide, all **[PROPOSED]**:
   `TuneInfo` type (§3, "Library as built"). **[OPEN]**
 - HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
   **[OPEN]**
+- Copy ▸ (HVSC Path, File Path, MD5) as a submenu in the Browser's and Search's menus
+  too, as the playlist has it (§4.4). **[PROPOSED]**
 - A `.json` export leaves out the local files of tunes with an HVSC path (#365, §4.4
   "Playlist file names"); the playlists' own files keep them. **[PROPOSED]**
 - Search's subtune rows (#374, §5 "Browser"): Search's keys still step over results

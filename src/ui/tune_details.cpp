@@ -147,6 +147,7 @@ std::vector<StilSection> stilSections(const StilEntry& entry)
         for (const library::StilField field : block) {
             section.lines.push_back({std::string(fieldName(field.kind)),
                                      library::reflowStilText(field.text)});
+            section.cover = section.cover || field.kind == library::StilFieldKind::Title;
         }
         if (!section.lines.empty()) {
             sections.push_back(std::move(section));

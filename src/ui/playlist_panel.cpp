@@ -1099,11 +1099,35 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
         }
         ImGui::SetClipboardText(lines.c_str());
     };
-    if (ImGui::MenuItem(many ? "Copy File Paths" : "Copy File Path", nullptr, false, !file.empty())) {
-        copy([this](const PlaylistEntry& e) { return fileOf(e); });
+    // The right-clicked one's file, as Play.
+    if (ImGui::MenuItem(revealLabel, nullptr, false, !file.empty())) {
+        commands.reveal = file;
     }
-    if (ImGui::MenuItem(many ? "Copy MD5s" : "Copy MD5")) {
-        copy([](const PlaylistEntry& e) { return e.md5.hex(); });
+    if (many) {
+        ImGui::SetItemTooltip("The right-clicked entry's file");
+    }
+    // The copies in a submenu (user request 2026-10-25): the menu is long enough.
+    if (ImGui::BeginMenu("Copy")) {
+        const bool anyHvsc = std::ranges::any_of(rows, [&](std::size_t r) {
+            return !playlist_->entries[r].hvscPath.empty();
+        });
+        if (ImGui::MenuItem(many ? "HVSC Paths" : "HVSC Path", nullptr, false, anyHvsc)) {
+            // Those outside the collection have none, and no line.
+            std::string lines;
+            for (const std::size_t r : rows) {
+                if (const std::string& path = playlist_->entries[r].hvscPath; !path.empty()) {
+                    lines += (lines.empty() ? "" : "\n") + path;
+                }
+            }
+            ImGui::SetClipboardText(lines.c_str());
+        }
+        if (ImGui::MenuItem(many ? "File Paths" : "File Path", nullptr, false, !file.empty())) {
+            copy([this](const PlaylistEntry& e) { return fileOf(e); });
+        }
+        if (ImGui::MenuItem(many ? "MD5s" : "MD5")) {
+            copy([](const PlaylistEntry& e) { return e.md5.hex(); });
+        }
+        ImGui::EndMenu();
     }
     if (showsLiked()) {
         return; // Liked Songs can't be cleared all at once by mistake

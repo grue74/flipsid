@@ -237,7 +237,8 @@ std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryView& 
                                     const library::LibraryTune& tune, std::string_view file,
                                     std::optional<PlaylistAdd>& all);
 // The per-subtune items of that submenu, checked when liked, each with its length.
-std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const library::LibraryIndex& index,
+// Those "Just songs" passes over are dim, as in Play Subtune.
+std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const LibraryView& library,
                                             const library::LibraryTune& tune, std::string_view file);
 
 class BrowserPanel {
@@ -251,6 +252,12 @@ public:
     void openPlaylistHere(std::uint32_t place) { tree_.setOpen({BrowserRow::Kind::Playlist, 1, place}, true); }
     // A tune's subtunes shown under it (#374, a debug action).
     void openTuneHere(std::uint32_t tune) { tree_.setOpen({BrowserRow::Kind::Tune, 0, tune}, true); }
+    // A tune row's right-click menu, and one of its submenus by its label (a debug action).
+    void openTuneMenu(std::uint32_t tune, std::string submenu)
+    {
+        menuTune_ = tune;
+        menuSubmenu_ = std::move(submenu);
+    }
     // What the filter box shows; the caller runs the filter.
     void setFilterText(std::string_view text);
     // Tab's stops (MainWindow): the keys go to the filter box, or to the list, next frame.
@@ -318,6 +325,8 @@ private:
     int pageRows_ = 10; // rows in view, for Page Up/Down
     // Formatted rows of the tree's index; cleared with a new one, or when it grows too big.
     std::unordered_map<std::uint32_t, TuneRowText> rowTexts_;
+    std::optional<std::uint32_t> menuTune_; // openTuneMenu()'s
+    std::string menuSubmenu_;
     // The playing tune's MD5, to mark its row.
     std::shared_ptr<const TuneInfo> playingTune_;
     std::optional<library::Md5> playingMd5_;

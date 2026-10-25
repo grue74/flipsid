@@ -57,6 +57,7 @@ struct StilLine {
 struct StilSection {
     std::string heading; // "" for what's about the whole tune, "Subtune 3" for one
     std::vector<StilLine> lines;
+    bool cover = false; // it has a TITLE: the lists' cover star goes after its heading (#376)
 };
 
 struct TuneDetails {

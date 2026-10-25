@@ -72,6 +72,10 @@ void statusLineEnd();
 // Text in the theme's secondary colour.
 void textDim(std::string_view text);
 
+// The colour of a line's dim part: the secondary colour, fainter on a line that's in the
+// secondary colour itself.
+ImVec4 dimPartColor();
+
 // One line of a list row drawn at `at` (screen): `text`, then `after` in the secondary
 // colour (a cover's "by Rossini"), cut with an ellipsis at maxX. Draws only, adding no
 // item. Returns whether anything was cut, for a tooltip with the whole line; `end` gets
@@ -90,8 +94,8 @@ bool menuItemWithDim(std::string_view text, std::string_view dim, std::string_vi
                      const char* shortcut = nullptr, bool selected = false, bool enabled = true);
 bool beginMenuWithDim(std::string_view text, std::string_view dim, std::string_view rest, std::string_view id);
 
-// A record half out of its sleeve: a cover (#376), in a line-high square from `at` (its
-// top left). Returns its width.
+// A cover (#376): a filled star, a line high from `at` (its top left). Returns its width,
+// coverIconWidth().
 float drawCoverIcon(ImVec2 at, ImU32 color);
 float coverIconWidth();
 

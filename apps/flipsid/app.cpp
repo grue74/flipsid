@@ -1749,6 +1749,16 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
+    } else if (action.starts_with("browsermenu:")) {
+        // browsermenu:<HVSC path>|<submenu>: a tune's menu in the Browser, and a submenu.
+        const std::string rest = action.substr(12);
+        const auto bar = rest.find('|');
+        const auto index = library_ ? library_->index() : nullptr;
+        if (const auto tune = index ? index->findPath(rest.substr(0, bar)) : std::nullopt) {
+            mainWindow_.showInBrowser(*tune);
+            mainWindow_.browserPanel().openTuneMenu(*tune, bar == std::string::npos ? std::string() : rest.substr(bar + 1));
+            scheduler_.noteInput();
+        }
     } else if (action == "subtunelist") {
         // The display's subtune list (#376).
         mainWindow_.openSubtuneList();

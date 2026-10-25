@@ -418,6 +418,18 @@ void textDim(std::string_view text)
     ImGui::PopStyleColor();
 }
 
+ImVec4 dimPartColor()
+{
+    // On a line that's dim already (a subtune Just songs passes over), dimmer still, so the
+    // part stays apart from the rest.
+    const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    if (text.x == dim.x && text.y == dim.y && text.z == dim.z) {
+        dim.w *= 0.55f;
+    }
+    return dim;
+}
+
 bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view after, float* end)
 {
     ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -442,7 +454,7 @@ bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view afte
     if (x >= maxX - ImGui::CalcTextSize("\xE2\x80\xA6").x) {
         return ended(textEnd, true);
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::PushStyleColor(ImGuiCol_Text, dimPartColor());
     const float afterEnd = line(x, after);
     ImGui::PopStyleColor();
     return ended(afterEnd, afterEnd > maxX);
@@ -483,10 +495,10 @@ void drawDimPart(ImVec2 labelPos, std::string_view text, std::string_view dim, b
     }
     const float x = labelPos.x + ImGui::CalcTextSize(text.data(), text.data() + text.size()).x +
                     ImGui::CalcTextSize(" ").x;
+    ImVec4 dimColor = dimPartColor();
+    dimColor.w *= enabled ? 1.0f : ImGui::GetStyle().DisabledAlpha;
     ImGui::GetWindowDrawList()->AddText(
-        ImVec2(x, labelPos.y),
-        ImGui::GetColorU32(ImGuiCol_TextDisabled, enabled ? 1.0f : ImGui::GetStyle().DisabledAlpha),
-        dim.data(), dim.data() + dim.size());
+        ImVec2(x, labelPos.y), ImGui::GetColorU32(dimColor), dim.data(), dim.data() + dim.size());
 }
 
 namespace {
@@ -535,28 +547,25 @@ bool beginMenuWithDim(std::string_view text, std::string_view dim, std::string_v
 
 float drawCoverIcon(ImVec2 at, ImU32 color)
 {
-    // A square sleeve, and the part of its record that's out of the sleeve's right side,
-    // filled: an album's cover, for a cover version. Nothing is drawn under the sleeve, so
-    // any row background shows through it.
+    // A filled five-pointed star (user decision 2026-10-25: a record in its sleeve didn't
+    // read at this size), a line high, centred on the line.
     const float h = ImGui::GetTextLineHeight();
-    const float s = std::round(h * 0.7f); // the sleeve's side
-    const float top = at.y + std::round((h - s) * 0.5f);
-    const float r = s * 0.46f;
-    const float out = s * 0.42f; // how far the disc reaches past the sleeve
-    const ImVec2 disc(at.x + s + out - r, top + s * 0.5f);
-    const float half = std::acos(std::clamp((at.x + s - disc.x) / r, -1.0f, 1.0f));
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    const float line = std::max(1.0f, std::round(h / 14.0f));
-    draw->PathArcTo(disc, r, -half, half, 16);
-    draw->PathFillConvex(color);
-    draw->AddRect(ImVec2(at.x + line * 0.5f, top + line * 0.5f), ImVec2(at.x + s - line * 0.5f, top + s - line * 0.5f),
-                  color, 0.0f, line);
-    return s + out;
+    const float outer = h * 0.4f;
+    const float inner = outer * 0.42f;
+    const ImVec2 centre(at.x + outer, at.y + h * 0.5f + outer * 0.08f);
+    ImVec2 points[10];
+    for (int i = 0; i < 10; ++i) {
+        const float angle = -IM_PI * 0.5f + static_cast<float>(i) * IM_PI / 5.0f;
+        const float r = i % 2 == 0 ? outer : inner;
+        points[i] = ImVec2(centre.x + std::cos(angle) * r, centre.y + std::sin(angle) * r);
+    }
+    ImGui::GetWindowDrawList()->AddConcavePolyFilled(points, 10, color);
+    return outer * 2.0f;
 }
 
 float coverIconWidth()
 {
-    return std::round(ImGui::GetTextLineHeight() * 0.7f) * 1.42f;
+    return ImGui::GetTextLineHeight() * 0.8f;
 }
 
 void wrappedText(std::string_view text, float width, const ImVec4& color)
