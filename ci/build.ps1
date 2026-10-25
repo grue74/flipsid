@@ -17,8 +17,7 @@
 # C++ workload), vcvars64.bat sets up the environment in cmd.exe, and its variables are
 # copied into this process. vcvars also puts Visual Studio's cmake and ninja on PATH.
 #
-# The fetch script uses git@gitlab.com: URLs, and CI has no SSH key. Our mirrors are
-# public, so in CI ($env:CI set) git is told to use HTTPS for them instead.
+# The fetch script uses HTTPS by default, which needs no key: our mirrors are public.
 
 param(
     [string] $Preset = 'windows-release'
@@ -122,7 +121,6 @@ Invoke-Native git @('--version')
 # --- Externals ------------------------------------------------------------------------
 
 if ($env:CI) {
-    Invoke-Native git @('config', '--global', 'url.https://gitlab.com/.insteadOf', 'git@gitlab.com:')
     # SDL's and ImGui's deepest paths plus the runner's build directory get close to
     # Windows' 260-character limit.
     Invoke-Native git @('config', '--global', 'core.longpaths', 'true')

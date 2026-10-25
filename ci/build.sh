@@ -10,9 +10,7 @@
 # ctest-junit.xml (the test report GitLab shows in merge requests), both at the top of the
 # checkout.
 #
-# The fetch script uses git@gitlab.com: URLs, and CI has no SSH key. Our mirrors are
-# public, so in CI ($CI set) git is told to use HTTPS for them instead. Outside CI the git
-# config is left alone and the fetch uses your SSH access as usual.
+# The fetch script uses HTTPS by default, which needs no key: our mirrors are public.
 #
 # bash 3.2 compatible: macOS runners have no newer bash.
 
@@ -35,7 +33,6 @@ step() {
 # --- Externals ------------------------------------------------------------------------
 
 if [ -n "${CI:-}" ]; then
-    git config --global url."https://gitlab.com/".insteadOf "git@gitlab.com:"
     # A mirror that stops being public should fail the fetch, not wait for a password.
     export GIT_TERMINAL_PROMPT=0
 fi

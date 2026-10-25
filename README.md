@@ -73,7 +73,8 @@ Human-designed, agent-built, human-tested.
 ## Building a release
 
 Fetch the pinned libraries once (`lib/fetch_externals.sh`, or `lib\fetch_externals.cmd`
-on Windows), then run the release script for your platform:
+on Windows; over HTTPS, no account needed, or `--ssh` for SSH), then run the release
+script for your platform:
 
 ```sh
 scripts/release.sh          # macOS, Linux, and Windows from Git Bash or MSYS2

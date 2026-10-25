@@ -26,7 +26,8 @@ DESIGN section before starting a task.
   limit. Say what a change adds to the binary when it adds a dependency or a big feature.
 - **New dependencies need a reason**, and are discussed first. Prefer single-file or
   small C/C++ libraries. Libraries are **pinned git clones** in `lib/<name>/`, fetched by
-  `lib/fetch_externals.sh` / `.cmd` (keep both scripts in sync). The clones are
+  `lib/fetch_externals.sh` / `.cmd` (keep both scripts in sync; HTTPS by default, `--ssh`
+  and `--https` switch the scheme of every clone). The clones are
   git-ignored; the scripts and `lib/cmake/` are tracked. Repos come from the user's mirrors
   in `gitlab.com/dahliazone/pc/extlib`; if a library isn't mirrored or needs a newer
   version, clone it from upstream and tell the user to mirror it. Our build glue is one
