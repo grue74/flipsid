@@ -33,3 +33,6 @@ imgui.ini
 .idea/
 .env
 
+
+# Scratch notes
+temp-*.txt
