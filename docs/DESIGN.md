@@ -7460,6 +7460,16 @@ debug actions, screenshots read back):
   plain HTTP (§8.1; user decision, 2026-10-11), so there is no TLS in flipSID: HTTPS
   through the OS (WinHTTP, NSURLSession, libcurl at run time on Linux) was proposed and
   set aside until a host needs it.
+- **Plogue chipsynth C64 as an output** (#395, researched 2026-10-25, cut): not possible,
+  from its product page and manual v1.005. Its SID player runs only from its own window:
+  there's no command line, scripting, remote control or plugin parameter that loads a
+  tune. As a plugin it takes MIDI notes and CCs, not register writes. Its ASID (register
+  writes over MIDI) is output only, to TeensyROM or USBSID-Pico; ASID is also single-SID
+  with no cycle timing, so 2SID/3SID and digis would suffer anyway. It's closed source
+  and commercial, so each user would need a licence. Its accuracy (32 modelled chips,
+  6581/8580 R1–R5) is Plogue's claim, not independently measured (unverified); it could
+  still give reference recordings, as SOASC did. An ASID output of our own waits for a
+  user request.
 - **Unpacking HVSC** (§8.1, 2026-10-11): libarchive's 7z reader with liblzma, about
   160 KB per architecture. The LZMA SDK's small reader (91 KB) doesn't open HVSC's
   archives; miniz can't (no zip since #74); unrar's licence isn't GPL compatible.
