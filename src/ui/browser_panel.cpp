@@ -208,6 +208,18 @@ std::string firstLine(std::string_view text)
     return std::string(text.substr(0, text.find('\n')));
 }
 
+// The Year and Size cells (#375, #389) of a playlist's or Liked Songs' row; empty for an
+// entry outside the collection.
+void yearAndSize(const library::LibraryTune* t)
+{
+    if (ImGui::TableNextColumn() && t != nullptr) {
+        ImGui::TextUnformatted(yearText(t->released).c_str());
+    }
+    if (ImGui::TableNextColumn() && t != nullptr) {
+        ImGui::TextUnformatted(sizeText(t->bytes).c_str());
+    }
+}
+
 } // namespace
 
 std::string SubtuneName::full() const
@@ -1678,6 +1690,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
             ImGui::TextUnformatted(chip.c_str());
         }
     }
+    yearAndSize(t);
     if (playing) {
         ImGui::PopStyleColor(2);
     }
@@ -1806,6 +1819,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
             ImGui::TextUnformatted(chip.c_str());
         }
     }
+    yearAndSize(t);
     if (playing) {
         ImGui::PopStyleColor(2);
     }

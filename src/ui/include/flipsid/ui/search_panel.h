@@ -193,7 +193,9 @@ private:
     std::set<std::string, std::less<>> openTunes_;
     std::uint64_t openGeneration_ = 0;
     std::vector<DisplayRow> displayRows_;
-    const library::SearchResults* displayFor_ = nullptr;
+    // Held, not a raw pointer: while the query is empty the rows aren't rebuilt, and new
+    // results at a freed one's address passed for the old ones, out of range (a crash).
+    std::shared_ptr<const library::SearchResults> displayFor_;
     std::uint64_t displayGeneration_ = ~std::uint64_t{0};
     std::uint32_t selectedSubtune_ = 0; // a subtune row of selectedRow_'s tune; 0: the tune
 };

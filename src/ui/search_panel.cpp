@@ -853,8 +853,8 @@ void SearchPanel::moveSelection(std::ptrdiff_t delta, SelectionModel& selection)
 
 const std::vector<SearchPanel::DisplayRow>& SearchPanel::displayRows()
 {
-    if (displayFor_ != shown_.get() || displayGeneration_ != openGeneration_) {
-        displayFor_ = shown_.get();
+    if (displayFor_ != shown_ || displayGeneration_ != openGeneration_) {
+        displayFor_ = shown_;
         displayGeneration_ = openGeneration_;
         displayRows_.clear();
         if (shown_ && shown_->index) {
