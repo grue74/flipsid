@@ -60,25 +60,8 @@ target_link_libraries(flipsid PRIVATE
     ext::imgui
 )
 
-# The C64 ROMs (DESIGN §4.6): KERNAL, BASIC and CHARGEN, 20 KB, as files beside the app
-# rather than compiled in, so a distributor can leave them out. Used when Settings has no
-# ROM folder. macOS: in the bundle's Resources; elsewhere next to the executable.
-set(romFiles
-    "${PROJECT_SOURCE_DIR}/assets/roms/C64/kernal-901227-03.bin"
-    "${PROJECT_SOURCE_DIR}/assets/roms/C64/basic-901226-01.bin"
-    "${PROJECT_SOURCE_DIR}/assets/roms/C64/chargen-901225-01.bin")
-if(APPLE)
-    target_sources(flipsid PRIVATE ${romFiles})
-    set_source_files_properties(${romFiles} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/roms/C64)
-else()
-    add_custom_command(TARGET flipsid POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:flipsid>/roms/C64"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${romFiles} "$<TARGET_FILE_DIR:flipsid>/roms/C64"
-        VERBATIM)
-endif()
-
 # The built-in themes (DESIGN §5.8): a folder each in assets/themes/, with its theme.json
-# and fonts, shipped as files beside the app like the ROMs. macOS: Resources/themes/;
+# and fonts, shipped as files beside the app. macOS: Resources/themes/;
 # elsewhere themes/ next to the executable. Re-run CMake after adding a file.
 set(themeDir "${PROJECT_SOURCE_DIR}/assets/themes")
 file(GLOB_RECURSE themeFiles CONFIGURE_DEPENDS "${themeDir}/*")

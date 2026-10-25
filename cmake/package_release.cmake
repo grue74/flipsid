@@ -5,8 +5,8 @@
 #         [-DOUT_DIR=build/dist] [-DALLOW_DIRTY=ON] [-DPREVIEW=OFF] -P cmake/package_release.cmake
 #
 # PLATFORM names the zip and picks the layout: windows-x64 and linux-<arch> take
-# flipsid(.exe) with roms/ and themes/ beside it, macos-universal takes flipSID.app (they
-# are inside the bundle). The zip holds one folder, flipSID-<version>-<platform>/, with the
+# flipsid(.exe) with themes/ beside it, macos-universal takes flipSID.app (they are
+# inside the bundle). The zip holds one folder, flipSID-<version>-<platform>/, with the
 # app, README.txt (assets/dist/README.txt.in), COPYING.txt, licenses/ (the shipped libraries'
 # and fonts' own license files, and an index of them). Beside it, <version>-source.zip
 # (without the platform: it is the same for all) is the whole repo at the commit with every
@@ -128,7 +128,7 @@ if(PLATFORM MATCHES "^macos")
         message(FATAL_ERROR "package_release: no ${appDir}/flipSID.app: build the preset first")
     endif()
     file(COPY "${appDir}/flipSID.app" DESTINATION "${stage}")
-    # The build's signature seals the bundle only when the app links: a theme or ROM the
+    # The build's signature seals the bundle only when the app links: a theme the
     # build copied in later breaks the seal, and macOS calls a downloaded app with a
     # broken seal "damaged". Sealed again here, ad-hoc (no identity: DESIGN §2.2), and
     # checked. Signing keeps LC_UUID, so the .dSYM still matches.
@@ -142,7 +142,7 @@ if(PLATFORM MATCHES "^macos")
         message(FATAL_ERROR "package_release: signing flipSID.app failed\n${log}")
     endif()
     set(appName "flipSID.app")
-    set(appLine "  flipSID.app       the app, with the C64 ROMs and the themes inside it\n")
+    set(appLine "  flipSID.app       the app, with the themes inside it\n")
     set(contents "")
     set(newline LF)
 else()
@@ -157,16 +157,15 @@ else()
     if(NOT EXISTS "${exe}")
         message(FATAL_ERROR "package_release: no ${exe}: build the preset first")
     endif()
-    foreach(dir roms themes)
+    foreach(dir themes)
         if(NOT IS_DIRECTORY "${appDir}/${dir}")
             message(FATAL_ERROR "package_release: no ${appDir}/${dir}: the build copies it beside the app")
         endif()
     endforeach()
-    file(COPY "${exe}" "${appDir}/roms" "${appDir}/themes" DESTINATION "${stage}")
+    file(COPY "${exe}" "${appDir}/themes" DESTINATION "${stage}")
     set(appName "flipsid${exeSuffix}")
     contents_line(appLine "${appName}" "the app")
     string(JOIN "" contents
-        "  roms/C64/         the C64 KERNAL, BASIC and CHARGEN ROMs\n"
         "  themes/           the built-in themes, with their fonts and licenses\n")
 endif()
 string(APPEND contents
@@ -281,10 +280,7 @@ string(APPEND index
     "  resid-fp filter presets (sidplay2.ini's [Filter...] sections) come from\n"
     "  Antti Lankila's GPL-2.0 sidplay-residfp project. The curves were measured by\n"
     "  Antti Lankila, Grue, KruLLo, Lord Nightmare, Nata, Trurl and ZrX on their own\n"
-    "  chips; the chip presets carry their names.\n"
-    "\n"
-    "  The C64 ROMs (KERNAL, BASIC, CHARGEN) are copyrighted and shipped as separate\n"
-    "  files, as VICE does; they can be left out.\n")
+    "  chips; the chip presets carry their names.\n")
 write_text("${stage}/licenses/README.txt" "${index}")
 
 # --- README.txt and the source ---------------------------------------------------------

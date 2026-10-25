@@ -71,9 +71,8 @@ std::string romStatusText(const C64Roms* roms, std::string_view directory,
                           std::string_view bundled)
 {
     if (directory.empty() && bundled.empty()) {
-        return "Not set, and flipSID's own ROMs were left out of this installation. "
-               "libsidplayfp's minimal KERNAL stands in, which plays nearly everything, but "
-               "BASIC tunes need the real ROMs and won't play.";
+        return "Not set. libsidplayfp's minimal KERNAL stands in, which plays nearly "
+               "everything, but BASIC tunes need the real ROMs (e.g. VICE's) and won't play.";
     }
     if (directory.empty()) {
         return "Not set: flipSID's own KERNAL, BASIC and CHARGEN are used (" +
@@ -250,7 +249,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         const PathStatus roms{romStatusText(status.roms, settings.romDirectory, status.bundledRoms),
                               noneAtAll || (!settings.romDirectory.empty() && read && !status.roms->any())};
         any |= pathRow("ROM folder", SettingsPath::Roms, settings.romDirectory,
-                       "flipSID's own, or a folder of yours, e.g. VICE's", roms,
+                       "A folder with the C64 ROMs, e.g. VICE's", roms,
                        changed.romDirectory, edits);
         ImGui::EndTable();
     }

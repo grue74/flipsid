@@ -3367,21 +3367,18 @@ One binary file for the configured collection root **[PROPOSED]**:
 ### 4.6 C64 ROMs
 
 libsidplayfp plays most tunes without the C64 KERNAL, BASIC and CHARGEN ROMs, but BASIC
-RSIDs and a few other tunes need them. Until 2026-10-06 they were **never bundled**, as
-they're copyrighted. **Changed (user decision, 2026-10-06, #233)**: flipSID ships them,
-as VICE does, as **separate files beside the app**, not compiled in, so a distributor
-(e.g. Debian) can leave them out: `Contents/Resources/roms/C64/` on macOS, `roms\C64\`
-beside the exe on Windows (and in a build tree), `share/flipsid/roms/C64/` in a Linux
-installation. They're used when Settings has no ROM folder; a folder of the user's wins.
-Built (#233) **[PROPOSED]**:
-- The three images (VICE's `kernal-901227-03.bin`, `basic-901226-01.bin`,
-  `chargen-901225-01.bin`, 20 KB) are committed in `assets/roms/C64/` (user decision; the
-  rest of a VICE set stays out). The build copies them into the bundle's Resources, or
-  next to the executable.
+RSIDs and a few other tunes need them. They're copyrighted, so **flipSID doesn't ship
+them**, and neither the repository nor its history has them (user decision 2026-10-25,
+reversing the 2026-10-06 one, #233, that shipped them beside the app). The user sets a
+ROM folder in Settings, e.g. VICE's. **Planned**: download them from VICE's release on
+request (#388). Kept from #233: ROMs placed beside the app (a distribution's, or a
+future download's) are still found and used when Settings has no folder:
+`Contents/Resources/roms/C64/` on macOS, `roms\C64\` beside the exe on Windows,
+`share/flipsid/roms/C64/` in a Linux installation; a folder of the user's wins.
 - At startup the app looks in `SDL_GetBasePath()`'s `roms/`, then `../share/flipsid/roms`
   (`findBundledRoms()`, unit-tested), and logs what it found. Settings' ROM row says
-  "Not set: flipSID's own … are used (path)", or, when they were left out, that BASIC
-  tunes won't play, in red. Debug builds: `FLIPSID_BUNDLED_ROMS=<dir>` looks there
+  "Not set: flipSID's own … are used (path)" when there are some, else, in red, that
+  BASIC tunes won't play. Debug builds: `FLIPSID_BUNDLED_ROMS=<dir>` looks there
   instead, and an empty value tests an installation without them.
 - **A BASIC tune without the BASIC and KERNAL ROMs doesn't start** (the user's call: it
   ran into libsidplayfp's empty BASIC area, "Illegal instruction $12 at $A872", or played

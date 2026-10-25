@@ -36,3 +36,6 @@ imgui.ini
 
 # Scratch notes
 temp-*.txt
+
+# C64 ROMs are copyrighted: never in the repository (DESIGN §4.6)
+/assets/roms/

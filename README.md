@@ -93,7 +93,7 @@ with `cmake/package_release.cmake` into `build/dist/`:
 | Linux | `release` | `flipSID-<version>-linux-<arch>.zip` |
 
 A build of any commit but the tag `v<version>` gets `-g<commit>` in its name. Beside each
-zip is a `.sha256` file. The zip holds one folder with the app (with `roms/` and
+zip is a `.sha256` file. The zip holds one folder with the app (with
 `themes/` beside it, or inside `flipSID.app`), `README.txt` (from
 [`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `COPYING.txt`, `licenses/`
 (the shipped libraries' and fonts' licenses, with an index). Until the first public

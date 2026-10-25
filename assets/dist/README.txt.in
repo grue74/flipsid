@@ -73,10 +73,10 @@ What is in this package
 @FLIPSID_CONTENTS@
 
 
-The C64 ROMs (KERNAL, BASIC and CHARGEN) are copyrighted. flipSID ships
-them as separate files, as VICE does, so they can be left out: most
-tunes play without them, BASIC tunes and a few others don't. A ROM
-folder of your own can be set in Settings instead.
+The C64 ROMs (KERNAL, BASIC and CHARGEN) are copyrighted and not
+included. Most tunes play without them; BASIC tunes and a few others
+don't. To play those, set a folder with the ROMs in Settings > C64 ROMs,
+for example the ROM folder of an installed VICE.
 
 
 Where flipSID keeps its files

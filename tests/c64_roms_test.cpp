@@ -317,10 +317,6 @@ TEST_CASE("C64 ROMs: flipSID's own are found beside the app, or not at all")
     CHECK(findBundledRoms({}).empty());
     CHECK(findBundledRoms({"", empty, utf8(dir / "missing")}).empty());
     CHECK(findBundledRoms({empty, own}) == own);
-    // The repository's own set, which the build copies beside the app.
-    CHECK(findBundledRoms({std::string(FLIPSID_SOURCE_DIR) + "/assets/roms"}) ==
-          std::string(FLIPSID_SOURCE_DIR) + "/assets/roms");
-    CHECK(loadC64Roms(std::string(FLIPSID_SOURCE_DIR) + "/assets/roms").problems.empty());
 }
 
 TEST_CASE("C64 ROMs: VICE's C64 ROMs are found and recognised" * doctest::test_suite("hvsc"))
