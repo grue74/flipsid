@@ -1054,6 +1054,14 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         const bool advancedOpen = ImGui::CollapsingHeader("Advanced");
         itemTooltip("What the chip preset is made of. Changing a value here makes the preset "
                     "Custom.");
+        if (advancedOpen) {
+            // Said plainly (user decision 2026-10-25): what these do isn't settled yet.
+            ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+            ImGui::TextWrapped("Experimental: these values reach into the engines' models. They "
+                               "may not work as expected or as described here, and the curves and "
+                               "numbers shown for them may be off.");
+            ImGui::PopStyleColor();
+        }
         if ((advancedOpen || committing) && beginDetailsTable("advanced", labels)) {
             // Per profile: a field being typed in when the panel follows another profile is
             // dropped, not applied to that one.

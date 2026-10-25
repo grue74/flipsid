@@ -1238,7 +1238,10 @@ every preset fits, and the tests render every corner finite and audible):
   1600–1800; at FC 256–512 the 1.45 MΩ base resistance keeps it near 0.71–0.76 × even at
   full scale. This is the sound the user and Grue approved, so the engine stays as it is;
   the read-out shows what plays, and the #248 graphs have to tell the two apart. Whether to
-  offer a corrected fit is in #245. Scripts and data: the session scratchpad, not in the
+  offer a corrected fit is in #245. Grue (2026-10-25) heard the difference and expects a
+  measured chip's preset to match its measurement: a variant that does, to A/B before
+  deciding the default, is #410. The Engine panel's Advanced section says its values are
+  experimental (user decision 2026-10-25). Scripts and data: the session scratchpad, not in the
   repo.
 - **Not the filter, but found while measuring:** resid-fp's external filter keeps its
   high-pass state in float; the silent voices' DC (3 × 0x800 × 0xff) puts it near 1.6e6,
