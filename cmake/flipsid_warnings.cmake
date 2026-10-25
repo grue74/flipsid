@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # flipsid::warnings: the strict warning set for flipSID's own targets.
 #
 # Link it PRIVATE (flipsid_configure_target() does) and never to third-party targets:

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # miniaudio (public domain or MIT-0) from lib/miniaudio (0.11.25): audio output and
 # capture devices, device enumeration, and the data converter/resampler (DESIGN §2.1).
 

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # core/settings: the settings file (settings.json in the settings directory, DESIGN §4.5)
 # and thin helpers over yyjson, which profiles and playlists will use too. The atomic file
 # replacement it writes with is core/common's. No SDL: the app passes the directory in.

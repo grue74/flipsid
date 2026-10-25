@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+
 /* config.h for libusb 1.0.30, written by hand for flipSID (lib/cmake/libusb).
  *
  * Upstream's configure writes one config.h per host. This one picks the platform per

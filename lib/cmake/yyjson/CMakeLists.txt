@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # yyjson (MIT) from lib/yyjson (0.13.0): JSON for settings, profiles and playlists.
 #
 # Built with its defaults. The optional parts (incremental reader, JSON Pointer/Patch)

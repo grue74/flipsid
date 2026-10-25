@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # flipsid::common: building blocks shared by the modules (DESIGN §3): the lock-free
 # SpscQueue, AudioRing and TripleBuffer, and file_io's whole-file reads and atomic
 # replacement (settings, the library's index cache). No dependencies beyond the standard

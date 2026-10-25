@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Packages a built release preset as the zip a user downloads (DESIGN §2.2, "Release
 # packages"). Run in script mode after the build, from scripts/release.sh or .ps1:
 #

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # ultimate: control of Ultimate-II+ cartridges and Ultimate 64 boards over their REST API
 # (DESIGN §7.1). Plain HTTP/1.1 over the OS's sockets, no TLS: the devices sit on the LAN
 # and only speak HTTP. No SDL, ImGui or UI.

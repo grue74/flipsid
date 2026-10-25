@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # hvsc: getting HVSC onto the disk (DESIGN §8.1). `download` fetches a release over plain
 # HTTP with ultimate's client (resumable), `unpack` turns its 7z archive into a folder
 # through libarchive's 7z reader, `install` puts that folder in place of the collection

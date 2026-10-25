@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # flipsid_embed_files(): compiles binary files (the UI fonts, DESIGN §5.5) into a target
 # as byte arrays, so the app finds them without any runtime file lookup.
 #

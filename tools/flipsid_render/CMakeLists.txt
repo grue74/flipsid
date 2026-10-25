@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # flipsid-render: renders a tune to WAV offline through the player's sessions and measures
 # its EBU R128 loudness (DESIGN §2.4: A/B listening). A developer tool: built by default
 # so it keeps compiling, never installed or shipped.

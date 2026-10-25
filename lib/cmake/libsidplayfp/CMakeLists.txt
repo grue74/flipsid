@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # libsidplayfp (GPL-2.0-or-later) from lib/libsidplayfp (v3.1.1): the C64 emulation
 # (CPU, CIA, VIC-II, PLA), tune loaders and player, with the reSIDfp builder on top of
 # ext::residfp.

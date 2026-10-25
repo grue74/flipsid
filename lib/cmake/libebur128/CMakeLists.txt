@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # libebur128 (MIT) from lib/libebur128 (v1.2.6): EBU R128 loudness and true peak, for
 # auto-normalize and recording level checks.
 

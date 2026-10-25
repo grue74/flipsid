@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Checks for the external libraries that lib/fetch_externals.sh clones under lib/.
 #
 # The clones are git-ignored, so a fresh checkout has none of them. Failing early with

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # SDL3 (zlib license), built static from lib/SDL3 (release-3.4.16).
 #
 # We use SDL for the window, events, OpenGL context, file dialogs, tray, clipboard and

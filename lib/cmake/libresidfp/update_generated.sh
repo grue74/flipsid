@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Refresh generated/ from a libresidfp release: the headers that `configure` makes from
 # the .in templates, with flipSID's fixed choices filled in.

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Renders the A/B listening set for picking flipSID's default engine (DESIGN §2.4): a few
 # well-known HVSC tunes, each with reSIDfp and with classic reSID (resample, default

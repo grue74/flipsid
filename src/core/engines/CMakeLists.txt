@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # core/engines: the SID emulation engines (DESIGN §2.4). EngineSettings, the factory that
 # turns them into a libsidplayfp builder and SidConfig, and our builder for classic reSID
 # 1.0, which libsidplayfp 3.x no longer has, and for Lankila's original resid-fp

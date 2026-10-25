@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # flipSID's modules, each a static library with a narrow interface (DESIGN §2.3, §3):
 #
 #   core/common        lock-free queue, audio ring and triple buffer

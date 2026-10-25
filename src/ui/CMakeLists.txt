@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # ui: ImGui panels, fonts and theme, and the frame scheduling of the event-driven UI.
 # ImGui only: the SDL window, GL context and event loop live in the app, which also carries
 # out what the panels ask for on the player.

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Build settings shared by flipSID's own targets, and the size discipline for shipped
 # executables (DESIGN §2: under 5 MB per platform, excluding HVSC).
 

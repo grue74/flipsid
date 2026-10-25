@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # libresidfp (GPL-2.0-or-later) from lib/libresidfp (v1.2.2): reSIDfp, the SID chip
 # emulation behind libsidplayfp 3.x, which moved it into this separate library.
 #

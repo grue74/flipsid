@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # player_probe: a manual check of the Player on a real device (plays a tune, seeks, switches
 # engines, prints snapshots) and a benchmark of seeks on real tunes (--bench). Not a CTest
 # entry, since it needs tunes and makes sound. Built together with the tests so it keeps

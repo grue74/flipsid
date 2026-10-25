@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Stops early on a toolchain too old for our C++20, rather than with missing-header
 # errors halfway through the build. CMake accepts cxx_std_20 on GCC 9 (-std=c++2a), but
 # <span> and <numbers> first shipped in libstdc++ 10.

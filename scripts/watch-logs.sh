@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Follow flipSID's log live. macOS, Linux, and Windows from Git Bash or MSYS2
 # (scripts/watch-logs.ps1 does the same from PowerShell).

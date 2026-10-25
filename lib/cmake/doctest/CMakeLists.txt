@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # doctest (MIT) from lib/doctest (v2.5.2), header-only. Include it as
 # <doctest/doctest.h>; tests/test_main.cpp provides main().
 

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # core/sidout: SID register writes for hardware that the host drives with cycle-stamped
 # writes (DESIGN §7.3). For now the device-independent pieces the bring-up tools need:
 # DeviceOp, our own silence and reset sequences, the clock adapter (tempo, pitch, the write

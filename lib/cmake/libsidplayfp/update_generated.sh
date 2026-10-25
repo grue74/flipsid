@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Refresh generated/ from a libsidplayfp release tarball: the 6502 driver binaries that
 # the tarball ships prebuilt (so we don't need xa65), and the headers `configure` makes.

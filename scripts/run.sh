@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Build flipSID and (re)launch it in one go. macOS, Linux, and Windows from Git Bash or
 # MSYS2 (scripts/run.ps1 does the same from PowerShell).

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # core/library: the tune library (DESIGN §3): PSID/RSID headers and the HVSC MD5 that
 # identifies tunes (§4.1), HVSC's song length database (§4.3), STIL.txt and BUGlist.txt,
 # the collection's scan and its index cache, the index and its search (§5.4), and the

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # flipsid::version: a generated <flipsid/version.h> carrying project(VERSION), so a
 # version bump only touches the top-level CMakeLists.txt.
 

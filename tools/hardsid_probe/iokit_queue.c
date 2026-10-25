@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+//
 // iokit_queue: what do pkgCount and the two cursors of a HardSID 4U's status mean?
 //
 // A bring-up experiment like iokit_stage.c (same journal, same build line with this file's

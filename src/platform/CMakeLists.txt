@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # platform: what the operating system has to be asked for by name. For now the power side
 # (DESIGN §7.3, "Failures as built"): a notice before the computer sleeps and after it
 # woke, and a hold against App Nap and idle sleep while SID hardware plays. macOS has an

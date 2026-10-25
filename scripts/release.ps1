@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Build, test and package a flipSID release on Windows, from Windows PowerShell 5.1 or
 # PowerShell 7 (scripts/release.sh does the same from Git Bash / MSYS2, macOS and Linux).
 #

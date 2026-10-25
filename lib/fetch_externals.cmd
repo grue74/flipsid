@@ -1,4 +1,7 @@
 @echo off
+REM SPDX-License-Identifier: GPL-2.0-or-later
+REM SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+REM
 REM Fetch or verify flipSID's external dependencies under lib/.
 REM   fetch_externals.cmd            clone missing repos and move existing ones to their pinned ref
 REM   fetch_externals.cmd --ssh      the same over SSH (git@gitlab.com:...) instead of HTTPS. HTTPS

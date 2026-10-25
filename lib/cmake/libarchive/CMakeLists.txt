@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # libarchive (BSD-2-Clause) from lib/libarchive (v3.8.9): reads HVSC's 7z releases
 # (DESIGN §8.1). We call its 7z reader and nothing else, so the linker leaves out the
 # other formats, the filters and everything that writes.

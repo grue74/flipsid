@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Antti Lankila's original resid-fp (GPL-2.0-or-later), the one libsidplayfp 0.1.1 bundles
 # in builders/residfp-builder/residfp/, from lib/residfp-2011 (a second clone of the
 # libsidplayfp mirror, at tag 0.1.1). It's Engine::Lankila (DESIGN §2.4); our builder for

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # The CI build on Windows: sets up the MSVC developer environment, fetches the externals,
 # configures, builds and tests one CMake preset, then copies what we ship into dist\ for
 # the job's artifacts. ci/build.sh does the same on Linux and macOS.

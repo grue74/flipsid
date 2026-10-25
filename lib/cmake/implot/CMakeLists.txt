@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # ImPlot (MIT), from lib/implot: the filter curve graphs (DESIGN §5, #248). Built against
 # our ImGui (ext::imgui), whose configuration it has to share.
 #

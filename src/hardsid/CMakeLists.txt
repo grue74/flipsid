@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # hardsid: the HardSID 4U driver (DESIGN §7.3). `protocol` is the wire format (constants,
 # package encoder, status parser) with no I/O; `transport` is the thin USB seam; `device`
 # is the open sequence, the fill rule and the failure rules over that seam; `sid_device` is

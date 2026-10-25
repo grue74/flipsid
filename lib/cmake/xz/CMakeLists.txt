@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # liblzma (0BSD) from lib/xz (v5.8.4): the LZMA decoder that libarchive's 7z reader needs
 # to unpack HVSC's releases (DESIGN §8.1). Only liblzma is built, none of xz's tools.
 #

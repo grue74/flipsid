@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+//
 // iokit_stage: a staged, journalled walk through opening a HardSID 4U with IOKit directly.
 //
 // Why this exists: on macOS 26.6.2 libusb's interface claim panicked the kernel inside

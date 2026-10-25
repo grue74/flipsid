@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # hardsid_play: plays a .sid file on a HardSID 4U (DESIGN §7.3): libsidplayfp's emulated
 # C64, the write tee, core/sidout's clock adapter and sequences, and the hardsid driver, on
 # one thread. The stepping stone before the player's SID-out service. Not a CTest entry: it

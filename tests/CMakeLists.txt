@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Unit tests (doctest + trompeloeil). They must not need HVSC; tests that use the local
 # C64Music/ copy skip themselves when it's missing (CLAUDE.md).
 

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # core/profiles: SID profiles, the ready-made ones and profiles.json (DESIGN §4.2, §4.5).
 # resolve.h picks a tune's profile and clock (#150). No SDL: the app passes the directory in.
 

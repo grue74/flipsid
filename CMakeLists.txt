@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # flipSID: a small, fast, cross-platform C64 SID player. See docs/DESIGN.md §2.2.
 #
 # Target-based throughout: no global compile flags or include_directories(). Third-party

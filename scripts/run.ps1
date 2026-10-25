@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Build flipSID and (re)launch it in one go, from Windows PowerShell 5.1 or PowerShell 7
 # (scripts/run.sh does the same from Git Bash / MSYS2, macOS and Linux).
 #

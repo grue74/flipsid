@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Installs what the Linux CI job needs on the Ubuntu 20.04 baseline (DESIGN §2.2: distros
 # from ~2020, GCC 10). Runs as root in the job's ubuntu:20.04 container.

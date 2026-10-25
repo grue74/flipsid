@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # flipsid::output: audio output through miniaudio (DESIGN §2.1, §3). The device callback
 # pulls from an AudioRing that the player's render thread fills.
 

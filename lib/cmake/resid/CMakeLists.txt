@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Classic reSID 1.0 (GPL-2.0-or-later) from lib/resid: Dag Lem's MOS6581/8580 emulation as
 # VICE maintains it, pinned to the commit libsidplayfp 2.16.1 bundles. libsidplayfp 3.x
 # dropped its reSID builder; ours lives in src/core/engines (DESIGN §2.4).

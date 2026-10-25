@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # The flipSID player.
 #
 # macOS: an app bundle, flipSID.app. The bundle's Info.plist is what makes it a proper

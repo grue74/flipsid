@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+
 /*
  * config.h for libsidplayfp, hand-written for flipSID in place of what `configure` makes
  * from src/config.h.in. One file serves every target (Windows MSVC and MinGW, macOS

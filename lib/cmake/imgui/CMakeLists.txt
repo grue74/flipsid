@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # Dear ImGui (MIT), docking branch, from lib/ocornut-imgui (v1.92.9b-docking), with the
 # SDL3 platform backend and the OpenGL 3 renderer backend.
 #

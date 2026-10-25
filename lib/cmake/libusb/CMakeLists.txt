@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+#
 # libusb (LGPL-2.1-or-later) from lib/libusb (v1.0.30): USB access for SID devices, first
 # the HardSID 4U (DESIGN §7.3). Linked statically; the licence notice comes with #243.
 #

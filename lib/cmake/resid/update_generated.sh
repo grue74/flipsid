@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 #
 # Refresh generated/siddefs.h from the pinned reSID clone: the header reSID's `configure`
 # makes from siddefs.h.in, with flipSID's fixed choices filled in.
