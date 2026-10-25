@@ -3862,7 +3862,8 @@ Keys **[PROPOSED]**:
   selected tune in the Browser and brings it to the front (Show ▸ In Browser has it too);
   pressed in the Browser, it goes back to Search, selecting the same tune when its results
   have it (user decision 2026-10-25; `MainWindow::toggleBrowserSearch()`, debug action
-  `togglebrowser`).
+  `togglebrowser`). Going back to where the jump came from instead (a playlist tab, else
+  Search) is #411 **[PROPOSED]**, undecided.
   A "more by this composer" item wasn't added: the Show menu has it; the menus are to be
   rethought later. `BrowserPanel::follow()`; debug action `browserfront`.
 - It shows scan progress, problems, "from Songlengths.md5 only", and a first-run hint with
