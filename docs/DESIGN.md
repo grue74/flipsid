@@ -2721,6 +2721,13 @@ Asked for by the user; the details below are **[PROPOSED]**.
   place the line shows (songs liked already move there too), and a drop on the rest of
   the panel likes them at the top (the newest; songs liked already stay where they
   are). `LikedSongs::likeAll()`; debug action `addtoplaylist:<path>[#n][@row]`.
+  - **Copy or move shown while dragging** (#391, user request 2026-10-25, not built):
+    the drag's tooltip says whether a drop will copy or move ("Copy to …", "Move to …"),
+    changing as Shift is pressed; today nothing shows it, so the Shift move isn't found.
+    Liked Songs as source and target to be checked too.
+  - **Scrolling while dragging** (#390, user request 2026-10-25, not built): a list
+    (Browser, Search, playlists) scrolls when a drag is held near its top or bottom edge,
+    faster nearer the edge, so a target out of view can be reached.
 - **Playing** follows the playlist an entry was started from, whatever tab is in front;
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
   Removing the playing entry lets the playlist go on after it (#373).
