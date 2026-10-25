@@ -106,14 +106,25 @@ void drawFirstRun(Commands& commands)
 // with an ellipsis. The background channel spans the row (the node spans all columns):
 // clipped to the column, or a long STIL name runs over the Author. Returns whether it was
 // cut.
-bool subtuneAfterName(float x, float y, float columnRight, const std::string& label)
+} // namespace
+
+namespace {
+
+// A playlist's or Liked Songs' subtune label after the name, dim; with `cover`, the cover
+// icon after it (#376), with room kept for it.
+bool subtuneAfterName(float x, float y, float columnRight, const std::string& label, bool cover)
 {
     ImGui::TablePushBackgroundChannel();
     ImDrawList* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(ImVec2(x, y), ImVec2(columnRight, y + ImGui::GetTextLineHeight()), true);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    const bool cut = widgets::cutLine(ImVec2(x, y), columnRight, label);
+    const float iconRoom = cover ? widgets::coverIconWidth() + ImGui::GetStyle().ItemInnerSpacing.x : 0.0f;
+    float end = x;
+    const bool cut = widgets::cutLine(ImVec2(x, y), columnRight - iconRoom, label, {}, &end);
     ImGui::PopStyleColor();
+    if (cover) {
+        coverMark(end + ImGui::GetStyle().ItemInnerSpacing.x, y, columnRight, {});
+    }
     draw->PopClipRect();
     ImGui::TablePopBackgroundChannel();
     return cut;
@@ -1543,11 +1554,17 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
         const SubtuneLabel label = subtuneLabelOf(&index, e.md5, e.hvscPath, e.subtune);
         const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
                         std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) + ImGui::GetStyle().ItemSpacing.x;
-        if (subtuneAfterName(x, start.y, columnRight, label.line()) || !label.tip(false).empty()) {
+        if (subtuneAfterName(x, start.y, columnRight, label.line(), library_->markCovers && label.cover) ||
+            !label.tip(false).empty()) {
             if (ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()))) {
                 ImGui::SetTooltip("%s %s", name.c_str(), label.full.c_str());
             }
         }
+    } else if (library_->markCovers && t != nullptr && t->songs <= 1 && coverCount(index, *t) != 0) {
+        // A whole tune of one song, as Search marks it.
+        coverMark(start.x + ImGui::GetTreeNodeToLabelSpacing() + std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) +
+                      ImGui::GetStyle().ItemInnerSpacing.x,
+                  start.y, columnRight, {});
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         clicked = r;
@@ -1775,7 +1792,8 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
         const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
                         std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) +
                         ImGui::GetStyle().ItemSpacing.x;
-        if (subtuneAfterName(x, start.y, columnRight, label.line()) || !label.tip(false).empty()) {
+        if (subtuneAfterName(x, start.y, columnRight, label.line(), library_->markCovers && label.cover) ||
+            !label.tip(false).empty()) {
             if (ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()))) {
                 ImGui::SetTooltip("%s %s", name.c_str(), label.full.c_str());
             }

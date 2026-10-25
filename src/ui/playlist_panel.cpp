@@ -1674,6 +1674,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                         widgets::drawMarkerDot(start.x, gutter, start.y, *color);
                     }
                     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter);
+                    const float titleRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
                     if (t == nullptr) {
                         widgets::textDim(title);
                         ImGui::SetItemTooltip("Not in the collection%s%s",
@@ -1685,15 +1686,31 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     if (entry.subtune != 0) {
                         // The subtune after the title (and its STIL name), dim, as in
                         // Liked Songs; the whole line in a tooltip when the column cuts it.
+                        // A cover's icon after it (#376), with room kept for it.
                         const SubtuneLabel label =
                             subtuneLabelOf(index, entry.md5, entry.hvscPath, entry.subtune);
                         ImGui::SameLine();
+                        const bool coverIcon = library.markCovers && label.cover;
+                        const float iconRoom =
+                            coverIcon ? widgets::coverIconWidth() + ImGui::GetStyle().ItemInnerSpacing.x : 0.0f;
+                        const ImVec2 at = ImGui::GetCursorScreenPos();
+                        float end = at.x;
                         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                        const bool cut = widgets::cutText(label.line());
+                        const bool cut =
+                            widgets::cutLine(ImVec2(at.x, at.y + ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset),
+                                             titleRight - iconRoom, label.line(), {}, &end);
                         ImGui::PopStyleColor();
+                        if (coverIcon) {
+                            coverMark(end + ImGui::GetStyle().ItemInnerSpacing.x, at.y, titleRight, {});
+                        }
+                        ImGui::Dummy(ImVec2(std::max(end - at.x, 0.0f), ImGui::GetTextLineHeight()));
                         if (!label.tip(cut).empty()) {
                             ImGui::SetItemTooltip("%s %s", title.c_str(), label.full.c_str());
                         }
+                    } else if (library.markCovers && t != nullptr && t->songs <= 1 && coverCount(*index, *t) != 0) {
+                        // A whole tune of one song, as Search marks it.
+                        coverMark(ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemInnerSpacing.x,
+                                  ImGui::GetItemRectMin().y, titleRight, {});
                     }
 
                     if (ImGui::TableNextColumn()) {

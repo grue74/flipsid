@@ -1539,6 +1539,11 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
       1/20 of the target position with reSIDfp (60 s ≈ 3 s), 1/30 with reSID. A test's
       reSID seek 0:06 → 0:07 took 72 ms, back to 0:05 433 ms (Release, under load); a
       Debug 1:01 → 1:00 took 15.7 s.
+    - **Fast, inexact rewind** (#397, user request 2026-10-25, not built): an option, off
+      by default (a menu and Settings), that skips the full emulation up to N seconds
+      before the target and emulates exactly only the last N (Settings, 0 s or more,
+      default 5 s). **[OPEN]** how cheap the skipped part can be, and whether long
+      forward seeks use it too.
     - A seek past the subtune's length ends it at once, as reaching the end does (§4.3).
     - A load that fails and cuts a lent seek short brings the tune back at the seek's
       target; a tune that jams while fast-forwarding stops, as a jam while playing does
@@ -2533,7 +2538,9 @@ subtune**. **[PROPOSED]**
   - **A cover icon**: a small filled star, dim (user decisions 2026-10-25: a "2 covers"
     text tag was too long, then a record in its sleeve didn't read at that size). After a
     subtune row that's a cover (STIL has a TITLE for it), and after the row of a tune whose
-    only subtune is one (with "A cover: …" as its tooltip), in the Browser and Search; and
+    only subtune is one (with "A cover: …" as its tooltip), in the Browser and Search,
+    and on playlist and Liked Songs entries, in their tabs and in the Browser (user
+    request 2026-10-25); and
     after "Subtune 3" in Tune Info's STIL, so the star's meaning shows. A cut row keeps
     room for it. A tune with several subtunes has none on its own row. Settings ▸ Display
     ▸ **Mark covers in the lists** (`ui.markCovers`, default on) turns it off.
