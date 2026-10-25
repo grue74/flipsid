@@ -306,7 +306,7 @@ SearchCommands SearchPanel::draw(bool* open, const LibraryView& library, const P
         }
     }
 
-    if (focusRequested_) {
+    if (focusRequested_ || std::exchange(frontRequested_, false)) {
         ImGui::SetNextWindowFocus();
     }
     if (ImGui::Begin(searchPanelName, open)) {
@@ -1088,6 +1088,17 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
     }
 
     const bool current = shown_ && shown_->index && !queryIsEmpty(query_);
+    if (tuneRequested_) {
+        if (current) {
+            for (std::size_t hit = 0; hit < shown_->hits.size(); ++hit) {
+                if (shown_->index->tune(shown_->hits[hit].tune).md5 == *tuneRequested_) {
+                    rowRequested_ = hit;
+                    break;
+                }
+            }
+        }
+        tuneRequested_.reset();
+    }
     if (rowRequested_) {
         if (current) {
             select(*rowRequested_, selection);

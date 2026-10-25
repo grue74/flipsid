@@ -2617,8 +2617,11 @@ subtune**. **[PROPOSED]**
 - **What was added shows** (#409, Grue's feedback 2026-10-25): entries added to the
   playlist in the front tab (a drop, the Add menus, dropped files, a copy or move from
   another playlist) are selected and the list scrolls to the last of them, so building a
-  list by dropping tunes after the others shows each result. Another tab's additions
-  leave its view alone (`PlaylistPanel::showAdded()`). Scrolling while dragging is #390.
+  list by dropping tunes after the others shows each result. The list scrolls just enough
+  for the newest to be on screen (user rule 2026-10-25): in a playlist it comes in at the
+  bottom row; in Liked Songs, where the newest go on top, at the top row (likes added by
+  a drop or a menu, `App::applyLikes()`). Another tab's additions leave its view alone
+  (`PlaylistPanel::showAdded()`). Scrolling while dragging is #390.
 - **No duplicates** (#402, user request 2026-10-25): "No duplicates in a playlist"
   (`playback.noDuplicates`, on by default, Settings ▸ Playback ▸ Playlists). Adding a
   song (the same tune and subtune) a playlist has already does nothing for it, by any
@@ -3854,7 +3857,10 @@ Keys **[PROPOSED]**:
   next one, unless the Browser was used in between; a tune the Browser's filter hides
   isn't followed. Browser Follows Playback (`ui.browserFollowsPlayback`, default off)
   does the same for each tune that starts playing (HVSC's copy). **Cmd/Ctrl+B** shows the
-  selected tune in the Browser and brings it to the front (Show ▸ In Browser has it too).
+  selected tune in the Browser and brings it to the front (Show ▸ In Browser has it too);
+  pressed in the Browser, it goes back to Search, selecting the same tune when its results
+  have it (user decision 2026-10-25; `MainWindow::toggleBrowserSearch()`, debug action
+  `togglebrowser`).
   A "more by this composer" item wasn't added: the Show menu has it; the menus are to be
   rethought later. `BrowserPanel::follow()`; debug action `browserfront`.
 - It shows scan progress, problems, "from Songlengths.md5 only", and a first-run hint with

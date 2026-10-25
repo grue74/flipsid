@@ -105,6 +105,13 @@ public:
     // Every copy of a tune, or one per MD5 (#370); the Show Duplicates checkbox.
     void setDuplicates(bool duplicates) { query_.duplicates = duplicates; }
     void selectRow(std::size_t row);
+    // To the front, with the tune of this MD5 selected when the results have it
+    // (Cmd/Ctrl+B from the Browser, #407); the text field doesn't take the keys.
+    void showTune(const library::Md5& md5)
+    {
+        frontRequested_ = true;
+        tuneRequested_ = md5;
+    }
     void playSelected(); // as Enter does
     void openFilters();  // the Filters popup
 
@@ -152,6 +159,8 @@ private:
     bool tableSettingsChecked_ = false;
     std::optional<library::SearchSort> sortRequested_;
     std::optional<std::size_t> rowRequested_;
+    bool frontRequested_ = false;              // showTune()
+    std::optional<library::Md5> tuneRequested_;
     bool playRequested_ = false;
     bool filtersRequested_ = false;
 

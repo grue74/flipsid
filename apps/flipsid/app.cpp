@@ -1879,6 +1879,11 @@ void App::runDebugAction()
         } else {
             logWarn("debug action: no column %.*s", static_cast<int>(spec.size()), spec.data());
         }
+    } else if (action == "togglebrowser") {
+        // What Cmd/Ctrl+B does (#407).
+        const ui::LibraryView view = libraryView();
+        mainWindow_.toggleBrowserSearch(view);
+        scheduler_.requestFrame();
     } else if (action == "browserfront") {
         // The Browser's tab to the front as a click on it would, to see what it followed.
         mainWindow_.browserPanel().toFront();

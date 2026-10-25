@@ -508,6 +508,22 @@ void MainWindow::toggleSide(Side side)
     }
 }
 
+void MainWindow::toggleBrowserSearch(const LibraryView& library)
+{
+    if (library.index == nullptr) {
+        return;
+    }
+    const ImGuiWindow* nav = ImGui::GetCurrentContext()->NavWindow;
+    const bool inBrowser = nav != nullptr && std::strcmp(nav->RootWindow->Name, browserPanelName) == 0;
+    const auto tune = selection_.selected() ? findSelectedTune(*library.index, *selection_.selected()) : std::nullopt;
+    if (inBrowser) {
+        showSearch_ = true;
+        search_.showTune(tune ? library.index->tune(*tune).md5 : library::Md5{});
+    } else if (tune) {
+        showInBrowser(*tune);
+    }
+}
+
 void MainWindow::showInBrowser(std::uint32_t tune)
 {
     showBrowser_ = true;
@@ -570,12 +586,10 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LibraryView
         showSearch_ = true;
         search_.focus();
     }
-    // The selected tune in the Browser, which comes to the front (#407).
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_B, ImGuiInputFlags_RouteGlobal) && library.index != nullptr &&
-        selection_.selected()) {
-        if (const auto tune = findSelectedTune(*library.index, *selection_.selected())) {
-            showInBrowser(*tune);
-        }
+    // The selected tune in the Browser, which comes to the front (#407); from the Browser,
+    // back to Search, at the same tune when its results have it (user decision 2026-10-25).
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_B, ImGuiInputFlags_RouteGlobal)) {
+        toggleBrowserSearch(library);
     }
 
     // The Settings and HVSC windows, forms, keep their keys: Tab between fields, Space on a

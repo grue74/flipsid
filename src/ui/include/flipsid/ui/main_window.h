@@ -366,6 +366,9 @@ struct Commands {
 class MainWindow {
 public:
     // The display's subtune list, as a click on the subtune number opens it (a debug action).
+    // Cmd/Ctrl+B (#407): the selected tune in the Browser, brought to the front; from the
+    // Browser, back to Search at the same tune when its results have it.
+    void toggleBrowserSearch(const LibraryView& library);
     void openSubtuneList() { subtuneListRequested_ = true; }
     // A word under the display's subtune number while that subtune plays (#399): "last"
     // after Next on the last one; empty for none.

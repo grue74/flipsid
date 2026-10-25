@@ -9,6 +9,7 @@
 #include <flipsid/common/file_io.h>
 #include <flipsid/log/log.h>
 
+#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <exception>
@@ -234,6 +235,23 @@ void App::applyLikes(const std::vector<ui::LikeRequest>& requests, std::optional
     likedChanged(was);
     settingsChanged();
     scheduler_.requestFrame();
+    // Shown in Liked Songs' tab when it's in front, as a playlist shows what it got (#409):
+    // the topmost, the newest, comes into view.
+    if (count != 0) {
+        const auto view = likedPlaylist();
+        std::vector<std::size_t> rows;
+        for (const ui::LikeRequest& request : requests) {
+            if (request.liked && view) {
+                if (const auto row = findEntryNear(*view, request.md5, request.subtune, 0)) {
+                    rows.push_back(*row);
+                }
+            }
+        }
+        if (!rows.empty()) {
+            const std::size_t newest = *std::min_element(rows.begin(), rows.end());
+            mainWindow_.playlistPanel().showAdded(std::string(ui::likedPlaylistId), std::move(rows), newest);
+        }
+    }
 }
 
 } // namespace flipsid
