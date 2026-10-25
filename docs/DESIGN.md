@@ -2728,6 +2728,10 @@ Asked for by the user; the details below are **[PROPOSED]**.
   - **Scrolling while dragging** (#390, user request 2026-10-25, not built): a list
     (Browser, Search, playlists) scrolls when a drag is held near its top or bottom edge,
     faster nearer the edge, so a target out of view can be reached.
+  - **Sortable columns everywhere** (#392, user request 2026-10-25, not built): the
+    playlists and Liked Songs sort by a header click like Search and the Browser. **[OPEN]**
+    whether that's a view only (play and saved order stay) or reorders the playlist, and
+    how drag reordering works while sorted.
 - **Playing** follows the playlist an entry was started from, whatever tab is in front;
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
   Removing the playing entry lets the playlist go on after it (#373).
