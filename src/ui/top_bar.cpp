@@ -476,6 +476,11 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             note = named.note;
             noteTip = "\n" + named.tooltip;
         }
+        // Where Next or Previous was pressed in vain, briefly, over the file name's note.
+        const bool stepNote = !subtuneNote_.empty() && subtuneNoteFor_ == player.subtune;
+        if (stepNote) {
+            note = subtuneNote_;
+        }
         float numberWidth = 0.0f;
         float ofWidth = 0.0f;
         float numberHeight = 0.0f;
@@ -521,7 +526,8 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             // On the number's baseline: the fonts' line heights differ.
             draw->AddText(ImVec2(at.x + numberShown, at.y + numberHeight - metrics.body), dimColor, of);
             if (!note.empty()) {
-                draw->AddText(ImVec2(at.x, at.y + numberHeight), dimColor, note.c_str());
+                draw->AddText(ImVec2(at.x, at.y + numberHeight),
+                              stepNote ? themeColorU32(Color::DisplayDigits) : dimColor, note.c_str());
             }
             textRight = blockLeft - pad.x * 2.0f;
         }

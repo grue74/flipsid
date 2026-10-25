@@ -2307,7 +2307,10 @@ One setting keeps them out of the way.
   subtune.", "This tune has only one subtune."). When Just songs is why, it says that:
   "No more songs: the subtunes after this one are shorter than 0:15 (Just songs)."
   (`stepLimit()` in song_end.h: the tune's end, or the rule passing over the rest;
-  `Player::stepLimit()`.) Playing a playlist, its Next and Previous step through the
+  `Player::stepLimit()`.) The display says it briefly too, where the eye is: "last",
+  "first", "last song", "first song" or "only one" under the subtune number, in the
+  digits' colour, for the same 4 s and only while that subtune plays
+  (`MainWindow::setSubtuneNote()`). Playing a playlist, its Next and Previous step through the
   playlist, so this is for the arrow keys and for tunes from the Browser and Search.
 - **The mode button** (same decision): the transport's "All subtunes" button has three
   states and goes round like Repeat: **Just songs** (the default) → **All subtunes** →

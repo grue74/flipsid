@@ -656,6 +656,9 @@ private:
     void showTimedNotice(std::string text, std::chrono::seconds time = timedNoticeTime);
     // At the last (first) subtune, why Next (Previous) does nothing (#399).
     void noteStepLimit(int step, const PlayerSnapshot& s);
+    std::string subtuneNote_; // the display's word for it, while that subtune plays
+    std::uint32_t subtuneNoteSubtune_ = 0;
+    ui::FrameScheduler::TimePoint subtuneNoteUntil_{};
     // "Connecting to U64 Elite... 0.4s" while the emulation waits for slow devices; it
     // goes before every other status bar message.
     std::string ultimateConnecting_;

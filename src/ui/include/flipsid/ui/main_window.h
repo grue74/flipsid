@@ -365,6 +365,13 @@ class MainWindow {
 public:
     // The display's subtune list, as a click on the subtune number opens it (a debug action).
     void openSubtuneList() { subtuneListRequested_ = true; }
+    // A word under the display's subtune number while that subtune plays (#399): "last"
+    // after Next on the last one; empty for none.
+    void setSubtuneNote(std::string note, std::uint32_t subtune)
+    {
+        subtuneNote_ = std::move(note);
+        subtuneNoteFor_ = subtune;
+    }
     // notice: a message from the app for the status bar (e.g. "folders can't be opened
     // yet"); empty for none. hvsc: what the HVSC window shows too, for the status bar's
     // item ("HVSC #86 is available", an update's progress).
@@ -529,6 +536,8 @@ private:
     // The display's title line while it scrolls, and when it started (ImGui's time).
     std::string scrollingTitle_;
     bool subtuneListRequested_ = false; // openSubtuneList()
+    std::string subtuneNote_;           // setSubtuneNote()
+    std::uint32_t subtuneNoteFor_ = 0;
     double scrollStart_ = 0.0;
     bool goToInvalid_ = false;
 
