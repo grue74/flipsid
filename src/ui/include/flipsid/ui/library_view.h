@@ -166,6 +166,15 @@ struct WholeTune {
     std::uint32_t named = 0;
 };
 
+// What the Browser's and Search's gear menu picked (#407): Refresh, and whether the
+// Browser follows Search and playback; nothing when nothing was.
+struct ListOptions {
+    bool refresh = false; // check the collection for changes
+    bool reread = false;  // read every tune again
+    std::optional<bool> browserFollowsSearch;
+    std::optional<bool> browserFollowsPlayback;
+};
+
 struct LibraryView {
     // Null until the first index is built (a few seconds on the very first scan).
     std::shared_ptr<const library::LibraryIndex> index;
@@ -244,6 +253,8 @@ struct LibraryView {
     std::uint32_t skipShorterMs = 0;
     // The cover icon on the rows of covers (#376, Settings).
     bool markCovers = true;
+    bool browserFollowsSearch = true;    // #407
+    bool browserFollowsPlayback = false;
 };
 
 } // namespace flipsid::ui

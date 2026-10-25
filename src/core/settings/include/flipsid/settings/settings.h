@@ -263,6 +263,10 @@ struct Settings {
     std::map<std::string, PlaylistPlace> playlistPlaces;
     bool showBanner = true;  // the top bar's banner
     bool markCovers = true;  // the cover icon on the lists' rows of covers (#376)
+    // The Browser opens the folder of what's selected in Search, or of each tune that
+    // starts playing, without coming to the front (#407).
+    bool browserFollowsSearch = true;
+    bool browserFollowsPlayback = false;
     std::string bannerPath;  // the user's PNG or BMP for it, UTF-8; empty: flipSID's own
     // The user's banner fills the bar's whole height and reaches its right edge, without
     // the bar's margins. flipSID's own keeps them.

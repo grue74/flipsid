@@ -157,6 +157,8 @@ ui::LibraryView App::libraryView()
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
     view.skipShorterMs = settings_.skipShorterSeconds * 1000;
     view.markCovers = settings_.markCovers;
+    view.browserFollowsSearch = settings_.browserFollowsSearch;
+    view.browserFollowsPlayback = settings_.browserFollowsPlayback;
     view.liked = liked_;
     view.playingList = playingList_;
     // Liked Songs first, then the user's by name.

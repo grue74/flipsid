@@ -245,6 +245,29 @@ void drawIcon(Icon icon, ImVec2 min, ImVec2 max, ImU32 color)
         }
         break;
     }
+    case Icon::Gear: {
+        // The usual options symbol, outlined and simple (user decisions): the edge of six
+        // teeth as one line, and the hole.
+        const float line = std::max(1.0f, s * 0.22f);
+        const float inner = s * 1.05f; // between the teeth
+        const float outer = s * 1.45f; // the teeth's tops
+        constexpr int teeth = 6;
+        constexpr float pi = 3.14159265f;
+        const float step = 2.0f * pi / teeth;
+        ImVec2 edge[static_cast<std::size_t>(teeth) * 4];
+        for (int k = 0; k < teeth; ++k) {
+            // Each tooth's sides lean in a little, as a gear's do.
+            const float a = static_cast<float>(k) * step;
+            const float angles[4] = {a - step * 0.28f, a - step * 0.16f, a + step * 0.16f, a + step * 0.28f};
+            const float radii[4] = {inner, outer, outer, inner};
+            for (int i = 0; i < 4; ++i) {
+                edge[k * 4 + i] = ImVec2(c.x + std::cos(angles[i]) * radii[i], c.y + std::sin(angles[i]) * radii[i]);
+            }
+        }
+        draw->AddPolyline(edge, teeth * 4, color, line, ImDrawFlags_Closed);
+        draw->AddCircle(c, s * 0.45f, color, 0, line);
+        break;
+    }
     case Icon::Speaker:
     case Icon::SpeakerMuted: {
         // A speaker, then sound waves, or a cross when muted.

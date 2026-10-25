@@ -258,6 +258,14 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         if (search.addToPlaylist) {
             commands.addToPlaylist = std::move(search.addToPlaylist);
         }
+        commands.refreshLibrary = commands.refreshLibrary || search.options.refresh;
+        commands.rereadLibrary = commands.rereadLibrary || search.options.reread;
+        if (search.options.browserFollowsSearch) {
+            commands.browserFollowsSearch = search.options.browserFollowsSearch;
+        }
+        if (search.options.browserFollowsPlayback) {
+            commands.browserFollowsPlayback = search.options.browserFollowsPlayback;
+        }
         commands.redrawIn = search.redrawIn;
         commands.searchShown = std::move(search.shown);
     }
@@ -561,6 +569,13 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LibraryView
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_F, ImGuiInputFlags_RouteGlobal)) {
         showSearch_ = true;
         search_.focus();
+    }
+    // The selected tune in the Browser, which comes to the front (#407).
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_B, ImGuiInputFlags_RouteGlobal) && library.index != nullptr &&
+        selection_.selected()) {
+        if (const auto tune = findSelectedTune(*library.index, *selection_.selected())) {
+            showInBrowser(*tune);
+        }
     }
 
     // The Settings and HVSC windows, forms, keep their keys: Tab between fields, Space on a

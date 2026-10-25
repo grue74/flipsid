@@ -1879,6 +1879,10 @@ void App::runDebugAction()
         } else {
             logWarn("debug action: no column %.*s", static_cast<int>(spec.size()), spec.data());
         }
+    } else if (action == "browserfront") {
+        // The Browser's tab to the front as a click on it would, to see what it followed.
+        mainWindow_.browserPanel().toFront();
+        scheduler_.requestFrame();
     } else if (action.starts_with("select:")) {
         mainWindow_.searchPanel().selectRow(std::strtoull(action.c_str() + 7, nullptr, 10));
     } else if (action == "playselected") {
@@ -2273,6 +2277,18 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         beforePlayer_.volume = settings_.volume;
         beforePlayer_.muted = settings_.muted;
         settingsChanged();
+    }
+    if (c.browserFollowsSearch && *c.browserFollowsSearch != settings_.browserFollowsSearch) {
+        logInfo("browser: %s Search", *c.browserFollowsSearch ? "follows" : "doesn't follow");
+        settings_.browserFollowsSearch = *c.browserFollowsSearch;
+        settingsChanged();
+        scheduler_.requestFrame();
+    }
+    if (c.browserFollowsPlayback && *c.browserFollowsPlayback != settings_.browserFollowsPlayback) {
+        logInfo("browser: %s playback", *c.browserFollowsPlayback ? "follows" : "doesn't follow");
+        settings_.browserFollowsPlayback = *c.browserFollowsPlayback;
+        settingsChanged();
+        scheduler_.requestFrame();
     }
     if (c.markCovers && *c.markCovers != settings_.markCovers) {
         logInfo("covers: %s in the lists", *c.markCovers ? "marked" : "not marked");

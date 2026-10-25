@@ -146,6 +146,40 @@ void coverMark(float x, float y, float maxX, const std::string& tip)
     }
 }
 
+ListOptions listOptionsButton(const LibraryView& library, bool busy)
+{
+    ListOptions picked;
+    const float side = ImGui::GetFrameHeight();
+    if (widgets::iconButton("##listOptions", widgets::Icon::Gear, ImVec2(side, side),
+                            "Refresh, and what the Browser follows")) {
+        ImGui::OpenPopup("##listOptionsMenu");
+    }
+    if (ImGui::BeginPopup("##listOptionsMenu")) {
+        const bool canRefresh = !busy && library.configured;
+        if (ImGui::MenuItem("Refresh", nullptr, false, canRefresh)) {
+            picked.refresh = true;
+        }
+        ImGui::SetItemTooltip("Look for new and changed tunes in the collection, and read "
+                              "Songlengths.md5, STIL.txt and BUGlist.txt again");
+        if (ImGui::MenuItem("Read Every Tune Again", nullptr, false, canRefresh)) {
+            picked.reread = true;
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Browser Follows Search", nullptr, library.browserFollowsSearch)) {
+            picked.browserFollowsSearch = !library.browserFollowsSearch;
+        }
+        ImGui::SetItemTooltip("The tune selected in Search is shown in the Browser too, its folder "
+                              "opened, without bringing the Browser to the front (%s does that)",
+                              widgets::shortcutLabel('B'));
+        if (ImGui::MenuItem("Browser Follows Playback", nullptr, library.browserFollowsPlayback)) {
+            picked.browserFollowsPlayback = !library.browserFollowsPlayback;
+        }
+        ImGui::SetItemTooltip("Each tune that starts playing is shown in the Browser, its folder opened");
+        ImGui::EndPopup();
+    }
+    return picked;
+}
+
 PlaylistEntry playlistEntry(const LibraryIndex& index, std::uint32_t tune, std::uint32_t subtune)
 {
     const LibraryTune& t = index.tune(tune);
@@ -799,7 +833,7 @@ void showMenu(const LibraryView& library, const library::Md5& md5, std::string_v
         return;
     }
     if (tunes.size() == 1) {
-        if (ImGui::MenuItem("In Browser")) {
+        if (ImGui::MenuItem("In Browser", widgets::shortcutLabel('B'))) {
             show.inBrowser = tunes.front();
         }
     } else if (ImGui::BeginMenu("In Browser")) {
@@ -1081,6 +1115,37 @@ void BrowserPanel::syncSelection(const SelectionModel& selection)
         }
     } else if (const auto tune = findSelectedTune(*index, *selected)) {
         cursor_ = BrowserRow{BrowserRow::Kind::Tune, 0, *tune};
+        if (library_ != nullptr && library_->browserFollowsSearch &&
+            selection.source() == SelectionModel::Source::Search) {
+            follow(*tune);
+        }
+    }
+}
+
+void BrowserPanel::follow(std::uint32_t tune)
+{
+    const LibraryIndex* index = tree_.index().get();
+    if (index == nullptr || tune >= index->size()) {
+        return;
+    }
+    // The user's filter stays: a tune it hides isn't followed.
+    if (tree_.filtering() && !tree_.filter()->contains(tune)) {
+        return;
+    }
+    for (auto it = followOpened_.rbegin(); it != followOpened_.rend(); ++it) {
+        tree_.setOpen(*it, false);
+    }
+    followOpened_.clear();
+    const auto folders = index->folders();
+    for (std::uint32_t f = index->tune(tune).folder; f != 0; f = folders[f].parent) {
+        if (!tree_.isOpen(f)) {
+            followOpened_.push_back(f);
+        }
+    }
+    if (const auto row = tree_.revealTune(tune)) {
+        cursor_ = tree_.rows()[*row];
+        scrollToCursor_ = true;
+        centreCursor_ = true;
     }
 }
 
@@ -1092,6 +1157,7 @@ void BrowserPanel::select(std::size_t row, SelectionModel& selection)
     }
     cursor_ = rows[row];
     ownRow_ = cursor_;
+    followOpened_.clear(); // used here: what following opened stays open
     const LibraryIndex& index = *tree_.index();
     if (cursor_->kind == BrowserRow::Kind::LikedFolder) {
         LibrarySelection liked;
@@ -2046,11 +2112,16 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     if (scrollToCursor_ && cursor_) {
         scrollRow = tree_.findRow(*cursor_);
     }
-    // A step with the keys scrolls as little as it can; a jump centres the row.
-    const ImGuiScrollFlags scrollFlags = centreCursor_ ? ImGuiScrollFlags_KeepVisibleCenterY
+    // A step with the keys scrolls as little as it can; a jump centres the row, also one
+    // just at the edge (a followed tune came out on the last line, #407).
+    const ImGuiScrollFlags scrollFlags = centreCursor_ ? ImGuiScrollFlags_AlwaysCenterY
                                                        : ImGuiScrollFlags_KeepVisibleEdgeY;
-    scrollToCursor_ = false;
-    centreCursor_ = false;
+    // On the frame its tab comes to the front the window's sizes are last time's: scroll
+    // once more on the next (a followed tune came out on the last line, #407).
+    if (!appearing_) {
+        scrollToCursor_ = false;
+        centreCursor_ = false;
+    }
 
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(rows.size()));
@@ -2510,7 +2581,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
 {
     // A tab behind another (Search, by default) draws nothing, so a reveal would wait for
     // the user to click the tab: bring it to the front instead.
-    if (pendingReveal_ && library.index != nullptr) {
+    if ((pendingReveal_ && library.index != nullptr) || std::exchange(frontRequested_, false)) {
         ImGui::SetNextWindowFocus();
     }
     if (!ImGui::Begin(browserPanelName, open)) {
@@ -2519,6 +2590,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
     }
     library_ = &library;
     player_ = &player;
+    appearing_ = ImGui::IsWindowAppearing();
     {
         // The Playlists folder's playlists (Liked Songs has its own row), by name.
         std::vector<std::string> ids;
@@ -2553,6 +2625,12 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
     if (player.tune != playingTune_) {
         playingTune_ = player.tune;
         playingMd5_ = playingTune_ ? library::Md5::fromHex(playingTune_->md5) : std::nullopt;
+        // A new tune playing, when the Browser follows playback (#407): HVSC's copy.
+        if (library.browserFollowsPlayback && playingMd5_ && tree_.index() != nullptr) {
+            if (const auto tunes = tree_.index()->findMd5(*playingMd5_); !tunes.empty()) {
+                follow(tunes.front());
+            }
+        }
     }
     playingSubtune_ = player.subtune;
     marking_ = marksPlaying(player);
@@ -2582,10 +2660,9 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
         return;
     }
 
-    // The filter box, and Refresh after it.
-    const char* refreshLabel = "Refresh";
-    const float refreshWidth = ImGui::CalcTextSize(refreshLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - refreshWidth - ImGui::GetStyle().ItemSpacing.x);
+    // The filter box, and the gear menu after it (Refresh and following, #407).
+    const float gearWidth = ImGui::GetFrameHeight();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - gearWidth - ImGui::GetStyle().ItemSpacing.x);
     if (focusFilter_) {
         ImGui::SetKeyboardFocusHere();
         focusFilter_ = false;
@@ -2605,19 +2682,14 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
                         (ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter) ||
                                                         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)));
     ImGui::SameLine();
-    ImGui::BeginDisabled(busy || !library.configured);
-    if (ImGui::Button(refreshLabel)) {
-        commands.refreshLibrary = true;
+    const ListOptions options = listOptionsButton(library, busy);
+    commands.refreshLibrary = commands.refreshLibrary || options.refresh;
+    commands.rereadLibrary = commands.rereadLibrary || options.reread;
+    if (options.browserFollowsSearch) {
+        commands.browserFollowsSearch = options.browserFollowsSearch;
     }
-    ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Look for new and changed tunes in the collection, and read "
-                          "Songlengths.md5, STIL.txt and BUGlist.txt again.\n"
-                          "Right-click to read every tune again.");
-    if (ImGui::BeginPopupContextItem("refresh")) {
-        if (ImGui::MenuItem("Read Every Tune Again", nullptr, false, !busy && library.configured)) {
-            commands.rereadLibrary = true;
-        }
-        ImGui::EndPopup();
+    if (options.browserFollowsPlayback) {
+        commands.browserFollowsPlayback = options.browserFollowsPlayback;
     }
 
     if (toList) {

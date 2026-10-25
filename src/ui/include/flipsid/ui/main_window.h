@@ -186,6 +186,8 @@ struct Commands {
     std::optional<std::uint64_t> seekMs;  // from the start of the subtune
     std::optional<bool> playForever;      // turn play forever on or off
     std::optional<bool> markCovers;       // View ▸ Mark Covers: the lists' cover icons on or off
+    std::optional<bool> browserFollowsSearch;   // the lists' gear menus (#407)
+    std::optional<bool> browserFollowsPlayback;
 
     // The Engine panel: SID profiles (DESIGN §4.2). Every change to a profile is its draft
     // (by its id), which plays at once; Save, Save as new and Revert decide what's kept.

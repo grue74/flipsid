@@ -78,6 +78,9 @@ SubtuneLabel subtuneLabelOf(const library::LibraryIndex* index, const library::M
 // on a tune's row, `tip` is the covered tune for its tooltip ("A cover: …").
 void coverMark(float x, float y, float maxX, const std::string& tip);
 
+// The Browser's and Search's gear button and its menu (#407, ListOptions).
+ListOptions listOptionsButton(const LibraryView& library, bool busy);
+
 // The same in one string: "#3 Overture by Rossini".
 std::string subtuneLabel(const library::LibraryIndex* index, const library::Md5& md5,
                          std::string_view hvscPath, std::uint32_t subtune);
@@ -247,6 +250,8 @@ public:
               SelectionModel& selection, Commands& commands);
     // Opens a tune's folders, selects it and scrolls to it (e.g. from Tune info).
     void reveal(std::uint32_t tune) { pendingReveal_ = tune; }
+    // Its tab to the front, nothing else (a debug action, to see what following did).
+    void toFront() { frontRequested_ = true; }
     // Lists a playlist's entries under its row, as its arrow does (place: among the
     // Playlists folder's playlists).
     void openPlaylistHere(std::uint32_t place) { tree_.setOpen({BrowserRow::Kind::Playlist, 1, place}, true); }
@@ -272,6 +277,11 @@ public:
 
 private:
     void syncSelection(const SelectionModel& selection);
+    // Opens a tune's folder and moves the cursor to it, as Search's selection or a new
+    // tune playing asks (#407): not selecting it (the selection stays the other panel's)
+    // nor coming to the front. Folders opened only for the last one close again.
+    void follow(std::uint32_t tune);
+    std::vector<std::uint32_t> followOpened_;
     void select(std::size_t row, SelectionModel& selection);
     void handleKeys(SelectionModel& selection, Commands& commands);
     void activate(std::size_t row, Commands& commands); // Enter or a double click
@@ -313,6 +323,8 @@ private:
     std::optional<BrowserRow> cursor_;
     std::uint64_t selectionGeneration_ = ~std::uint64_t{0};
     std::optional<std::uint32_t> pendingReveal_;
+    bool frontRequested_ = false; // toFront()
+    bool appearing_ = false;      // this frame, its tab came to the front
     bool scrollToCursor_ = false;
     bool centreCursor_ = false;
     bool scrollToTop_ = false;

@@ -391,8 +391,9 @@ void SearchPanel::drawSearchRow(SelectionModel& selection, SearchCommands& comma
     // "###filters": the same button whatever count it shows.
     const std::string filterLabel =
         filterCount > 0 ? "Filters (" + std::to_string(filterCount) + ")###filters" : "Filters###filters";
-    const float buttonWidth =
-        ImGui::CalcTextSize(filterLabel.c_str(), nullptr, true).x + style.FramePadding.x * 2.0f;
+    // Filters, and the gear menu in front of it (#407), as the Browser has it.
+    const float buttonWidth = ImGui::CalcTextSize(filterLabel.c_str(), nullptr, true).x +
+                              style.FramePadding.x * 2.0f + ImGui::GetFrameHeight() + style.ItemSpacing.x;
     ImGui::SetNextItemWidth(
         std::max(ImGui::GetFontSize() * 4.0f,
                  ImGui::GetContentRegionAvail().x - buttonWidth - style.ItemSpacing.x));
@@ -446,6 +447,12 @@ void SearchPanel::drawSearchRow(SelectionModel& selection, SearchCommands& comma
         }
     }
 
+    ImGui::SameLine();
+    {
+        const library::LibraryStatus* status = library_->status;
+        commands.options = listOptionsButton(*library_, status != nullptr &&
+                                                            status->activity != LibraryActivity::Idle);
+    }
     ImGui::SameLine();
     if (ImGui::Button(filterLabel.c_str()) || filtersRequested_) {
         ImGui::OpenPopup(filtersPopupName);

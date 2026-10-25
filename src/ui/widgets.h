@@ -34,7 +34,7 @@ void itemTooltip(std::string_view text, std::string_view technical = {});
 
 enum class Icon {
     Play, Pause, Stop, Previous, Next, Forever, Shuffle, Repeat, RepeatOne, StopAfter,
-    AllSubtunes, JustSongs, StartSubtune, Speaker, SpeakerMuted, LeftSide, RightSide
+    AllSubtunes, JustSongs, StartSubtune, Speaker, SpeakerMuted, LeftSide, RightSide, Gear
 };
 
 // A button with a drawn icon (the UI fonts have no media symbols) and a tooltip. `on`

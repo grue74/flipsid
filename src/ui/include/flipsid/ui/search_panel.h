@@ -70,6 +70,7 @@ struct SearchCommands {
     std::optional<PlaylistAdd> addToPlaylist;
     TuneChanges tunes; // a row's Override Everywhere (#158, #143)
     ShowRequests show; // a row's Show menu
+    ListOptions options; // the gear menu (#407)
     bool openSettings = false;
     // Draw again after this many seconds even without input (a query held back).
     std::optional<double> redrawIn;

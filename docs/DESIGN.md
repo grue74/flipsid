@@ -3833,8 +3833,22 @@ Keys **[PROPOSED]**:
   filtering stays closed until the text changes; the unfiltered tree keeps its own open
   folders; a new filter scrolls to the selected row if it's still shown, else to the top.
 - Double-click or Enter plays. The right-click menu has Play, Play Subtune (with lengths),
-  Reveal, Copy HVSC Path, Copy File Path and Copy MD5. A Refresh button checks every file;
-  right-clicking it offers "Read Every Tune Again".
+  Reveal, Copy HVSC Path, Copy File Path and Copy MD5. A gear button after the filter box
+  (#407, user decision 2026-10-25, an outlined six-tooth gear, `Icon::Gear`) has Refresh
+  (checks every file), Read Every Tune Again, **Browser Follows Search** and **Browser
+  Follows Playback**; Search has the same gear menu in front of Filters
+  (`listOptionsButton()`).
+- **Following** (#407, Grue's wish, user decisions 2026-10-25): with Browser Follows Search
+  (`ui.browserFollowsSearch`, default on) the tune selected in Search is shown in the
+  Browser behind its tab: its folder opens and the list centres on it, without selecting
+  it there (the selection stays Search's) or bringing the Browser to the front, so its
+  tab opens on the composer's folder. A folder opened only for that closes again at the
+  next one, unless the Browser was used in between; a tune the Browser's filter hides
+  isn't followed. Browser Follows Playback (`ui.browserFollowsPlayback`, default off)
+  does the same for each tune that starts playing (HVSC's copy). **Cmd/Ctrl+B** shows the
+  selected tune in the Browser and brings it to the front (Show ▸ In Browser has it too).
+  A "more by this composer" item wasn't added: the Show menu has it; the menus are to be
+  rethought later. `BrowserPanel::follow()`; debug action `browserfront`.
 - It shows scan progress, problems, "from Songlengths.md5 only", and a first-run hint with
   an Open Settings button.
 - **Reveal** (show in the file manager): `open -R` on macOS, `explorer.exe /select,` on
@@ -4346,7 +4360,10 @@ first, switchable overlays, only comparable curves together.
   `lankilaCutoffHz()`), **Fitted** (6581: the plain 1 / (2πRC) the presets were fitted
   with, √2 higher at attenuation 0.5, §2.4) and **Measured chip** (the chip the preset
   was fitted to, when it was measured: 20 of the 22 community 6581 presets, all but
-  Enigma's two, and both 8580 ones). The
+  Enigma's two, and both 8580 ones). Grue found "Fitted / Plays" hard to read and asked
+  whether attenuation 1 would match the measured curve (2026-10-25): clearer names, a
+  help popup and Attenuation's tooltip (it moves the cutoff by √attenuation and the Q
+  by 1/√attenuation, so 1 isn't simply "as measured") are #408. The
   axes are locked, so the wheel scrolls the panel; hovering shows each curve's cutoff at
   the FC under the mouse. Under it, for every engine, a **Filter curves…** button opens
   the panel.
