@@ -2237,6 +2237,12 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         beforePlayer_.muted = settings_.muted;
         settingsChanged();
     }
+    if (c.markCovers && *c.markCovers != settings_.markCovers) {
+        logInfo("covers: %s in the lists", *c.markCovers ? "marked" : "not marked");
+        settings_.markCovers = *c.markCovers;
+        settingsChanged();
+        scheduler_.requestFrame();
+    }
     if (c.playForever && *c.playForever != settings_.playForever) {
         logInfo("play forever: %s", *c.playForever ? "on" : "off");
         settings_.playForever = *c.playForever;

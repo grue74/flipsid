@@ -176,7 +176,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     handleShortcuts(player, library, commands);
     // The menu bar and the status bar take their room from the viewport's edges; the top
     // bar and the dockspace share what's left.
-    drawMenuBar(commands);
+    drawMenuBar(library, commands);
     drawStatusBar(player, output, notice, profiles, hvsc, commands);
     auto* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
     const ImRect work = viewport->GetBuildWorkRect();
@@ -720,7 +720,7 @@ void MainWindow::applyShow(const ShowRequests& show)
     }
 }
 
-void MainWindow::drawMenuBar(Commands& commands)
+void MainWindow::drawMenuBar(const LibraryView& library, Commands& commands)
 {
     if (!ImGui::BeginMainMenuBar()) {
         return;
@@ -783,6 +783,13 @@ void MainWindow::drawMenuBar(Commands& commands)
         if (ImGui::MenuItem("Reset Layout")) {
             resetLayout_ = true;
         }
+        ImGui::Separator();
+        // At the end, where it was looked for (user request 2026-10-25), not in Settings.
+        if (ImGui::MenuItem("Mark Covers", nullptr, library.markCovers)) {
+            commands.markCovers = !library.markCovers;
+        }
+        ImGui::SetItemTooltip("A small star in the lists after a subtune that STIL says covers another "
+                              "tune, and after a tune whose only subtune does");
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {

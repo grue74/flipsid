@@ -142,9 +142,18 @@ TEST_CASE("ui settings: the HVSC line: the release, the way to the HVSC window, 
         }
     };
     const auto press = [&](const char* item) {
+        // The items are on the shown tab's page, a scrolling child of the window.
         ImGuiWindow* found = ImGui::FindWindowByName(settingsWindowName);
         REQUIRE(found != nullptr);
-        ImGui::ActivateItemByID(found->GetID(item));
+        ImGuiWindow* page = nullptr;
+        for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows) {
+            if (w->RootWindow == found && w != found && w->Active &&
+                std::string_view(w->Name).find("##page") != std::string_view::npos) {
+                page = w;
+            }
+        }
+        REQUIRE(page != nullptr);
+        ImGui::ActivateItemByID(page->GetID(item));
         frames(3);
     };
     frames(3);

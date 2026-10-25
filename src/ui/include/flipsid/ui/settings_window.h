@@ -74,7 +74,8 @@ private:
     bool lengthInvalid_ = false;
 };
 
-inline constexpr const char* settingsWindowName = "Settings";
+// Its own id: the size saved while it sized itself to one long page doesn't fit the tabs.
+inline constexpr const char* settingsWindowName = "Settings###settingsPages";
 
 // What the "Check for new HVSC releases" tick does, here and in the HVSC window.
 inline constexpr const char* checkReleasesTooltip =
