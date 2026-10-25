@@ -3512,6 +3512,10 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
     size, so it's `LibraryTune::bytes` with no cache change; a tune without a file
     (Songlengths only, or a playlist entry outside the collection) shows none. The
     Browser's playlist and Liked Songs rows fill Year and Size too (bug fixed 2026-10-25).
+  - **Unknown chip as "?"** (user request 2026-10-25): the Chip column of the Browser,
+    Search and playlists shows an unknown model as a dim "?" ("2× 6581/?" among others),
+    with "unknown" in its tooltip, so it doesn't widen the column (`chipColumnText()`,
+    `widgets::chipCell()`). Tune Info and the override notes keep the word.
   - **Sortable Browser** (#375, user decision 2026-10-24): a click on Name, Author, Songs,
     Length, Chip, Year or Size orders each open folder's tunes by it (`BrowserTree::setSort()`,
     with Search's `sortHits()`); folders stay first by name, and Liked Songs and the

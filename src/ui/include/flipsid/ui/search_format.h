@@ -33,6 +33,9 @@ std::string sizeText(std::uint32_t bytes);
 // "6581", "8580", "either" (the header says both), "unknown"; with several SIDs their count
 // and models: "2× 8580", "2× 6581 + 8580".
 std::string tuneChipText(const library::LibraryTune& tune);
+// A chip column's text: "unknown" as "?" ("?", "2× 6581/?"), so the column keeps the width
+// of "6581" (user request 2026-10-25); the cell's tooltip has the word.
+std::string chipColumnText(std::string_view chip);
 // "PSID v2", "RSID v3".
 std::string tuneFormatText(const library::LibraryTune& tune);
 // The start song's length, "3:55"; "" when it isn't known (library::startSongLengthMs()).

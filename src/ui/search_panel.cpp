@@ -1254,7 +1254,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 }
             }
             ImGui::TableNextColumn();
-            text(tuneChipText(tune));
+            widgets::chipCell(tuneChipText(tune));
             ImGui::TableNextColumn();
             if (tune.sidCount != 0) {
                 textRight(std::to_string(tune.sidCount));

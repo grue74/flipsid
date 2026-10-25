@@ -89,6 +89,9 @@ TEST_CASE("search format: cells")
     CHECK(tuneTitle(bare) == "Commando");
     CHECK(tuneTitle(tuneAt(*lengthsOnly, "/DEMOS/0-9/2SID_Demo.sid")) == "2SID Demo");
     CHECK(tuneChipText(bare).empty());
+    CHECK(chipColumnText("unknown") == "?");
+    CHECK(chipColumnText("2\xC3\x97 6581 + unknown") == "2\xC3\x97 6581 + ?");
+    CHECK(chipColumnText("8580") == "8580");
     CHECK(tuneFormatText(bare).empty());
     CHECK(tuneLengthText(*lengthsOnly, bare) == "3:55");
 

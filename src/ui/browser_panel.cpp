@@ -1687,7 +1687,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
             ImGui::TextUnformatted((override->chip + "*").c_str());
             ImGui::SetItemTooltip("%s", override->note.c_str());
         } else {
-            ImGui::TextUnformatted(chip.c_str());
+            widgets::chipCell(chip);
         }
     }
     yearAndSize(t);
@@ -1816,7 +1816,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
             ImGui::TextUnformatted((override->chip + "*").c_str());
             ImGui::SetItemTooltip("%s", override->note.c_str());
         } else {
-            ImGui::TextUnformatted(chip.c_str());
+            widgets::chipCell(chip);
         }
     }
     yearAndSize(t);
@@ -2336,10 +2336,8 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                         // Chosen by the user: marked, with what the tune itself says.
                         ImGui::TextUnformatted((override->chip + "*").c_str());
                         ImGui::SetItemTooltip("%s", override->note.c_str());
-                    } else if (tune.sidModel == library::SidModel::Unknown) {
-                        widgets::textDim(text.chip);
                     } else {
-                        ImGui::TextUnformatted(text.chip.c_str());
+                        widgets::chipCell(text.chip);
                     }
                 }
                 if (ImGui::TableNextColumn()) {

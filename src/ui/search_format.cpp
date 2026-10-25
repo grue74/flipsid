@@ -325,6 +325,21 @@ std::string tuneChipText(const library::LibraryTune& tune)
     return text;
 }
 
+std::string chipColumnText(std::string_view chip)
+{
+    constexpr std::string_view word = "unknown";
+    std::string text;
+    for (std::size_t at = 0; at < chip.size();) {
+        if (chip.substr(at, word.size()) == word) {
+            text += '?';
+            at += word.size();
+        } else {
+            text += chip[at++];
+        }
+    }
+    return text;
+}
+
 std::string tuneFormatText(const library::LibraryTune& tune)
 {
     if (!tune.hasHeader) {

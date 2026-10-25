@@ -5,6 +5,7 @@
 
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/search_format.h>
 #include <flipsid/playlist/playlist.h>
 #include <flipsid/ui/theme.h>
 
@@ -416,6 +417,19 @@ void textDim(std::string_view text)
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextUnformatted(text.data(), text.data() + text.size());
     ImGui::PopStyleColor();
+}
+
+void chipCell(std::string_view chip)
+{
+    const std::string shown = chipColumnText(chip);
+    if (shown == "?") {
+        textDim(shown);
+    } else {
+        ImGui::TextUnformatted(shown.c_str());
+    }
+    if (shown != chip) {
+        ImGui::SetItemTooltip("%.*s", static_cast<int>(chip.size()), chip.data());
+    }
 }
 
 ImVec4 dimPartColor()

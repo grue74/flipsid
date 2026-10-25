@@ -1725,7 +1725,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                             ImGui::TextUnformatted((override->chip + "*").c_str());
                             ImGui::SetItemTooltip("%s", override->note.c_str());
                         } else {
-                            ImGui::TextUnformatted(chip.c_str());
+                            widgets::chipCell(chip);
                         }
                     }
                     if (ImGui::TableNextColumn() && t != nullptr) {

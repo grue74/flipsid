@@ -71,6 +71,9 @@ void statusLineEnd();
 
 // Text in the theme's secondary colour.
 void textDim(std::string_view text);
+// A chip column's cell (chipColumnText()): an unknown chip as "?", dim when that's all it
+// says, with the whole text in a tooltip.
+void chipCell(std::string_view chip);
 
 // The colour of a line's dim part: the secondary colour, fainter on a line that's in the
 // secondary colour itself.
