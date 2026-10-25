@@ -459,7 +459,7 @@ TuneRowText tuneRowText(const LibraryIndex& index, const LibraryTune& tune)
         text.length = formatTime(*length);
     }
     text.chip = shortChipText(tune);
-    text.covers = coverTag(coverCount(index, tune));
+    text.covers = coverCount(index, tune);
     return text;
 }
 
@@ -485,11 +485,6 @@ std::uint32_t coverCount(const LibraryIndex& index, const LibraryTune& tune)
         }
     }
     return count;
-}
-
-std::string coverTag(std::uint32_t covers)
-{
-    return covers == 0 ? std::string() : covers == 1 ? std::string("cover") : std::to_string(covers) + " covers";
 }
 
 std::string shortChipText(const LibraryTune& tune)

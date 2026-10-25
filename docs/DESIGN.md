@@ -2530,11 +2530,15 @@ subtune**. **[PROPOSED]**
     Seville] by Gioacchino Antonio Rossini". A row that was cut or shortened has the whole
     line in its tooltip.
   - **Long lines** end in "…" (`widgets::cutLine()`), with the tooltip.
-  - **A cover tag on tune rows**: "cover", or "2 covers" for a tune with two covering
-    subtunes, dim after the name (and the liked heart) in the Browser and Search
-    (`coverCount()`: subtunes with a STIL TITLE; the file's block counts for one when none
-    do). Settings ▸ Display ▸ **Mark covers in the lists** (`ui.markCovers`, default on)
-    turns it off.
+  - **A cover icon** (user decision 2026-10-25, replacing a "2 covers" text tag that
+    was too long): a small record half out of its sleeve, dim, after a subtune row that's
+    a cover (STIL has a TITLE for it), and after the row of a tune whose only subtune is
+    one (with "A cover: …" as its tooltip), in the Browser and Search. A cut row keeps
+    room for it. A tune with several subtunes has none on its own row. Settings ▸ Display
+    ▸ **Mark covers in the lists** (`ui.markCovers`, default on) turns it off.
+  - **Menus too**: the artist is dim in the subtune menus and the display's subtune list
+    as well (`widgets::menuItemWithDim()`: the label keeps room for it in spaces, and it's
+    drawn dim into them).
   - **Not done**: Search doesn't say which subtune a search matched (user: the results
     show it well enough).
 - **Selecting with keys**: Up and Down move the selection (Page Up/Down a page of the
@@ -4354,12 +4358,13 @@ should be able to dress it as the party's own.
   until the organisers agree to their artwork.
 
 **Built-in themes** (#274): a new default look, plus two party themes made from the
-PartyMan instances' CSS (read 2026-10-08):
+PartyMan instances' CSS (read 2026-10-08). The themes don't name or link the sites,
+which go down after the events (user decision 2026-10-25):
 
 | Theme | From | Palette | Fonts |
 |---|---|---|---|
-| Alumni (green phosphor) | terwiz50.tervala.net, colours after the Alumni demo group, without the site's top-left image | dark: background `#000100`, panel `#051107`, raised `#0a1c0c`, accent `#20e000` (hover `#5cff3d`, ink `#001a00`), text `#90ff90`, strong `#d0ffd0`, muted `#5fa862`, borders accent at 35 %/16 %, danger `#ff5a4f`, warning `#ffd23f`, info `#3fd8ff`; a light "printed on paper" variant exists | Silkscreen (pixel, headings), JetBrains Mono (everything else); both OFL |
-| ZOO 2026 (Hard Day's Ware) | partyman.zooparty.org | orange `#fc990a`, cyan `#00ceff` (keys, selected, black text on it), deep blue `#25729c` (active, links), yellow `#f5d063` (hover, warnings), brown `#865417` (titles), black/white surfaces; dark mode black with text `#e4e7ea`, muted `#a3acb5`, cyan links, orange titles; square corners, hard shadows | IBM Plex Sans (text), IBM Plex Mono (labels), "ZOO Pixel" (Sixtyfour redrawn, effect only); all OFL |
+| Alumni (green phosphor) | the Alumni party's site, colours after the Alumni demo group, without the site's top-left image | dark: background `#000100`, panel `#051107`, raised `#0a1c0c`, accent `#20e000` (hover `#5cff3d`, ink `#001a00`), text `#90ff90`, strong `#d0ffd0`, muted `#5fa862`, borders accent at 35 %/16 %, danger `#ff5a4f`, warning `#ffd23f`, info `#3fd8ff`; a light "printed on paper" variant exists | Silkscreen (pixel, headings), JetBrains Mono (everything else); both OFL |
+| ZOO 2026 (Hard Day's Ware) | the ZOO 2026 party's site | orange `#fc990a`, cyan `#00ceff` (keys, selected, black text on it), deep blue `#25729c` (active, links), yellow `#f5d063` (hover, warnings), brown `#865417` (titles), black/white surfaces; dark mode black with text `#e4e7ea`, muted `#a3acb5`, cyan links, orange titles; square corners, hard shadows | IBM Plex Sans (text), IBM Plex Mono (labels), "ZOO Pixel" (Sixtyfour redrawn, effect only); all OFL |
 
 - The default is one of the light or dark candidates, picked by the user from
   screenshots. **[OPEN]** until they pick.

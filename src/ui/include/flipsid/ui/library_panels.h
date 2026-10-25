@@ -41,6 +41,7 @@ struct Commands;
 struct SubtuneName {
     std::string title;  // "Overture [from The Barber of Seville]"
     std::string artist; // "Rossini"; none for a NAME
+    bool cover = false; // from a TITLE: the subtune covers another tune
     bool empty() const { return title.empty(); }
     // "Overture [from The Barber of Seville] by Rossini": the display's, and the tooltips'.
     std::string full() const;
@@ -66,13 +67,18 @@ struct SubtuneLabel {
     std::string text;
     std::string by;
     std::string full;
+    bool cover = false; // SubtuneName::cover
     std::string line() const; // "#3 Overture by Rossini"
     // For a row's tooltip: `full` when the row was cut or shortened, else "".
     std::string tip(bool cut) const;
 };
 SubtuneLabel subtuneLabelOf(const library::LibraryIndex* index, const library::Md5& md5,
                             std::string_view hvscPath, std::uint32_t subtune);
-// The same in one string, for menus: "#3 Overture by Rossini".
+// The cover icon (#376) at x, y (a line's top left, screen) when it fits before maxX, dim;
+// on a tune's row, `tip` is the covered tune for its tooltip ("A cover: …").
+void coverMark(float x, float y, float maxX, const std::string& tip);
+
+// The same in one string: "#3 Overture by Rossini".
 std::string subtuneLabel(const library::LibraryIndex* index, const library::Md5& md5,
                          std::string_view hvscPath, std::uint32_t subtune);
 

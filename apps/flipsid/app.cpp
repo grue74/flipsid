@@ -1749,6 +1749,10 @@ void App::runDebugAction()
         scheduler_.requestFrame();
     } else if (action.starts_with("newplaylist:")) {
         commands.newPlaylist = ui::Commands::NewPlaylist{action.substr(12), {}};
+    } else if (action == "subtunelist") {
+        // The display's subtune list (#376).
+        mainWindow_.openSubtuneList();
+        scheduler_.noteInput();
     } else if (action.starts_with("tuneinfomenu:")) {
         // Tune Info's value menu (#378): tuneinfomenu:author, :released or :stil.
         mainWindow_.tuneInfoPanel().openValueMenu(action.substr(13));

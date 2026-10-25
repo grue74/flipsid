@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "Alumni",
-  "author": "flipSID, after terwiz50.tervala.net",
+  "author": "flipSID",
   "base": {
     "background": "#000100",
     "surface": "#051107",

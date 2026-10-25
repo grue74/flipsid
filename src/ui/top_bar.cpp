@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <utility>
 
 namespace flipsid::ui {
 namespace {
@@ -497,7 +498,8 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             ImGui::BeginDisabled(count < 2);
             // Either button: a right click is where people look for a list like this.
             if (ImGui::InvisibleButton("##subtune", size,
-                                       ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight)) {
+                                       ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight) ||
+                std::exchange(subtuneListRequested_, false)) {
                 ImGui::OpenPopup("##subtunes");
             }
             ImGui::EndDisabled();
@@ -633,16 +635,19 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             // STIL's name for it (a cover's title), as the playlists and their menus show it.
             // Without what's in brackets, which the display above shows in full.
             const SubtuneName stil = md5 ? subtuneNameOf(library.index.get(), *md5, {}, i) : SubtuneName{};
-            const std::string name =
-                stil.empty() ? std::string() : stil.brief() + (stil.artist.empty() ? "" : " by " + stil.artist);
-            const std::string item = std::string(label) + (name.empty() ? "" : "   " + name) + note;
+            // The artist dim after the title, as the menus have it.
+            const std::string text = std::string(label) + (stil.empty() ? "" : "   " + stil.brief());
+            const std::string by = stil.artist.empty() ? std::string() : "by " + stil.artist;
+            const std::string item = widgets::labelWithRoom(text, by, note);
             const bool selected = i == player.subtune;
             const bool dim = !selected && i <= passedOver.size() && passedOver[i - 1];
             if (dim) {
                 pushPassedOver();
             }
             ImGui::PushID(static_cast<int>(i));
+            const ImVec2 at = ImGui::GetCursorScreenPos();
             const bool clicked = ImGui::Selectable(item.c_str(), selected);
+            widgets::drawDimPart(at, text, by);
             ImGui::PopID();
             if (dim) {
                 popPassedOver();

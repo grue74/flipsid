@@ -450,8 +450,7 @@ void PlaylistPanel::drawHowToAdd(Commands& commands)
     if (ImGui::BeginMenu("Subtune")) {
         const auto t = tuneOf(tune);
         for (std::uint32_t s = 1; s <= whole.songs; ++s) {
-            const std::string name = subtuneLabel(library_->index.get(), tune.md5, tune.hvscPath, s);
-            std::snprintf(label, sizeof(label), "%s%s", name.c_str(), s == whole.startSong ? "  (start)" : "");
+            const SubtuneLabel name = subtuneLabelOf(library_->index.get(), tune.md5, tune.hvscPath, s);
             std::string length;
             if (t) {
                 if (const auto ms = library_->lengthMs(library_->index->tune(*t), s)) {
@@ -459,7 +458,11 @@ void PlaylistPanel::drawHowToAdd(Commands& commands)
                     length = formatTime(*ms) + (users ? "*" : "");
                 }
             }
-            if (ImGui::MenuItem(label, length.c_str())) {
+            ImGui::PushID(static_cast<int>(s));
+            const bool picked =
+                widgets::menuItemWithDim(name.text, name.by, s == whole.startSong ? "  (start)" : "", length.c_str());
+            ImGui::PopID();
+            if (picked) {
                 pick(one(s));
             }
         }
@@ -1033,15 +1036,17 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
     const auto tune = tuneOf(entry);
     if (const auto [songs, start] = songsOf(entry); !many && songs > 1 && ImGui::BeginMenu("Change Subtune")) {
         for (std::uint32_t s = 1; s <= songs; ++s) {
-            char label[96];
-            const std::string name = subtuneLabel(library_->index.get(), entry.md5, entry.hvscPath, s);
-            std::snprintf(label, sizeof(label), "%s%s", name.c_str(), s == start ? "  (start)" : "");
+            const SubtuneLabel name = subtuneLabelOf(library_->index.get(), entry.md5, entry.hvscPath, s);
             std::string length;
             if (const auto ms = library_->lengthMs(library_->index->tune(*tune), s)) {
                 const bool users = library_->userLengths && library_->userLengths->lengthMs(entry.md5, s);
                 length = formatTime(*ms) + (users ? "*" : "");
             }
-            if (ImGui::MenuItem(label, length.c_str(), s == entry.subtune) && s != entry.subtune) {
+            ImGui::PushID(static_cast<int>(s));
+            const bool picked = widgets::menuItemWithDim(name.text, name.by, s == start ? "  (start)" : "",
+                                                         length.c_str(), s == entry.subtune);
+            ImGui::PopID();
+            if (picked && s != entry.subtune) {
                 commands.changeEntrySubtune = Commands::SubtuneChange{active_, row, s};
             }
         }

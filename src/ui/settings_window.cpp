@@ -369,8 +369,8 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
     if (ImGui::Checkbox("Mark covers in the lists", &changed.markCovers)) {
         any |= changed.markCovers != settings.markCovers;
     }
-    ImGui::SetItemTooltip("\"cover\" after a tune's name in the Browser and Search when STIL "
-                          "says it covers another tune; \"3 covers\" for three of its subtunes");
+    ImGui::SetItemTooltip("A small record sleeve in the Browser and Search after a subtune that "
+                          "STIL says covers another tune, and after a tune whose only subtune does");
 
     ImGui::SeparatorText("Ultimate devices");
     if (beginTable("ultimate")) {

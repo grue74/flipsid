@@ -9,8 +9,8 @@ The default theme, "flipSID", is compiled in and has no folder here.
 |---|---|---|
 | `basic-blue`, `sid-chip` | Dark | built-in |
 | `paper` | Light | built-in |
-| `alumni` | Alumni (green phosphor), after terwiz50.tervala.net | Silkscreen, JetBrains Mono (built-in) |
-| `zoo-2026` | ZOO 2026 (Hard Day's Ware), after partyman.zooparty.org | IBM Plex Sans and Mono, Sixtyfour |
+| `alumni` | Alumni (green phosphor) | Silkscreen, JetBrains Mono (built-in) |
+| `zoo-2026` | ZOO 2026 (Hard Day's Ware) | IBM Plex Sans and Mono, Sixtyfour |
 
 ## Fonts
 

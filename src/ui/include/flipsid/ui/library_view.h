@@ -242,7 +242,7 @@ struct LibraryView {
     std::uint32_t defaultSongLengthMs = 3 * 60 * 1000;
     // Subtunes known to be shorter are sound effects and jingles (Settings); 0: off.
     std::uint32_t skipShorterMs = 0;
-    // "cover" after the names of tunes that cover others (#376, Settings).
+    // The cover icon on the rows of covers (#376, Settings).
     bool markCovers = true;
 };
 

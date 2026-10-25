@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "ZOO 2026",
-  "author": "flipSID, after partyman.zooparty.org (Hard Day's Ware)",
+  "author": "flipSID",
   "base": {
     "background": "#000000",
     "surface": "#111214",

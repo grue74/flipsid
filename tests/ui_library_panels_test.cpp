@@ -894,15 +894,12 @@ TEST_CASE("library panels: the playing song dragged from the display is its tune
     CHECK(outside.title == "Commando");
 }
 
-TEST_CASE("withoutBrackets and coverTag: the short forms of STIL's covers (#376)")
+TEST_CASE("withoutBrackets: the short form of STIL's covers (#376)")
 {
     CHECK(withoutBrackets("Overture [from The Barber of Seville]") == "Overture");
     CHECK(withoutBrackets("Ingame [from the arcade game Puzznic] (1:09)") == "Ingame (1:09)");
     CHECK(withoutBrackets("No brackets") == "No brackets");
     CHECK(withoutBrackets("[only brackets]") == "[only brackets]");
-    CHECK(coverTag(0).empty());
-    CHECK(coverTag(1) == "cover");
-    CHECK(coverTag(3) == "3 covers");
 }
 
 } // namespace flipsid::ui

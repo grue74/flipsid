@@ -362,6 +362,8 @@ struct Commands {
 
 class MainWindow {
 public:
+    // The display's subtune list, as a click on the subtune number opens it (a debug action).
+    void openSubtuneList() { subtuneListRequested_ = true; }
     // notice: a message from the app for the status bar (e.g. "folders can't be opened
     // yet"); empty for none. hvsc: what the HVSC window shows too, for the status bar's
     // item ("HVSC #86 is available", an update's progress).
@@ -525,6 +527,7 @@ private:
     bool themeBannerRemember_ = false;
     // The display's title line while it scrolls, and when it started (ImGui's time).
     std::string scrollingTitle_;
+    bool subtuneListRequested_ = false; // openSubtuneList()
     double scrollStart_ = 0.0;
     bool goToInvalid_ = false;
 

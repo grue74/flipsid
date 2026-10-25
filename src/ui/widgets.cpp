@@ -418,7 +418,7 @@ void textDim(std::string_view text)
     ImGui::PopStyleColor();
 }
 
-bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view after)
+bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view after, float* end)
 {
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const float lineHeight = ImGui::GetTextLineHeight();
@@ -428,21 +428,24 @@ bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view afte
                                   part.data(), part.data() + part.size(), &size);
         return x + size.x;
     };
-    const float end = line(at.x, text);
-    if (end > maxX) {
-        return true;
+    const auto ended = [&](float x, bool cut) {
+        if (end != nullptr) {
+            *end = std::min(x, maxX);
+        }
+        return cut;
+    };
+    const float textEnd = line(at.x, text);
+    if (textEnd > maxX || after.empty()) {
+        return ended(textEnd, textEnd > maxX);
     }
-    if (after.empty()) {
-        return false;
-    }
-    const float x = end + ImGui::CalcTextSize(" ").x;
+    const float x = textEnd + ImGui::CalcTextSize(" ").x;
     if (x >= maxX - ImGui::CalcTextSize("\xE2\x80\xA6").x) {
-        return true;
+        return ended(textEnd, true);
     }
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     const float afterEnd = line(x, after);
     ImGui::PopStyleColor();
-    return afterEnd > maxX;
+    return ended(afterEnd, afterEnd > maxX);
 }
 
 bool cutText(std::string_view text, std::string_view after)
@@ -457,6 +460,103 @@ bool cutText(std::string_view text, std::string_view after)
                              at.x + room, text, after);
     ImGui::Dummy(ImVec2(std::min(width, room), ImGui::GetTextLineHeight()));
     return cut;
+}
+
+std::string labelWithRoom(std::string_view text, std::string_view dim, std::string_view rest)
+{
+    std::string label(text);
+    if (!dim.empty()) {
+        const float room = ImGui::CalcTextSize(" ").x + ImGui::CalcTextSize(dim.data(), dim.data() + dim.size()).x;
+        // One space's width is rounded up to a whole pixel: measured over many, it isn't.
+        const std::string spaces(64, ' ');
+        const float space = std::max(ImGui::CalcTextSize(spaces.c_str()).x / 64.0f, 0.5f);
+        label.append(static_cast<std::size_t>(std::ceil(room / space)), ' ');
+    }
+    label += rest;
+    return label;
+}
+
+void drawDimPart(ImVec2 labelPos, std::string_view text, std::string_view dim, bool enabled)
+{
+    if (dim.empty()) {
+        return;
+    }
+    const float x = labelPos.x + ImGui::CalcTextSize(text.data(), text.data() + text.size()).x +
+                    ImGui::CalcTextSize(" ").x;
+    ImGui::GetWindowDrawList()->AddText(
+        ImVec2(x, labelPos.y),
+        ImGui::GetColorU32(ImGuiCol_TextDisabled, enabled ? 1.0f : ImGui::GetStyle().DisabledAlpha),
+        dim.data(), dim.data() + dim.size());
+}
+
+namespace {
+
+// Where a menu's item puts its label, from the cursor before it.
+ImVec2 menuLabelPos(ImVec2 cursor)
+{
+    const ImGuiWindow* window = ImGui::GetCurrentWindow();
+    return ImVec2(cursor.x + window->DC.MenuColumns.OffsetLabel, cursor.y + window->DC.CurrLineTextBaseOffset);
+}
+
+} // namespace
+
+bool menuItemWithDim(std::string_view text, std::string_view dim, std::string_view rest, const char* shortcut,
+                     bool selected, bool enabled)
+{
+    const ImVec2 at = menuLabelPos(ImGui::GetCursorScreenPos());
+    const bool picked = ImGui::MenuItem(labelWithRoom(text, dim, rest).c_str(), shortcut, selected, enabled);
+    if (ImGui::IsItemVisible()) {
+        drawDimPart(at, text, dim, enabled);
+    }
+    return picked;
+}
+
+bool beginMenuWithDim(std::string_view text, std::string_view dim, std::string_view rest, std::string_view id)
+{
+    const ImVec2 at = menuLabelPos(ImGui::GetCursorScreenPos());
+    const std::string label = labelWithRoom(text, dim, rest) + "###" + std::string(id);
+    const bool open = ImGui::BeginMenu(label.c_str());
+    // An open menu's items come after; the item drawn is the one before them.
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (open) {
+        // BeginMenu() moved into the submenu's window: draw in its parent's.
+        ImGuiWindow* parent = window->ParentWindow;
+        if (parent != nullptr) {
+            const float x = at.x + ImGui::CalcTextSize(text.data(), text.data() + text.size()).x +
+                            ImGui::CalcTextSize(" ").x;
+            parent->DrawList->AddText(ImVec2(x, at.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), dim.data(),
+                                      dim.data() + dim.size());
+        }
+    } else if (ImGui::IsItemVisible()) {
+        drawDimPart(at, text, dim);
+    }
+    return open;
+}
+
+float drawCoverIcon(ImVec2 at, ImU32 color)
+{
+    // A square sleeve, and the part of its record that's out of the sleeve's right side,
+    // filled: an album's cover, for a cover version. Nothing is drawn under the sleeve, so
+    // any row background shows through it.
+    const float h = ImGui::GetTextLineHeight();
+    const float s = std::round(h * 0.7f); // the sleeve's side
+    const float top = at.y + std::round((h - s) * 0.5f);
+    const float r = s * 0.46f;
+    const float out = s * 0.42f; // how far the disc reaches past the sleeve
+    const ImVec2 disc(at.x + s + out - r, top + s * 0.5f);
+    const float half = std::acos(std::clamp((at.x + s - disc.x) / r, -1.0f, 1.0f));
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const float line = std::max(1.0f, std::round(h / 14.0f));
+    draw->PathArcTo(disc, r, -half, half, 16);
+    draw->PathFillConvex(color);
+    draw->AddRect(ImVec2(at.x + line * 0.5f, top + line * 0.5f), ImVec2(at.x + s - line * 0.5f, top + s - line * 0.5f),
+                  color, 0.0f, line);
+    return s + out;
+}
+
+float coverIconWidth()
+{
+    return std::round(ImGui::GetTextLineHeight() * 0.7f) * 1.42f;
 }
 
 void wrappedText(std::string_view text, float width, const ImVec4& color)

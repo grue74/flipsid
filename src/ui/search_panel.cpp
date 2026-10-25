@@ -970,8 +970,19 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
     // tooltip.
     const SubtuneLabel label = subtuneLabelOf(&index, tune.md5, tune.path, s);
     const char* const startNote = s == tune.startSong ? "  (start)" : "";
-    const bool cut = label.by.empty() ? widgets::cutText(label.text + startNote)
-                                      : widgets::cutText(label.text, label.by + startNote);
+    const ImVec2 textAt = ImGui::GetCursorScreenPos();
+    const float right = textAt.x + ImGui::GetContentRegionAvail().x;
+    // A cover's icon after it, as in the Browser, with room kept for it.
+    const bool coverIcon = library_->markCovers && label.cover;
+    const float iconRoom = coverIcon ? widgets::coverIconWidth() + ImGui::GetStyle().ItemInnerSpacing.x : 0.0f;
+    float textEnd = 0.0f;
+    const bool cut = label.by.empty()
+                         ? widgets::cutLine(textAt, right - iconRoom, label.text + startNote, {}, &textEnd)
+                         : widgets::cutLine(textAt, right - iconRoom, label.text, label.by + startNote, &textEnd);
+    if (coverIcon) {
+        coverMark(textEnd + ImGui::GetStyle().ItemInnerSpacing.x, textAt.y, right, {});
+    }
+    ImGui::Dummy(ImVec2(std::max(textEnd - textAt.x, 0.0f), ImGui::GetTextLineHeight())); // drawn, not an item
     std::string tip = label.tip(cut);
     if (dim) {
         tip += (tip.empty() ? "" : "\n") + passedOverTip(*library_);
@@ -1212,14 +1223,11 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             }
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter * 2.0f);
             text(tuneTitle(tune), !tune.hasHeader);
-            // "cover" when STIL says it covers another tune (#376), as in the Browser.
-            if (library_->markCovers) {
-                if (const std::string covers = coverTag(coverCount(index, tune)); !covers.empty()) {
-                    ImGui::SameLine();
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                    widgets::cutText(covers);
-                    ImGui::PopStyleColor();
-                }
+            // The cover icon when STIL says it covers another tune (#376), as in the
+            // Browser: a tune with several subtunes has it on those.
+            if (library_->markCovers && tune.songs <= 1 && coverCount(index, tune) != 0) {
+                coverMark(ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemInnerSpacing.x, ImGui::GetItemRectMin().y,
+                          titleRight, subtuneName(&index, tune.md5, tune.path, 1));
             }
 
             ImGui::TableNextColumn();

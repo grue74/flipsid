@@ -115,7 +115,9 @@ TEST_CASE("browser and tune info over HVSC" * doctest::test_suite("hvsc"))
         CHECK(label.text == "#3 Overture");
         CHECK(label.by == "by Gioacchino Antonio Rossini");
         CHECK(label.full == "#3 Overture [from The Barber of Seville] by Gioacchino Antonio Rossini");
-        CHECK(coverTag(coverCount(*lengthsOnly, t)) == "2 covers");
+        CHECK(label.cover);
+        CHECK(!subtuneLabelOf(lengthsOnly.get(), t.md5, t.path, 1).cover);
+        CHECK(coverCount(*lengthsOnly, t) == 2);
     }
 
     library::IndexSources sources = docs;

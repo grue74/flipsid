@@ -74,10 +74,26 @@ void textDim(std::string_view text);
 
 // One line of a list row drawn at `at` (screen): `text`, then `after` in the secondary
 // colour (a cover's "by Rossini"), cut with an ellipsis at maxX. Draws only, adding no
-// item. Returns whether anything was cut, for a tooltip with the whole line.
-bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view after = {});
+// item. Returns whether anything was cut, for a tooltip with the whole line; `end` gets
+// the x where the drawn text ends.
+bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view after = {}, float* end = nullptr);
 // The same as an item at the cursor, as wide as the room left on the line.
 bool cutText(std::string_view text, std::string_view after = {});
+
+// A label with a dim part in the middle, for menus and selectables, which colour a label
+// all one way: `text`, then spaces as wide as " " + dim, then `rest`. drawDimPart() draws
+// `dim` into those spaces once the item is in, its label starting at `labelPos`.
+std::string labelWithRoom(std::string_view text, std::string_view dim, std::string_view rest = {});
+void drawDimPart(ImVec2 labelPos, std::string_view text, std::string_view dim, bool enabled = true);
+// MenuItem() and BeginMenu() with such a label ("#3 Overture", "by Rossini", "  (start)").
+bool menuItemWithDim(std::string_view text, std::string_view dim, std::string_view rest = {},
+                     const char* shortcut = nullptr, bool selected = false, bool enabled = true);
+bool beginMenuWithDim(std::string_view text, std::string_view dim, std::string_view rest, std::string_view id);
+
+// A record half out of its sleeve: a cover (#376), in a line-high square from `at` (its
+// top left). Returns its width.
+float drawCoverIcon(ImVec2 at, ImU32 color);
+float coverIconWidth();
 
 // Text in `color`, wrapped `width` wide from where the cursor is: for a window that sizes
 // itself to its content, where nothing may wrap at the window's own width.
