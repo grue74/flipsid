@@ -122,6 +122,10 @@ work, begun in the early 1990s and carried on ever since by the people behind th
 emulators, the players, the collection and the hardware that plays real chips today.
 Thank you.
 
+**Testing and ideas**
+
+- **Grue** and **Zamdee**, for testing flipSID and for their feedback and suggestions.
+
 **The music**
 
 - The **High Voltage SID Collection** crew, past and present, for collecting,

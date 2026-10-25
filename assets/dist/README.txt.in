@@ -165,5 +165,6 @@ flipSID stands on more than thirty years of SID emulation work: Dag Lem
 Simon White and Michael Schwendt (libsidplay2), the VICE team, the HVSC
 crew, Stone Oakvalley (SOASC), the people who measured their chips'
 filter curves, and the authors of SDL, Dear ImGui, ImPlot, miniaudio,
-yyjson, libebur128, libusb, libarchive and XZ Utils. The full list is in
-README.md in the source.
+yyjson, libebur128, libusb, libarchive and XZ Utils. Thanks to Grue and
+Zamdee for testing it and for their feedback and suggestions. The full
+list is in README.md in the source.
