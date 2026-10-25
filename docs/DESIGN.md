@@ -2725,6 +2725,10 @@ Asked for by the user; the details below are **[PROPOSED]**.
     the drag's tooltip says whether a drop will copy or move ("Copy to …", "Move to …"),
     changing as Shift is pressed; today nothing shows it, so the Shift move isn't found.
     Liked Songs as source and target to be checked too.
+  - **Drops inside a playlist opened in the Browser** (#396, user request 2026-10-25, not
+    built): its entry rows take drops like its tab, with the line showing the place (add,
+    move with Shift, reorder within it, like into Liked Songs there). Today only the
+    playlist's own row takes drops, adding at the end.
   - **Scrolling while dragging** (#390, user request 2026-10-25, not built): a list
     (Browser, Search, playlists) scrolls when a drag is held near its top or bottom edge,
     faster nearer the edge, so a target out of view can be reached.
