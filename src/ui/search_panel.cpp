@@ -1264,7 +1264,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             ImGui::TableNextColumn();
             text(yearText(tune.released));
             ImGui::TableNextColumn();
-            text(sizeText(tune.bytes));
+            textRight(sizeText(tune.bytes));
             if (playing) {
                 ImGui::PopStyleColor(2);
             }

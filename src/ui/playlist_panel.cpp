@@ -1732,7 +1732,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                         ImGui::TextUnformatted(yearText(t->released).c_str());
                     }
                     if (ImGui::TableNextColumn() && t != nullptr) {
-                        ImGui::TextUnformatted(sizeText(t->bytes).c_str());
+                        textRight(sizeText(t->bytes));
                     }
                     if (playing) {
                         ImGui::PopStyleColor(2);

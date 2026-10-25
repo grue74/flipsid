@@ -3503,7 +3503,7 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
     size, hidden by default, after Year in the Browser, Search and playlists. A sample
     tune stands out by it (HVSC #85: 159 B to 62 KB, median 3.7 KB, 734 files over
     40 KB), which helps find one whose author you remember but not its title. It shows KB
-    of 1024 bytes with one decimal (`sizeText()`) and sorts biggest first on the first
+    of 1024 bytes with one decimal (`sizeText()`), right-aligned like the numbers, and sorts biggest first on the first
     click (`SortKey::Size`, `sort:size`). The scan's catalog already has each file's
     size, so it's `LibraryTune::bytes` with no cache change; a tune without a file
     (Songlengths only, or a playlist entry outside the collection) shows none. The

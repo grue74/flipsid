@@ -216,7 +216,7 @@ void yearAndSize(const library::LibraryTune* t)
         ImGui::TextUnformatted(yearText(t->released).c_str());
     }
     if (ImGui::TableNextColumn() && t != nullptr) {
-        ImGui::TextUnformatted(sizeText(t->bytes).c_str());
+        textRight(sizeText(t->bytes));
     }
 }
 
@@ -2346,7 +2346,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     ImGui::TextUnformatted(yearText(tune.released).c_str());
                 }
                 if (ImGui::TableNextColumn()) {
-                    ImGui::TextUnformatted(sizeText(tune.bytes).c_str());
+                    textRight(sizeText(tune.bytes));
                 }
                 if (playing) {
                     ImGui::PopStyleColor(2);
