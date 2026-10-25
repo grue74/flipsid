@@ -189,7 +189,8 @@ struct LibraryView {
     std::vector<PlaylistItem> playlists;
     // The playlist and entry that plays when playingList is Playlist.
     std::string playingPlaylist;
-    // With nothing loaded, Play starts the tab in front where listening stopped (#371).
+    // With nothing loaded or the player stopped, Play starts the tab in front where
+    // listening stopped (#371); not when that tab is what the stopped tune is from.
     struct Resume {
         std::string playlist;
         std::size_t row = 0;

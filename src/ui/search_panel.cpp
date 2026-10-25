@@ -943,10 +943,18 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
         ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
         scrollToSelection_ = false;
     }
+    // Too short for "Just songs": dim, as it won't play in turn.
+    const std::vector<bool> passedOver = passedOverSubtunes(*library_, tune);
+    const bool dim = !playing && s <= passedOver.size() && passedOver[s - 1];
+    if (dim) {
+        ImGui::SetItemTooltip("%s", passedOverTip(*library_).c_str());
+    }
     ImGui::SameLine(0.0f, 0.0f);
     if (playing) {
         ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
         ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+    } else if (dim) {
+        pushPassedOver();
     }
     const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
     // Under the title, in from it: "#3" and its STIL name, as the playlists show it.
@@ -972,6 +980,8 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
     }
     if (playing) {
         ImGui::PopStyleColor(2);
+    } else if (dim) {
+        popPassedOver();
     }
 }
 
@@ -1079,6 +1089,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
     }
     const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
     std::optional<std::size_t> toggled; // after the loop: it changes the rows
+    std::optional<std::size_t> opened;  // a double-click's: open, not toggled back
     while (clipper.Step()) {
         const LibraryIndex& index = *shown_->index;
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
@@ -1106,7 +1117,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             if (ImGui::Selectable("##row", isSelected, rowFlags)) {
                 select(r, selection);
                 if (opens && ImGui::GetMousePos().x < titleRight) {
-                    toggled = r;
+                    (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) ? opened : toggled) = r;
                 }
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                     play(r, commands);
@@ -1144,7 +1155,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 const std::filesystem::path file = index.filePath(tune);
                 const std::u8string fileText = file.u8string();
                 if (auto like = likeMenu(liked_.get(), index, tune,
-                                         std::string(fileText.begin(), fileText.end()))) {
+                                         std::string(fileText.begin(), fileText.end()), commands.addToPlaylist)) {
                     commands.like = std::move(like);
                 }
                 if (auto marker = tuneMarkerMenu(*library_, tune)) {
@@ -1165,10 +1176,14 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 tune.md5 == *playingMd5_;
             // Its colour marker (#369), in the play mark's gutter: a dot, or the play mark
             // in its colour.
+            // A tune with subtunes has no play mark, as in the Browser: the playing
+            // subtune's row has it.
             const auto color = libraryMarkerColor(*library_, tune.md5);
             if (playing) {
                 ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
                 ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+            }
+            if (playing && !opens) {
                 const ImVec2 at = ImGui::GetCursorScreenPos();
                 widgets::drawPlayMark(at.x, gutter, at.y, color);
             } else if (color) {
@@ -1227,6 +1242,10 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
     clipper.End();
     if (toggled) {
         toggleSubtunes(*toggled);
+    }
+    if (opened && shown_ && *opened < shown_->hits.size() &&
+        !openTunes_.contains(shown_->index->tune(shown_->hits[*opened].tune).path)) {
+        toggleSubtunes(*opened);
     }
     // A selection that isn't in the clipped range any more (the list got shorter).
     scrollToSelection_ = false;

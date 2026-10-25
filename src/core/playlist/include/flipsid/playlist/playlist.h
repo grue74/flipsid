@@ -169,6 +169,12 @@ bool parsePlaylist(std::string_view json, PlaylistRead& read);
 // are carried over, as is a newer schema number. Empty only if yyjson runs out of memory.
 std::string serializePlaylist(const Playlist& playlist, std::string_view preserve = {});
 
+// For an export to share: the entries' local files dropped where they have an HVSC path,
+// as the MD5 and that path find them in anyone's collection and the sender's file (a
+// folder of theirs, e.g. "C:\Users\...") is no use elsewhere. A tune from outside the
+// collection keeps its file, the only way to find it. Returns how many were dropped.
+std::size_t dropCollectionFiles(Playlist& playlist);
+
 // What an .m3u file carries of an entry beside its own lines, in a "#FLIPSID:" comment
 // (m3u.h, DESIGN §4.4, #322): the entry's JSON object as above, on one line, without the
 // subtune, the paths, the title and the author, which the file's lines say. So the MD5,

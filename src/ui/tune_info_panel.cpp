@@ -8,6 +8,7 @@
 #include "widgets.h"
 
 #include <flipsid/library/library_index.h>
+#include <flipsid/player/song_end.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/main_window.h>
@@ -197,9 +198,15 @@ void drawStil(const char* id, const std::vector<StilSection>& sections, float la
 
 // The subtunes' lengths in as many columns as fit, numbered down each column: a tune can
 // have 256 of them.
-void drawLengths(const TuneDetails& details)
+// `shorterMs`: what "Just songs" passes over, dim (0: that mode is off).
+void drawLengths(const TuneDetails& details, std::uint32_t shorterMs)
 {
     const auto& lengths = details.lengths;
+    const std::vector<bool> passedOver =
+        skippedSubtunes(static_cast<std::uint32_t>(lengths.size()), shorterMs, [&](std::uint32_t s) {
+            const SubtuneLengthRow& row = lengths[s - 1];
+            return row.known ? std::optional<std::uint32_t>(row.ms) : std::nullopt;
+        });
     const bool mixedSpeeds = std::any_of(lengths.begin(), lengths.end(), [&](const SubtuneLengthRow& l) {
         return l.speed != lengths.front().speed;
     });
@@ -234,8 +241,13 @@ void drawLengths(const TuneDetails& details)
                                      ImGui::CalcTextSize(number.c_str()).x);
                 ImGui::TextDisabled("%s", number.c_str());
                 ImGui::SameLine();
-                if (length.known) {
+                if (length.known && length.subtune <= passedOver.size() && passedOver[length.subtune - 1]) {
+                    // Too short for "Just songs": dim, as the lists show it.
+                    ImGui::TextDisabled("%s", length.length.c_str());
+                    clickToCopy(length.length);
+                } else if (length.known) {
                     ImGui::TextUnformatted(length.length.c_str());
+                    clickToCopy(length.length);
                 } else {
                     ImGui::TextDisabled("%s", length.length.c_str());
                     ImGui::SetItemTooltip("Not in Songlengths.md5: the default length");
@@ -568,7 +580,7 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     }
     if (!details_.lengths.empty()) {
         ImGui::SeparatorText("Song lengths");
-        drawLengths(details_);
+        drawLengths(details_, justSongsShorterMs(library));
     }
     if (!details_.stil.empty()) {
         ImGui::SeparatorText("STIL");

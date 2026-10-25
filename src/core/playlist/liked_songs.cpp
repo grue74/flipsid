@@ -343,6 +343,18 @@ bool parseLikedSongs(std::string_view text, LikedSongsRead& read)
     return true;
 }
 
+std::size_t LikedSongs::dropCollectionFiles()
+{
+    std::size_t dropped = 0;
+    for (LikedSong& song : songs_) {
+        if (!song.hvscPath.empty() && !song.file.empty()) {
+            song.file.clear();
+            ++dropped;
+        }
+    }
+    return dropped;
+}
+
 std::string serializeLikedSongs(const LikedSongs& liked, std::string_view preserve)
 {
     const json::MutDoc doc(yyjson_mut_doc_new(nullptr));

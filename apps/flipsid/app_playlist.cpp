@@ -1445,8 +1445,18 @@ void App::writePlaylistFile(const std::string& id, bool fullPaths, const std::st
         path += json ? ".json" : ".m3u";
     }
     if (json) {
-        // As it's saved: lossless, and what Import Playlist reads back.
-        const std::string text = id == ui::likedPlaylistId ? serializeLikedSongs(*liked_) : serializePlaylist(*playlist);
+        // As it's saved, and what Import Playlist reads back, but without this computer's
+        // files for the tunes the collection has (an HVSC path finds them anywhere).
+        std::string text;
+        if (id == ui::likedPlaylistId) {
+            LikedSongs shared = *liked_;
+            shared.dropCollectionFiles();
+            text = serializeLikedSongs(shared);
+        } else {
+            Playlist shared = *playlist;
+            dropCollectionFiles(shared);
+            text = serializePlaylist(shared);
+        }
         std::string error;
         if (text.empty() || !fileio::writeFileAtomically(path, text, error)) {
             logError("playlists: export of \"%s\" to %s failed: %s", playlist->name.c_str(),

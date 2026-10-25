@@ -609,8 +609,9 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LibraryView
     const bool loaded = player.tune != nullptr;
     // An Ultimate device can't pause (DESIGN §7.1), so Space only starts playback then.
     if (ImGui::Shortcut(ImGuiKey_Space, keys)) {
-        if (!loaded && library.resume) {
-            // Nothing loaded: on from where listening stopped in the tab in front (#371).
+        if (library.resume) {
+            // Nothing loaded or stopped: on from where listening stopped in the tab in
+            // front (#371).
             commands.playEntry = Commands::EntryRef{library.resume->playlist, library.resume->row};
         } else if (loaded && !(externalPlayback_ && player.state == PlayState::Playing)) {
             commands.playPause = true;

@@ -44,6 +44,7 @@ struct SubtuneLengthRow {
     std::uint32_t subtune = 0; // 1-based
     std::string length;        // "3:55.594"; the default's when not known
     bool known = false;        // from Songlengths.md5; false: the default applies
+    std::uint32_t ms = 0;      // the known length
     bool start = false;        // the start subtune
     std::string speed;         // "VBI", "CIA"; "" without a header
 };

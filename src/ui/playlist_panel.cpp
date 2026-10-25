@@ -1079,7 +1079,7 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
             }
         } else if (tune) {
             if (auto like = likeMenu(library_->liked.get(), *library_->index,
-                                     library_->index->tune(*tune), file)) {
+                                     library_->index->tune(*tune), file, commands.addToPlaylist)) {
                 commands.like = std::move(like);
             }
         }

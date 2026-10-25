@@ -218,6 +218,40 @@ std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t 
     return entries;
 }
 
+std::uint32_t justSongsShorterMs(const LibraryView& library)
+{
+    return library.playModes.allSubtunes && library.playModes.justSongs ? library.skipShorterMs : 0;
+}
+
+std::vector<bool> passedOverSubtunes(const LibraryView& library, const LibraryTune& tune)
+{
+    const std::uint32_t shorterMs = justSongsShorterMs(library);
+    if (shorterMs == 0 || tune.songs < 2) {
+        return {};
+    }
+    std::vector<bool> skipped = skippedSubtunes(
+        tune.songs, shorterMs, [&](std::uint32_t s) { return library.lengthMs(tune, s); });
+    if (std::ranges::none_of(skipped, [](bool b) { return b; })) {
+        skipped.clear();
+    }
+    return skipped;
+}
+
+void pushPassedOver()
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+}
+
+void popPassedOver()
+{
+    ImGui::PopStyleColor();
+}
+
+std::string passedOverTip(const LibraryView& library)
+{
+    return "Just songs passes over it: shorter than " + formatSongLength(justSongsShorterMs(library));
+}
+
 std::vector<PlaylistEntry> songSubtunes(const LibraryView& library, const PlaylistEntry& tune, std::uint32_t songs)
 {
     songs = std::max<std::uint32_t>(songs, 1);
@@ -769,7 +803,8 @@ std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::ui
 }
 
 std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryIndex& index,
-                                    const LibraryTune& tune, std::string_view file)
+                                    const LibraryTune& tune, std::string_view file,
+                                    std::optional<PlaylistAdd>& all)
 {
     std::optional<LikeRequest> picked;
     if (liked == nullptr) {
@@ -786,6 +821,25 @@ std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryIndex&
         return picked;
     }
     if (ImGui::BeginMenu("Like")) {
+        bool someNot = false;
+        for (std::uint32_t s = 1; s <= tune.songs; ++s) {
+            someNot = someNot || !liked->contains(tune.md5, s);
+        }
+        char label[64];
+        std::snprintf(label, sizeof(label), "Like All %u Subtunes", tune.songs);
+        if (ImGui::MenuItem(label, nullptr, false, someNot)) {
+            PlaylistAdd add{{}, std::nullopt, false, std::string(likedPlaylistId)};
+            for (std::uint32_t s = 1; s <= tune.songs; ++s) {
+                PlaylistEntry entry;
+                entry.md5 = tune.md5;
+                entry.subtune = s;
+                entry.hvscPath = std::string(tune.path);
+                entry.file = std::string(file);
+                add.entries.push_back(std::move(entry));
+            }
+            all = std::move(add);
+        }
+        ImGui::Separator();
         picked = likeSubtuneItems(*liked, index, tune, file);
         ImGui::EndMenu();
     }
@@ -1028,6 +1082,7 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
         commands.playFile = PlayRequest{file, 0};
     }
     if (ImGui::BeginMenu("Play Subtune", playable && t.songs > 1)) {
+        const std::vector<bool> passedOver = passedOverSubtunes(*library_, t);
         for (std::uint32_t s = 1; s <= t.songs; ++s) {
             // Its STIL name, and the length it plays for: the user's with its mark.
             const std::string label =
@@ -1037,9 +1092,16 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
                 const bool users = library_->userLengths && library_->userLengths->lengthMs(t.md5, s);
                 length = formatSongLength(*ms) + (users ? "*" : "");
             }
+            const bool dim = s <= passedOver.size() && passedOver[s - 1];
+            if (dim) {
+                pushPassedOver();
+            }
             ImGui::PushID(static_cast<int>(s));
             const bool picked = ImGui::MenuItem(label.c_str(), length.c_str());
             ImGui::PopID();
+            if (dim) {
+                popPassedOver();
+            }
             if (picked) {
                 commands.playFile = PlayRequest{file, s};
             }
@@ -1074,7 +1136,7 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
         ImGui::SetClipboardText(t.md5.hex().c_str());
     }
     ImGui::Separator();
-    if (auto like = likeMenu(tree_.liked().get(), index, t, file)) {
+    if (auto like = likeMenu(tree_.liked().get(), index, t, file, commands.addToPlaylist)) {
         commands.like = std::move(like);
     }
     if (auto marker = tuneMarkerMenu(*library_, t)) {
@@ -1624,12 +1686,20 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
     if (selected) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
+    // Too short for "Just songs": dim, as it won't play in turn.
+    const std::vector<bool> passedOver = passedOverSubtunes(*library_, t);
+    const bool dim = !playing && s <= passedOver.size() && passedOver[s - 1];
     if (playing) {
         ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
         ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+    } else if (dim) {
+        pushPassedOver();
     }
     const ImVec2 start = ImGui::GetCursorScreenPos();
     ImGui::TreeNodeEx("##subtune", flags, "%s", label.c_str());
+    if (dim) {
+        ImGui::SetItemTooltip("%s", passedOverTip(*library_).c_str());
+    }
     const auto color = libraryMarkerColor(*library_, t.md5, s);
     if (playing) {
         widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, color);
@@ -1658,6 +1728,8 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
     }
     if (playing) {
         ImGui::PopStyleColor(2);
+    } else if (dim) {
+        popPassedOver();
     }
 }
 
@@ -1777,6 +1849,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     bool likedToggled = false;
     std::optional<BrowserRow> playlistToggled;
     std::optional<BrowserRow> tuneToggled; // a tune's subtunes shown or hidden (#374)
+    std::optional<BrowserRow> tuneOpened;  // shown by a double-click, which plays the tune
 
     std::optional<std::size_t> scrollRow;
     if (scrollToCursor_ && cursor_) {
@@ -1989,15 +2062,20 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 const ImVec2 nameStart = ImGui::GetCursorScreenPos();
                 ImGui::TreeNodeEx("##tune", flags, "%s", text.name.c_str());
                 if (opens && ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
-                    tuneToggled = row;
+                    // A double-click's first click opened (or closed) it; its second
+                    // leaves it open rather than closing it again.
+                    (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) ? tuneOpened : tuneToggled) = row;
                 }
                 // The marks go in the arrow's space, which a tune without subtunes doesn't
                 // use; with an arrow, in the indent in front of it.
                 const float markLeft = opens ? nameStart.x - indent : nameStart.x;
                 const float markWidth = opens ? indent : ImGui::GetTreeNodeToLabelSpacing();
-                // Its colour marker (#369): a dot, or the play mark in its colour.
+                // Its colour marker (#369): a dot, or the play mark in its colour. A tune
+                // with subtunes has no play mark: it's the playing subtune's row that gets
+                // one, and the playing colour says the tune plays (user decision
+                // 2026-10-25; next to the arrow the mark looked like a second arrow).
                 const auto color = libraryMarkerColor(*library_, tune.md5);
-                if (playing) {
+                if (playing && !opens) {
                     widgets::drawPlayMark(markLeft, markWidth, nameStart.y, color);
                 } else if (color) {
                     widgets::drawMarkerDot(markLeft, markWidth, nameStart.y, *color);
@@ -2116,6 +2194,9 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
     }
     if (tuneToggled) {
         tree_.setOpen(*tuneToggled, !tree_.isOpen(*tuneToggled));
+    }
+    if (tuneOpened) {
+        tree_.setOpen(*tuneOpened, true);
     }
     if (clicked) {
         select(*clicked, selection);

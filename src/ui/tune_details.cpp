@@ -184,6 +184,7 @@ void addLengths(TuneDetails& details, std::span<const std::uint32_t> lengths, st
         length.subtune = s;
         length.start = s == start;
         length.known = s <= lengths.size() && lengths[s - 1] != SongLengths::unknownLength;
+        length.ms = length.known ? lengths[s - 1] : 0;
         length.length = formatSongLength(length.known ? lengths[s - 1] : defaultLengthMs);
         if (header != nullptr) {
             length.speed = header->isRsid() ? std::string()

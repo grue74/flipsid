@@ -76,6 +76,8 @@ public:
     // (songs().size(): to the end), as moveEntries() does a playlist's: the order is the
     // user's, and a new like still goes first.
     void move(std::span<const std::size_t> rows, std::size_t before);
+    // As playlist.h's dropCollectionFiles(), for an export.
+    std::size_t dropCollectionFiles();
 
     bool operator==(const LikedSongs&) const = default;
 

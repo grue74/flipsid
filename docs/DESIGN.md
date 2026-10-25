@@ -2300,6 +2300,12 @@ One setting keeps them out of the way.
   has the two old states. Each state has its own icon (a list; the list with its middle
   row a lone dot; one row). The menus that add subtunes don't follow the button: they
   offer both sets either way.
+- **Shown dim** (user request 2026-10-25): while the button is on Just songs, the
+  subtunes it passes over are dim in the Browser's and Search's subtune rows (with a
+  tooltip, "Just songs passes over it: shorter than 0:15"), the Play Subtune menu, the
+  display's subtune list and Tune Info's song lengths (`passedOverSubtunes()`, the same
+  rule). The playing one keeps the playing colour. Tune Info goes by Songlengths.md5's
+  lengths, the ones it lists.
 - **Adding**: the item nearest the click is the tune's subtunes without the short ones,
   when it has any ("Add 9 Subtunes to Active Playlist", with the hint "0:15 and
   longer"); "Add All 11 Subtunes…" follows. A tune with none short has the "All" item
@@ -2737,8 +2743,8 @@ and what's planned:
 - **Changes made outside flipSID** (#367, built 2026-10-24): the size and time of each
   file as last read or written are kept. Before a save, and when the window gets focus,
   a file whose size or time differs is read and compared with what flipSID last read or
-  wrote (a touched file is no change). Then **[PROPOSED]**, decided while the user was
-  away:
+  wrote (a touched file is no change). Then (proposed while the user was away, accepted
+  by the user 2026-10-25):
   - No changes here (the usual case, since a change is saved after 1 s): the file is
     read again without a question, and a note says so. A removed file closes its
     playlist; a new file in the folder becomes a playlist (on focus).
@@ -2760,7 +2766,14 @@ and what's planned:
   Liked Songs file imports as a playlist of its songs (the form of before 2026-10-24
   too); an empty file imports nothing. Export Playlist has "As flipSID Playlist
   (.json)…", the lossless one, below the M3U items (#317); Liked Songs exports in its
-  file's form, with when each was liked. Debug actions `exportjson:<path>` and
+  file's form, with when each was liked. **The export leaves out the local file
+  (`file`) of every entry with an HVSC path** (user question 2026-10-25,
+  `dropCollectionFiles()`): the MD5 finds the tune in anyone's collection and the path
+  is the hint when the MD5 doesn't, so the sender's file (`C:\Users\…`, their user
+  name and folders) was of no use to anyone else. A tune from outside the collection
+  keeps its file, the only way to find it. The playlists' own files keep `file`, as a
+  fallback on this computer (a collection set up from Songlengths.md5 alone has paths
+  but no files). **[PROPOSED]** Debug actions `exportjson:<path>` and
   `importfile:<path>`.
 - **Help menu** (#364, built 2026-10-24): Open User Files Folder (the settings folder)
   and Open Playlists Folder come before Open Log Folder.
@@ -2831,7 +2844,11 @@ Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), s
 Decided (user, 2026-10-24): **per playlist, kept in the settings**, not in the
 playlist's file (a shared file doesn't carry its sender's place). The entry that last
 started is remembered (by MD5 + subtune and its row as a hint). When the tab opens it's
-selected and scrolled to, with a small mark. Play with nothing loaded continues from it.
+selected and scrolled to, with a small mark. Play (or Space) with nothing loaded, or
+with the player stopped, continues from the mark in the tab in front, so another
+playlist's stopped tune doesn't start instead (user decision, 2026-10-25). Paused, Play
+resumes the pause; when the tab in front is the stopped tune's own playlist, Play
+starts that tune again.
 Playlists only, not folders. Built 2026-10-24: `ui.playlistPlaces` in `settings.json`
 (by the playlist's file name; "liked" for Liked Songs), set when an entry starts, moved
 with a rename and dropped with the playlist. The entry is found again with
@@ -3176,7 +3193,8 @@ folder at the top of the Browser. Decided with the user:
 
 - **A like is one subtune**, since each subtune is its own song (Commando has 19). From
   the Browser and Search, the tune's menu has "Like" with one item per subtune (a plain
-  toggle for a tune with one); the playing subtune is liked with the heart after Tune
+  toggle for a tune with one), after **Like All N Subtunes** (user request 2026-10-25),
+  which likes them in their order as an add to Liked Songs does (#372); the playing subtune is liked with the heart after Tune
   Info's title, or the L key.
 - **Its own file, `liked.json`** in the settings folder (`playlists/liked.json` in a
   playlist's form since #363), so it's easy to copy to another
@@ -3421,8 +3439,8 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
 - **Browser** (built in M2): HVSC tree (MUSICIANS / GAMES / DEMOS), with a filter box.
   - **Subtunes under their tune** (#374, user request 2026-10-24, built the same day): a
     tune with several subtunes gets the tree arrow. A click on its arrow or title opens
-    its subtunes, and a double click still plays the start subtune (its two clicks open
-    and close). A subtune row shows "#3", STIL's name for it (and "(start)") and its
+    its subtunes, and a double click plays the start subtune and leaves the list open
+    (its second click doesn't close it again; user decision 2026-10-25). A subtune row shows "#3", STIL's name for it (and "(start)") and its
     length (* for the user's), has the playing mark when it plays from the library, and
     works like a playlist entry: Enter or a double click plays it, it drags to a
     playlist, and its menu has Play, Add to Active Playlist, Add to, Show, Override, the
@@ -3430,8 +3448,10 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
     (2026-10-24): a click on the title opens or closes the list as well as selecting the
     tune, and Search's rows open the same way. In the Browser, Right opens and Left
     closes, as with folders; the open tunes are kept by HVSC path for the session, so a
-    rescan keeps them. With the arrow, a tune's play mark and marker dot sit in the
-    indent in front of it. In Search the arrow is after the play mark's gutter, and a
+    rescan keeps them. With the arrow, a tune's marker dot sits in the indent in front
+    of it. A tune with subtunes has no play mark of its own, in the Browser or Search:
+    the playing colour shows it plays, and the playing subtune's row has the mark (user
+    decision 2026-10-25: a ▶ beside the arrow looked like a second arrow). In Search the arrow is after the play mark's gutter, and a
     click in the Title column toggles; Search's keys still step over its results only
     (Up, Down and the field's Left and Right are the text's) **[PROPOSED]**. Debug
     actions `browsersubtunes:<path>`, `searchsubtunes:<row>`.
@@ -4055,8 +4075,8 @@ resolved profile (M4) **[PROPOSED]**:
   from the index, by MD5 and path.
 - **Values to click** (#378, user request 2026-10-24, built the same day): the author,
   released and STIL's TITLE, ARTIST, NAME and AUTHOR lines open a menu with Search items
-  and Copy. Any other value (header and library rows, STIL comments) is copied with a
-  click, with a hand cursor, and its tooltip says "Copied" for 1.5 s. Paths keep their
+  and Copy. Any other value (header and library rows, STIL comments, and each song
+  length Songlengths.md5 gives, as "3:55.594") is copied with a click, with a hand cursor, and its tooltip says "Copied" for 1.5 s. Paths keep their
   click (open the folder). Decided by the user (2026-10-24): an author field with
   several names gets one Search item per name ("Search for Tunes by Rob Hubbard",
   `authorNames()` splits at "&" and ",", not inside brackets), and released searches by
@@ -8055,11 +8075,10 @@ didn't decide, all **[PROPOSED]**:
 - HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
   **[OPEN]**
 - STIL covers and artists in lists, menus and while playing (#376, §4.4). **[OPEN]**
+- A `.json` export leaves out the local files of tunes with an HVSC path (#365, §4.4
+  "Playlist file names"); the playlists' own files keep them. **[PROPOSED]**
 - Search's subtune rows (#374, §5 "Browser"): Search's keys still step over results
   only, without Right/Left to open and close (the search field has those). **[PROPOSED]**
-- Playlist files changed outside flipSID (#367, §4.4 "Playlist file names"): read again
-  without asking when there are no changes here; the bar's three choices only when both
-  changed; an undecided one kept as "<name> (unsaved).json" at quit. **[PROPOSED]**
 - Smart playlists (#263, §8): wanted (user decision, 2026-10-08), now that search has
   filters. How a smart playlist looks and is edited so that it's understandable is
   still to design. **[OPEN]**

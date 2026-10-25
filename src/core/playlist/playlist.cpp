@@ -275,6 +275,18 @@ bool parsePlaylist(std::string_view text, PlaylistRead& read)
     return true;
 }
 
+std::size_t dropCollectionFiles(Playlist& playlist)
+{
+    std::size_t dropped = 0;
+    for (PlaylistEntry& entry : playlist.entries) {
+        if (!entry.hvscPath.empty() && !entry.file.empty()) {
+            entry.file.clear();
+            ++dropped;
+        }
+    }
+    return dropped;
+}
+
 std::string serializePlaylist(const Playlist& playlist, std::string_view preserve)
 {
     const json::MutDoc doc(yyjson_mut_doc_new(nullptr));

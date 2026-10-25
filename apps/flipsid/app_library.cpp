@@ -183,8 +183,12 @@ ui::LibraryView App::libraryView()
                                                                  : ui::PlaylistItem::Outside::None,
                                                   stoppedAt(fileIdOf(*slot), *slot->playlist)});
     }
-    if (!player_ || player_->snapshot().tune == nullptr) {
-        const std::string& front = mainWindow_.playlistPanel().activePlaylist();
+    // Nothing loaded, or stopped (not paused): Play goes on in the tab in front where
+    // listening stopped (#371), unless that's the playlist the stopped tune is from.
+    const std::string& front = mainWindow_.playlistPanel().activePlaylist();
+    const bool idle = !player_ || player_->snapshot().tune == nullptr ||
+                      player_->snapshot().state == PlayState::Stopped;
+    if (idle && !(playingList_ == ui::PlayList::Playlist && playingPlaylist_ == front)) {
         for (const ui::PlaylistItem& item : view.playlists) {
             if (item.id == front && item.stoppedAt) {
                 view.resume = ui::LibraryView::Resume{item.id, *item.stoppedAt};

@@ -100,6 +100,18 @@ TEST_CASE("liked songs: like, unlike, newest first, one entry per subtune")
     CHECK(liked.songs().size() == 2);
 }
 
+TEST_CASE("liked songs: an export drops the local files of tunes with an HVSC path")
+{
+    LikedSongs liked;
+    liked.like(song('a', 1, 100));
+    LikedSong loose = song('b', 1, 200);
+    loose.hvscPath.clear();
+    liked.like(loose);
+    CHECK(liked.dropCollectionFiles() == 1);
+    CHECK(liked.songs()[1].file.empty());       // 'a', with its HVSC path
+    CHECK_FALSE(liked.songs()[0].file.empty()); // 'b', outside the collection
+}
+
 TEST_CASE("liked songs: reordered by hand, and a new like still goes first")
 {
     LikedSongs liked;

@@ -7,6 +7,7 @@
 
 #include "widgets.h"
 
+#include <flipsid/player/song_end.h>
 #include <flipsid/ui/fonts.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/format.h>
@@ -172,9 +173,10 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     place(transportSize, tight, buttonRow);
     // Ultimate devices can't pause (DESIGN §7.1): Stop is the way to end what they play.
     const bool noPause = playing && externalPlayback_;
-    // Nothing loaded: Play goes on from where listening stopped in the tab in front (#371).
-    const bool resume = !loaded && library.resume.has_value();
-    if (resume) {
+    // Nothing loaded or stopped: Play goes on from where listening stopped in the tab in
+    // front (#371), which the app offers only then.
+    const bool resume = library.resume.has_value();
+    if (resume && !loaded) {
         ImGui::EndDisabled();
     }
     ImGui::BeginDisabled(noPause);
@@ -191,7 +193,7 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         }
     }
     ImGui::EndDisabled();
-    if (resume) {
+    if (resume && !loaded) {
         ImGui::BeginDisabled(true);
     }
     place(transportSize, tight, buttonRow);
@@ -615,6 +617,9 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                                         ? tune->request.subtune
                                         : 0;
         const auto md5 = loaded ? library::Md5::fromHex(tune->md5) : std::nullopt;
+        // Those "Just songs" passes over, dim, by the lengths they play for.
+        const std::vector<bool> passedOver =
+            skippedSubtunesOf(count, justSongsShorterMs(library), player.lengths.get());
         for (std::uint32_t i = 1; i <= count; ++i) {
             char label[64];
             const bool known = player.lengths && i <= player.lengths->size();
@@ -629,9 +634,17 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             const std::string name = md5 ? subtuneName(library.index.get(), *md5, {}, i) : std::string();
             const std::string item = std::string(label) + (name.empty() ? "" : "   " + name) + note;
             const bool selected = i == player.subtune;
+            const bool dim = !selected && i <= passedOver.size() && passedOver[i - 1];
+            if (dim) {
+                pushPassedOver();
+            }
             ImGui::PushID(static_cast<int>(i));
             const bool clicked = ImGui::Selectable(item.c_str(), selected);
             ImGui::PopID();
+            if (dim) {
+                popPassedOver();
+                ImGui::SetItemTooltip("%s", passedOverTip(library).c_str());
+            }
             if (clicked && !selected) {
                 commands.subtune = i;
             }

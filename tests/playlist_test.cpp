@@ -51,6 +51,20 @@ bool contains(const std::string& text, const std::string& part)
     return text.find(part) != std::string::npos;
 }
 
+TEST_CASE("playlists: an export drops the local files of tunes with an HVSC path")
+{
+    Playlist p = playlistOf("abc");
+    p.entries[0].hvscPath = "/MUSICIANS/G/Gray_Matt/Tusker.sid";
+    p.entries[0].file = "C:\\Users\\grue\\C64Music\\MUSICIANS\\G\\Gray_Matt\\Tusker.sid";
+    p.entries[1].file = "/Users/me/Downloads/new.sid"; // outside the collection
+    p.entries[2].hvscPath = "/DEMOS/A-F/Demo.sid";
+    CHECK(dropCollectionFiles(p) == 1);
+    CHECK(p.entries[0].file.empty());
+    CHECK(p.entries[0].hvscPath == "/MUSICIANS/G/Gray_Matt/Tusker.sid");
+    CHECK(p.entries[1].file == "/Users/me/Downloads/new.sid");
+    CHECK(serializePlaylist(p).find("grue") == std::string::npos);
+}
+
 TEST_CASE("playlists: ids, the folder's files and names that don't clash")
 {
     const std::string id = newPlaylistId();

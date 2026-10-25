@@ -56,6 +56,17 @@ std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t 
 std::vector<PlaylistEntry> songSubtunes(const LibraryView& library, const PlaylistEntry& tune, std::uint32_t songs);
 // "0:15 and longer": what such an item leaves in, for its hint. Empty when it's off.
 std::string skipHint(const LibraryView& library);
+// What "Just songs" (the subtunes mode) passes over as too short; 0 when that mode isn't
+// on. The lists show those subtunes dim.
+std::uint32_t justSongsShorterMs(const LibraryView& library);
+// The subtunes of a tune "Just songs" passes over ([s - 1]), by the length each plays for
+// everywhere; empty when the mode is off or none are.
+std::vector<bool> passedOverSubtunes(const LibraryView& library, const library::LibraryTune& tune);
+// Such a subtune's row: dim (push, pop), and its tooltip: "Just songs passes over it:
+// shorter than 0:15".
+void pushPassedOver();
+void popPassedOver();
+std::string passedOverTip(const LibraryView& library);
 
 // A playlist entry for a tune of the index (subtune 0: the whole tune, which is how drags
 // carry it until the playlist decides), with its paths and names as hints; and one for a
@@ -183,9 +194,11 @@ std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, cons
 
 // The "Like" item of a tune's context menu (Liked Songs, DESIGN §4.4): a toggle for a tune
 // with one subtune, else a submenu with one per subtune. `file` is where it plays from
-// (empty: unknown). Returns what was picked. For the Browser and Search.
+// (empty: unknown). Returns what was picked. For the Browser and Search. The submenu starts
+// with Like All N Subtunes, given in `all` as an add to Liked Songs, which keeps their order.
 std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const library::LibraryIndex& index,
-                                    const library::LibraryTune& tune, std::string_view file);
+                                    const library::LibraryTune& tune, std::string_view file,
+                                    std::optional<PlaylistAdd>& all);
 // The per-subtune items of that submenu, checked when liked, each with its length.
 std::optional<LikeRequest> likeSubtuneItems(const LikedSongs& liked, const library::LibraryIndex& index,
                                             const library::LibraryTune& tune, std::string_view file);
