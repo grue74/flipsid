@@ -2088,6 +2088,7 @@ void App::renderFrame()
         }
     }
     mainWindow_.setSubtuneNote(subtuneNote_, subtuneNoteSubtune_);
+    mainWindow_.setNoticeWarning(ultimateConnecting_.empty() && notice_.empty() && timedNoticeWarning_);
     if (!timedNotice_.empty()) {
         if (frameStart >= timedNoticeUntil_) {
             timedNotice_.clear();
@@ -2190,12 +2191,12 @@ void App::noteStepLimit(int step, const PlayerSnapshot& s)
     } else {
         text = step > 0 ? "This is the tune's last subtune." : "This is the tune's first subtune.";
     }
-    showTimedNotice(std::move(text), shortNoticeTime);
+    showTimedNotice(std::move(text), shortNoticeTime, true);
     // And a word by the subtune number, where the eye is after pressing (user request).
     const bool songs = limit == StepLimit::JustSongs;
     subtuneNote_ = s.tune->subtunes <= 1 ? "only one"
-                   : step > 0            ? (songs ? "last song" : "last")
-                                         : (songs ? "first song" : "first");
+                   : step > 0            ? (songs ? "last song" : "last subtune")
+                                         : (songs ? "first song" : "first subtune");
     subtuneNoteSubtune_ = s.subtune;
     subtuneNoteUntil_ = Clock::now() + shortNoticeTime;
 }

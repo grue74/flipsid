@@ -1039,8 +1039,9 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         if (showError || !notice.empty()) {
             statusSeparator();
             const std::string text = showError ? player.lastError : std::string(notice);
-            ImGui::PushStyleColor(ImGuiCol_Text, showError ? widgets::errorColor()
-                                                           : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+            ImGui::PushStyleColor(ImGuiCol_Text, showError        ? widgets::errorColor()
+                                                 : noticeWarning_ ? themeColor(Color::Warning)
+                                                                  : ImGui::GetStyleColorVec4(ImGuiCol_Text));
             if (ImGui::Selectable(text.c_str(), false, ImGuiSelectableFlags_None,
                                   ImGui::CalcTextSize(text.c_str())) &&
                 showError) {

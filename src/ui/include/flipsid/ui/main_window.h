@@ -367,6 +367,8 @@ public:
     void openSubtuneList() { subtuneListRequested_ = true; }
     // A word under the display's subtune number while that subtune plays (#399): "last"
     // after Next on the last one; empty for none.
+    // The status bar's notice in the warning colour, to stand out (#401).
+    void setNoticeWarning(bool warning) { noticeWarning_ = warning; }
     void setSubtuneNote(std::string note, std::uint32_t subtune)
     {
         subtuneNote_ = std::move(note);
@@ -536,6 +538,7 @@ private:
     // The display's title line while it scrolls, and when it started (ImGui's time).
     std::string scrollingTitle_;
     bool subtuneListRequested_ = false; // openSubtuneList()
+    bool noticeWarning_ = false;        // setNoticeWarning()
     std::string subtuneNote_;           // setSubtuneNote()
     std::uint32_t subtuneNoteFor_ = 0;
     double scrollStart_ = 0.0;

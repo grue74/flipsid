@@ -653,7 +653,8 @@ private:
     ui::FrameScheduler::TimePoint timedNoticeUntil_{};
     // A hint about what a key or button just did: read at once, so gone sooner.
     static constexpr auto shortNoticeTime = std::chrono::seconds(4);
-    void showTimedNotice(std::string text, std::chrono::seconds time = timedNoticeTime);
+    void showTimedNotice(std::string text, std::chrono::seconds time = timedNoticeTime, bool warning = false);
+    bool timedNoticeWarning_ = false;
     // At the last (first) subtune, why Next (Previous) does nothing (#399).
     void noteStepLimit(int step, const PlayerSnapshot& s);
     std::string subtuneNote_; // the display's word for it, while that subtune plays

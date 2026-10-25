@@ -2309,10 +2309,12 @@ One setting keeps them out of the way.
   Previous on the first say so in the status bar for 4 s ("This is the tune's last
   subtune.", "This tune has only one subtune."). When Just songs is why, it says that:
   "No more songs: the subtunes after this one are shorter than 0:15 (Just songs)."
+  In the warning colour, to stand out (#401, `MainWindow::setNoticeWarning()`).
   (`stepLimit()` in song_end.h: the tune's end, or the rule passing over the rest;
-  `Player::stepLimit()`.) The display says it briefly too, where the eye is: "last",
-  "first", "last song", "first song" or "only one" under the subtune number, in the
-  digits' colour, for the same 4 s and only while that subtune plays
+  `Player::stepLimit()`.) The display says it briefly too, where the eye is: "last
+  subtune", "first subtune", "last song", "first song" or "only one" in front of the
+  subtune number, in
+  the digits' colour, for the same 4 s and only while that subtune plays
   (`MainWindow::setSubtuneNote()`). Playing a playlist, its Next and Previous step through the
   playlist, so this is for the arrow keys and for tunes from the Browser and Search.
 - **The mode button** (same decision): the transport's "All subtunes" button has three
@@ -3722,6 +3724,11 @@ search field. Left to right:
   the seek or load in progress. A click on the time opens "go to" (m:ss) and
   −10 s / +10 s. Which subtune is the start one isn't said here (the list and Tune Info
   say it).
+  - **Layout since #401** (user request 2026-10-25): the title has the whole top row, up
+    to a margin before the time, so a long one shows more before it scrolls; "#4 / 9"
+    sits under its end, right-aligned with it and centred on the author and release
+    rows, which end before it. Its note (the file name's, or #399's "last") is on the
+    same line in front of it, on the "/ 9"'s baseline.
 - **Volume**, right after the display: a mute button and a −40..0 dB slider (also in
   Output).
 - **A banner** (#230, the user's idea, 2026-10-06) **[PROPOSED]**: flipSID's own

@@ -454,8 +454,14 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
     }
     draw->AddText(ImVec2(timeRight - underWidth, timeTop + metrics.time), dimColor, under.c_str());
 
-    // Middle: the subtune, "#4 / 9", which picks another when there are several.
-    float textRight = timeLeft - pad.x * 2.0f;
+    // The title has the whole top row up to the time (#401, user request 2026-10-25);
+    // author and release share theirs with the subtune.
+    const float textRight = timeLeft - pad.x * 2.0f;
+    float infoRight = textRight;
+    bool subtuneHovered = false; // its tooltip, not the title's
+    const float textTop = std::round(min.y + (height - metrics.heading - metrics.body * 2.0f) * 0.5f);
+    // Under the title's end, centred on author and release: the subtune, "#4 / 9", which
+    // picks another when there are several, with its note in front.
     if (loaded) {
         const std::uint32_t count = tune->subtunes;
         char number[16];
@@ -491,14 +497,15 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         }
         ofWidth = ImGui::CalcTextSize(of).x;
         const float noteWidth = ImGui::CalcTextSize(note.c_str()).x;
-        const float blockWidth = std::max(numberWidth + ofWidth, noteWidth);
+        const float noteGap = note.empty() ? 0.0f : ImGui::CalcTextSize("  ").x;
+        const float blockWidth = noteWidth + noteGap + numberWidth + ofWidth;
         const float blockLeft = textRight - blockWidth;
-        // Not when the window is too narrow for the title too.
+        // Not when the window is too narrow for author and release too.
         if (blockLeft > min.x + pad.x + ImGui::GetFontSize() * 6.0f) {
-            const float blockHeight = numberHeight + (note.empty() ? 0.0f : metrics.body);
-            const float top = std::round(min.y + (height - blockHeight) * 0.5f);
-            const ImVec2 at(blockLeft, top);
-            ImGui::SetCursorScreenPos(ImVec2(at.x - pad.x * 0.5f, at.y - pad.y * 0.5f));
+            const float blockHeight = numberHeight;
+            const float top = std::round(textTop + metrics.heading + (metrics.body * 2.0f - blockHeight) * 0.5f);
+            const ImVec2 at(blockLeft + noteWidth + noteGap, top);
+            ImGui::SetCursorScreenPos(ImVec2(blockLeft - pad.x * 0.5f, at.y - pad.y * 0.5f));
             const ImVec2 size(blockWidth + pad.x, blockHeight + pad.y);
             ImGui::BeginDisabled(count < 2);
             // Either button: a right click is where people look for a list like this.
@@ -508,7 +515,8 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                 ImGui::OpenPopup("##subtunes");
             }
             ImGui::EndDisabled();
-            if (count > 1 && ImGui::IsItemHovered()) {
+            subtuneHovered = ImGui::IsItemHovered();
+            if (count > 1 && subtuneHovered) {
                 // An outline, drawn like the display's own lines rather than a button.
                 draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
                               themeColorU32(Color::DisplayDigits), style.FrameRounding);
@@ -526,16 +534,16 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             // On the number's baseline: the fonts' line heights differ.
             draw->AddText(ImVec2(at.x + numberShown, at.y + numberHeight - metrics.body), dimColor, of);
             if (!note.empty()) {
-                draw->AddText(ImVec2(at.x, at.y + numberHeight),
+                draw->AddText(ImVec2(blockLeft, at.y + numberHeight - metrics.body),
                               stepNote ? themeColorU32(Color::DisplayDigits) : dimColor, note.c_str());
             }
-            textRight = blockLeft - pad.x * 2.0f;
+            infoRight = blockLeft - pad.x * 2.0f;
         }
     }
 
     // Left: the title (with the subtune's STIL name and number), author and release.
     const float left = min.x + pad.x;
-    const float top = std::round(min.y + (height - metrics.heading - metrics.body * 2.0f) * 0.5f);
+    const float top = textTop;
     bool cut = false;
     std::string title = loaded ? tune->title : std::string("Nothing playing");
     std::string number;
@@ -594,17 +602,18 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         }
     }
     if (loaded) {
-        cut = displayLine(ImVec2(left, top + metrics.heading), textRight, tune->author, textColor) || cut;
-        cut = displayLine(ImVec2(left, top + metrics.heading + metrics.body), textRight,
+        cut = displayLine(ImVec2(left, top + metrics.heading), infoRight, tune->author, textColor) || cut;
+        cut = displayLine(ImVec2(left, top + metrics.heading + metrics.body), infoRight,
                           tune->released, dimColor) || cut;
         // The song that plays can be dragged to a playlist from here (#380): its tune and
         // the subtune heard, as a Browser row's would be. A click does nothing.
-        if (textRight > left) {
+        // Not over the subtune's button.
+        if (infoRight > left) {
             ImGui::SetCursorScreenPos(ImVec2(left, min.y));
-            ImGui::InvisibleButton("##song", ImVec2(textRight - left, height));
+            ImGui::InvisibleButton("##song", ImVec2(infoRight - left, height));
             dragTunes([&] { return std::vector<PlaylistEntry>{playingEntry(player, library)}; }, title.c_str());
         }
-        if (cut && ImGui::IsMouseHoveringRect(ImVec2(left, min.y), ImVec2(textRight, max.y)) &&
+        if (cut && !subtuneHovered && ImGui::IsMouseHoveringRect(ImVec2(left, min.y), ImVec2(textRight, max.y)) &&
             ImGui::IsWindowHovered()) {
             ImGui::SetTooltip("%s\n%s\n%s", title.c_str(), tune->author.c_str(),
                               tune->released.c_str());
