@@ -555,16 +555,27 @@ std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
         return picked;
     }
     bool any = false;
-    for (const PlaylistItem& item : library.playlists) {
-        if (item.liked() || item.id == except) {
-            continue;
+    // Liked Songs first (adding there likes them): the one way to like a folder's tunes.
+    const auto item = [&](const PlaylistItem& playlist) {
+        if (playlist.id == except) {
+            return;
         }
         any = true;
-        ImGui::PushID(item.id.c_str());
-        if (ImGui::MenuItem(playlistName(item).c_str())) {
-            picked = PlaylistAdd{entries(), std::nullopt, false, item.id};
+        ImGui::PushID(playlist.id.c_str());
+        if (ImGui::MenuItem(playlistName(playlist).c_str())) {
+            picked = PlaylistAdd{entries(), std::nullopt, false, playlist.id};
         }
         ImGui::PopID();
+    };
+    for (const PlaylistItem& playlist : library.playlists) {
+        if (playlist.liked()) {
+            item(playlist);
+        }
+    }
+    for (const PlaylistItem& playlist : library.playlists) {
+        if (!playlist.liked()) {
+            item(playlist);
+        }
     }
     if (any) {
         ImGui::Separator();

@@ -146,9 +146,9 @@ PlaylistEntry playingEntry(const PlayerSnapshot& player, const LibraryView& libr
 // with Shift.
 void acceptPlaylistDrop(const std::string& id, const LibraryView& library, Commands& commands);
 
-// The "Add to" submenu (`label`: "Add 9 Subtunes to" where it's several): every playlist
-// but Liked Songs (its item is Like) and `except`, then New Playlist, each taking what
-// `entries` gives. Returns what was picked.
+// The "Add to" submenu (`label`: "Add 9 Subtunes to" where it's several): Liked Songs
+// first (liking them), every other playlist but `except`, then New Playlist, each taking
+// what `entries` gives. Returns what was picked.
 std::optional<PlaylistAdd> addToPlaylistsMenu(const LibraryView& library,
                                               const std::function<std::vector<PlaylistEntry>()>& entries,
                                               std::string_view except = {}, const char* label = "Add to");

@@ -2759,8 +2759,10 @@ Asked for by the user; the details below are **[PROPOSED]**.
   - Debug action `playlistselect:<row>` selects a row of the open playlist, as a click.
     `playlistmenu:<row>` opens its right-click menu (2026-10-24).
 - **Add to**: every tune, folder, liked song and search result menu has an "Add to"
-  submenu with each playlist (Liked Songs aside: that's Like) and New Playlist (a new one
-  with them, opened); the playlist rows' menu has it too (copies), named **Copy to
+  submenu with each playlist and New Playlist (a new one with them, opened). Liked Songs
+  is its first item since 2026-10-25 (it was left out, Like being there): adding to it
+  likes them, and a folder (an artist's tunes, with or without the short subtunes) can
+  be liked only that way; the playlist rows' menu has it too (copies), named **Copy to
   Playlist** since 2026-10-24 and right after Move to Bottom: as "Add to" among the
   clipboard items the user didn't find it. The same change took out the doubled Remove
   items (Remove Entry at the bottom; in Liked Songs, Remove from Liked Songs twice and
