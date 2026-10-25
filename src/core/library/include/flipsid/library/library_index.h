@@ -73,6 +73,7 @@ struct LibraryTune {
     Md5 md5;
     std::uint32_t folder = 0; // LibraryIndex::folders()
     std::uint32_t file = noFile; // its Catalog file; noFile without a collection
+    std::uint32_t bytes = 0; // the file's size (#389); 0 without a file
     std::uint32_t firstLength = 0; // LibraryIndex::lengthsMs() has them
     std::uint16_t lengthCount = 0; // subtunes with an entry in Songlengths.md5
     // The header's; without one, as many as Songlengths.md5 has lengths for.

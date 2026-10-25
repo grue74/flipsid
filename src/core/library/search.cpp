@@ -379,6 +379,9 @@ SortItem sortItem(const LibraryIndex& index, const SearchHit& hit, SortKey key)
     case SortKey::Year:
         number(tune.year != 0 ? std::optional<std::uint64_t>(tune.year) : std::nullopt);
         break;
+    case SortKey::Size:
+        number(tune.bytes != 0 ? std::optional<std::uint64_t>(tune.bytes) : std::nullopt);
+        break;
     }
     return item;
 }

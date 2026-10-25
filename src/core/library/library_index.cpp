@@ -389,7 +389,9 @@ private:
                                   lengths.begin() + tune.lengthCount);
 
             if (raw.file != LibraryTune::noFile) {
-                setHeader(tune, *sources.catalog, sources.catalog->files[raw.file]);
+                const CatalogFile& file = sources.catalog->files[raw.file];
+                tune.bytes = static_cast<std::uint32_t>(std::min<std::uint64_t>(file.size, std::numeric_limits<std::uint32_t>::max()));
+                setHeader(tune, *sources.catalog, file);
             } else {
                 tune.songs = std::max<std::uint16_t>(tune.lengthCount, 1);
             }

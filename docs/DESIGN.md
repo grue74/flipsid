@@ -3488,8 +3488,16 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
     shifted everyone's saved layout. Search sorts by it (`SortKey::Year`, also the
     `sort:year` debug action). A playlist entry outside the collection shows no year
     (its file's header isn't read for it).
+  - **Size column** (#389, user request 2026-10-25, built the same day): the .sid file's
+    size, hidden by default, after Year in the Browser, Search and playlists. A sample
+    tune stands out by it (HVSC #85: 159 B to 62 KB, median 3.7 KB, 734 files over
+    40 KB), which helps find one whose author you remember but not its title. It shows KB
+    of 1024 bytes with one decimal (`sizeText()`) and sorts biggest first on the first
+    click (`SortKey::Size`, `sort:size`). The scan's catalog already has each file's
+    size, so it's `LibraryTune::bytes` with no cache change; a tune without a file
+    (Songlengths only, or a playlist entry outside the collection) shows none.
   - **Sortable Browser** (#375, user decision 2026-10-24): a click on Name, Author, Songs,
-    Length, Chip or Year orders each open folder's tunes by it (`BrowserTree::setSort()`,
+    Length, Chip, Year or Size orders each open folder's tunes by it (`BrowserTree::setSort()`,
     with Search's `sortHits()`); folders stay first by name, and Liked Songs and the
     Playlists folder keep their order. A third click goes back to the collection's
     order. ImGui keeps the sort in `imgui.ini` with the table, so it's there after a

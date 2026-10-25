@@ -526,4 +526,12 @@ TEST_CASE("search format: the Year column's text, HVSC's guesses too (#375)")
     CHECK(yearText("").empty());
 }
 
+TEST_CASE("search format: the Size column's text (#389)")
+{
+    CHECK(sizeText(3840) == "3.8 KB");
+    CHECK(sizeText(63604) == "62.1 KB");
+    CHECK(sizeText(20) == "0.1 KB");
+    CHECK(sizeText(0).empty());
+}
+
 } // namespace flipsid::ui

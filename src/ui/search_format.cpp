@@ -293,6 +293,18 @@ std::string yearText(std::string_view released)
     return std::string(released.substr(0, 4));
 }
 
+std::string sizeText(std::uint32_t bytes)
+{
+    if (bytes == 0) {
+        return {};
+    }
+    char text[32];
+    // At least 0.1, so a tiny file doesn't read as empty.
+    const double kb = std::max(0.1, static_cast<double>(bytes) / 1024.0);
+    std::snprintf(text, sizeof(text), "%.1f KB", kb);
+    return text;
+}
+
 std::string tuneChipText(const library::LibraryTune& tune)
 {
     if (!tune.hasHeader) {

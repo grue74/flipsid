@@ -413,6 +413,21 @@ TEST_CASE("search: sorting by a column")
     const auto own = ix.findPath("/my tunes/Filter Copy.sid");
     REQUIRE(own);
     CHECK_FALSE(library::startSongLengthMs(ix, ix.tune(*own)));
+
+    // The file's size (#389), from the scan; the biggest first, and none without a file.
+    CHECK(ix.tune(*commando).bytes ==
+          fs::file_size(collection.root() / "MUSICIANS/H/Hubbard_Rob/Commando.sid"));
+    std::vector<std::pair<std::uint32_t, std::string>> bySize;
+    for (std::uint32_t t = 0; t < ix.tunes().size(); ++t) {
+        bySize.emplace_back(ix.tune(t).bytes, std::string(ix.tune(t).fileName()));
+    }
+    std::stable_sort(bySize.begin(), bySize.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    Names biggest;
+    for (const auto& [bytes, name] : bySize) {
+        biggest.push_back(name);
+    }
+    CHECK(sorted(SortKey::Size, true) == biggest);
+    CHECK(lengthsOnly->tune(0).bytes == 0);
 }
 
 TEST_CASE("search: cancelled, and no index")

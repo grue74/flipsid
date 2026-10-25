@@ -27,6 +27,9 @@ bool isUnknownText(std::string_view text);
 // The Year column's text (#375): the release year ("1989"), or HVSC's guess at one as it
 // writes it ("198?", "19??"); empty for none.
 std::string yearText(std::string_view released);
+// The Size column's text (#389): KB of 1024 bytes with one decimal ("3.7 KB"), as HVSC's
+// files are 0.2-62 KB and a sample tune stands out by its tens; empty for 0 (no file).
+std::string sizeText(std::uint32_t bytes);
 // "6581", "8580", "either" (the header says both), "unknown"; with several SIDs their count
 // and models: "2× 8580", "2× 6581 + 8580".
 std::string tuneChipText(const library::LibraryTune& tune);

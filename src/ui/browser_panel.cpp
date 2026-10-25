@@ -2331,6 +2331,9 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 if (ImGui::TableNextColumn()) {
                     ImGui::TextUnformatted(yearText(tune.released).c_str());
                 }
+                if (ImGui::TableNextColumn()) {
+                    ImGui::TextUnformatted(sizeText(tune.bytes).c_str());
+                }
                 if (playing) {
                     ImGui::PopStyleColor(2);
                 }
@@ -2625,7 +2628,7 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
                                           ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoPadOuterX |
                                           ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate;
         const ImVec2 size(0.0f, std::max(ImGui::GetContentRegionAvail().y - footer, footer));
-        if (ImGui::BeginTable("tree", 6, flags, size)) {
+        if (ImGui::BeginTable("tree", 7, flags, size)) {
             const float digit = ImGui::CalcTextSize("0").x;
             ImGui::TableSetupScrollFreeze(0, 1);
             using library::SortKey;
@@ -2645,6 +2648,10 @@ void BrowserPanel::draw(bool* open, const LibraryView& library, const PlayerSnap
             // by their place.
             ImGui::TableSetupColumn("Year", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultHide,
                                     ImGui::CalcTextSize("1989").x, id(SortKey::Year));
+            // A sample tune stands out by its size (#389).
+            ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultHide |
+                                                ImGuiTableColumnFlags_PreferSortDescending,
+                                    ImGui::CalcTextSize("63.9 KB").x, id(SortKey::Size));
             ImGui::TableHeadersRow();
             if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs(); specs != nullptr && specs->SpecsDirty) {
                 library::SearchSort sort;
