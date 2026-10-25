@@ -55,6 +55,18 @@ std::uint32_t nextSubtune(std::uint32_t subtune, const std::vector<bool>& skippe
     return stepSubtune(subtune, 1, skipped);
 }
 
+std::uint32_t firstSong(std::uint32_t start, const std::vector<bool>& skipped)
+{
+    if (start == 0 || start > skipped.size() || !skipped[start - 1]) {
+        return start;
+    }
+    if (const std::uint32_t next = nextSubtune(start, skipped); next != 0) {
+        return next;
+    }
+    const std::uint32_t first = nextSubtune(0, skipped);
+    return first != 0 ? first : start;
+}
+
 float fadeOutGain(std::uint64_t remaining, std::uint64_t fadeFrames) noexcept
 {
     if (fadeFrames == 0 || remaining >= fadeFrames) {

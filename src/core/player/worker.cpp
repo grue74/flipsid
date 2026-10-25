@@ -471,8 +471,23 @@ void Worker::load(Command& command)
         }
     }
     if (ok) {
-        const std::uint32_t subtune =
-            info->requestInRange() ? info->request.subtune : info->startSubtune;
+        std::uint32_t subtune = info->requestInRange() ? info->request.subtune : info->startSubtune;
+        if (!info->requestInRange() && endOptions_.advanceSubtunes && endOptions_.skipShorterThanMs != 0 &&
+            lookup_) {
+            // A whole tune whose start subtune is a jingle starts at its first song, as
+            // advancing would go on (SongEndOptions::skipShorterThanMs).
+            const std::uint32_t subtunes = std::max<std::uint32_t>(info->subtunes, 1);
+            const std::vector<bool> skipped =
+                skippedSubtunes(subtunes, endOptions_.skipShorterThanMs, [&](std::uint32_t s) {
+                    const auto ms = lookup_(info->md5, s);
+                    return ms && *ms > 0 ? ms : std::nullopt;
+                });
+            if (const std::uint32_t first = firstSong(subtune, skipped); first != subtune) {
+                logInfo("Start subtune %u is shorter than %u s: starting at %u", subtune,
+                        endOptions_.skipShorterThanMs / 1000, first);
+                subtune = first;
+            }
+        }
         const OutputFormat out = format();
         SessionParams params;
         params.files = files.get();

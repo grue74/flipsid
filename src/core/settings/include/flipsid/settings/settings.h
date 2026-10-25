@@ -259,6 +259,7 @@ struct Settings {
     };
     std::map<std::string, PlaylistPlace> playlistPlaces;
     bool showBanner = true;  // the top bar's banner
+    bool markCovers = true;  // "cover" after the names of tunes that cover others, in the lists (#376)
     std::string bannerPath;  // the user's PNG or BMP for it, UTF-8; empty: flipSID's own
     // The user's banner fills the bar's whole height and reaches its right edge, without
     // the bar's margins. flipSID's own keeps them.

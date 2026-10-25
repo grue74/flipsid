@@ -366,6 +366,11 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                           "edge, without its margins");
     ImGui::EndDisabled();
     ImGui::EndDisabled();
+    if (ImGui::Checkbox("Mark covers in the lists", &changed.markCovers)) {
+        any |= changed.markCovers != settings.markCovers;
+    }
+    ImGui::SetItemTooltip("\"cover\" after a tune's name in the Browser and Search when STIL "
+                          "says it covers another tune; \"3 covers\" for three of its subtunes");
 
     ImGui::SeparatorText("Ultimate devices");
     if (beginTable("ultimate")) {

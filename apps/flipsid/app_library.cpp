@@ -156,6 +156,7 @@ ui::LibraryView App::libraryView()
     view.hvscFolderSet = !settings_.hvscPath.empty();
     view.defaultSongLengthMs = settings_.defaultSongLengthMs;
     view.skipShorterMs = settings_.skipShorterSeconds * 1000;
+    view.markCovers = settings_.markCovers;
     view.liked = liked_;
     view.playingList = playingList_;
     // Liked Songs first, then the user's by name.

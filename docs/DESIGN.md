@@ -2288,10 +2288,14 @@ One setting keeps them out of the way.
   for.
 - **Playing**: when a tune goes through its subtunes, advancing passes over them
   (`SongEndOptions::skipShorterThanMs`, `stepSubtune()`); when only short ones are left
-  the tune ends there. **Next and Previous pass over them too** (user decision,
+  the tune ends there. **A whole tune whose start subtune is short starts at its first
+  song** (user request 2026-10-25, `firstSong()`): the next after the start subtune that
+  isn't short, else the first that isn't. Puzznic starts at a 0:14 jingle; a double-click
+  plays #4 (0:27). **Next and Previous pass over them too** (user decision,
   2026-10-11: on Commando, 3:57 1:02 and 17 effects, Next stops at subtune 2), and are
   disabled when there's none that way. **Only a subtune picked by its number always
-  plays**: the start subtune, Play Subtune, and a playlist's subtune entries. From such
+  plays**: Play Subtune, a file name's number, and a playlist's subtune entries (the
+  start subtune did until 2026-10-25, see above). From such
   a one, Next and Previous go to the nearest that isn't short.
 - **The mode button** (same decision): the transport's "All subtunes" button has three
   states and goes round like Repeat: **Just songs** (the default) → **All subtunes** →
@@ -2515,12 +2519,24 @@ subtune**. **[PROPOSED]**
   the TITLE of the tune it covers; a one-subtune tune's file block): "#3 Rushin' In", in
   the playlist, Liked Songs and the subtune menus; the whole line in a tooltip when the
   column cuts it.
-- **Covers and artists outside Tune Info** (#376, user request 2026-10-24, to design):
-  a subtune's covered title already shows in the places above and while it plays, but
-  STIL's ARTIST ("Gioacchino Antonio Rossini" for Tom and Jerry's #3) only in Tune Info.
-  Tune rows don't say a tune has covers. (The display's subtune menu and Like ▸ lacked
-  the names too: fixed 2026-10-24, #377.) Whether and how to show these, to help find the right subtune, is
-  **[OPEN]**.
+- **Covers and artists** (#376, user decisions 2026-10-25):
+  - **The artist after the title, dim**: "#3 Overture by Gioacchino Antonio Rossini"
+    (`subtuneLabelOf()`), in the Browser's and Search's subtune rows, the playlist and
+    Liked Songs rows, the menus and the display's subtune list. The artist is what gets
+    cut ("…") when the row is too narrow.
+  - **Without the brackets where room is short**: those lists and menus drop STIL's
+    "[from The Barber of Seville]" (`withoutBrackets()`); the display above the transport
+    shows the whole line, brackets and artist: "Tom & Jerry - Overture [from The Barber of
+    Seville] by Gioacchino Antonio Rossini". A row that was cut or shortened has the whole
+    line in its tooltip.
+  - **Long lines** end in "…" (`widgets::cutLine()`), with the tooltip.
+  - **A cover tag on tune rows**: "cover", or "2 covers" for a tune with two covering
+    subtunes, dim after the name (and the liked heart) in the Browser and Search
+    (`coverCount()`: subtunes with a STIL TITLE; the file's block counts for one when none
+    do). Settings ▸ Display ▸ **Mark covers in the lists** (`ui.markCovers`, default on)
+    turns it off.
+  - **Not done**: Search doesn't say which subtune a search matched (user: the results
+    show it well enough).
 - **Selecting with keys**: Up and Down move the selection (Page Up/Down a page of the
   rows in view, Home and End to either end, with Shift and Alt as the arrows have them);
   Shift+Up/Down grow or shrink
@@ -3193,8 +3209,9 @@ folder at the top of the Browser. Decided with the user:
 
 - **A like is one subtune**, since each subtune is its own song (Commando has 19). From
   the Browser and Search, the tune's menu has "Like" with one item per subtune (a plain
-  toggle for a tune with one), after **Like All N Subtunes** (user request 2026-10-25),
-  which likes them in their order as an add to Liked Songs does (#372); the playing subtune is liked with the heart after Tune
+  toggle for a tune with one), after **Like N Subtunes** (without the short ones, "0:15 and longer", as the Add
+  menus have it; only when some are short) and **Like All N Subtunes** (user requests
+  2026-10-25), which like them in their order as an add to Liked Songs does (#372); the playing subtune is liked with the heart after Tune
   Info's title, or the L key.
 - **Its own file, `liked.json`** in the settings folder (`playlists/liked.json` in a
   playlist's form since #363), so it's easy to copy to another
@@ -8074,7 +8091,6 @@ didn't decide, all **[PROPOSED]**:
   `TuneInfo` type (§3, "Library as built"). **[OPEN]**
 - HVSC data: report STIL's "Orph\x82e" (a DOS code page "é") to the STIL maintainer (§3)?
   **[OPEN]**
-- STIL covers and artists in lists, menus and while playing (#376, §4.4). **[OPEN]**
 - A `.json` export leaves out the local files of tunes with an HVSC path (#365, §4.4
   "Playlist file names"); the playlists' own files keep them. **[PROPOSED]**
 - Search's subtune rows (#374, §5 "Browser"): Search's keys still step over results

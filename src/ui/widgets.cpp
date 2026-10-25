@@ -418,6 +418,47 @@ void textDim(std::string_view text)
     ImGui::PopStyleColor();
 }
 
+bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view after)
+{
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const float lineHeight = ImGui::GetTextLineHeight();
+    const auto line = [&](float x, std::string_view part) {
+        const ImVec2 size = ImGui::CalcTextSize(part.data(), part.data() + part.size());
+        ImGui::RenderTextEllipsis(draw, ImVec2(x, at.y), ImVec2(maxX, at.y + lineHeight), maxX,
+                                  part.data(), part.data() + part.size(), &size);
+        return x + size.x;
+    };
+    const float end = line(at.x, text);
+    if (end > maxX) {
+        return true;
+    }
+    if (after.empty()) {
+        return false;
+    }
+    const float x = end + ImGui::CalcTextSize(" ").x;
+    if (x >= maxX - ImGui::CalcTextSize("\xE2\x80\xA6").x) {
+        return true;
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    const float afterEnd = line(x, after);
+    ImGui::PopStyleColor();
+    return afterEnd > maxX;
+}
+
+bool cutText(std::string_view text, std::string_view after)
+{
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float room = ImGui::GetContentRegionAvail().x;
+    const float width = ImGui::CalcTextSize(text.data(), text.data() + text.size()).x +
+                        (after.empty() ? 0.0f
+                                       : ImGui::CalcTextSize(" ").x +
+                                             ImGui::CalcTextSize(after.data(), after.data() + after.size()).x);
+    const bool cut = cutLine(ImVec2(at.x, at.y + ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset),
+                             at.x + room, text, after);
+    ImGui::Dummy(ImVec2(std::min(width, room), ImGui::GetTextLineHeight()));
+    return cut;
+}
+
 void wrappedText(std::string_view text, float width, const ImVec4& color)
 {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);

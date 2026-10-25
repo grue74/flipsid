@@ -946,9 +946,7 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
     // Too short for "Just songs": dim, as it won't play in turn.
     const std::vector<bool> passedOver = passedOverSubtunes(*library_, tune);
     const bool dim = !playing && s <= passedOver.size() && passedOver[s - 1];
-    if (dim) {
-        ImGui::SetItemTooltip("%s", passedOverTip(*library_).c_str());
-    }
+    const bool rowHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
     ImGui::SameLine(0.0f, 0.0f);
     if (playing) {
         ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
@@ -968,7 +966,19 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
         widgets::drawMarkerDot(at.x + gutter, gutter, at.y, *color);
     }
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter * 2.0f + indent);
-    text(subtuneLabel(&index, tune.md5, tune.path, s) + (s == tune.startSong ? "  (start)" : ""));
+    // A cover's artist dim after its title; the whole line, and why a dim one is, in the
+    // tooltip.
+    const SubtuneLabel label = subtuneLabelOf(&index, tune.md5, tune.path, s);
+    const char* const startNote = s == tune.startSong ? "  (start)" : "";
+    const bool cut = label.by.empty() ? widgets::cutText(label.text + startNote)
+                                      : widgets::cutText(label.text, label.by + startNote);
+    std::string tip = label.tip(cut);
+    if (dim) {
+        tip += (tip.empty() ? "" : "\n") + passedOverTip(*library_);
+    }
+    if (rowHovered && !tip.empty()) {
+        ImGui::SetTooltip("%s", tip.c_str());
+    }
     ImGui::TableNextColumn(); // Author
     ImGui::TableNextColumn(); // Released
     ImGui::TableNextColumn(); // Path
@@ -1154,7 +1164,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 ImGui::Separator();
                 const std::filesystem::path file = index.filePath(tune);
                 const std::u8string fileText = file.u8string();
-                if (auto like = likeMenu(liked_.get(), index, tune,
+                if (auto like = likeMenu(liked_.get(), *library_, tune,
                                          std::string(fileText.begin(), fileText.end()), commands.addToPlaylist)) {
                     commands.like = std::move(like);
                 }
@@ -1202,6 +1212,15 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             }
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter * 2.0f);
             text(tuneTitle(tune), !tune.hasHeader);
+            // "cover" when STIL says it covers another tune (#376), as in the Browser.
+            if (library_->markCovers) {
+                if (const std::string covers = coverTag(coverCount(index, tune)); !covers.empty()) {
+                    ImGui::SameLine();
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                    widgets::cutText(covers);
+                    ImGui::PopStyleColor();
+                }
+            }
 
             ImGui::TableNextColumn();
             text(tune.author);

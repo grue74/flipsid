@@ -459,7 +459,37 @@ TuneRowText tuneRowText(const LibraryIndex& index, const LibraryTune& tune)
         text.length = formatTime(*length);
     }
     text.chip = shortChipText(tune);
+    text.covers = coverTag(coverCount(index, tune));
     return text;
+}
+
+std::uint32_t coverCount(const LibraryIndex& index, const LibraryTune& tune)
+{
+    const auto entry = index.stilEntryOfAnyCopy(tune);
+    if (!entry) {
+        return 0;
+    }
+    const auto covers = [](const library::StilBlock& block) {
+        return !block.first(library::StilFieldKind::Title).empty();
+    };
+    std::uint32_t count = 0;
+    for (std::uint32_t s = 1; s <= std::max<std::uint32_t>(tune.songs, 1); ++s) {
+        if (const auto block = entry->subtune(s); block && covers(*block)) {
+            ++count;
+        }
+    }
+    // The file's own block: the only subtune's, or about the whole file.
+    if (count == 0) {
+        if (const auto block = entry->fileBlock(); block && covers(*block)) {
+            count = 1;
+        }
+    }
+    return count;
+}
+
+std::string coverTag(std::uint32_t covers)
+{
+    return covers == 0 ? std::string() : covers == 1 ? std::string("cover") : std::to_string(covers) + " covers";
 }
 
 std::string shortChipText(const LibraryTune& tune)

@@ -33,19 +33,49 @@ namespace flipsid::ui {
 
 struct Commands;
 
-// What STIL calls a subtune: its NAME, else the TITLE of the tune it covers; a tune with
-// one subtune: its file's. A copy outside HVSC's path gets HVSC's entry. Empty when STIL
-// doesn't say. Several TITLEs (a medley) name it only at a position: the one whose time
-// "(1:09)" or "(0:15-1:01)" covers positionMs. Without one, a single TITLE names it as it
-// is, time and all.
+// What STIL calls a subtune: its NAME, else the TITLE of the tune it covers with that
+// tune's ARTIST; a tune with one subtune: its file's. A copy outside HVSC's path gets
+// HVSC's entry. Empty when STIL doesn't say. Several TITLEs (a medley) name it only at a
+// position: the one whose time "(1:09)" or "(0:15-1:01)" covers positionMs. Without one, a
+// single TITLE names it as it is, time and all.
+struct SubtuneName {
+    std::string title;  // "Overture [from The Barber of Seville]"
+    std::string artist; // "Rossini"; none for a NAME
+    bool empty() const { return title.empty(); }
+    // "Overture [from The Barber of Seville] by Rossini": the display's, and the tooltips'.
+    std::string full() const;
+    // "Overture": the title without what's in brackets, for lists and menus with little
+    // room (user decision 2026-10-25, #376).
+    std::string brief() const;
+};
+SubtuneName subtuneNameOf(const library::LibraryIndex* index, const library::Md5& md5,
+                          std::string_view hvscPath, std::uint32_t subtune,
+                          std::optional<std::uint64_t> positionMs = std::nullopt);
+// Its full() text; empty when STIL doesn't name it.
 std::string subtuneName(const library::LibraryIndex* index, const library::Md5& md5,
                         std::string_view hvscPath, std::uint32_t subtune,
                         std::optional<std::uint64_t> positionMs = std::nullopt);
+// "Overture [from X] (1:09)" without "[from X]", its spaces tidied; the text itself when
+// it's nothing but brackets.
+std::string withoutBrackets(std::string_view text);
 
-// "#3", or "#3 In-game music" when STIL names the subtune (its NAME, else the TITLE of the
-// tune it covers; a tune with one subtune: its file's).
+// A subtune in a list: "#3 Overture", then "by Rossini", dim after it; "#3" when STIL
+// doesn't name it. `full` is the whole of it for a tooltip: "#3 Overture [from The Barber
+// of Seville] by Rossini".
+struct SubtuneLabel {
+    std::string text;
+    std::string by;
+    std::string full;
+    std::string line() const; // "#3 Overture by Rossini"
+    // For a row's tooltip: `full` when the row was cut or shortened, else "".
+    std::string tip(bool cut) const;
+};
+SubtuneLabel subtuneLabelOf(const library::LibraryIndex* index, const library::Md5& md5,
+                            std::string_view hvscPath, std::uint32_t subtune);
+// The same in one string, for menus: "#3 Overture by Rossini".
 std::string subtuneLabel(const library::LibraryIndex* index, const library::Md5& md5,
                          std::string_view hvscPath, std::uint32_t subtune);
+
 
 // Every subtune of a tune, in order: what adding a whole tune to the playlist adds.
 std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t songs);
@@ -195,8 +225,9 @@ std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, cons
 // The "Like" item of a tune's context menu (Liked Songs, DESIGN §4.4): a toggle for a tune
 // with one subtune, else a submenu with one per subtune. `file` is where it plays from
 // (empty: unknown). Returns what was picked. For the Browser and Search. The submenu starts
-// with Like All N Subtunes, given in `all` as an add to Liked Songs, which keeps their order.
-std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const library::LibraryIndex& index,
+// with Like All N Subtunes, and Like N Subtunes without the short ones as songSubtunes()
+// leaves them, given in `all` as an add to Liked Songs, which keeps their order.
+std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryView& library,
                                     const library::LibraryTune& tune, std::string_view file,
                                     std::optional<PlaylistAdd>& all);
 // The per-subtune items of that submenu, checked when liked, each with its length.

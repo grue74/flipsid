@@ -72,6 +72,13 @@ void statusLineEnd();
 // Text in the theme's secondary colour.
 void textDim(std::string_view text);
 
+// One line of a list row drawn at `at` (screen): `text`, then `after` in the secondary
+// colour (a cover's "by Rossini"), cut with an ellipsis at maxX. Draws only, adding no
+// item. Returns whether anything was cut, for a tooltip with the whole line.
+bool cutLine(ImVec2 at, float maxX, std::string_view text, std::string_view after = {});
+// The same as an item at the cursor, as wide as the room left on the line.
+bool cutText(std::string_view text, std::string_view after = {});
+
 // Text in `color`, wrapped `width` wide from where the cursor is: for a window that sizes
 // itself to its content, where nothing may wrap at the window's own width.
 void wrappedText(std::string_view text, float width, const ImVec4& color);

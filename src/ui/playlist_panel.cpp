@@ -1078,7 +1078,7 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
                 commands.like = LikeRequest{entry.md5, entry.subtune, !on, file};
             }
         } else if (tune) {
-            if (auto like = likeMenu(library_->liked.get(), *library_->index,
+            if (auto like = likeMenu(library_->liked.get(), *library_,
                                      library_->index->tune(*tune), file, commands.addToPlaylist)) {
                 commands.like = std::move(like);
             }
@@ -1654,13 +1654,14 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     if (entry.subtune != 0) {
                         // The subtune after the title (and its STIL name), dim, as in
                         // Liked Songs; the whole line in a tooltip when the column cuts it.
-                        const std::string label =
-                            subtuneLabel(index, entry.md5, entry.hvscPath, entry.subtune);
+                        const SubtuneLabel label =
+                            subtuneLabelOf(index, entry.md5, entry.hvscPath, entry.subtune);
                         ImGui::SameLine();
-                        const float room = ImGui::GetContentRegionAvail().x;
-                        widgets::textDim(label);
-                        if (ImGui::CalcTextSize(label.c_str()).x > room) {
-                            ImGui::SetItemTooltip("%s %s", title.c_str(), label.c_str());
+                        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                        const bool cut = widgets::cutText(label.line());
+                        ImGui::PopStyleColor();
+                        if (!label.tip(cut).empty()) {
+                            ImGui::SetItemTooltip("%s %s", title.c_str(), label.full.c_str());
                         }
                     }
 

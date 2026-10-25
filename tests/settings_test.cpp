@@ -71,6 +71,7 @@ Settings unusualSettings()
     s.songlengthsPath = "C:\\Users\\Søren\\HVSC\\Songlengths.md5";
     s.stilPath = "/home/なまえ/STIL.txt";
     s.searchDuplicates = true;
+    s.markCovers = false;
     s.playlistPlaces["Party, 2"] = Settings::PlaylistPlace{std::string(32, 'a'), 3, 41};
     s.playlistPlaces["liked"] = Settings::PlaylistPlace{std::string(32, 'b'), 1, 0};
     s.romDirectory = "/opt/vice/data";

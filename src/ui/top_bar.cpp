@@ -631,7 +631,10 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             std::snprintf(label, sizeof(label), "#%u   %s", i,
                           known ? formatTime((*player.lengths)[i - 1].ms).c_str() : "");
             // STIL's name for it (a cover's title), as the playlists and their menus show it.
-            const std::string name = md5 ? subtuneName(library.index.get(), *md5, {}, i) : std::string();
+            // Without what's in brackets, which the display above shows in full.
+            const SubtuneName stil = md5 ? subtuneNameOf(library.index.get(), *md5, {}, i) : SubtuneName{};
+            const std::string name =
+                stil.empty() ? std::string() : stil.brief() + (stil.artist.empty() ? "" : " by " + stil.artist);
             const std::string item = std::string(label) + (name.empty() ? "" : "   " + name) + note;
             const bool selected = i == player.subtune;
             const bool dim = !selected && i <= passedOver.size() && passedOver[i - 1];

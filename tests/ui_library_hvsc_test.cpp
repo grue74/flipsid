@@ -108,6 +108,15 @@ TEST_CASE("browser and tune info over HVSC" * doctest::test_suite("hvsc"))
         CHECK(subtuneLabel(lengthsOnly.get(), t.md5, t.path, 1) == "#1 Metal Heads");
         CHECK(subtuneLabel(lengthsOnly.get(), t.md5, t.path, 3) == "#3 Rushin' In");
     }
+    // A cover: the artist after the title, its brackets only in full (#376).
+    if (const auto tune = lengthsOnly->findPath("/MUSICIANS/B/Brandt_Georg/Tom_and_Jerry.sid")) {
+        const library::LibraryTune& t = lengthsOnly->tune(*tune);
+        const SubtuneLabel label = subtuneLabelOf(lengthsOnly.get(), t.md5, t.path, 3);
+        CHECK(label.text == "#3 Overture");
+        CHECK(label.by == "by Gioacchino Antonio Rossini");
+        CHECK(label.full == "#3 Overture [from The Barber of Seville] by Gioacchino Antonio Rossini");
+        CHECK(coverTag(coverCount(*lengthsOnly, t)) == "2 covers");
+    }
 
     library::IndexSources sources = docs;
     sources.catalog = library::scanCollection(hvsc, nullptr).catalog;

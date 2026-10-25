@@ -82,6 +82,10 @@ std::vector<bool> skippedSubtunesOf(std::uint32_t subtunes, std::uint32_t skipSh
 std::uint32_t stepSubtune(std::uint32_t subtune, int step, const std::vector<bool>& skipped);
 // The subtune that plays after `subtune` when they advance, or 0 (the tune ends).
 std::uint32_t nextSubtune(std::uint32_t subtune, const std::vector<bool>& skipped);
+// Where a whole tune starts when subtunes advance: its start subtune, or when that's one
+// passed over, the next after it that isn't, else the first that isn't (Puzznic starts at
+// a 0:14 jingle and its first song is #4).
+std::uint32_t firstSong(std::uint32_t start, const std::vector<bool>& skipped);
 
 // The fade-out's gain for a frame `remaining` frames before the end (1 for the last one)
 // of a fade over fadeFrames: 1 before the fade, then falling as a square, which sounds more

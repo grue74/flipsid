@@ -101,6 +101,23 @@ void drawFirstRun(Commands& commands)
     ImGui::SetItemTooltip("File > Settings (%s)", widgets::shortcutLabel(','));
 }
 
+// A subtune's label after an entry's name, dim, in the name's column (columnRight), cut
+// with an ellipsis. The background channel spans the row (the node spans all columns):
+// clipped to the column, or a long STIL name runs over the Author. Returns whether it was
+// cut.
+bool subtuneAfterName(float x, float y, float columnRight, const std::string& label)
+{
+    ImGui::TablePushBackgroundChannel();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->PushClipRect(ImVec2(x, y), ImVec2(columnRight, y + ImGui::GetTextLineHeight()), true);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    const bool cut = widgets::cutLine(ImVec2(x, y), columnRight, label);
+    ImGui::PopStyleColor();
+    draw->PopClipRect();
+    ImGui::TablePopBackgroundChannel();
+    return cut;
+}
+
 } // namespace
 
 PlaylistEntry playlistEntry(const LibraryIndex& index, std::uint32_t tune, std::uint32_t subtune)
@@ -134,16 +151,18 @@ PlaylistEntry playlistEntry(const LikedSong& song, const LibraryIndex* index)
     return entry;
 }
 
-std::string subtuneName(const LibraryIndex* index, const library::Md5& md5,
-                        std::string_view hvscPath, std::uint32_t subtune,
-                        std::optional<std::uint64_t> positionMs)
+namespace {
+
+// The tune of the index a playlist entry or a playing tune is: the copy at hvscPath, else
+// any with the MD5.
+const LibraryTune* tuneOf(const LibraryIndex* index, const library::Md5& md5, std::string_view hvscPath)
 {
     if (index == nullptr) {
-        return {};
+        return nullptr;
     }
     const auto tunes = index->findMd5(md5);
     if (tunes.empty()) {
-        return {};
+        return nullptr;
     }
     std::uint32_t found = tunes.front();
     for (const std::uint32_t tune : tunes) {
@@ -151,60 +170,163 @@ std::string subtuneName(const LibraryIndex* index, const library::Md5& md5,
             found = tune;
         }
     }
-    const LibraryTune& t = index->tune(found);
-    const auto entry = index->stilEntryOfAnyCopy(t);
+    return &index->tune(found);
+}
+
+std::optional<library::StilBlock> subtuneBlock(const LibraryIndex& index, const LibraryTune& t,
+                                               std::uint32_t subtune)
+{
+    const auto entry = index.stilEntryOfAnyCopy(t);
     if (!entry) {
-        return {};
+        return std::nullopt;
     }
     std::optional<library::StilBlock> block = entry->subtune(subtune);
     if (!block && t.songs <= 1) {
         block = entry->fileBlock();
     }
+    return block;
+}
+
+// A wrapped field: one line is enough here.
+std::string firstLine(std::string_view text)
+{
+    return std::string(text.substr(0, text.find('\n')));
+}
+
+} // namespace
+
+std::string SubtuneName::full() const
+{
+    return artist.empty() ? title : title + " by " + artist;
+}
+
+std::string SubtuneName::brief() const
+{
+    return withoutBrackets(title);
+}
+
+std::string withoutBrackets(std::string_view text)
+{
+    std::string out;
+    std::size_t depth = 0;
+    for (const char c : text) {
+        if (c == '[') {
+            ++depth;
+        } else if (c == ']' && depth > 0) {
+            --depth;
+        } else if (depth == 0) {
+            out += c;
+        }
+    }
+    // The spaces the brackets were between: "Overture [from X] (1:09)" is "Overture (1:09)".
+    std::string tidy;
+    for (const char c : out) {
+        if (c != ' ' || (!tidy.empty() && tidy.back() != ' ')) {
+            tidy += c;
+        }
+    }
+    while (!tidy.empty() && tidy.back() == ' ') {
+        tidy.pop_back();
+    }
+    // Nothing but brackets: better them than nothing.
+    return tidy.empty() ? std::string(text) : tidy;
+}
+
+SubtuneName subtuneNameOf(const LibraryIndex* index, const library::Md5& md5, std::string_view hvscPath,
+                          std::uint32_t subtune, std::optional<std::uint64_t> positionMs)
+{
+    const LibraryTune* t = tuneOf(index, md5, hvscPath);
+    if (t == nullptr) {
+        return {};
+    }
+    const std::optional<library::StilBlock> block = subtuneBlock(*index, *t, subtune);
     if (!block) {
         return {};
     }
-    // A wrapped field: one line is enough here.
-    const auto line = [](std::string_view text) { return std::string(text.substr(0, text.find('\n'))); };
     if (const std::string_view name = block->first(library::StilFieldKind::Name); !name.empty()) {
-        return line(name);
+        return {firstLine(name), {}};
     }
-    // The covered tunes. Their times say when each plays: a medley has several, and only
-    // the one playing names the song; without a position (a list) none does.
-    std::vector<std::string_view> titles;
+    // The covered tunes, each with the ARTIST that follows it. Their times say when each
+    // plays: a medley has several, and only the one playing names the song; without a
+    // position (a list) none does.
+    struct Covered {
+        std::string_view title;
+        std::string_view artist;
+    };
+    std::vector<Covered> covered;
     for (const library::StilField field : *block) {
         if (field.kind == library::StilFieldKind::Title) {
-            titles.push_back(field.text);
+            covered.push_back({field.text, {}});
+        } else if (field.kind == library::StilFieldKind::Artist && !covered.empty() &&
+                   covered.back().artist.empty()) {
+            covered.back().artist = field.text;
         }
     }
-    if (titles.empty()) {
+    if (covered.empty()) {
         return {};
     }
+    const auto named = [](std::string_view title, std::string_view artist) {
+        return SubtuneName{firstLine(title), firstLine(artist)};
+    };
     if (!positionMs) {
-        return titles.size() == 1 ? line(titles.front()) : std::string();
+        return covered.size() == 1 ? named(covered.front().title, covered.front().artist) : SubtuneName{};
     }
-    std::string current;
-    for (std::size_t i = 0; i < titles.size(); ++i) {
-        const auto time = library::stilTitleTime(titles[i]);
+    SubtuneName current;
+    for (const Covered& c : covered) {
+        const auto time = library::stilTitleTime(c.title);
         if (!time) {
             // Untimed: it's the song's when it's the only one.
-            if (titles.size() == 1) {
-                current = line(titles[i]);
+            if (covered.size() == 1) {
+                current = named(c.title, c.artist);
             }
             continue;
         }
         if (*positionMs >= time->startMs && (!time->endMs || *positionMs < *time->endMs)) {
-            current = line(time->title);
+            current = named(time->title, c.artist);
         }
     }
     return current;
 }
 
+std::string subtuneName(const LibraryIndex* index, const library::Md5& md5,
+                        std::string_view hvscPath, std::uint32_t subtune,
+                        std::optional<std::uint64_t> positionMs)
+{
+    return subtuneNameOf(index, md5, hvscPath, subtune, positionMs).full();
+}
+
+SubtuneLabel subtuneLabelOf(const LibraryIndex* index, const library::Md5& md5, std::string_view hvscPath,
+                            std::uint32_t subtune)
+{
+    const SubtuneName name = subtuneNameOf(index, md5, hvscPath, subtune);
+    SubtuneLabel label;
+    label.text = "#" + std::to_string(subtune);
+    if (!name.empty()) {
+        label.text += " " + name.brief();
+        label.full = "#" + std::to_string(subtune) + " " + name.full();
+    } else {
+        label.full = label.text;
+    }
+    if (!name.artist.empty()) {
+        label.by = "by " + name.artist;
+    }
+    return label;
+}
+
+std::string SubtuneLabel::line() const
+{
+    return by.empty() ? text : text + " " + by;
+}
+
+std::string SubtuneLabel::tip(bool cut) const
+{
+    return cut || full != line() ? full : std::string();
+}
+
 std::string subtuneLabel(const LibraryIndex* index, const library::Md5& md5,
                          std::string_view hvscPath, std::uint32_t subtune)
 {
-    const std::string label = "#" + std::to_string(subtune);
-    const std::string name = subtuneName(index, md5, hvscPath, subtune);
-    return name.empty() ? label : label + " " + name;
+    return subtuneLabelOf(index, md5, hvscPath, subtune).line();
 }
 
 std::vector<PlaylistEntry> allSubtunes(const PlaylistEntry& tune, std::uint32_t songs)
@@ -802,7 +924,7 @@ std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::ui
     return picked;
 }
 
-std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryIndex& index,
+std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryView& library,
                                     const LibraryTune& tune, std::string_view file,
                                     std::optional<PlaylistAdd>& all)
 {
@@ -821,26 +943,29 @@ std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryIndex&
         return picked;
     }
     if (ImGui::BeginMenu("Like")) {
-        bool someNot = false;
-        for (std::uint32_t s = 1; s <= tune.songs; ++s) {
-            someNot = someNot || !liked->contains(tune.md5, s);
-        }
-        char label[64];
-        std::snprintf(label, sizeof(label), "Like All %u Subtunes", tune.songs);
-        if (ImGui::MenuItem(label, nullptr, false, someNot)) {
-            PlaylistAdd add{{}, std::nullopt, false, std::string(likedPlaylistId)};
-            for (std::uint32_t s = 1; s <= tune.songs; ++s) {
-                PlaylistEntry entry;
-                entry.md5 = tune.md5;
-                entry.subtune = s;
-                entry.hvscPath = std::string(tune.path);
-                entry.file = std::string(file);
-                add.entries.push_back(std::move(entry));
+        PlaylistEntry whole;
+        whole.md5 = tune.md5;
+        whole.hvscPath = std::string(tune.path);
+        whole.file = std::string(file);
+        const auto likeItem = [&](const char* label, std::vector<PlaylistEntry> entries, const char* hint) {
+            const bool someNot = std::ranges::any_of(
+                entries, [&](const PlaylistEntry& e) { return !liked->contains(e.md5, e.subtune); });
+            if (ImGui::MenuItem(label, hint, false, someNot)) {
+                all = PlaylistAdd{std::move(entries), std::nullopt, false, std::string(likedPlaylistId)};
             }
-            all = std::move(add);
+        };
+        // Without its sound effects and jingles first, as the Add menus have it.
+        std::vector<PlaylistEntry> songs = songSubtunes(library, whole, tune.songs);
+        char label[64];
+        if (songs.size() < tune.songs) {
+            const std::string hint = skipHint(library);
+            std::snprintf(label, sizeof(label), "Like %zu Subtune%s", songs.size(), songs.size() == 1 ? "" : "s");
+            likeItem(label, std::move(songs), hint.c_str());
         }
+        std::snprintf(label, sizeof(label), "Like All %u Subtunes", tune.songs);
+        likeItem(label, allSubtunes(whole, tune.songs), nullptr);
         ImGui::Separator();
-        picked = likeSubtuneItems(*liked, index, tune, file);
+        picked = likeSubtuneItems(*liked, *library.index, tune, file);
         ImGui::EndMenu();
     }
     return picked;
@@ -1136,7 +1261,7 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
         ImGui::SetClipboardText(t.md5.hex().c_str());
     }
     ImGui::Separator();
-    if (auto like = likeMenu(tree_.liked().get(), index, t, file, commands.addToPlaylist)) {
+    if (auto like = likeMenu(tree_.liked().get(), *library_, t, file, commands.addToPlaylist)) {
         commands.like = std::move(like);
     }
     if (auto marker = tuneMarkerMenu(*library_, t)) {
@@ -1378,15 +1503,14 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
         widgets::drawMarkerDot(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, *color);
     }
     if (e.subtune != 0) {
-        const std::string label = subtuneLabel(&index, e.md5, e.hvscPath, e.subtune);
+        const SubtuneLabel label = subtuneLabelOf(&index, e.md5, e.hvscPath, e.subtune);
         const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
                         std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) + ImGui::GetStyle().ItemSpacing.x;
-        ImGui::TablePushBackgroundChannel();
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->PushClipRect(ImVec2(x, start.y), ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()), true);
-        draw->AddText(ImVec2(x, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), label.c_str());
-        draw->PopClipRect();
-        ImGui::TablePopBackgroundChannel();
+        if (subtuneAfterName(x, start.y, columnRight, label.line()) || !label.tip(false).empty()) {
+            if (ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()))) {
+                ImGui::SetTooltip("%s %s", name.c_str(), label.full.c_str());
+            }
+        }
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         clicked = r;
@@ -1609,23 +1733,14 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     }
     // The subtune after the title (and its STIL name), dim, as the folders' counts are.
     {
-        const std::string label = subtuneLabel(&index, s.md5, s.hvscPath, s.subtune);
-        const char* number = label.c_str();
+        const SubtuneLabel label = subtuneLabelOf(&index, s.md5, s.hvscPath, s.subtune);
         const float x = start.x + ImGui::GetTreeNodeToLabelSpacing() +
                         std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) +
                         ImGui::GetStyle().ItemSpacing.x;
-        // The background channel spans the row (the node spans all columns): clipped to
-        // the name's column, or a long STIL name runs over the Author.
-        ImGui::TablePushBackgroundChannel();
-        ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->PushClipRect(ImVec2(x, start.y), ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()),
-                           true);
-        draw->AddText(ImVec2(x, start.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), number);
-        draw->PopClipRect();
-        ImGui::TablePopBackgroundChannel();
-        if (x + ImGui::CalcTextSize(number).x > columnRight &&
-            ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()))) {
-            ImGui::SetTooltip("%s %s", name.c_str(), number);
+        if (subtuneAfterName(x, start.y, columnRight, label.line()) || !label.tip(false).empty()) {
+            if (ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()))) {
+                ImGui::SetTooltip("%s %s", name.c_str(), label.full.c_str());
+            }
         }
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
@@ -1677,8 +1792,12 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
     const LibraryIndex& index = *tree_.index();
     const LibraryTune& t = index.tune(row.item);
     const std::uint32_t s = row.list;
-    // As the playlists and Liked Songs show a subtune: "#3" and its STIL name.
-    const std::string label = subtuneLabel(&index, t.md5, t.path, s) + (s == t.startSong ? "  (start)" : "");
+    // As the playlists and Liked Songs show a subtune: "#3" and its STIL name, then a
+    // cover's artist, dim.
+    const SubtuneLabel name = subtuneLabelOf(&index, t.md5, t.path, s);
+    const char* const startNote = s == t.startSong ? "  (start)" : "";
+    const std::string label = name.by.empty() ? name.text + startNote : name.text;
+    const std::string after = name.by.empty() ? std::string() : name.by + startNote;
     const bool playing = marking_ && playingList_ == PlayList::Library && playingMd5_ && t.md5 == *playingMd5_ &&
                          playingSubtune_ == s;
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
@@ -1696,9 +1815,17 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
         pushPassedOver();
     }
     const ImVec2 start = ImGui::GetCursorScreenPos();
-    ImGui::TreeNodeEx("##subtune", flags, "%s", label.c_str());
+    const float maxX = start.x + ImGui::GetContentRegionAvail().x;
+    ImGui::TreeNodeEx("##subtune", flags, "%s", "");
+    const bool cut = widgets::cutLine(ImVec2(start.x + ImGui::GetTreeNodeToLabelSpacing(), start.y), maxX,
+                                      label, after);
+    // The whole of a cut or shortened line, and why a dim one is.
+    std::string tip = name.tip(cut);
     if (dim) {
-        ImGui::SetItemTooltip("%s", passedOverTip(*library_).c_str());
+        tip += (tip.empty() ? "" : "\n") + passedOverTip(*library_);
+    }
+    if (!tip.empty()) {
+        ImGui::SetItemTooltip("%s", tip.c_str());
     }
     const auto color = libraryMarkerColor(*library_, t.md5, s);
     if (playing) {
@@ -1713,7 +1840,7 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
         activated = r;
     }
     dragTunes([&] { return std::vector<PlaylistEntry>{playlistEntry(index, row.item, s)}; },
-              (tuneTitle(t) + " " + label).c_str());
+              (tuneTitle(t) + " " + name.line()).c_str());
     if (ImGui::BeginPopupContextItem("menu")) {
         drawSubtuneMenu(row.item, s, commands);
         ImGui::EndPopup();
@@ -2080,15 +2207,23 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 } else if (color) {
                     widgets::drawMarkerDot(markLeft, markWidth, nameStart.y, *color);
                 }
-                // A small heart after the name when any of its subtunes is liked.
+                // A small heart after the name when any of its subtunes is liked, then
+                // "cover" when STIL says it covers another tune (#376), dim.
+                float afterName = nameStart.x + ImGui::GetTreeNodeToLabelSpacing() +
+                                  std::min(ImGui::CalcTextSize(text.name.c_str()).x, nameRoom) +
+                                  ImGui::GetStyle().ItemInnerSpacing.x;
                 if (tree_.liked() != nullptr && tree_.liked()->likedCount(tune.md5) > 0) {
                     const float size = ImGui::GetTextLineHeight() * 0.6f;
-                    const float x = nameStart.x + ImGui::GetTreeNodeToLabelSpacing() +
-                                    std::min(ImGui::CalcTextSize(text.name.c_str()).x, nameRoom) +
-                                    ImGui::GetStyle().ItemInnerSpacing.x + size * 0.5f;
                     widgets::drawHeart(ImGui::GetWindowDrawList(),
-                                       ImVec2(x, nameStart.y + ImGui::GetTextLineHeight() * 0.5f),
+                                       ImVec2(afterName + size * 0.5f, nameStart.y + ImGui::GetTextLineHeight() * 0.5f),
                                        size, widgets::likedColor(), true);
+                    afterName += size + ImGui::GetStyle().ItemInnerSpacing.x;
+                }
+                if (library_->markCovers && !text.covers.empty()) {
+                    const float columnRight = nameStart.x + ImGui::GetTreeNodeToLabelSpacing() + nameRoom;
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                    widgets::cutLine(ImVec2(afterName, nameStart.y), columnRight, text.covers);
+                    ImGui::PopStyleColor();
                 }
                 if (dimName && !playing) {
                     ImGui::PopStyleColor();

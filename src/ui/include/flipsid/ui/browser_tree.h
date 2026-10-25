@@ -164,8 +164,15 @@ struct TuneRowText {
     std::string songs;  // "3"
     std::string length; // the start subtune's, "3:55"; "" when unknown
     std::string chip;   // "6581", "8580", "2× 8580", "6581/8580"; "" without a header
+    std::string covers; // coverTag(): "cover", "3 covers"; "" for none
 };
 TuneRowText tuneRowText(const library::LibraryIndex& index, const library::LibraryTune& tune);
+
+// How many of a tune's subtunes cover another tune (STIL has a TITLE for them), the file's
+// block counting for one when none of them do; and the tag after a tune's name in the
+// lists (#376): "", "cover" or "3 covers".
+std::uint32_t coverCount(const library::LibraryIndex& index, const library::LibraryTune& tune);
+std::string coverTag(std::uint32_t covers);
 
 // A tune's chips in a few characters, from what the index keeps: "6581", "8580",
 // "either", "unknown", and "2× 8580" or "3× 6581/8580" for several SIDs. "" without a
