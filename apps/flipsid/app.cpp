@@ -1668,6 +1668,10 @@ void App::runDebugAction()
         // A row of the open playlist, as a click selects it (0-based).
         mainWindow_.playlistPanel().selectEntry(std::strtoull(action.c_str() + 15, nullptr, 10),
                                                 mainWindow_.selection());
+    } else if (action.starts_with("playlistmenuall:")) {
+        // Cmd/Ctrl+A, then that row's right-click menu (0-based).
+        mainWindow_.playlistPanel().selectAllEntries();
+        mainWindow_.playlistPanel().openEntryMenu(std::strtoull(action.c_str() + 16, nullptr, 10));
     } else if (action.starts_with("playlistmenu:")) {
         // That row's right-click menu, selecting it first as a right click does (0-based).
         const std::size_t row = std::strtoull(action.c_str() + 13, nullptr, 10);

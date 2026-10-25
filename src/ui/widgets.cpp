@@ -566,12 +566,12 @@ ImVec4 playingColor()
     return themeColor(Color::Playing);
 }
 
-void drawPlayMark(float left, float width, float y)
+void drawPlayMark(float left, float width, float y, std::optional<ImU32> color)
 {
     constexpr const char* mark = "\xE2\x96\xB6"; // ▶, which the UI fonts have
     const float markWidth = ImGui::CalcTextSize(mark).x;
     ImGui::GetWindowDrawList()->AddText(ImVec2(std::round(left + (width - markWidth) * 0.5f), y),
-                                        ImGui::GetColorU32(playingColor()), mark);
+                                        color.value_or(ImGui::GetColorU32(playingColor())), mark);
 }
 
 std::optional<ImU32> markerColor(std::string_view name)
@@ -592,7 +592,7 @@ void drawMarkerDot(float left, float width, float y, ImU32 color)
         ImVec2(left + width * 0.5f, y + ImGui::GetTextLineHeight() * 0.5f), radius, color);
 }
 
-std::optional<std::string> markerMenu(std::string_view current)
+std::optional<std::string> markerMenu(std::string_view current, bool anyMarked)
 {
     std::optional<std::string> picked;
     if (!ImGui::BeginMenu("Marker")) {
@@ -613,14 +613,14 @@ std::optional<std::string> markerMenu(std::string_view current)
         }
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("No Marker", nullptr, false, !current.empty())) {
+    if (ImGui::MenuItem("No Marker", nullptr, false, anyMarked)) {
         picked = std::string();
     }
     ImGui::EndMenu();
     return picked;
 }
 
-void drawStoppedMark(float left, float width, float y)
+void drawStoppedMark(float left, float width, float y, std::optional<ImU32> color)
 {
     // The ▶'s place and size, drawn as an outline: the fonts have no hollow one.
     const float size = ImGui::GetFontSize() * 0.55f;
@@ -628,7 +628,7 @@ void drawStoppedMark(float left, float width, float y)
     const float top = y + (ImGui::GetTextLineHeight() - size) * 0.5f;
     ImGui::GetWindowDrawList()->AddTriangle(ImVec2(x, top), ImVec2(x, top + size),
                                             ImVec2(x + size * 0.87f, top + size * 0.5f),
-                                            ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.5f);
+                                            color.value_or(ImGui::GetColorU32(ImGuiCol_TextDisabled)), 1.5f);
 }
 
 ImGuiID dockNodeOf(const char* windowName)

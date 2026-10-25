@@ -2789,18 +2789,20 @@ Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), s
 - Entries can be marked with a colour, e.g. the first 10 songs yellow and the last 15
   green. Six colours: red, orange, yellow, green, blue and purple (`markerColors`),
   theme tokens `marker.red` … `marker.purple`, a shade darker on light themes.
-- Marker ▸ in the row menu (the colours and Clear) sets or clears it for one entry or the
-  selection.
+- Marker ▸ in the row menu (the colours and No Marker) sets or clears it for one entry or
+  the selection. No Marker clears a selection whose entries have different colours too,
+  so Select All → No Marker clears a whole playlist.
 - The marker belongs to the entry: it moves with it, goes when the entry is removed, and
   is copied with it to another playlist.
 - It's saved as an entry member (`"marker": "yellow"`), so it survives a restart and
   sharing. M3U export carries it in `#FLIPSID`, and an older flipSID keeps it as an
   unknown member.
-- Shown as a coloured dot in a narrow column at the row's left edge, so it doesn't
-  fight the selection and playing highlights (user decision, 2026-10-24). The column is
-  there only while some entry of the playlist has a marker. Marker ▸ is after Copy to
-  Playlist in the row menu; the colour all the rows picked share is ticked. Debug action
-  `marker:<row>:<colour>`.
+- Shown as a coloured dot in the play mark's column, so it takes no room of its own
+  (user decision, 2026-10-25; it had a narrow column of its own before). On the playing
+  row, and the row where listening stopped (#371), that mark shows instead, in the
+  marker's colour. Marker ▸ is after Copy to Playlist in the row menu; the colour all
+  the rows picked share is ticked. The Browser's playlist and Liked Songs rows show
+  them the same way. Debug action `marker:<row>:<colour>`.
 - A like made from a marked playlist entry doesn't take its marker (a like is a tune
   and a subtune).
 - **One marker per entry** (user decision, 2026-10-24). Liked Songs has them too, kept
@@ -2810,8 +2812,8 @@ Names stay UTF-8 (we already open files with `pathFromUtf8`, wide on Windows), s
   lost after browsing elsewhere or a few days away.
   - The same colours and Marker ▸ menu on Browser and Search rows (the last item of a
     tune's menu), one per tune; a subtune row's (#374) is its own. It shows on every row of that tune, as a dot in the space the play
-    mark uses (the arrow's in the Browser), which the play mark takes while that tune
-    plays. Liked Songs and playlists show their entries' own markers (#368), not these.
+    mark uses (the arrow's in the Browser); while that tune plays, the play mark shows
+    there in the marker's colour. Liked Songs and playlists show their entries' own markers (#368), not these.
   - Kept by MD5 (and subtune) with the path as a hint, in a file of its own in the
     settings folder (`markers.json`, with a `schema`).
   - When the index is ready, a marker whose MD5 the collection no longer has (an HVSC

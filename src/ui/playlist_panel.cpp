@@ -479,6 +479,19 @@ void PlaylistPanel::selectRow(std::size_t row, SelectionModel& selection)
     selectionGeneration_ = selection.generation();
 }
 
+void PlaylistPanel::selectAllEntries()
+{
+    if (shown_.empty()) {
+        return;
+    }
+    selected_.clear();
+    selected_.insert(shown_.begin(), shown_.end());
+    if (!cursor_) {
+        cursor_ = shown_.front();
+    }
+    anchor_ = shown_.front();
+}
+
 void PlaylistPanel::selectEntry(std::size_t row, SelectionModel& selection)
 {
     if (playlist_ != nullptr && row < playlist_->entries.size()) {
@@ -590,12 +603,7 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     }
     // Cmd/Ctrl+A: every row shown.
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_A)) {
-        selected_.clear();
-        selected_.insert(shown_.begin(), shown_.end());
-        if (!cursor_) {
-            cursor_ = shown_.front();
-        }
-        anchor_ = shown_.front();
+        selectAllEntries();
         return;
     }
     const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
@@ -1009,14 +1017,17 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
         }, active_, "Copy to Playlist")) {
         commands.addToPlaylist = std::move(add);
     }
-    // One marker an entry (#368): ticked when all of them have it.
+    // One marker an entry (#368): ticked when all of them have it, and No Marker clears
+    // them all, however many colours they have.
     std::string common = entry.marker;
+    bool anyMarked = false;
     for (const std::size_t r : rows) {
         if (playlist_->entries[r].marker != common) {
             common.clear();
         }
+        anyMarked = anyMarked || !playlist_->entries[r].marker.empty();
     }
-    if (const auto marker = widgets::markerMenu(common)) {
+    if (const auto marker = widgets::markerMenu(common, anyMarked)) {
         commands.setMarker = Commands::SetMarker{active_, rows, *marker};
     }
     const auto tune = tuneOf(entry);
@@ -1536,10 +1547,6 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                                     ImGui::CalcTextSize("1989").x);
             ImGui::TableHeadersRow();
             const float gutter = std::round(ImGui::GetFontSize() * 1.2f);
-            // The colour markers' slot, in front of the play mark's, when any entry has one
-            // (#368).
-            const bool markers = std::ranges::any_of(entries, [](const PlaylistEntry& e) { return !e.marker.empty(); });
-            const float markerSlot = markers ? std::round(ImGui::GetFontSize() * 0.9f) : 0.0f;
 
             ImGuiListClipper clipper;
             clipper.Begin(static_cast<int>(shown_.size()));
@@ -1624,16 +1631,18 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                         scrollToCursor_ = false;
                     }
                     ImGui::SameLine(0.0f, 0.0f);
-                    if (const auto color = widgets::markerColor(entry.marker)) {
-                        widgets::drawMarkerDot(start.x, markerSlot, start.y, *color);
-                    }
+                    // The colour marker (#368) shares the play mark's gutter: a dot, or
+                    // the play mark in its colour.
+                    const auto color = widgets::markerColor(entry.marker);
                     if (playing) {
-                        widgets::drawPlayMark(start.x + markerSlot, gutter, start.y);
+                        widgets::drawPlayMark(start.x, gutter, start.y, color);
                     } else if (stoppedAt == row && !playlistPlays) {
                         // Where listening stopped (#371): the play mark's outline, dim.
-                        widgets::drawStoppedMark(start.x + markerSlot, gutter, start.y);
+                        widgets::drawStoppedMark(start.x, gutter, start.y, color);
+                    } else if (color) {
+                        widgets::drawMarkerDot(start.x, gutter, start.y, *color);
                     }
-                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + markerSlot + gutter);
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter);
                     if (t == nullptr) {
                         widgets::textDim(title);
                         ImGui::SetItemTooltip("Not in the collection%s%s",

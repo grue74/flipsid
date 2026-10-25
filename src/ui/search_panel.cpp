@@ -934,7 +934,7 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
             commands.like = LikeRequest{tune.md5, s, !liked, file};
         }
         const std::string current = library_->tuneMarkers ? library_->tuneMarkers->find(tune.md5, s) : std::string();
-        if (const auto marker = widgets::markerMenu(current)) {
+        if (const auto marker = widgets::markerMenu(current, !current.empty())) {
             commands.setTuneMarker = TuneMarkerRequest{{TuneMarkerRequest::Tune{tune.md5, s, std::string(tune.path)}}, *marker};
         }
         ImGui::EndPopup();
@@ -953,9 +953,10 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
     const float indent = std::round(ImGui::GetFontSize() * 0.75f);
     const ImVec2 at = ImGui::GetCursorScreenPos();
     // The marks under the tune's arrow, and the label in from its title.
+    const auto color = libraryMarkerColor(*library_, tune.md5, s);
     if (playing) {
-        widgets::drawPlayMark(at.x + gutter, gutter, at.y);
-    } else if (const auto color = libraryMarkerColor(*library_, tune.md5, s)) {
+        widgets::drawPlayMark(at.x + gutter, gutter, at.y, color);
+    } else if (color) {
         widgets::drawMarkerDot(at.x + gutter, gutter, at.y, *color);
     }
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gutter * 2.0f + indent);
@@ -1162,13 +1163,15 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             const bool playing =
                 marking_ && playingList_ == PlayList::Library && playingMd5_ &&
                 tune.md5 == *playingMd5_;
+            // Its colour marker (#369), in the play mark's gutter: a dot, or the play mark
+            // in its colour.
+            const auto color = libraryMarkerColor(*library_, tune.md5);
             if (playing) {
                 ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
                 ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
                 const ImVec2 at = ImGui::GetCursorScreenPos();
-                widgets::drawPlayMark(at.x, gutter, at.y);
-            } else if (const auto color = libraryMarkerColor(*library_, tune.md5)) {
-                // Its colour marker (#369), in the play mark's gutter.
+                widgets::drawPlayMark(at.x, gutter, at.y, color);
+            } else if (color) {
                 const ImVec2 at = ImGui::GetCursorScreenPos();
                 widgets::drawMarkerDot(at.x, gutter, at.y, *color);
             }

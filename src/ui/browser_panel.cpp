@@ -696,7 +696,7 @@ std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, cons
 std::optional<TuneMarkerRequest> tuneMarkerMenu(const LibraryView& library, const LibraryTune& tune)
 {
     const std::string current = library.tuneMarkers ? library.tuneMarkers->find(tune.md5) : std::string();
-    if (const auto marker = widgets::markerMenu(current)) {
+    if (const auto marker = widgets::markerMenu(current, !current.empty())) {
         return TuneMarkerRequest{{TuneMarkerRequest::Tune{tune.md5, 0, std::string(tune.path)}}, *marker};
     }
     return std::nullopt;
@@ -1308,8 +1308,12 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
     if (dim && !playing) {
         ImGui::PopStyleColor();
     }
+    // The entry's colour marker (#368), as its playlist's tab shows it.
+    const auto color = widgets::markerColor(e.marker);
     if (playing) {
-        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y);
+        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, color);
+    } else if (color) {
+        widgets::drawMarkerDot(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, *color);
     }
     if (e.subtune != 0) {
         const std::string label = subtuneLabel(&index, e.md5, e.hvscPath, e.subtune);
@@ -1535,8 +1539,11 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     if (dim && !playing) {
         ImGui::PopStyleColor();
     }
+    const auto color = widgets::markerColor(s.marker);
     if (playing) {
-        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y);
+        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, color);
+    } else if (color) {
+        widgets::drawMarkerDot(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, *color);
     }
     // The subtune after the title (and its STIL name), dim, as the folders' counts are.
     {
@@ -1623,9 +1630,10 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
     }
     const ImVec2 start = ImGui::GetCursorScreenPos();
     ImGui::TreeNodeEx("##subtune", flags, "%s", label.c_str());
+    const auto color = libraryMarkerColor(*library_, t.md5, s);
     if (playing) {
-        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y);
-    } else if (const auto color = libraryMarkerColor(*library_, t.md5, s)) {
+        widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, color);
+    } else if (color) {
         widgets::drawMarkerDot(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, *color);
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
@@ -1689,7 +1697,7 @@ void BrowserPanel::drawSubtuneMenu(std::uint32_t tune, std::uint32_t subtune, Co
         commands.like = LikeRequest{t.md5, subtune, !liked, file};
     }
     const std::string current = library_->tuneMarkers ? library_->tuneMarkers->find(t.md5, subtune) : std::string();
-    if (const auto marker = widgets::markerMenu(current)) {
+    if (const auto marker = widgets::markerMenu(current, !current.empty())) {
         commands.setTuneMarker = TuneMarkerRequest{{TuneMarkerRequest::Tune{t.md5, subtune, std::string(t.path)}}, *marker};
     }
 }
@@ -1987,10 +1995,11 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 // use; with an arrow, in the indent in front of it.
                 const float markLeft = opens ? nameStart.x - indent : nameStart.x;
                 const float markWidth = opens ? indent : ImGui::GetTreeNodeToLabelSpacing();
+                // Its colour marker (#369): a dot, or the play mark in its colour.
+                const auto color = libraryMarkerColor(*library_, tune.md5);
                 if (playing) {
-                    widgets::drawPlayMark(markLeft, markWidth, nameStart.y);
-                } else if (const auto color = libraryMarkerColor(*library_, tune.md5)) {
-                    // Its colour marker (#369).
+                    widgets::drawPlayMark(markLeft, markWidth, nameStart.y, color);
+                } else if (color) {
                     widgets::drawMarkerDot(markLeft, markWidth, nameStart.y, *color);
                 }
                 // A small heart after the name when any of its subtunes is liked.

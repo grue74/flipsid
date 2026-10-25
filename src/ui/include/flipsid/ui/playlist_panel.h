@@ -116,6 +116,8 @@ public:
     void selectEntry(std::size_t row, SelectionModel& selection);
     // That row's right-click menu opened at the next frame (a debug action).
     void openEntryMenu(std::size_t row) { menuRow_ = row; }
+    // Every row shown selected, as Cmd/Ctrl+A selects them (a debug action).
+    void selectAllEntries();
 
 private:
     void clickRow(std::size_t row, SelectionModel& selection);
