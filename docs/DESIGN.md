@@ -7950,6 +7950,8 @@ most worth a look. Each names the section with the details.
 
 **UI**
 
+- Sorting a playlist by a column (§4.4, #392): a view only, or reorder the playlist; drag
+  reordering while sorted. **[OPEN]**
 - Visuals (§5.9, #169, #285, #286): per-voice scopes from sidstate's unfiltered
   oscillator × envelope, or patch the engines for the filtered voices? **[OPEN]** The
   register panel's layout, the `$D418` sample channel as a fourth scope, and our own FFT.
