@@ -31,6 +31,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace flipsid::sidout {
 
