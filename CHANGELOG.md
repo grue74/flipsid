@@ -3,6 +3,22 @@
 What changed in each flipSID release. The release packages carry this file as
 `CHANGELOG.txt`.
 
+## 0.2.1 (2026-10-27)
+
+Fixes for real SID chips, mostly on Linux.
+
+- **Listening to a HardSID only uses no sound card**: with **Play through this computer**
+  off in the Output panel and a HardSID ticked, flipSID keeps time without the sound card,
+  so a USB sound card that drops out can't slow the HardSID down. The Output panel says
+  so, and the dropout help gives it as a third fix.
+- While the dropout warning is on, the log notes the sound card's dropouts once a minute
+  instead of each time.
+- **SID Chips defaults**: deleting a SID sets the defaults that chose it back to Auto, and
+  settings that still name a deleted SID are mended when read. A chosen spare that isn't
+  fitted shows as Auto, with a tooltip, instead of "Not fitted".
+- The HardSID editor no longer has a leftover line about defaults.
+- Package names carry the version only, such as `flipSID-0.2.1-linux-x86_64.zip`.
+
 ## 0.2.0 (2026-10-26)
 
 A private preview, like 0.1.0.

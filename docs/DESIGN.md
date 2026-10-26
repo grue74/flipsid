@@ -437,7 +437,8 @@ recording feature (§8) will need.
   - **Versions** (`project(VERSION)` in the top `CMakeLists.txt`): 0.1.0 went to the
     private testers on 2026-10-15; 0.2.0 from 2026-10-25 (user decision), for what came
     after it. `v0.1.0` tags 698ee8a, the last commit of 2026-10-15; `v0.2.0` tags cb39c66
-    (2026-10-26), whose Linux package came from the container build.
+    (2026-10-26), whose Linux package came from the container build. 0.2.1 from
+    2026-10-27 (user request): #420 and #421's fixes, for the Linux release.
   - The zip holds one folder: the app (with `themes/` beside it, or inside
     `flipSID.app`), `README.txt` from `assets/dist/README.txt.in` (version, commit and
     date, getting started, keys, what's where, where flipSID keeps its files, HardSID
