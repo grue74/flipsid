@@ -1806,7 +1806,11 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
             const std::span<const TuneRef> tunes(&ref, t != nullptr ? 1 : 0);
             const auto everywhereMs =
                 library_->userLengths && subtune != 0 ? library_->userLengths->lengthMs(e.md5, subtune) : std::nullopt;
-            const auto ownMs = everywhereMs ? everywhereMs : t != nullptr ? index.lengthMs(*t, subtune) : std::nullopt;
+            // Not a ternary of optionals: GCC 13 thinks one of them may be read uninitialized.
+            std::optional<std::uint32_t> ownMs = everywhereMs;
+            if (!ownMs && t != nullptr) {
+                ownMs = index.lengthMs(*t, subtune);
+            }
             if (ImGui::BeginMenu("Override in This Playlist")) {
                 if (const auto pick = soundMenus(*library_, e.chip, e.profile, entryBaseChipOf(*library_, e.md5))) {
                     commands.setEntrySound = Commands::EntrySound{id, {row.item}, pick->chip, pick->profile};

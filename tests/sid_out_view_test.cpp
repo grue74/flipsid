@@ -827,8 +827,10 @@ SidOutStatus playingOn(const UsbSidDeviceSettings& device, std::vector<SidModel>
     status.id = device.id;
     status.scheduler.state = SchedulerState::Playing;
     status.scheduler.epoch = 1;
-    status.scheduler.format.chips = static_cast<std::uint8_t>(models.size());
-    for (std::size_t chip = 0; chip < models.size(); ++chip) {
+    // No more than a tune can have (GCC 13 can't tell the callers keep to it).
+    const std::size_t chips = std::min<std::size_t>(models.size(), sidout::maxChips);
+    status.scheduler.format.chips = static_cast<std::uint8_t>(chips);
+    for (std::size_t chip = 0; chip < chips; ++chip) {
         status.scheduler.format.models[chip] = models[chip];
         status.scheduler.plan.sockets[chip] = sockets[chip];
         if (sockets[chip] == sidout::noSocket) {

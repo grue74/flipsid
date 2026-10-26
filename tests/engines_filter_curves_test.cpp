@@ -112,7 +112,7 @@ TEST_CASE("filter curves: the Lankila 6581 low-pass is -3 dB at the played cutof
     // Q 0.71 at resonance 0 and attenuation 0.5: Butterworth, -3 dB at the natural
     // frequency, the formula's. That's the continuous-time filter: the per-cycle loop puts
     // it a little higher as the cutoff nears the clock (+3.5 % at 7.5 kHz).
-    for (const auto [fc, tolerance] : {std::pair{256u, 0.005}, {1024u, 0.01}, {1536u, 0.05}}) {
+    for (const auto& [fc, tolerance] : {std::pair{256u, 0.005}, {1024u, 0.01}, {1536u, 0.05}}) {
         CAPTURE(fc);
         state.fc = fc;
         CHECK(lankilaFilterGainDb(state, 10.0) == doctest::Approx(0.0).epsilon(0.001));
@@ -126,7 +126,7 @@ TEST_CASE("filter curves: the Lankila 8580 low-pass is -3 dB at k FC + b")
 {
     LankilaFilterState state;
     state.model = ChipModel::Mos8580;
-    for (const auto [fc, tolerance] : {std::pair{256u, 0.01}, {1024u, 0.04}}) {
+    for (const auto& [fc, tolerance] : {std::pair{256u, 0.01}, {1024u, 0.04}}) {
         CAPTURE(fc);
         state.fc = fc;
         const double cutoff = lankilaCutoffHz(state.mos8580, fc);
