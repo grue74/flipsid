@@ -5103,10 +5103,10 @@ settings switch and no separate "SID hardware" section.
   and "filter off" do: libsidplayfp masks those writes before the tee sees them.
 - **One unit at a time in the first version**: the service drives the first ticked
   entry whose unit is present, and the other ticked entries say so. Several at once is
-  #315. **How several units share the tunes** (user decision, 2026-10-26): the user picks
-  per tune which unit and SID it plays on ("Commando on unit 1, SID 3; Deathwish III on
-  unit 2, SID 2"), not every ticked unit playing every tune. All of them playing at once
-  may make sense later, for recording or testing.
+  #315. **How several units share the tunes** (user decision, 2026-10-26): each tune
+  plays on a named SID chosen for it, on whichever unit that SID is fitted in; see
+  "Named SIDs, per-tune choices and several units (#315): design" below. All of them
+  playing at once is #413, later.
 - **Telling two units apart**: the 4U has no USB serial string, so an entry can only
   name a USB port location (a bus and port path such as `0-1.2`, as `probe list` prints
   it). An empty `port` takes the first
@@ -6429,6 +6429,53 @@ asked for reports). Everything here comes from one source, JSIDPlay2's `hardsid.
 - **Unverified, for the first tester**: whether the power and relay words do what the
   reference says; whether the switch pops; whether a Uno needs anything before its first
   open; the timing of the relay; Windows needs WinUSB bound for each model with Zadig.
+
+#### Named SIDs, per-tune choices and several units (#315): design
+
+User decisions of 2026-10-26, from a discussion of how several units share the tunes.
+**[PROPOSED]** where marked; the rest is decided. Not built yet.
+
+- **The SID collection**: every named SID fitted in a socket of a HardSID entry (later
+  a USBSID-Pico's, #305; an Ultimate's is #414, postponed: it plays the tune itself, and
+  which SID a 2SID tune takes there can't be controlled). A SID keeps its id (#329)
+  through renames and moves to another socket or unit, so a choice follows the chip, not
+  the unit: Grue's three 6581s that sound different are told apart by name.
+- **Output devices are physical** (user decision): one entry per unit. A second entry for
+  a unit that has one is refused, and "one unit as several entries" (an older
+  **[PROPOSED]**, for switching between its chips) goes: per-tune choices replace it.
+  Entries are told apart by port. **[PROPOSED]** Add device lists the units that are
+  plugged in and have no entry ("HardSID UPlay at USB 0-1.2"), besides adding one by
+  model for a unit that isn't.
+- **Which SID plays a tune**, highest first:
+
+| # | Choice | Where it is kept | Saved |
+|---|---|---|---|
+| 1 | The on-the-fly switch (the status bar's menu) | This session | No: until changed or flipSID quits |
+| 2 | The playlist entry's SID | The playlist | Yes |
+| 3 | The library's, for this subtune | `overrides.json` | Yes |
+| 4 | The library's, for the whole tune | `overrides.json` | Yes |
+| 5 | The defaults per kind of tune (1SID 6581, 2SID 8580...) | Settings, for the whole collection | Yes |
+| 6 | The automatic choice | | |
+
+- **The on-the-fly switch** replaces today's saved "Play on" (#333): a switch moves the
+  playing tune at once, holds for the following tunes until changed or flipSID quits,
+  and the status bar says it is in force. Next to it, **Save** keeps the choice for the
+  playing tune: in the library (global), or in the playlist it was played from.
+- **Multi-SID tunes**: the first choice picks the unit; the tune's other SIDs can only be
+  SIDs on that same unit, since two units run on clocks of their own. The same holds in
+  the defaults.
+- **A chosen SID that can't play** (its unit unplugged or unticked, its socket "Not
+  used", or not known on this computer): the choices below it decide, with a status bar
+  notice the first time. A 2SID tune on a UPlay or a Uno is still skipped (#304).
+- **The other chip model** is allowed with no warning: playing on the "wrong" SID is
+  normal use.
+- **Ids are kept** in playlists and the library even where nothing has them, so settings
+  and playlists copied to another computer work once the unit is moved there, and shared
+  playlists carry their choices. Whether an import should ask about them: #415.
+- **Several units**: every ticked unit that is plugged in is open; each tune plays on
+  the unit of its SID, and the others are silent. One tune on several SIDs at once
+  (mirroring, for recording or comparing) is #413, later.
+- Mirroring and Ultimates aside, the aim is the best listening experience first.
 
 #### Protocol as we will implement it
 
@@ -8523,11 +8570,9 @@ the user was away; each line is the assistant's choice.
 - **Telling two units apart**: by USB port location only, since the 4U has no serial
   string; a unit moved to another port looks new. Several units at once: #315, with
   the unit and SID picked per tune (user decision, 2026-10-26). **[OPEN]**
-- **One unit as several entries** ("4U 6581" with only socket 3 set, "4U 8580" with
-  only socket 4): allowed in the first version, ticked one at a time, since two entries
-  with an empty `port` find the same unit anyway. It compares the chips on any tune.
-  **[PROPOSED]** Both ticked at once (one tune mirrored onto two sockets): recommended
-  not yet, p3 (#315). **[OPEN]**
+- **One unit as several entries**: dropped by #315's design (user decision,
+  2026-10-26: output devices are physical, one entry per unit); per-tune SID choices do
+  what it was for. Mirroring is #413.
 - Every constant **[PROPOSED]**: P 30 ms, D 100 ms, 15 ms packages, at most 8 pending,
   a 2 ms tick, the 50 ms stale-clock limit, the 128-slot headroom, the timeouts.
 - Silence and reset sequences of our own, not tried by ear: 40,000 cycles of settling
