@@ -62,6 +62,7 @@ struct OutputView {
     // The null device stands in (DESIGN §7.3): open, but this computer is silent and SID
     // hardware plays the tune. error says why.
     bool silent = false;
+    bool silentByChoice = false; // silent because local output is off while SID hardware plays (#421)
     bool stereo = true;                       // multi-SID tunes mixed in stereo (Settings)
     bool localOutput = true;                  // false: muted to the OS, for Ultimate output
 

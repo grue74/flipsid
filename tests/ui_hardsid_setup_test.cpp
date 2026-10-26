@@ -220,5 +220,42 @@ TEST_CASE("hardsid setup: the status bar's dropout warning opens the help at Dro
     CHECK(text.find("Audio keeps dropping out") == std::string::npos);
 }
 
+TEST_CASE("hardsid setup: local output off with a HardSID: the Output panel says no sound card is used (#421)")
+{
+    test::HeadlessImGui imgui;
+    ImGui::GetIO().ConfigErrorRecoveryEnableAssert = false;
+    ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 3400.0f);
+    MainWindow main;
+    OutputView output;
+    output.open = true;
+    output.silent = true;
+    output.silentByChoice = true;
+    output.localOutput = false;
+    std::string text;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            imgui.frame([&] {
+                ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+                main.draw({}, output);
+                text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+                ImGui::LogFinish();
+            });
+        }
+    };
+    frames(3);
+    ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
+    REQUIRE(panel != nullptr);
+    ImGui::FocusWindow(panel);
+    frames(3);
+    CHECK(text.find("no sound card is used while the SID hardware plays") != std::string::npos);
+    CHECK(text.find("System default (not used)") != std::string::npos);
+    // Not the warning of a computer without a device, nor its Try again.
+    CHECK(text.find("No audio device") == std::string::npos);
+    CHECK(text.find("Try again") == std::string::npos);
+    output.silentByChoice = false;
+    frames(2);
+    CHECK(text.find("No audio device") != std::string::npos);
+}
+
 } // namespace
 } // namespace flipsid::ui

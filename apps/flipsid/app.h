@@ -117,7 +117,8 @@ private:
     bool openOutput(std::string deviceId, bool nullFallback = true);
     // The null device (DESIGN §7.3): this computer stays silent, the player keeps its
     // clock and the SID hardware plays on. reason: why no real device is open, for the UI.
-    bool openNullOutput(std::string reason);
+    // chosen: on purpose (local output off, #421), so logged as such, not as a warning.
+    bool openNullOutput(std::string reason, bool chosen = false);
     bool nullOutputWanted() const;
     // Once a loop: opens the null device when a HardSID entry gets ticked with no device
     // open, lets go of it when the last one is unticked, and goes back to a real device
@@ -545,6 +546,12 @@ private:
     std::string silentReason_; // why no real device is open
     NullDevicePolicy nullDevice_;
     bool nullWanted_ = false;       // nullOutputWanted() at the last updateNullOutput()
+    // Local output off while SID hardware plays (#421): the null device keeps the time, so
+    // no sound card is used and one that drops out can't hold the hardware up.
+    bool nullByChoice_ = false;
+    // While audio keeps dropping out, a reroute is logged once a minute with a count (#421).
+    std::optional<std::chrono::steady_clock::time_point> rerouteLoggedAt_;
+    std::size_t reroutesUnlogged_ = 0;
     // The nulldevice debug actions: as if a HardSID entry were ticked, and how many opens
     // of a real device "fail" from now on (-1: all of them).
     bool debugSidHardware_ = false;

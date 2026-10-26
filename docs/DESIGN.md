@@ -7003,6 +7003,15 @@ behind a USB 2.0 hub fixed it (115 s, no underrun).
   **Dropouts** page (`HardSidHelpTopic`): the cause in one paragraph, then the two fixes
   (another USB controller, or a USB 2.0 hub for the sound card), and on Linux `lsusb -t`
   and `journalctl -k -b | grep -i 'not enough bandwidth'` to copy.
+- **Local output off with a HardSID ticked uses no sound card** (#421, 2026-10-26): the
+  null device keeps the player's time instead, so a sound card that drops out can't starve
+  the hardware. `updateNullOutput()` switches when either changes (`nullByChoice_`), the
+  null device's probe for a real device is off then, and the Output panel says "Local
+  output is off, so no sound card is used while the SID hardware plays." in the dim colour,
+  with the device as "System default (not used)" and no "No audio device" warning or Try
+  again. The Dropouts page offers it as a third fix.
+- **The reroute log**: while the dropout warning is on, a reroute is logged once a minute,
+  with how many weren't; other reroutes are logged each time.
 - The thresholds are guesses from one machine. Whether other controllers share one budget
   across their root ports, as this one (AMD 500 Series chipset xHCI) does, is unverified.
 

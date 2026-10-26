@@ -1498,7 +1498,9 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         rowLabel("Device", true);
         std::string current = "System default";
         if (output.selectedDevice.empty()) {
-            if (output.silent) {
+            if (output.silentByChoice) {
+                current += " (not used)";
+            } else if (output.silent) {
                 current += " (not available)";
             } else if (output.open && !output.deviceName.empty()) {
                 current += " (" + std::string(output.deviceName) + ")";
@@ -1586,12 +1588,18 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         itemTooltip("Off, flipSID's own audio is silent while the emulation keeps running for "
                     "the time, the song ends and the visuals: for listening to an Ultimate "
                     "device or a HardSID only. Mute and the volume stay as they are, and "
-                    "neither reaches those devices.");
+                    "neither reaches those devices. With a HardSID ticked, no sound card is used "
+                    "at all then, so one that drops out can't slow the HardSID down.");
         ImGui::EndTable();
     }
 
     ImGui::Spacing();
-    if (output.silent) {
+    if (output.silentByChoice) {
+        // On purpose (#421): nothing to mend.
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        textWrapped("Local output is off, so no sound card is used while the SID hardware plays.");
+        ImGui::PopStyleColor();
+    } else if (output.silent) {
         // Not an error: the tune plays, on the hardware. But the user should know why the
         // computer says nothing, and how to get its sound back.
         ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
@@ -2319,11 +2327,24 @@ void MainWindow::drawSidChipDefaults(const OutputView& output, Commands& command
                 ImGui::TableNextColumn();
                 ImGui::PushID(static_cast<int>(sid));
                 const auto now = find(chosen[sid]);
-                const std::string preview = chosen[sid].empty()   ? std::string("Auto")
-                                            : now != fitted.end() ? labelOf(*now)
-                                                                  : std::string("Not fitted");
+                // A spare chosen: the automatic choice plays, so it says so (#420); the
+                // choice is kept for when the chip is fitted again.
+                const bool spareChosen = !chosen[sid].empty() && now == fitted.end();
+                const std::string preview = now != fitted.end() ? labelOf(*now) : std::string("Auto");
                 ImGui::SetNextItemWidth(combo);
-                if (ImGui::BeginCombo("##sid", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
+                const bool comboOpen = ImGui::BeginCombo("##sid", preview.c_str(), ImGuiComboFlags_HeightLarge);
+                if (spareChosen && !comboOpen) {
+                    const auto spare = std::ranges::find_if(
+                        output.usbSidSpares, [&](const UsbSidSpare& s) { return s.sid.id == chosen[sid]; });
+                    const std::string chosenName =
+                        spare == output.usbSidSpares.end() ? std::string("The chosen SID")
+                        : spare->sid.name.empty()         ? std::string("The chosen ") + chipNames[static_cast<int>(spare->chip)]
+                                                          : spare->sid.name;
+                    ImGui::SetItemTooltip("%s isn't fitted, so the automatic choice plays. It plays here again "
+                                          "once it's fitted.",
+                                          chosenName.c_str());
+                }
+                if (comboOpen) {
                     std::optional<std::string> picked;
                     if (ImGui::Selectable("Automatic", chosen[sid].empty())) {
                         picked = std::string();

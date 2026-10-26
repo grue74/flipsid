@@ -174,6 +174,9 @@ void HardSidSetupWindow::draw()
         paragraph("- Or plug the sound card into a USB 2.0 hub: the devices behind a hub get a "
                   "share of their own.",
                   text);
+        paragraph("- Or, to listen to the HardSID only, turn off Play through this computer in the "
+                  "Output panel: then no sound card is used at all.",
+                  text);
         ImGui::Spacing();
         if (thisSystem == System::Linux) {
             step("See which bus each device is on (the same Bus number shares it):", "lsusb -t");

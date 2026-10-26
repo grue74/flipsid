@@ -130,6 +130,8 @@ Real SID chips
   and a USB sound card or headset on the same USB controller may not
   get enough. Plug one of them into a port on another controller (back
   ports instead of front ones), or the sound card into a USB 2.0 hub.
+  Or, to listen to the HardSID only, turn off "Play through this
+  computer" in the Output panel: then no sound card is used at all.
 
   macOS     Nothing to set up.
 

@@ -1043,7 +1043,8 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
                               "ticked device is playing it. Click for the Output panel.");
     }
 
-    if (output.silent) {
+    // Silent on purpose (local output off, #421) is nothing to warn of.
+    if (output.silent && !output.silentByChoice) {
         statusSeparator();
         if (item("No audio device", &warning)) {
             showOutputPanel();

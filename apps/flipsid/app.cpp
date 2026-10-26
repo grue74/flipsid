@@ -916,7 +916,7 @@ std::vector<std::string> deviceKeys(const std::vector<AudioDeviceInfo>& devices)
 
 } // namespace
 
-bool App::openNullOutput(std::string reason)
+bool App::openNullOutput(std::string reason, bool chosen)
 {
     AudioOutput::OpenParams params = outputParams_;
     params.nullDevice = true;
@@ -931,9 +931,13 @@ bool App::openNullOutput(std::string reason)
         return false;
     }
     silentReason_ = std::move(reason);
-    logWarn("audio output: no audio device, so this computer is silent and the tune plays on "
-            "the SID hardware only; the null device keeps the player's time (%s)",
-            silentReason_.c_str());
+    if (chosen) {
+        logInfo("audio output: the null device keeps the player's time (%s)", silentReason_.c_str());
+    } else {
+        logWarn("audio output: no audio device, so this computer is silent and the tune plays on "
+                "the SID hardware only; the null device keeps the player's time (%s)",
+                silentReason_.c_str());
+    }
     checkDeviceRate(false); // nothing converts now: a rate change that was put off is void
     nullDevice_.opened(Clock::now(), deviceKeys(output_->enumerateDevices()));
     scheduler_.requestFrame();
@@ -955,9 +959,22 @@ void App::updateNullOutput()
             openOutput(outputParams_.deviceId);
         }
     }
+    // Local output off while SID hardware plays (#421): nothing needs the sound card, and
+    // one that keeps dropping out would starve the hardware, which follows its clock.
+    const bool byChoice = !settings_.localOutput && sidOutActive();
+    if (byChoice != nullByChoice_) {
+        nullByChoice_ = byChoice;
+        if (byChoice && outputOpen_ && !outputSilent_) {
+            openNullOutput("local output is off, so no sound card is used while the SID hardware plays", true);
+        } else if (!byChoice && outputSilent_) {
+            logInfo("audio output: back to the sound card");
+            openOutput(outputParams_.deviceId);
+        }
+    }
     const auto now = Clock::now();
     const bool running = output_->stats().state == AudioOutput::DeviceState::Running;
-    if (const auto due = nullDevice_.probeDue(running); due && now >= *due) {
+    // Not while the null device is chosen: a new device list is no reason to leave it.
+    if (const auto due = nullDevice_.probeDue(running); !nullByChoice_ && due && now >= *due) {
         if (nullDevice_.probed(now, deviceKeys(output_->enumerateDevices()))) {
             logInfo("audio output: the system's audio devices changed; trying %s again",
                     outputParams_.deviceId.empty() ? "the system default"
@@ -1062,15 +1079,28 @@ void App::pollOutputEvents()
             outputParams_.deviceId.clear();
             refreshOutputInfo();
             break;
-        case AudioOutput::Event::Rerouted:
-            dropouts_.rerouted(Clock::now());
+        case AudioOutput::Event::Rerouted: {
+            const auto now = Clock::now();
+            dropouts_.rerouted(now);
             refreshOutputInfo();
             // miniaudio keeps the stream's rate and converts to the new device's (on
-            // PulseAudio the server does, and the device's rate reads as before).
-            logInfo("audio output: rerouted to %s, which runs at %u Hz",
-                    activeDevice_.name.c_str(), activeDevice_.deviceSampleRate);
+            // PulseAudio the server does, and the device's rate reads as before). While
+            // they keep coming (a sound card that drops out), once a minute (#421).
+            const bool flapping = dropouts_.warning(now) == DropoutWatch::Warning::AudioDropouts;
+            if (!flapping || !rerouteLoggedAt_ || now - *rerouteLoggedAt_ >= std::chrono::minutes(1)) {
+                const std::string more = reroutesUnlogged_ == 0 ? std::string()
+                                                                : ", " + std::to_string(reroutesUnlogged_) +
+                                                                      " more since the last such line";
+                logInfo("audio output: rerouted to %s, which runs at %u Hz%s", activeDevice_.name.c_str(),
+                        activeDevice_.deviceSampleRate, more.c_str());
+                rerouteLoggedAt_ = now;
+                reroutesUnlogged_ = 0;
+            } else {
+                ++reroutesUnlogged_;
+            }
             checkDeviceRate(true);
             break;
+        }
         case AudioOutput::Event::DeviceLost: {
             logWarn("audio output: %s stopped", activeDevice_.name.c_str());
             if (reopen_.deviceLost(Clock::now()) == ReopenPolicy::Action::LeaveToUser) {
@@ -2125,6 +2155,7 @@ ui::OutputView App::outputView() const
     view.latencyMs = view.sampleRate != 0 ? activeDevice_.latencyFrames * 1000 / view.sampleRate : 0;
     view.bufferMs = outputParams_.bufferMs;
     view.silent = outputSilent_;
+    view.silentByChoice = outputSilent_ && nullByChoice_;
     view.error = outputSilent_ ? silentReason_ : outputError_;
     view.stereo = settings_.stereo;
     fillUltimateView(view);
