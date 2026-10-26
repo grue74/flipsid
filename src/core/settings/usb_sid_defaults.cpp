@@ -32,6 +32,14 @@ std::string listed(const std::vector<std::size_t>& numbers)
 
 } // namespace
 
+void syncUsbSidDefaults(std::vector<UsbSidDeviceSettings>& devices,
+                        const std::array<UsbSidDefault, usbSidDefaultCases>& defaults)
+{
+    for (UsbSidDeviceSettings& device : devices) {
+        device.defaults = defaults;
+    }
+}
+
 std::string_view usbSidDefaultKey(UsbSidDefaultCase which) noexcept
 {
     return keys[static_cast<std::size_t>(which)];

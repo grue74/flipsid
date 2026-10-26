@@ -879,6 +879,7 @@ EverywhereCounts everywhereCounts(const LibraryView& library, std::span<const Tu
         if (const TuneOverride* now = library.tuneOverrides ? library.tuneOverrides->find(tune.md5) : nullptr) {
             counts.chips += now->chip != 0 ? 1 : 0;
             counts.profiles += !now->profile.empty() ? 1 : 0;
+            counts.sids += !now->sids.empty() || !now->subtuneSids.empty() ? 1 : 0;
         }
         const auto [first, last] = lengthSubtunes(tune);
         for (std::uint32_t s = first; library.userLengths && s != 0 && s <= last; ++s) {
@@ -887,6 +888,21 @@ EverywhereCounts everywhereCounts(const LibraryView& library, std::span<const Tu
     }
     return counts;
 }
+
+namespace {
+
+// The SIDs chosen for the tunes everywhere (#315), the whole tune's and each subtune's.
+void resetSids(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes)
+{
+    for (const TuneRef& tune : tunes) {
+        const TuneOverride* now = library.tuneOverrides ? library.tuneOverrides->find(tune.md5) : nullptr;
+        if (now != nullptr && (!now->sids.empty() || !now->subtuneSids.empty())) {
+            changes.sids.push_back(TuneSids{tune.md5, {}, 0, {}, true});
+        }
+    }
+}
+
+} // namespace
 
 void resetEverywhereItems(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes)
 {
@@ -915,6 +931,9 @@ void resetEverywhereItems(const LibraryView& library, std::span<const TuneRef> t
         ImGui::MenuItem("Profile Everywhere", tunesText(counts.profiles, " tune", " tunes").c_str())) {
         reset(false);
     }
+    if (counts.sids != 0 && ImGui::MenuItem("SID Everywhere", tunesText(counts.sids, " tune", " tunes").c_str())) {
+        resetSids(library, tunes, changes);
+    }
 }
 
 void resetEverywhere(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes)
@@ -924,6 +943,7 @@ void resetEverywhere(const LibraryView& library, std::span<const TuneRef> tunes,
             changes.sounds.push_back(TuneSound{tune.md5, {}, std::uint16_t{0}, std::string()});
         }
     }
+    resetSids(library, tunes, changes);
     resetLengths(library, tunes, changes);
 }
 

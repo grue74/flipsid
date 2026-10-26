@@ -198,6 +198,17 @@ void App::applySidOutCommands(const ui::Commands& c)
     if (c.saveSidChoice) {
         saveSidChoice(*c.saveSidChoice);
     }
+    if (c.usbSidDefaults && *c.usbSidDefaults != settings_.usbSidDefaults) {
+        // The collection's defaults per kind of tune (#315), from SID Chips.
+        settings_.usbSidDefaults = *c.usbSidDefaults;
+        syncUsbSidDefaults(settings_.usbSidDevices, settings_.usbSidDefaults);
+        if (const auto first = settings_.usbSidDevices.begin(); first != settings_.usbSidDevices.end()) {
+            logInfo("sid out: %s", usbSidDefaultsText(*first).c_str());
+        }
+        settingsChanged();
+        applySidOutDevices();
+        scheduler_.requestFrame();
+    }
     if (c.usbSidCollection) {
         // The SID chips window (#315): a new spare gets its id, a removed SID is gone.
         std::vector<UsbSidSpare> spares = c.usbSidCollection->spares;
@@ -267,7 +278,20 @@ void App::changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices)
     // just fitted keeps its own.
     std::vector<UsbSidSpare> spares = settings_.usbSidSpares;
     keepUsbSidCollection(old, devices, spares);
+    // The collection's defaults (#315): an entry that had them and has others now was
+    // changed there (a debug action); a new entry only takes them.
+    std::optional<std::size_t> changedDefaults;
+    for (std::size_t i = 0; i < devices.size() && !changedDefaults; ++i) {
+        const auto was = std::ranges::find(old, devices[i].id, &UsbSidDeviceSettings::id);
+        if (!devices[i].id.empty() && was != old.end() && was->defaults != devices[i].defaults) {
+            changedDefaults = i;
+        }
+    }
     finishUsbSidDevices(devices, taken, randomId);
+    if (changedDefaults) {
+        settings_.usbSidDefaults = devices[*changedDefaults].defaults;
+    }
+    syncUsbSidDefaults(devices, settings_.usbSidDefaults);
     if (spares != settings_.usbSidSpares) {
         logInfo("sid out: %zu SID%s not fitted", spares.size(), spares.size() == 1 ? "" : "s");
         settings_.usbSidSpares = std::move(spares);
@@ -549,6 +573,7 @@ void App::fillSidOutView(ui::OutputView& view) const
     }
     view.usbSidDevices = sidOutViews_;
     view.usbSidSpares = settings_.usbSidSpares;
+    view.usbSidDefaults = &settings_.usbSidDefaults;
     // The SID chips window's songs (#315): only while it is open.
     if (!mainWindow_.sidChipsOpen()) {
         return;

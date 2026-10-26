@@ -362,15 +362,15 @@ TEST_CASE("settings: USB SID devices use the documented names")
     CHECK(parse(R"({"schema": 1})").settings.usbSidDevices.empty());
 }
 
-TEST_CASE("settings: a USB SID device's defaults: SID ids per kind of tune (#334)")
+TEST_CASE("settings: the SID collection's defaults: SID ids per kind of tune (#334, #315)")
 {
     Settings settings;
     UsbSidDeviceSettings device;
     device.id = "5eed0002";
     device.sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::Mos8580};
-    device.sids = {{{"51d00001", "R4AR 3789"}, {"51d00002", ""}, {"51d00003", ""}, {"51d00004", ""}}};
+    device.sids = {{{"51d00001", "R4AR 3789", ""}, {"51d00002", "", ""}, {"51d00003", "", ""}, {"51d00004", "", ""}}};
     settings.usbSidDevices.push_back(device);
-    // Nothing set: every kind is written, empty.
+    // Nothing set: every kind is written, empty, once for the collection.
     std::string text = serializeSettings(settings);
     for (const char* member : {"\"defaults\": {", "\"6581\": []", "\"2sid6581\": []",
                                "\"3sid6581\": []", "\"8580\": []", "\"2sid8580\": []",
@@ -378,57 +378,64 @@ TEST_CASE("settings: a USB SID device's defaults: SID ids per kind of tune (#334
         CAPTURE(member);
         CHECK(contains(text, member));
     }
+    CHECK(text.find("\"defaults\"") == text.rfind("\"defaults\""));
     SettingsRead read = parse(text);
     CHECK(read.notes.empty());
     CHECK(read.settings == settings);
 
     // Set: the ids in the tune's SID order; a SID without a choice before one with is "".
-    auto& defaults = settings.usbSidDevices[0].defaults;
+    // Every entry has them, as the collection's.
+    auto& defaults = settings.usbSidDefaults;
     defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid6581)] = {"51d00003"};
     defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid8580)] = {"51d00004"};
     defaults[static_cast<std::size_t>(UsbSidDefaultCase::Dual6581)] = {"51d00002", "51d00001"};
     defaults[static_cast<std::size_t>(UsbSidDefaultCase::Triple6581)] = {"51d00001", "", "51d00003"};
     defaults[static_cast<std::size_t>(UsbSidDefaultCase::Dual8580)] = {"51d00004", ""};
     defaults[static_cast<std::size_t>(UsbSidDefaultCase::Triple8580)] = {"51d00004", "51d00001", "gone0001"};
+    syncUsbSidDefaults(settings.usbSidDevices, settings.usbSidDefaults);
     text = serializeSettings(settings);
     read = parse(text);
     CHECK(read.notes.empty());
     CHECK(read.settings == settings);
-    CHECK(contains(text, "\"2sid8580\": [\n            \"51d00004\"\n          ]"));
+    CHECK(read.settings.usbSidDevices[0].defaults == defaults);
+    CHECK(contains(text, "\"2sid8580\": [\n        \"51d00004\"\n      ]"));
 
-    // An old file has no such member: every default is automatic, and nothing is noted.
+    // A file from before has none: every default is automatic, and nothing is noted.
     read = parse(R"({"schema": 1, "usbSid": {"devices": [
         {"id": "hardsid1", "sockets": ["6581", "8580"], "playOn": 2}]}})");
     CHECK(read.notes.empty());
     REQUIRE(read.settings.usbSidDevices.size() == 1);
-    CHECK(read.settings.usbSidDevices[0].defaults == UsbSidDeviceSettings{}.defaults);
+    CHECK(read.settings.usbSidDefaults == Settings{}.usbSidDefaults);
     // "Play on" is a session's since #315: an old file's is let go of, unnoted.
     CHECK(read.settings.usbSidDevices[0].playOn == 0);
 
-    // By hand: only the kinds that are wanted, "#4" for the SID in socket 4; what is
-    // wrong is noted and the rest is read.
+    // Before #315 each entry had its own: the first entry's that has any become the
+    // collection's, a socket's "#n" by the SID's id when it has one. What is wrong is
+    // noted and the rest is read.
     read = parse(R"({"schema": 1, "usbSid": {"devices": [
-        {"id": "hardsid1", "sockets": ["6581", "6581", "none", "8580"],
-         "defaults": {"8580": ["#4"], "2sid6581": ["#2", "#1", "#4"], "6581": "#1",
+        {"id": "hardsid0", "defaults": {}},
+        {"id": "hardsid1", "sockets": [{"id": "51d0000a", "name": "", "chip": "6581"}, "6581", "none", "8580"],
+         "defaults": {"8580": ["#4"], "2sid6581": ["#1", "#2", "#4"], "6581": "#1",
                       "3sid6581": ["#1", 2, "#4"], "4sid6581": ["#1"]}},
         {"id": "hardsid2", "defaults": []}]}})");
-    REQUIRE(read.settings.usbSidDevices.size() == 2);
-    const auto& byHand = read.settings.usbSidDevices[0].defaults;
+    REQUIRE(read.settings.usbSidDevices.size() == 3);
+    const auto& byHand = read.settings.usbSidDefaults;
     CHECK(byHand[static_cast<std::size_t>(UsbSidDefaultCase::Sid8580)] == UsbSidDefault{"#4", "", ""});
-    CHECK(byHand[static_cast<std::size_t>(UsbSidDefaultCase::Dual6581)] == UsbSidDefault{"#2", "#1", ""});
+    CHECK(byHand[static_cast<std::size_t>(UsbSidDefaultCase::Dual6581)] == UsbSidDefault{"51d0000a", "#2", ""});
     CHECK(byHand[static_cast<std::size_t>(UsbSidDefaultCase::Sid6581)] == UsbSidDefault{});
-    CHECK(byHand[static_cast<std::size_t>(UsbSidDefaultCase::Triple6581)] == UsbSidDefault{"#1", "", "#4"});
-    for (const char* key : {"usbSid.devices[0].defaults.2sid6581: more than 2 SIDs",
-                            "usbSid.devices[0].defaults.6581: expected an array",
-                            "usbSid.devices[0].defaults.3sid6581: SID 2:",
-                            "usbSid.devices[1].defaults: expected an object"}) {
+    CHECK(byHand[static_cast<std::size_t>(UsbSidDefaultCase::Triple6581)] == UsbSidDefault{"51d0000a", "", "#4"});
+    CHECK(read.settings.usbSidDevices[2].defaults == byHand);
+    for (const char* key : {"usbSid.devices[1].defaults.2sid6581: more than 2 SIDs",
+                            "usbSid.devices[1].defaults.6581: expected an array",
+                            "usbSid.devices[1].defaults.3sid6581: SID 2:",
+                            "usbSid.devices[2].defaults: expected an object"}) {
         CAPTURE(key);
         CHECK(anyNoteMentions(read.notes, key));
     }
 
-    // A newer version's kind inside "defaults" stays in the file when the list is written.
-    const std::string newer = R"({"schema": 1, "usbSid": {"devices": [
-        {"id": "5eed0002", "sockets": ["6581"], "defaults": {"6581": ["old"], "4sid6581": ["x"]}}]}})";
+    // A newer version's kind inside "defaults" stays in the file when it is written.
+    const std::string newer = R"({"schema": 1, "usbSid": {"devices": [{"id": "5eed0002", "sockets": ["6581"]}],
+        "defaults": {"6581": ["old"], "4sid6581": ["x"]}}})";
     text = serializeSettings(settings, newer);
     CHECK(contains(text, "\"4sid6581\""));
     CHECK(parse(text).settings == settings);

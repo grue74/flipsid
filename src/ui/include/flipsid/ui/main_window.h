@@ -137,6 +137,8 @@ struct OutputView {
         std::size_t row = 0;
     };
     const std::map<std::string, std::vector<SidUse>>* sidUses = nullptr;
+    // The collection's defaults per kind of tune (#315).
+    const std::array<UsbSidDefault, usbSidDefaultCases>* usbSidDefaults = nullptr;
     // A device is an active output and pause and seek are off: an Ultimate can do neither,
     // and a HardSID not before its transport task (#310).
     bool ultimateActive = false;
@@ -261,6 +263,8 @@ struct Commands {
         std::vector<std::string> removed;
     };
     std::optional<UsbSidCollection> usbSidCollection;
+    // The collection's defaults per kind of tune (#315), as the SID chips window set them.
+    std::optional<std::array<UsbSidDefault, usbSidDefaultCases>> usbSidDefaults;
     std::optional<std::string> calibrateUsbSid; // measure this entry's unit's clock (by id)
     bool cancelUsbSidCalibration = false;       // end the measurement that runs
     std::optional<UltimateAnswer> ultimateAnswer; // to OutputView::ultimateQuestion
@@ -567,6 +571,7 @@ private:
     };
     SidChipEdit sidChipEdit_;
     std::string sidChipRemove_; // the id whose Remove asks first
+    bool sidChipDefaultsOpen_ = false;
     bool resetLayout_ = false;
     // Which of a side's panels were open when it was hidden, to bring back the same ones.
     std::map<Side, std::vector<bool>> hiddenSides_;
@@ -635,7 +640,7 @@ private:
     void drawUsbSidEditor(const OutputView& output, Commands& commands);
     // The SID chips window (#315): every named SID, where it is fitted, and its songs.
     void drawSidChips(const OutputView& output, Commands& commands);
-    void drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth);
+    void drawSidChipDefaults(const OutputView& output, Commands& commands);
     void drawUsbSidDebug(const OutputView& output);
     std::string deviceSelected_;
     bool deviceScroll_ = false;        // bring the selected row into view
@@ -652,7 +657,6 @@ private:
     std::optional<UsbSidDeviceSettings> usbSidEdit_;
     bool usbSidEditIsNew_ = false;
     bool usbSidEditOpen_ = false; // open the popup on the next frame
-    bool usbSidDefaultsFold_ = false; // set the editor's Defaults section open or shut once
     // The entry the Debug window shows (#342), by id; empty: no window. One window, which
     // follows the row whose Debug was clicked: one unit plays at a time. Not kept across
     // restarts, and not one of the layout's panels: a tab after Output the first time,

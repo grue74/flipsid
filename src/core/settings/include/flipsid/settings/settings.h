@@ -175,11 +175,18 @@ struct UsbSidDeviceSettings {
     // socket takes its element along.
     std::array<UsbSidInstalled, usbSidSockets> sids{};
     // The user's SIDs per kind of tune, by UsbSidDefaultCase: what plays while "Play on"
-    // is automatic. A default counts only when checkUsbSidDefault() says it applies.
+    // is automatic. A default counts only when checkUsbSidDefault() says it applies. Since
+    // #315 they are the collection's (Settings::usbSidDefaults), copied into every entry
+    // when the settings are read and whenever they change (syncUsbSidDefaults()); not
+    // saved per entry.
     std::array<UsbSidDefault, usbSidDefaultCases> defaults{};
 
     bool operator==(const UsbSidDeviceSettings&) const = default;
 };
+
+// Copies the collection's defaults into every entry (UsbSidDeviceSettings::defaults).
+void syncUsbSidDefaults(std::vector<UsbSidDeviceSettings>& devices,
+                        const std::array<UsbSidDefault, usbSidDefaultCases>& defaults);
 
 // The member's name in the file ("2sid6581"), and what the UI calls the kind ("2SID 6581
 // tunes").
@@ -322,6 +329,9 @@ struct Settings {
     std::vector<UsbSidDeviceSettings> usbSidDevices;
     // The named SIDs that aren't fitted (#315), in the order they were taken out.
     std::vector<UsbSidSpare> usbSidSpares;
+    // The SIDs each kind of tune plays on by default (#334), for the whole collection since
+    // #315: by SID id, whichever unit the SID is fitted in.
+    std::array<UsbSidDefault, usbSidDefaultCases> usbSidDefaults{};
 
     bool operator==(const Settings&) const = default;
 };

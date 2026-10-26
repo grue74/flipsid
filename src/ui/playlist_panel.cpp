@@ -1207,7 +1207,7 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
     // Liked Songs has likes, not entries of its own (liked.json): only "everywhere" there.
     const bool own = !showsLiked();
     std::vector<TuneRef> tunes;
-    std::vector<std::size_t> withLength, withChip, withProfile;
+    std::vector<std::size_t> withLength, withChip, withProfile, withSids;
     for (const std::size_t r : rows) {
         const PlaylistEntry& e = playlist_->entries[r];
         // A song each for the lengths; the chip and profile changes are a tune's, and
@@ -1223,6 +1223,9 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
         }
         if (own && !e.profile.empty()) {
             withProfile.push_back(r);
+        }
+        if (own && !e.sids.empty()) {
+            withSids.push_back(r);
         }
     }
     if (own && ImGui::BeginMenu("Override in This Playlist")) {
@@ -1267,7 +1270,7 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
 
     const EverywhereCounts everywhere = everywhereCounts(*library_, tunes);
     const std::size_t kinds = (withLength.empty() ? 0 : 1) + (withChip.empty() ? 0 : 1) +
-                              (withProfile.empty() ? 0 : 1) + everywhere.kinds();
+                              (withProfile.empty() ? 0 : 1) + (withSids.empty() ? 0 : 1) + everywhere.kinds();
     if (!ImGui::BeginMenu("Reset Override", kinds != 0)) {
         return;
     }
@@ -1278,17 +1281,21 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
     const auto resetLength = [&] {
         commands.setEntryLength = Commands::EntryLength{active_, withLength, std::nullopt};
     };
-    // Chip and profile are one command: whichever is asked for, the other as it is.
-    const auto resetSound = [&](bool chip, bool profile) {
-        std::vector<std::size_t> both = chip ? withChip : std::vector<std::size_t>{};
-        for (const std::size_t r : profile ? withProfile : std::vector<std::size_t>{}) {
-            if (std::ranges::find(both, r) == both.end()) {
-                both.push_back(r);
+    // Chip, profile and SIDs are one command: whichever is asked for, the others as they are.
+    const auto resetSound = [&](bool chip, bool profile, bool sids = false) {
+        std::vector<std::size_t> rows = chip ? withChip : std::vector<std::size_t>{};
+        for (const auto& with : {profile ? withProfile : std::vector<std::size_t>{},
+                                 sids ? withSids : std::vector<std::size_t>{}}) {
+            for (const std::size_t r : with) {
+                if (std::ranges::find(rows, r) == rows.end()) {
+                    rows.push_back(r);
+                }
             }
         }
         commands.setEntrySound = Commands::EntrySound{
-            active_, std::move(both), chip ? std::optional<std::uint16_t>(0) : std::nullopt,
-            profile ? std::optional<std::string>(std::string()) : std::nullopt};
+            active_, std::move(rows), chip ? std::optional<std::uint16_t>(0) : std::nullopt,
+            profile ? std::optional<std::string>(std::string()) : std::nullopt,
+            sids ? std::optional<std::vector<std::string>>(std::vector<std::string>{}) : std::nullopt};
     };
     if (!withLength.empty()) {
         const std::string to =
@@ -1305,6 +1312,9 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
         ImGui::MenuItem("Profile in This Playlist", entriesText(withProfile).c_str())) {
         resetSound(false, true);
     }
+    if (!withSids.empty() && ImGui::MenuItem("SID in This Playlist", entriesText(withSids).c_str())) {
+        resetSound(false, false, true);
+    }
     resetEverywhereItems(*library_, tunes, commands.tunes);
     if (kinds > 1) {
         ImGui::Separator();
@@ -1312,8 +1322,8 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
             if (!withLength.empty()) {
                 resetLength();
             }
-            if (!withChip.empty() || !withProfile.empty()) {
-                resetSound(true, true);
+            if (!withChip.empty() || !withProfile.empty() || !withSids.empty()) {
+                resetSound(true, true, true);
             }
             resetEverywhere(*library_, tunes, commands.tunes);
         }

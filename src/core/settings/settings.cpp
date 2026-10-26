@@ -188,7 +188,7 @@ void readUsbSidSockets(const json::Reader& reader, UsbSidDeviceSettings& device,
 // tune the ids of the SIDs it plays on, in the tune's SID order. A kind that is missing or
 // empty has none; a SID that isn't in the entry is kept as written (the editor says so,
 // and its socket may get its chip back).
-void readUsbSidDefaults(const json::Reader& reader, UsbSidDeviceSettings& device)
+void readUsbSidDefaults(const json::Reader& reader, std::array<UsbSidDefault, usbSidDefaultCases>& out)
 {
     if (reader.get("defaults") == nullptr) {
         return;
@@ -217,7 +217,7 @@ void readUsbSidDefaults(const json::Reader& reader, UsbSidDeviceSettings& device
                 break;
             }
             if (yyjson_is_str(value)) {
-                device.defaults[which][sid] = std::string(yyjson_get_str(value), yyjson_get_len(value));
+                out[which][sid] = std::string(yyjson_get_str(value), yyjson_get_len(value));
             } else {
                 defaults.note(key, "SID " + std::to_string(sid + 1) + ": expected a SID's id");
             }
@@ -290,7 +290,9 @@ void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
                       });
         });
         // "playOn" is a session's since #315: a file from before has one, which is let go.
-        readUsbSidDefaults(reader, device);
+        // Before #315 each entry had its own; the first entry's that has any become the
+        // collection's when the file has none of its own (readUsbSidCollectionDefaults()).
+        readUsbSidDefaults(reader, device.defaults);
         // A socket the kind hasn't: a hand-edited file, or a kind changed by hand.
         const std::size_t sockets = usbSidSocketCount(device.kind);
         bool extra = false;
@@ -310,6 +312,39 @@ void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
         }
         devices.push_back(std::move(device));
     }
+}
+
+// "usbSid": {"defaults": {...}}: the collection's defaults (#315), in the form an entry's
+// had. Without it, the first entry's that has any, from a file of before #315.
+void readUsbSidCollectionDefaults(const json::Reader& top, SettingsRead& read)
+{
+    Settings& s = read.settings;
+    const json::Reader usbSid = top.object("usbSid");
+    if (usbSid.get("defaults") != nullptr) {
+        readUsbSidDefaults(usbSid, s.usbSidDefaults);
+    } else {
+        const auto any = [](const std::array<UsbSidDefault, usbSidDefaultCases>& defaults) {
+            return std::ranges::any_of(defaults, [](const UsbSidDefault& d) {
+                return std::ranges::any_of(d, [](const std::string& id) { return !id.empty(); });
+            });
+        };
+        const auto first = std::ranges::find_if(s.usbSidDevices, [&](const UsbSidDeviceSettings& d) { return any(d.defaults); });
+        if (first != s.usbSidDevices.end()) {
+            // "#2" named a socket of that entry: by the SID's id now.
+            s.usbSidDefaults = first->defaults;
+            for (UsbSidDefault& chosen : s.usbSidDefaults) {
+                for (std::string& id : chosen) {
+                    // A SID with no id yet stays "#n": the app gives it one at its next
+                    // change of the list, and the name with it (finishUsbSidDevices()).
+                    if (id.starts_with('#')) {
+                        const std::optional<std::size_t> socket = usbSidDefaultSocket(*first, id);
+                        id = !socket ? std::string() : !first->sids[*socket].id.empty() ? first->sids[*socket].id : id;
+                    }
+                }
+            }
+        }
+    }
+    syncUsbSidDefaults(s.usbSidDevices, s.usbSidDefaults);
 }
 
 // "usbSid": {"spares": [{"id", "name", "chip", "notes"}]}: the named SIDs that aren't
@@ -603,6 +638,7 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     readUltimateDevices(top, read);
     readUsbSidDevices(top, read);
     readUsbSidSpares(top, read);
+    readUsbSidCollectionDefaults(top, read);
     return true;
 }
 
@@ -786,26 +822,32 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
                 entry.string("notes", sid.notes);
             }
         }
-        // Every kind, so that the file shows what can be set; [] is the automatic choice.
-        yyjson_mut_val* defaults = yyjson_mut_obj(doc);
-        yyjson_mut_obj_add_val(doc, object, "defaults", defaults);
-        for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
-            const auto kind = static_cast<UsbSidDefaultCase>(which);
-            const UsbSidDefault& chosen = device.defaults[which];
-            // Up to the last SID that has a choice: one before it without is "".
-            std::size_t count = usbSidDefaultCount(kind);
-            while (count != 0 && chosen[count - 1].empty()) {
-                --count;
-            }
-            yyjson_mut_val* list = yyjson_mut_arr(doc);
-            const std::string_view key = usbSidDefaultKey(kind);
-            yyjson_mut_obj_add(defaults, yyjson_mut_strncpy(doc, key.data(), key.size()), list);
-            for (std::size_t sid = 0; sid < count; ++sid) {
-                yyjson_mut_arr_add_strncpy(doc, list, chosen[sid].data(), chosen[sid].size());
-            }
-        }
         writer.string("pitch", nameOf(usbSidPitchNames, device.pitch));
         writer.integer("clockPpm", std::clamp(device.clockPpm, -maxUsbSidClockPpm, maxUsbSidClockPpm));
+    }
+    // The collection's defaults (#315): every kind, so that the file shows what can be
+    // set; [] is the automatic choice. Not without a HardSID entry or a default.
+    const bool anyDefault = std::ranges::any_of(s.usbSidDefaults, [](const UsbSidDefault& d) {
+        return std::ranges::any_of(d, [](const std::string& id) { return !id.empty(); });
+    });
+    yyjson_mut_val* defaults = yyjson_mut_obj(doc);
+    if (!s.usbSidDevices.empty() || anyDefault) {
+        yyjson_mut_obj_add_val(doc, usbSid.value(), "defaults", defaults);
+    }
+    for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+        const auto kind = static_cast<UsbSidDefaultCase>(which);
+        const UsbSidDefault& chosen = s.usbSidDefaults[which];
+        // Up to the last SID that has a choice: one before it without is "".
+        std::size_t count = usbSidDefaultCount(kind);
+        while (count != 0 && chosen[count - 1].empty()) {
+            --count;
+        }
+        yyjson_mut_val* list = yyjson_mut_arr(doc);
+        const std::string_view key = usbSidDefaultKey(kind);
+        yyjson_mut_obj_add(defaults, yyjson_mut_strncpy(doc, key.data(), key.size()), list);
+        for (std::size_t sid = 0; sid < count; ++sid) {
+            yyjson_mut_arr_add_strncpy(doc, list, chosen[sid].data(), chosen[sid].size());
+        }
     }
     // The named SIDs that aren't fitted (#315); written only when there are some.
     if (!s.usbSidSpares.empty()) {
@@ -862,9 +904,11 @@ void mergeUnknownDeviceMembers(yyjson_mut_doc* doc, yyjson_mut_val* root, yyjson
             continue;
         }
         json::mergeMissing(doc, device, old);
-        // Saved before #315, a session's since: not carried on from an old file.
+        // Saved before #315, a session's (playOn) and the collection's (defaults) since:
+        // not carried on from an old file.
         if (std::string_view(group) == "usbSid") {
             yyjson_mut_obj_remove_key(device, "playOn");
+            yyjson_mut_obj_remove_key(device, "defaults");
         }
         // A USB SID entry's installed SIDs, by their own ids: one that moved to another
         // socket keeps what a newer version said of it.

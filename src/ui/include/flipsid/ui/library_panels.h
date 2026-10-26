@@ -213,7 +213,8 @@ struct EverywhereCounts {
     std::size_t chips = 0;
     std::size_t profiles = 0;
     std::size_t lengths = 0;
-    std::size_t kinds() const { return (chips != 0) + (profiles != 0) + (lengths != 0); }
+    std::size_t sids = 0; // tunes with a SID chosen, for the whole or a subtune (#315)
+    std::size_t kinds() const { return (chips != 0) + (profiles != 0) + (lengths != 0) + (sids != 0); }
 };
 EverywhereCounts everywhereCounts(const LibraryView& library, std::span<const TuneRef> tunes);
 void resetEverywhereItems(const LibraryView& library, std::span<const TuneRef> tunes, TuneChanges& changes);

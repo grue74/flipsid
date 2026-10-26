@@ -1148,14 +1148,18 @@ void App::applyPlaylistCommands(const ui::Commands& c)
             std::size_t changed = 0;
             const bool onlySids = !c.setEntrySound->chip && !c.setEntrySound->profile;
             for (const std::size_t row : c.setEntrySound->rows) {
-                // A whole tune has no chip or profile of its own, but may have SIDs (#315).
-                if (row >= playlist.entries.size() || (playlist.entries[row].subtune == 0 && !onlySids)) {
+                if (row >= playlist.entries.size()) {
                     continue;
                 }
                 PlaylistEntry& entry = playlist.entries[row];
                 const PlaylistEntry before = entry;
                 if (c.setEntrySound->sids) {
                     entry.sids = *c.setEntrySound->sids;
+                }
+                // A whole tune has no chip or profile of its own, but may have SIDs (#315).
+                if (entry.subtune == 0) {
+                    changed += entry != before ? 1 : 0;
+                    continue;
                 }
                 entry.chip = c.setEntrySound->chip.value_or(entry.chip);
                 entry.profile = c.setEntrySound->profile.value_or(entry.profile);

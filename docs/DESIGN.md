@@ -6523,10 +6523,17 @@ second part, not built.
   SIDs of a model have no name.
 - **The unit's editor**: each socket picks Empty, New 6581, New 8580, a spare or a SID
   from another socket or unit (which moves here with its name and notes); the same
-  naming hint. Model and notes are edited in SID Chips.
-- Not done in this part: Reset Override doesn't list the SID choice (Automatic in the SID
-  menu takes it back); the defaults are still per unit (they move to the collection with
-  the second part).
+  naming hint. Model, notes and the defaults are edited in SID Chips.
+- **Reset Override** has "SID Everywhere" (the whole tune's and every subtune's choice)
+  and, for playlist entries, "SID in This Playlist"; "All" takes them too.
+- **The defaults per kind of tune are the collection's** (`Settings::usbSidDefaults`,
+  `usbSid.defaults` in the file): by SID id, whichever unit the SID is in. A file from
+  before, whose entries had their own, gives the collection the first entry's that has
+  any. Every entry keeps a copy in memory (`syncUsbSidDefaults()`), so the plan and the
+  checks work as before; entries don't save one. They are set in SID Chips' Defaults
+  table (open by default): every fitted SID for SID 1, SID 2 and 3 only on SID 1's unit,
+  each SID once; a default whose SID isn't fitted is said and falls back. The unit's
+  editor points there.
 - Debug action `sidchips`. Tests: the markers' tag, the files' choices, the scheduler
   with choices (from the first note, subtune before whole tune, a move for the playing
   tune, 2SID choices across models), the precedence, the collection kept whole, settings

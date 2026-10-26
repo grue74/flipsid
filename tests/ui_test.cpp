@@ -2093,15 +2093,15 @@ TEST_CASE("ui: the Output panel's device list: the keys, and the selection after
     REQUIRE(editor->Active);
     {
         // Name; four sockets, each a chip, the SID's name and a Test (off for a device not
-        // added yet); the pitch; the clock offset and Measure (off too); the Defaults
-        // header; Add and Cancel on the bottom row.
+        // added yet); the pitch; the clock offset and Measure (off too); Add and Cancel on
+        // the bottom row. The defaults are SID Chips' since #315.
         const std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-        REQUIRE(items.size() == 19);
+        REQUIRE(items.size() == 18);
         commandsSeen = false;
         click(items[3].at); // socket 1's Test: off
         click(items[15].at); // Measure: off
         CHECK_FALSE(commandsSeen);
-        click(items[17].at);
+        click(items[16].at);
     }
     REQUIRE(usbSids);
     REQUIRE(usbSids->size() == 2);
@@ -2190,7 +2190,7 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
     REQUIRE(editor->Active);
     const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
     std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
+    REQUIRE(items.size() == 18);
     for (const Hoverable& item : items) {
         CAPTURE(item.at.x);
         CAPTURE(item.at.y);
@@ -2234,12 +2234,12 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
         CHECK(frame() == 0);
     }
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
+    REQUIRE(items.size() == 18);
     // Socket 2's SID gets a name, typed with spaces around it.
     click(items[5].at);
     io.AddInputCharactersUTF8(" 6581R3 dark ");
     frame();
-    click(items[17].at); // Save
+    click(items[16].at); // Save
     REQUIRE(usbSids);
     REQUIRE(usbSids->size() == 2);
     // The ids, the port, the pitch and the clock offset stay; the first SID's name too.
@@ -2469,7 +2469,7 @@ TEST_CASE("ui: a HardSID row's Play on buttons: Auto and each fitted socket (#33
     CHECK_FALSE(usbSids);
 }
 
-TEST_CASE("ui: the HardSID editor: the defaults per kind of tune (#334)")
+TEST_CASE("ui: SID Chips: the collection's defaults per kind of tune (#334, #315)")
 {
     HeadlessImGui imgui;
     MainWindow window;
@@ -2480,16 +2480,17 @@ TEST_CASE("ui: the HardSID editor: the defaults per kind of tune (#334)")
     const PlayerSnapshot snapshot = playingSnapshot();
     DeviceRows rows;
     rows.usbSidItems[0].state = "Ready";
-    // The user's unit. Socket 3 was fitted just now: its SID has no id yet.
     rows.usbSids[0].sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::Mos6581,
                                UsbSidChip::Mos8580};
-    rows.usbSids[0].sids = {{{"51d00001", "R4AR 3789"}, {"51d00002", ""}, {"", ""}, {"51d00004", "R5 3691"}}};
-    rows.usbSids[0].playOn = 2;
+    rows.usbSids[0].sids = {{{"51d00001", "R4AR 3789", ""}, {"51d00002", "", ""}, {"51d00003", "", ""},
+                             {"51d00004", "R5 3691", ""}}};
+    std::array<UsbSidDefault, usbSidDefaultCases> defaults{};
 
-    std::optional<std::vector<UsbSidDeviceSettings>> usbSids;
+    std::optional<std::array<UsbSidDefault, usbSidDefaultCases>> picked;
     std::string text; // the last frame's
     const auto frame = [&] {
-        const OutputView output = rows.view();
+        OutputView output = rows.view();
+        output.usbSidDefaults = &defaults;
         io.DeltaTime = 1.0f / 60.0f;
         ImGui::NewFrame();
         ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
@@ -2497,8 +2498,8 @@ TEST_CASE("ui: the HardSID editor: the defaults per kind of tune (#334)")
         text = loggedText();
         ImGui::LogFinish();
         ImGui::Render();
-        if (commands.usbSidDevices) {
-            usbSids = commands.usbSidDevices;
+        if (commands.usbSidDefaults) {
+            picked = commands.usbSidDefaults;
         }
         return ImGui::GetCurrentContext()->ErrorCountCurrentFrame;
     };
@@ -2515,139 +2516,61 @@ TEST_CASE("ui: the HardSID editor: the defaults per kind of tune (#334)")
         io.AddMouseButtonEvent(0, false);
         frames(2);
     };
-    frames(3);
-    ImGuiWindow* panel = ImGui::FindWindowByName(outputPanelName);
-    REQUIRE(panel != nullptr);
-    ImGui::FocusWindow(panel);
-    frames(3);
-
-    window.editUsbSidDevice(rows.usbSids[0]);
-    frames(3);
-    ImGuiWindow* editor = ImGui::FindWindowByName("HardSID device");
-    REQUIRE(editor != nullptr);
-    REQUIRE(editor->Active);
-    // No "Play on" in the editor any more: it is on the row.
-    CHECK(text.find("Play on") == std::string::npos);
-    // Nothing set: the header is shut, and the editor is as short as it was.
-    std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
-    CHECK(text.find("Defaults") != std::string::npos);
-    CHECK(text.find("2SID 6581 tunes") == std::string::npos);
-    click(items[16].at); // the header
-    frames(2);
-    for (const char* label : {"6581 tunes", "2SID 6581 tunes", "3SID 6581 tunes", "8580 tunes",
-                              "2SID 8580 tunes", "3SID 8580 tunes", "SID 1", "SID 2", "SID 3"}) {
+    window.openSidChips();
+    frames(4);
+    ImGuiWindow* chips = ImGui::FindWindowByName("SID Chips");
+    REQUIRE(chips != nullptr);
+    for (const char* label : {"Defaults", "6581 tunes", "2SID 6581 tunes", "3SID 8580 tunes", "SID 1", "SID 3"}) {
         CAPTURE(label);
         CHECK(text.find(label) != std::string::npos);
     }
-    // A combo per SID of each kind: 1 + 2 + 3 for each model, between the header and Save.
-    items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 31);
-    const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
-    for (std::size_t i = 16; i < items.size(); ++i) {
-        CAPTURE(i);
-        CHECK(tooltipShows(items[i], empty, frame));
+    // A combo per SID of each kind, 1 + 2 + 3 for each model, right after the header,
+    // which is the last item at the window's left edge before them.
+    std::vector<Hoverable> items = byRow(sweepHoverables(*chips, frame));
+    std::size_t first = 0;
+    const float left = chips->InnerRect.Min.x + ImGui::GetFontSize() * 4.0f;
+    for (std::size_t i = 0; i + 1 < items.size(); ++i) {
+        if (items[i].at.x < left && items[i + 1].at.x >= left) {
+            first = i + 1;
+        }
     }
-    // 17: 6581 tunes. 18, 19: 2SID 6581. 20-22: 3SID 6581. 23: 8580 tunes. 24, 25: 2SID
-    // 8580. 26-28: 3SID 8580.
-    CHECK(items[18].at.y == items[19].at.y);
-    CHECK(items[20].at.y == items[22].at.y);
-    CHECK(items[23].at.y > items[22].at.y);
-    CHECK(items[26].at.y == items[28].at.y);
-
-    // The choices of a combo: Automatic and each fitted SID, by socket, chip and name.
+    REQUIRE(first + 12 <= items.size());
     const auto choose = [&](std::size_t combo, std::size_t expected, std::size_t row) {
         CAPTURE(combo);
-        click(items[combo].at);
+        click(items[first + combo].at);
         frames(2);
         ImGuiWindow* choices = ImGui::GetCurrentContext()->NavWindow;
         REQUIRE(choices != nullptr);
-        REQUIRE(choices != editor);
+        REQUIRE(choices != chips);
         const std::vector<Hoverable> names = byRow(sweepHoverables(*choices, frame));
         REQUIRE(names.size() == expected);
         click(names[row].at);
         frames(2);
     };
-    click(items[17].at);
+    // 6581 tunes: Automatic and every fitted SID, whatever its model.
+    choose(0, 5, 1);
+    REQUIRE(picked);
+    CHECK((*picked)[static_cast<std::size_t>(UsbSidDefaultCase::Sid6581)] == UsbSidDefault{"51d00001", "", ""});
+    defaults = *picked;
     frames(2);
-    CHECK(text.find("Socket 1: 6581, R4AR 3789") != std::string::npos);
-    CHECK(text.find("Socket 3: 6581") != std::string::npos);
-    CHECK(text.find("Socket 4: 8580, R5 3691") != std::string::npos);
-    {
-        ImGuiWindow* choices = ImGui::GetCurrentContext()->NavWindow;
-        REQUIRE(choices != nullptr);
-        REQUIRE(choices != editor);
-        const std::vector<Hoverable> names = byRow(sweepHoverables(*choices, frame));
-        REQUIRE(names.size() == 5);
-        click(names[0].at); // Automatic, as it was
-        frames(2);
-    }
-    CHECK(text.find("Defaults (") == std::string::npos);
+    CHECK(text.find("R4AR 3789 (6581, ") != std::string::npos);
+    CHECK(text.find("Defaults (1 set)") != std::string::npos);
 
-    // 6581 tunes on socket 3, whose SID has no id yet.
-    choose(17, 5, 3);
-    CHECK(text.find("6581 (Socket 3)") != std::string::npos);
-    // 8580 tunes on socket 1: the other model is allowed, and said.
-    CHECK(text.find("holds a 6581") == std::string::npos);
-    choose(23, 5, 1);
-    CHECK(text.find("8580 tunes: socket 1 holds a 6581.") != std::string::npos);
-    // 2SID 6581: one of two chosen isn't a default yet, and the editor says so.
-    choose(18, 5, 2);
-    CHECK(text.find("2SID 6581 tunes: SID 2 has no choice yet, so the automatic choice plays.") !=
-          std::string::npos);
-    // The second SID's combo doesn't offer the first's: Automatic and three sockets.
-    choose(19, 4, 1);
-    CHECK(text.find("2SID 6581 tunes:") == std::string::npos);
-    CHECK(text.find("Defaults (3 set)") != std::string::npos);
-
-    // Save: the SIDs by their ids; "#3" for the one that gets its id from the app.
-    items = byRow(sweepHoverables(*editor, frame)); // the note moved the buttons
-    REQUIRE(items.size() == 31);
-    click(items[29].at);
-    REQUIRE(usbSids);
-    UsbSidDeviceSettings expected = rows.usbSids[0];
-    expected.defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid6581)] = {"#3", "", ""};
-    expected.defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid8580)] = {"51d00001", "", ""};
-    expected.defaults[static_cast<std::size_t>(UsbSidDefaultCase::Dual6581)] = {"51d00002", "51d00001", ""};
-    CHECK((*usbSids)[0] == expected); // "Play on" and the rest are as they were
-    CHECK((*usbSids)[1] == rows.usbSids[1]);
-    frames(3);
-    CHECK_FALSE(editor->Active);
-
-    // Opened with defaults set, the section is open. A SID that is gone, one chosen twice
-    // and a socket set to "not used" since: each is shown as what it is, with its note.
-    rows.usbSids[0] = expected;
-    rows.usbSids[0].sids[2].id = "51d00003";
-    rows.usbSids[0].defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid6581)] = {"51d0ffff", "", ""};
-    rows.usbSids[0].defaults[static_cast<std::size_t>(UsbSidDefaultCase::Dual8580)] = {"51d00004", "51d00004", ""};
-    usbSids.reset();
-    window.editUsbSidDevice(rows.usbSids[0]);
-    // The dialog has its size on the first frame it shows: nothing in it wraps at the
-    // edge of a window that isn't sized yet.
+    // 2SID 6581 with SID 1 chosen: SID 2 offers Automatic and the three others.
+    defaults[static_cast<std::size_t>(UsbSidDefaultCase::Dual6581)] = {"51d00002", "", ""};
+    picked.reset();
     frames(2);
-    const float opened = editor->Size.y;
+    CHECK(text.find("2SID 6581 tunes: SID 2 has no choice yet, so the automatic choice plays.") != std::string::npos);
+    items = byRow(sweepHoverables(*chips, frame));
+    choose(2, 4, 1);
+    REQUIRE(picked);
+    CHECK((*picked)[static_cast<std::size_t>(UsbSidDefaultCase::Dual6581)] == UsbSidDefault{"51d00002", "51d00001", ""});
+
+    // A SID that isn't fitted: said, and the automatic choice plays.
+    defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid8580)] = {"51d0ffff", "", ""};
     frames(2);
-    CHECK(editor->Size.y == opened);
-    REQUIRE(editor->Active);
-    CHECK(text.find("Defaults (4 set)") != std::string::npos);
     CHECK(text.find("Not fitted") != std::string::npos);
-    CHECK(text.find("6581 tunes: the chosen SID isn't fitted any more, so the automatic choice "
-                    "plays.") != std::string::npos);
-    CHECK(text.find("2SID 8580 tunes: one SID is chosen twice, so the automatic choice plays.") !=
-          std::string::npos);
-    items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 31);
-    // Automatic again for the 6581 tunes: the stale choice is gone, with its note.
-    choose(17, 5, 0);
-    CHECK(text.find("6581 tunes: the chosen SID") == std::string::npos);
-    CHECK(text.find("Not fitted") == std::string::npos);
-    items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 31);
-    click(items[29].at); // Save
-    REQUIRE(usbSids);
-    CHECK((*usbSids)[0].defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid6581)] == UsbSidDefault{});
-    CHECK((*usbSids)[0].defaults[static_cast<std::size_t>(UsbSidDefaultCase::Dual8580)]
-          == UsbSidDefault{"51d00004", "51d00004", ""});
+    CHECK(text.find("8580 tunes: the chosen SID isn't fitted, so the automatic choice plays.") != std::string::npos);
 }
 
 TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its measurement")
@@ -2702,7 +2625,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     REQUIRE(editor != nullptr);
     REQUIRE(editor->Active);
     std::vector<Hoverable> items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
+    REQUIRE(items.size() == 18);
 
     // Measure asks for a measurement of this entry, and saves nothing.
     click(items[15].at);
@@ -2720,7 +2643,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibrationProgress = 0.25f;
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
+    REQUIRE(items.size() == 18);
     {
         const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
         CHECK(tooltipShows(items[15], empty, frame));
@@ -2746,7 +2669,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibration = "The unit's clock measured 560 ppm fast, but only to ±130 ppm: "
                                       "too rough to store (±50 ppm or better is). Measure again.";
     frames(3);
-    CHECK(byRow(sweepHoverables(*editor, frame)).size() == 19);
+    CHECK(byRow(sweepHoverables(*editor, frame)).size() == 18);
 
     // A good one offers its figure: a button between the fields and Save. It fills the
     // field; Save stores it.
@@ -2755,7 +2678,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibrationOffer = -46;
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 20);
+    REQUIRE(items.size() == 19);
     {
         const ImVec2 empty(editor->InnerRect.Min.x + 3.0f, editor->InnerRect.Min.y + 3.0f);
         CHECK(tooltipShows(items[16], empty, frame));
@@ -2765,7 +2688,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     frames(3);
     // The field has the value now, so there is nothing left to offer.
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
+    REQUIRE(items.size() == 18);
 
     // The pitch: the second of the combo's two choices.
     click(items[13].at);
@@ -2779,7 +2702,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
         click(names[1].at);
     }
     frames(2);
-    click(items[17].at); // Save
+    click(items[16].at); // Save
     REQUIRE(usbSids);
     UsbSidDeviceSettings expected = rows.usbSids[0];
     expected.clockPpm = -46;
@@ -2799,11 +2722,11 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     frames(3);
     REQUIRE(editor->Active);
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
+    REQUIRE(items.size() == 18);
     click(items[14].at);
     io.AddInputCharactersUTF8("120");
     frames(2);
-    click(items[17].at); // Save
+    click(items[16].at); // Save
     REQUIRE(usbSids);
     CHECK((*usbSids)[0].clockPpm == 120);
     CHECK((*usbSids)[0].pitch == UsbSidPitch::Raw);
@@ -2815,7 +2738,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     window.editUsbSidDevice(rows.usbSids[0]);
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 19);
+    REQUIRE(items.size() == 18);
     click(items[14].at);
     io.AddInputCharactersUTF8("-99999");
     frames(2);
@@ -2824,8 +2747,8 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     rows.usbSidItems[0].calibration = "Measuring the clock: 1 of 180 s.";
     frames(2);
     items = byRow(sweepHoverables(*editor, frame)); // the text and the bar moved the buttons
-    REQUIRE(items.size() == 19);
-    click(items[17].at); // Save
+    REQUIRE(items.size() == 18);
+    click(items[16].at); // Save
     REQUIRE(usbSids);
     CHECK((*usbSids)[0].clockPpm == -maxUsbSidClockPpm);
     CHECK(cancels == 2);
@@ -2834,7 +2757,7 @@ TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its me
     window.editUsbSidDevice(rows.usbSids[0]);
     frames(3);
     items = byRow(sweepHoverables(*editor, frame));
-    click(items[18].at); // Cancel
+    click(items[17].at); // Cancel
     CHECK(cancels == 3);
     CHECK_FALSE(usbSids);
     frames(3);

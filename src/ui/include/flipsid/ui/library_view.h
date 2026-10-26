@@ -66,6 +66,8 @@ struct TuneSids {
     std::string hvscPath; // a hint for the file
     std::uint32_t subtune = 0;
     std::vector<std::string> sids;
+    // Takes back every choice of the tune, the whole's and each subtune's (Reset Override).
+    bool everySubtune = false;
 };
 
 // One named SID of the collection (#315), as the menus list it.

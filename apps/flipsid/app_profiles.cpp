@@ -370,7 +370,10 @@ void App::applyProfileCommands(const ui::Commands& c)
         for (const ui::TuneSids& change : c.tunes.sids) {
             const TuneOverride* was = overrides.find(change.md5);
             TuneOverride now = was != nullptr ? *was : TuneOverride{};
-            if (change.subtune == 0) {
+            if (change.everySubtune) {
+                now.sids.clear();
+                now.subtuneSids.clear();
+            } else if (change.subtune == 0) {
                 now.sids = change.sids;
             } else if (change.sids.empty()) {
                 now.subtuneSids.erase(change.subtune);
