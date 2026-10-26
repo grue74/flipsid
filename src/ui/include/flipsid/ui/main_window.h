@@ -404,7 +404,7 @@ public:
     // The default layout on the next frame, as View > Reset Layout asks for it.
     void resetLayout() { resetLayout_ = true; }
     // The HardSID editor, as "Add device..." and a row's Edit open it (debug actions).
-    void addUsbSidDevice();
+    void addUsbSidDevice(UsbSidKind kind = UsbSidKind::HardSid4U);
     void editUsbSidDevice(const UsbSidDeviceSettings& device);
     // The status bar's "Play on" menu of this HardSID entry (by id), as a click on its
     // item opens it (a debug action).

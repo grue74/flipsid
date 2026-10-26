@@ -594,6 +594,8 @@ private:
     std::string sidOutDriver_;           // and its name, for the entries that wait
     sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
     std::string sidOutPlanNoticed_;      // the plan warning the status bar last showed
+    std::uint32_t sidOutSkippedEpoch_ = 0;  // the epoch skipForSidOut() last took
+    std::size_t sidOutSkips_ = 0;           // in a row
     // When the last test's result came, while the row still says it (usbSidTestNoteTime).
     std::optional<ui::FrameScheduler::TimePoint> sidOutTestAt_;
     double sidOutCalibrateSeconds_ = 0.0; // a debug action's length for the next measurement
@@ -649,6 +651,15 @@ private:
     std::optional<ui::FrameScheduler::TimePoint> ultimateWakeAt_;
     void ultimateWakeAt(ui::FrameScheduler::TimePoint when);
     void skipForUltimate(const PlayerSnapshot& s, const ultimate::DeviceStatus& device);
+    // A tune the HardSID can't play (a 2SID tune on a UPlay or a Uno, #304) is skipped as
+    // an Ultimate's is (user decision 2026-10-26), with the reason in the status bar.
+    void skipForSidOut(const PlayerSnapshot& s);
+    // "\"Title\" by Author", for a skip's notice.
+    static std::string skippedTuneText(const PlayerSnapshot& s);
+    // Where a skip goes on to, as Next would; nullopt to stop. `skips` counts the skips in
+    // a row, so a playlist with nothing playable stops; `on` names the device for the log.
+    std::optional<std::size_t> skipTarget(const PlayerSnapshot& s, std::size_t& skips,
+                                          const std::string& on);
     // A status bar message that goes away by itself, unlike notice_ (which a load clears).
     static constexpr auto timedNoticeTime = std::chrono::seconds(30);
     std::string timedNotice_;

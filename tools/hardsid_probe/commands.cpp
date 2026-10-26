@@ -744,10 +744,37 @@ int commandFill(const Options& options)
 
 // --- note and pitch (steps 8 and 9) -------------------------------------------------------
 
+// A socket the model has (#304): a UPlay has 2, a Uno 1.
+bool socketOnModel(Session& session, const Options& options)
+{
+    const unsigned sockets = hardsid::socketCount(session.model());
+    if (options.socket >= 1 && static_cast<unsigned>(options.socket) <= sockets) {
+        return true;
+    }
+    std::fprintf(stderr, "This model has %u socket%s: --socket 1%s.\n", sockets,
+                 sockets == 1 ? "" : "s", sockets == 1 ? "" : "..2");
+    return false;
+}
+
+// A UPlay connects the socket's chip with its relay first: power off, the switch, power
+// on and a reset, about 250 ms of the unit's time. Nothing on the other models.
+bool connectSocket(Session& session, const Options& options)
+{
+    if (session.model() != hardsid::Model::UPlay) {
+        return true;
+    }
+    std::array<DeviceOp, hardsid::maxControlOps> ops{};
+    const std::size_t count = hardsid::relayOps(static_cast<std::uint8_t>(options.socket - 1), ops);
+    std::printf("Relay: connecting SID %d (power off, the switch, power on and a reset: 250 ms).\n",
+                options.socket);
+    return session.send(std::span<const DeviceOp>(ops.data(), count)) && session.flush();
+}
+
 int playNote(const Options& options, unsigned fn, const Wave& wave, double length)
 {
     Session session(options);
-    if (!session.usable() || !session.open(onlySocket(options.socket))) {
+    if (!session.usable() || !socketOnModel(session, options) || !session.open(onlySocket(options.socket))
+        || !connectSocket(session, options)) {
         return exitFail;
     }
     // The reset is queued (about 41 ms). Let it run out, so the note starts on an idle
@@ -783,10 +810,12 @@ int commandNote(const Options& options)
     const double length = seconds(options, 1.0, 60.0);
     announce(options, "note: a reset, one note and the silence");
     const int code = playNote(options, fn, *wave, length);
-    std::printf("LISTEN: one clean note of about %.1f s from socket %d (a %s), then silence. No "
-                "arming writes were sent.\n",
-                length, options.socket,
-                options.chips[static_cast<std::size_t>(options.socket - 1)].c_str());
+    if (code == exitPass) {
+        std::printf("LISTEN: one clean note of about %.1f s from socket %d (a %s), then silence. No "
+                    "arming writes were sent.\n",
+                    length, options.socket,
+                    options.chips[static_cast<std::size_t>(options.socket - 1)].c_str());
+    }
     return code;
 }
 
@@ -1241,8 +1270,9 @@ void printUsage()
     std::puts(
         "Usage: hardsid_probe [global options] <command> [options]\n"
         "\n"
-        "The bring-up tool for a HardSID 4U (DESIGN 7.3, docs/hardsid-usb.md). One command for\n"
-        "each checklist step, in this order. Every command prints what it sends and reads.\n"
+        "The bring-up tool for a HardSID 4U, UPlay or Uno (DESIGN 7.3, docs/hardsid-usb.md). One\n"
+        "command for each checklist step, in this order. Every command prints what it sends\n"
+        "and reads.\n"
         "\n"
         "  list                       2  the descriptors and the port; claims nothing\n"
         "  open [--hold S]            3  configuration and claim only; --hold keeps the claim\n"
@@ -1269,12 +1299,16 @@ void printUsage()
         "  replug --socket N [--wait S]\n"
         "                            14  a held note while the cable is pulled and put back\n"
         "  silence [--socket N]          the emergency command: abort, silence, reset, $18 = 0\n"
+        "  relay --socket N              a UPlay: connect SID N (1 or 2) with the relay\n"
+        "  power [--seconds S]           a UPlay or a Uno: switch the chip on, hold (2 s), off\n"
         "\n"
         "Global options:\n"
         "  --dry-run       no USB I/O: prints the bytes; a simulated unit answers\n"
         "  --shape S       a (default), b, or vendor (2,048-byte transfers)\n"
         "  --chips LIST    what is in sockets 1-4, for the texts (default 6581,6581,6581,8580)\n"
-        "  --port P        the unit at this port, as 'list' prints it (default: the first 4U)\n"
+        "  --port P        the unit at this port, as 'list' prints it (default: the first one)\n"
+        "  --model M       4u, uplay or uno (default: the model of the unit found; 4u on a dry\n"
+        "                  run). The UPlay and the Uno are untested: please report what happens\n"
         "  --verbose       print every transfer of a long loop too\n"
         "  --help\n"
         "\n"
@@ -1289,6 +1323,61 @@ void printUsage()
         "Exit codes: 0 pass, 1 fail, 2 usage, 3 the unit could not be silenced, 130 stopped.");
 }
 
+// --- The UPlay's and the Uno's power and relay (#304) --------------------------------------
+
+int commandRelay(const Options& options)
+{
+    if (!haveSocket(options)) {
+        return exitUsage;
+    }
+    Session session(options);
+    if (!session.usable()) {
+        return exitFail;
+    }
+    if (session.model() != hardsid::Model::UPlay) {
+        std::fprintf(stderr, "relay: only a UPlay has a relay (use --model uplay on a dry run).\n");
+        return exitUsage;
+    }
+    if (!socketOnModel(session, options) || !session.open(SocketSet{}) || !connectSocket(session, options)) {
+        return conclude(session, false);
+    }
+    const bool ok = session.drain(1000.0);
+    std::printf("LISTEN: the relay clicks (maybe twice: on, and its coil let go), with no pop from the "
+                "output.\nThen try 'note --socket %d': the note must come from SID %d.\n",
+                options.socket, options.socket);
+    return conclude(session, ok);
+}
+
+int commandPower(const Options& options)
+{
+    Session session(options);
+    if (!session.usable()) {
+        return exitFail;
+    }
+    if (session.model() == hardsid::Model::FourU) {
+        std::fprintf(stderr, "power: a 4U has no power words (use --model uplay or uno on a dry run).\n");
+        return exitUsage;
+    }
+    // A Uno is switched on by the open itself, before its reset; a UPlay by the relay
+    // switch, which powers its chip on behind the relay.
+    SocketSet sockets{};
+    sockets[0] = true;
+    if (!session.open(sockets)) {
+        return exitFail;
+    }
+    Options first = options;
+    first.socket = 1;
+    bool ok = connectSocket(session, first) && session.drain(1000.0);
+    const double hold = seconds(options, 2.0, 60.0);
+    std::printf("On: holding for %.1f s.\n", hold);
+    ok = ok && session.sleepMs(hold * 1000.0);
+    std::printf("Off: muted, then 5 V off.\n");
+    session.device().powerOff();
+    ok = ok && session.drain(1000.0);
+    std::printf("LISTEN: no pop or hum when it was switched on and off. NOTE DOWN: anything heard.\n");
+    return conclude(session, ok);
+}
+
 int runCommand(const Options& options)
 {
     struct Entry {
@@ -1301,6 +1390,7 @@ int runCommand(const Options& options)
         {"note", commandNote},       {"pitch", commandPitch},   {"abort", commandAbort},
         {"underrun", commandUnderrun}, {"drift", commandDrift}, {"gap", commandGap},
         {"digi", commandDigi},       {"replug", commandReplug}, {"silence", commandSilence},
+        {"relay", commandRelay},     {"power", commandPower},
     };
     for (const Entry& entry : entries) {
         if (options.command == entry.name) {

@@ -27,7 +27,7 @@ constexpr std::array<std::string_view, 3> clockNames{"auto", "pal", "ntsc"};
 constexpr std::array<std::string_view, 3> repeatNames{"off", "all", "one"};
 constexpr std::array<std::string_view, 3> themeBannerNames{"ask", "always", "never"};
 constexpr std::array<std::string_view, 3> ultimateQuitNames{"reset", "keepPlaying", "ask"};
-constexpr std::array<std::string_view, 1> usbSidKindNames{"hardsid4u"};
+constexpr std::array<std::string_view, usbSidKinds> usbSidKindNames{"hardsid4u", "hardsiduplay", "hardsiduno"};
 constexpr std::array<std::string_view, 3> usbSidChipNames{"none", "6581", "8580"};
 constexpr std::array<std::string_view, 2> usbSidPitchNames{"corrected", "raw"};
 
@@ -299,6 +299,22 @@ void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
                                       + std::to_string(usbSidSockets));
         }
         readUsbSidDefaults(reader, device);
+        // A socket the kind hasn't: a hand-edited file, or a kind changed by hand.
+        const std::size_t sockets = usbSidSocketCount(device.kind);
+        bool extra = false;
+        for (std::size_t socket = sockets; socket < usbSidSockets; ++socket) {
+            extra = extra || device.sockets[socket] != UsbSidChip::None;
+            device.sockets[socket] = UsbSidChip::None;
+            device.sids[socket] = {};
+        }
+        if (extra) {
+            reader.note("sockets", "a " + std::string(usbSidKindLabel(device.kind)) + " has "
+                                       + std::to_string(sockets) + " socket" + (sockets == 1 ? "" : "s")
+                                       + "; the rest is ignored");
+        }
+        if (device.playOn > sockets) {
+            device.playOn = 0;
+        }
         readEnum(reader, "pitch", usbSidPitchNames, device.pitch);
         if (const auto ppm = reader.integer("clockPpm", -maxUsbSidClockPpm, maxUsbSidClockPpm)) {
             device.clockPpm = static_cast<std::int32_t>(*ppm);
@@ -308,6 +324,21 @@ void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
 }
 
 } // namespace
+
+std::string_view usbSidKindKey(UsbSidKind kind) noexcept
+{
+    return nameOf(usbSidKindNames, kind);
+}
+
+std::string_view usbSidKindLabel(UsbSidKind kind) noexcept
+{
+    switch (kind) {
+    case UsbSidKind::HardSid4U: return "HardSID 4U";
+    case UsbSidKind::HardSidUPlay: return "HardSID UPlay";
+    case UsbSidKind::HardSidUno: return "HardSID Uno";
+    }
+    return "HardSID";
+}
 
 bool parseSettings(std::string_view text, SettingsRead& read)
 {

@@ -944,6 +944,61 @@ TEST_CASE("hardsid: device: a four-socket reset is tried again at its second pac
     script.close();
 }
 
+// From the reference code alone (#304): nobody has run this on a Uno.
+TEST_CASE("hardsid: device: a Uno is switched on before its reset, and off at the close")
+{
+    Script script;
+    HardSidDevice device(script.usb, script.clock);
+    device.setModel(hardsid::Model::Uno);
+
+    OpenParams params;
+    params.sockets = {true, false, false, false};
+    script.warmOpen();
+    script.status(0);
+    script.out();
+    REQUIRE(device.open(params) == DeviceResult::Ok);
+    REQUIRE(script.sent.size() == 1);
+    const Bytes& first = script.sent[0];
+    // Wait 4; 5 ms, 5 V on with the reset held; 60 ms, the reset let go; 10 cycles.
+    const Bytes powerOn{0x04, 0xEE, 0x13, 0xEF, 0x88, 0xEE, 0x04, 0xF0,
+                        0xEA, 0xEF, 0x60, 0xEE, 0x02, 0xF0, 0x0A, 0xEE};
+    CHECK(Bytes(first.begin(), first.begin() + static_cast<std::ptrdiff_t>(powerOn.size())) == powerOn);
+    // Then the reset's writes, each as $80 | register.
+    bool writes = false;
+    for (std::size_t at = powerOn.size(); at + 1 < first.size(); at += 2) {
+        if (first[at] == 0xFF && first[at + 1] == 0xFF) {
+            break;
+        }
+        const std::uint8_t command = first[at + 1];
+        if (command != 0xEE && command != 0xEF) {
+            CHECK((command & 0xE0) == 0x80);
+            writes = true;
+        }
+    }
+    CHECK(writes);
+
+    script.status(0);
+    script.out();
+    script.close();
+    device.powerOff();
+    REQUIRE(script.sent.size() == 2);
+    const Bytes powerOff{0x13, 0xEF, 0x88, 0xEE, 0x06, 0xF0, 0xEA, 0xEF, 0x60, 0xEE, 0x07, 0xF0, 0xFF, 0xFF};
+    CHECK(Bytes(script.sent[1].begin(), script.sent[1].begin() + static_cast<std::ptrdiff_t>(powerOff.size()))
+          == powerOff);
+    device.close();
+}
+
+TEST_CASE("hardsid: device: a 4U gets no power words")
+{
+    Script script;
+    HardSidDevice device(script.usb, script.clock);
+    openWarm(script, device);
+    device.powerOff();
+    CHECK(script.sent.empty());
+    script.close();
+    device.close();
+}
+
 TEST_CASE("hardsid: device: a reopen starts the reckoning from nothing")
 {
     Script script;
@@ -2105,10 +2160,11 @@ TEST_CASE("hardsid: transport: locations and product names")
     CHECK(std::string(hardsid::productName(hardsid::productId4U)) == "HardSID 4U");
     CHECK(hardsid::productName(0x1234) == nullptr);
     CHECK(hardsid::isSupportedProduct(hardsid::productId4U));
-    // Recognised, not driven.
-    CHECK(hardsid::productName(hardsid::productIdUPlay) != nullptr);
-    CHECK_FALSE(hardsid::isSupportedProduct(hardsid::productIdUPlay));
-    CHECK_FALSE(hardsid::isSupportedProduct(hardsid::productIdUno));
+    // The whole family since #304.
+    CHECK(std::string(hardsid::productName(hardsid::productIdUPlay)) == "HardSID UPlay");
+    CHECK(hardsid::isSupportedProduct(hardsid::productIdUPlay));
+    CHECK(hardsid::isSupportedProduct(hardsid::productIdUno));
+    CHECK_FALSE(hardsid::isSupportedProduct(0x8583));
 }
 
 // --- The scheduler on the real driver ----------------------------------------------------

@@ -85,7 +85,7 @@ const char* productName(std::uint16_t productId) noexcept
 
 bool isSupportedProduct(std::uint16_t productId) noexcept
 {
-    return productId == productId4U;
+    return modelOf(productId).has_value();
 }
 
 } // namespace flipsid::hardsid

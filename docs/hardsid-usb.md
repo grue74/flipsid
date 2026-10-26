@@ -1,6 +1,7 @@
 # HardSID 4U over USB
 
-A user and developer note for flipSID's HardSID 4U output. The design and its reasons
+A user and developer note for flipSID's HardSID 4U output, and since #304 the UPlay's
+and the Uno's (built blind: "HardSID UPlay and Uno" below). The design and its reasons
 are in `docs/DESIGN.md` §7.3; this file has what is implemented, how to run the bring-up
 tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-log.md`.
 
@@ -77,18 +78,48 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
 | Platform | Needed | Verified |
 |---|---|---|
 | macOS | Nothing: a vendor-class device and an unsandboxed app | Yes, on macOS 26.6.2 (arm64), on a USB-C hub. macOS leaves a cold unit unconfigured; the driver sets configuration 1 once, and it stays set after the close (runs 2 and 3) |
-| Linux | A udev rule for `6581:858x` with `uaccess` | No |
-| Windows | Remove the vendor driver, reboot, bind WinUSB with Zadig | No (the unit's owner reports ACID64 working this way on Windows 11) |
+| Linux | A udev rule for `6581:8580`, `8581` and `8582` with `uaccess` | No |
+| Windows | Remove the vendor driver, reboot, bind WinUSB with Zadig, once for each model plugged in (4U, UPlay and Uno are three entries in Zadig) | No (the unit's owner reports ACID64 working this way on Windows 11) |
 
 The unit has its own 12 V supply: it keeps its registers, and may keep sounding, when
 the USB cable is out or the computer sleeps. `hardsid_probe silence` is the remedy by
 hand; the power switch is the last resort.
 
+## HardSID UPlay and Uno (#304): untested
+
+Built on 2026-10-26 from the reference code alone (JSIDPlay2's `hardsid.js`); nobody has
+run it on a unit. DESIGN §7.3 "The UPlay and the Uno as built" has the protocol.
+
+- **UPlay**: two sockets, but a relay connects one at a time, so 2SID and 3SID tunes are
+  skipped with a notice. Moving to the other socket switches the relay: about 250 ms,
+  and it power-cycles and resets that chip.
+- **Uno**: one socket; its chip has no power until flipSID switches it on at the open,
+  and it is switched off again at the close.
+- Each is its own kind of entry: Output tab, **Add device... > HardSID UPlay (USB)...**
+  or **HardSID Uno (USB)...**. An entry finds only a unit of its own model.
+
+### For a tester with a UPlay or a Uno
+
+Keep the volume low at first. Report what you hear and the log
+(`logs/flipsid.log` in the settings directory) to the author.
+
+1. Windows only: bind WinUSB to the unit with Zadig (Setup above). Linux: the udev
+   rule.
+2. `hardsid_probe list`: the unit, its USB id (6581:8581 or 6581:8582) and its port.
+3. `hardsid_probe status`, then `hardsid_probe mode`: the status reads, mode 0x0081.
+4. `hardsid_probe power`: the chip switched on for 2 s, then off. Any pop or hum?
+5. A UPlay: `hardsid_probe relay --socket 1`, then `--socket 2`: the relay clicks.
+6. `hardsid_probe note --socket 1` (and `--socket 2` on a UPlay): one clean note, then
+   silence. On a UPlay the note must come from the SID named.
+7. In flipSID: add the entry, set the socket's chip, Test it, tick it and play a 1SID
+   tune. On a UPlay, change "Play on" between the two sockets between tunes.
+8. A 2SID tune: it is skipped, and the status bar says why.
+
 ## Protocol inventory, as implemented
 
 | Item | Value | Code | Evidence |
 |---|---|---|---|
-| Identity | VID 0x6581; PID 0x8580 (4U). 0x8581 (UPlay) and 0x8582 (Uno) are recognised and not driven | `protocol.h`, `productName()` | Vendor code, the driver's `.inf` |
+| Identity | VID 0x6581; PID 0x8580 (4U), 0x8581 (UPlay), 0x8582 (Uno) | `protocol.h`, `modelOf()`, `productName()` | Vendor code, the driver's `.inf` |
 | Endpoints | Bulk OUT 0x02, bulk IN 0x81, 64-byte packets; interface 0, configuration 1 | `protocol.h` | Vendor code and capture |
 | Word | 2 bytes: data, then command | `PackageEncoder` | Both |
 | SID write | `command = (socket << 5) \| reg`, socket 0–3, reg `$00`–`$18` | `writeCommand()` | Both |

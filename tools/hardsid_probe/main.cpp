@@ -104,6 +104,12 @@ bool parse(int argc, char* argv[], Options& options)
             ok = value && parseShape(value, options.shape);
         } else if (arg == "--chips") {
             ok = value && parseChips(value, options.chips);
+        } else if (arg == "--model") {
+            const std::string text = value != nullptr ? value : "";
+            ok = text == "4u" || text == "uplay" || text == "uno";
+            options.model = text == "uplay" ? hardsid::Model::UPlay
+                            : text == "uno" ? hardsid::Model::Uno
+                                            : hardsid::Model::FourU;
         } else if (arg == "--port") {
             ok = value != nullptr;
             if (ok) {

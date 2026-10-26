@@ -570,6 +570,31 @@ Session::Session(const Options& options) : options_(options)
         trace_ = std::make_unique<TraceTransport>(*real_, *clock_, options_.verbose);
     }
     device_ = std::make_unique<hardsid::HardSidDevice>(*trace_, *clock_);
+    // The model of the unit the transport opens: the one at --port, else the first of the
+    // family, as the transport picks it.
+    hardsid::Model model = hardsid::Model::FourU;
+    std::vector<hardsid::UsbDeviceInfo> units;
+    if (host_ && host_->list(units) == hardsid::UsbResult::Ok) {
+        for (const hardsid::UsbDeviceInfo& info : units) {
+            if (options_.port.empty() || info.location() == options_.port) {
+                if (const auto found = hardsid::modelOf(info.productId)) {
+                    model = *found;
+                    break;
+                }
+            }
+        }
+    }
+    if (options_.model && *options_.model != model && host_) {
+        std::printf("NOTE: --model says another model than the unit found; going by --model.\n");
+    }
+    model = options_.model.value_or(model);
+    device_->setModel(model);
+    if (model != hardsid::Model::FourU) {
+        std::printf("Model: %s (%u socket%s). Built from the reference code alone: nothing of it "
+                    "was run on a unit before.\n\n",
+                    model == hardsid::Model::UPlay ? "HardSID UPlay" : "HardSID Uno",
+                    hardsid::socketCount(model), hardsid::socketCount(model) == 1 ? "" : "s");
+    }
     usable_ = true;
 }
 
@@ -939,7 +964,8 @@ int Session::finish(bool ranToEnd)
     const bool sounded = std::any_of(touched_.begin(), touched_.end(), [](bool on) { return on; });
     if (!sounded) {
         // No SID write went out (or the open sequence's reset is the last thing the chips
-        // got): there is nothing to silence.
+        // got): there is nothing to silence. A UPlay or a Uno is switched off all the same.
+        device_->powerOff();
         device_->close();
         return finishCode_;
     }
@@ -956,6 +982,7 @@ int Session::finish(bool ranToEnd)
         silent = device_->open(params) == DeviceResult::Ok
                  && device_->waitEmpty(1000) == DeviceResult::Ok;
     }
+    device_->powerOff();
     device_->close();
     if (silent) {
         std::printf("Chips silent: silence sequence executed, $18 = 0, queue empty.\n");

@@ -505,7 +505,7 @@ void SidOutService::applyConfig(const SidOutConfig& config)
         setState(ServiceState::Inactive);
         return;
     }
-    const bool sameUnit = old.active && old.port == config.port
+    const bool sameUnit = old.active && old.port == config.port && old.model == config.model
                           && maskOf(old.scheduler.sockets) == maskOf(config.scheduler.sockets);
     if (open_ && sameUnit) {
         // The scheduler stops a tune it was playing and asks for a Begin.
@@ -565,12 +565,12 @@ void SidOutService::tryOpen()
         providerStarted_ = true;
     }
 
-    UnitInfo unit = provider_->find(config_.port);
+    UnitInfo unit = provider_->find(config_.port, config_.model);
     if (!unit.description.empty()) {
         unit_ = std::move(unit.description);
     }
-    if (unit.presence == UnitPresence::Unsupported) {
-        setState(ServiceState::Failed, unit_ + " isn't supported yet");
+    if (unit.presence == UnitPresence::OtherModel) {
+        setState(ServiceState::Failed, unit_ + " is another model: add it as a device of its own");
         return;
     }
     if (unit.presence == UnitPresence::Absent || unit.device == nullptr) {
@@ -776,7 +776,7 @@ void SidOutService::runTest(const SidOutTest& test)
         endTest(false, "no such socket");
         return;
     }
-    if (open_ && test.port != config_.port) {
+    if (open_ && (test.port != config_.port || test.model != config_.model)) {
         // One transport at a time: finding another unit would take this one away.
         endTest(false, "another HardSID entry has its unit open: untick that one first");
         return;
@@ -822,7 +822,7 @@ void SidOutService::runTest(const SidOutTest& test)
         }
         providerStarted_ = true;
     }
-    UnitInfo unit = provider_->find(test.port);
+    UnitInfo unit = provider_->find(test.port, test.model);
     test_.unit = unit.description;
     if (unit.presence == UnitPresence::Present && unit.device != nullptr
         && unit.device != device_) {
@@ -830,8 +830,8 @@ void SidOutService::runTest(const SidOutTest& test)
         scheduler_.reset();
         device_ = unit.device;
     }
-    if (unit.presence == UnitPresence::Unsupported) {
-        endTest(false, unit.description + " isn't supported yet");
+    if (unit.presence == UnitPresence::OtherModel) {
+        endTest(false, unit.description + " is another model: add it as a device of its own");
         return;
     }
     if (unit.presence == UnitPresence::Absent || unit.device == nullptr) {
@@ -841,7 +841,8 @@ void SidOutService::runTest(const SidOutTest& test)
         endTest(false, "not connected");
         return;
     }
-    if (config_.active && test.port == config_.port && !unit.description.empty()) {
+    if (config_.active && test.port == config_.port && test.model == config_.model
+        && !unit.description.empty()) {
         unit_ = unit.description;
     }
 
@@ -911,8 +912,16 @@ DeviceResult SidOutService::playTone(std::uint8_t socket)
 {
     constexpr std::int64_t sendLimitNs = 500'000'000;
     const std::int64_t startNs = now();
+    // A unit that sounds one socket at a time connects this one first (a UPlay's relay,
+    // about 250 ms of its time).
+    std::array<DeviceOp, maxConnectOps> connect{};
+    const std::size_t connectCount = device_->connectOps(socket, connect);
+    DeviceResult result = sendAll(std::span<const DeviceOp>(connect.data(), connectCount),
+                                  startNs + sendLimitNs);
     const OpSequence on = testToneSequence(socket);
-    DeviceResult result = sendAll(on.span(), startNs + sendLimitNs);
+    if (result == DeviceResult::Ok) {
+        result = sendAll(on.span(), startNs + sendLimitNs);
+    }
     bool cut = false;
     for (std::uint64_t left = testToneCycles; result == DeviceResult::Ok && left != 0 && !cut;) {
         const auto span = static_cast<std::uint32_t>(

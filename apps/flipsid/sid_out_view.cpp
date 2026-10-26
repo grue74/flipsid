@@ -19,13 +19,6 @@ using sidout::ServiceState;
 using sidout::SidOutTestKind;
 using sidout::SidOutTestState;
 
-const char* kindName(UsbSidKind kind)
-{
-    switch (kind) {
-    case UsbSidKind::HardSid4U: return "HardSID 4U";
-    }
-    return "USB SID";
-}
 
 const char* stateText(ServiceState state)
 {
@@ -92,10 +85,11 @@ std::string usbSidSocketsText(const UsbSidDeviceSettings& device)
     if (std::ranges::all_of(device.sockets, [](UsbSidChip chip) { return chip == UsbSidChip::None; })) {
         return "no socket set";
     }
-    std::string text = "sockets";
-    for (const UsbSidChip chip : device.sockets) {
+    const std::size_t count = usbSidSocketCount(device.kind);
+    std::string text = count == 1 ? "socket" : "sockets";
+    for (std::size_t socket = 0; socket < count; ++socket) {
         text += ' ';
-        text += chipText(chip);
+        text += chipText(device.sockets[socket]);
     }
     return text;
 }
@@ -361,7 +355,7 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
             }
         }
     }
-    row.facts = unit.empty() ? std::string(kindName(device.kind)) : unit;
+    row.facts = unit.empty() ? std::string(usbSidKindLabel(device.kind)) : unit;
     row.facts += ", " + usbSidSocketsText(device);
     // (What "Play on" is set to is on the row's buttons.)
     if (device.playOn >= 1 && device.playOn <= device.sockets.size()

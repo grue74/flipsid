@@ -70,6 +70,9 @@ struct SocketPlan {
     std::array<bool, maxChips> mismatch{};
     std::uint8_t placed = 0;   // chips that play
     std::uint8_t dropped = 0;  // chips that found no socket
+    // The unit can't sound this many SIDs at once (a HardSID UPlay or Uno and a 2SID
+    // tune, #304): nothing plays, and the app skips the tune (user decision 2026-10-26).
+    bool tooMany = false;
     // The first chip is on the "Play on" socket: the user's choice, whatever the models
     // say, so it is no mismatch.
     bool playOn = false;

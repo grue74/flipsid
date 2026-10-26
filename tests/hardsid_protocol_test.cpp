@@ -19,6 +19,7 @@
 #include <initializer_list>
 #include <optional>
 #include <random>
+#include <span>
 #include <vector>
 
 namespace flipsid {
@@ -1388,6 +1389,116 @@ TEST_CASE("hardsid: free space in the device's ring")
             CHECK(free == (used == 0 ? 0x2000 : 0x2000 - used));
         }
     }
+}
+
+// --- The UPlay and the Uno (#304) -------------------------------------------------------
+//
+// From the reference code (JSIDPlay2's hardsid.js) alone: nobody has run these on a unit.
+
+std::vector<std::uint8_t> encodeAll(std::span<const DeviceOp> ops, hardsid::Model model)
+{
+    PackageEncoder encoder(PackageShape::A, model);
+    Package package{};
+    CHECK(encoder.add(ops) == ops.size());
+    REQUIRE(encoder.take(package));
+    CHECK(encoder.rejected() == 0);
+    std::vector<std::uint8_t> bytes;
+    for (std::size_t at = 0; at + 1 < package.size(); at += 2) {
+        if (package[at] == 0xFF && package[at + 1] == 0xFF) {
+            break;
+        }
+        bytes.push_back(package[at]);
+        bytes.push_back(package[at + 1]);
+    }
+    return bytes;
+}
+
+TEST_CASE("hardsid: the three models")
+{
+    using hardsid::Model;
+    CHECK(hardsid::modelOf(0x8580) == Model::FourU);
+    CHECK(hardsid::modelOf(0x8581) == Model::UPlay);
+    CHECK(hardsid::modelOf(0x8582) == Model::Uno);
+    CHECK_FALSE(hardsid::modelOf(0x8583));
+    CHECK(hardsid::socketCount(Model::FourU) == 4);
+    CHECK(hardsid::socketCount(Model::UPlay) == 2);
+    CHECK(hardsid::socketCount(Model::Uno) == 1);
+    CHECK(hardsid::liveSocketCount(Model::FourU) == 4);
+    CHECK(hardsid::liveSocketCount(Model::UPlay) == 1);
+    CHECK(hardsid::liveSocketCount(Model::Uno) == 1);
+}
+
+TEST_CASE("hardsid: a UPlay's or a Uno's write is data, then $80 | register")
+{
+    using hardsid::Model;
+    CHECK(hardsid::writeCommand(Model::FourU, 1, 0x04) == 0x24);
+    CHECK(hardsid::writeCommand(Model::UPlay, 0, 0x04) == 0x84);
+    CHECK(hardsid::writeCommand(Model::UPlay, 1, 0x18) == 0x98);
+    CHECK(hardsid::writeCommand(Model::Uno, 0, 0x00) == 0x80);
+
+    const std::array<DeviceOp, 2> uplay{writeOp(0, 1, 0x04, 0x41), writeOp(8, 0, 0x18, 0x0F)};
+    CHECK(encodeAll(uplay, Model::UPlay) == std::vector<std::uint8_t>{0x41, 0x84, 0x08, 0xEE, 0x0F, 0x98});
+    const std::array<DeviceOp, 1> uno{writeOp(0, 0, 0x12, 0x21)};
+    CHECK(encodeAll(uno, Model::Uno) == std::vector<std::uint8_t>{0x21, 0x92});
+}
+
+TEST_CASE("hardsid: a socket the model hasn't, and a control word for a 4U, are dropped")
+{
+    using hardsid::Model;
+    const auto rejected = [](const DeviceOp& op, Model model) {
+        PackageEncoder encoder(PackageShape::A, model);
+        CHECK(encoder.add(op));
+        return encoder.rejected();
+    };
+    CHECK(rejected(writeOp(0, 2, 0x00, 0), Model::UPlay) == 1);
+    CHECK(rejected(writeOp(0, 1, 0x00, 0), Model::UPlay) == 0);
+    CHECK(rejected(writeOp(0, 1, 0x00, 0), Model::Uno) == 1);
+    CHECK(rejected(writeOp(0, 3, 0x00, 0), Model::FourU) == 0);
+    CHECK(rejected(sidout::controlOp(0, hardsid::commandPower, 2), Model::FourU) == 1);
+    CHECK(rejected(sidout::controlOp(0, hardsid::commandPower, 2), Model::Uno) == 0);
+    // Nothing takes a control word for a register.
+    CHECK_FALSE(sidout::isValid(sidout::controlOp(0, hardsid::commandPower, 2)));
+}
+
+TEST_CASE("hardsid: a Uno's power on and off, word for word")
+{
+    using hardsid::Model;
+    std::array<DeviceOp, hardsid::maxControlOps> ops{};
+    std::size_t count = hardsid::powerOnOps(ops);
+    // Wait 4; 5 ms, 5 V on with the reset held and muted; 60 ms, the reset let go and
+    // unmuted; 10 cycles.
+    CHECK(encodeAll(std::span<const DeviceOp>(ops.data(), count), Model::Uno)
+          == std::vector<std::uint8_t>{0x04, 0xEE, 0x13, 0xEF, 0x88, 0xEE, 0x04, 0xF0, 0xEA, 0xEF,
+                                       0x60, 0xEE, 0x02, 0xF0, 0x0A, 0xEE});
+    count = hardsid::powerOffOps(ops);
+    // 5 ms, muted; 60 ms, 5 V off.
+    CHECK(encodeAll(std::span<const DeviceOp>(ops.data(), count), Model::Uno)
+          == std::vector<std::uint8_t>{0x13, 0xEF, 0x88, 0xEE, 0x06, 0xF0, 0xEA, 0xEF, 0x60, 0xEE,
+                                       0x07, 0xF0});
+}
+
+TEST_CASE("hardsid: a UPlay's relay switch, word for word, takes 250 ms")
+{
+    using hardsid::Model;
+    std::array<DeviceOp, hardsid::maxControlOps> ops{};
+    std::size_t count = hardsid::relayOps(1, ops);
+    const std::span<const DeviceOp> switchTo2(ops.data(), count);
+    CHECK(sidout::totalDelay(switchTo2) == hardsid::relayIntervalCycles);
+    CHECK(encodeAll(switchTo2, Model::UPlay)
+          == std::vector<std::uint8_t>{
+              0x04, 0xEE,                    // wait 4
+              0x06, 0xF0,                    // muted
+              0xEA, 0xEF, 0x60, 0xEE, 0x07, 0xF0,  // 60 ms, 5 V off
+              0x75, 0xEF, 0x30, 0xEE, 0x00, 0xC0,  // 30 ms, the relay to SID 2
+              0x75, 0xEF, 0x30, 0xEE, 0x00, 0x80,  // 30 ms, the coil let go
+              0x75, 0xEF, 0x30, 0xEE, 0x04, 0xF0,  // 30 ms, 5 V on, the reset held
+              0xEA, 0xEF, 0x60, 0xEE, 0x02, 0xF0,  // 60 ms, the reset let go, unmuted
+              0x0A, 0xEE,                    // 10 cycles
+              0x9C, 0xEF, 0x32, 0xEE});      // the rest of the 250 ms
+    count = hardsid::relayOps(0, ops);
+    REQUIRE(count > 3);
+    CHECK(ops[3] == sidout::controlOp(hardsid::relaySettleCycles, hardsid::commandRelaySid1, 0));
+    CHECK(hardsid::relayOps(2, ops) == 0);
 }
 
 } // namespace

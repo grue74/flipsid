@@ -431,6 +431,38 @@ TEST_CASE("settings: a USB SID device's defaults: SID ids per kind of tune (#334
     CHECK(parse(text).settings == settings);
 }
 
+TEST_CASE("settings: a HardSID UPlay and a Uno (#304)")
+{
+    Settings settings;
+    settings.usbSidDevices.push_back({.id = "5eed0001", .kind = UsbSidKind::HardSidUPlay,
+                                      .sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos8580}});
+    settings.usbSidDevices.push_back({.id = "5eed0002", .kind = UsbSidKind::HardSidUno,
+                                      .sockets = {UsbSidChip::Mos8580}});
+    const std::string text = serializeSettings(settings);
+    CHECK(contains(text, "\"kind\": \"hardsiduplay\""));
+    CHECK(contains(text, "\"kind\": \"hardsiduno\""));
+    const SettingsRead read = parse(text);
+    CHECK(read.notes.empty());
+    CHECK(read.settings == settings);
+
+    CHECK(usbSidSocketCount(UsbSidKind::HardSid4U) == 4);
+    CHECK(usbSidSocketCount(UsbSidKind::HardSidUPlay) == 2);
+    CHECK(usbSidSocketCount(UsbSidKind::HardSidUno) == 1);
+    CHECK(usbSidLiveSockets(UsbSidKind::HardSidUPlay) == 1);
+    CHECK(usbSidKindKey(UsbSidKind::HardSidUno) == "hardsiduno");
+    CHECK(usbSidKindLabel(UsbSidKind::HardSidUPlay) == "HardSID UPlay");
+
+    // By hand: sockets and a "Play on" past what the kind has are let go of, once noted.
+    const SettingsRead byHand = parse(R"({"schema": 1, "usbSid": {"devices": [
+        {"id": "uno1", "kind": "hardsiduno", "sockets": ["6581", "8580", "8580"], "playOn": 3}]}})");
+    REQUIRE(byHand.settings.usbSidDevices.size() == 1);
+    const UsbSidDeviceSettings& uno = byHand.settings.usbSidDevices[0];
+    CHECK(uno.sockets == std::array<UsbSidChip, usbSidSockets>{UsbSidChip::Mos6581});
+    CHECK(uno.playOn == 0);
+    CHECK(byHand.notes.size() == 1);
+    CHECK(anyNoteMentions(byHand.notes, "a HardSID Uno has 1 socket"));
+}
+
 TEST_CASE("settings: bad USB SID devices are noted and skipped, the rest is read")
 {
     const SettingsRead read = parse(R"({"schema": 1,

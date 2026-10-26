@@ -199,6 +199,7 @@ void App::testSidOut(const std::string& id, sidout::SidOutTestKind kind, std::ui
     test.id = device->id;
     test.name = usbSidDisplayName(*device);
     test.port = device->port;
+    test.model = std::string(usbSidKindKey(device->kind));
     test.socket = socket;
     test.seconds = seconds;
     sidOut_->requestTest(test);
@@ -240,6 +241,16 @@ void App::updateSidOut(const PlayerSnapshot& snapshot)
     if (changed) {
         scheduler_.requestFrame();
         noteSidOutPlan();
+    }
+    const sidout::SchedulerStatus& scheduler = sidOutStatus_.scheduler;
+    const bool open = sidOutStatus_.state == sidout::ServiceState::Ready
+                      || sidOutStatus_.state == sidout::ServiceState::Playing;
+    if (open && scheduler.epoch != 0 && scheduler.plan.tooMany && scheduler.epoch != sidOutSkippedEpoch_
+        && snapshot.tune && snapshot.state == PlayState::Playing) {
+        sidOutSkippedEpoch_ = scheduler.epoch;
+        skipForSidOut(snapshot);
+    } else if (scheduler.plan.plays()) {
+        sidOutSkips_ = 0;
     }
 
     // The Debug window's other values (the queue, the counters, the measured clock) change
@@ -286,6 +297,32 @@ void App::updateSidOut(const PlayerSnapshot& snapshot)
         logInfo("sid out: %s", awake ? "holding off App Nap and idle sleep while the unit plays"
                                      : "App Nap and idle sleep are the system's again");
     }
+}
+
+void App::skipForSidOut(const PlayerSnapshot& s)
+{
+    ++sidOutSkips_;
+    const auto device = std::ranges::find(settings_.usbSidDevices, sidOutStatus_.id, &UsbSidDeviceSettings::id);
+    const std::string on = device != settings_.usbSidDevices.end() ? usbSidDisplayName(*device)
+                                                                   : std::string("the HardSID");
+    const unsigned sids = sidOutStatus_.scheduler.format.chips;
+    const std::string text = "Skipped " + skippedTuneText(s) + ": " + on + " plays one SID at a time, and it has "
+                             + std::to_string(sids);
+    logInfo("sid out: %s", text.c_str());
+    std::string shown = text;
+    std::optional<std::size_t> to = skipTarget(s, sidOutSkips_, on);
+    if (to) {
+        notice_.clear();
+        playEntry(playingPlaylist_, *to, false);
+    } else {
+        player_->stop();
+        sidOutSkips_ = 0;
+    }
+    if (!notice_.empty()) {
+        shown += ". " + notice_;
+        notice_.clear();
+    }
+    showTimedNotice(shown, timedNoticeTime, true);
 }
 
 void App::noteSidOutPlan()

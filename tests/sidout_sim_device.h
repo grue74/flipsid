@@ -57,6 +57,11 @@ public:
     // clock, and `spend` (called by abort() with abortTook, in us) lets it move it.
     std::int64_t abortTook = 0;
     std::function<void(std::int64_t)> spend;
+    // A unit with fewer sockets, or one that sounds one at a time (a UPlay: 2 and 1).
+    unsigned sockets = maxSockets;
+    unsigned live = maxSockets;
+    static constexpr std::uint8_t connectCommand = 0xA0;
+    static constexpr std::uint32_t connectCycles = 200'000;
     // Keeps every op submit() takes in `ops`.
     bool capture = false;
     std::vector<DeviceOp> ops;
@@ -108,7 +113,18 @@ public:
     bool hasUnsent() const { return closed_.has_value() || !open_.ops.empty(); }
 
     // --- SidDevice ---
-    unsigned socketCount() const noexcept override { return maxSockets; }
+    unsigned socketCount() const noexcept override { return sockets; }
+    unsigned liveSockets() const noexcept override { return live; }
+    // A stand-in for a UPlay's relay switch: a delay, then a control word naming the socket.
+    std::size_t connectOps(std::uint8_t socket, std::span<DeviceOp, maxConnectOps> out) const noexcept override
+    {
+        if (live >= sockets) {
+            return 0;
+        }
+        out[0] = delayOp(4);
+        out[1] = controlOp(connectCycles, connectCommand, socket);
+        return 2;
+    }
     DeviceResult open(const SocketMask&) override
     {
         ready_ = true;

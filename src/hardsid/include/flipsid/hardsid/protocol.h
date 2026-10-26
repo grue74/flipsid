@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The HardSID 4U's wire protocol as flipSID speaks it (DESIGN §7.3, "Protocol as we will
-// implement it"): the constants, the encoder that packs device ops into 512-byte
+// implement it"), and the UPlay's and the Uno's, which differ in their writes and add
+// power and relay words (#304, untested): the constants, the encoder that packs device ops into 512-byte
 // packages, the two command blocks and the status parser. No USB and no I/O: the
 // transport sends what this makes.
 //
@@ -40,9 +41,38 @@ namespace flipsid::hardsid {
 
 inline constexpr std::uint16_t vendorId = 0x6581;
 inline constexpr std::uint16_t productId4U = 0x8580;
-// The same family with other write and power commands: recognised, not driven.
+// The same family with other write and power commands (#304): built from the reference
+// code alone (JSIDPlay2's hardsid.js), never run on a unit.
 inline constexpr std::uint16_t productIdUPlay = 0x8581;
 inline constexpr std::uint16_t productIdUno = 0x8582;
+
+enum class Model : std::uint8_t {
+    FourU,  // four sockets, all sounding at once
+    UPlay,  // two sockets; a relay connects one of them at a time
+    Uno     // one socket, its 5 V off until it is switched on
+};
+
+// Nullopt for a product id outside the family.
+constexpr std::optional<Model> modelOf(std::uint16_t productId) noexcept
+{
+    switch (productId) {
+    case productId4U: return Model::FourU;
+    case productIdUPlay: return Model::UPlay;
+    case productIdUno: return Model::Uno;
+    default: return std::nullopt;
+    }
+}
+
+constexpr unsigned socketCount(Model model) noexcept
+{
+    return model == Model::FourU ? 4 : model == Model::UPlay ? 2 : 1;
+}
+
+// Sockets that can sound at the same time: a UPlay's relay connects one of its two.
+constexpr unsigned liveSocketCount(Model model) noexcept
+{
+    return model == Model::FourU ? 4 : 1;
+}
 
 inline constexpr int usbConfiguration = 1;
 inline constexpr int usbInterface = 0;
@@ -78,6 +108,46 @@ constexpr std::uint8_t writeCommand(std::uint8_t socket, std::uint8_t reg) noexc
 {
     return static_cast<std::uint8_t>((socket << 5) | reg);
 }
+
+// A UPlay or a Uno takes every SID write as the 4U's socket 4 would: the relay, not the
+// command, says which chip gets it.
+constexpr std::uint8_t writeCommand(Model model, std::uint8_t socket, std::uint8_t reg) noexcept
+{
+    return model == Model::FourU ? writeCommand(socket, reg) : static_cast<std::uint8_t>(0x80 | reg);
+}
+
+// --- The UPlay's and the Uno's control words (#304) -------------------------------------
+//
+// From the reference code only. The power word's data is three bits: 5 V off, reset
+// released, output muted. The relay words pick the UPlay's chip; the coil is let go of
+// with a word that is also a write of 0 to register $00, sent while the chip has no power.
+
+inline constexpr std::uint8_t commandPower = 0xF0;
+inline constexpr std::uint8_t powerOffBit = 0x01;
+inline constexpr std::uint8_t resetReleasedBit = 0x02;
+inline constexpr std::uint8_t muteBit = 0x04;
+inline constexpr std::uint8_t commandRelaySid1 = 0xA0;
+inline constexpr std::uint8_t commandRelaySid2 = 0xC0;
+inline constexpr std::uint8_t commandRelayRelease = 0x80;
+
+// Delays in the sequences, in device cycles (1 MHz).
+inline constexpr std::uint32_t powerSettleCycles = 60'000;
+inline constexpr std::uint32_t relaySettleCycles = 30'000;
+inline constexpr std::uint32_t powerLeadCycles = 5'000;
+// The reference allows one relay switch per 250 ms; the switch itself takes about 210 ms
+// of the unit's time, and the rest is waited at its end.
+inline constexpr std::uint32_t relayIntervalCycles = 250'000;
+
+// The longest sequence below.
+inline constexpr std::size_t maxControlOps = 10;
+
+// 5 V on and a hardware reset (a Uno at its open): the chip's registers are 0 afterwards.
+std::size_t powerOnOps(std::span<sidout::DeviceOp, maxControlOps> out) noexcept;
+// Muted, then 5 V off: a UPlay or a Uno at its close.
+std::size_t powerOffOps(std::span<sidout::DeviceOp, maxControlOps> out) noexcept;
+// A UPlay's chip in `socket` (0 or 1) connected: power off, the relay switched, power on
+// and a reset, then the rest of relayIntervalCycles. Nothing for another socket.
+std::size_t relayOps(std::uint8_t socket, std::span<sidout::DeviceOp, maxControlOps> out) noexcept;
 
 // --- Packages and the device's ring -----------------------------------------------------
 
@@ -138,9 +208,11 @@ struct PackageInfo {
 // no to keeps its delay and loses its write (see rejected()).
 class PackageEncoder {
 public:
-    explicit PackageEncoder(PackageShape shape = PackageShape::A) noexcept;
+    explicit PackageEncoder(PackageShape shape = PackageShape::A, Model model = Model::FourU) noexcept;
 
     PackageShape shape() const noexcept { return shape_; }
+    // How SID writes are encoded, and whether control words are taken (not on a 4U).
+    Model model() const noexcept { return model_; }
     // For the next package; the open one keeps its shape unless it is still empty.
     void setShape(PackageShape shape) noexcept;
 
@@ -168,7 +240,8 @@ public:
     std::uint64_t debt() const noexcept { return debt_; }
     // Delay accepted but not in a package yet (the rest of a split delay).
     std::uint64_t heldCycles() const noexcept { return carry_; }
-    // Writes dropped because their socket or register was out of range.
+    // Writes dropped because their socket or register was out of range for the model,
+    // and control words for a 4U.
     std::uint64_t rejected() const noexcept { return rejected_; }
 
     // After an abort: forgets the open package, what was held over and the debt.
@@ -194,6 +267,7 @@ private:
     bool full_ = false;
     PackageShape shape_;
     PackageShape nextShape_;
+    Model model_;
 };
 
 // --- Command blocks ---------------------------------------------------------------------

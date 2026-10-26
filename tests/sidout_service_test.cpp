@@ -72,6 +72,7 @@ struct Bench {
     int starts = 0;
     int stops = 0;
     int finds = 0;
+    std::string model;  // the last find()'s
     std::vector<std::int64_t> waits;  // every wait()'s timeout
     // --- the unit's side ---
     DeviceResult openResult = DeviceResult::Ok;
@@ -230,10 +231,11 @@ public:
         std::lock_guard lock(bench_.mutex);
         ++bench_.stops;
     }
-    sidout::UnitInfo find(std::string_view port) override
+    sidout::UnitInfo find(std::string_view port, std::string_view model) override
     {
         std::lock_guard lock(bench_.mutex);
         ++bench_.finds;
+        bench_.model = std::string(model);
         sidout::UnitInfo unit;
         unit.presence = bench_.presence;
         if (unit.presence != UnitPresence::Absent) {
@@ -523,14 +525,14 @@ TEST_CASE("sidout: service: what can't play says why without touching the unit")
         CHECK(r.bench.stops == 0);
         CHECK(r.bench.finds == 0);
     }
-    SUBCASE("a model the driver doesn't play")
+    SUBCASE("another model than the entry's")
     {
         ServiceRig r;
-        r.bench.presence = UnitPresence::Unsupported;
+        r.bench.presence = UnitPresence::OtherModel;
         r.service.start();
         r.service.setConfig(activeConfig());
         REQUIRE(r.service.waitForState(ServiceState::Failed, 5s));
-        CHECK(r.service.status().message == "Simulated Uno, USB 0-1 isn't supported yet");
+        CHECK(r.service.status().message == "Simulated Uno, USB 0-1 is another model: add it as a device of its own");
         CHECK(r.bench.locked([&] { return r.bench.opens; }) == 0);
     }
 }
@@ -1238,13 +1240,13 @@ TEST_CASE("sidout: service: a row's Test opens an unticked entry's unit, reads i
     CHECK(result.message == "the simulated unit said no");
     r.bench.locked([&] {
         r.bench.openResult = DeviceResult::Ok;
-        r.bench.presence = UnitPresence::Unsupported;
+        r.bench.presence = UnitPresence::OtherModel;
         return 0;
     });
     r.service.requestTest(statusTest());
     result = waitForTest(r, 6);
     CHECK(result.state == sidout::SidOutTestState::Failed);
-    CHECK(result.message == "Simulated Uno, USB 0-1 isn't supported yet");
+    CHECK(result.message == "Simulated Uno, USB 0-1 is another model: add it as a device of its own");
 
     r.service.shutdown();
     CHECK(r.bench.executed().empty());  // no write ever reached the unit
@@ -2160,6 +2162,38 @@ TEST_CASE("sidout: service: a host that stood still for seconds sends nothing st
     }
     CHECK(silenced);
     CHECK(bench.sim.floorViolations == 0);
+}
+
+TEST_CASE("sidout: a UPlay's or a Uno's entry asks for a unit of its own model (#304)")
+{
+    UsbSidDeviceSettings uplay;
+    uplay.id = "aaaa0003";
+    uplay.kind = UsbSidKind::HardSidUPlay;
+    uplay.active = true;
+    uplay.sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos8580, UsbSidChip::None, UsbSidChip::None};
+    uplay.playOn = 2;
+    const SidOutChoice choice = chooseSidOut({uplay});
+    CHECK(choice.config.active);
+    CHECK(choice.config.model == "hardsiduplay");
+    CHECK(choice.config.name == "HardSID UPlay");
+    CHECK(choice.config.scheduler.playOn == 2);
+    uplay.playOn = 3;  // a socket it hasn't
+    CHECK(sidOutConfigOf(uplay).scheduler.playOn == 0);
+    uplay.kind = UsbSidKind::HardSid4U;
+    CHECK(sidOutConfigOf(uplay).model == "hardsid4u");
+}
+
+TEST_CASE("sidout: the service finds the unit by the entry's model")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    sidout::SidOutConfig config = activeConfig();
+    config.model = "hardsiduno";
+    r.service.setConfig(config);
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.bench.locked([&] { return r.bench.model; }) == "hardsiduno");
+    r.service.shutdown();
 }
 
 TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration")

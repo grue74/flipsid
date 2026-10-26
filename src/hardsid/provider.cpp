@@ -11,6 +11,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,21 @@ using Steady = std::chrono::steady_clock;
 // One hotplug wait is this long at most, so a wake() that the host missed (IOKit's only
 // stops a run loop that is running) costs a quarter of a second, not the whole wait.
 constexpr std::chrono::milliseconds pollChunk{250};
+
+// The settings' kind names (settings.cpp's usbSidKindNames).
+std::optional<Model> modelOfKind(std::string_view kind) noexcept
+{
+    if (kind == "hardsid4u") {
+        return Model::FourU;
+    }
+    if (kind == "hardsiduplay") {
+        return Model::UPlay;
+    }
+    if (kind == "hardsiduno") {
+        return Model::Uno;
+    }
+    return std::nullopt;
+}
 
 class HardSidProvider final : public sidout::DeviceProvider {
 public:
@@ -51,7 +67,7 @@ public:
         }
     }
 
-    sidout::UnitInfo find(std::string_view port) override
+    sidout::UnitInfo find(std::string_view port, std::string_view model) override
     {
         sidout::UnitInfo unit;
         if (!host_) {
@@ -62,13 +78,15 @@ public:
         if (host_->list(list_) != UsbResult::Ok) {
             return unit;
         }
+        const std::optional<Model> wanted = modelOfKind(model);
         const UsbDeviceInfo* found = nullptr;
         const UsbDeviceInfo* other = nullptr;
         for (const UsbDeviceInfo& info : list_) {
             if (!port.empty() && info.location() != port) {
                 continue;
             }
-            if (isSupportedProduct(info.productId)) {
+            const std::optional<Model> is = modelOf(info.productId);
+            if (is && (!wanted || *is == *wanted)) {
                 found = &info;
                 break;
             }
@@ -81,18 +99,22 @@ public:
         const char* name = productName(info.productId);
         unit.description = std::string(name != nullptr ? name : "HardSID") + ", USB " + info.location();
         if (found == nullptr) {
-            unit.presence = sidout::UnitPresence::Unsupported;
+            unit.presence = sidout::UnitPresence::OtherModel;
             return unit;
         }
-        if (!output_ || port_ != port) {
+        const Model is = *modelOf(info.productId);
+        if (!output_ || port_ != port || location_ != info.location() || device_->model() != is) {
             output_.reset();
             device_.reset();
             transport_.reset();
             port_ = std::string(port);
-            // By the entry's port, empty or not, as the probe opens it: an empty one takes
-            // the first 4U at every open, wherever it was plugged in since.
-            transport_ = host_->transport(port_);
+            // At the location of the unit found: an entry without a port takes the first
+            // unit of its model, wherever it was plugged in since, and not the first of
+            // the family, which may be another model (#304).
+            location_ = info.location();
+            transport_ = host_->transport(location_);
             device_ = std::make_unique<HardSidDevice>(*transport_);
+            device_->setModel(is);
             output_ = std::make_unique<HardSidOutput>(*device_);
         }
         unit.presence = sidout::UnitPresence::Present;
@@ -207,6 +229,7 @@ private:
     std::unique_ptr<UsbHost> host_;
 
     std::string port_;
+    std::string location_;
     std::unique_ptr<UsbTransport> transport_;
     std::unique_ptr<HardSidDevice> device_;
     std::unique_ptr<HardSidOutput> output_;

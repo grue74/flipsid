@@ -50,6 +50,9 @@ struct SubmitResult {
 // The sockets that have a chip set.
 using SocketMask = std::array<bool, maxSockets>;
 
+// The longest sequence connectOps() gives.
+inline constexpr std::size_t maxConnectOps = 10;
+
 // The shortest delay a device takes without a write after it; a write's own delay is at
 // least minWriteGap (clock_adapter.h).
 inline constexpr std::uint32_t minDeviceDelay = 4;
@@ -61,6 +64,19 @@ public:
     // Sockets the unit has (4 on a HardSID 4U). Which of them hold a chip, and which
     // model, nothing can detect: that is configuration (socket_plan.h).
     virtual unsigned socketCount() const noexcept = 0;
+    // Sockets that can sound at the same time. Fewer than socketCount() on a unit that
+    // connects one chip at a time (a HardSID UPlay's relay, #304): a tune with more SIDs
+    // than this can't play on it, and changing socket takes connectOps().
+    virtual unsigned liveSockets() const noexcept { return socketCount(); }
+    // The ops that connect `socket` on such a unit: they power-cycle and reset its chip, so
+    // its registers are 0 afterwards, and they take a while of the unit's time (about
+    // 250 ms on a UPlay). 0 when nothing is needed for it.
+    virtual std::size_t connectOps(std::uint8_t socket, std::span<DeviceOp, maxConnectOps> out) const noexcept
+    {
+        (void)socket;
+        (void)out;
+        return 0;
+    }
 
     // Opens the unit and resets the given sockets. Ok leaves it ready, with that reset
     // queued. Also the reopen after a failure.

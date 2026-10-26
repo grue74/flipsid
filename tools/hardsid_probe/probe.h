@@ -18,6 +18,7 @@
 #include <deque>
 #include <memory>
 #include <span>
+#include <optional>
 #include <string>
 
 namespace flipsid::probe {
@@ -39,6 +40,9 @@ struct Options {
     // the unit this was written for (DESIGN §7.3, user decision 2026-10-10).
     std::array<std::string, socketCount> chips = {"6581", "6581", "6581", "8580"};
     std::string port;
+    // --model: which of the family (#304). Not given: the model of the unit found, and
+    // the 4U on a dry run.
+    std::optional<hardsid::Model> model;
 
     int socket = 0;  // 1-4 as numbered on the unit; 0: not given
     unsigned fn = 0;
@@ -254,6 +258,7 @@ public:
 
     // False when the USB layer couldn't be started; the reason was printed.
     bool usable() const noexcept { return usable_; }
+    hardsid::Model model() const noexcept { return device_->model(); }
     hardsid::HardSidDevice& device() noexcept { return *device_; }
     TraceTransport& trace() noexcept { return *trace_; }
     hardsid::DeviceClock& clock() noexcept { return *clock_; }

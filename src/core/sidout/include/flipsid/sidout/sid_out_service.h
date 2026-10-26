@@ -53,7 +53,7 @@ struct ProviderEvents {
 enum class UnitPresence : std::uint8_t {
     Absent,
     Present,
-    Unsupported  // of the family, but a model the driver doesn't play (a UPlay, a Uno)
+    OtherModel  // of the family, but not the model the entry is for
 };
 
 struct UnitInfo {
@@ -89,8 +89,10 @@ public:
     // Ends it. The device is closed by then.
     virtual void stop() noexcept = 0;
 
-    // Looks for the unit at `port` (empty: the first one found) without opening anything.
-    virtual UnitInfo find(std::string_view port) = 0;
+    // Looks for the unit of `model` (the entry's kind, "hardsid4u"; empty: any) at `port`
+    // (empty: the first one found) without opening anything. OtherModel when only another
+    // model of the family is there.
+    virtual UnitInfo find(std::string_view port, std::string_view model) = 0;
     // Why the device's last open() or call failed, in English, for the log and the row.
     virtual std::string failureText() = 0;
     // After an open() that gave InUse: who has the unit, when the system says, as "in use
@@ -132,6 +134,7 @@ struct SidOutConfig {
     std::string id;    // the entry's, for the status
     std::string name;  // for the log
     std::string port;  // the unit's USB location; empty: the first unit found
+    std::string model;  // the entry's kind ("hardsid4u"), for DeviceProvider::find()
     SchedulerConfig scheduler;
     bool operator==(const SidOutConfig&) const = default;
 };
@@ -149,6 +152,7 @@ struct SidOutTest {
     std::string id;    // the entry's, for the result
     std::string name;  // for the log
     std::string port;  // the unit's USB location; empty: the first unit found
+    std::string model;  // as SidOutConfig's
     std::uint8_t socket = 0;  // Tone: 0-3
     // Calibrate: the run's length in the unit's time; 0 takes calibrationDefaultSeconds.
     double seconds = 0.0;

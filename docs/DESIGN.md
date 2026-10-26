@@ -4950,7 +4950,7 @@ A future feature (user request 2026-10-10) **[PROPOSED]**:
   capped at a /24; a short-timeout call to the REST API's version on port 80; found
   devices are offered, not added. **[PROPOSED]**
 
-### 7.3 USB SID devices: HardSID USB (#261, #262, #291–#316, #329, #333, #334)
+### 7.3 USB SID devices: HardSID USB (#261, #262, #291–#316, #329, #333, #334, #304)
 
 #### Scope and status
 
@@ -4960,11 +4960,11 @@ USB vendor id 0x6581, not the older ISA and PCI HardSID cards. Its three models:
 | Model | USB product id | SIDs | In flipSID |
 |---|---|---|---|
 | HardSID 4U | 0x8580 | 4 | Plays (this section) |
-| HardSID UPlay | 0x8581 | 2 | Recognised, reported "not supported yet" (#304) |
-| HardSID Uno | 0x8582 | 1 | Recognised, reported "not supported yet" (#304) |
+| HardSID UPlay | 0x8581 | 2, one sounding at a time | Built blind, never run on a unit (#304, "The UPlay and the Uno as built") |
+| HardSID Uno | 0x8582 | 1 | Built blind, never run on a unit (#304, as above) |
 
 Where this document says "HardSID" or "the unit" without a model, it means the 4U, the
-only one built and tested.
+only one tested.
 
 A **[PROPOSED]** design, planned on 2026-10-10 from source reading, one USB capture and
 two reviews. What is marked "user decision, 2026-10-10" is decided.
@@ -5009,7 +5009,7 @@ driven by the host with cycle-stamped register writes:
 | Device | Link | Here |
 |---|---|---|
 | HardSID 4U | USB, 4 sockets | **This section.** No vendor driver on macOS or Linux; libsidplayfp 3.0 dropped its builder. Probably second-hand only |
-| HardSID UPlay, Uno | USB, 2 and 1 SIDs | The same family with other write and power commands. Recognised (PID 0x8581, 0x8582) and reported "not supported yet"; p3 |
+| HardSID UPlay, Uno | USB, 2 and 1 SIDs | The same family with other write and power commands. Built from the reference code (#304), untested |
 | USBSID-Pico | USB, 1–2 SIDs | Active; libsidplayfp 3.x has a builder, but its driver is GPL-3.0-or-later. A driver of our own is p3 |
 | exSID, SIDBlaster | USB (FTDI) | Smaller user bases; research only, p3 |
 | Network SID Device (SID-Device, JSIDDevice) | TCP 6581 | Emulated SID servers (NetSID protocol); little value as an output, since flipSID emulates already |
@@ -5017,7 +5017,7 @@ driven by the host with cycle-stamped register writes:
 - **In scope**: HardSID 4U output, macOS first; two SIDs at a time on one cabled pair of
   sockets to begin with, then 1–3 SIDs on all four; play, stop, pause, seek, subtune,
   song end; tempo and pitch correction; the Output tab; tests without hardware; a probe
-  tool. **Not now (p3)**: native 1 MHz, UPlay and Uno, other devices, several units at
+  tool. UPlay and Uno since #304, built blind. **Not now (p3)**: native 1 MHz, other devices, several units at
   once, a per-profile socket, a `$D418` fade. Recording the 4U's audio has no task yet
   (Open questions).
 - **Evidence**: the wire protocol has a **single origin**. Every implementation found
@@ -5103,7 +5103,10 @@ settings switch and no separate "SID hardware" section.
   and "filter off" do: libsidplayfp masks those writes before the tee sees them.
 - **One unit at a time in the first version**: the service drives the first ticked
   entry whose unit is present, and the other ticked entries say so. Several at once is
-  p3.
+  #315. **How several units share the tunes** (user decision, 2026-10-26): the user picks
+  per tune which unit and SID it plays on ("Commando on unit 1, SID 3; Deathwish III on
+  unit 2, SID 2"), not every ticked unit playing every tune. All of them playing at once
+  may make sense later, for recording or testing.
 - **Telling two units apart**: the 4U has no USB serial string, so an entry can only
   name a USB port location (a bus and port path such as `0-1.2`, as `probe list` prints
   it). An empty `port` takes the first
@@ -6357,6 +6360,76 @@ All of it is **[PROPOSED]** unless marked otherwise.
   Nap and idle sleep (with the null device no audio stream keeps the app awake); pausing
   the player when the unit is lost while the null device is the only "output".
 
+#### The UPlay and the Uno as built (#304)
+
+Built blind on 2026-10-26 (user decision: nobody at hand has either unit; testers are
+asked for reports). Everything here comes from one source, JSIDPlay2's `hardsid.js`
+(the vendor lineage again), read on 2026-10-26, and **nothing of it ran on a unit**.
+
+| | 4U | UPlay | Uno |
+|---|---|---|---|
+| Sockets | 4, all sounding | 2, a relay connects one | 1 |
+| SID write command | `(socket << 5) \| reg` | `0x80 \| reg`, whatever the socket | `0x80 \| reg` |
+| Power | Its own 12 V supply | Switched by power words | 5 V off until switched on |
+| 2SID and 3SID tunes | Play | Skipped | Skipped |
+
+- **The rest of the protocol is the 4U's**: packages, delays, the mode and abort blocks,
+  the status. The encoder takes the model (`PackageEncoder(shape, model)`), drops a write
+  to a socket the model hasn't, and takes **control words** (`DeviceOp::control`,
+  `sidout::controlOp()`) only on a UPlay or a Uno.
+- **Power word**: command `0xF0`, data bits 5 V off (1), reset released (2), muted (4).
+  On: `F0←4` (5 V on, reset held, muted), 60 ms, `F0←2` (reset let go, unmuted), 10
+  cycles. Off: `F0←6` (muted), 60 ms, `F0←7` (5 V off). `hardsid::powerOnOps()`,
+  `powerOffOps()`.
+- **The UPlay's relay** (`relayOps()`): muted, 60 ms, 5 V off, 30 ms, the relay word
+  (`0xA0` for SID 1, `0xC0` for SID 2), 30 ms, `0x80←0` (the coil let go; the same word
+  as a write of 0 to `$00`, sent with the chip unpowered), 30 ms, power on as above, then
+  the rest of 250 ms, the reference's limit of one switch per 250 ms. The chip is reset
+  by it.
+- **Where they go**:
+  - A Uno is switched on by `HardSidDevice::open()` before the sockets' reset, and off by
+    `HardSidOutput::close()` (`HardSidDevice::powerOff()`: sent, not waited for). A UPlay
+    is switched off there too; the reference meant to, but a typo keeps its close
+    sequence from ever running on a UPlay.
+  - `SidDevice` got `liveSockets()` (1 on both) and `connectOps(socket)` (the UPlay's
+    relay). The scheduler connects the socket the plan uses when an epoch starts
+    (`Scheduler::connectPlannedSocket()`), takes that chip's registers as 0, and counts
+    `switches`. While a socket is connected the others count as not set, so no silence,
+    reset or volume write meant for them reaches the connected chip. The first tune after
+    an open always switches: the relay's position isn't known.
+  - A switch is queued behind the halt's silence and before the tune; `prime()` already
+    starts a tune behind what is queued, so the first ~250 ms of a tune that moves the
+    relay are skipped over (the restore puts its registers in place). Moving between the
+    sockets is between tunes in practice: "Play on", the defaults, or another chip model.
+  - The socket Test plays its tone after the relay switch.
+- **2SID and 3SID tunes are skipped** (user decision, 2026-10-26: skip with an error in
+  the status bar rather than play SID 1 alone): the plan says `tooMany` and plays
+  nothing; the app skips to the next tune as for an Ultimate's (`App::skipForSidOut()`,
+  sharing `skipTarget()` with `skipForUltimate()`), with "Skipped "Title" by Author:
+  <entry> plays one SID at a time, and it has 2" in the warning colour.
+- **Settings**: kinds `hardsiduplay` and `hardsiduno` beside `hardsid4u`. The arrays keep
+  four sockets; those past the kind's count are read as "none" (noted when a file sets
+  them), and a "Play on" past them as automatic.
+- **Finding the unit**: `SidOutConfig::model` (the kind's key) goes to
+  `DeviceProvider::find(port, model)`, which takes only a unit of that model; another
+  model of the family at the port reads `OtherModel`: "HardSID Uno, USB 0-1 is another
+  model: add it as a device of its own". The transport is opened at the found unit's
+  location, so an entry without a port can't open the first unit of another model.
+- **The Output tab**: Add device has "HardSID UPlay (USB)..." and "HardSID Uno (USB)..."
+  (their tooltips say untested); the editor shows the kind's sockets, a note for each
+  ("One SID sounds at a time...", "2SID and 3SID tunes are skipped"), and only the 1SID
+  rows of Defaults.
+- **The probe**: `--model 4u|uplay|uno` (the found unit's model without it), `relay
+  --socket N` and `power [--seconds S]`; `note` on a UPlay switches the relay first.
+  Debug actions `usbsid:new:uplay` and `usbsid:new:uno`.
+- **Tests** (doctest, no unit): the encoder's bytes per model, the power and relay
+  sequences word for word, a Uno's open and close on the mocked transport, the scheduler
+  switching only when the plan moves and playing nothing of a 2SID tune, the settings
+  kinds, the service finding by model.
+- **Unverified, for the first tester**: whether the power and relay words do what the
+  reference says; whether the switch pops; whether a Uno needs anything before its first
+  open; the timing of the relay; Windows needs WinUSB bound for each model with Zadig.
+
 #### Protocol as we will implement it
 
 "Both" is the vendor-derived code and the capture; "Ours" is this design's own choice;
@@ -6928,7 +7001,7 @@ replay" isn't among them any more: the running gate does it in the first version
 | #301 | F: HardSID native 1 MHz mode | 6 |
 | #302 | F: `$D418` fade at a song end on SID hardware | 3 |
 | #303 | F: Per-profile socket on SID hardware (with #189) | 3 |
-| #304 | F: HardSID UPlay and Uno | 4 |
+| #304 | F: HardSID UPlay and Uno (built blind 2026-10-26, untested) | 7 |
 | #305 | F: USBSID-Pico driver of our own | 10 |
 | #306 | F: Research: exSID and SIDBlaster output | 4 |
 | #315 | F: Several HardSID units at once; one unit driven by two ticked entries (mirroring) | 5 |
@@ -8367,8 +8440,8 @@ the user was away; each line is the assistant's choice.
     test (#302).
   - Windows and Linux later (p2, #314); those tasks stay `verifying` until a machine
     with the 4U is at hand.
-  - UPlay, Uno, USBSID-Pico and exSID not now (#304, #305, #306); PIDs 0x8581 and
-    0x8582 are reported as "not supported yet".
+  - USBSID-Pico and exSID not now (#305, #306). The UPlay and the Uno were built blind
+    on 2026-10-26 (#304, user decision), untested until someone with a unit reports.
   - The Settings checkbox question is gone: a HardSID is an entry in the device list
     (user decision, 2026-10-10).
 - The SID-out service (#262, §7.3 "The service as built") **[PROPOSED]**: it starts with
@@ -8448,8 +8521,8 @@ the user was away; each line is the assistant's choice.
   recreates the session once; no port field in the editor yet; the socket Test buttons
   work only on a saved entry.
 - **Telling two units apart**: by USB port location only, since the 4U has no serial
-  string; a unit moved to another port looks new. Several units at once: #315.
-  **[OPEN]**
+  string; a unit moved to another port looks new. Several units at once: #315, with
+  the unit and SID picked per tune (user decision, 2026-10-26). **[OPEN]**
 - **One unit as several entries** ("4U 6581" with only socket 3 set, "4U 8580" with
   only socket 4): allowed in the first version, ticked one at a time, since two entries
   with an empty `port` find the same unit anyway. It compares the chips on any tune.

@@ -961,6 +961,90 @@ TEST_CASE("sidout: scheduler: a Sync with another model plans the sockets again,
     CHECK(valuesOf(rig->device.ops, 1, regVolume) == std::vector<std::uint8_t>{snapshotVolume});
 }
 
+// A UPlay (#304): two sockets, one connected at a time by a relay switch that takes the
+// unit's time and leaves the chip reset.
+std::vector<std::uint8_t> connectsOf(const std::vector<DeviceOp>& ops)
+{
+    std::vector<std::uint8_t> sockets;
+    for (const DeviceOp& op : ops) {
+        if (op.control && op.reg == SimDevice::connectCommand) {
+            sockets.push_back(op.value);
+        }
+    }
+    return sockets;
+}
+
+TEST_CASE("sidout: scheduler: a unit that sounds one socket at a time switches only when the plan moves")
+{
+    auto rig = makeRig();
+    rig->device.sockets = 2;
+    rig->device.live = 1;
+    rig->device.capture = true;
+    sidout::SchedulerConfig config;
+    config.sockets = {SocketChip::Mos6581, SocketChip::Mos8580, SocketChip::NotUsed,
+                      SocketChip::NotUsed};
+    rig->open(config);
+    rig->begin(100'000);
+    rig->run(10 * ms);
+    rig->setRunning(true);
+    rig->run(500 * ms);
+    CHECK(rig->status().plan.sockets[0] == 0);
+    CHECK(connectsOf(rig->device.ops) == std::vector<std::uint8_t>{0});
+    CHECK(rig->status().switches == 1);
+    CHECK(rig->status().state == SchedulerState::Playing);
+    // The tune is heard after the switch: its snapshot went to the reset chip.
+    CHECK(valuesOf(rig->device.ops, 0, regVolume).back() != 0);
+
+    // Another tune on the same socket: no switch.
+    rig->device.ops.clear();
+    rig->begin(static_cast<std::uint64_t>(rig->rendered));
+    rig->run(300 * ms);
+    CHECK(connectsOf(rig->device.ops).empty());
+
+    // The engine switch brought an 8580: the relay moves, and socket 0, which isn't
+    // connected any more, gets nothing after the switch.
+    rig->device.ops.clear();
+    rig->format.models[0] = SidModel::Mos8580;
+    REQUIRE(rig->writer.sync(static_cast<std::uint64_t>(rig->rendered), rig->format,
+                             std::span<const RegisterImage>(rig->images.data(), 1)));
+    rig->run(600 * ms);
+    CHECK(rig->status().plan.sockets[0] == 1);
+    CHECK(connectsOf(rig->device.ops) == std::vector<std::uint8_t>{1});
+    CHECK(rig->status().switches == 2);
+    const auto at = std::find_if(rig->device.ops.begin(), rig->device.ops.end(),
+                                 [](const DeviceOp& op) { return op.control; });
+    REQUIRE(at != rig->device.ops.end());
+    CHECK(std::none_of(at, rig->device.ops.end(),
+                       [](const DeviceOp& op) { return op.write && !op.control && op.socket == 0; }));
+    CHECK(valuesOf(rig->device.ops, 1, regVolume).back() == snapshotVolume);
+    CHECK(rig->status().state == SchedulerState::Playing);
+}
+
+TEST_CASE("sidout: scheduler: a 2SID tune on a unit that sounds one SID at a time plays nothing")
+{
+    auto rig = makeRig();
+    rig->device.sockets = 2;
+    rig->device.live = 1;
+    rig->device.capture = true;
+    sidout::SchedulerConfig config;
+    config.sockets = {SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::NotUsed,
+                      SocketChip::NotUsed};
+    rig->open(config);
+    rig->format.chips = 2;
+    rig->format.models[1] = SidModel::Mos6581;
+    rig->images[1] = snapshotImage();
+    rig->begin(100'000);
+    rig->run(10 * ms);
+    rig->setRunning(true);
+    rig->run(300 * ms);
+    CHECK(rig->status().plan.tooMany);
+    CHECK_FALSE(rig->status().plan.plays());
+    CHECK(rig->status().plan.dropped == 2);
+    CHECK(connectsOf(rig->device.ops).empty());
+    CHECK(valuesOf(rig->device.ops, 0, regVolume).empty());
+    CHECK(valuesOf(rig->device.ops, 1, regVolume).empty());
+}
+
 TEST_CASE("sidout: scheduler: records before any Begin, and of an epoch whose Begin was lost")
 {
     auto rig = makeRig();

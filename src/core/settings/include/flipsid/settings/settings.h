@@ -81,8 +81,9 @@ struct UltimateDeviceSettings {
 };
 
 // A USB SID device the user added (DESIGN §7.3): hardware that flipSID feeds with the
-// tune's register writes. Only the HardSID 4U for now.
-enum class UsbSidKind : std::uint8_t { HardSid4U };
+// tune's register writes. The HardSID USB family; the UPlay and the Uno since #304.
+enum class UsbSidKind : std::uint8_t { HardSid4U, HardSidUPlay, HardSidUno };
+inline constexpr std::size_t usbSidKinds = 3;
 // What the user says a socket holds; nothing can detect it.
 enum class UsbSidChip : std::uint8_t { None, Mos6581, Mos8580 };
 // Corrected: the frequency registers are scaled for the unit's 1 MHz clock. Raw: the
@@ -90,6 +91,23 @@ enum class UsbSidChip : std::uint8_t { None, Mos6581, Mos8580 };
 enum class UsbSidPitch : std::uint8_t { Corrected, Raw };
 
 inline constexpr std::size_t usbSidSockets = 4;
+
+// The sockets a kind has: 4, 2 (a UPlay: one sounds at a time) or 1. An entry's arrays
+// keep all four, the ones past these "none".
+constexpr std::size_t usbSidSocketCount(UsbSidKind kind) noexcept
+{
+    return kind == UsbSidKind::HardSid4U ? 4 : kind == UsbSidKind::HardSidUPlay ? 2 : 1;
+}
+// The sockets that sound at the same time: a UPlay's relay connects one of its two, so
+// it and the Uno play only 1SID tunes.
+constexpr std::size_t usbSidLiveSockets(UsbSidKind kind) noexcept
+{
+    return kind == UsbSidKind::HardSid4U ? 4 : 1;
+}
+// The kind's name in the file ("hardsid4u"), which the HardSID provider also goes by, and
+// what the UI calls it ("HardSID 4U").
+std::string_view usbSidKindKey(UsbSidKind kind) noexcept;
+std::string_view usbSidKindLabel(UsbSidKind kind) noexcept;
 
 // The SID installed in a socket, as the user knows it (user decision, 2026-10-11): a name
 // such as "R4AR 3789", and an id that stays the chip's own through renames and a move to

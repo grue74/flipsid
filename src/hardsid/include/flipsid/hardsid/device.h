@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
-// A HardSID 4U over a UsbTransport (DESIGN §7.3, "Protocol as we will implement it"): the
-// open sequence, the status read, package submission under the fill rule, the
-// partial-send rule, the abort and the mode block. It decides nothing about timing: the
+// A HardSID 4U (or, untested, a UPlay or a Uno: setModel()) over a UsbTransport (DESIGN
+// §7.3, "Protocol as we will implement it"): the open sequence, the status read, package
+// submission under the fill rule, the partial-send rule, the abort and the mode block. It decides nothing about timing: the
 // scheduler (later, in core/sidout) hands it device ops and asks where the unit is.
 //
 // Every call is bounded: a transfer by 250 ms, a poll loop by 500 ms. One thread uses a
@@ -143,6 +143,11 @@ public:
     HardSidDevice(const HardSidDevice&) = delete;
     HardSidDevice& operator=(const HardSidDevice&) = delete;
 
+    // Which of the family it is (#304): how SID writes are encoded, and a Uno's power at
+    // the open. Set before open(); the 4U by default.
+    void setModel(Model model) noexcept { model_ = model; }
+    Model model() const noexcept { return model_; }
+
     // --- The open sequence, as one call and as its steps --------------------------------
 
     // Opens the unit, reads the configuration and sets it to 1 only if it isn't, and
@@ -243,6 +248,9 @@ public:
 
     // --- State ---------------------------------------------------------------------------
 
+    // A UPlay or a Uno: queues its power-off (muted, then 5 V off) and sends it, without
+    // waiting for the unit. Nothing on a 4U, or on a device that isn't Ready.
+    void powerOff() noexcept;
     // Releases the interface and closes the unit. Forgets what was unsent.
     void close() noexcept;
 
@@ -293,6 +301,7 @@ private:
 
     UsbTransport& transport_;
     DeviceClock& clock_;
+    Model model_ = Model::FourU;
     DeviceState state_ = DeviceState::Closed;
     DeviceFailure failure_ = DeviceFailure::None;
     UsbResult lastUsb_ = UsbResult::Ok;

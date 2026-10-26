@@ -136,6 +136,7 @@ void Scheduler::deviceOpened(std::int64_t nowNs)
     }
     known_.fill(allRegisters);
     inFlight_.fill(false);
+    connected_ = noSocket;
     chipsReset_ = true;
     everReset_ = true;
     lastResetNs_ = nowNs;
@@ -394,6 +395,7 @@ void Scheduler::startEpoch(const Marker& marker)
     rendered_ = static_cast<std::int64_t>(marker.cycle);
 
     plan_ = makePlan();
+    connectPlannedSocket();
     muteUnplayedSockets();
 
     // clockMilliHz is rounded; the adapter wants the exact rational, so the nearer clock.
@@ -410,12 +412,44 @@ void Scheduler::startEpoch(const Marker& marker)
 
 SocketPlan Scheduler::makePlan() const noexcept
 {
+    if (format_.chips > device_.liveSockets()) {
+        SocketPlan none;
+        none.dropped = format_.chips;
+        none.tooMany = true;
+        return none;
+    }
     SocketChips usable = config_.sockets;
     for (unsigned socket = device_.socketCount(); socket < maxSockets; ++socket) {
         usable[socket] = SocketChip::NotUsed;
     }
     return planSockets(std::span<const SidModel>(format_.models.data(), format_.chips), usable,
                        config_.playOn, config_.defaults);
+}
+
+// The switch power-cycles the chip, so its registers are 0 afterwards, as after a reset.
+// It goes behind the silence the halt queued, and the tune's start behind it: prime()
+// counts what is queued.
+void Scheduler::connectPlannedSocket()
+{
+    if (device_.liveSockets() >= device_.socketCount() || plan_.placed == 0) {
+        return;
+    }
+    const std::uint8_t socket = plan_.sockets[0];
+    if (socket == connected_ || socket >= maxSockets) {
+        return;
+    }
+    std::array<DeviceOp, maxConnectOps> ops{};
+    const std::size_t count = device_.connectOps(socket, ops);
+    if (count == 0 || outboxRoom() < count) {
+        return;
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        pushOp(ops[i]);
+    }
+    connected_ = socket;
+    chip_[socket].fill(0);
+    known_[socket] = allRegisters;
+    ++status_.switches;
 }
 
 // A socket the tune left (another "Play on", another model) keeps its volume register, and
@@ -586,8 +620,12 @@ void Scheduler::halt()
 
 bool Scheduler::socketSet(unsigned socket) const noexcept
 {
+    // On a unit that sounds one socket at a time every write reaches the connected chip,
+    // whatever its socket says: the others aren't there to silence or reset.
+    const bool connected = connected_ == noSocket || device_.liveSockets() >= device_.socketCount()
+                           || socket == connected_;
     return socket < maxSockets && socket < device_.socketCount()
-           && config_.sockets[socket] != SocketChip::NotUsed;
+           && config_.sockets[socket] != SocketChip::NotUsed && connected;
 }
 
 SocketState Scheduler::socketState(std::uint8_t socket) const noexcept

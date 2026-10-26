@@ -1669,7 +1669,7 @@ const char* nameOf(const UltimateDeviceSettings& device)
 
 const char* nameOf(const UsbSidDeviceSettings& device)
 {
-    return device.name.empty() ? "HardSID 4U" : device.name.c_str();
+    return device.name.empty() ? usbSidKindLabel(device.kind).data() : device.name.c_str();
 }
 
 // The device list's rows in order: the Ultimates, then the USB SID devices.
@@ -1721,9 +1721,10 @@ std::string trimmed(const char* text)
 
 } // namespace
 
-void MainWindow::addUsbSidDevice()
+void MainWindow::addUsbSidDevice(UsbSidKind kind)
 {
     usbSidEdit_ = UsbSidDeviceSettings{};
+    usbSidEdit_->kind = kind;
     usbSidEditIsNew_ = true;
     usbSidEditOpen_ = true;
 }
@@ -1745,7 +1746,7 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
     if (count == 0) {
         textWrapped("Plays the tunes on real hardware as well as here: on a C64 with a 1541 "
                     "Ultimate-II+ or on an Ultimate 64 over the network, or on the SID chips "
-                    "of a HardSID 4U over USB.");
+                    "of a HardSID 4U, UPlay or Uno over USB.");
     }
 
     // A row just added is the selected one, as soon as the list has it.
@@ -1883,7 +1884,7 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
         ImGui::OpenPopup("##addDevice");
     }
     itemTooltip("Add an output device: a 1541 Ultimate-II(+/+L) or an Ultimate 64 by its "
-                "network address, or a HardSID 4U on USB.");
+                "network address, or a HardSID 4U, UPlay or Uno on USB.");
     if (ImGui::BeginPopup("##addDevice")) {
         if (ImGui::MenuItem("Ultimate (network)...")) {
             ultimateEdit_ = UltimateDeviceSettings{};
@@ -1893,9 +1894,19 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
         itemTooltip("A 1541 Ultimate-II(+/+L) or an Ultimate 64: it plays the tune itself, on "
                     "the C64.");
         if (ImGui::MenuItem("HardSID 4U (USB)...")) {
-            addUsbSidDevice();
+            addUsbSidDevice(UsbSidKind::HardSid4U);
         }
-        itemTooltip("A HardSID 4U: flipSID sends it the tune's SID register writes.");
+        itemTooltip("A HardSID 4U: four SIDs. flipSID sends it the tune's SID register writes.");
+        if (ImGui::MenuItem("HardSID UPlay (USB)...")) {
+            addUsbSidDevice(UsbSidKind::HardSidUPlay);
+        }
+        itemTooltip("A HardSID UPlay: two SIDs, one sounding at a time. Untested: nobody with "
+                    "flipSID has one yet, so please report how it goes.");
+        if (ImGui::MenuItem("HardSID Uno (USB)...")) {
+            addUsbSidDevice(UsbSidKind::HardSidUno);
+        }
+        itemTooltip("A HardSID Uno: one SID. Untested: nobody with flipSID has one yet, so "
+                    "please report how it goes.");
         ImGui::EndPopup();
     }
     drawUltimateEditor(output, commands);
@@ -2221,14 +2232,19 @@ void MainWindow::drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth)
     // In UsbSidChip's order.
     const char* chipNames[] = {"Not used", "6581", "8580"};
     const float combo = ImGui::GetFontSize() * 9.5f; // "8580 (Socket 4)" and the arrow
-    if (ImGui::BeginTable("usbSidDefaults", 4, ImGuiTableFlags_SizingFixedFit)) {
+    // A unit that sounds one SID at a time has no 2SID or 3SID tunes to choose for.
+    const int sids = static_cast<int>(std::min<std::size_t>(usbSidLiveSockets(edit.kind), 3));
+    if (ImGui::BeginTable("usbSidDefaults", 1 + sids, ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableNextRow();
-        for (int column = 1; column < 4; ++column) {
+        for (int column = 1; column <= sids; ++column) {
             ImGui::TableSetColumnIndex(column);
             ImGui::TextDisabled("SID %d", column);
         }
         for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
             const auto kind = static_cast<UsbSidDefaultCase>(which);
+            if (usbSidDefaultCount(kind) > static_cast<std::size_t>(sids)) {
+                continue;
+            }
             const std::string label(usbSidDefaultLabel(kind));
             UsbSidDefault& chosen = edit.defaults[which];
             ImGui::PushID(static_cast<int>(which));
@@ -2253,7 +2269,7 @@ void MainWindow::drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth)
                     if (ImGui::Selectable("Automatic", chosen[sid].empty())) {
                         chosen[sid].clear();
                     }
-                    for (std::size_t socket = 0; socket < edit.sockets.size(); ++socket) {
+                    for (std::size_t socket = 0; socket < usbSidSocketCount(edit.kind); ++socket) {
                         // A SID plays one of the tune's SIDs: one that another column of
                         // this row has isn't offered.
                         bool taken = false;
@@ -2344,12 +2360,15 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
             ImGui::SetKeyboardFocusHere();
         }
         ImGui::SetNextItemWidth(field);
-        ImGui::InputTextWithHint("##name", "e.g. 4U 6581", usbSidName_.data(), usbSidName_.size());
+        const char* nameHint = edit.kind == UsbSidKind::HardSidUPlay ? "e.g. UPlay"
+                               : edit.kind == UsbSidKind::HardSidUno  ? "e.g. Uno 8580"
+                                                                      : "e.g. 4U 6581";
+        ImGui::InputTextWithHint("##name", nameHint, usbSidName_.data(), usbSidName_.size());
         itemTooltip("What the device list calls it. One unit can have several entries, each "
                     "with its own sockets set, to switch between its chips.");
         // In UsbSidChip's order.
         const char* chipNames[] = {"Not used", "6581", "8580"};
-        for (std::size_t socket = 0; socket < edit.sockets.size(); ++socket) {
+        for (std::size_t socket = 0; socket < usbSidSocketCount(edit.kind); ++socket) {
             ImGui::PushID(static_cast<int>(socket));
             char label[16];
             std::snprintf(label, sizeof(label), "Socket %zu", socket + 1);
@@ -2489,6 +2508,13 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
     }
     if (std::ranges::all_of(edit.sockets, [](UsbSidChip chip) { return chip == UsbSidChip::None; })) {
         note(dim, "With no socket set the device can't play.");
+    }
+    if (edit.kind == UsbSidKind::HardSidUPlay) {
+        note(dim, "One SID sounds at a time: a relay connects it. Moving to the other socket "
+                  "takes about a quarter of a second and resets that chip. 2SID and 3SID "
+                  "tunes are skipped.");
+    } else if (edit.kind == UsbSidKind::HardSidUno) {
+        note(dim, "2SID and 3SID tunes are skipped.");
     }
     ImGui::PopTextWrapPos();
     drawUsbSidDefaults(edit, field * 1.5f);

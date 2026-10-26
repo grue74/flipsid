@@ -586,11 +586,8 @@ void App::updateUltimate(const PlayerSnapshot& s)
     }
 }
 
-void App::skipForUltimate(const PlayerSnapshot& s, const ultimate::DeviceStatus& device)
+std::string App::skippedTuneText(const PlayerSnapshot& s)
 {
-    ultimateSent_.holding = false;
-    ++ultimateSkips_;
-
     std::string tune = s.tune->title;
     if (tune.empty()) {
         const std::size_t slash = s.tune->path.find_last_of("/\\");
@@ -601,6 +598,42 @@ void App::skipForUltimate(const PlayerSnapshot& s, const ultimate::DeviceStatus&
     } else {
         tune += "\"";
     }
+    return "\"" + tune;
+}
+
+// Like the Next button: by the play order, shuffled or not, and on past a Repeat One.
+std::optional<std::size_t> App::skipTarget(const PlayerSnapshot& s, std::size_t& skips,
+                                           const std::string& on)
+{
+    std::optional<std::size_t> to;
+    const auto playlist = playlistOf(playingPlaylist_);
+    if (playingList_ == ui::PlayList::Playlist && playingEntry_ && playlist &&
+        !settings_.playModes.stopAfterCurrent) {
+        if (skips < playlist->entries.size()) {
+            to = playOrder_.skip(*playingEntry_, 1, settings_.playModes.repeat);
+            // Past the same tune's other entries (its subtunes): none of them plays either.
+            while (to && *to < playlist->entries.size() &&
+                   playlist->entries[*to].md5.hex() == s.tune->md5 &&
+                   ++skips < playlist->entries.size()) {
+                to = playOrder_.skip(*to, 1, settings_.playModes.repeat);
+            }
+            if (skips >= playlist->entries.size()) {
+                to.reset();
+            }
+        }
+        if (!to && skips >= playlist->entries.size()) {
+            logInfo("skip: nothing in the playlist plays on %s; stopping", on.c_str());
+        }
+    }
+    return to;
+}
+
+void App::skipForUltimate(const PlayerSnapshot& s, const ultimate::DeviceStatus& device)
+{
+    ultimateSent_.holding = false;
+    ++ultimateSkips_;
+
+    const std::string tune = skippedTuneText(s);
     const std::string on = deviceName(device.id);
     // Short enough for the status bar; the device's own message has the details.
     std::string why;
@@ -616,28 +649,8 @@ void App::skipForUltimate(const PlayerSnapshot& s, const ultimate::DeviceStatus&
                    : " crashes on tunes that reach $FF00 (an Ultimate bug)";
     }
 
-    // Like the Next button: by the play order, shuffled or not, and on past a Repeat One.
-    std::optional<std::size_t> to;
-    const auto playlist = playlistOf(playingPlaylist_);
-    if (playingList_ == ui::PlayList::Playlist && playingEntry_ && playlist &&
-        !settings_.playModes.stopAfterCurrent) {
-        if (ultimateSkips_ < playlist->entries.size()) {
-            to = playOrder_.skip(*playingEntry_, 1, settings_.playModes.repeat);
-            // Past the same tune's other entries (its subtunes): none of them plays either.
-            while (to && *to < playlist->entries.size() &&
-                   playlist->entries[*to].md5.hex() == s.tune->md5 &&
-                   ++ultimateSkips_ < playlist->entries.size()) {
-                to = playOrder_.skip(*to, 1, settings_.playModes.repeat);
-            }
-            if (ultimateSkips_ >= playlist->entries.size()) {
-                to.reset();
-            }
-        }
-        if (!to && ultimateSkips_ >= playlist->entries.size()) {
-            logInfo("ultimate: nothing in the playlist plays on %s; stopping", on.c_str());
-        }
-    }
-    const std::string text = "Skipped \"" + tune + ": " + why;
+    std::optional<std::size_t> to = skipTarget(s, ultimateSkips_, on);
+    const std::string text = "Skipped " + tune + ": " + why;
     logInfo("ultimate: %s", text.c_str());
     std::string shown = text;
     if (to) {

@@ -151,6 +151,21 @@ void HardSidDevice::forgetQueue() noexcept
     position_ = stats_.cyclesSent;
 }
 
+void HardSidDevice::powerOff() noexcept
+{
+    if (model_ == Model::FourU || state_ != DeviceState::Ready) {
+        return;
+    }
+    // Behind whatever is queued (the silence of a shutdown), and not waited for: the unit
+    // carries it out after the close.
+    std::array<sidout::DeviceOp, maxControlOps> ops{};
+    const std::size_t count = powerOffOps(ops);
+    const SubmitResult sent = submit(std::span<const sidout::DeviceOp>(ops.data(), count));
+    if (sent.result == DeviceResult::Ok) {
+        flush();
+    }
+}
+
 void HardSidDevice::close() noexcept
 {
     if (isOpen()) {
@@ -250,7 +265,7 @@ DeviceResult HardSidDevice::open(const OpenParams& params)
     if (result != DeviceResult::Ok) {
         return result;
     }
-    encoder_ = PackageEncoder(params.shape);
+    encoder_ = PackageEncoder(params.shape, model_);
     reckonGuard_ = params.reckonGuard;
 
     // A lone timeout leaves a device open elsewhere; an open sequence that didn't get
@@ -293,8 +308,16 @@ DeviceResult HardSidDevice::open(const OpenParams& params)
     if (count == 0) {
         return DeviceResult::Ok;
     }
-    const sidout::OpSequence reset = sidout::resetSequence(
+    const sidout::OpSequence resetOps = sidout::resetSequence(
         std::span<const sidout::SocketState>(sockets.data(), count), sidout::VolumeRegister::Zero);
+    // A Uno's chip has no power until it is switched on (#304); the hardware reset that
+    // comes with it zeroes the registers, and the reset sequence silences them anyway.
+    std::array<sidout::DeviceOp, maxControlOps + sidout::maxSequenceOps> all{};
+    std::size_t total = model_ == Model::Uno ? powerOnOps(std::span(all).first<maxControlOps>()) : 0;
+    for (const sidout::DeviceOp& op : resetOps) {
+        all[total++] = op;
+    }
+    const std::span<const sidout::DeviceOp> reset(all.data(), total);
 
     // One or two packages into a unit that holds nothing but the abort's or the mode
     // block's own slot: Busy isn't expected, and is waited out only as long as any other
@@ -306,8 +329,8 @@ DeviceResult HardSidDevice::open(const OpenParams& params)
         // Busy or a lone timeout there must be tried again like one in submit(). With one
         // to three sockets the whole reset is that one flush.
         result = DeviceResult::Ok;
-        if (offset < reset.size) {
-            const SubmitResult sent = submit(reset.span().subspan(offset));
+        if (offset < reset.size()) {
+            const SubmitResult sent = submit(reset.subspan(offset));
             offset += sent.accepted;
             result = sent.result;
         }

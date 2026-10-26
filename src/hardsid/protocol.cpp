@@ -40,7 +40,10 @@ constexpr std::uint16_t le16(std::span<const std::uint8_t> bytes, std::size_t at
 
 } // namespace
 
-PackageEncoder::PackageEncoder(PackageShape shape) noexcept : shape_(shape), nextShape_(shape) {}
+PackageEncoder::PackageEncoder(PackageShape shape, Model model) noexcept
+    : shape_(shape), nextShape_(shape), model_(model)
+{
+}
 
 void PackageEncoder::setShape(PackageShape shape) noexcept
 {
@@ -146,10 +149,11 @@ bool PackageEncoder::add(const sidout::DeviceOp& op) noexcept
     }
     carry_ = delay;
     if (op.write) {
-        if (sidout::isValid(op)) {
+        if (op.control ? model_ != Model::FourU
+                       : sidout::isValid(op) && op.socket < socketCount(model_)) {
             hasHeldWrite_ = true;
             heldData_ = op.value;
-            heldCommand_ = writeCommand(op.socket, op.reg);
+            heldCommand_ = op.control ? op.reg : writeCommand(model_, op.socket, op.reg);
         } else {
             ++rejected_;
         }
@@ -308,6 +312,66 @@ std::optional<Status> parseStatus(std::span<const std::uint8_t> bytes) noexcept
     status.circBuffCursor = le16(bytes, statusOffsetCircBuffCursor);
     status.sysMode = le16(bytes, statusOffsetSysMode);
     return status;
+}
+
+// --- The UPlay's and the Uno's control words ---------------------------------------------
+//
+// The reference's sequences, word for word. Its first "wait 4" is no real wait but an
+// opening delay word, as our prime's throwaway one is.
+
+namespace {
+
+using sidout::controlOp;
+using sidout::delayOp;
+
+constexpr std::uint8_t powerWord(bool off, bool resetReleased, bool muted) noexcept
+{
+    return static_cast<std::uint8_t>((off ? powerOffBit : 0) | (resetReleased ? resetReleasedBit : 0)
+                                     | (muted ? muteBit : 0));
+}
+
+// 5 V on with the reset held, then the reset let go and the output unmuted, and the
+// reference's "security" wait of 10 cycles.
+std::size_t appendPowerOn(std::span<sidout::DeviceOp, maxControlOps> out, std::size_t count,
+                          std::uint32_t lead) noexcept
+{
+    out[count++] = controlOp(lead, commandPower, powerWord(false, false, true));
+    out[count++] = controlOp(powerSettleCycles, commandPower, powerWord(false, true, false));
+    out[count++] = delayOp(10);
+    return count;
+}
+
+} // namespace
+
+std::size_t powerOnOps(std::span<sidout::DeviceOp, maxControlOps> out) noexcept
+{
+    out[0] = delayOp(minDelay);
+    return appendPowerOn(out, 1, powerLeadCycles);
+}
+
+std::size_t powerOffOps(std::span<sidout::DeviceOp, maxControlOps> out) noexcept
+{
+    out[0] = controlOp(powerLeadCycles, commandPower, powerWord(false, true, true));
+    out[1] = controlOp(powerSettleCycles, commandPower, powerWord(true, true, true));
+    return 2;
+}
+
+std::size_t relayOps(std::uint8_t socket, std::span<sidout::DeviceOp, maxControlOps> out) noexcept
+{
+    if (socket > 1) {
+        return 0;
+    }
+    std::size_t count = 0;
+    out[count++] = delayOp(minDelay);
+    out[count++] = controlOp(0, commandPower, powerWord(false, true, true));
+    out[count++] = controlOp(powerSettleCycles, commandPower, powerWord(true, true, true));
+    out[count++] = controlOp(relaySettleCycles, socket == 0 ? commandRelaySid1 : commandRelaySid2, 0);
+    out[count++] = controlOp(relaySettleCycles, commandRelayRelease, 0);
+    count = appendPowerOn(out, count, relaySettleCycles);
+    // What is left of the interval, so that a second switch can't follow sooner.
+    const std::uint64_t used = sidout::totalDelay(std::span<const sidout::DeviceOp>(out.data(), count));
+    out[count++] = delayOp(static_cast<std::uint32_t>(relayIntervalCycles - used));
+    return count;
 }
 
 } // namespace flipsid::hardsid

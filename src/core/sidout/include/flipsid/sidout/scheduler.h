@@ -125,6 +125,7 @@ struct SchedulerStatus {
     std::uint64_t aborts = 0;
     std::uint64_t silences = 0;
     std::uint64_t resets = 0;
+    std::uint64_t switches = 0;        // sockets connected by SidDevice::connectOps() (a UPlay's relay)
     std::uint64_t resetsSkipped = 0;   // requests the rate limit or a start took
     std::uint64_t primes = 0;
     std::uint64_t busy = 0;            // device calls that found no room
@@ -186,6 +187,8 @@ private:
     void startEpoch(const Marker& marker);
     SocketPlan makePlan() const noexcept;
     void muteUnplayedSockets();
+    // A unit that sounds one socket at a time gets the one the plan uses connected.
+    void connectPlannedSocket();
     void syncEpoch(const Marker& marker);
     bool isNewer(std::uint32_t epoch) const noexcept;
     bool accepts(std::uint32_t epoch) const noexcept;
@@ -268,6 +271,9 @@ private:
     // --- reset requests ---
     std::uint32_t resetSeen_ = 0;
     bool resetPending_ = false;
+    // The socket a unit that sounds one at a time has connected (SidDevice::liveSockets());
+    // noSocket when that isn't known, as after an open.
+    std::uint8_t connected_ = noSocket;
     bool chipsReset_ = false;  // reset, and nothing of a tune written since
     bool everReset_ = false;
     std::int64_t lastResetNs_ = 0;

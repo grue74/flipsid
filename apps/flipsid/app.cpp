@@ -1390,9 +1390,12 @@ void App::runDebugAction()
             device.active = action == "usbsid:on";
         }
         commands.usbSidDevices = std::move(devices);
-    } else if (action == "usbsid:new") {
+    } else if (action == "usbsid:new" || action == "usbsid:new:uplay" || action == "usbsid:new:uno") {
+        // The editor of a new entry of that model (#304).
         mainWindow_.showOutputPanel();
-        mainWindow_.addUsbSidDevice();
+        mainWindow_.addUsbSidDevice(action == "usbsid:new:uplay" ? UsbSidKind::HardSidUPlay
+                                    : action == "usbsid:new:uno" ? UsbSidKind::HardSidUno
+                                                                 : UsbSidKind::HardSid4U);
     } else if (action.starts_with("usbsid:pitch:") || action.starts_with("usbsid:ppm:") ||
                action == "usbsid:use") {
         // The first entry's pitch option and clock offset, as the editor's Save sets them;

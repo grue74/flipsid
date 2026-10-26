@@ -152,7 +152,7 @@ struct UsbDeviceInfo {
 
 // "HardSID 4U", "HardSID UPlay", "HardSID Uno", or nullptr for another product id.
 const char* productName(std::uint16_t productId) noexcept;
-// Only the 4U is driven; the other two are recognised and reported.
+// One of the family's three models (#304).
 bool isSupportedProduct(std::uint16_t productId) noexcept;
 
 // --- The host ---------------------------------------------------------------------------

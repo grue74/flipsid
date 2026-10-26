@@ -26,11 +26,15 @@ public:
     {
     }
 
-    // A 4U's. The UPlay and the Uno have fewer; they aren't supported yet.
-    unsigned socketCount() const noexcept override { return sidout::maxSockets; }
+    unsigned socketCount() const noexcept override { return hardsid::socketCount(device_.model()); }
+    unsigned liveSockets() const noexcept override { return liveSocketCount(device_.model()); }
+    // A UPlay's relay switch (relayOps()).
+    std::size_t connectOps(std::uint8_t socket,
+                           std::span<sidout::DeviceOp, sidout::maxConnectOps> out) const noexcept override;
 
     DeviceResult open(const sidout::SocketMask& sockets) override;
-    void close() noexcept override { device_.close(); }
+    // A UPlay or a Uno is switched off first (powerOff()).
+    void close() noexcept override;
     bool ready() const noexcept override { return device_.state() == DeviceState::Ready; }
 
     SubmitResult submit(std::span<const sidout::DeviceOp> ops) override { return device_.submit(ops); }

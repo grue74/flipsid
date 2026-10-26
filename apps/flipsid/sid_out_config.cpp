@@ -9,7 +9,7 @@ namespace flipsid {
 
 std::string usbSidDisplayName(const UsbSidDeviceSettings& device)
 {
-    return device.name.empty() ? std::string("HardSID 4U") : device.name;
+    return device.name.empty() ? std::string(usbSidKindLabel(device.kind)) : device.name;
 }
 
 sidout::SidOutConfig sidOutConfigOf(const UsbSidDeviceSettings& device)
@@ -19,6 +19,7 @@ sidout::SidOutConfig sidOutConfigOf(const UsbSidDeviceSettings& device)
     config.id = device.id;
     config.name = usbSidDisplayName(device);
     config.port = device.port;
+    config.model = std::string(usbSidKindKey(device.kind));
     for (std::size_t socket = 0; socket < device.sockets.size(); ++socket) {
         const UsbSidChip chip = device.sockets[socket];
         config.scheduler.sockets[socket] = chip == UsbSidChip::Mos6581   ? sidout::SocketChip::Mos6581
@@ -29,7 +30,8 @@ sidout::SidOutConfig sidOutConfigOf(const UsbSidDeviceSettings& device)
     const int ppm = std::clamp(device.clockPpm, -maxUsbSidClockPpm, maxUsbSidClockPpm);
     config.scheduler.deviceHz = sidout::defaultDeviceHz * (1.0 + ppm / 1e6);
     // An entry's "Play on" (#333): the socket the tune's first SID plays on.
-    config.scheduler.playOn = device.playOn <= usbSidSockets ? device.playOn : std::uint8_t{0};
+    config.scheduler.playOn =
+        device.playOn <= usbSidSocketCount(device.kind) ? device.playOn : std::uint8_t{0};
     // Its defaults (#334), each as sockets: only one that can play as it stands.
     for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
         const auto kind = static_cast<UsbSidDefaultCase>(which);
@@ -55,7 +57,7 @@ SidOutChoice chooseSidOut(const std::vector<UsbSidDeviceSettings>& devices)
 {
     SidOutChoice choice;
     for (const UsbSidDeviceSettings& device : devices) {
-        if (!device.active || device.kind != UsbSidKind::HardSid4U) {
+        if (!device.active) {
             continue;
         }
         if (!choice.config.active) {
