@@ -2281,7 +2281,7 @@ void MainWindow::drawSidChipDefaults(const OutputView& output, Commands& command
         return std::ranges::find_if(fitted, [&](const Fitted& f) { return f.sid->id == id; });
     };
     const float font = ImGui::GetFontSize();
-    const float combo = font * 13.0f;
+    const float combo = font * 12.0f;
     std::vector<std::string> notes;
     if (ImGui::BeginTable("sidChipDefaults", 4, ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableNextRow();
@@ -2378,7 +2378,8 @@ void MainWindow::drawSidChips(const OutputView& output, Commands& commands)
         return;
     }
     const float font = ImGui::GetFontSize();
-    ImGui::SetNextWindowSize(ImVec2(font * 46.0f, font * 24.0f), ImGuiCond_FirstUseEver);
+    // Room for a unit's four SIDs, a few spares and the Defaults table under them.
+    ImGui::SetNextWindowSize(ImVec2(font * 52.0f, font * 38.0f), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("SID Chips", &showSidChips_)) {
         ImGui::End();
         return;
