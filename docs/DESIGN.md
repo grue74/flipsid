@@ -3860,10 +3860,11 @@ Keys **[PROPOSED]**:
   isn't followed. Browser Follows Playback (`ui.browserFollowsPlayback`, default off)
   does the same for each tune that starts playing (HVSC's copy). **Cmd/Ctrl+B** shows the
   selected tune in the Browser and brings it to the front (Show ▸ In Browser has it too);
-  pressed in the Browser, it goes back to Search, selecting the same tune when its results
-  have it (user decision 2026-10-25; `MainWindow::toggleBrowserSearch()`, debug action
-  `togglebrowser`). Going back to where the jump came from instead (a playlist tab, else
-  Search) is #411 **[PROPOSED]**, undecided.
+  pressed in the Browser, it goes back to the playlist or Search, whichever had the keys
+  last (#411, user decision 2026-10-26; Search when neither has yet): the playlist at the
+  row it had (the cursor, as Tab gives it the keys), Search selecting the same tune when
+  its results have it (user decision 2026-10-25; `MainWindow::toggleBrowserSearch()`,
+  debug actions `togglebrowser` and `playlistfocus`).
   A "more by this composer" item wasn't added: the Show menu has it; the menus are to be
   rethought later. `BrowserPanel::follow()`; debug action `browserfront`.
 - It shows scan progress, problems, "from Songlengths.md5 only", and a first-run hint with

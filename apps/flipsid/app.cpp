@@ -1533,6 +1533,10 @@ void App::runDebugAction()
     } else if (action == "textoff") {
         SDL_StopTextInput(window_); // what broke typing for the user, whatever did it
         scheduler_.requestFrame();
+    } else if (action == "playlistfocus") {
+        // The keys to the playlist's list, as Tab does, at the row it had.
+        mainWindow_.playlistPanel().focusList();
+        scheduler_.requestFrame();
     } else if (action == "playlistfilter") {
         mainWindow_.playlistPanel().focusFilter();
         scheduler_.requestFrame();

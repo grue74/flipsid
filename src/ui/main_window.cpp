@@ -516,7 +516,10 @@ void MainWindow::toggleBrowserSearch(const LibraryView& library)
     const ImGuiWindow* nav = ImGui::GetCurrentContext()->NavWindow;
     const bool inBrowser = nav != nullptr && std::strcmp(nav->RootWindow->Name, browserPanelName) == 0;
     const auto tune = selection_.selected() ? findSelectedTune(*library.index, *selection_.selected()) : std::nullopt;
-    if (inBrowser) {
+    if (inBrowser && backToPlaylist_) {
+        ImGui::SetWindowFocus(playlistPanelName);
+        playlist_.focusList();
+    } else if (inBrowser) {
         showSearch_ = true;
         search_.showTune(tune ? library.index->tune(*tune).md5 : library::Md5{});
     } else if (tune) {
@@ -587,7 +590,15 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LibraryView
         search_.focus();
     }
     // The selected tune in the Browser, which comes to the front (#407); from the Browser,
-    // back to Search, at the same tune when its results have it (user decision 2026-10-25).
+    // back to the playlist or Search, whichever had the keys last (#411, user decisions
+    // 2026-10-25).
+    if (const ImGuiWindow* nav = ImGui::GetCurrentContext()->NavWindow; nav != nullptr) {
+        if (std::strcmp(nav->RootWindow->Name, playlistPanelName) == 0) {
+            backToPlaylist_ = true;
+        } else if (std::strcmp(nav->RootWindow->Name, searchPanelName) == 0) {
+            backToPlaylist_ = false;
+        }
+    }
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_B, ImGuiInputFlags_RouteGlobal)) {
         toggleBrowserSearch(library);
     }

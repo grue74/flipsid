@@ -367,7 +367,8 @@ class MainWindow {
 public:
     // The display's subtune list, as a click on the subtune number opens it (a debug action).
     // Cmd/Ctrl+B (#407): the selected tune in the Browser, brought to the front; from the
-    // Browser, back to Search at the same tune when its results have it.
+    // Browser, back to where the keys were before it (#411): the playlist, at the entry it
+    // had, or Search, at the same tune when its results have it.
     void toggleBrowserSearch(const LibraryView& library);
     void openSubtuneList() { subtuneListRequested_ = true; }
     // A word under the display's subtune number while that subtune plays (#399): "last"
@@ -517,6 +518,9 @@ private:
     bool showBrowser_ = true;
     bool showTuneInfo_ = true;
     bool showSearch_ = true;
+    // The panel Cmd/Ctrl+B goes back to from the Browser (#411): the last of the two that
+    // had the keys.
+    bool backToPlaylist_ = false;
     // Opened from the View menu or the Engine panel's Advanced section; not part of the
     // default layout, so it floats until docked.
     bool showFilterCurves_ = false;
