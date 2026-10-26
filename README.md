@@ -134,10 +134,19 @@ with `cmake/package_release.cmake` into `build/dist/`:
 | macOS | `release-universal` | `flipSID-<version>-macos-universal.zip` |
 | Linux | `release` | `flipSID-<version>-linux-<arch>.zip` |
 
+**The Linux package for others** comes from `scripts/release-linux.sh` (the same options),
+not from `release.sh` on a desktop distribution: that links against the host's glibc and
+libstdc++, which on a rolling distribution are newer than most users have. It runs
+`release.sh` in a Podman (or Docker) container on Ubuntu 20.04 with GCC 13, libstdc++ and
+libgcc linked statically, so the app needs glibc 2.30 or newer: Ubuntu 20.04, Debian 11
+and anything since. It builds a clone of HEAD (commit first) and puts the zips in
+`build/dist-linux/`.
+
 A build of any commit but the tag `v<version>` gets `-g<commit>` in its name. Beside each
 zip is a `.sha256` file. The zip holds one folder with the app (with
 `themes/` beside it, or inside `flipSID.app`), `README.txt` (from
-[`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `COPYING.txt`, `licenses/`
+[`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `CHANGELOG.txt` (from
+[`CHANGELOG.md`](CHANGELOG.md)), `COPYING.txt`, `licenses/`
 (the shipped libraries' and fonts' licenses, with an index). Until the first public
 release, README.txt opens with a "private preview" notice (`-DPREVIEW=OFF` to the
 packaging script leaves it out).
@@ -152,7 +161,7 @@ beside the app (`flipSID.app.dSYM`, `flipsid.pdb` or `flipsid.debug`), with its 
 to read crash reports from it, and don't hand it out.
 
 A tree with uncommitted changes to tracked files is refused, since the source zip has to
-be the build's own. The Windows and macOS packages have been built and tried; signing,
+be the build's own. The Windows, macOS and Linux packages have been built and tried; signing,
 installers and the CI's use of the script are still to do (DESIGN §2.2, "Release
 packages").
 

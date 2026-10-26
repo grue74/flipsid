@@ -251,6 +251,8 @@ recording feature (§8) will need.
 - Presets: `debug`, `release`, `release-universal` (macOS arm64 + x86_64), `tsan` and
   `asan` (below), and `windows-debug` / `windows-release` (MSVC + Ninja from a developer
   prompt). CMake 3.25+.
+- **The Linux release** is built in a container on Ubuntu 20.04 with GCC 13 and static
+  libstdc++ (`scripts/release-linux.sh`, "Release packages" below): glibc 2.30+.
 - **Toolchain minimums [PROPOSED]**: GCC 10, Clang with libstdc++ 10 or libc++, MSVC 19.29
   (VS 2019 16.10), AppleClang from Xcode 13. A configure-time check stops older ones. Ubuntu
   20.04 builds with its `g++-10` package (checked in Docker, 2026-09). That Linux release
@@ -516,7 +518,22 @@ recording feature (§8) will need.
     `ditto` (as Finder does): sealed, `codesign --verify --deep --strict` passes,
     `--version` runs, the `.dSYM` UUIDs match both slices. The source zip, unpacked,
     built the `release` preset and passed its tests.
-  - Not yet: the Linux package (written, not run), Developer ID signing and notarising,
+  - **Linux, 2026-10-26** (`8ae28b1`): `release.sh` on the user's Garuda (GCC 16, glibc
+    2.44) made a package that needed glibc 2.44 and GLIBCXX_3.4.35, so it ran on rolling
+    distributions only. Hence **`scripts/release-linux.sh`** (user decision: 20.04 with a
+    newer GCC as long as it runs there, else 22.04): Podman (or Docker) builds
+    `scripts/linux-build/Containerfile` (Ubuntu 20.04, GCC 13 from the toolchain PPA,
+    CMake 3.31.6 checked against Kitware's SHA-256 list) and runs
+    `scripts/linux-build/build.sh` in it: a clone of HEAD with the `lib/` clones copied in,
+    `release.sh` with `LDFLAGS="-static-libstdc++ -static-libgcc"`, the zips to
+    `build/dist-linux/`. The result needs GLIBC_2.30 at most and links libc, libm, libdl
+    and libpthread only; the binary is 9,956,160 bytes (the host build's 10,086,384), the
+    zip 4,872,347. `--version` ran in bare Ubuntu 20.04, Debian 11 and Ubuntu 24.04
+    containers, and `--self-test` passed in Ubuntu 20.04 under Xvfb (X11, Mesa 21.2
+    llvmpipe, OpenGL 4.5). 20.04's wayland-scanner (1.18) prints "validity error" lines for
+    SDL's newer protocol files; they don't stop the build. aarch64: the image would take
+    Kitware's aarch64 CMake, not tried.
+  - Not yet: Developer ID signing and notarising,
     an installer, a DMG or AppImage, and the CI using the script (its `dist/` lacks
     `roms/` and `themes/`).
   Already in M1:

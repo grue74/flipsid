@@ -13,7 +13,8 @@
 # The preset and the package's platform name:
 #   Windows   windows-release     windows-x64      (MSVC, /MT: no runtime DLLs)
 #   macOS     release-universal   macos-universal  (arm64 and x86_64)
-#   Linux     release             linux-<arch>     (uname -m)
+#   Linux     release             linux-<arch>     (uname -m); for a package others can
+#             run, scripts/release-linux.sh runs this in an Ubuntu 20.04 container
 #
 # What it does:
 #   1. Checks what can fail cheaply first: the lib/ clones, git, a tree without

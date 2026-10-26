@@ -65,6 +65,9 @@ A private preview, like 0.1.0.
 
 **Packages and building**
 
+- The Linux package is built on Ubuntu 20.04 (`scripts/release-linux.sh`, in a Podman or
+  Docker container) and runs on distributions with glibc 2.30 or newer: Ubuntu 20.04,
+  Debian 11 and later.
 - No C64 ROMs in the packages any more: set a folder with your own in **Settings > C64
   ROMs** (most tunes play without them).
 - The libraries are fetched over HTTPS by default.
