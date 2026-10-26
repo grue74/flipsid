@@ -430,9 +430,10 @@ recording feature (§8) will need.
   and test the platform's release preset (`windows-release`, `release-universal`,
   `release`), and call `cmake/package_release.cmake` (`cmake -P`, so the packaging itself
   is one script on every platform) **[PROPOSED]**:
-  - Into `build/dist/`: `flipSID-<version>[-g<commit>][-dirty]-<platform>.zip` and a
-    `.sha256` file; platforms `windows-x64`, `macos-universal`, `linux-<uname -m>`. A
-    build of the tag `v<version>` is named by the version alone.
+  - Into `build/dist/`: `flipSID-<version>[-dirty]-<platform>.zip` and a `.sha256` file;
+    platforms `windows-x64`, `macos-universal`, `linux-<uname -m>`. No commit in the name
+    from any commit (user decision, 2026-10-26; until then a build of anything but the
+    tag `v<version>` got `-g<commit>`): README.txt says which commit it is.
   - **Versions** (`project(VERSION)` in the top `CMakeLists.txt`): 0.1.0 went to the
     private testers on 2026-10-15; 0.2.0 from 2026-10-25 (user decision), for what came
     after it. `v0.1.0` tags 698ee8a, the last commit of 2026-10-15; `v0.2.0` tags cb39c66
@@ -449,7 +450,7 @@ recording feature (§8) will need.
     saying the GPL would allow passing it on but it isn't ready for general use yet.
     `-DPREVIEW=OFF` to `package_release.cmake` leaves it out; the scripts don't pass it.
   - **The source as its own zip** (user decision, 2026-10-15; it was `source/` in the
-    package, with only the GPL and LGPL libraries): `flipSID-<version>[-g<commit>][-dirty]-source.zip`
+    package, with only the GPL and LGPL libraries): `flipSID-<version>[-dirty]-source.zip`
     beside the packages, without a platform in its name since it is the same for all. It
     is the repo (`git archive` of the commit) with every `lib/` clone at its pin
     (`git archive` of each, test-only doctest and trompeloeil too) in `lib/`, so it

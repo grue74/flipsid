@@ -22,13 +22,13 @@
 #      on Windows the Visual Studio environment, cmake and ninja.
 #   2. Configures and builds the preset, then runs its tests (ctest).
 #   3. Packages it with cmake/package_release.cmake into build/dist/:
-#      flipSID-<version>[-g<commit>]-<platform>.zip and its .sha256. The zip holds the app
+#      flipSID-<version>-<platform>.zip and its .sha256. The zip holds the app
 #      (with roms/ and themes/ beside it, or inside flipSID.app), README.txt, COPYING.txt
 #      and licenses/. Beside it, each with a .sha256: -symbols.zip, the same package with
 #      the app's debug symbols (.dSYM, .pdb or .debug) beside the app (keep it with the
-#      release to read crash reports, don't hand it out), and flipSID-<version>[-g<commit>]
-#      -source.zip, the repo with every lib/ clone, which builds as it is. A build of the
-#      tag v<version> is named by the version alone.
+#      release to read crash reports, don't hand it out), and flipSID-<version>-source.zip,
+#      the repo with every lib/ clone, which builds as it is. No commit in the names:
+#      README.txt says which it is.
 #
 # Windows: the Visual Studio environment is set up as scripts/run.sh does: from a
 # developer prompt (cl.exe on PATH) as it is, otherwise through vswhere and vcvars64.bat.

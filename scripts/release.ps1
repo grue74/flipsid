@@ -19,13 +19,12 @@
 #   2. Configures and builds the windows-release preset (MSVC, /MT: the exe needs no
 #      runtime DLLs), then runs its tests (ctest, about 5 minutes).
 #   3. Packages it with cmake\package_release.cmake into build\dist\:
-#      flipSID-<version>[-g<commit>]-windows-x64.zip and its .sha256. The zip holds the
+#      flipSID-<version>-windows-x64.zip and its .sha256. The zip holds the
 #      app, roms\, themes\, README.txt, COPYING.txt and licenses\. Beside it, each with a
 #      .sha256: -symbols.zip, the same package with flipsid.pdb beside the exe (keep it
 #      with the release to read crash reports, don't hand it out), and
-#      flipSID-<version>[-g<commit>]-source.zip, the repo with every lib\ clone, which
-#      builds as it is.
-#      A build of the tag v<version> is named by the version alone.
+#      flipSID-<version>-source.zip, the repo with every lib\ clone, which builds as it
+#      is. No commit in the names: README.txt says which it is.
 #
 # The Visual Studio environment is set up as scripts\run.ps1 does: from a developer prompt
 # (cl.exe on PATH) as it is, otherwise through vswhere and vcvars64.bat.

@@ -142,8 +142,8 @@ libgcc linked statically, so the app needs glibc 2.30 or newer: Ubuntu 20.04, De
 and anything since. It builds a clone of HEAD (commit first) and puts the zips in
 `build/dist-linux/`.
 
-A build of any commit but the tag `v<version>` gets `-g<commit>` in its name. Beside each
-zip is a `.sha256` file. The zip holds one folder with the app (with
+The names carry the version only, from any commit; README.txt in the package says which
+commit it was built from. Beside each zip is a `.sha256` file. The zip holds one folder with the app (with
 `themes/` beside it, or inside `flipSID.app`), `README.txt` (from
 [`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `CHANGELOG.txt` (from
 [`CHANGELOG.md`](CHANGELOG.md)), `COPYING.txt`, `licenses/`

@@ -74,16 +74,9 @@ if(NOT changes STREQUAL "")
     set(suffix "-dirty")
     set(commit "${commit}, with uncommitted changes")
 endif()
-# A build of the version's tag is named by the version alone; any other commit adds its hash.
-execute_process(COMMAND "${GIT_EXECUTABLE}" describe --tags --exact-match HEAD
-    WORKING_DIRECTORY "${SOURCE_DIR}" OUTPUT_VARIABLE tag ERROR_QUIET
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
-set(name "flipSID-${version}")
-if(NOT tag STREQUAL "v${version}")
-    git_out(short rev-parse --short=7 HEAD)
-    string(APPEND name "-g${short}")
-endif()
-string(APPEND name "${suffix}")
+# Named by the version alone, from any commit (user decision, 2026-10-26: no commit hash in
+# the names); README.txt says which commit it is.
+set(name "flipSID-${version}${suffix}")
 set(sourceName "${name}-source")
 string(APPEND name "-${PLATFORM}")
 string(TIMESTAMP date "%Y-%m-%d")
