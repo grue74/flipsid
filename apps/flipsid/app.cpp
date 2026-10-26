@@ -1578,6 +1578,10 @@ void App::runDebugAction()
     } else if (action == "output") {
         mainWindow_.showOutputPanel();
         scheduler_.requestFrame();
+    } else if (action == "sidchips") {
+        // The SID chips window (#315), as View > SID Chips opens it.
+        mainWindow_.openSidChips();
+        scheduler_.requestFrame();
     } else if (action == "filtercurves") {
         mainWindow_.openFilterCurves();
         scheduler_.requestFrame();
@@ -2445,6 +2449,7 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     scheduler_.requestFrame();
     // Opened, dropped or from the command line: the library's, unless a list says otherwise.
     playingList_ = ui::PlayList::Library;
+    refreshSidOutChoices();
     // Before the load, so the tune gets it at once; none unless a playlist entry has one.
     setEntryOverrides(std::exchange(nextEntryOverrides_, std::nullopt));
     // A whole tune, as the playlist plays them: all its subtunes, or only its start one.

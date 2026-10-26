@@ -117,7 +117,19 @@ struct UsbSidInstalled {
     // Given once, when the socket first gets a chip; empty before that.
     std::string id;
     std::string name;  // empty: shown as "Socket 2 (6581)"
+    // What the user notes of it (#315): "warm filter", "a bit noisy". Shown in the menus'
+    // tooltips.
+    std::string notes;
     bool operator==(const UsbSidInstalled&) const = default;
+};
+
+// A named SID that isn't fitted in any socket (#315, DESIGN §7.3 "Named SIDs, per-tune
+// choices and several units"): taken out, or not put in yet. With the fitted ones it makes
+// the SID collection; choices of it are kept, and fall back while it is out.
+struct UsbSidSpare {
+    UsbSidInstalled sid;
+    UsbSidChip chip = UsbSidChip::Mos6581;
+    bool operator==(const UsbSidSpare&) const = default;
 };
 
 // The kinds of tune an entry has a default for (#334, DESIGN §7.3 "Play on in the row and
@@ -153,7 +165,8 @@ struct UsbSidDeviceSettings {
     // All None in a new entry, which can't play until they are set.
     std::array<UsbSidChip, usbSidSockets> sockets{};
     // "Play on" (#333): 0 for the automatic plan, 1-4 for the socket a tune's first SID
-    // plays on whatever its model. The status bar's menu sets it mid-tune.
+    // plays on whatever its model. The status bar's menu and the row set it mid-tune. Not
+    // saved since #315 (user decision 2026-10-26): it holds until changed or flipSID quits.
     std::uint8_t playOn = 0;
     UsbSidPitch pitch = UsbSidPitch::Corrected;
     // The unit's clock against 1 MHz, in parts per million, as the probe measures it.
@@ -307,6 +320,8 @@ struct Settings {
     std::uint32_t ultimateRequestTimeoutMs = 15000;
     // USB SID devices, in the order the user added them. Empty: no USB code runs at all.
     std::vector<UsbSidDeviceSettings> usbSidDevices;
+    // The named SIDs that aren't fitted (#315), in the order they were taken out.
+    std::vector<UsbSidSpare> usbSidSpares;
 
     bool operator==(const Settings&) const = default;
 };

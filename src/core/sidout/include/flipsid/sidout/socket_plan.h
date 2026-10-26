@@ -82,6 +82,9 @@ struct SocketPlan {
     // The chip is on a socket of the user's default for this kind of tune: a choice too,
     // so no mismatch either.
     std::array<bool, maxChips> byDefault{};
+    // The chip is on the SID chosen for this tune (#315, Scheduler's TuneChoice): a
+    // choice, so no mismatch.
+    std::array<bool, maxChips> chosen{};
     bool operator==(const SocketPlan&) const = default;
 
     bool plays() const noexcept { return placed != 0; }

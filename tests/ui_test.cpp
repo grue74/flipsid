@@ -1788,8 +1788,10 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     // Above the bar, inside the window.
     CHECK(menu->Pos.y + menu->Size.y <= bar->Pos.y + 1.0f);
     CHECK(menu->Pos.y >= 0.0f);
+    // Automatic, the two sockets, and Save for (#315: off until a switch).
+    CHECK(text.find("Save for") != std::string::npos);
     std::vector<Hoverable> menuRows = byRow(sweepHoverables(*menu, frame));
-    REQUIRE(menuRows.size() == 3);
+    REQUIRE(menuRows.size() == 4);
     CHECK_FALSE(playOn);
     // The one that is set asks for nothing, and closes the menu.
     click(menuRows[0].at);
@@ -1801,7 +1803,7 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     menu = openMenu();
     REQUIRE(menu != nullptr);
     menuRows = byRow(sweepHoverables(*menu, frame));
-    REQUIRE(menuRows.size() == 3);
+    REQUIRE(menuRows.size() == 4);
     click(menuRows[2].at);
     REQUIRE(playOn);
     CHECK(playOn->id == "c");

@@ -10,9 +10,11 @@
 // overrides.json in the settings directory:
 //   { "schema": 1,
 //     "tunes": [ { "md5": "<32 hex digits>", "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",
-//                  "chip": "8580", "profile": "<id>" } ] }
-// "path" is for whoever reads the file. A tune with neither a chip nor a profile isn't
-// written. Members this version doesn't know are kept, with their tune or at the top.
+//                  "chip": "8580", "profile": "<id>",
+//                  "sids": ["<SID id>"], "subtuneSids": {"3": ["<SID id>"]} } ] }
+// "path" is for whoever reads the file. "sids" are the named SIDs it plays on (#315), in
+// the tune's SID order, for the whole tune; "subtuneSids" the same for one subtune, which
+// wins. A tune that chooses nothing isn't written. Members this version doesn't know are kept, with their tune or at the top.
 //
 // Thread-safety: none; the app hands the player an immutable copy.
 
@@ -37,8 +39,21 @@ struct TuneOverride {
     std::string hvscPath;   // where the tune was when this was set; a hint
     // Members this version doesn't know, as compact JSON with sorted keys; empty for none.
     std::string extra;
+    // The named SIDs it plays on (#315): ids, in the tune's SID order (DESIGN §7.3 "Named
+    // SIDs, per-tune choices and several units"). Kept whether this computer knows them
+    // or not.
+    std::vector<std::string> sids;
+    std::map<std::uint32_t, std::vector<std::string>> subtuneSids;
 
-    bool any() const { return chip != 0 || !profile.empty(); }
+    bool any() const { return chip != 0 || !profile.empty() || !sids.empty() || !subtuneSids.empty(); }
+    // The SIDs chosen for `subtune` (1-based): its own, else the whole tune's; null for none.
+    const std::vector<std::string>* sidsFor(std::uint32_t subtune) const
+    {
+        if (const auto it = subtuneSids.find(subtune); it != subtuneSids.end() && !it->second.empty()) {
+            return &it->second;
+        }
+        return sids.empty() ? nullptr : &sids;
+    }
     bool operator==(const TuneOverride&) const = default;
 };
 

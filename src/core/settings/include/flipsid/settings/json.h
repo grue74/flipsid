@@ -67,6 +67,8 @@ public:
                                         std::int64_t max) const;
     // A string. null reads as an empty string: how unset paths are written.
     std::optional<std::string> string(std::string_view key) const;
+    // An array of strings. One that isn't a string is noted and left out.
+    std::optional<std::vector<std::string>> strings(std::string_view key) const;
     // A string that is one of `names`, ignoring ASCII case; returns its index.
     std::optional<std::size_t> oneOf(std::string_view key,
                                      std::span<const std::string_view> names) const;
@@ -98,6 +100,7 @@ public:
     void string(std::string_view key, std::string_view value);
     // An empty string is written as null: an unset path.
     void stringOrNull(std::string_view key, std::string_view value);
+    void strings(std::string_view key, std::span<const std::string> values);
     // A new, empty object member.
     Writer object(std::string_view key);
 

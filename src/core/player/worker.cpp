@@ -500,6 +500,7 @@ void Worker::load(Command& command)
         params.lineage = params.serial;
         params.generation = out.generation;
         params.tuneId = tuneId;
+        params.md5 = info->md5;
         params.roms = roms_.get();
         params.sidTee = sidTeeWanted();
         session = Session::create(params, error);
@@ -1175,6 +1176,7 @@ std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const Engine
     params.lineage = lineage.value_or(params.serial);
     params.generation = out.generation;
     params.tuneId = tuneId_;
+    params.md5 = tune_ ? tune_->md5 : std::string();
     params.roms = roms_.get();
     params.sidTee = sidTeeWanted();
     return Session::create(params, error);

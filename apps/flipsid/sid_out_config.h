@@ -6,9 +6,13 @@
 
 #pragma once
 
+#include <flipsid/playlist/playlist.h>
+#include <flipsid/playlist/tune_overrides.h>
 #include <flipsid/settings/settings.h>
 #include <flipsid/sidout/sid_out_service.h>
 
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -27,5 +31,18 @@ std::string usbSidDisplayName(const UsbSidDeviceSettings& device);
 sidout::SidOutConfig sidOutConfigOf(const UsbSidDeviceSettings& device);
 
 SidOutChoice chooseSidOut(const std::vector<UsbSidDeviceSettings>& devices);
+
+// A choice of SIDs (#315, by id in the tune's SID order) as sockets of `device`: nothing
+// unless its first SID is fitted there (the choice then falls back as a whole); a later
+// SID that isn't fitted there is left to the plan.
+sidout::ChipSockets socketsOfChoice(const UsbSidDeviceSettings& device, std::span<const std::string> sids);
+
+// The scheduler's tune choices (#315) for `device`, in the order of DESIGN §7.3's list:
+// the playing playlist entry, the playlist's other entries, the library's per subtune,
+// then per tune (subtune 0 in a TuneChoice: every subtune). `playlist` is the one playing,
+// or null when the tune isn't played from a playlist.
+std::vector<sidout::TuneChoice> sidOutTuneChoices(const UsbSidDeviceSettings& device,
+                                                  const TuneOverrides* library, const Playlist* playlist,
+                                                  std::optional<std::size_t> playingEntry);
 
 } // namespace flipsid

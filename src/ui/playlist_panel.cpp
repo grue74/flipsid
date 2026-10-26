@@ -1232,6 +1232,10 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
                                          many ? std::uint16_t{0} : entryBaseChipOf(*library_, entry.md5))) {
             commands.setEntrySound = Commands::EntrySound{active_, rows, pick->chip, pick->profile};
         }
+        if (auto sids = sidChoiceMenu(*library_, many ? std::span<const std::string>() : std::span<const std::string>(entry.sids),
+                                      sidCountOf(*library_, entry.md5))) {
+            commands.setEntrySound = Commands::EntrySound{active_, rows, std::nullopt, std::nullopt, std::move(*sids)};
+        }
         // One song's length: for the entry right-clicked, when it's one subtune.
         if (ImGui::BeginMenu("Length", !many && entry.subtune != 0)) {
             const bool now = playsNow(row);
@@ -1418,6 +1422,17 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
             }
             selectAfterChange_.reset();
         }
+    }
+    if (reveal_ && reveal_->first == active_ && playlist_) {
+        if (reveal_->second < playlist_->entries.size()) {
+            filterText_.fill('\0');
+            shownFor_.reset();
+            selected_ = {reveal_->second};
+            anchor_ = reveal_->second;
+            selectRow(reveal_->second, selection);
+            scrollToCursor_ = true;
+        }
+        reveal_.reset();
     }
     if (selection.generation() != selectionGeneration_ &&
         selection.source() != SelectionModel::Source::Playlist) {

@@ -1909,6 +1909,14 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
                     "please report how it goes.");
         ImGui::EndPopup();
     }
+    if (!output.usbSidDevices.empty() || !output.usbSidSpares.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button("SID Chips...")) {
+            showSidChips_ = true;
+            ImGui::SetWindowFocus("SID Chips");
+        }
+        itemTooltip("Every named SID: where it is fitted, its notes, and the songs set to play on it.");
+    }
     drawUltimateEditor(output, commands);
     drawUsbSidEditor(output, commands);
 }
@@ -2319,6 +2327,258 @@ void MainWindow::drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth)
     ImGui::PopTextWrapPos();
 }
 
+// The SID chips window (#315, DESIGN §7.3 "Named SIDs, per-tune choices and several
+// units"): every named SID, fitted or not, with where it is and the songs set to it.
+// Fitting is the unit's editor's; here a SID is named, noted, given its model, added
+// while not fitted, or removed.
+void MainWindow::drawSidChips(const OutputView& output, Commands& commands)
+{
+    if (!showSidChips_) {
+        return;
+    }
+    const float font = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(font * 46.0f, font * 24.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("SID Chips", &showSidChips_)) {
+        ImGui::End();
+        return;
+    }
+    struct Row {
+        const UsbSidInstalled* sid;
+        UsbSidChip chip;
+        std::string place;
+        const UsbSidDeviceSettings* device; // null: a spare
+        std::size_t socket;
+    };
+    std::vector<Row> rows;
+    for (const OutputView::UsbSidDevice& device : output.usbSidDevices) {
+        const UsbSidDeviceSettings& d = *device.settings;
+        for (std::size_t socket = 0; socket < usbSidSocketCount(d.kind); ++socket) {
+            if (d.sockets[socket] != UsbSidChip::None && !d.sids[socket].id.empty()) {
+                rows.push_back({&d.sids[socket], d.sockets[socket],
+                                std::string(nameOf(d)) + ", socket " + std::to_string(socket + 1), &d, socket});
+            }
+        }
+    }
+    for (const UsbSidSpare& spare : output.usbSidSpares) {
+        rows.push_back({&spare.sid, spare.chip, "Not fitted", nullptr, 0});
+    }
+    const char* chipNames[] = {"Not used", "6581", "8580"};
+    const auto label = [&](const Row& row) {
+        return row.sid->name.empty() ? std::string(chipNames[static_cast<int>(row.chip)]) + " (" + row.place + ")"
+                                     : row.sid->name;
+    };
+
+    // Names tell SIDs apart in the songs' menus: said while two of a model have none.
+    for (const UsbSidChip chip : {UsbSidChip::Mos6581, UsbSidChip::Mos8580}) {
+        const auto unnamed = std::ranges::count_if(rows, [&](const Row& row) { return row.chip == chip && row.sid->name.empty(); });
+        if (unnamed >= 2) {
+            ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+            textWrapped(std::to_string(unnamed) + " of your " + chipNames[static_cast<int>(chip)]
+                        + "s have no name: name them so the songs' SID menus can tell them apart, e.g. "
+                          "by the markings on the chip (\"R4AR 3789\").");
+            ImGui::PopStyleColor();
+        }
+    }
+    if (rows.empty()) {
+        textWrapped("No named SIDs yet. Fit a SID in a socket of a HardSID device (Output tab, the "
+                    "device's Edit), or add one here that isn't fitted.");
+    }
+
+    // A change: the entries and the spares as they are, edited.
+    const auto collection = [&] {
+        Commands::UsbSidCollection c;
+        c.devices = usbSidDevicesOf(output);
+        c.spares.assign(output.usbSidSpares.begin(), output.usbSidSpares.end());
+        return c;
+    };
+    const auto openEdit = [&](const Row* row) {
+        sidChipEdit_ = SidChipEdit{};
+        sidChipEdit_.open = true;
+        if (row != nullptr) {
+            sidChipEdit_.id = row->sid->id;
+            copyText(sidChipEdit_.name, row->sid->name);
+            copyText(sidChipEdit_.notes, row->sid->notes);
+            sidChipEdit_.chip = static_cast<int>(row->chip);
+        }
+    };
+
+    const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+                                  ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+    const float footer = ImGui::GetFrameHeightWithSpacing() * 1.5f;
+    if (!rows.empty() && ImGui::BeginTable("sidChips", 6, flags, ImVec2(0.0f, -footer))) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+        ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthFixed, font * 3.5f);
+        ImGui::TableSetupColumn("Fitted in", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+        ImGui::TableSetupColumn("Notes", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+        ImGui::TableSetupColumn("Songs", ImGuiTableColumnFlags_WidthFixed, font * 3.5f);
+        ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthFixed, font * 8.5f);
+        ImGui::TableHeadersRow();
+        for (const Row& row : rows) {
+            ImGui::PushID(row.sid->id.c_str());
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            if (row.sid->name.empty()) {
+                ImGui::TextDisabled("Unnamed");
+            } else {
+                ImGui::TextUnformatted(row.sid->name.c_str());
+            }
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(chipNames[static_cast<int>(row.chip)]);
+            ImGui::TableNextColumn();
+            if (row.device == nullptr) {
+                ImGui::TextDisabled("Not fitted");
+            } else {
+                ImGui::TextUnformatted(row.place.c_str());
+            }
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(row.sid->notes.c_str());
+            ImGui::TableNextColumn();
+            // How many songs and playlist entries are set to it; a click lists them.
+            const std::vector<OutputView::SidUse>* uses = nullptr;
+            if (output.sidUses != nullptr) {
+                if (const auto found = output.sidUses->find(row.sid->id); found != output.sidUses->end()) {
+                    uses = &found->second;
+                }
+            }
+            const std::string count = std::to_string(uses != nullptr ? uses->size() : 0);
+            if (uses == nullptr) {
+                ImGui::TextDisabled("%s", count.c_str());
+            } else if (ImGui::SmallButton(count.c_str())) {
+                ImGui::OpenPopup("##uses");
+            }
+            if (uses != nullptr) {
+                ImGui::SetItemTooltip("The songs and playlist entries set to play on it: click for the list");
+            }
+            if (uses != nullptr && ImGui::BeginPopup("##uses")) {
+                ImGui::TextDisabled("Set to play on %s", label(row).c_str());
+                ImGui::Separator();
+                for (std::size_t i = 0; i < uses->size(); ++i) {
+                    const OutputView::SidUse& use = (*uses)[i];
+                    ImGui::PushID(static_cast<int>(i));
+                    if (ImGui::Selectable(use.label.c_str())) {
+                        if (use.tune) {
+                            commands.show.inBrowser = *use.tune;
+                        } else if (!use.playlist.empty()) {
+                            commands.showEntry = Commands::EntryRef{use.playlist, use.row};
+                        }
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::TableNextColumn();
+            if (ImGui::SmallButton("Edit")) {
+                openEdit(&row);
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Remove")) {
+                sidChipRemove_ = row.sid->id;
+                ImGui::OpenPopup("##remove");
+            }
+            if (ImGui::BeginPopup("##remove")) {
+                const std::size_t used = uses != nullptr ? uses->size() : 0;
+                ImGui::TextUnformatted(("Remove " + label(row) + " from your SIDs?").c_str());
+                if (row.device != nullptr) {
+                    ImGui::TextDisabled("Its socket is left empty.");
+                }
+                if (used != 0) {
+                    ImGui::TextDisabled("%zu song%s set to it play by the defaults then.", used, used == 1 ? " is" : "s are");
+                }
+                if (ImGui::Button("Remove")) {
+                    Commands::UsbSidCollection c = collection();
+                    for (UsbSidDeviceSettings& device : c.devices) {
+                        for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {
+                            if (device.sids[socket].id == sidChipRemove_) {
+                                device.sockets[socket] = UsbSidChip::None;
+                                device.sids[socket] = {};
+                            }
+                        }
+                    }
+                    std::erase_if(c.spares, [&](const UsbSidSpare& spare) { return spare.sid.id == sidChipRemove_; });
+                    c.removed.push_back(sidChipRemove_);
+                    commands.usbSidCollection = std::move(c);
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel")) {
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (ImGui::Button("New SID...")) {
+        openEdit(nullptr);
+    }
+    itemTooltip("A SID that isn't fitted in a unit yet. Fit it in a socket with the unit's Edit.");
+
+    // The editor: name, model and notes of one SID.
+    if (sidChipEdit_.open) {
+        ImGui::OpenPopup("SID chip");
+        sidChipEdit_.open = false;
+    }
+    if (ImGui::BeginPopupModal("SID chip", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (beginDetailsTable("sidChipEdit")) {
+            rowLabel("Name", true);
+            if (ImGui::IsWindowAppearing()) {
+                ImGui::SetKeyboardFocusHere();
+            }
+            ImGui::SetNextItemWidth(font * 16.0f);
+            ImGui::InputTextWithHint("##name", "e.g. R4AR 3789", sidChipEdit_.name.data(), sidChipEdit_.name.size());
+            itemTooltip("What the songs' SID menus call it. The markings on the chip tell SIDs apart well.");
+            rowLabel("Model", true);
+            ImGui::SetNextItemWidth(font * 8.0f);
+            const char* models[] = {"6581", "8580"};
+            int model = sidChipEdit_.chip == 2 ? 1 : 0;
+            if (ImGui::Combo("##model", &model, models, 2)) {
+                sidChipEdit_.chip = model + 1;
+            }
+            rowLabel("Notes", true);
+            ImGui::SetNextItemWidth(font * 16.0f);
+            ImGui::InputTextWithHint("##notes", "e.g. warm filter", sidChipEdit_.notes.data(), sidChipEdit_.notes.size());
+            itemTooltip("Shown with its name in the songs' SID menus.");
+            ImGui::EndTable();
+        }
+        if (ImGui::Button(sidChipEdit_.id.empty() ? "Add" : "Save")) {
+            Commands::UsbSidCollection c = collection();
+            const UsbSidInstalled edited{sidChipEdit_.id, trimmed(sidChipEdit_.name.data()),
+                                         trimmed(sidChipEdit_.notes.data())};
+            const auto chip = static_cast<UsbSidChip>(sidChipEdit_.chip);
+            bool found = false;
+            for (UsbSidDeviceSettings& device : c.devices) {
+                for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {
+                    if (!edited.id.empty() && device.sids[socket].id == edited.id) {
+                        device.sids[socket] = edited;
+                        device.sockets[socket] = chip;
+                        found = true;
+                    }
+                }
+            }
+            for (UsbSidSpare& spare : c.spares) {
+                if (!edited.id.empty() && spare.sid.id == edited.id) {
+                    spare = UsbSidSpare{edited, chip};
+                    found = true;
+                }
+            }
+            if (!found) {
+                c.spares.push_back(UsbSidSpare{edited, chip}); // the app gives it an id
+            }
+            commands.usbSidCollection = std::move(c);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::End();
+}
+
 void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
 {
     constexpr const char* popup = "HardSID device";
@@ -2364,8 +2624,8 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
                                : edit.kind == UsbSidKind::HardSidUno  ? "e.g. Uno 8580"
                                                                       : "e.g. 4U 6581";
         ImGui::InputTextWithHint("##name", nameHint, usbSidName_.data(), usbSidName_.size());
-        itemTooltip("What the device list calls it. One unit can have several entries, each "
-                    "with its own sockets set, to switch between its chips.");
+        itemTooltip("What the device list calls it. Its SIDs have names of their own: songs are "
+                    "set to play on a SID, which can move between sockets and units.");
         // In UsbSidChip's order.
         const char* chipNames[] = {"Not used", "6581", "8580"};
         for (std::size_t socket = 0; socket < usbSidSocketCount(edit.kind); ++socket) {
@@ -2373,14 +2633,73 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
             char label[16];
             std::snprintf(label, sizeof(label), "Socket %zu", socket + 1);
             rowLabel(label, true);
-            int chip = static_cast<int>(edit.sockets[socket]);
+            const int chip = static_cast<int>(edit.sockets[socket]);
+            // Which SID sits here (#315): a new one, a spare, or one from another socket,
+            // which moves here with its name and notes.
+            const auto fit = [&](UsbSidChip model, const UsbSidInstalled& sid) {
+                for (std::size_t other = 0; other < usbSidSockets; ++other) {
+                    if (other != socket && !sid.id.empty() && edit.sids[other].id == sid.id) {
+                        edit.sockets[other] = UsbSidChip::None;
+                        edit.sids[other] = {};
+                        usbSidSocketNames_[other].fill('\0');
+                    }
+                }
+                edit.sockets[socket] = model;
+                edit.sids[socket] = sid;
+                copyText(usbSidSocketNames_[socket], sid.name);
+            };
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
-            if (ImGui::Combo("##chip", &chip, chipNames, static_cast<int>(std::size(chipNames)))) {
-                edit.sockets[socket] = static_cast<UsbSidChip>(chip);
+            if (ImGui::BeginCombo("##chip", chip == 0 ? "Empty" : chipNames[chip])) {
+                if (ImGui::Selectable("Empty", chip == 0) && chip != 0) {
+                    edit.sockets[socket] = UsbSidChip::None;
+                }
+                ImGui::SetItemTooltip("Empty, or its output isn't cabled: never written to. A SID "
+                                      "taken out stays in SID Chips, not fitted.");
+                for (const UsbSidChip model : {UsbSidChip::Mos6581, UsbSidChip::Mos8580}) {
+                    const std::string item = std::string("New ") + chipNames[static_cast<int>(model)];
+                    if (ImGui::Selectable(item.c_str())) {
+                        fit(model, UsbSidInstalled{});
+                    }
+                }
+                bool separated = false;
+                const auto offer = [&](UsbSidChip model, const UsbSidInstalled& sid, const std::string& where) {
+                    if (sid.id.empty() || sid.id == edit.sids[socket].id) {
+                        return;
+                    }
+                    if (!separated) {
+                        ImGui::Separator();
+                        separated = true;
+                    }
+                    const std::string name = sid.name.empty() ? std::string("Unnamed") : sid.name;
+                    const std::string item = name + " (" + chipNames[static_cast<int>(model)] + ", " + where + ")";
+                    ImGui::PushID(sid.id.c_str());
+                    if (ImGui::Selectable(item.c_str())) {
+                        fit(model, sid);
+                    }
+                    ImGui::PopID();
+                };
+                for (const UsbSidSpare& spare : output.usbSidSpares) {
+                    offer(spare.chip, spare.sid, "not fitted");
+                }
+                for (std::size_t other = 0; other < usbSidSocketCount(edit.kind); ++other) {
+                    if (other != socket && edit.sockets[other] != UsbSidChip::None) {
+                        offer(edit.sockets[other], edit.sids[other], "socket " + std::to_string(other + 1));
+                    }
+                }
+                for (const OutputView::UsbSidDevice& device : output.usbSidDevices) {
+                    const UsbSidDeviceSettings& d = *device.settings;
+                    for (std::size_t other = 0; other < usbSidSocketCount(d.kind) && d.id != edit.id; ++other) {
+                        if (d.sockets[other] != UsbSidChip::None) {
+                            offer(d.sockets[other], d.sids[other],
+                                  std::string(nameOf(d)) + " socket " + std::to_string(other + 1));
+                        }
+                    }
+                }
+                ImGui::EndCombo();
             }
-            itemTooltip("The chip in this socket: nothing can detect it, so set it as the "
-                        "unit is fitted. Not used: the socket is empty or its output isn't "
-                        "cabled, and flipSID never writes to it.",
+            itemTooltip("The SID in this socket: nothing can detect it, so set it as the unit is "
+                        "fitted. A SID from elsewhere moves here, with its name and notes; its "
+                        "model and notes are in SID Chips.",
                         "A tune plays on a socket of its chip model when there is one.");
             ImGui::SameLine();
             // The SID's own name; without one it goes by its socket and chip.
@@ -2508,6 +2827,18 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
     }
     if (std::ranges::all_of(edit.sockets, [](UsbSidChip chip) { return chip == UsbSidChip::None; })) {
         note(dim, "With no socket set the device can't play.");
+    }
+    // Names tell the SIDs apart in the songs' SID menus (#315).
+    for (const UsbSidChip model : {UsbSidChip::Mos6581, UsbSidChip::Mos8580}) {
+        std::size_t unnamed = 0;
+        for (std::size_t socket = 0; socket < usbSidSocketCount(edit.kind); ++socket) {
+            unnamed += edit.sockets[socket] == model && trimmed(usbSidSocketNames_[socket].data()).empty() ? 1 : 0;
+        }
+        if (unnamed >= 2) {
+            note(themeColor(Color::Warning),
+                 std::string("Name your ") + (model == UsbSidChip::Mos6581 ? "6581" : "8580")
+                     + "s so the songs' SID menus can tell them apart, e.g. by the markings on the chip.");
+        }
     }
     if (edit.kind == UsbSidKind::HardSidUPlay) {
         note(dim, "One SID sounds at a time: a relay connects it. Moving to the other socket "

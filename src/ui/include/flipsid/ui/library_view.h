@@ -59,6 +59,26 @@ struct TuneSound {
     std::optional<std::string> profile;
 };
 
+// The named SIDs a tune plays on everywhere (#315): `subtune` 0 for the whole tune;
+// `sids` (ids, in the tune's SID order) empty takes the choice back.
+struct TuneSids {
+    library::Md5 md5;
+    std::string hvscPath; // a hint for the file
+    std::uint32_t subtune = 0;
+    std::vector<std::string> sids;
+};
+
+// One named SID of the collection (#315), as the menus list it.
+struct NamedSid {
+    std::string id;
+    std::string name;      // the user's; empty for one not named yet
+    std::string label;     // the name, or "6581 (Hardsidi, socket 2)"
+    std::uint16_t chip = 0; // 6581 or 8580
+    std::string unitId;    // the entry it is fitted in; empty: not fitted
+    std::string place;     // "Hardsidi, socket 2", or "Not fitted"
+    std::string notes;
+};
+
 // A subtune's length everywhere (songlengths.user.md5, #143); nullopt takes it back.
 struct TuneLength {
     library::Md5 md5;
@@ -70,6 +90,7 @@ struct TuneLength {
 // What the tunes' Override Everywhere and Reset Override menus ask for.
 struct TuneChanges {
     std::vector<TuneSound> sounds;
+    std::vector<TuneSids> sids;
     std::vector<TuneLength> lengths;
     // "Enter…": ask for this subtune's length (the Playlist panel has the question),
     // starting with ms.
@@ -79,6 +100,9 @@ struct TuneChanges {
     {
         for (TuneSound& sound : other.sounds) {
             sounds.push_back(std::move(sound));
+        }
+        for (TuneSids& choice : other.sids) {
+            sids.push_back(std::move(choice));
         }
         for (TuneLength& length : other.lengths) {
             lengths.push_back(std::move(length));
@@ -230,6 +254,9 @@ struct LibraryView {
     // tunes everywhere. Null in the unit tests that don't show any.
     std::shared_ptr<const ProfileSet> profiles;
     std::shared_ptr<const TuneOverrides> tuneOverrides;
+    // The SID collection (#315): every named SID, fitted ones first, as "SID ▸" lists them.
+    // Empty without HardSID entries: the menus have no SID item then.
+    std::vector<NamedSid> namedSids;
     std::shared_ptr<const TuneMarkers> tuneMarkers; // the library's colour markers (#369)
     // The user's own song lengths (#143), in front of the index's; null in the unit tests.
     std::shared_ptr<const library::UserSongLengths> userLengths;

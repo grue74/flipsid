@@ -15,6 +15,7 @@
 #include <flipsid/log/log.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <random>
 
@@ -106,7 +107,76 @@ void App::applySidOutDevices()
         }
     }
     sidOutActive_ = choice.config.active;
+    if (choice.config.active) {
+        const auto driven = std::ranges::find(settings_.usbSidDevices, choice.config.id, &UsbSidDeviceSettings::id);
+        const bool fromPlaylist = playingList_ == ui::PlayList::Playlist;
+        const std::shared_ptr<const Playlist> playlist = fromPlaylist ? playlistOf(playingPlaylist_) : nullptr;
+        choice.config.scheduler.choices =
+            sidOutTuneChoices(*driven, tuneOverrides_.get(), playlist.get(),
+                              fromPlaylist ? playingEntry_ : std::nullopt);
+        sidOutChoicesKey_ = sidOutChoicesKey();
+    }
     sidOut_->setConfig(choice.config);
+}
+
+void App::saveSidChoice(ui::Commands::SidChoiceScope scope)
+{
+    // The SIDs the playing tune is on now, switched: kept for it, and the switch let go of,
+    // so what plays stays the same (#315).
+    const PlayerSnapshot snapshot = player_ ? player_->snapshot() : PlayerSnapshot{};
+    const auto device = std::ranges::find(settings_.usbSidDevices, sidOutDriven_, &UsbSidDeviceSettings::id);
+    const sidout::SchedulerStatus& scheduler = sidOutStatus_.scheduler;
+    const auto md5 = snapshot.tune ? library::Md5::fromHex(snapshot.tune->md5) : std::nullopt;
+    if (device == settings_.usbSidDevices.end() || !md5 || !scheduler.plan.plays()) {
+        return;
+    }
+    std::vector<std::string> sids;
+    for (unsigned chip = 0; chip < scheduler.format.chips && chip < sidout::maxChips; ++chip) {
+        const std::uint8_t socket = scheduler.plan.sockets[chip];
+        sids.push_back(socket < usbSidSockets ? device->sids[socket].id : std::string());
+    }
+    while (!sids.empty() && sids.back().empty()) {
+        sids.pop_back();
+    }
+    if (sids.empty() || sids.front().empty()) {
+        return;
+    }
+    ui::Commands save;
+    using Scope = ui::Commands::SidChoiceScope;
+    if (scope == Scope::Entry && playingList_ == ui::PlayList::Playlist && playingEntry_) {
+        save.setEntrySound = ui::Commands::EntrySound{playingPlaylist_, {*playingEntry_}, std::nullopt,
+                                                      std::nullopt, sids};
+        applyPlaylistCommands(save);
+    } else if (scope != Scope::Entry) {
+        save.tunes.sids.push_back(ui::TuneSids{*md5, {}, scope == Scope::Subtune ? snapshot.subtune : 0, sids});
+        applyProfileCommands(save);
+    } else {
+        return;
+    }
+    std::vector<UsbSidDeviceSettings> devices = settings_.usbSidDevices;
+    const auto driven = std::ranges::find(devices, sidOutDriven_, &UsbSidDeviceSettings::id);
+    driven->playOn = 0;
+    changeUsbSidDevices(std::move(devices));
+    showTimedNotice(scope == Scope::Entry   ? "Saved: this playlist entry plays on that SID."
+                    : scope == Scope::Tune ? "Saved: the tune plays on that SID everywhere."
+                                           : "Saved: this subtune plays on that SID everywhere.",
+                    shortNoticeTime);
+}
+
+App::SidOutChoicesKey App::sidOutChoicesKey()
+{
+    const bool fromPlaylist = playingList_ == ui::PlayList::Playlist;
+    return {tuneOverrides_.get(), fromPlaylist ? playlistOf(playingPlaylist_).get() : nullptr,
+            fromPlaylist ? playingEntry_ : std::nullopt};
+}
+
+void App::refreshSidOutChoices()
+{
+    // What the tunes' choices come from: the library's, the playing playlist and its
+    // playing entry. Before a load, so the tune starts on its SID (#315).
+    if (sidOutActive_ && sidOutChoicesKey() != sidOutChoicesKey_) {
+        applySidOutDevices();
+    }
 }
 
 void App::applySidOutCommands(const ui::Commands& c)
@@ -123,6 +193,47 @@ void App::applySidOutCommands(const ui::Commands& c)
             device->playOn != c.usbSidPlayOn->playOn) {
             device->playOn = c.usbSidPlayOn->playOn;
             changeUsbSidDevices(std::move(devices));
+        }
+    }
+    if (c.saveSidChoice) {
+        saveSidChoice(*c.saveSidChoice);
+    }
+    if (c.usbSidCollection) {
+        // The SID chips window (#315): a new spare gets its id, a removed SID is gone.
+        std::vector<UsbSidSpare> spares = c.usbSidCollection->spares;
+        std::vector<std::string> taken;
+        for (const UltimateDeviceSettings& device : settings_.ultimateDevices) {
+            taken.push_back(device.id);
+        }
+        for (const UsbSidDeviceSettings& device : c.usbSidCollection->devices) {
+            taken.push_back(device.id);
+            for (const UsbSidInstalled& sid : device.sids) {
+                taken.push_back(sid.id);
+            }
+        }
+        for (UsbSidSpare& spare : spares) {
+            while (spare.sid.id.empty()) {
+                char candidate[9];
+                std::snprintf(candidate, sizeof(candidate), "%08x", randomId());
+                if (std::ranges::find(taken, candidate) == taken.end()
+                    && std::ranges::none_of(spares, [&](const UsbSidSpare& s) { return s.sid.id == candidate; })) {
+                    spare.sid.id = candidate;
+                    logInfo("sid out: a new SID, %s, not fitted", spare.sid.name.empty() ? "unnamed" : spare.sid.name.c_str());
+                }
+            }
+        }
+        settings_.usbSidSpares = std::move(spares);
+        changeUsbSidDevices(c.usbSidCollection->devices);
+        // What was taken out to be removed, not to be kept as a spare.
+        const std::size_t before = settings_.usbSidSpares.size();
+        std::erase_if(settings_.usbSidSpares, [&](const UsbSidSpare& spare) {
+            return std::ranges::find(c.usbSidCollection->removed, spare.sid.id) != c.usbSidCollection->removed.end();
+        });
+        for (const std::string& id : c.usbSidCollection->removed) {
+            logInfo("sid out: removed the SID %s", id.c_str());
+        }
+        if (settings_.usbSidSpares.size() != before) {
+            settingsChanged();
         }
     }
     if (c.checkUsbSid) {
@@ -149,7 +260,18 @@ void App::changeUsbSidDevices(std::vector<UsbSidDeviceSettings> devices)
     for (const UltimateDeviceSettings& device : settings_.ultimateDevices) {
         taken.push_back(device.id);
     }
+    for (const UsbSidSpare& spare : settings_.usbSidSpares) {
+        taken.push_back(spare.sid.id);
+    }
+    // Every named SID once, fitted or spare (#315), before new ones get their ids: a spare
+    // just fitted keeps its own.
+    std::vector<UsbSidSpare> spares = settings_.usbSidSpares;
+    keepUsbSidCollection(old, devices, spares);
     finishUsbSidDevices(devices, taken, randomId);
+    if (spares != settings_.usbSidSpares) {
+        logInfo("sid out: %zu SID%s not fitted", spares.size(), spares.size() == 1 ? "" : "s");
+        settings_.usbSidSpares = std::move(spares);
+    }
     for (const UsbSidDeviceSettings& device : devices) {
         const auto before = std::ranges::find(old, device.id, &UsbSidDeviceSettings::id);
         const std::string name = usbSidDisplayName(device);
@@ -237,6 +359,7 @@ void App::updateSidOut(const PlayerSnapshot& snapshot)
                          || !(status.test == sidOutStatus_.test)
                          || status.scheduler.epoch != sidOutStatus_.scheduler.epoch
                          || !(status.scheduler.plan == sidOutStatus_.scheduler.plan);
+    refreshSidOutChoices();
     sidOutStatus_ = std::move(status);
     if (changed) {
         scheduler_.requestFrame();
@@ -425,6 +548,55 @@ void App::fillSidOutView(ui::OutputView& view) const
         sidOutViews_.push_back(item);
     }
     view.usbSidDevices = sidOutViews_;
+    view.usbSidSpares = settings_.usbSidSpares;
+    // The SID chips window's songs (#315): only while it is open.
+    if (!mainWindow_.sidChipsOpen()) {
+        return;
+    }
+    sidUses_.clear();
+    const std::shared_ptr<const library::LibraryIndex> index = library_ ? library_->index() : nullptr;
+    const auto tuneOf = [&](const library::Md5& md5) -> std::optional<std::uint32_t> {
+        if (index) {
+            for (const std::uint32_t t : index->findMd5(md5)) {
+                return t;
+            }
+        }
+        return std::nullopt;
+    };
+    const auto titleOf = [&](const library::Md5& md5, const std::string& fallback) {
+        const auto t = tuneOf(md5);
+        const std::string title = t ? std::string(index->tune(*t).title) : fallback;
+        return title.empty() ? md5.hex() : title;
+    };
+    for (const auto& [md5, override] : tuneOverrides_->tunes()) {
+        const auto add = [&](const std::vector<std::string>& sids, std::uint32_t subtune) {
+            for (const std::string& id : sids) {
+                if (!id.empty()) {
+                    sidUses_[id].push_back({titleOf(md5, override.hvscPath)
+                                                + (subtune != 0 ? " #" + std::to_string(subtune) : std::string()),
+                                            tuneOf(md5), {}, 0});
+                }
+            }
+        };
+        add(override.sids, 0);
+        for (const auto& [subtune, sids] : override.subtuneSids) {
+            add(sids, subtune);
+        }
+    }
+    for (const PlaylistSlot& slot : playlists_) {
+        for (std::size_t row = 0; row < slot.playlist->entries.size(); ++row) {
+            const PlaylistEntry& entry = slot.playlist->entries[row];
+            for (const std::string& id : entry.sids) {
+                if (!id.empty()) {
+                    sidUses_[id].push_back({titleOf(entry.md5, entry.title)
+                                                + (entry.subtune != 0 ? " #" + std::to_string(entry.subtune) : std::string())
+                                                + " (" + slot.playlist->name + ")",
+                                            std::nullopt, slot.id, row});
+                }
+            }
+        }
+    }
+    view.sidUses = &sidUses_;
 }
 
 void App::stopSidOut()

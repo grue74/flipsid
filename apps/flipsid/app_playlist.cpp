@@ -773,6 +773,8 @@ void App::playEntry(const std::string& id, std::size_t row, bool byHand)
     playingList_ = ui::PlayList::Playlist;
     playingPlaylist_ = id;
     playingEntry_ = row;
+    // While the tune loads: it starts on the entry's SID (#315).
+    refreshSidOutChoices();
     playOrder_.clearGap();
     // Where listening stopped, for the next start (#371).
     const PlaylistSlot* slot = slotOf(id);
@@ -1144,12 +1146,17 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         if (const auto current = playlistOf(c.setEntrySound->playlist)) {
             Playlist playlist = *current;
             std::size_t changed = 0;
+            const bool onlySids = !c.setEntrySound->chip && !c.setEntrySound->profile;
             for (const std::size_t row : c.setEntrySound->rows) {
-                if (row >= playlist.entries.size() || playlist.entries[row].subtune == 0) {
+                // A whole tune has no chip or profile of its own, but may have SIDs (#315).
+                if (row >= playlist.entries.size() || (playlist.entries[row].subtune == 0 && !onlySids)) {
                     continue;
                 }
                 PlaylistEntry& entry = playlist.entries[row];
                 const PlaylistEntry before = entry;
+                if (c.setEntrySound->sids) {
+                    entry.sids = *c.setEntrySound->sids;
+                }
                 entry.chip = c.setEntrySound->chip.value_or(entry.chip);
                 entry.profile = c.setEntrySound->profile.value_or(entry.profile);
                 // The chip it plays as anyway is no override.
@@ -1159,7 +1166,10 @@ void App::applyPlaylistCommands(const ui::Commands& c)
                 }
                 changed += entry != before ? 1 : 0;
             }
-            if (changed != 0) {
+            if (changed != 0 && onlySids) {
+                logInfo("playlists: \"%s\": %zu entr%s: SIDs %s", current->name.c_str(), changed,
+                        changed == 1 ? "y" : "ies", c.setEntrySound->sids->empty() ? "automatic" : "chosen");
+            } else if (changed != 0) {
                 logInfo("playlists: \"%s\": %zu entr%s: chip %s, profile %s", current->name.c_str(),
                         changed, changed == 1 ? "y" : "ies",
                         !c.setEntrySound->chip ? "as it was"

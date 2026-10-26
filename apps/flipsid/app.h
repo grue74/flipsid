@@ -63,6 +63,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace flipsid {
@@ -595,6 +596,15 @@ private:
     sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
     std::string sidOutPlanNoticed_;      // the plan warning the status bar last showed
     std::uint32_t sidOutSkippedEpoch_ = 0;  // the epoch skipForSidOut() last took
+    // What the scheduler's tune choices (#315) were made from: the library's choices, the
+    // playing playlist and its playing entry.
+    using SidOutChoicesKey = std::tuple<const TuneOverrides*, const Playlist*, std::optional<std::size_t>>;
+    SidOutChoicesKey sidOutChoicesKey_{};
+    SidOutChoicesKey sidOutChoicesKey();
+    // Hands the service new tune choices when what they come from changed.
+    void refreshSidOutChoices();
+    // The status bar's Save of a switched SID (#315).
+    void saveSidChoice(ui::Commands::SidChoiceScope scope);
     std::size_t sidOutSkips_ = 0;           // in a row
     // When the last test's result came, while the row still says it (usbSidTestNoteTime).
     std::optional<ui::FrameScheduler::TimePoint> sidOutTestAt_;
@@ -611,6 +621,7 @@ private:
     // Each entry's status bar item and its "Play on" menu (#333), which the views point into.
     mutable std::vector<UsbSidStatusItem> sidOutItems_;
     mutable std::vector<std::vector<UsbSidPlayOnChoice>> sidOutChoices_;
+    mutable std::map<std::string, std::vector<ui::OutputView::SidUse>> sidUses_; // by SID id
     mutable std::vector<std::vector<ui::OutputView::UsbSidDevice::PlayOnChoice>> sidOutChoiceViews_;
     // The values of the entry whose Debug window is open (#342); empty with none.
     mutable std::vector<UsbSidDebugValue> sidOutDebug_;

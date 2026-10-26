@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <map>
 
 namespace flipsid {
 namespace {
@@ -107,6 +108,41 @@ std::string usbSidSocketLabel(const UsbSidDeviceSettings& device, std::size_t so
         label += std::string(" (") + chipText(device.sockets[socket]) + ")";
     }
     return label;
+}
+
+std::vector<ui::NamedSid> namedSids(const std::vector<UsbSidDeviceSettings>& devices,
+                                    const std::vector<UsbSidSpare>& spares)
+{
+    std::vector<ui::NamedSid> sids;
+    const auto chipNumber = [](UsbSidChip chip) -> std::uint16_t { return chip == UsbSidChip::Mos8580 ? 8580 : 6581; };
+    for (const UsbSidDeviceSettings& device : devices) {
+        for (std::size_t socket = 0; socket < usbSidSocketCount(device.kind); ++socket) {
+            const UsbSidInstalled& sid = device.sids[socket];
+            if (device.sockets[socket] == UsbSidChip::None || sid.id.empty()) {
+                continue;
+            }
+            ui::NamedSid named;
+            named.id = sid.id;
+            named.name = sid.name;
+            named.chip = chipNumber(device.sockets[socket]);
+            named.unitId = device.id;
+            named.place = usbSidDisplayName(device) + ", socket " + std::to_string(socket + 1);
+            named.label = sid.name.empty() ? std::to_string(named.chip) + " (" + named.place + ")" : sid.name;
+            named.notes = sid.notes;
+            sids.push_back(std::move(named));
+        }
+    }
+    for (const UsbSidSpare& spare : spares) {
+        ui::NamedSid named;
+        named.id = spare.sid.id;
+        named.name = spare.sid.name;
+        named.chip = chipNumber(spare.chip);
+        named.place = "Not fitted";
+        named.label = spare.sid.name.empty() ? std::to_string(named.chip) + " (not fitted)" : spare.sid.name;
+        named.notes = spare.sid.notes;
+        sids.push_back(std::move(named));
+    }
+    return sids;
 }
 
 std::string usbSidSocketShort(UsbSidChip chip, std::size_t socket)
@@ -628,9 +664,13 @@ UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSid
         }
         const sidout::SidModel asked = scheduler.format.models[chip];
         const bool other = asked != sidout::SidModel::Unknown && modelText(asked) != std::string_view(fitted);
-        const bool chosen = chip == 0 && plan.playOn;
+        const bool chosen = (chip == 0 && plan.playOn) || plan.chosen[chip];
         const bool byDefault = !chosen && plan.byDefault[chip];
-        if (other && chosen) {
+        if (plan.chosen[chip]) {
+            // Chosen for the tune (#315): the other model too is on purpose.
+            item.tooltip += other ? std::string(" (chosen for the tune; its chip is the ") + modelText(asked) + ")"
+                                  : std::string(" (chosen for the tune)");
+        } else if (other && chosen) {
             // The user's own choice: said, and no warning.
             item.tooltip += std::string(" (your choice; the tune's chip is the ") + modelText(asked) + ")";
         } else if (other && byDefault) {
@@ -656,6 +696,12 @@ UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSid
         item.text += " (" + device.sids[only].name + ")";
     }
     item.text += notPlayed;
+    // The on-the-fly switch (#315): not saved, so the bar says it is in force.
+    if (device.playOn >= 1 && plan.playOn) {
+        item.text += " \xE2\x80\x94 switched";
+        item.tooltip += "\nSwitched for this session: until changed or flipSID quits. The menu "
+                        "can save it for the tune.";
+    }
     if (plan.playOnIgnored && device.playOn >= 1) {
         item.tooltip += "\nPlay on is set to socket " + std::to_string(device.playOn)
                         + ", which has no chip: the automatic choice plays.";
@@ -769,6 +815,70 @@ bool finishUsbSidDevices(std::vector<UsbSidDeviceSettings>& devices,
         }
     }
     return changed;
+}
+
+void keepUsbSidCollection(const std::vector<UsbSidDeviceSettings>& before,
+                          std::vector<UsbSidDeviceSettings>& devices, std::vector<UsbSidSpare>& spares)
+{
+    const auto heldBefore = [&](const std::string& device, std::size_t socket, const std::string& id) {
+        const auto old = std::ranges::find(before, device, &UsbSidDeviceSettings::id);
+        return old != before.end() && old->sockets[socket] != UsbSidChip::None && old->sids[socket].id == id;
+    };
+    // A SID in two sockets: where it was just put wins.
+    std::map<std::string, std::vector<std::pair<std::size_t, std::size_t>>> fitted;
+    for (std::size_t d = 0; d < devices.size(); ++d) {
+        for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {
+            if (devices[d].sockets[socket] != UsbSidChip::None && !devices[d].sids[socket].id.empty()) {
+                fitted[devices[d].sids[socket].id].emplace_back(d, socket);
+            }
+        }
+    }
+    for (auto& [id, places] : fitted) {
+        if (places.size() < 2) {
+            continue;
+        }
+        const auto fresh = std::ranges::find_if(places, [&](const auto& place) {
+            return !heldBefore(devices[place.first].id, place.second, id);
+        });
+        const auto keep = fresh != places.end() ? *fresh : places.front();
+        for (const auto& [d, socket] : places) {
+            if (std::pair(d, socket) != keep) {
+                devices[d].sockets[socket] = UsbSidChip::None;
+                devices[d].sids[socket] = {};
+            }
+        }
+        places = {keep};
+    }
+    // A SID kept in a socket that is "not used" now: out of it, to the spares below.
+    std::vector<UsbSidSpare> out;
+    for (UsbSidDeviceSettings& device : devices) {
+        for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {
+            if (device.sockets[socket] == UsbSidChip::None && !device.sids[socket].id.empty()) {
+                out.push_back({device.sids[socket], UsbSidChip::Mos6581});
+                device.sids[socket] = {};
+            }
+        }
+    }
+    std::erase_if(spares, [&](const UsbSidSpare& spare) { return fitted.contains(spare.sid.id); });
+    const auto known = [&](const std::string& id) {
+        return fitted.contains(id)
+               || std::ranges::any_of(spares, [&](const UsbSidSpare& spare) { return spare.sid.id == id; });
+    };
+    for (const UsbSidDeviceSettings& device : before) {
+        for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {
+            const UsbSidInstalled& sid = device.sids[socket];
+            if (device.sockets[socket] != UsbSidChip::None && !sid.id.empty() && !known(sid.id)) {
+                // Its name and notes as the change left them, when it had them.
+                const auto now = std::ranges::find(out, sid.id, [](const UsbSidSpare& o) { return o.sid.id; });
+                spares.push_back({now != out.end() ? now->sid : sid, device.sockets[socket]});
+            }
+        }
+    }
+    for (const UsbSidSpare& spare : out) {
+        if (!known(spare.sid.id)) {
+            spares.push_back(spare);
+        }
+    }
 }
 
 } // namespace flipsid

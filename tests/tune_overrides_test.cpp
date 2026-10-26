@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,43 @@ TEST_CASE("overrides.json: round trip, read forgivingly")
     TuneOverrides none;
     CHECK_FALSE(parseTuneOverrides("[]", none, notes));
     CHECK_FALSE(parseTuneOverrides("not json", none, notes));
+}
+
+TEST_CASE("overrides.json: the SIDs a tune plays on, whole and per subtune (#315)")
+{
+    TuneOverrides overrides;
+    TuneOverride commando;
+    commando.sids = {"51d00001"};
+    commando.subtuneSids[3] = {"51d00004", "51d00001"};
+    CHECK(commando.any());
+    overrides.set(md5('a'), commando);
+    const std::string text = serializeTuneOverrides(overrides);
+    CHECK(text.find("\"sids\"") != std::string::npos);
+    CHECK(text.find("\"subtuneSids\"") != std::string::npos);
+    TuneOverrides back;
+    std::vector<std::string> notes;
+    REQUIRE(parseTuneOverrides(text, back, notes));
+    CHECK(notes.empty());
+    CHECK(back == overrides);
+    REQUIRE(back.find(md5('a')) != nullptr);
+    CHECK(back.find(md5('a'))->extra.empty());
+
+    const TuneOverride& read = *back.find(md5('a'));
+    REQUIRE(read.sidsFor(3) != nullptr);
+    CHECK(*read.sidsFor(3) == std::vector<std::string>{"51d00004", "51d00001"});
+    REQUIRE(read.sidsFor(1) != nullptr);
+    CHECK(*read.sidsFor(1) == std::vector<std::string>{"51d00001"});
+    CHECK(TuneOverride{}.sidsFor(1) == nullptr);
+
+    TuneOverrides bad;
+    notes.clear();
+    REQUIRE(parseTuneOverrides(R"({"schema": 1, "tunes": [{"md5": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sids": ["x", 7], "subtuneSids": {"0": ["y"], "two": ["y"], "2": ["z"]}}]})", bad, notes));
+    REQUIRE(bad.find(md5('b')) != nullptr);
+    CHECK(bad.find(md5('b'))->sids == std::vector<std::string>{"x"});
+    CHECK(bad.find(md5('b'))->subtuneSids
+          == std::map<std::uint32_t, std::vector<std::string>>{{2, {"z"}}});
+    CHECK(notes.size() == 3);
 }
 
 TEST_CASE("overrides.json: the store saves and loads")

@@ -78,6 +78,15 @@ inline constexpr std::uint64_t lateWriteCycles = 1'000;
 inline constexpr std::int64_t trimDeadbandCycles = 500;
 inline constexpr std::int64_t trimSlewPpm = 2'000;
 
+// The SIDs chosen for one tune (#315), as sockets of this unit: what the app resolved
+// from the playlist entry and the library, per subtune.
+struct TuneChoice {
+    std::uint32_t tune = 0;     // StreamFormat::tune
+    std::uint32_t subtune = 0;  // 1-based; 0: every subtune without one of its own
+    ChipSockets sockets{noSocket, noSocket, noSocket};  // in the tune's SID order
+    bool operator==(const TuneChoice&) const = default;
+};
+
 struct SchedulerConfig {
     SocketChips sockets{};
     // The unit's calibrated clock: 1,000,000 x (1 + ppm / 1e6).
@@ -89,6 +98,11 @@ struct SchedulerConfig {
     // The user's sockets for 6581 and 8580 tunes of one, two or three SIDs (#334), used
     // while "Play on" is automatic, and for a multi-SID tune's further SIDs with it.
     SocketDefaults defaults;
+    // The tunes' own choices (#315): looked up at every Begin by the tune and subtune the
+    // marker names, so a choice holds from the tune's first note. They go before the
+    // defaults, and "Play on" goes before them. A change that concerns the playing tune
+    // moves it at once.
+    std::vector<TuneChoice> choices;
     bool operator==(const SchedulerConfig&) const = default;
 };
 

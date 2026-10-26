@@ -173,6 +173,15 @@ struct SoundPick {
 // since picking it would change nothing (headerChipOf(), entryBaseChipOf()).
 std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t chip, std::string_view profile,
                                     std::uint16_t baseChip = 0);
+// "SID" (#315): which named SIDs of the collection it plays on, for a tune everywhere or
+// for a playlist entry. `current` is its choice (ids, in the tune's SID order), `chips` its
+// SID count (1-3). A further SID is picked among the SIDs on the first one's unit: two
+// units run on clocks of their own. Returns the new choice, empty for Automatic; nullopt
+// when nothing was picked. Not shown without named SIDs.
+std::optional<std::vector<std::string>> sidChoiceMenu(const LibraryView& library,
+                                                      std::span<const std::string> current, unsigned chips);
+// The tune's SID count by the index (1-3), 1 when it isn't known.
+unsigned sidCountOf(const LibraryView& library, const library::Md5& md5);
 // What a chip chosen for the tune everywhere, or for an entry of it, is measured against
 // (tune_overrides.h); 0 for a tune the collection doesn't have.
 std::uint16_t headerChipOf(const LibraryView& library, const library::Md5& md5);

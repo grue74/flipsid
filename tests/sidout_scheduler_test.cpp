@@ -1045,6 +1045,94 @@ TEST_CASE("sidout: scheduler: a 2SID tune on a unit that sounds one SID at a tim
     CHECK(valuesOf(rig->device.ops, 1, regVolume).empty());
 }
 
+// #315: the SIDs chosen for a tune, by the tag and subtune its Begin carries.
+TEST_CASE("sidout: scheduler: a tune plays on the SID chosen for it from its first note")
+{
+    auto rig = makeRig();
+    sidout::SchedulerConfig config;
+    config.sockets = {SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::Mos6581,
+                      SocketChip::Mos8580};
+    // Commando's subtune 1 on the 8580 in socket 4; the whole of it on socket 3 otherwise.
+    config.choices = {{77, 1, {3, sidout::noSocket, sidout::noSocket}},
+                      {77, 0, {2, sidout::noSocket, sidout::noSocket}}};
+    rig->open(config);
+    rig->format.tune = 77;
+    rig->format.subtune = 1;
+    rig->begin(100'000);
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.sockets[0] == 3);
+    CHECK(rig->status().plan.chosen[0]);
+    // The other model, as chosen: no mismatch.
+    CHECK_FALSE(rig->status().plan.anyMismatch());
+    CHECK_FALSE(rig->status().plan.playOn);
+
+    rig->format.subtune = 2;
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.sockets[0] == 2);
+
+    // Another tune: the automatic plan.
+    rig->format.tune = 78;
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.sockets[0] == 0);
+    CHECK_FALSE(rig->status().plan.chosen[0]);
+
+    // The on-the-fly "Play on" goes before a tune's choice.
+    rig->format.tune = 77;
+    config.playOn = 2;
+    rig->scheduler.configure(config);
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.sockets[0] == 1);
+    CHECK(rig->status().plan.playOn);
+
+    // A choice made for the playing tune moves it at once: the scheduler asks for a
+    // Begin, which the player answers.
+    config.playOn = 0;
+    config.choices = {{77, 0, {1, sidout::noSocket, sidout::noSocket}}};
+    rig->scheduler.configure(config);
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.sockets[0] == 1);
+    const std::uint32_t asked = rig->stream.generation();
+    config.choices = {{77, 0, {0, sidout::noSocket, sidout::noSocket}}};
+    rig->scheduler.configure(config);
+    CHECK(rig->stream.generation() == asked + 1);
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.sockets[0] == 0);
+}
+
+TEST_CASE("sidout: scheduler: a 2SID tune's chosen SIDs, whatever their models")
+{
+    auto rig = makeRig();
+    sidout::SchedulerConfig config;
+    config.sockets = {SocketChip::Mos6581, SocketChip::Mos6581, SocketChip::Mos8580,
+                      SocketChip::Mos8580};
+    config.choices = {{5, 0, {2, 0, sidout::noSocket}}};
+    rig->open(config);
+    rig->format.chips = 2;
+    rig->format.models[1] = SidModel::Mos6581;
+    rig->images[1] = snapshotImage();
+    rig->format.tune = 5;
+    rig->format.subtune = 1;
+    rig->begin(100'000);
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.sockets[0] == 2);
+    CHECK(rig->status().plan.sockets[1] == 0);
+    CHECK(rig->status().plan.chosen[1]);
+    CHECK_FALSE(rig->status().plan.anyMismatch());
+
+    // SID 2 not chosen: the plan's own choice for it.
+    config.choices = {{5, 0, {3, sidout::noSocket, sidout::noSocket}}};
+    rig->scheduler.configure(config);
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.sockets[0] == 3);
+    CHECK(rig->status().plan.sockets[1] != sidout::noSocket);
+    CHECK(rig->status().plan.sockets[1] != 3);
+}
+
 TEST_CASE("sidout: scheduler: records before any Begin, and of an epoch whose Begin was lost")
 {
     auto rig = makeRig();

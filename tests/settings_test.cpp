@@ -109,9 +109,11 @@ Settings unusualSettings()
         {.id = "5eed0001", .kind = UsbSidKind::HardSid4U, .name = "Lainassa \"4U\"", .active = true,
          .port = "0-1.2",
          .sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::None, UsbSidChip::Mos8580},
-         .playOn = 4, .pitch = UsbSidPitch::Raw, .clockPpm = -282},
+         .pitch = UsbSidPitch::Raw, .clockPpm = -282,
+         .sids = {UsbSidInstalled{"51d00001", "R4AR 3789", "warm filter"}}},
         {.id = "5eed0002"},
     };
+    s.usbSidSpares = {{UsbSidInstalled{"51d00009", "Spare 8580", ""}, UsbSidChip::Mos8580}};
     return s;
 }
 
@@ -323,12 +325,12 @@ TEST_CASE("settings: USB SID devices use the documented names")
     settings.usbSidDevices.push_back(
         {.id = "5eed0002", .name = "4U", .active = true, .port = "0-1.2",
          .sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos8580, UsbSidChip::None, UsbSidChip::None},
-         .playOn = 2, .pitch = UsbSidPitch::Raw, .clockPpm = -282});
+         .pitch = UsbSidPitch::Raw, .clockPpm = -282});
     text = serializeSettings(settings);
     for (const char* member : {"\"id\": \"5eed0001\"", "\"kind\": \"hardsid4u\"", "\"name\": \"\"",
-                               "\"active\": false", "\"port\": \"\"", "\"playOn\": \"auto\"",
+                               "\"active\": false", "\"port\": \"\"",
                                "\"pitch\": \"corrected\"", "\"clockPpm\": 2000",
-                               "\"active\": true", "\"port\": \"0-1.2\"", "\"playOn\": 2",
+                               "\"active\": true", "\"port\": \"0-1.2\"",
                                "\"pitch\": \"raw\"", "\"clockPpm\": -282"}) {
         CAPTURE(member);
         CHECK(contains(text, member));
@@ -400,7 +402,8 @@ TEST_CASE("settings: a USB SID device's defaults: SID ids per kind of tune (#334
     CHECK(read.notes.empty());
     REQUIRE(read.settings.usbSidDevices.size() == 1);
     CHECK(read.settings.usbSidDevices[0].defaults == UsbSidDeviceSettings{}.defaults);
-    CHECK(read.settings.usbSidDevices[0].playOn == 2);
+    // "Play on" is a session's since #315: an old file's is let go of, unnoted.
+    CHECK(read.settings.usbSidDevices[0].playOn == 0);
 
     // By hand: only the kinds that are wanted, "#4" for the SID in socket 4; what is
     // wrong is noted and the rest is read.
@@ -495,14 +498,13 @@ TEST_CASE("settings: bad USB SID devices are noted and skipped, the rest is read
     CHECK(devices[2].clockPpm == -2000);
     for (const char* key : {"usbSid.devices[0].sockets: socket 2:", "usbSid.devices[0].sockets: socket 3:",
                             "usbSid.devices[0].sockets: more than 4 sockets",
-                            "usbSid.devices[0].playOn:", "usbSid.devices[0].pitch:",
+                            "usbSid.devices[0].pitch:",
                             "usbSid.devices[0].clockPpm:", "usbSid.devices[0].active:",
                             "usbSid.devices[0].port:", "usbSid.devices[1]: expected an object",
                             "usbSid.devices[2]: no id", "usbSid.devices[3]: the id \"bbbb0001\" is taken",
                             "usbSid.devices[4]: the id \"aaaa0001\" is taken",
                             "usbSid.devices[5]: a kind this version doesn't know",
-                            "usbSid.devices[6].sockets: expected an array",
-                            "usbSid.devices[6].playOn:"}) {
+                            "usbSid.devices[6].sockets: expected an array"}) {
         CAPTURE(key);
         CHECK(anyNoteMentions(read.notes, key));
     }

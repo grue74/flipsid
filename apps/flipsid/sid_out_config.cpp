@@ -4,6 +4,8 @@
 #include "sid_out_config.h"
 
 #include <algorithm>
+#include <map>
+#include <utility>
 
 namespace flipsid {
 
@@ -67,6 +69,77 @@ SidOutChoice chooseSidOut(const std::vector<UsbSidDeviceSettings>& devices)
         }
     }
     return choice;
+}
+
+sidout::ChipSockets socketsOfChoice(const UsbSidDeviceSettings& device, std::span<const std::string> sids)
+{
+    sidout::ChipSockets sockets{sidout::noSocket, sidout::noSocket, sidout::noSocket};
+    const std::size_t fitted = usbSidSocketCount(device.kind);
+    const auto socketOf = [&](const std::string& id) -> std::uint8_t {
+        for (std::size_t socket = 0; socket < fitted && !id.empty(); ++socket) {
+            if (device.sids[socket].id == id && device.sockets[socket] != UsbSidChip::None) {
+                return static_cast<std::uint8_t>(socket);
+            }
+        }
+        return sidout::noSocket;
+    };
+    for (std::size_t chip = 0; chip < sids.size() && chip < sockets.size(); ++chip) {
+        sockets[chip] = socketOf(sids[chip]);
+    }
+    if (sockets[0] == sidout::noSocket) {
+        sockets.fill(sidout::noSocket);
+    }
+    return sockets;
+}
+
+std::vector<sidout::TuneChoice> sidOutTuneChoices(const UsbSidDeviceSettings& device,
+                                                  const TuneOverrides* library, const Playlist* playlist,
+                                                  std::optional<std::size_t> playingEntry)
+{
+    // By tune and subtune. The scheduler looks for its subtune first, then for 0, so a
+    // choice for every subtune clears the less important ones of single subtunes.
+    std::map<std::pair<std::uint32_t, std::uint32_t>, sidout::ChipSockets> chosen;
+    const auto put = [&](std::uint32_t tune, std::uint32_t subtune, std::span<const std::string> sids) {
+        const sidout::ChipSockets sockets = socketsOfChoice(device, sids);
+        if (sids.empty() || sockets[0] == sidout::noSocket) {
+            return;
+        }
+        if (subtune == 0) {
+            std::erase_if(chosen, [&](const auto& item) { return item.first.first == tune; });
+        }
+        chosen[{tune, subtune}] = sockets;
+    };
+    if (library != nullptr) {
+        for (const auto& [md5, override] : library->tunes()) {
+            const std::uint32_t tune = sidout::tuneTag(md5.hex());
+            put(tune, 0, override.sids);
+            for (const auto& [subtune, sids] : override.subtuneSids) {
+                put(tune, subtune, sids);
+            }
+        }
+    }
+    if (playlist != nullptr) {
+        const auto putEntry = [&](const PlaylistEntry& entry) {
+            put(sidout::tuneTag(entry.md5.hex()), entry.subtune, entry.sids);
+        };
+        // Whole tunes first: an entry of one subtune goes before an entry of the whole tune.
+        for (const bool whole : {true, false}) {
+            for (const PlaylistEntry& entry : playlist->entries) {
+                if ((entry.subtune == 0) == whole) {
+                    putEntry(entry);
+                }
+            }
+        }
+        if (playingEntry && *playingEntry < playlist->entries.size()) {
+            putEntry(playlist->entries[*playingEntry]);
+        }
+    }
+    std::vector<sidout::TuneChoice> choices;
+    choices.reserve(chosen.size());
+    for (const auto& [key, sockets] : chosen) {
+        choices.push_back({key.first, key.second, sockets});
+    }
+    return choices;
 }
 
 } // namespace flipsid

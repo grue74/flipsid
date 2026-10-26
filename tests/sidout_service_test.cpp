@@ -2196,6 +2196,74 @@ TEST_CASE("sidout: the service finds the unit by the entry's model")
     r.service.shutdown();
 }
 
+TEST_CASE("sidout: the tunes' SID choices for the unit, in their order (#315)")
+{
+    UsbSidDeviceSettings unit;
+    unit.id = "aaaa0001";
+    unit.sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::None, UsbSidChip::Mos8580};
+    unit.sids[0].id = "sid-a";
+    unit.sids[1].id = "sid-b";
+    unit.sids[2].id = "sid-out";  // its socket is "not used": the chip isn't fitted
+    unit.sids[3].id = "sid-d";
+
+    // The first SID decides: not fitted here, and the choice falls back whole.
+    CHECK(socketsOfChoice(unit, std::vector<std::string>{"sid-d", "sid-a"})
+          == sidout::ChipSockets{3, 0, sidout::noSocket});
+    CHECK(socketsOfChoice(unit, std::vector<std::string>{"sid-d", "elsewhere"})
+          == sidout::ChipSockets{3, sidout::noSocket, sidout::noSocket});
+    CHECK(socketsOfChoice(unit, std::vector<std::string>{"sid-out", "sid-a"})
+          == sidout::ChipSockets{sidout::noSocket, sidout::noSocket, sidout::noSocket});
+    CHECK(socketsOfChoice(unit, std::vector<std::string>{})
+          == sidout::ChipSockets{sidout::noSocket, sidout::noSocket, sidout::noSocket});
+
+    const library::Md5 commando = *library::Md5::fromHex(std::string(32, 'a'));
+    const library::Md5 wizball = *library::Md5::fromHex(std::string(32, 'b'));
+    const std::uint32_t c = sidout::tuneTag(commando.hex());
+    const std::uint32_t w = sidout::tuneTag(wizball.hex());
+    TuneOverrides library;
+    TuneOverride a;
+    a.sids = {"sid-a"};
+    a.subtuneSids[2] = {"sid-b"};
+    library.set(commando, a);
+    TuneOverride b;
+    b.sids = {"not-here"};
+    library.set(wizball, b);
+    const auto find = [](const std::vector<sidout::TuneChoice>& choices, std::uint32_t tune,
+                         std::uint32_t subtune) -> std::optional<std::uint8_t> {
+        for (const sidout::TuneChoice& choice : choices) {
+            if (choice.tune == tune && choice.subtune == subtune) {
+                return choice.sockets[0];
+            }
+        }
+        return std::nullopt;
+    };
+    std::vector<sidout::TuneChoice> choices = sidOutTuneChoices(unit, &library, nullptr, std::nullopt);
+    CHECK(choices.size() == 2);
+    CHECK(find(choices, c, 0) == std::optional<std::uint8_t>(0));
+    CHECK(find(choices, c, 2) == std::optional<std::uint8_t>(1));
+    CHECK_FALSE(find(choices, w, 0));
+
+    // A playlist's entries go before the library: a whole-tune entry over every subtune's.
+    Playlist playlist;
+    PlaylistEntry whole;
+    whole.md5 = commando;
+    whole.sids = {"sid-d"};
+    PlaylistEntry third;
+    third.md5 = commando;
+    third.subtune = 3;
+    third.sids = {"sid-b"};
+    playlist.entries = {third, whole};
+    choices = sidOutTuneChoices(unit, &library, &playlist, std::nullopt);
+    CHECK(find(choices, c, 0) == std::optional<std::uint8_t>(3));
+    CHECK_FALSE(find(choices, c, 2));
+    CHECK(find(choices, c, 3) == std::optional<std::uint8_t>(1));
+
+    // The playing entry before every other: the whole tune's, played, over subtune 3's.
+    choices = sidOutTuneChoices(unit, &library, &playlist, 1);
+    CHECK(find(choices, c, 0) == std::optional<std::uint8_t>(3));
+    CHECK_FALSE(find(choices, c, 3));
+}
+
 TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration")
 {
     UsbSidDeviceSettings first;

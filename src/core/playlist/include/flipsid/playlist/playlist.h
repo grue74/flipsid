@@ -67,6 +67,9 @@ struct PlaylistEntry {
     // 0: as its header says), or with one profile (its id; empty: none). A profile wins.
     std::uint16_t chip = 0;
     std::string profile;
+    // The named SIDs it plays on in this playlist (#315), by id in the tune's SID order;
+    // empty: the library's choice. Kept whether this computer knows them or not.
+    std::vector<std::string> sids;
     // Its colour marker (#368): one of markerColors' names; empty for none.
     std::string marker;
     // Members this version doesn't know, as compact JSON with sorted keys; empty for none.

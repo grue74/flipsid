@@ -87,6 +87,7 @@ void Scheduler::configure(const SchedulerConfig& config)
     if (wanted == config_) {
         return;
     }
+    // "Play on", the defaults and the tunes' choices only change which sockets play.
     const bool onlyPlan = wanted.sockets == config_.sockets && wanted.deviceHz == config_.deviceHz
                             && wanted.pitch == config_.pitch;
     config_ = wanted;
@@ -422,8 +423,52 @@ SocketPlan Scheduler::makePlan() const noexcept
     for (unsigned socket = device_.socketCount(); socket < maxSockets; ++socket) {
         usable[socket] = SocketChip::NotUsed;
     }
-    return planSockets(std::span<const SidModel>(format_.models.data(), format_.chips), usable,
-                       config_.playOn, config_.defaults);
+    const std::span<const SidModel> models(format_.models.data(), format_.chips);
+    // Its subtune's own, else the whole tune's.
+    auto choice = std::ranges::find_if(config_.choices, [&](const TuneChoice& c) {
+        return format_.tune != 0 && c.tune == format_.tune && c.subtune == format_.subtune;
+    });
+    if (choice == config_.choices.end()) {
+        choice = std::ranges::find_if(config_.choices, [&](const TuneChoice& c) {
+            return format_.tune != 0 && c.tune == format_.tune && c.subtune == 0;
+        });
+    }
+    const auto usableSocket = [&](std::uint8_t socket) {
+        return socket < maxSockets && usable[socket] != SocketChip::NotUsed;
+    };
+    if (choice == config_.choices.end() || format_.chips == 0 || !usableSocket(choice->sockets[0])) {
+        return planSockets(models, usable, config_.playOn, config_.defaults);
+    }
+    // The tune's own choice (#315): its first SID as "Play on" puts one, unless the
+    // on-the-fly "Play on" is set; the others where it says, whatever the models, each
+    // one the plan put elsewhere trading sockets with the chip that had it.
+    const std::uint8_t playOn =
+        config_.playOn != 0 ? config_.playOn : static_cast<std::uint8_t>(choice->sockets[0] + 1);
+    SocketPlan plan = planSockets(models, usable, playOn, config_.defaults);
+    if (config_.playOn == 0) {
+        plan.playOn = false;
+        plan.chosen[0] = true;
+    }
+    for (std::size_t chip = 1; chip < format_.chips; ++chip) {
+        const std::uint8_t wanted = choice->sockets[chip];
+        if (!usableSocket(wanted)
+            || std::find(plan.sockets.begin(), plan.sockets.begin() + chip, wanted)
+                   != plan.sockets.begin() + chip) {
+            continue;
+        }
+        const auto holder = std::find(plan.sockets.begin() + chip + 1, plan.sockets.begin() + format_.chips, wanted);
+        if (holder != plan.sockets.begin() + format_.chips) {
+            *holder = plan.sockets[chip];
+        } else if (plan.sockets[chip] == noSocket) {
+            ++plan.placed;
+            --plan.dropped;
+        }
+        plan.sockets[chip] = wanted;
+        plan.mismatch[chip] = false;
+        plan.byDefault[chip] = false;
+        plan.chosen[chip] = true;
+    }
+    return plan;
 }
 
 // The switch power-cycles the chip, so its registers are 0 afterwards, as after a reset.

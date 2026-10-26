@@ -201,6 +201,7 @@ ui::LibraryView App::libraryView()
     view.playingPlaylist = playingPlaylist_;
     view.profiles = profiles_;
     view.tuneOverrides = tuneOverrides_;
+    view.namedSids = namedSids(settings_.usbSidDevices, settings_.usbSidSpares);
     view.tuneMarkers = tuneMarkers_;
     view.userLengths = userLengths_;
     view.playingEntry = playingEntry_;

@@ -7,6 +7,10 @@ namespace flipsid::sidout {
 
 namespace {
 
+// The Snapshot records of chip 0 whose arg is the tune's tag and its subtune.
+constexpr unsigned tuneRegister = 1;
+constexpr unsigned subtuneRegister = 2;
+
 constexpr unsigned modelBits = 2;
 constexpr std::uint8_t modelMask = (1U << modelBits) - 1;
 
@@ -57,8 +61,11 @@ bool readMarker(std::span<const SidRecord> records, Marker& out) noexcept
     marker.epoch = head.arg;
     marker.cycle = head.cycle;
     marker.format.chips = head.chip;
-    // The clock is in every Snapshot record; the first one is as good as any.
+    // The clock is in every Snapshot record but chip 0's $01 and $02, which carry the
+    // tune and its subtune.
     marker.format.clockMilliHz = records[1].arg;
+    marker.format.tune = records[1 + tuneRegister].arg;
+    marker.format.subtune = records[1 + subtuneRegister].arg;
     for (unsigned chip = 0; chip < head.chip; ++chip) {
         const unsigned model = (head.reg >> (chip * modelBits)) & modelMask;
         if (model > static_cast<unsigned>(SidModel::Mos8580)) {
@@ -67,8 +74,9 @@ bool readMarker(std::span<const SidRecord> records, Marker& out) noexcept
         marker.format.models[chip] = static_cast<SidModel>(model);
         for (unsigned reg = 0; reg < sidRegisterCount; ++reg) {
             const SidRecord& record = records[1 + chip * sidRegisterCount + reg];
+            const bool tagged = chip == 0 && (reg == tuneRegister || reg == subtuneRegister);
             if (record.kind != RecordKind::Snapshot || record.chip != chip || record.reg != reg ||
-                record.arg != marker.format.clockMilliHz) {
+                (!tagged && record.arg != marker.format.clockMilliHz)) {
                 return false;
             }
             marker.registers[chip][reg] = record.value;
@@ -153,8 +161,12 @@ bool SidStreamWriter::marker(RecordKind kind, std::uint64_t cycle, const StreamF
     for (unsigned chip = 0; chip < format.chips; ++chip) {
         for (unsigned reg = 0; reg < sidRegisterCount; ++reg) {
             const std::uint8_t value = chip < snapshots.size() ? snapshots[chip][reg] : 0;
+            const std::uint32_t arg = chip != 0               ? format.clockMilliHz
+                                      : reg == tuneRegister    ? format.tune
+                                      : reg == subtuneRegister ? format.subtune
+                                                               : format.clockMilliHz;
             push(SidRecord{cycle, RecordKind::Snapshot, static_cast<std::uint8_t>(chip),
-                           static_cast<std::uint8_t>(reg), value, format.clockMilliHz});
+                           static_cast<std::uint8_t>(reg), value, arg});
         }
     }
     return true;

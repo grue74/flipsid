@@ -177,6 +177,8 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     // The menu bar and the status bar take their room from the viewport's edges; the top
     // bar and the dockspace share what's left.
     drawMenuBar(library, commands);
+    // For the HardSID menu's Save (#315): an entry to save to.
+    playingFromPlaylist_ = library.playingList == PlayList::Playlist && library.playingEntry.has_value();
     drawStatusBar(player, output, notice, profiles, hvsc, commands);
     auto* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
     const ImRect work = viewport->GetBuildWorkRect();
@@ -329,6 +331,12 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         filterCurves_.draw(&showFilterCurves_, edited);
     }
     drawUsbSidDebug(output);
+    drawSidChips(output, commands);
+    // Its songs: a tune in the Browser, a playlist entry in its tab.
+    applyShow(std::exchange(commands.show, {}));
+    if (const auto entry = std::exchange(commands.showEntry, std::nullopt)) {
+        playlist_.revealEntry(entry->playlist, entry->row);
+    }
 
 #ifndef NDEBUG
     if (debugWindows.demo) {
@@ -811,6 +819,7 @@ void MainWindow::drawMenuBar(const LibraryView& library, Commands& commands)
         ImGui::MenuItem(searchPanelName, nullptr, &showSearch_);
         ImGui::MenuItem(tuneInfoPanelName, nullptr, &showTuneInfo_);
         ImGui::MenuItem(filterCurvesPanelName, nullptr, &showFilterCurves_);
+        ImGui::MenuItem("SID Chips", nullptr, &showSidChips_);
         ImGui::Separator();
         if (ImGui::MenuItem("Library Side", nullptr, sideShown(Side::Library))) {
             toggleSide(Side::Library);
@@ -972,6 +981,25 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
                     commands.usbSidPlayOn =
                         Commands::UsbSidPlayOn{device.settings->id, choice.playOn};
                 }
+            }
+            // A switch holds for this session only (#315); Save keeps it for the tune.
+            const bool switched = device.settings->playOn != 0;
+            ImGui::Separator();
+            if (ImGui::BeginMenu("Save for", switched && player.tune != nullptr)) {
+                if (ImGui::MenuItem("This Tune Everywhere")) {
+                    commands.saveSidChoice = Commands::SidChoiceScope::Tune;
+                }
+                ImGui::SetItemTooltip("Every subtune of it, wherever it plays");
+                if (ImGui::MenuItem("This Subtune Everywhere", nullptr, false, player.tune->subtunes > 1)) {
+                    commands.saveSidChoice = Commands::SidChoiceScope::Subtune;
+                }
+                if (ImGui::MenuItem("This Playlist Entry", nullptr, false, playingFromPlaylist_)) {
+                    commands.saveSidChoice = Commands::SidChoiceScope::Entry;
+                }
+                ImGui::EndMenu();
+            }
+            if (!switched) {
+                ImGui::SetItemTooltip("After a switch above: keeps it for the tune");
             }
             ImGui::EndPopup();
         }

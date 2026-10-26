@@ -161,6 +161,7 @@ void readUsbSidSockets(const json::Reader& reader, UsbSidDeviceSettings& device,
         if (object) {
             UsbSidInstalled& sid = device.sids[socket];
             sid.name = std::string(text(yyjson_obj_get(value, "name")));
+            sid.notes = std::string(text(yyjson_obj_get(value, "notes")));
             const std::string_view id = text(yyjson_obj_get(value, "id"));
             const bool repeated = std::ranges::any_of(device.sids, [&](const UsbSidInstalled& other) {
                 return &other != &sid && other.id == id;
@@ -288,16 +289,7 @@ void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
                                         != other.sids.end();
                       });
         });
-        // "auto", or a socket's number.
-        if (yyjson_val* playOn = reader.get("playOn"); playOn != nullptr && !yyjson_is_str(playOn)) {
-            if (const auto socket = reader.integer("playOn", 1, usbSidSockets)) {
-                device.playOn = static_cast<std::uint8_t>(*socket);
-            }
-        } else if (playOn != nullptr
-                   && std::string_view(yyjson_get_str(playOn), yyjson_get_len(playOn)) != "auto") {
-            reader.note("playOn", "expected \"auto\" or a socket, 1 to "
-                                      + std::to_string(usbSidSockets));
-        }
+        // "playOn" is a session's since #315: a file from before has one, which is let go.
         readUsbSidDefaults(reader, device);
         // A socket the kind hasn't: a hand-edited file, or a kind changed by hand.
         const std::size_t sockets = usbSidSocketCount(device.kind);
@@ -312,14 +304,60 @@ void readUsbSidDevices(const json::Reader& top, SettingsRead& read)
                                        + std::to_string(sockets) + " socket" + (sockets == 1 ? "" : "s")
                                        + "; the rest is ignored");
         }
-        if (device.playOn > sockets) {
-            device.playOn = 0;
-        }
         readEnum(reader, "pitch", usbSidPitchNames, device.pitch);
         if (const auto ppm = reader.integer("clockPpm", -maxUsbSidClockPpm, maxUsbSidClockPpm)) {
             device.clockPpm = static_cast<std::int32_t>(*ppm);
         }
         devices.push_back(std::move(device));
+    }
+}
+
+// "usbSid": {"spares": [{"id", "name", "chip", "notes"}]}: the named SIDs that aren't
+// fitted (#315). One without an id, with a taken one, or with no chip model is skipped.
+void readUsbSidSpares(const json::Reader& top, SettingsRead& read)
+{
+    const json::Reader usbSid = top.object("usbSid");
+    yyjson_val* list = usbSid.get("spares");
+    if (list == nullptr) {
+        return;
+    }
+    if (!yyjson_is_arr(list)) {
+        usbSid.note("spares", "expected an array");
+        return;
+    }
+    const Settings& s = read.settings;
+    const auto taken = [&](std::string_view id) {
+        return std::ranges::find(s.ultimateDevices, id, &UltimateDeviceSettings::id) != s.ultimateDevices.end()
+               || std::ranges::any_of(s.usbSidDevices, [&](const UsbSidDeviceSettings& device) {
+                      return device.id == id
+                             || std::ranges::find(device.sids, id, &UsbSidInstalled::id) != device.sids.end();
+                  })
+               || std::ranges::any_of(s.usbSidSpares, [&](const UsbSidSpare& spare) { return spare.sid.id == id; });
+    };
+    std::size_t index = 0;
+    yyjson_arr_iter iter = yyjson_arr_iter_with(list);
+    while (yyjson_val* value = yyjson_arr_iter_next(&iter)) {
+        const std::string path = "usbSid.spares[" + std::to_string(index++) + "]";
+        if (!yyjson_is_obj(value)) {
+            read.notes.push_back(path + ": expected an object");
+            continue;
+        }
+        const json::Reader reader(value, path, &read.notes);
+        UsbSidSpare spare;
+        spare.sid.id = reader.string("id").value_or(std::string());
+        if (spare.sid.id.empty() || taken(spare.sid.id)) {
+            read.notes.push_back(path + (spare.sid.id.empty() ? ": no id; skipped" : ": the id is taken; skipped"));
+            continue;
+        }
+        spare.sid.name = reader.string("name").value_or(std::string());
+        spare.sid.notes = reader.string("notes").value_or(std::string());
+        const auto chip = reader.oneOf("chip", usbSidChipNames);
+        if (!chip || *chip == 0) {
+            reader.note("chip", "expected \"6581\" or \"8580\"; skipped");
+            continue;
+        }
+        spare.chip = static_cast<UsbSidChip>(*chip);
+        read.settings.usbSidSpares.push_back(std::move(spare));
     }
 }
 
@@ -564,6 +602,7 @@ bool parseSettings(std::string_view text, SettingsRead& read)
 
     readUltimateDevices(top, read);
     readUsbSidDevices(top, read);
+    readUsbSidSpares(top, read);
     return true;
 }
 
@@ -743,11 +782,9 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
             entry.string("id", sid.id);
             entry.string("name", sid.name);
             entry.string("chip", chip);
-        }
-        if (device.playOn >= 1 && device.playOn <= usbSidSockets) {
-            writer.integer("playOn", device.playOn);
-        } else {
-            writer.string("playOn", "auto");
+            if (!sid.notes.empty()) {
+                entry.string("notes", sid.notes);
+            }
         }
         // Every kind, so that the file shows what can be set; [] is the automatic choice.
         yyjson_mut_val* defaults = yyjson_mut_obj(doc);
@@ -769,6 +806,22 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
         }
         writer.string("pitch", nameOf(usbSidPitchNames, device.pitch));
         writer.integer("clockPpm", std::clamp(device.clockPpm, -maxUsbSidClockPpm, maxUsbSidClockPpm));
+    }
+    // The named SIDs that aren't fitted (#315); written only when there are some.
+    if (!s.usbSidSpares.empty()) {
+        yyjson_mut_val* spares = yyjson_mut_arr(doc);
+        yyjson_mut_obj_add_val(doc, usbSid.value(), "spares", spares);
+        for (const UsbSidSpare& spare : s.usbSidSpares) {
+            yyjson_mut_val* object = yyjson_mut_obj(doc);
+            yyjson_mut_arr_append(spares, object);
+            json::Writer writer(doc, object);
+            writer.string("id", spare.sid.id);
+            writer.string("name", spare.sid.name);
+            writer.string("chip", nameOf(usbSidChipNames, spare.chip));
+            if (!spare.sid.notes.empty()) {
+                writer.string("notes", spare.sid.notes);
+            }
+        }
     }
 }
 
@@ -809,6 +862,10 @@ void mergeUnknownDeviceMembers(yyjson_mut_doc* doc, yyjson_mut_val* root, yyjson
             continue;
         }
         json::mergeMissing(doc, device, old);
+        // Saved before #315, a session's since: not carried on from an old file.
+        if (std::string_view(group) == "usbSid") {
+            yyjson_mut_obj_remove_key(device, "playOn");
+        }
         // A USB SID entry's installed SIDs, by their own ids: one that moved to another
         // socket keeps what a newer version said of it.
         yyjson_mut_val* sockets = yyjson_mut_obj_get(device, "sockets");

@@ -222,6 +222,21 @@ TEST_CASE("playlist.json: round trip, whole tunes and subtunes")
     CHECK(read.playlist == p);
 }
 
+TEST_CASE("playlist.json: the SIDs an entry plays on (#315)")
+{
+    Playlist p;
+    p.entries.push_back(entry('a', 2));
+    p.entries.push_back(entry('b'));
+    p.entries[1].sids = {"51d00001", "unknown-here"};
+    const std::string text = serializePlaylist(p);
+    CHECK(text.find("\"sids\"") == text.rfind("\"sids\""));
+    PlaylistRead read;
+    REQUIRE(parsePlaylist(text, read));
+    CHECK(read.notes.empty());
+    CHECK(read.playlist == p);
+    CHECK(read.playlist.entries[1].extra.empty());
+}
+
 TEST_CASE("playlist.json: an entry's own length (#320)")
 {
     Playlist p;

@@ -364,6 +364,38 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
 
 void App::applyProfileCommands(const ui::Commands& c)
 {
+    if (!c.tunes.sids.empty()) {
+        // The SIDs tunes play on everywhere (#315).
+        TuneOverrides overrides = *tuneOverrides_;
+        for (const ui::TuneSids& change : c.tunes.sids) {
+            const TuneOverride* was = overrides.find(change.md5);
+            TuneOverride now = was != nullptr ? *was : TuneOverride{};
+            if (change.subtune == 0) {
+                now.sids = change.sids;
+            } else if (change.sids.empty()) {
+                now.subtuneSids.erase(change.subtune);
+            } else {
+                now.subtuneSids[change.subtune] = change.sids;
+            }
+            if (!change.hvscPath.empty()) {
+                now.hvscPath = change.hvscPath;
+            }
+            std::string sids;
+            for (const std::string& id : change.sids) {
+                sids += (sids.empty() ? "" : ", ") + (id.empty() ? std::string("automatic") : id);
+            }
+            logInfo("tune overrides: %s (%s)%s: SIDs %s", change.md5.hex().c_str(), now.hvscPath.c_str(),
+                    change.subtune == 0 ? "" : (", subtune " + std::to_string(change.subtune)).c_str(),
+                    sids.empty() ? "automatic" : sids.c_str());
+            overrides.set(change.md5, std::move(now));
+        }
+        if (overrides != *tuneOverrides_) {
+            tuneOverrides_ = std::make_shared<const TuneOverrides>(std::move(overrides));
+            settingsChanged();
+            refreshSidOutChoices();
+            scheduler_.requestFrame();
+        }
+    }
     if (!c.tunes.sounds.empty()) {
         TuneOverrides overrides = *tuneOverrides_;
         for (const ui::TuneSound& change : c.tunes.sounds) {

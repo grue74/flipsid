@@ -111,6 +111,7 @@ std::string describePlan(const StreamFormat& format, const SocketPlan& plan)
             text += plan.mismatch[chip] ? " (other model)" : "";
             text += chip == 0 && plan.playOn ? " (play on)" : "";
             text += plan.byDefault[chip] ? " (default)" : "";
+            text += plan.chosen[chip] ? " (chosen for the tune)" : "";
         }
     }
     text += plan.playOnIgnored ? "; play on names a socket with no chip and is ignored" : "";

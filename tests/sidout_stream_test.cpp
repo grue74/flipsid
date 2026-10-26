@@ -232,6 +232,27 @@ TEST_CASE("a marker fits a ring that refuses writes, and a Sync settles the debt
     CHECK(writer.write(0, 20'003, 0x00, 0));
 }
 
+TEST_CASE("a marker carries the tune's tag and subtune (#315)")
+{
+    SidStream stream;
+    SidStreamWriter writer(stream);
+    const std::array<RegisterImage, 3> images = {imageOf(0), imageOf(1), imageOf(2)};
+    StreamFormat format = tripleFormat();
+    format.tune = sidout::tuneTag("0123456789abcdef0123456789abcdef");
+    format.subtune = 7;
+    REQUIRE(writer.begin(500, format, images));
+    const std::vector<SidRecord> records = drainAll(stream);
+    Marker marker;
+    REQUIRE(readMarker(records, marker));
+    CHECK(marker.format == format);
+    CHECK(marker.registers == images);
+
+    CHECK(sidout::tuneTag("") == 0);
+    CHECK(sidout::tuneTag("0123456789abcdef0123456789abcdef") != 0);
+    CHECK(sidout::tuneTag("0123456789abcdef0123456789abcdef")
+          != sidout::tuneTag("0123456789abcdef0123456789abcdee"));
+}
+
 TEST_CASE("a marker that finds no room goes in whole or not at all, and stays owed")
 {
     SidStream stream;
@@ -311,10 +332,11 @@ TEST_CASE("a Begin carries its format and every chip's registers")
             const SidRecord& record = records[1 + chip * sidRegisterCount + reg];
             CAPTURE(chip);
             CAPTURE(reg);
+            // Chip 0's $01 and $02 carry the tune and its subtune (#315), none here.
+            const std::uint32_t arg = chip == 0 && (reg == 1 || reg == 2) ? 0 : ntscMilliHz;
             CHECK(record == SidRecord{123'456'789'012ULL, RecordKind::Snapshot,
                                       static_cast<std::uint8_t>(chip),
-                                      static_cast<std::uint8_t>(reg), images[chip][reg],
-                                      ntscMilliHz});
+                                      static_cast<std::uint8_t>(reg), images[chip][reg], arg});
         }
     }
 

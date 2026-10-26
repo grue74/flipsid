@@ -43,6 +43,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace flipsid::sidout {
 
@@ -66,7 +67,9 @@ enum class RecordKind : std::uint8_t {
 //   Clock     rendered up to  -       -         -       epoch
 //   Begin     of the snapshot chips   models    -       epoch (the new one)
 //   Sync      of the snapshot chips   models    -       epoch
-//   Snapshot  as its marker's 0-2     $00-$18   data    the format's clockMilliHz
+//   Snapshot  as its marker's 0-2     $00-$18   data    the format's clockMilliHz; chip
+//                                                       0's $01 and $02 the tune and
+//                                                       subtune instead (#315)
 //   End       the end         -       -         -       epoch
 //   Stop      -               -       -         -       epoch
 //
@@ -77,8 +80,8 @@ enum class RecordKind : std::uint8_t {
 // readMarker() undoes the packing.
 //
 // The epoch is in every record a reader acts on by itself; a Snapshot record means nothing
-// away from its marker, which leaves its `arg` free for the one field of the format that
-// doesn't fit the marker's own record.
+// away from its marker, which leaves its `arg` free for the fields of the format that
+// don't fit the marker's own record.
 struct SidRecord {
     std::uint64_t cycle = 0;
     RecordKind kind = RecordKind::Write;
@@ -100,8 +103,25 @@ struct StreamFormat {
     std::uint32_t clockMilliHz = 0;  // the C64's CPU clock: PAL is 985,248,611
     std::uint8_t chips = 0;          // 1-3
     std::array<SidModel, maxChips> models{};
+    // Which tune it is (#315): tuneTag() of its HVSC MD5, and the subtune (1-based), so a
+    // choice of SIDs made for it applies from its first note. 0 for a tune with no MD5.
+    std::uint32_t tune = 0;
+    std::uint32_t subtune = 0;
     bool operator==(const StreamFormat&) const = default;
 };
+
+// A tune's tag in the stream: FNV-1a of its MD5's 32 hex digits, never 0.
+constexpr std::uint32_t tuneTag(std::string_view md5Hex) noexcept
+{
+    if (md5Hex.empty()) {
+        return 0;
+    }
+    std::uint32_t hash = 2166136261u;
+    for (const char c : md5Hex) {
+        hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+    }
+    return hash != 0 ? hash : 1;
+}
 
 // What the render thread publishes once a loop: where the audible sound is.
 struct SidClock {

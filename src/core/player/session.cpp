@@ -272,6 +272,8 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
         format.clockMilliHz =
             static_cast<std::uint32_t>(std::llround(cpuClockHz(info.clock) * 1000.0));
         format.chips = static_cast<std::uint8_t>(info.sidCount);
+        format.tune = sidout::tuneTag(params.md5);
+        format.subtune = info.subtune;
         // The emulation plays every SID of a tune on its profile's model, so the engine's
         // models make a 6581 + 8580 tune two 6581s. A device with real chips gets each
         // SID's own model from the header instead, unless the chip was overridden (SID 1

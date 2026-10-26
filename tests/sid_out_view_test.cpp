@@ -108,6 +108,60 @@ std::string debugValue(const std::vector<UsbSidDebugValue>& values, std::string_
     return found != values.end() ? found->value : std::string("?");
 }
 
+// #315: the SID collection, every named SID once, fitted or spare.
+TEST_CASE("sid out view: a SID moved, taken out or fitted stays in the collection once")
+{
+    UsbSidDeviceSettings a;
+    a.id = "unit-a";
+    a.name = "Hardsidi";
+    a.sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::None, UsbSidChip::Mos8580};
+    a.sids[0] = {"sid-1", "R4AR 3789", "warm"};
+    a.sids[1] = {"sid-2", "", ""};
+    a.sids[3] = {"sid-4", "8580R5", ""};
+    UsbSidDeviceSettings b;
+    b.id = "unit-b";
+    b.kind = UsbSidKind::HardSidUno;
+    const std::vector<UsbSidDeviceSettings> before = {a, b};
+    std::vector<UsbSidSpare> spares = {{{"sid-9", "Spare", ""}, UsbSidChip::Mos8580}};
+
+    // sid-1 moves to unit B, sid-2's socket is set to "not used", and the spare is fitted
+    // in socket 3 of unit A.
+    std::vector<UsbSidDeviceSettings> devices = before;
+    devices[1].sockets[0] = UsbSidChip::Mos6581;
+    devices[1].sids[0] = a.sids[0];
+    devices[0].sockets[1] = UsbSidChip::None;
+    devices[0].sockets[2] = UsbSidChip::Mos8580;
+    devices[0].sids[2] = spares[0].sid;
+    keepUsbSidCollection(before, devices, spares);
+
+    CHECK(devices[0].sockets[0] == UsbSidChip::None);  // it left where it was
+    CHECK(devices[0].sids[0].id.empty());
+    CHECK(devices[1].sids[0].id == "sid-1");
+    CHECK(devices[0].sids[1].id.empty());              // "not used" keeps no SID
+    CHECK(devices[0].sids[2].id == "sid-9");
+    REQUIRE(spares.size() == 1);                       // sid-9 fitted, sid-2 out
+    CHECK(spares[0].sid.id == "sid-2");
+    CHECK(spares[0].chip == UsbSidChip::Mos6581);
+
+    // A removed entry's SIDs become spares, with their names and notes.
+    const std::vector<UsbSidDeviceSettings> was = devices;
+    devices.erase(devices.begin() + 1);
+    keepUsbSidCollection(was, devices, spares);
+    REQUIRE(spares.size() == 2);
+    CHECK(spares[1].sid == UsbSidInstalled{"sid-1", "R4AR 3789", "warm"});
+
+    // The menus' list: the fitted SIDs, then the spares.
+    const std::vector<ui::NamedSid> named = namedSids(devices, spares);
+    REQUIRE(named.size() == 4);
+    CHECK(named[0].id == "sid-9");
+    CHECK(named[0].place == "Hardsidi, socket 3");
+    CHECK(named[0].unitId == "unit-a");
+    CHECK(named[1].label == "8580R5");
+    CHECK(named[2].label == "6581 (not fitted)");
+    CHECK(named[2].unitId.empty());
+    CHECK(named[3].notes == "warm");
+}
+
 TEST_CASE("sid out view: the Debug window has every figure of the service, one a line (#342)")
 {
     UsbSidDeviceSettings device = unit();
@@ -808,7 +862,7 @@ TEST_CASE("sid out view: the status bar item: the chip, the entry and the socket
     status.scheduler.plan.mismatch[0] = false;
     status.scheduler.plan.playOn = true;
     item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
-    CHECK(item.text == "6581 on 4U socket 1 (R4AR 3789)");
+    CHECK(item.text == "6581 on 4U socket 1 (R4AR 3789) \xE2\x80\x94 switched");
     CHECK_FALSE(item.warning);
     CHECK(item.tooltip.starts_with(
         "6581 in socket 1, R4AR 3789 (your choice; the tune's chip is the 8580)\n"));
@@ -817,7 +871,7 @@ TEST_CASE("sid out view: the status bar item: the chip, the entry and the socket
     status = playingOn(device, {SidModel::Mos8580}, {3});
     status.scheduler.plan.playOn = true;
     item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
-    CHECK(item.text == "8580 on 4U socket 4");
+    CHECK(item.text == "8580 on 4U socket 4 \xE2\x80\x94 switched");
     CHECK(item.tooltip.starts_with("8580 in socket 4 (your choice)\n"));
     CHECK_FALSE(item.warning);
 
@@ -892,7 +946,7 @@ TEST_CASE("sid out view: the status bar item for 2SID and 3SID tunes (#333)")
     status = playingOn(device, {SidModel::Mos6581, SidModel::Mos6581}, {3, 0});
     status.scheduler.plan.playOn = true;
     item = describeUsbSidStatus(device, UsbSidRole::Driven, "4U", &status);
-    CHECK(item.text == "8580 + 6581 on 4U sockets 4+1");
+    CHECK(item.text == "8580 + 6581 on 4U sockets 4+1 \xE2\x80\x94 switched");
     CHECK_FALSE(item.warning);
     CHECK(item.tooltip.starts_with("SID 1: 8580 in socket 4 (your choice; the tune's chip is "
                                    "the 6581)\nSID 2: 6581 in socket 1\n"));

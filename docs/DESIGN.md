@@ -6477,6 +6477,61 @@ User decisions of 2026-10-26, from a discussion of how several units share the t
   (mirroring, for recording or comparing) is #413, later.
 - Mirroring and Ultimates aside, the aim is the best listening experience first.
 
+#### Named SIDs and per-tune choices as built (#315, first part)
+
+Built on 2026-10-26: everything of the design above on one unit at a time. Several
+units at once, entries per port and Add device listing the plugged-in units are the
+second part, not built.
+
+- **The collection**: a fitted SID stays in its socket's element (`UsbSidInstalled`:
+  id, name and now **notes**); one that isn't fitted is a **spare**
+  (`Settings::usbSidSpares`, `usbSid.spares` in the file). `keepUsbSidCollection()`
+  (`apps/flipsid/sid_out_view.cpp`) keeps every SID once after any change: a SID put in a
+  socket leaves where it was, a fitted one leaves the spares, and one taken out (socket
+  "not used", entry removed) becomes a spare with its name and notes.
+- **Choices**: `TuneOverride::sids` (whole tune) and `subtuneSids` (per subtune, which
+  wins) in `overrides.json`; `PlaylistEntry::sids` in playlists. By id, kept whether this
+  computer knows them or not.
+- **How a choice reaches the unit from the first note**: the stream's Begin carries the
+  tune's tag (FNV-1a of its MD5's hex digits, `sidout::tuneTag()`) and its subtune, in
+  two of chip 0's snapshot records, whose `arg` otherwise repeats the clock. The app
+  resolves every choice to this unit's sockets (`sidOutTuneChoices()`: the playing
+  entry, the playing playlist's entries, the library per subtune, per tune) into
+  `SchedulerConfig::choices`; the scheduler looks the Begin's tune up there (its subtune,
+  else 0 for the whole tune). The list is made again when the library's choices, the
+  playing playlist or its entry change, and right before a load, so a tune doesn't start
+  on the old SID and move. A choice's first SID must be fitted on the unit, else the
+  whole choice falls back; a later SID that isn't is left to the plan.
+- **The plan**: a choice puts SID 1 as "Play on" would and the others on their chosen
+  sockets, trading sockets with the plan where needed, whatever the models
+  (`SocketPlan::chosen`: no mismatch warning). The on-the-fly "Play on" goes before it.
+- **The on-the-fly switch**: the row's "Play on" and the status bar menu are no longer
+  saved (`playOn` dropped from the file; an old file's is let go of). The status item
+  ends in "— switched" while it is in force. The menu's **Save for** ▸ This Tune
+  Everywhere / This Subtune Everywhere / This Playlist Entry stores the SIDs the tune is
+  on now and lets the switch go, so nothing moves.
+- **The menus**: "SID ▸" in Override Everywhere (a whole tune in the Browser and
+  Search; a subtune row or a playlist entry for that subtune) and in Override in This
+  Playlist: Automatic, then every named SID with its model and place (notes in the
+  tooltip). A multi-SID tune gets "SID 1 ▸", "SID 2 ▸"...; the later ones list only the
+  first one's unit, and a unit change clears them.
+- **The SID Chips window** (View > SID Chips, and "SID Chips..." in the Output tab; user
+  decision: a window of its own): every SID with model, where it is fitted, notes and the
+  number of songs and entries set to it. A click on the number lists them; a song shows
+  in the Browser, an entry in its playlist. Edit (name, model, notes), Remove (asks; a
+  fitted SID leaves its socket empty), New SID... (a spare). It says when two or more
+  SIDs of a model have no name.
+- **The unit's editor**: each socket picks Empty, New 6581, New 8580, a spare or a SID
+  from another socket or unit (which moves here with its name and notes); the same
+  naming hint. Model and notes are edited in SID Chips.
+- Not done in this part: Reset Override doesn't list the SID choice (Automatic in the SID
+  menu takes it back); the defaults are still per unit (they move to the collection with
+  the second part).
+- Debug action `sidchips`. Tests: the markers' tag, the files' choices, the scheduler
+  with choices (from the first note, subtune before whole tune, a move for the playing
+  tune, 2SID choices across models), the precedence, the collection kept whole, settings
+  with notes and spares.
+
 #### Protocol as we will implement it
 
 "Both" is the vendor-derived code and the capture; "Ours" is this design's own choice;

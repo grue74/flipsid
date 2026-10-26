@@ -603,6 +603,98 @@ std::uint16_t entryBaseChipOf(const LibraryView& library, const library::Md5& md
                          library.tuneOverrides ? library.tuneOverrides->find(md5) : nullptr);
 }
 
+unsigned sidCountOf(const LibraryView& library, const library::Md5& md5)
+{
+    if (library.index) {
+        for (const std::uint32_t t : library.index->findMd5(md5)) {
+            return std::clamp<unsigned>(library.index->tune(t).sidCount, 1, 3);
+        }
+    }
+    return 1;
+}
+
+namespace {
+
+// One SID of the collection as a menu item: its name, and what it is and where, dim.
+bool namedSidItem(const NamedSid& sid, bool selected)
+{
+    const std::string what = std::to_string(sid.chip) + ", " + sid.place;
+    ImGui::PushID(sid.id.c_str());
+    const bool picked = ImGui::MenuItem(sid.label.c_str(), what.c_str(), selected);
+    if (!sid.notes.empty()) {
+        ImGui::SetItemTooltip("%s", sid.notes.c_str());
+    }
+    ImGui::PopID();
+    return picked;
+}
+
+} // namespace
+
+std::optional<std::vector<std::string>> sidChoiceMenu(const LibraryView& library,
+                                                      std::span<const std::string> current, unsigned chips)
+{
+    std::optional<std::vector<std::string>> picked;
+    if (library.namedSids.empty()) {
+        return picked;
+    }
+    if (!ImGui::BeginMenu("SID")) {
+        ImGui::SetItemTooltip("The SID chip it plays on: one of your named SIDs on the HardSID devices");
+        return picked;
+    }
+    chips = std::clamp(chips, 1u, 3u);
+    if (ImGui::MenuItem("Automatic", nullptr, current.empty()) && !current.empty()) {
+        picked = std::vector<std::string>{};
+    }
+    ImGui::SetItemTooltip("By the defaults for its kind of tune, or the first SIDs of its model");
+    ImGui::Separator();
+    const auto at = [&](std::size_t chip) { return chip < current.size() ? current[chip] : std::string(); };
+    const auto unitOf = [&](const std::string& id) {
+        const auto sid = std::ranges::find(library.namedSids, id, &NamedSid::id);
+        return sid != library.namedSids.end() ? sid->unitId : std::string();
+    };
+    if (chips == 1) {
+        for (const NamedSid& sid : library.namedSids) {
+            if (namedSidItem(sid, at(0) == sid.id) && at(0) != sid.id) {
+                picked = std::vector<std::string>{sid.id};
+            }
+        }
+    } else {
+        // One menu per SID of the tune; the first one picks the unit.
+        const std::string unit = unitOf(at(0));
+        for (unsigned chip = 0; chip < chips; ++chip) {
+            const std::string label = "SID " + std::to_string(chip + 1);
+            if (!ImGui::BeginMenu(label.c_str(), chip == 0 || !at(0).empty())) {
+                continue;
+            }
+            for (const NamedSid& sid : library.namedSids) {
+                if (chip != 0 && (sid.unitId != unit || sid.unitId.empty())) {
+                    continue;
+                }
+                if (namedSidItem(sid, at(chip) == sid.id) && at(chip) != sid.id) {
+                    std::vector<std::string> next(current.begin(), current.end());
+                    next.resize(std::max<std::size_t>(next.size(), chip + 1));
+                    next[chip] = sid.id;
+                    if (chip == 0) {
+                        // The others go with a unit change: they would be on another clock.
+                        for (std::size_t other = 1; other < next.size(); ++other) {
+                            if (!next[other].empty() && unitOf(next[other]) != sid.unitId) {
+                                next[other].clear();
+                            }
+                        }
+                    }
+                    while (!next.empty() && next.back().empty()) {
+                        next.pop_back();
+                    }
+                    picked = std::move(next);
+                }
+            }
+            ImGui::EndMenu();
+        }
+    }
+    ImGui::EndMenu();
+    return picked;
+}
+
 std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t chip, std::string_view profile,
                                     std::uint16_t baseChip)
 {
@@ -730,6 +822,24 @@ void overrideEverywhereMenu(const LibraryView& library, const PlayerSnapshot* pl
                                      tunes.size() == 1 ? headerChipOf(library, tunes.front().md5) : std::uint16_t{0})) {
         for (const TuneRef& tune : tunes) {
             changes.sounds.push_back(TuneSound{tune.md5, tune.hvscPath, pick->chip, pick->profile});
+        }
+    }
+    // The SID (#315): a whole tune's (Browser, Search) for all of it, a subtune's or a
+    // playlist entry's for that subtune.
+    {
+        const TuneRef* one = tunes.size() == 1 ? &tunes.front() : nullptr;
+        const std::uint32_t subtune = one != nullptr && one->songs == 0 ? one->subtune : 0;
+        const std::vector<std::string>* chosen = nullptr;
+        if (now != nullptr) {
+            chosen = subtune != 0 ? now->sidsFor(subtune) : (now->sids.empty() ? nullptr : &now->sids);
+        }
+        const unsigned chips = one != nullptr ? sidCountOf(library, one->md5) : 1;
+        if (auto pick = sidChoiceMenu(library, chosen != nullptr ? std::span<const std::string>(*chosen)
+                                                                 : std::span<const std::string>(),
+                                      chips)) {
+            for (const TuneRef& tune : tunes) {
+                changes.sids.push_back(TuneSids{tune.md5, tune.hvscPath, tune.songs == 0 ? tune.subtune : 0, *pick});
+            }
         }
     }
     // One song's length: a whole tune lists its subtunes.
@@ -1680,6 +1790,10 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
             if (ImGui::BeginMenu("Override in This Playlist")) {
                 if (const auto pick = soundMenus(*library_, e.chip, e.profile, entryBaseChipOf(*library_, e.md5))) {
                     commands.setEntrySound = Commands::EntrySound{id, {row.item}, pick->chip, pick->profile};
+                }
+                if (auto sids = sidChoiceMenu(*library_, e.sids, sidCountOf(*library_, e.md5))) {
+                    commands.setEntrySound =
+                        Commands::EntrySound{id, {row.item}, std::nullopt, std::nullopt, std::move(*sids)};
                 }
                 if (ImGui::BeginMenu("Length", e.subtune != 0)) {
                     const bool now = playing && player_ != nullptr && player_->tuneHeard &&

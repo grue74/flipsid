@@ -125,6 +125,18 @@ struct OutputView {
         std::span<const DebugValue> debug;
     };
     std::span<const UsbSidDevice> usbSidDevices;
+    // The SID collection (#315): the SIDs that aren't fitted; the fitted ones are in the
+    // entries' sockets.
+    std::span<const UsbSidSpare> usbSidSpares;
+    // Where each named SID is chosen, by its id: the SID chips window's Songs. Only filled
+    // while that window is open.
+    struct SidUse {
+        std::string label;                  // "Commando #3", "Wizball (Galway favourites)"
+        std::optional<std::uint32_t> tune;  // the index's tune, shown in the Browser
+        std::string playlist;               // else the playlist entry's
+        std::size_t row = 0;
+    };
+    const std::map<std::string, std::vector<SidUse>>* sidUses = nullptr;
     // A device is an active output and pause and seek are off: an Ultimate can do neither,
     // and a HardSID not before its transport task (#310).
     bool ultimateActive = false;
@@ -231,12 +243,24 @@ struct Commands {
     };
     std::optional<SocketTest> testUsbSidSocket; // a tone on one socket of its unit
     // The row's "Play on" buttons and the status bar's menu: the socket this entry's tunes play on from now on
-    // (0: the automatic choice), at once and kept in the settings.
+    // (0: the automatic choice), at once and for this session (#315: not saved).
     struct UsbSidPlayOn {
         std::string id;          // the entry's
         std::uint8_t playOn = 0; // 0, or a socket 1-4
     };
     std::optional<UsbSidPlayOn> usbSidPlayOn;
+    // The status bar's Save of the switched SID (#315): the SIDs the playing tune is on now,
+    // kept for it everywhere (whole or this subtune) or for its playlist entry.
+    enum class SidChoiceScope : std::uint8_t { Tune, Subtune, Entry };
+    std::optional<SidChoiceScope> saveSidChoice;
+    // The SID chips window's changes (#315): the entries and the spares as they are now,
+    // and the SIDs removed from the collection (a new spare has no id yet).
+    struct UsbSidCollection {
+        std::vector<UsbSidDeviceSettings> devices;
+        std::vector<UsbSidSpare> spares;
+        std::vector<std::string> removed;
+    };
+    std::optional<UsbSidCollection> usbSidCollection;
     std::optional<std::string> calibrateUsbSid; // measure this entry's unit's clock (by id)
     bool cancelUsbSidCalibration = false;       // end the measurement that runs
     std::optional<UltimateAnswer> ultimateAnswer; // to OutputView::ultimateQuestion
@@ -272,6 +296,8 @@ struct Commands {
         std::size_t row = 0;
     };
     std::optional<EntryRef> playEntry;
+    // A playlist entry to show (#315): its playlist in front, the entry selected.
+    std::optional<EntryRef> showEntry;
     std::optional<std::string> clearPlaylist;
     struct SubtuneChange {
         std::string playlist;
@@ -295,6 +321,8 @@ struct Commands {
         std::vector<std::size_t> rows;
         std::optional<std::uint16_t> chip;
         std::optional<std::string> profile;
+        // The named SIDs it plays on in this playlist (#315); empty: the library's choice.
+        std::optional<std::vector<std::string>> sids;
     };
     std::optional<EntrySound> setEntrySound;
     // "Enter…" for an entry's length from outside its tab (the Browser's playlist rows):
@@ -399,6 +427,9 @@ public:
     void openAdvanced() { openAdvanced_ = true; }
     void openProfilePicker() { openPicker_ = true; }
     void openFilterCurves() { showFilterCurves_ = true; }
+    void openSidChips() { showSidChips_ = true; }
+    // The app fills OutputView::sidUses only while it is open.
+    bool sidChipsOpen() const { return showSidChips_; }
     // Brings the Output panel to the front of its tabs (a debug action).
     void showOutputPanel() { showOutput_ = true; focusOutput_ = true; }
     // The default layout on the next frame, as View > Reset Layout asks for it.
@@ -518,12 +549,24 @@ private:
     bool showBrowser_ = true;
     bool showTuneInfo_ = true;
     bool showSearch_ = true;
+    bool playingFromPlaylist_ = false; // this frame's: the tune plays from a playlist entry
     // The panel Cmd/Ctrl+B goes back to from the Browser (#411): the last of the two that
     // had the keys.
     bool backToPlaylist_ = false;
     // Opened from the View menu or the Engine panel's Advanced section; not part of the
     // default layout, so it floats until docked.
     bool showFilterCurves_ = false;
+    bool showSidChips_ = false;
+    // The SID chips window's editor: the SID being edited (an empty id: a new one).
+    struct SidChipEdit {
+        std::string id;
+        std::array<char, 64> name{};
+        std::array<char, 256> notes{};
+        int chip = 1; // UsbSidChip: 1 6581, 2 8580
+        bool open = false;
+    };
+    SidChipEdit sidChipEdit_;
+    std::string sidChipRemove_; // the id whose Remove asks first
     bool resetLayout_ = false;
     // Which of a side's panels were open when it was hidden, to bring back the same ones.
     std::map<Side, std::vector<bool>> hiddenSides_;
@@ -590,6 +633,8 @@ private:
     void drawUsbSidRow(const OutputView& output, std::size_t index, Commands& commands);
     bool drawRemovePopup(const char* name);
     void drawUsbSidEditor(const OutputView& output, Commands& commands);
+    // The SID chips window (#315): every named SID, where it is fitted, and its songs.
+    void drawSidChips(const OutputView& output, Commands& commands);
     void drawUsbSidDefaults(UsbSidDeviceSettings& edit, float wrapWidth);
     void drawUsbSidDebug(const OutputView& output);
     std::string deviceSelected_;

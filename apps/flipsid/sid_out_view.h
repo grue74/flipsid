@@ -10,6 +10,7 @@
 
 #include <flipsid/settings/settings.h>
 #include <flipsid/sidout/sid_out_service.h>
+#include <flipsid/ui/library_view.h>
 
 #include <chrono>
 #include <cstdint>
@@ -92,6 +93,12 @@ std::string usbSidSocketsText(const UsbSidDeviceSettings& device);
 // What a socket's SID is called: its name, or "Socket 2 (6581)" without one ("Socket 2"
 // when it has no chip either). `socket` counts from 0.
 std::string usbSidSocketLabel(const UsbSidDeviceSettings& device, std::size_t socket);
+
+// The SID collection (#315) as the menus list it: the fitted SIDs, entry by entry and
+// socket by socket, then the spares. A SID without an id yet (fitted in the editor and
+// not saved) isn't there.
+std::vector<ui::NamedSid> namedSids(const std::vector<UsbSidDeviceSettings>& devices,
+                                    const std::vector<UsbSidSpare>& spares);
 
 // The short form of a socket, as the row's "Play on" buttons and the editor's Defaults
 // say it (user request, 2026-10-12): "8580 (Socket 4)", "no chip (Socket 2)". `socket`
@@ -217,5 +224,14 @@ std::string usbSidDefaultsText(const UsbSidDeviceSettings& device);
 // gives the candidates. True when it changed anything.
 bool finishUsbSidDevices(std::vector<UsbSidDeviceSettings>& devices,
                          const std::vector<std::string>& taken, unsigned (*random)());
+
+// The SID collection kept whole after the entries changed (#315): every named SID once,
+// fitted or spare. A SID fitted in two sockets stays in the one that didn't have it
+// `before` (where it was just put) and leaves the other; a fitted SID leaves the spares;
+// one that was fitted before and is in no socket now (taken out, its socket set to "not
+// used", its entry removed) becomes a spare, with its name, notes and model. A socket set
+// to "not used" keeps no SID.
+void keepUsbSidCollection(const std::vector<UsbSidDeviceSettings>& before,
+                          std::vector<UsbSidDeviceSettings>& devices, std::vector<UsbSidSpare>& spares);
 
 } // namespace flipsid

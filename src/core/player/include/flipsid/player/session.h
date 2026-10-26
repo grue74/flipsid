@@ -96,6 +96,8 @@ struct SessionParams {
     std::uint32_t lineage = 0;
     std::uint32_t generation = 0;
     std::uint32_t tuneId = 0;
+    // The tune's HVSC MD5 (32 hex digits), for the SID stream's tune tag (#315).
+    std::string md5;
     // The C64 ROMs to install, or null for none. The engine copies them, so they only have
     // to live through create().
     const C64Roms* roms = nullptr;

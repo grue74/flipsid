@@ -50,6 +50,9 @@ void writeKnown(json::Writer& writer, const PlaylistEntry& entry)
     if (!entry.profile.empty()) {
         writer.string("profile", entry.profile);
     }
+    if (!entry.sids.empty()) {
+        writer.strings("sids", entry.sids);
+    }
     if (!entry.marker.empty()) {
         writer.string("marker", entry.marker);
     }
@@ -70,6 +73,7 @@ std::optional<PlaylistEntry> readEntry(yyjson_val* value, const std::string& pat
         all.lengthMs = 1;
         all.chip = 6581;
         all.profile = "-";
+        all.sids = {"-"};
         all.marker = "-";
         writeKnown(writer, all);
     }
@@ -116,6 +120,9 @@ std::optional<PlaylistEntry> readEntry(yyjson_val* value, const std::string& pat
     }
     if (const auto profile = reader.string("profile")) {
         entry.profile = *profile;
+    }
+    if (auto sids = reader.strings("sids")) {
+        entry.sids = std::move(*sids);
     }
     if (const auto marker = reader.string("marker")) {
         entry.marker = *marker; // a colour this version doesn't have stays, unshown
@@ -330,6 +337,7 @@ std::string m3uEntryJson(const PlaylistEntry& entry)
     carried.lengthMs = entry.lengthMs;
     carried.chip = entry.chip;
     carried.profile = entry.profile;
+    carried.sids = entry.sids;
     carried.marker = entry.marker;
     carried.extra = entry.extra;
     const json::MutDoc doc(yyjson_mut_doc_new(nullptr));

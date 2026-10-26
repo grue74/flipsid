@@ -202,6 +202,30 @@ std::optional<std::int64_t> Reader::integer(std::string_view key, std::int64_t m
     return std::nullopt;
 }
 
+std::optional<std::vector<std::string>> Reader::strings(std::string_view key) const
+{
+    yyjson_val* value = get(key);
+    if (value == nullptr) {
+        return std::nullopt;
+    }
+    if (!yyjson_is_arr(value)) {
+        note(key, "expected an array of strings, not " + typeName(value));
+        return std::nullopt;
+    }
+    std::vector<std::string> out;
+    std::size_t index = 0;
+    yyjson_arr_iter iter = yyjson_arr_iter_with(value);
+    while (yyjson_val* item = yyjson_arr_iter_next(&iter)) {
+        if (yyjson_is_str(item)) {
+            out.emplace_back(yyjson_get_str(item), yyjson_get_len(item));
+        } else {
+            note(key, "item " + std::to_string(index + 1) + ": expected a string, not " + typeName(item));
+        }
+        ++index;
+    }
+    return out;
+}
+
 std::optional<std::string> Reader::string(std::string_view key) const
 {
     yyjson_val* value = get(key);
@@ -280,6 +304,15 @@ void Writer::integer(std::string_view key, std::int64_t value)
 void Writer::string(std::string_view key, std::string_view value)
 {
     add(key, yyjson_mut_strncpy(doc_, value.data(), value.size()));
+}
+
+void Writer::strings(std::string_view key, std::span<const std::string> values)
+{
+    yyjson_mut_val* list = yyjson_mut_arr(doc_);
+    for (const std::string& value : values) {
+        yyjson_mut_arr_add_strncpy(doc_, list, value.data(), value.size());
+    }
+    add(key, list);
 }
 
 void Writer::stringOrNull(std::string_view key, std::string_view value)

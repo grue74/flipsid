@@ -77,6 +77,13 @@ public:
         }
         selectAfterChange_ = PendingSelection{std::move(rows), newest};
     }
+    // The playlist in front with that entry selected and scrolled to (the SID chips
+    // window's song list, #315).
+    void revealEntry(std::string_view id, std::size_t row)
+    {
+        openPlaylist(id);
+        reveal_ = std::pair(std::string(id), row);
+    }
     void setOpenPlaylists(std::vector<std::string> open, std::string active);
     // A tab for the playlist (when it hasn't one), brought to the front.
     void openPlaylist(std::string_view id);
@@ -194,6 +201,7 @@ private:
         std::optional<std::size_t> cursor;
     };
     std::optional<PendingSelection> selectAfterChange_;
+    std::optional<std::pair<std::string, std::size_t>> reveal_; // revealEntry()
     std::optional<std::size_t> cursor_; // the row the keys move from
     bool scrollToCursor_ = false;
     std::size_t pageRows_ = 10; // rows in view last frame

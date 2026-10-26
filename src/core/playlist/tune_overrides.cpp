@@ -7,6 +7,7 @@
 #include <flipsid/settings/json.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -28,6 +29,15 @@ void writeKnown(json::Writer& writer, const library::Md5& md5, const TuneOverrid
     }
     if (!override.profile.empty()) {
         writer.string("profile", override.profile);
+    }
+    if (!override.sids.empty()) {
+        writer.strings("sids", override.sids);
+    }
+    if (!override.subtuneSids.empty()) {
+        json::Writer subtunes = writer.object("subtuneSids");
+        for (const auto& [subtune, sids] : override.subtuneSids) {
+            subtunes.strings(std::to_string(subtune), sids);
+        }
     }
 }
 
@@ -90,7 +100,11 @@ bool parseTuneOverrides(std::string_view text, TuneOverrides& overrides, std::ve
     yyjson_mut_val* knownTune = yyjson_mut_obj(known.get());
     {
         json::Writer writer(known.get(), knownTune);
-        writeKnown(writer, library::Md5{}, TuneOverride{6581, "-", "-", {}});
+        TuneOverride all{6581, "-", "-", {}};
+        all.sids = {"-"};
+        writeKnown(writer, library::Md5{}, all);
+        // Not an object here: its subtunes are this version's whatever their numbers.
+        writer.string("subtuneSids", "-");
     }
     yyjson_val* tunes = top.get("tunes");
     if (tunes != nullptr && !yyjson_is_arr(tunes)) {
@@ -124,6 +138,24 @@ bool parseTuneOverrides(std::string_view text, TuneOverrides& overrides, std::ve
         }
         if (const auto profile = reader.string("profile")) {
             override.profile = *profile;
+        }
+        if (auto sids = reader.strings("sids")) {
+            override.sids = std::move(*sids);
+        }
+        if (const json::Reader subtunes = reader.object("subtuneSids"); subtunes.valid()) {
+            yyjson_obj_iter members = yyjson_obj_iter_with(subtunes.value());
+            while (yyjson_val* key = yyjson_obj_iter_next(&members)) {
+                const std::string name(yyjson_get_str(key), yyjson_get_len(key));
+                char* end = nullptr;
+                const unsigned long subtune = std::strtoul(name.c_str(), &end, 10);
+                if (name.empty() || *end != '\0' || subtune < 1 || subtune > 256) {
+                    subtunes.note(name, "expected a subtune's number, 1 to 256; skipped");
+                    continue;
+                }
+                if (auto sids = subtunes.strings(name); sids && !sids->empty()) {
+                    override.subtuneSids[static_cast<std::uint32_t>(subtune)] = std::move(*sids);
+                }
+            }
         }
         if (yyjson_mut_val* extra = json::missingMembers(known.get(), value, knownTune)) {
             override.extra = json::writeCompact(json::sortedCopy(known.get(), extra));
