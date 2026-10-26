@@ -596,6 +596,10 @@ private:
     sidout::SidOutStatus sidOutStatus_;  // as of the last updateSidOut()
     std::string sidOutPlanNoticed_;      // the plan warning the status bar last showed
     std::uint32_t sidOutSkippedEpoch_ = 0;  // the epoch skipForSidOut() last took
+    // The unit to drive (#315, part 2): the one the playing tune's SIDs are on, from the
+    // scheduler's SocketPlan::elsewhere; empty: the first ticked.
+    std::string sidOutWanted_;
+    std::optional<ui::FrameScheduler::TimePoint> sidOutAwaySince_; // the driven unit not available since
     // What the scheduler's tune choices (#315) were made from: the library's choices, the
     // playing playlist and its playing entry.
     using SidOutChoicesKey = std::tuple<const TuneOverrides*, const Playlist*, std::optional<std::size_t>>;
@@ -622,6 +626,9 @@ private:
     mutable std::vector<UsbSidStatusItem> sidOutItems_;
     mutable std::vector<std::vector<UsbSidPlayOnChoice>> sidOutChoices_;
     mutable std::map<std::string, std::vector<ui::OutputView::SidUse>> sidUses_; // by SID id
+    mutable std::vector<ui::OutputView::PluggedUnit> pluggedUnits_;
+    std::uint32_t sidOutListAsked_ = 0; // the unit list Add device waits for
+    std::uint32_t sidOutUnitListsSeen_ = 0;
     mutable std::vector<std::vector<ui::OutputView::UsbSidDevice::PlayOnChoice>> sidOutChoiceViews_;
     // The values of the entry whose Debug window is open (#342); empty with none.
     mutable std::vector<UsbSidDebugValue> sidOutDebug_;

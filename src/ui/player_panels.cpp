@@ -1721,10 +1721,11 @@ std::string trimmed(const char* text)
 
 } // namespace
 
-void MainWindow::addUsbSidDevice(UsbSidKind kind)
+void MainWindow::addUsbSidDevice(UsbSidKind kind, std::string port)
 {
     usbSidEdit_ = UsbSidDeviceSettings{};
     usbSidEdit_->kind = kind;
+    usbSidEdit_->port = std::move(port);
     usbSidEditIsNew_ = true;
     usbSidEditOpen_ = true;
 }
@@ -1882,6 +1883,7 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
 
     if (ImGui::Button("Add device...")) {
         ImGui::OpenPopup("##addDevice");
+        commands.listUsbSidUnits = true;
     }
     itemTooltip("Add an output device: a 1541 Ultimate-II(+/+L) or an Ultimate 64 by its "
                 "network address, or a HardSID 4U, UPlay or Uno on USB.");
@@ -1893,6 +1895,24 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
         }
         itemTooltip("A 1541 Ultimate-II(+/+L) or an Ultimate 64: it plays the tune itself, on "
                     "the C64.");
+        // The units plugged in that have no entry yet (#315, part 2): one entry per unit.
+        if (!output.pluggedUnits.empty() || output.listingUnits) {
+            ImGui::Separator();
+            ImGui::TextDisabled("Plugged in");
+            if (output.listingUnits && output.pluggedUnits.empty()) {
+                ImGui::TextDisabled("Looking...");
+            }
+            for (const OutputView::PluggedUnit& unit : output.pluggedUnits) {
+                const std::string label = unit.description + "...";
+                if (ImGui::MenuItem(label.c_str())) {
+                    addUsbSidDevice(unit.kind, unit.location);
+                }
+                itemTooltip("This unit, at this USB port. A unit moved to another port is "
+                            "found there again while no other entry has it.");
+            }
+            ImGui::Separator();
+            ImGui::TextDisabled("By model");
+        }
         if (ImGui::MenuItem("HardSID 4U (USB)...")) {
             addUsbSidDevice(UsbSidKind::HardSid4U);
         }
@@ -2647,6 +2667,19 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
         ImGui::InputTextWithHint("##name", nameHint, usbSidName_.data(), usbSidName_.size());
         itemTooltip("What the device list calls it. Its SIDs have names of their own: songs are "
                     "set to play on a SID, which can move between sockets and units.");
+        // Which unit it is (#315, part 2): by its USB port, the one it was found at.
+        rowLabel("Port", true);
+        if (edit.port.empty()) {
+            ImGui::TextDisabled("Any: the first %s found", usbSidKindLabel(edit.kind).data());
+        } else {
+            ImGui::Text("USB %s", edit.port.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Any")) {
+                edit.port.clear();
+            }
+            itemTooltip("Lets go of this port: the entry takes the first unit of its model that no "
+                        "other entry has, and keeps the port it is found at.");
+        }
         // In UsbSidChip's order.
         const char* chipNames[] = {"Not used", "6581", "8580"};
         for (std::size_t socket = 0; socket < usbSidSocketCount(edit.kind); ++socket) {
@@ -2871,7 +2904,19 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
     ImGui::PopTextWrapPos();
     // The defaults per kind of tune are the collection's since #315.
     widgets::textDim("Defaults per kind of tune: in SID Chips.");
-    if (ImGui::Button(usbSidEditIsNew_ ? "Add" : "Save")) {
+    // One entry per unit (#315, part 2).
+    const auto sameUnit = std::ranges::find_if(output.usbSidDevices, [&](const OutputView::UsbSidDevice& other) {
+        return !edit.port.empty() && other.settings->id != edit.id && other.settings->port == edit.port;
+    });
+    const bool taken = sameUnit != output.usbSidDevices.end();
+    if (taken) {
+        note(themeColor(Color::Warning), std::string(nameOf(*sameUnit->settings)) + " is the unit at USB "
+                                             + edit.port + " already: one entry per unit.");
+    }
+    ImGui::BeginDisabled(taken);
+    const bool save = ImGui::Button(usbSidEditIsNew_ ? "Add" : "Save");
+    ImGui::EndDisabled();
+    if (save) {
         edit.name = trimmed(usbSidName_.data());
         for (std::size_t socket = 0; socket < usbSidSockets; ++socket) {
             edit.sids[socket].name = trimmed(usbSidSocketNames_[socket].data());

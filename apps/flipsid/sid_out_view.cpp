@@ -408,9 +408,9 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
     }
 
     if (role == UsbSidRole::Waiting) {
-        row.state = "Waiting";
-        row.warnings.push_back("One unit plays at a time: " + std::string(driver)
-                               + " has it. Untick that one to play through this entry.");
+        // Ticked too (#315, part 2): it plays the tunes on its SIDs, one unit at a time.
+        row.state = "Standing by";
+        row.plan = "Plays the tunes set to its SIDs; " + std::string(driver) + " plays now.";
     } else if (role == UsbSidRole::Driven && status != nullptr && status->id == device.id) {
         // (Until the service has taken a change of entry, its status is the old one's.)
         // (Seen only if the sleep is called off, or by the debug action.)
@@ -595,7 +595,7 @@ UsbSidStatusItem describeUsbSidStatus(const UsbSidDeviceSettings& device, UsbSid
         item.tooltip += menuHint;
     };
     if (role == UsbSidRole::Waiting) {
-        state("waiting", "One unit plays at a time: " + std::string(driver) + " has it.");
+        state("standing by", "Plays the tunes set to its SIDs; " + std::string(driver) + " plays now.");
         return item;
     }
     // (Until the service has taken a change of entry, its status is the old one's.)

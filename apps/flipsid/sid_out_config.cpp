@@ -55,17 +55,47 @@ sidout::SidOutConfig sidOutConfigOf(const UsbSidDeviceSettings& device)
     return config;
 }
 
-SidOutChoice chooseSidOut(const std::vector<UsbSidDeviceSettings>& devices)
+SidOutChoice chooseSidOut(const std::vector<UsbSidDeviceSettings>& devices, std::string_view preferred)
 {
     SidOutChoice choice;
+    const auto first = std::ranges::find_if(devices, &UsbSidDeviceSettings::active);
+    if (first == devices.end()) {
+        return choice;
+    }
+    auto driven = std::ranges::find_if(devices, [&](const UsbSidDeviceSettings& d) {
+        return d.active && !preferred.empty() && d.id == preferred;
+    });
+    if (driven == devices.end()) {
+        driven = first;
+    }
+    choice.config = sidOutConfigOf(*driven);
+    // One entry per unit: the others' ports aren't this one's to take.
     for (const UsbSidDeviceSettings& device : devices) {
-        if (!device.active) {
+        if (device.id != driven->id && !device.port.empty()) {
+            choice.config.taken.push_back(device.port);
+        }
+    }
+    for (const UsbSidDeviceSettings& device : devices) {
+        if (device.active && device.id != driven->id) {
+            choice.notDriven.push_back(usbSidDisplayName(device));
+        }
+    }
+    // The other ticked units' share: tunes with no choice go to the first ticked, and a
+    // kind of tune to the unit of its default's first SID.
+    sidout::SchedulerConfig& scheduler = choice.config.scheduler;
+    scheduler.automaticUnit = first->id != driven->id ? first->id : std::string();
+    for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
+        const auto kind = static_cast<UsbSidDefaultCase>(which);
+        const std::string& sid = driven->defaults[which][0];
+        if (sid.empty() || usbSidDefaultSocket(*driven, sid)) {
             continue;
         }
-        if (!choice.config.active) {
-            choice.config = sidOutConfigOf(device);
-        } else {
-            choice.notDriven.push_back(usbSidDisplayName(device));
+        for (const UsbSidDeviceSettings& other : devices) {
+            if (other.active && other.id != driven->id && usbSidDefaultSocket(other, sid)) {
+                scheduler.defaultUnits[usbSidDefaultChip(kind) == UsbSidChip::Mos8580 ? 1 : 0]
+                                      [usbSidDefaultCount(kind) - 1] = other.id;
+                break;
+            }
         }
     }
     return choice;
@@ -96,18 +126,36 @@ std::vector<sidout::TuneChoice> sidOutTuneChoices(const UsbSidDeviceSettings& de
                                                   const TuneOverrides* library, const Playlist* playlist,
                                                   std::optional<std::size_t> playingEntry)
 {
+    return sidOutTuneChoices(device, {}, library, playlist, playingEntry);
+}
+
+std::vector<sidout::TuneChoice> sidOutTuneChoices(const UsbSidDeviceSettings& device,
+                                                  std::span<const UsbSidDeviceSettings> others,
+                                                  const TuneOverrides* library, const Playlist* playlist,
+                                                  std::optional<std::size_t> playingEntry)
+{
     // By tune and subtune. The scheduler looks for its subtune first, then for 0, so a
     // choice for every subtune clears the less important ones of single subtunes.
-    std::map<std::pair<std::uint32_t, std::uint32_t>, sidout::ChipSockets> chosen;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, sidout::TuneChoice> chosen;
     const auto put = [&](std::uint32_t tune, std::uint32_t subtune, std::span<const std::string> sids) {
-        const sidout::ChipSockets sockets = socketsOfChoice(device, sids);
-        if (sids.empty() || sockets[0] == sidout::noSocket) {
+        if (sids.empty()) {
             return;
+        }
+        sidout::TuneChoice choice{tune, subtune, socketsOfChoice(device, sids), {}};
+        if (choice.sockets[0] == sidout::noSocket) {
+            // On another ticked unit, the tune goes there; on none, it falls back.
+            const auto other = std::ranges::find_if(others, [&](const UsbSidDeviceSettings& d) {
+                return socketsOfChoice(d, sids)[0] != sidout::noSocket;
+            });
+            if (other == others.end()) {
+                return;
+            }
+            choice.unit = other->id;
         }
         if (subtune == 0) {
             std::erase_if(chosen, [&](const auto& item) { return item.first.first == tune; });
         }
-        chosen[{tune, subtune}] = sockets;
+        chosen[{tune, subtune}] = std::move(choice);
     };
     if (library != nullptr) {
         for (const auto& [md5, override] : library->tunes()) {
@@ -136,8 +184,8 @@ std::vector<sidout::TuneChoice> sidOutTuneChoices(const UsbSidDeviceSettings& de
     }
     std::vector<sidout::TuneChoice> choices;
     choices.reserve(chosen.size());
-    for (const auto& [key, sockets] : chosen) {
-        choices.push_back({key.first, key.second, sockets});
+    for (auto& [key, choice] : chosen) {
+        choices.push_back(std::move(choice));
     }
     return choices;
 }

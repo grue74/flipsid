@@ -1832,7 +1832,7 @@ TEST_CASE("ui: the status bar: an item per active output, and the HardSID's Play
     // the tune plays.
     rows.usbSidItems[0].statusWarning = true;
     rows.usbSidItems[1].statusText = "HardSID 4U: waiting";
-    rows.usbSidItems[1].statusTooltip = "One unit plays at a time: 4U 6581 has it.";
+    rows.usbSidItems[1].statusTooltip = "Plays the tunes set to its SIDs; 4U 6581 plays now.";
     frames(3);
     line = statusLineOf(text);
     CHECK(line.find("6581 on 4U socket 1 (R4AR 3789)" + dot + "Underruns") != std::string::npos);
@@ -2233,13 +2233,14 @@ TEST_CASE("ui: the HardSID editor: the sockets, their Test buttons and the toolt
     for (int i = 0; i < 3; ++i) {
         CHECK(frame() == 0);
     }
+    // With a port, the editor has its Any button (#315, part 2) under the name.
     items = byRow(sweepHoverables(*editor, frame));
-    REQUIRE(items.size() == 18);
+    REQUIRE(items.size() == 19);
     // Socket 2's SID gets a name, typed with spaces around it.
-    click(items[5].at);
+    click(items[6].at);
     io.AddInputCharactersUTF8(" 6581R3 dark ");
     frame();
-    click(items[16].at); // Save
+    click(items[17].at); // Save
     REQUIRE(usbSids);
     REQUIRE(usbSids->size() == 2);
     // The ids, the port, the pitch and the clock offset stay; the first SID's name too.

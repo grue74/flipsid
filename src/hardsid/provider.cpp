@@ -67,7 +67,8 @@ public:
         }
     }
 
-    sidout::UnitInfo find(std::string_view port, std::string_view model) override
+    sidout::UnitInfo find(std::string_view port, std::string_view model,
+                          std::span<const std::string> taken) override
     {
         sidout::UnitInfo unit;
         if (!host_) {
@@ -85,6 +86,10 @@ public:
             if (!port.empty() && info.location() != port) {
                 continue;
             }
+            // Without a port of its own, an entry skips the units other entries name.
+            if (port.empty() && std::ranges::find(taken, info.location()) != taken.end()) {
+                continue;
+            }
             const std::optional<Model> is = modelOf(info.productId);
             if (is && (!wanted || *is == *wanted)) {
                 found = &info;
@@ -98,6 +103,7 @@ public:
         const UsbDeviceInfo& info = found != nullptr ? *found : *other;
         const char* name = productName(info.productId);
         unit.description = std::string(name != nullptr ? name : "HardSID") + ", USB " + info.location();
+        unit.location = info.location();
         if (found == nullptr) {
             unit.presence = sidout::UnitPresence::OtherModel;
             return unit;
@@ -120,6 +126,31 @@ public:
         unit.presence = sidout::UnitPresence::Present;
         unit.device = output_.get();
         return unit;
+    }
+
+    std::vector<sidout::UnitInfo> list() override
+    {
+        std::vector<sidout::UnitInfo> units;
+        if (!host_) {
+            return units;
+        }
+        std::vector<UsbDeviceInfo> found;
+        if (host_->list(found) != UsbResult::Ok) {
+            return units;
+        }
+        for (const UsbDeviceInfo& info : found) {
+            const std::optional<Model> model = modelOf(info.productId);
+            if (!model) {
+                continue;
+            }
+            sidout::UnitInfo unit;
+            unit.presence = sidout::UnitPresence::Present;
+            unit.location = info.location();
+            unit.description = std::string(productName(info.productId)) + ", USB " + unit.location;
+            unit.model = *model == Model::FourU ? "hardsid4u" : *model == Model::UPlay ? "hardsiduplay" : "hardsiduno";
+            units.push_back(std::move(unit));
+        }
+        return units;
     }
 
     std::string inUseText() override

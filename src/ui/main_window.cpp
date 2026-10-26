@@ -982,6 +982,27 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
                         Commands::UsbSidPlayOn{device.settings->id, choice.playOn};
                 }
             }
+            // The other ticked units' SIDs (#315, part 2): the tune moves to that unit.
+            for (const OutputView::UsbSidDevice& other : output.usbSidDevices) {
+                if (!other.settings->active || other.settings->id == device.settings->id) {
+                    continue;
+                }
+                const std::string name =
+                    other.settings->name.empty() ? std::string(usbSidKindLabel(other.settings->kind)) : other.settings->name;
+                ImGui::PushID(other.settings->id.c_str());
+                ImGui::Separator();
+                ImGui::TextDisabled("%s", name.c_str());
+                for (const OutputView::UsbSidDevice::PlayOnChoice& choice : other.playOnChoices) {
+                    if (choice.playOn == 0) {
+                        continue;
+                    }
+                    const std::string label(choice.label);
+                    if (ImGui::MenuItem(label.c_str(), nullptr, choice.current)) {
+                        commands.usbSidPlayOn = Commands::UsbSidPlayOn{other.settings->id, choice.playOn};
+                    }
+                }
+                ImGui::PopID();
+            }
             // A switch holds for this session only (#315); Save keeps it for the tune.
             const bool switched = device.settings->playOn != 0;
             ImGui::Separator();

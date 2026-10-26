@@ -73,6 +73,8 @@ struct SocketPlan {
     // The unit can't sound this many SIDs at once (a HardSID UPlay or Uno and a 2SID
     // tune, #304): nothing plays, and the app skips the tune (user decision 2026-10-26).
     bool tooMany = false;
+    // The tune plays on another unit (#315, part 2): that entry's id; nothing plays here.
+    std::string elsewhere;
     // The first chip is on the "Play on" socket: the user's choice, whatever the models
     // say, so it is no mismatch.
     bool playOn = false;

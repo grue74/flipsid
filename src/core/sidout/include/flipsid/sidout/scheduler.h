@@ -84,6 +84,9 @@ struct TuneChoice {
     std::uint32_t tune = 0;     // StreamFormat::tune
     std::uint32_t subtune = 0;  // 1-based; 0: every subtune without one of its own
     ChipSockets sockets{noSocket, noSocket, noSocket};  // in the tune's SID order
+    // The entry of the unit its SIDs are on when that is another unit (#315, part 2):
+    // nothing plays here, and the app moves the tune there (SocketPlan::elsewhere).
+    std::string unit;
     bool operator==(const TuneChoice&) const = default;
 };
 
@@ -103,6 +106,12 @@ struct SchedulerConfig {
     // defaults, and "Play on" goes before them. A change that concerns the playing tune
     // moves it at once.
     std::vector<TuneChoice> choices;
+    // Without a choice, where a tune plays when that is another unit's: a kind of tune's
+    // default (by SocketDefaults' order: [0 the 6581, 1 the 8580][SIDs - 1]) on another
+    // unit, else `automatic`, the unit tunes go to when nothing is chosen (the first
+    // ticked). Empty: here. "Play on" set keeps every tune here.
+    std::array<std::array<std::string, maxChips>, 2> defaultUnits{};
+    std::string automaticUnit;
     bool operator==(const SchedulerConfig&) const = default;
 };
 
@@ -199,7 +208,7 @@ private:
     std::size_t processStaged(std::size_t count);
     void processRecord(const SidRecord& record);
     void startEpoch(const Marker& marker);
-    SocketPlan makePlan() const noexcept;
+    SocketPlan makePlan() const;
     void muteUnplayedSockets();
     // A unit that sounds one socket at a time gets the one the plan uses connected.
     void connectPlannedSocket();

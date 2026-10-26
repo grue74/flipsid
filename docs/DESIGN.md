@@ -6539,6 +6539,47 @@ second part, not built.
   tune, 2SID choices across models), the precedence, the collection kept whole, settings
   with notes and spares.
 
+#### Several units as built (#315, second part)
+
+Built on 2026-10-26, without a second unit to try it on. **One unit plays at a time**:
+a tune is never split between units (their clocks differ), so instead of every ticked
+unit open at once, the service drives the unit the playing tune needs and changes unit
+between tunes. The others stand by. (The design's "every ticked unit open" is
+**[PROPOSED]** changed to this: one claim at a time, a unit switch costs its open, about
+0.1 s, at the start of a tune on another unit.)
+
+- **Where a tune plays**: the scheduler's plan is `SocketPlan::elsewhere` (an entry id,
+  nothing plays here) when the tune's choice is on another ticked unit
+  (`TuneChoice::unit`), else when its kind's default's first SID is on one
+  (`SchedulerConfig::defaultUnits`), else, for a tune with nothing chosen, when the
+  driven unit isn't the first ticked (`automaticUnit`). The on-the-fly "Play on" keeps
+  every tune where it is. The app sees `elsewhere`, drives that entry
+  (`App::sidOutWanted_`, `chooseSidOut(devices, preferred)`) and the tune starts there
+  with a Begin. A choice on a unit that isn't ticked falls back.
+- **One entry per unit**: an entry is its unit by USB port. One without a port takes the
+  first unit of its model that no other entry names (`SidOutConfig::taken`,
+  `DeviceProvider::find(port, model, taken)`) and gets the port it was found at
+  (`SidOutStatus::location`), without a reopen. The editor shows the port, with **Any**
+  to let go of it, and won't save a second entry for a port another entry has.
+- **Add device** asks the service for the units plugged in (`requestUnitList()`,
+  `DeviceProvider::list()`, opening nothing) and offers the ones no entry has ("HardSID
+  UPlay, USB 0-1.2..."), besides adding one by model.
+- **A unit that isn't plugged in gets no tunes**: the service keeps the list of units
+  plugged in (at its start and at every unit that comes or goes), and the app counts a
+  ticked entry whose unit isn't in it as unticked when it decides where tunes go, so a
+  tune set to a missing unit's SID falls back instead of waiting for it. A driven unit
+  that isn't there (not connected, in use, failed) for 3 s: the app tries the next
+  ticked one.
+- **The status bar's switch** lists the other ticked units' sockets too: picking one moves
+  the tune to that unit, and it holds there like any switch.
+- Rows: a ticked entry that isn't driven is "Standing by", "Plays the tunes set to its
+  SIDs; <the driven one> plays now".
+- Tests: the scheduler's elsewhere (choice, default, automatic, Play on), the driven
+  unit and the others' share, a choice on another unit, the location and the port
+  filled in without a reopen, the unit list.
+- **Not tried**: two units on one computer. Untested by the user too: a unit switch's
+  click or gap, two units of one model.
+
 #### Protocol as we will implement it
 
 "Both" is the vendor-derived code and the capture; "Ours" is this design's own choice;

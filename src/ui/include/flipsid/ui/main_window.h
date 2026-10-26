@@ -139,6 +139,15 @@ struct OutputView {
     const std::map<std::string, std::vector<SidUse>>* sidUses = nullptr;
     // The collection's defaults per kind of tune (#315).
     const std::array<UsbSidDefault, usbSidDefaultCases>* usbSidDefaults = nullptr;
+    // The HardSID units plugged in that have no entry (#315, part 2), as the last list
+    // found them: Add device offers them. `listing`: a list was asked for and hasn't come.
+    struct PluggedUnit {
+        std::string description; // "HardSID UPlay, USB 0-1.2"
+        std::string location;    // "0-1.2"
+        UsbSidKind kind = UsbSidKind::HardSid4U;
+    };
+    std::span<const PluggedUnit> pluggedUnits;
+    bool listingUnits = false;
     // A device is an active output and pause and seek are off: an Ultimate can do neither,
     // and a HardSID not before its transport task (#310).
     bool ultimateActive = false;
@@ -263,6 +272,8 @@ struct Commands {
         std::vector<std::string> removed;
     };
     std::optional<UsbSidCollection> usbSidCollection;
+    // Add device opened: list the HardSID units plugged in (#315, part 2).
+    bool listUsbSidUnits = false;
     // The collection's defaults per kind of tune (#315), as the SID chips window set them.
     std::optional<std::array<UsbSidDefault, usbSidDefaultCases>> usbSidDefaults;
     std::optional<std::string> calibrateUsbSid; // measure this entry's unit's clock (by id)
@@ -439,7 +450,8 @@ public:
     // The default layout on the next frame, as View > Reset Layout asks for it.
     void resetLayout() { resetLayout_ = true; }
     // The HardSID editor, as "Add device..." and a row's Edit open it (debug actions).
-    void addUsbSidDevice(UsbSidKind kind = UsbSidKind::HardSid4U);
+    // `port` empty: the first unit of that model found, else the unit at that USB location.
+    void addUsbSidDevice(UsbSidKind kind = UsbSidKind::HardSid4U, std::string port = {});
     void editUsbSidDevice(const UsbSidDeviceSettings& device);
     // The status bar's "Play on" menu of this HardSID entry (by id), as a click on its
     // item opens it (a debug action).

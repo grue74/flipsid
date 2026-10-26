@@ -283,7 +283,7 @@ TEST_CASE("sid out view: the Debug window has every figure of the service, one a
         status.id = "cafe0009";
         values = describeUsbSidDebug(other, role, "4U 8580", &status);
         CHECK(values.size() == lines);
-        CHECK(value("State") == (role == UsbSidRole::Off ? "Off" : "Waiting"));
+        CHECK(value("State") == (role == UsbSidRole::Off ? "Off" : "Standing by"));
         CHECK(value("Sockets") == "6581 6581 - 8580");
         CHECK(value("Clock set") == "998000.0 Hz");
         for (const char* name : {"Unit", "Scheduler", "Queue", "SID 1", "Writes", "Lost",
@@ -549,12 +549,11 @@ TEST_CASE("sid out view: a second ticked entry waits and says who has the unit")
     const UsbSidDeviceSettings device = unit();
     const SidOutStatus status = playing();
     const UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Waiting, "4U 8580", &status);
-    CHECK(row.state == "Waiting");
+    // Ticked too: it plays the tunes on its SIDs (#315, part 2).
+    CHECK(row.state == "Standing by");
     CHECK_FALSE(row.problem);
-    REQUIRE(row.warnings.size() == 1);
-    CHECK(row.warnings[0]
-          == "One unit plays at a time: 4U 8580 has it. Untick that one to play through this entry.");
-    CHECK(row.plan.empty());
+    CHECK(row.warnings.empty());
+    CHECK(row.plan == "Plays the tunes set to its SIDs; 4U 8580 plays now.");
     // One unit: while it plays, no entry's sockets can be tested.
     CHECK(row.playing);
     CHECK(describeUsbSidRow(device, UsbSidRole::Off, {}, &status).playing);
@@ -1001,8 +1000,8 @@ TEST_CASE("sid out view: the status bar item says the state when the entry doesn
     // Ticked, but another entry has the unit.
     const UsbSidStatusItem waiting =
         describeUsbSidStatus(device, UsbSidRole::Waiting, "4U 8580", nullptr);
-    CHECK(waiting.text == "4U: waiting");
-    CHECK(waiting.tooltip.starts_with("One unit plays at a time: 4U 8580 has it.\n"));
+    CHECK(waiting.text == "4U: standing by");
+    CHECK(waiting.tooltip.starts_with("Plays the tunes set to its SIDs; 4U 8580 plays now.\n"));
 }
 
 TEST_CASE("sid out view: the Play on choices: Automatic and every fitted socket (#333, #334)")

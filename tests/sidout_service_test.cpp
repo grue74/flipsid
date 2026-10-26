@@ -73,6 +73,8 @@ struct Bench {
     int stops = 0;
     int finds = 0;
     std::string model;  // the last find()'s
+    std::vector<std::string> taken;  // the last find()'s
+    std::vector<sidout::UnitInfo> listed;  // what list() gives
     std::vector<std::int64_t> waits;  // every wait()'s timeout
     // --- the unit's side ---
     DeviceResult openResult = DeviceResult::Ok;
@@ -231,19 +233,26 @@ public:
         std::lock_guard lock(bench_.mutex);
         ++bench_.stops;
     }
-    sidout::UnitInfo find(std::string_view port, std::string_view model) override
+    sidout::UnitInfo find(std::string_view port, std::string_view model, std::span<const std::string> taken) override
     {
         std::lock_guard lock(bench_.mutex);
         ++bench_.finds;
         bench_.model = std::string(model);
+        bench_.taken.assign(taken.begin(), taken.end());
         sidout::UnitInfo unit;
         unit.presence = bench_.presence;
         if (unit.presence != UnitPresence::Absent) {
             unit.description = unit.presence == UnitPresence::Present ? "Simulated 4U, USB " : "Simulated Uno, USB ";
             unit.description += port.empty() ? "0-1" : std::string(port);
+            unit.location = port.empty() ? "0-1" : std::string(port);
         }
         unit.device = unit.presence == UnitPresence::Present ? &unit_ : nullptr;
         return unit;
+    }
+    std::vector<sidout::UnitInfo> list() override
+    {
+        std::lock_guard lock(bench_.mutex);
+        return bench_.listed;
     }
     std::string failureText() override { return "the simulated unit said no"; }
     std::string inUseText() override
@@ -2262,6 +2271,119 @@ TEST_CASE("sidout: the tunes' SID choices for the unit, in their order (#315)")
     choices = sidOutTuneChoices(unit, &library, &playlist, 1);
     CHECK(find(choices, c, 0) == std::optional<std::uint8_t>(3));
     CHECK_FALSE(find(choices, c, 3));
+}
+
+TEST_CASE("sidout: several ticked units: the driven one, and where the other tunes go (#315, part 2)")
+{
+    UsbSidDeviceSettings a;
+    a.id = "unit-a";
+    a.active = true;
+    a.port = "0-1";
+    a.sockets = {UsbSidChip::Mos6581, UsbSidChip::Mos6581, UsbSidChip::None, UsbSidChip::None};
+    a.sids[0].id = "sid-a1";
+    a.sids[1].id = "sid-a2";
+    UsbSidDeviceSettings b;
+    b.id = "unit-b";
+    b.active = true;
+    b.kind = UsbSidKind::HardSidUno;
+    b.sockets = {UsbSidChip::Mos8580, UsbSidChip::None, UsbSidChip::None, UsbSidChip::None};
+    b.sids[0].id = "sid-b1";
+    UsbSidDeviceSettings c;  // not ticked: never driven, never elsewhere
+    c.id = "unit-c";
+    c.port = "0-3";
+    c.sockets = {UsbSidChip::Mos6581, UsbSidChip::None, UsbSidChip::None, UsbSidChip::None};
+    c.sids[0].id = "sid-c1";
+    // 8580 tunes on B's 8580; 2SID 6581 tunes on A's pair.
+    std::array<UsbSidDefault, usbSidDefaultCases> defaults{};
+    defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid8580)] = {"sid-b1"};
+    defaults[static_cast<std::size_t>(UsbSidDefaultCase::Dual6581)] = {"sid-a1", "sid-a2"};
+    std::vector<UsbSidDeviceSettings> devices = {a, b, c};
+    syncUsbSidDefaults(devices, defaults);
+
+    // A first: tunes with no choice play here; 8580 tunes go to B.
+    SidOutChoice choice = chooseSidOut(devices);
+    CHECK(choice.config.id == "unit-a");
+    CHECK(choice.config.scheduler.automaticUnit.empty());
+    CHECK(choice.config.scheduler.defaultUnits[1][0] == "unit-b");
+    CHECK(choice.config.scheduler.defaultUnits[0][1].empty());
+    CHECK(choice.config.taken == std::vector<std::string>{"0-3"});
+    CHECK(choice.notDriven == std::vector<std::string>{"HardSID Uno"});
+
+    // B, as a tune asked: everything else goes back to A, the first ticked.
+    choice = chooseSidOut(devices, "unit-b");
+    CHECK(choice.config.id == "unit-b");
+    CHECK(choice.config.scheduler.automaticUnit == "unit-a");
+    CHECK(choice.config.scheduler.defaultUnits[1][0].empty());
+    CHECK(choice.config.scheduler.defaultUnits[0][1] == "unit-a");
+    CHECK(choice.config.taken == std::vector<std::string>{"0-1", "0-3"});
+    // A unit that isn't ticked can't be asked for.
+    CHECK(chooseSidOut(devices, "unit-c").config.id == "unit-a");
+
+    // A tune's choice on another ticked unit names it; on one that isn't ticked, it falls back.
+    TuneOverrides library;
+    TuneOverride onB;
+    onB.sids = {"sid-b1"};
+    library.set(*library::Md5::fromHex(std::string(32, 'a')), onB);
+    TuneOverride onC;
+    onC.sids = {"sid-c1"};
+    library.set(*library::Md5::fromHex(std::string(32, 'b')), onC);
+    const std::vector<UsbSidDeviceSettings> others = {b};
+    const std::vector<sidout::TuneChoice> choices = sidOutTuneChoices(a, others, &library, nullptr, std::nullopt);
+    REQUIRE(choices.size() == 1);
+    CHECK(choices[0].tune == sidout::tuneTag(std::string(32, 'a')));
+    CHECK(choices[0].unit == "unit-b");
+    CHECK(choices[0].sockets[0] == sidout::noSocket);
+}
+
+TEST_CASE("sidout: the service publishes where it found the unit, and a port filled in keeps it open")
+{
+    ServiceRig r;
+    r.bench.presence = UnitPresence::Present;
+    r.service.start();
+    sidout::SidOutConfig config = activeConfig();
+    config.port.clear();
+    config.taken = {"0-7"};
+    r.service.setConfig(config);
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    CHECK(r.service.status().location == "0-1");
+    CHECK(r.bench.locked([&] { return r.bench.taken; }) == std::vector<std::string>{"0-7"});
+    const int opens = r.bench.locked([&] { return r.bench.opens; });
+    // The app writes the port it was found at into the entry: the same unit.
+    config.port = "0-1";
+    r.service.setConfig(config);
+    std::this_thread::sleep_for(100ms);
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == opens);
+    CHECK(r.bench.locked([&] { return r.bench.closes; }) == 0);
+    // Another entry is another unit, though: closed and opened again.
+    config.id = "another";
+    r.service.setConfig(config);
+    REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+    std::this_thread::sleep_for(100ms);
+    CHECK(r.bench.locked([&] { return r.bench.opens; }) == opens + 1);
+    r.service.shutdown();
+}
+
+TEST_CASE("sidout: the service lists the units plugged in when asked")
+{
+    ServiceRig r;
+    sidout::UnitInfo unit;
+    unit.location = "0-2";
+    unit.model = "hardsiduplay";
+    unit.description = "HardSID UPlay, USB 0-2";
+    r.bench.listed = {unit};
+    r.service.start();
+    CHECK(r.service.status().unitLists == 0);
+    r.service.requestUnitList();
+    for (int i = 0; i < 100 && r.service.status().unitLists == 0; ++i) {
+        std::this_thread::sleep_for(10ms);
+    }
+    const sidout::SidOutStatus status = r.service.status();
+    REQUIRE(status.unitLists == 1);
+    REQUIRE(status.units.size() == 1);
+    CHECK(status.units[0].location == "0-2");
+    CHECK(status.units[0].model == "hardsiduplay");
+    CHECK(r.bench.starts == 1); // the USB layer started for it
+    r.service.shutdown();
 }
 
 TEST_CASE("sidout: the ticked USB SID entry becomes the service's configuration")

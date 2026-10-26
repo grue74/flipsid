@@ -411,8 +411,40 @@ void Scheduler::startEpoch(const Marker& marker)
     queueTargetCycles_ = std::llround(c64Hz_ * static_cast<double>(queueTargetNs) / 1e9);
 }
 
-SocketPlan Scheduler::makePlan() const noexcept
+SocketPlan Scheduler::makePlan() const
 {
+    // Another unit's tune: its choice, its kind's default or the automatic unit is
+    // there. Not while "Play on" holds every tune here.
+    if (config_.playOn == 0 && format_.chips != 0) {
+        const auto findChoice = [&](std::uint32_t subtune) {
+            return std::ranges::find_if(config_.choices, [&](const TuneChoice& c) {
+                return format_.tune != 0 && c.tune == format_.tune && c.subtune == subtune;
+            });
+        };
+        auto own = findChoice(format_.subtune);
+        if (own == config_.choices.end()) {
+            own = findChoice(0);
+        }
+        std::string unit;
+        if (own != config_.choices.end()) {
+            unit = own->unit;
+        } else {
+            const SidModel model = format_.models[0];
+            const bool alike = std::all_of(format_.models.begin(), format_.models.begin() + format_.chips,
+                                           [&](SidModel m) { return m == model; });
+            if (alike && (model == SidModel::Mos6581 || model == SidModel::Mos8580)) {
+                unit = config_.defaultUnits[model == SidModel::Mos8580 ? 1 : 0][format_.chips - 1];
+            }
+            if (unit.empty()) {
+                unit = config_.automaticUnit;
+            }
+        }
+        if (!unit.empty()) {
+            SocketPlan none;
+            none.elsewhere = unit;
+            return none;
+        }
+    }
     if (format_.chips > device_.liveSockets()) {
         SocketPlan none;
         none.dropped = format_.chips;

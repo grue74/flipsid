@@ -184,6 +184,18 @@ void SidOutService::requestTest(const SidOutTest& test)
     provider_->wake();
 }
 
+void SidOutService::requestUnitList()
+{
+    {
+        std::lock_guard lock(mutex_);
+        if (quit_) {
+            return;
+        }
+        listWanted_ = true;
+    }
+    provider_->wake();
+}
+
 void SidOutService::cancelTest()
 {
     {
@@ -264,6 +276,7 @@ void SidOutService::run()
     for (;;) {
         std::optional<SidOutConfig> change;
         std::optional<SidOutTest> test;
+        bool list = false;
         bool suspendWanted = false;
         std::int64_t suspendBudgetNs = 0;
         {
@@ -279,6 +292,7 @@ void SidOutService::run()
                 configDirty_ = false;
             }
             test = std::exchange(testWanted_, std::nullopt);
+            list = std::exchange(listWanted_, false);
             // A cancel is for the test that runs: one from before this test isn't its.
             testCancel_ = false;
         }
@@ -287,6 +301,27 @@ void SidOutService::run()
         }
         if (change) {
             applyConfig(*change);
+        }
+        // The units plugged in: when asked, and kept up to date from then on and while the
+        // USB layer runs, at every unit that comes or goes (#315, part 2).
+        if (!list && providerStarted_ && (unitLists_ == 0 || events.arrived || events.left)) {
+            list = true;
+        }
+        if (list) {
+            std::string error;
+            if (!providerStarted_ && !providerFailed_) {
+                providerStarted_ = provider_->start(error);
+                providerFailed_ = !providerStarted_;
+            }
+            units_ = providerStarted_ ? provider_->list() : std::vector<UnitInfo>{};
+            for (UnitInfo& unit : units_) {
+                unit.device = nullptr;
+            }
+            ++unitLists_;
+            publish();
+            if (onChange_) {
+                onChange_();
+            }
         }
         if (test) {
             runTest(*test);
@@ -506,7 +541,9 @@ void SidOutService::applyConfig(const SidOutConfig& config)
         setState(ServiceState::Inactive);
         return;
     }
-    const bool sameUnit = old.active && old.port == config.port && old.model == config.model
+    // An entry that gets the port its unit was found at keeps the unit (#315, part 2).
+    const bool samePort = old.port == config.port || (old.port.empty() && config.port == location_);
+    const bool sameUnit = old.active && old.id == config.id && samePort && old.model == config.model
                           && maskOf(old.scheduler.sockets) == maskOf(config.scheduler.sockets);
     if (open_ && sameUnit) {
         // The scheduler stops a tune it was playing and asks for a Begin.
@@ -527,6 +564,9 @@ void SidOutService::applyConfig(const SidOutConfig& config)
     if (open_) {
         // Sockets that have a chip now weren't reset by the open: the whole sequence again.
         closeDevice(now() + budgetNs);
+    }
+    if (old.id != config.id || !samePort) {
+        location_.clear(); // another unit's, until it is found
     }
     providerFailed_ = false;
     failures_ = 0;
@@ -566,9 +606,10 @@ void SidOutService::tryOpen()
         providerStarted_ = true;
     }
 
-    UnitInfo unit = provider_->find(config_.port, config_.model);
+    UnitInfo unit = provider_->find(config_.port, config_.model, config_.taken);
     if (!unit.description.empty()) {
         unit_ = std::move(unit.description);
+        location_ = unit.location;
     }
     if (unit.presence == UnitPresence::OtherModel) {
         setState(ServiceState::Failed, unit_ + " is another model: add it as a device of its own");
@@ -1123,6 +1164,9 @@ void SidOutService::publish()
     if (published_.unit != unit_) {
         published_.unit = unit_;
     }
+    published_.location = location_;
+    published_.units = units_;
+    published_.unitLists = unitLists_;
     published_.scheduler = scheduler_ ? scheduler_->status() : SchedulerStatus{};
     published_.lostRecords = stream_->lostRecords();
     published_.opens = opens_;

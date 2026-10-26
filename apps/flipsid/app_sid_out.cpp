@@ -85,7 +85,28 @@ void App::applySidOutDevices()
     if (player_) {
         player_->prepareSidStream(!settings_.usbSidDevices.empty());
     }
-    SidOutChoice choice = chooseSidOut(settings_.usbSidDevices);
+    // A ticked unit that isn't plugged in plays nothing: no tune is sent there (#315,
+    // part 2). Until the service has listed the units, every one counts.
+    std::vector<UsbSidDeviceSettings> usable = settings_.usbSidDevices;
+    if (sidOutStatus_.unitLists != 0) {
+        std::map<std::string, std::size_t> unnamed; // units of a model no entry names
+        for (const sidout::UnitInfo& unit : sidOutStatus_.units) {
+            if (std::ranges::none_of(usable, [&](const UsbSidDeviceSettings& d) { return d.port == unit.location; })) {
+                ++unnamed[unit.model];
+            }
+        }
+        for (UsbSidDeviceSettings& device : usable) {
+            const bool there =
+                device.port.empty()
+                    ? unnamed[std::string(usbSidKindKey(device.kind))]-- > 0
+                    : std::ranges::any_of(sidOutStatus_.units, [&](const sidout::UnitInfo& u) { return u.location == device.port; });
+            // The one driven now stays: the service says itself when it isn't there.
+            if (!there && device.id != sidOutDriven_) {
+                device.active = false;
+            }
+        }
+    }
+    SidOutChoice choice = chooseSidOut(usable, sidOutWanted_);
     const bool changed = sidOutDriven_ != choice.config.id;
     sidOutDriven_ = choice.config.active ? choice.config.id : std::string();
     sidOutDriver_ = choice.config.active ? choice.config.name : std::string();
@@ -102,7 +123,7 @@ void App::applySidOutDevices()
     }
     if (changed) {
         for (const std::string& name : choice.notDriven) {
-            logWarn("sid out: %s is ticked too, but one unit plays at a time: %s does",
+            logInfo("sid out: %s is ticked too: it plays the tunes on its SIDs, %s the others",
                     name.c_str(), choice.config.name.c_str());
         }
     }
@@ -111,8 +132,15 @@ void App::applySidOutDevices()
         const auto driven = std::ranges::find(settings_.usbSidDevices, choice.config.id, &UsbSidDeviceSettings::id);
         const bool fromPlaylist = playingList_ == ui::PlayList::Playlist;
         const std::shared_ptr<const Playlist> playlist = fromPlaylist ? playlistOf(playingPlaylist_) : nullptr;
+        // The other ticked units, for the tunes whose SIDs are there (#315, part 2).
+        std::vector<UsbSidDeviceSettings> others;
+        for (const UsbSidDeviceSettings& device : usable) {
+            if (device.active && device.id != driven->id) {
+                others.push_back(device);
+            }
+        }
         choice.config.scheduler.choices =
-            sidOutTuneChoices(*driven, tuneOverrides_.get(), playlist.get(),
+            sidOutTuneChoices(*driven, others, tuneOverrides_.get(), playlist.get(),
                               fromPlaylist ? playingEntry_ : std::nullopt);
         sidOutChoicesKey_ = sidOutChoicesKey();
     }
@@ -190,13 +218,27 @@ void App::applySidOutCommands(const ui::Commands& c)
         std::vector<UsbSidDeviceSettings> devices = settings_.usbSidDevices;
         const auto device = std::ranges::find(devices, c.usbSidPlayOn->id, &UsbSidDeviceSettings::id);
         if (device != devices.end() && c.usbSidPlayOn->playOn <= usbSidSockets &&
-            device->playOn != c.usbSidPlayOn->playOn) {
+            (device->playOn != c.usbSidPlayOn->playOn || device->id != sidOutDriven_)) {
             device->playOn = c.usbSidPlayOn->playOn;
+            // One switch at a time, on the unit it names, which plays from now on (#315).
+            for (UsbSidDeviceSettings& other : devices) {
+                if (other.id != device->id) {
+                    other.playOn = 0;
+                }
+            }
+            if (device->playOn != 0) {
+                sidOutWanted_ = device->id;
+            }
             changeUsbSidDevices(std::move(devices));
         }
     }
     if (c.saveSidChoice) {
         saveSidChoice(*c.saveSidChoice);
+    }
+    if (c.listUsbSidUnits && ensureSidOut()) {
+        // Add device: the units plugged in, for the ones without an entry (#315, part 2).
+        sidOutListAsked_ = sidOutStatus_.unitLists + 1;
+        sidOut_->requestUnitList();
     }
     if (c.usbSidDefaults && *c.usbSidDefaults != settings_.usbSidDefaults) {
         // The collection's defaults per kind of tune (#315), from SID Chips.
@@ -382,6 +424,7 @@ void App::updateSidOut(const PlayerSnapshot& snapshot)
                          || status.unit != sidOutStatus_.unit
                          || !(status.test == sidOutStatus_.test)
                          || status.scheduler.epoch != sidOutStatus_.scheduler.epoch
+                         || status.unitLists != sidOutStatus_.unitLists || status.location != sidOutStatus_.location
                          || !(status.scheduler.plan == sidOutStatus_.scheduler.plan);
     refreshSidOutChoices();
     sidOutStatus_ = std::move(status);
@@ -389,9 +432,68 @@ void App::updateSidOut(const PlayerSnapshot& snapshot)
         scheduler_.requestFrame();
         noteSidOutPlan();
     }
+    // Units came or went: where the tunes go may change.
+    if (status.unitLists != sidOutUnitListsSeen_) {
+        sidOutUnitListsSeen_ = status.unitLists;
+        if (sidOutActive_) {
+            applySidOutDevices();
+        }
+    }
     const sidout::SchedulerStatus& scheduler = sidOutStatus_.scheduler;
     const bool open = sidOutStatus_.state == sidout::ServiceState::Ready
                       || sidOutStatus_.state == sidout::ServiceState::Playing;
+    // An entry without a port gets the one its unit was found at, so that it keeps that
+    // unit and another entry doesn't take it (#315, part 2).
+    if ((sidOutStatus_.state == sidout::ServiceState::Ready || sidOutStatus_.state == sidout::ServiceState::Playing)
+        && !sidOutStatus_.location.empty() && sidOutStatus_.id == sidOutDriven_) {
+        const auto driven = std::ranges::find(settings_.usbSidDevices, sidOutDriven_, &UsbSidDeviceSettings::id);
+        if (driven != settings_.usbSidDevices.end() && driven->port.empty()) {
+            std::vector<UsbSidDeviceSettings> devices = settings_.usbSidDevices;
+            devices[static_cast<std::size_t>(driven - settings_.usbSidDevices.begin())].port = sidOutStatus_.location;
+            logInfo("sid out: %s is the unit at USB %s from now on", sidOutDriver_.c_str(),
+                    sidOutStatus_.location.c_str());
+            changeUsbSidDevices(std::move(devices));
+        }
+    }
+    // The driven unit isn't there, or another program has it: the next ticked one, every
+    // few seconds while that lasts, so that a unit that is there plays.
+    const bool away = sidOutStatus_.state == sidout::ServiceState::NotConnected
+                      || sidOutStatus_.state == sidout::ServiceState::InUse
+                      || sidOutStatus_.state == sidout::ServiceState::Failed;
+    if (!away) {
+        sidOutAwaySince_.reset();
+    } else if (!sidOutAwaySince_) {
+        sidOutAwaySince_ = now;
+    } else if (now - *sidOutAwaySince_ >= std::chrono::seconds(3)) {
+        std::vector<std::string> ticked;
+        for (const UsbSidDeviceSettings& device : settings_.usbSidDevices) {
+            if (device.active) {
+                ticked.push_back(device.id);
+            }
+        }
+        if (ticked.size() > 1) {
+            const auto at = std::ranges::find(ticked, sidOutDriven_);
+            const std::string next = at == ticked.end() || at + 1 == ticked.end() ? ticked.front() : *(at + 1);
+            logInfo("sid out: %s isn't available: trying the next ticked unit", sidOutDriver_.c_str());
+            sidOutWanted_ = next;
+            applySidOutDevices();
+        }
+        sidOutAwaySince_ = now;
+    }
+    if (away) {
+        scheduler_.requestFrameAt(now + std::chrono::seconds(1));
+    }
+    // A tune on another unit's SIDs (#315, part 2): that unit is driven from now on, and
+    // the tune starts there once it is open.
+    if (open && scheduler.epoch != 0 && !scheduler.plan.elsewhere.empty()
+        && scheduler.plan.elsewhere != sidOutWanted_ && scheduler.plan.elsewhere != sidOutDriven_) {
+        const auto to = std::ranges::find(settings_.usbSidDevices, scheduler.plan.elsewhere, &UsbSidDeviceSettings::id);
+        if (to != settings_.usbSidDevices.end() && to->active) {
+            logInfo("sid out: the tune plays on %s", usbSidDisplayName(*to).c_str());
+            sidOutWanted_ = to->id;
+            applySidOutDevices();
+        }
+    }
     if (open && scheduler.epoch != 0 && scheduler.plan.tooMany && scheduler.epoch != sidOutSkippedEpoch_
         && snapshot.tune && snapshot.state == PlayState::Playing) {
         sidOutSkippedEpoch_ = scheduler.epoch;
@@ -573,6 +675,33 @@ void App::fillSidOutView(ui::OutputView& view) const
     }
     view.usbSidDevices = sidOutViews_;
     view.usbSidSpares = settings_.usbSidSpares;
+    // The units plugged in that no entry names.
+    pluggedUnits_.clear();
+    // An entry without a port yet takes the first unit of its model that no other entry
+    // names: that one isn't offered either.
+    std::map<std::string, std::size_t> portless;
+    for (const UsbSidDeviceSettings& d : devices) {
+        portless[std::string(usbSidKindKey(d.kind))] += d.port.empty() ? 1 : 0;
+    }
+    for (const sidout::UnitInfo& unit : sidOutStatus_.units) {
+        const bool named = std::ranges::any_of(devices, [&](const UsbSidDeviceSettings& d) { return d.port == unit.location; });
+        if (named) {
+            continue;
+        }
+        if (std::size_t& left = portless[unit.model]; left != 0) {
+            --left;
+            continue;
+        }
+        ui::OutputView::PluggedUnit plugged;
+        plugged.description = unit.description;
+        plugged.location = unit.location;
+        plugged.kind = unit.model == "hardsiduplay" ? UsbSidKind::HardSidUPlay
+                       : unit.model == "hardsiduno" ? UsbSidKind::HardSidUno
+                                                    : UsbSidKind::HardSid4U;
+        pluggedUnits_.push_back(std::move(plugged));
+    }
+    view.pluggedUnits = pluggedUnits_;
+    view.listingUnits = sidOutListAsked_ != 0 && sidOutStatus_.unitLists < sidOutListAsked_;
     view.usbSidDefaults = &settings_.usbSidDefaults;
     // The SID chips window's songs (#315): only while it is open.
     if (!mainWindow_.sidChipsOpen()) {

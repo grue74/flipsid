@@ -1103,6 +1103,49 @@ TEST_CASE("sidout: scheduler: a tune plays on the SID chosen for it from its fir
     CHECK(rig->status().plan.sockets[0] == 0);
 }
 
+TEST_CASE("sidout: scheduler: a tune whose SIDs are on another unit plays nothing here (#315, part 2)")
+{
+    auto rig = makeRig();
+    rig->device.capture = true;
+    sidout::SchedulerConfig config;
+    config.sockets = {SocketChip::Mos6581, SocketChip::Mos8580, SocketChip::NotUsed, SocketChip::NotUsed};
+    config.choices = {{77, 0, {sidout::noSocket, sidout::noSocket, sidout::noSocket}, "unit-b"}};
+    config.defaultUnits[1][0] = "unit-c";  // 8580 tunes
+    rig->open(config);
+    rig->format.tune = 77;
+    rig->format.subtune = 1;
+    rig->begin(100'000);
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.elsewhere == "unit-b");
+    CHECK_FALSE(rig->status().plan.plays());
+    CHECK(valuesOf(rig->device.ops, 0, regVolume).empty());
+
+    // No choice: a 6581 tune plays here, an 8580 tune on its default's unit.
+    rig->format.tune = 78;
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.elsewhere.empty());
+    CHECK(rig->status().plan.sockets[0] == 0);
+    rig->format.models[0] = SidModel::Mos8580;
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.elsewhere == "unit-c");
+
+    // Every tune with no choice goes to the automatic unit; "Play on" keeps them all here.
+    config.defaultUnits = {};
+    config.automaticUnit = "unit-a";
+    rig->scheduler.configure(config);
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.elsewhere == "unit-a");
+    config.playOn = 2;
+    rig->scheduler.configure(config);
+    rig->begin(static_cast<std::int64_t>(rig->rendered));
+    rig->run(10 * ms);
+    CHECK(rig->status().plan.elsewhere.empty());
+    CHECK(rig->status().plan.sockets[0] == 1);
+}
+
 TEST_CASE("sidout: scheduler: a 2SID tune's chosen SIDs, whatever their models")
 {
     auto rig = makeRig();

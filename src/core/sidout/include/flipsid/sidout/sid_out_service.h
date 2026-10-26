@@ -63,6 +63,10 @@ struct UnitInfo {
     SidDevice* device = nullptr;
     // "HardSID 4U, USB 0-1.2", for the log and the device row.
     std::string description;
+    // Where it is ("0-1.2"): what an entry's port names (#315, part 2).
+    std::string location;
+    // The entry kind it would be ("hardsid4u"); list() only.
+    std::string model;
 };
 
 // Whether another program has the unit, as far as the system says without an open.
@@ -92,12 +96,16 @@ public:
     // Looks for the unit of `model` (the entry's kind, "hardsid4u"; empty: any) at `port`
     // (empty: the first one found) without opening anything. OtherModel when only another
     // model of the family is there.
-    virtual UnitInfo find(std::string_view port, std::string_view model) = 0;
+    virtual UnitInfo find(std::string_view port, std::string_view model,
+                          std::span<const std::string> taken = {}) = 0;
     // Why the device's last open() or call failed, in English, for the log and the row.
     virtual std::string failureText() = 0;
     // After an open() that gave InUse: who has the unit, when the system says, as "in use
     // by flipSID (pid 71004)". Empty otherwise: the service then says "another program".
     virtual std::string inUseText() { return {}; }
+    // Every unit of the family plugged in, without opening any (#315, part 2: Add device
+    // lists the ones without an entry). Only description, location and model are set.
+    virtual std::vector<UnitInfo> list() { return {}; }
     // Who has the unit at `port` now, read without opening it or sending it anything (on
     // macOS from the registry). The service asks every inUseRecheckNs while the unit is in
     // use, and opens it once it reads Free. Unknown where the system doesn't tell: the
@@ -135,6 +143,9 @@ struct SidOutConfig {
     std::string name;  // for the log
     std::string port;  // the unit's USB location; empty: the first unit found
     std::string model;  // the entry's kind ("hardsid4u"), for DeviceProvider::find()
+    // The other entries' ports: an entry without one of its own doesn't take their units
+    // (#315, part 2: one entry per unit).
+    std::vector<std::string> taken;
     SchedulerConfig scheduler;
     bool operator==(const SidOutConfig&) const = default;
 };
@@ -203,6 +214,7 @@ struct SidOutStatus {
     std::string id;       // the entry being driven; empty when none
     std::string message;  // InUse and Failed: why
     std::string unit;     // the provider's description of the unit, once one was found
+    std::string location; // and where it was found ("0-1.2"; UnitInfo::location)
     SchedulerStatus scheduler;
     std::uint64_t lostRecords = 0;  // the stream's: writes the render thread couldn't queue
     std::uint64_t opens = 0;        // open sequences that ended Ok
@@ -217,6 +229,10 @@ struct SidOutStatus {
     double measuredHz = 0.0;
     double measuredSeconds = 0.0;
     SidOutTestResult test;
+    // The units plugged in, as the last requestUnitList() found them (#315, part 2), and
+    // how many lists there were: the app asks again when Add device opens.
+    std::vector<UnitInfo> units;
+    std::uint32_t unitLists = 0;
 };
 
 // The time quit, or letting go of a unit, may take: abort, silence, the wait for the
@@ -288,6 +304,9 @@ public:
     //   so far, about once a second. Until it ends the service does nothing else: no tune
     //   reaches the unit, and a new configuration waits.
     void requestTest(const SidOutTest& test);
+    // Lists the units plugged in on the service thread, starting the USB layer if it
+    // hasn't (status().units). Opens nothing.
+    void requestUnitList();
     // Ends a Calibrate test that runs or waits: the queued delays are aborted, the unit is
     // closed, and the result is Failed with `calibration.cancelled`. Nothing else is cut.
     void cancelTest();
@@ -350,6 +369,9 @@ private:
     mutable std::condition_variable changed_;
     SidOutConfig wanted_;
     bool configDirty_ = false;
+    bool listWanted_ = false;      // requestUnitList()
+    std::vector<UnitInfo> units_;  // the last list
+    std::uint32_t unitLists_ = 0;
     std::optional<SidOutTest> testWanted_;
     bool testCancel_ = false;
     bool quit_ = false;
@@ -380,6 +402,7 @@ private:
     ServiceState state_ = ServiceState::Inactive;
     std::string message_;
     std::string unit_;
+    std::string location_;
     SidOutTestResult test_;
     std::uint64_t opens_ = 0;
     std::uint64_t losses_ = 0;
