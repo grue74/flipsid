@@ -112,6 +112,20 @@ TEST_CASE("liked songs: an export drops the local files of tunes with an HVSC pa
     CHECK_FALSE(liked.songs()[0].file.empty()); // 'b', outside the collection
 }
 
+TEST_CASE("liked songs: files follow the collection to its new folder (#416)")
+{
+    LikedSongs liked;
+    liked.like(song('a', 1, 100));
+    LikedSong loose = song('b', 1, 200);
+    loose.hvscPath.clear();
+    loose.file = "/Users/m\xC3\xA4k/Downloads/Commando.sid";
+    liked.like(loose);
+    const std::vector<std::string> former{"/Users/m\xC3\xA4k/C64Music"};
+    CHECK(liked.rebaseCollectionFiles(former, "/home/m\xC3\xA4k/HVSC") == 1);
+    CHECK(liked.songs()[1].file == "/home/m\xC3\xA4k/HVSC/MUSICIANS/H/Hubbard_Rob/Commando.sid");
+    CHECK(liked.songs()[0].file == "/Users/m\xC3\xA4k/Downloads/Commando.sid");
+}
+
 TEST_CASE("liked songs: reordered by hand, and a new like still goes first")
 {
     LikedSongs liked;

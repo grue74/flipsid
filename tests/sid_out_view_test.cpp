@@ -341,6 +341,35 @@ TEST_CASE("sid out view: the driven entry shows the state, the plan and its warn
     CHECK(sidOutPlanText(status.scheduler).empty());
 }
 
+TEST_CASE("sid out view: an open the system refused leads to the setup help (#419)")
+{
+    const UsbSidDeviceSettings device = unit();
+    SidOutStatus status;
+    status.id = device.id;
+    status.state = ServiceState::Failed;
+    status.message = "the system refused to open the unit (USB: access denied)";
+    UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Driven, "4U 6581", &status);
+    CHECK(row.problem);
+    CHECK_FALSE(row.setupHelp); // another failure
+    status.openRefused = true;
+    row = describeUsbSidRow(device, UsbSidRole::Driven, "4U 6581", &status);
+    CHECK(row.setupHelp);
+    CHECK(row.message == "The system refused to open the unit (USB: access denied).");
+
+    // The test's, with the entry not ticked.
+    SidOutStatus idle;
+    idle.test.id = device.id;
+    idle.test.state = SidOutTestState::Failed;
+    idle.test.message = "the system refused to open the unit (USB: access denied)";
+    idle.test.openRefused = true;
+    row = describeUsbSidRow(device, UsbSidRole::Off, "", &idle);
+    CHECK(row.testFailed);
+    CHECK(row.setupHelp);
+    idle.test.state = SidOutTestState::Passed;
+    row = describeUsbSidRow(device, UsbSidRole::Off, "", &idle);
+    CHECK_FALSE(row.setupHelp);
+}
+
 TEST_CASE("sid out view: the status bar's warning for a tune on the wrong chips")
 {
     // One of two on the other model.

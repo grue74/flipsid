@@ -7,6 +7,7 @@
 #include "reveal.h"
 #include "window_sheet.h"
 
+#include <flipsid/common/file_io.h>
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/engines/lankila_presets.h>
@@ -722,6 +723,7 @@ void App::loadBanner()
         bannerTexture_ = 0;
     }
     mainWindow_.setBanner(ImTextureID_Invalid, 0, 0);
+    mainWindow_.setBannerWarning({}, {});
     bannerStatus_ = {};
     const bool themes = settings_.bannerPath.empty() && useThemeBanner_ && !themeBannerPath_.empty();
     const std::string& path = themes ? themeBannerPath_ : settings_.bannerPath;
@@ -750,9 +752,26 @@ void App::loadBanner()
         }
     }
     if (loaded == nullptr) {
-        bannerStatus_ = {"Can't read it: not a PNG or BMP image, or not there", true};
+        bool there = true;
+        if (!path.empty()) {
+            try {
+                std::error_code error;
+                there = std::filesystem::exists(fileio::pathFromUtf8(path), error);
+            } catch (const std::exception&) {
+                there = false; // a name that isn't UTF-8 (Windows) is no file either
+            }
+        }
+        bannerStatus_ = {there ? "Can't read it: not a PNG or BMP image" : "Not there: no such file", true};
         logWarn("banner: can't read %s: %s", path.empty() ? "the built-in one" : path.c_str(),
                 SDL_GetError());
+        if (!themes && !path.empty()) {
+            // The user's own (settings from another computer, a moved file): seen in the
+            // status bar, not only in the log (#417). A theme's banner is the theme's matter.
+            mainWindow_.setBannerWarning(there ? "Banner unreadable" : "Banner missing",
+                                         "The banner image " + path +
+                                             (there ? " isn't a PNG or BMP image." : " isn't there.") +
+                                             " Click to choose another, or none, in Settings.");
+        }
         return;
     }
     SDL_Surface* rgba = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
@@ -1000,6 +1019,36 @@ void App::refreshOutputInfo()
     }
 }
 
+void App::updateDropoutWarning()
+{
+    const auto now = Clock::now();
+    if (const auto at = dropouts_.changesAt(); at && *at > now) {
+        scheduler_.requestFrameAt(*at);
+    }
+    switch (dropouts_.warning(now)) {
+    case DropoutWatch::Warning::None:
+        mainWindow_.setDropoutWarning({}, {});
+        break;
+    case DropoutWatch::Warning::AudioDropouts: {
+        const std::size_t times = dropouts_.recentReroutes(now);
+        std::string tooltip = "The audio device dropped out and came back " + std::to_string(times) +
+                              " times in the last minute, so the sound stutters.";
+        if (sidOutActive_) {
+            tooltip += " A USB sound card on the HardSID's USB controller may not get enough bandwidth: "
+                       "the HardSID then runs dry and slows down too.";
+        }
+        mainWindow_.setDropoutWarning("Audio keeps dropping out", tooltip + " Click for how to fix it.");
+        break;
+    }
+    case DropoutWatch::Warning::SidStarved:
+        mainWindow_.setDropoutWarning("HardSID keeps running dry",
+                                      "The HardSID ran out of writes several times in a short while, so the "
+                                      "tune stalls. A USB sound card on the HardSID's USB controller can do "
+                                      "this. Click for how to fix it.");
+        break;
+    }
+}
+
 void App::pollOutputEvents()
 {
     if (!output_) {
@@ -1014,6 +1063,7 @@ void App::pollOutputEvents()
             refreshOutputInfo();
             break;
         case AudioOutput::Event::Rerouted:
+            dropouts_.rerouted(Clock::now());
             refreshOutputInfo();
             // miniaudio keeps the stream's rate and converts to the new device's (on
             // PulseAudio the server does, and the device's rate reads as before).
@@ -2117,6 +2167,7 @@ void App::renderFrame()
         }
     }
     checkTextInput(); // what the last frame wanted, before the backend's own look
+    updateDropoutWarning();
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -2132,6 +2183,7 @@ void App::renderFrame()
         settingsWindow_.draw(settings_, settingsStatus(snapshot));
     const ui::ThemeEditorCommands themeEdits = themeEditor_.draw();
     const ui::AboutCommands aboutCommands = aboutWindow_.draw(aboutView());
+    hardsidSetupWindow_.draw();
     // After the others: the first start's question waits for their popups.
     const ui::HvscCommands hvscCommands = hvscWindow_.draw(hvsc);
     ImGui::Render();
@@ -2240,11 +2292,20 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         settingsWindow_.open();
         scheduler_.requestFrame();
     }
+    if (c.openSettingsAt) {
+        checkSettingsPaths();
+        settingsWindow_.open(*c.openSettingsAt);
+        scheduler_.requestFrame();
+    }
     if (c.openHvsc) {
         openHvscWindow();
     }
     if (c.openAbout) {
         aboutWindow_.open();
+        scheduler_.requestFrame();
+    }
+    if (c.openHardsidHelp) {
+        hardsidSetupWindow_.open(*c.openHardsidHelp);
         scheduler_.requestFrame();
     }
     if (c.openUserFolder && !prefDir_.empty()) {

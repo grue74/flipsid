@@ -65,6 +65,10 @@ struct Bench {
     UnitPresence presence = UnitPresence::Absent;
     sidout::ProviderEvents events;
     bool startFails = false;
+    // A failed open is refused by the system (#419): openRefused() says so until the unit
+    // is closed, as the driver's failure is forgotten at a close.
+    bool openRefused = false;
+    bool refusedOpen = false;  // the last open was refused and nothing closed since
     std::string owner;  // who the provider says has a unit in use
     sidout::UnitHolder holder;  // what the provider's holder() reads
     int holderReads = 0;
@@ -187,11 +191,16 @@ public:
             ++bench_.opens;
             bench_.lastMask = sockets;
             result = bench_.openResult;
+            bench_.refusedOpen = result == DeviceResult::Failed && bench_.openRefused;
         }
         return result == DeviceResult::Ok ? bench_.sim.open(sockets) : result;
     }
     void close() noexcept override
     {
+        {
+            std::lock_guard lock(bench_.mutex);
+            bench_.refusedOpen = false;
+        }
         if (bench_.sim.ready()) {
             std::lock_guard lock(bench_.mutex);
             ++bench_.closes;
@@ -255,6 +264,11 @@ public:
         return bench_.listed;
     }
     std::string failureText() override { return "the simulated unit said no"; }
+    bool openRefused() override
+    {
+        std::lock_guard lock(bench_.mutex);
+        return bench_.refusedOpen;
+    }
     std::string inUseText() override
     {
         std::lock_guard lock(bench_.mutex);
@@ -491,20 +505,33 @@ TEST_CASE("sidout: service: a unit in use or failing is tried again on events an
     r.bench.plug(true);
     REQUIRE(r.service.waitForState(ServiceState::Failed, 5s));
     CHECK(r.service.status().message == "the simulated unit said no");
+    CHECK_FALSE(r.service.status().openRefused);
     REQUIRE(r.waitForOpens(5, 5s));
     const auto took = std::chrono::steady_clock::now() - failedAt;
     CHECK(took >= 1250ms);
     CHECK(took < 3s);
     CHECK(r.bench.locked([&] { return r.bench.opens; }) == 5);
 
+    // Refused by the system (no udev rule): the status says so, for the setup help (#419).
+    r.bench.locked([&] { r.bench.openRefused = true; return 0; });
+    r.bench.plug(true);
+    REQUIRE(r.waitForOpens(6, 5s));
+    const auto refusedAt = std::chrono::steady_clock::now();
+    while (!r.service.status().openRefused && std::chrono::steady_clock::now() - refusedAt < 5s) {
+        std::this_thread::sleep_for(10ms);
+    }
+    CHECK(r.service.status().openRefused);
+    CHECK(r.service.status().state == ServiceState::Failed);
+
     // Ticked again (any change of the configuration) it opens at once.
-    r.bench.locked([&] { r.bench.openResult = DeviceResult::Ok; return 0; });
+    r.bench.locked([&] { r.bench.openResult = DeviceResult::Ok; r.bench.openRefused = false; return 0; });
     SidOutConfig config = activeConfig();
     config.port = "0-2";
     r.service.setConfig(config);
     REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
     CHECK(r.service.status().unit == "Simulated 4U, USB 0-2");
     CHECK(r.service.status().message.empty());
+    CHECK_FALSE(r.service.status().openRefused);
 }
 
 TEST_CASE("sidout: service: what can't play says why without touching the unit")

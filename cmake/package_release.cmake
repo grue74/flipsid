@@ -10,15 +10,15 @@
 # PLATFORM names the zip and picks the layout: windows-x64 and linux-<arch> take
 # flipsid(.exe) with themes/ beside it, macos-universal takes flipSID.app (they are
 # inside the bundle). The zip holds one folder, flipSID-<version>-<platform>/, with the
-# app, README.txt (assets/dist/README.txt.in), COPYING.txt, licenses/ (the shipped libraries'
-# and fonts' own license files, and an index of them). Beside it, <version>-source.zip
-# (without the platform: it is the same for all) is the whole repo at the commit with every
-# lib/ clone at its pin, the tree the app was built from, so it builds offline as it is and
-# the GPL's source goes out with the release. A .sha256 file is written
-# beside it, and <name>-symbols.zip: the same package with the app's debug symbols beside
-# the app (flipSID.app.dSYM, flipsid.pdb or flipsid.debug, which the Release build writes),
-# so it alone runs and debugs the release: not for users, but kept with the release so a
-# crash report from it can be read.
+# app, README.txt (assets/dist/README.txt.in), CHANGELOG.txt (CHANGELOG.md), COPYING.txt,
+# licenses/ (the shipped libraries' and fonts' own license files, and an index of them).
+# Beside it, <version>-source.zip (without the platform: it is the same for all) is the
+# whole repo at the commit with every lib/ clone at its pin, the tree the app was built
+# from, so it builds offline as it is and the GPL's source goes out with the release. A
+# .sha256 file is written beside it, and <name>-symbols.zip: the same package with the
+# app's debug symbols beside the app (flipSID.app.dSYM, flipsid.pdb or flipsid.debug,
+# which the Release build writes), so it alone runs and debugs the release: not for
+# users, but kept with the release so a crash report from it can be read.
 #
 # The source zip has to be the source of the binary, so a tree with uncommitted changes to
 # tracked files is refused; ALLOW_DIRTY=ON packages it anyway, with the changes in the
@@ -170,9 +170,16 @@ else()
     contents_line(appLine "${appName}" "the app")
     string(JOIN "" contents
         "  themes/           the built-in themes, with their fonts and licenses\n")
+    if(NOT PLATFORM MATCHES "^windows")
+        # Linux: the udev rule a HardSID needs (#419), as a file to copy.
+        file(COPY "${SOURCE_DIR}/assets/dist/linux/70-hardsid.rules" DESTINATION "${stage}")
+        contents_line(rulesLine "70-hardsid.rules" "lets your user open a HardSID (Real SID chips)")
+        string(APPEND contents "${rulesLine}")
+    endif()
 endif()
 string(APPEND contents
     "  licenses/         the licenses of the libraries and fonts flipSID uses\n"
+    "  CHANGELOG.txt     what changed in each release\n"
     "  COPYING.txt       the GNU General Public License, version 2\n"
     "  README.txt        this file")
 set(symbolsContents "${appLine}${symbolsLine}${contents}")
@@ -195,6 +202,9 @@ endfunction()
 # COPYING.txt: Windows has no program for a file without an extension, and asks.
 file(READ "${SOURCE_DIR}/COPYING" text)
 write_text("${stage}/COPYING.txt" "${text}")
+# The changelog, as text with the platform's line ends (user request, 2026-10-26).
+file(READ "${SOURCE_DIR}/CHANGELOG.md" text)
+write_text("${stage}/CHANGELOG.txt" "${text}")
 
 # --- Licenses --------------------------------------------------------------------------
 

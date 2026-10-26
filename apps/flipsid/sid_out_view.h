@@ -54,6 +54,9 @@ struct UsbSidRowText {
     std::string testNote;
     bool testFailed = false;
     bool testRunning = false;
+    // The system refused to open the unit, at the open or the test: the row offers the
+    // setup help (#419).
+    bool setupHelp = false;
     bool playing = false;               // the unit plays a tune: no socket test
     UsbSidCalibrationText calibration;  // the last test of this entry, when it was a measurement
     bool operator==(const UsbSidRowText&) const = default;

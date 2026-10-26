@@ -3,8 +3,9 @@
 A small, fast, cross-platform (Windows, macOS, Linux) native player for Commodore 64 SID
 music, written in C++20. It plays through emulation (reSIDfp, reSID, resid-fp) and
 through real SID chips: Ultimate devices over the network and HardSID USB devices (the
-4U today; the UPlay and the Uno are recognised but not played yet).
+4U, tested; the UPlay and the Uno, untested).
 
+- What changed in each release: [`CHANGELOG.md`](CHANGELOG.md).
 - Design, scope and decisions: [`docs/DESIGN.md`](docs/DESIGN.md).
 - HardSID USB support (the 4U): [`docs/hardsid-usb.md`](docs/hardsid-usb.md).
 - Copyright (C) 2026 Max A. Vilkki a.k.a. codise. License: GPL-2.0-or-later, see [`COPYING`](COPYING).
@@ -52,6 +53,46 @@ Human-designed, agent-built, human-tested.
 - Themes with an editor, and your own banner image.
 - Fast, smooth GPU rendering of the UI using OpenGL.
 - Renders only when something changes, with no busy loops, to keep power use low.
+
+## HardSID USB support and setup
+
+| Model | Windows | macOS | Linux |
+|---|---|---|---|
+| HardSID 4U | Supported, tested | Supported, tested | Supported, tested |
+| HardSID UPlay, Uno | Supported, untested | Supported, untested | Supported, untested |
+
+The 4U is the unit flipSID is developed and tested with. The UPlay and the Uno are built
+from the reference code alone and nobody has played one with flipSID yet: reports are
+welcome.
+
+flipSID drives the HardSID USB units (4U, UPlay, Uno) itself, with no vendor driver. When
+the system refuses to open one, the unit's row in the Output panel says so, and its **Fix...**
+button opens these steps in the app (also **Help > HardSID USB Help...**), each command
+with a Copy button.
+
+- **macOS**: nothing to set up.
+- **Linux**: a udev rule gives the logged-in user the unit. Run these one at a time, then
+  press Test on the HardSID's row; if it's still refused, replug the unit. The release
+  package has the rule as `70-hardsid.rules` too.
+
+  ```sh
+  echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="6581", ATTR{idProduct}=="858[0-2]", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-hardsid.rules
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=6581
+  ```
+
+  The same on Arch, Debian, Ubuntu, Fedora and openSUSE (systemd's udev and logind).
+  Without systemd-logind (Alpine, Void), write `MODE="0666"` in place of `TAG+="uaccess"`:
+  every user may then open the unit (not tested).
+- **Audio drops out, the HardSID slows down**: the 4U reserves part of its USB bus as
+  soon as it's plugged in, and a USB sound card or headset on the same USB controller may
+  then not get enough bandwidth. flipSID says so on the status bar. Plug the sound card or
+  the HardSID into a port on another controller (back ports instead of front ones, for
+  example), or the sound card into a USB 2.0 hub.
+- **Windows**: the unit needs the WinUSB driver. Uninstall the vendor driver in Device
+  Manager ("Delete the driver software" ticked) and restart, then bind WinUSB to the
+  HardSID with [Zadig](https://zadig.akeo.ie), once for each model. Not tested with flipSID
+  yet.
 
 ## Tech
 

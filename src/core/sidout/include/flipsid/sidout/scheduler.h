@@ -88,7 +88,7 @@ struct TuneChoice {
     ChipSockets sockets{noSocket, noSocket, noSocket};  // in the tune's SID order
     // The entry of the unit its SIDs are on when that is another unit (#315, part 2):
     // nothing plays here, and the app moves the tune there (SocketPlan::elsewhere).
-    std::string unit;
+    std::string unit{};
     bool operator==(const TuneChoice&) const = default;
 };
 

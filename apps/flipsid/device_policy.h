@@ -7,7 +7,9 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <vector>
@@ -135,6 +137,46 @@ public:
 
 private:
     bool pending_ = false;
+};
+
+// Dropouts the user should hear about, on the status bar (#421): the audio device that
+// keeps failing and coming back (miniaudio's reroutes, a pair a second when a USB sound
+// card can't get its bandwidth beside a HardSID), and a SID device that keeps running dry
+// (its feed follows the audio clock, so a stalling sound card starves it). Each warning
+// comes on with enough events in a short time, and goes once they stop for `quiet`.
+class DropoutWatch {
+public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr auto rerouteWindow = std::chrono::seconds(10);
+    static constexpr std::size_t reroutesToWarn = 4;
+    static constexpr auto underrunWindow = std::chrono::seconds(30);
+    static constexpr std::size_t underrunsToWarn = 3;
+    static constexpr auto quiet = std::chrono::seconds(30);
+
+    enum class Warning { None, AudioDropouts, SidStarved };
+
+    void rerouted(Clock::time_point now);
+    // The SID-out service's underrun count as it is now; it only grows, but starts over
+    // with a new service.
+    void underruns(std::uint64_t total, Clock::time_point now);
+
+    // Audio dropouts first: they are the cause when both are on.
+    Warning warning(Clock::time_point now) const;
+    // Reroutes in the last minute, for the tooltip.
+    std::size_t recentReroutes(Clock::time_point now) const;
+    // When warning() may change without an event: the frame to ask for.
+    std::optional<Clock::time_point> changesAt() const;
+
+private:
+    struct Events {
+        std::deque<Clock::time_point> times; // the last minute's
+        bool on = false;
+        void add(Clock::time_point now, Clock::duration window, std::size_t toWarn);
+        bool active(Clock::time_point now) const { return on && !times.empty() && now - times.back() < quiet; }
+    };
+    Events reroutes_;
+    Events underruns_;
+    std::optional<std::uint64_t> lastUnderruns_;
 };
 
 } // namespace flipsid

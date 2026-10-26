@@ -116,4 +116,59 @@ bool RatePolicy::reopenBeforeTransition()
     return due;
 }
 
+void DropoutWatch::Events::add(Clock::time_point now, Clock::duration window, std::size_t toWarn)
+{
+    if (!times.empty() && now - times.back() >= quiet) {
+        on = false; // a quiet spell ended the last bout
+    }
+    times.push_back(now);
+    while (now - times.front() > std::chrono::minutes(1)) {
+        times.pop_front();
+    }
+    const auto inWindow = std::ranges::count_if(times, [&](Clock::time_point t) { return now - t <= window; });
+    on = on || static_cast<std::size_t>(inWindow) >= toWarn;
+}
+
+void DropoutWatch::rerouted(Clock::time_point now)
+{
+    reroutes_.add(now, rerouteWindow, reroutesToWarn);
+}
+
+void DropoutWatch::underruns(std::uint64_t total, Clock::time_point now)
+{
+    if (lastUnderruns_ && total > *lastUnderruns_) {
+        // Several since the last look count as several.
+        for (std::uint64_t i = *lastUnderruns_; i < total && i - *lastUnderruns_ < underrunsToWarn; ++i) {
+            underruns_.add(now, underrunWindow, underrunsToWarn);
+        }
+    }
+    lastUnderruns_ = total;
+}
+
+DropoutWatch::Warning DropoutWatch::warning(Clock::time_point now) const
+{
+    if (reroutes_.active(now)) {
+        return Warning::AudioDropouts;
+    }
+    return underruns_.active(now) ? Warning::SidStarved : Warning::None;
+}
+
+std::size_t DropoutWatch::recentReroutes(Clock::time_point now) const
+{
+    return static_cast<std::size_t>(std::ranges::count_if(
+        reroutes_.times, [&](Clock::time_point t) { return now - t <= std::chrono::minutes(1); }));
+}
+
+std::optional<DropoutWatch::Clock::time_point> DropoutWatch::changesAt() const
+{
+    std::optional<Clock::time_point> at;
+    for (const Events* events : {&reroutes_, &underruns_}) {
+        if (events->on && !events->times.empty()) {
+            const Clock::time_point off = events->times.back() + quiet;
+            at = at ? std::min(*at, off) : off;
+        }
+    }
+    return at;
+}
+
 } // namespace flipsid

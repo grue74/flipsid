@@ -200,6 +200,11 @@ public:
         return {};
     }
 
+    bool openRefused() override
+    {
+        return device_ && device_->state() == DeviceState::Failed && device_->failure() == DeviceFailure::OpenRefused;
+    }
+
     sidout::ProviderEvents wait(std::int64_t timeoutNs) override
     {
         const Steady::time_point deadline = Steady::now() + std::chrono::nanoseconds(timeoutNs);

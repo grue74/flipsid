@@ -207,5 +207,61 @@ TEST_CASE("RatePolicy moves the stream to the device's rate at once or at the ne
     }
 }
 
+TEST_CASE("DropoutWatch: reroutes a second warn, and the warning goes after 30 s of quiet (#421)")
+{
+    using Warning = DropoutWatch::Warning;
+    DropoutWatch watch;
+    // A reroute now and then (a headset plugged in) is no warning.
+    watch.rerouted(t0);
+    watch.rerouted(t0 + 20s);
+    CHECK(watch.warning(t0 + 20s) == Warning::None);
+    CHECK_FALSE(watch.changesAt());
+
+    // The pairs a second of a sound card that can't get its bandwidth.
+    const Clock::time_point bout = t0 + 60s;
+    watch.rerouted(bout);
+    watch.rerouted(bout + 15ms);
+    watch.rerouted(bout + 1030ms);
+    CHECK(watch.warning(bout + 1030ms) == Warning::None);
+    watch.rerouted(bout + 1045ms);
+    CHECK(watch.warning(bout + 1045ms) == Warning::AudioDropouts);
+    CHECK(watch.recentReroutes(bout + 1045ms) == 5); // and the one 41 s before
+    // It stays on between them, and goes 30 s after the last.
+    CHECK(watch.warning(bout + 20s) == Warning::AudioDropouts);
+    REQUIRE(watch.changesAt());
+    CHECK(*watch.changesAt() == bout + 1045ms + DropoutWatch::quiet);
+    CHECK(watch.warning(bout + 1045ms + DropoutWatch::quiet) == Warning::None);
+    // One reroute after the quiet spell doesn't bring it back.
+    watch.rerouted(bout + 40s);
+    CHECK(watch.warning(bout + 40s) == Warning::None);
+}
+
+TEST_CASE("DropoutWatch: a SID device that keeps running dry warns, after the audio's warning (#421)")
+{
+    using Warning = DropoutWatch::Warning;
+    DropoutWatch watch;
+    watch.underruns(5, t0); // the count when first seen: nothing new
+    CHECK(watch.warning(t0) == Warning::None);
+    watch.underruns(6, t0 + 7s);
+    watch.underruns(7, t0 + 14s);
+    CHECK(watch.warning(t0 + 14s) == Warning::None);
+    watch.underruns(8, t0 + 21s);
+    CHECK(watch.warning(t0 + 21s) == Warning::SidStarved);
+    // Both: the sound card is the cause, so its warning shows.
+    for (int i = 0; i < 4; ++i) {
+        watch.rerouted(t0 + 22s + i * 500ms);
+    }
+    CHECK(watch.warning(t0 + 24s) == Warning::AudioDropouts);
+    // A new service counts from 0 again: no underruns made up.
+    DropoutWatch fresh;
+    fresh.underruns(3, t0);
+    fresh.underruns(0, t0 + 1s);
+    fresh.underruns(1, t0 + 2s);
+    CHECK(fresh.warning(t0 + 2s) == Warning::None);
+    // Three at once since the last look count as three.
+    fresh.underruns(4, t0 + 3s);
+    CHECK(fresh.warning(t0 + 3s) == Warning::SidStarved);
+}
+
 } // namespace
 } // namespace flipsid

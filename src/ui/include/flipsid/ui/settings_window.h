@@ -56,6 +56,9 @@ struct SettingsEdits {
 class SettingsWindow {
 public:
     void open();
+    // Opens it at that field: its page in front, scrolled to it (#417, the status bar's
+    // warning about a banner that can't be read).
+    void open(SettingsPath field);
     bool isOpen() const { return open_; }
 
     SettingsEdits draw(const Settings& settings, const SettingsStatus& status);
@@ -67,6 +70,8 @@ private:
 
     bool open_ = false;
     bool focus_ = false;
+    std::optional<SettingsPath> showField_; // open(field)'s, until its page has drawn it
+    bool pageSelected_ = false;             // its page was put in front
     // What's typed into each field while it's being edited; the settings otherwise.
     std::array<std::string, 5> pathDrafts_;
     std::array<char, 32> lengthText_{};

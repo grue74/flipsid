@@ -213,6 +213,13 @@ void App::takeHvscFacts(HvscFacts facts)
         return; // about a folder the settings have left; the next probe is on its way
     }
     hvscFacts_ = std::move(facts);
+    if (!hvscFacts_.collection.empty() && std::ranges::find(hvscFolders_, hvscFacts_.collection) == hvscFolders_.end()) {
+        hvscFolders_.push_back(hvscFacts_.collection);
+    }
+    if (!hvscFacts_.collection.empty() && !hvscFacts_.missing && hvscRebasedTo_ != hvscFacts_.collection) {
+        hvscRebasedTo_ = hvscFacts_.collection;
+        rebaseCollectionFiles(hvscFacts_.collection);
+    }
     if (std::exchange(hvscStartupFacts_, false) && hvscFacts_.missing) {
         // At startup only: the Browser would say "0 tunes" and a problem, and this window
         // is where it's mended (another folder, or the download into this one).

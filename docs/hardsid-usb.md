@@ -78,7 +78,7 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
 | Platform | Needed | Verified |
 |---|---|---|
 | macOS | Nothing: a vendor-class device and an unsandboxed app | Yes, on macOS 26.6.2 (arm64), on a USB-C hub. macOS leaves a cold unit unconfigured; the driver sets configuration 1 once, and it stays set after the close (runs 2 and 3) |
-| Linux | A udev rule for `6581:8580`, `8581` and `8582` with `uaccess` | No |
+| Linux | A udev rule for `6581:8580`, `8581` and `8582` with `uaccess`: `assets/dist/linux/70-hardsid.rules`, shipped in the package; the app's **Help > HardSID USB Setup...** (#419) has the commands | Yes, on Garuda (Arch Linux, PipeWire 1.6.8), 2026-10-26: the 4U opened and played. Its slowdown there was the machine's USB bus: a USB sound card on the same root hub lost its bandwidth once the 4U was plugged in (`Not enough bandwidth for altsetting` in the kernel log), its stream kept moving, and the stalls starved the 4U's feed (#421). The 4U declares two isochronous endpoints it doesn't use (0x04 OUT 512 bytes/ms, 0x83 IN 64 bytes/ms) in its only setting, so the controller reserves that bandwidth from plug-in. The remedy that worked: the sound card behind a USB 2.0 hub (its own transaction translator), the 4U on the root port: 115 s with the queue at ~100 ms and no underrun |
 | Windows | Remove the vendor driver, reboot, bind WinUSB with Zadig, once for each model plugged in (4U, UPlay and Uno are three entries in Zadig) | No (the unit's owner reports ACID64 working this way on Windows 11) |
 
 The unit has its own 12 V supply: it keeps its registers, and may keep sounding, when

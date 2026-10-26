@@ -401,6 +401,7 @@ void App::updateSidOut(const PlayerSnapshot& snapshot)
     // A copy a loop: the row's texts and the Debug window's values are made from it.
     sidout::SidOutStatus status = sidOut_->status();
     const auto now = Clock::now();
+    dropouts_.underruns(status.scheduler.underruns, now);
     // A result is new by its test's number too: the same one twice is two results.
     const bool finished = status.test.state == sidout::SidOutTestState::Passed
                           || status.test.state == sidout::SidOutTestState::Failed;
@@ -655,6 +656,7 @@ void App::fillSidOutView(ui::OutputView& view) const
         item.test = row.test;
         item.testNote = row.testNote;
         item.testFailed = row.testFailed;
+        item.setupHelp = row.setupHelp;
         item.testRunning = row.testRunning;
         item.playing = row.playing;
         item.calibration = row.calibration.text;

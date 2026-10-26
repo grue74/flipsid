@@ -117,11 +117,40 @@ Real SID chips
   the Output panel by its network address. Playback goes over the
   network; the device can't pause.
 
-  HardSID 4U (USB): macOS needs no setup. On Windows the unit needs the
-  WinUSB driver: remove the vendor driver, reboot, and bind WinUSB to
-  the HardSID with Zadig (https://zadig.akeo.ie). On Linux it needs a
-  udev rule that gives your user access to USB device 6581:8580. Both
-  are untested with flipSID so far.
+  HardSID USB: the 4U is supported and tested on Windows, macOS and
+  Linux. The UPlay and the Uno are supported but untested: nobody has
+  played one with flipSID yet, so reports are welcome.
+
+  Add the unit in the Output panel. When the system refuses to open it,
+  its row says so, and its "Fix..." button shows the steps below (also
+  Help > HardSID USB Help...).
+
+  If the computer's audio keeps dropping out and the HardSID slows
+  down (the status bar says so): the 4U reserves part of its USB bus,
+  and a USB sound card or headset on the same USB controller may not
+  get enough. Plug one of them into a port on another controller (back
+  ports instead of front ones), or the sound card into a USB 2.0 hub.
+
+  macOS     Nothing to set up.
+
+  Linux     A udev rule gives the logged-in user the unit. Run these in
+            a terminal, one at a time (or copy 70-hardsid.rules from
+            this package to /etc/udev/rules.d/), then press Test on the
+            HardSID's row; still refused: replug the unit.
+
+    echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="6581", ATTR{idProduct}=="858[0-2]", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-hardsid.rules
+    sudo udevadm control --reload-rules
+    sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=6581
+
+            The same on Arch, Debian, Ubuntu, Fedora and openSUSE. Without
+            systemd-logind (Alpine, Void), write MODE="0666" in place of
+            TAG+="uaccess": every user may then open the unit.
+
+  Windows   The unit needs the WinUSB driver: uninstall the vendor
+            driver in Device Manager ("Delete the driver software"
+            ticked) and restart, then bind WinUSB to the HardSID with
+            Zadig (https://zadig.akeo.ie), once for each model. Not
+            tested with flipSID yet.
 
 
 Command line

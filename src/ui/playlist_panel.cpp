@@ -1283,17 +1283,17 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
     };
     // Chip, profile and SIDs are one command: whichever is asked for, the others as they are.
     const auto resetSound = [&](bool chip, bool profile, bool sids = false) {
-        std::vector<std::size_t> rows = chip ? withChip : std::vector<std::size_t>{};
+        std::vector<std::size_t> resetRows = chip ? withChip : std::vector<std::size_t>{};
         for (const auto& with : {profile ? withProfile : std::vector<std::size_t>{},
                                  sids ? withSids : std::vector<std::size_t>{}}) {
             for (const std::size_t r : with) {
-                if (std::ranges::find(rows, r) == rows.end()) {
-                    rows.push_back(r);
+                if (std::ranges::find(resetRows, r) == resetRows.end()) {
+                    resetRows.push_back(r);
                 }
             }
         }
         commands.setEntrySound = Commands::EntrySound{
-            active_, std::move(rows), chip ? std::optional<std::uint16_t>(0) : std::nullopt,
+            active_, std::move(resetRows), chip ? std::optional<std::uint16_t>(0) : std::nullopt,
             profile ? std::optional<std::string>(std::string()) : std::nullopt,
             sids ? std::optional<std::vector<std::string>>(std::vector<std::string>{}) : std::nullopt};
     };

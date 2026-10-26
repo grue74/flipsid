@@ -364,6 +364,7 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
                                          : std::string("Test");
             row.testRunning = test.state == SidOutTestState::Running;
             row.testFailed = test.state == SidOutTestState::Failed;
+            row.setupHelp = row.testFailed && test.openRefused;
             // The row's note is the same without its full stop: more follows the state.
             std::string said;
             if (test.kind == SidOutTestKind::Calibrate) {
@@ -417,6 +418,7 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
         row.state = status->suspended ? "Asleep" : stateText(status->state);
         row.problem = status->state == ServiceState::Failed || status->state == ServiceState::InUse;
         row.message = sentence(status->message);
+        row.setupHelp = row.setupHelp || (status->state == ServiceState::Failed && status->openRefused);
         const sidout::SchedulerStatus& scheduler = status->scheduler;
         const bool open = status->state == ServiceState::Ready
                           || status->state == ServiceState::Playing;

@@ -437,7 +437,8 @@ recording feature (§8) will need.
   - The zip holds one folder: the app (with `themes/` beside it, or inside
     `flipSID.app`), `README.txt` from `assets/dist/README.txt.in` (version, commit and
     date, getting started, keys, what's where, where flipSID keeps its files, HardSID
-    setup, command line), `COPYING.txt` and `licenses/`. Texts get CRLF on
+    setup, command line), `CHANGELOG.txt` from `CHANGELOG.md` (0.1.0 on; user request,
+    2026-10-26), `COPYING.txt` and `licenses/`. Texts get CRLF on
     Windows. The GPL goes in as `COPYING.txt` (user decision, 2026-10-15): Windows has no
     program for a file without an extension. The repository keeps `COPYING`.
   - **A private preview** (user decision, 2026-10-15): until the first public release
@@ -2967,6 +2968,44 @@ away, without setting a marker by hand (#368, #369). What was asked:
   a Continue item.
 - When it moves: when an entry starts, or after it's been heard for some seconds.
 - Shuffle's round, and whether Play with nothing loaded continues from there.
+
+#### A moved collection folder (#416, 2026-10-26)
+
+Found when the user copied the macOS settings folder to Linux and pointed flipSID at the
+new HVSC folder. Tunes in the collection played (found by MD5), but 2135 entries' `file`
+hints still pointed under `/Users/<user>/projects/flipsid/C64Music`, and 209 under
+`E:\HardSID\C64Music` from imported M3Us. Entries for the user's own tunes under the old
+folder (`custom/`) that had no HVSC path pointed nowhere.
+
+- **Where the collection was** comes from two places: the folders the HVSC setting had
+  this session (a copied `settings.json`'s, the first time), and the entries themselves.
+  An entry whose file ends with its HVSC path gives the folder (`collectionRootOf()`).
+- **When the HVSC folder probe finds the current folder there**, once per folder, every
+  playlist's and Liked Songs' file under a former folder moves to the same place under
+  the current one, in the current folder's separators (`rebaseCollectionFile()`). An
+  entry without an HVSC path gets the one its place gives ("/custom/good/Mine.sid"), and
+  so does a file already under the current folder. The changed lists are saved as any
+  edit is. Files outside every collection folder (`~/Downloads`) are left alone.
+- On the user's files: 2321 entries changed. 2110 files exist now, 211 point into
+  `custom/` (there once that folder is copied over), and 23 `~/Downloads` files are
+  still missing.
+- **Rewrite, not drop** (decided 2026-10-26): the HVSC path already is the place
+  relative to the collection, so `file` is redundant for those entries (an export
+  drops it, #384). But the fallbacks when the MD5 isn't in the index (no index yet, an
+  edited file) read `file`. Rewriting it keeps them working, and an older flipSID reads
+  the result. Dropping `file` for entries with an HVSC path and finding them by folder
+  plus path would be the cleaner model; it waits until those fallbacks are one function.
+  **[PROPOSED]**
+- **A banner image that can't be read** (#417, user request 2026-10-26; built the same
+  day): before, only the log said so. Now the status bar shows "Banner missing" (or
+  "Banner unreadable" when the file is there but isn't a PNG or BMP) in the warning
+  colour, after the HVSC item, with the path in its tooltip. A click opens Settings on
+  the Display page, scrolled to the banner field (`SettingsWindow::open(SettingsPath)`,
+  `Commands::openSettingsAt`). It stays until the banner loads, is cleared, or is turned
+  off. Only the user's own image gets the warning; a theme's banner is the theme's
+  matter. The field's own status line says "Not there: no such file" in that case.
+- Planned with it: **Find Missing Tunes…**, which searches a folder for entries from
+  outside the collection, by MD5 and then by name (#418).
 
 #### M3U import and export (#155, #317, 2026-10-10)
 
@@ -6829,7 +6868,7 @@ what the runs of 2026-10-10 settled; the rest is open:
 | Platform | Sources beside `core.c descriptor.c hotplug.c io.c strerror.c sync.c` | Link | User setup |
 |---|---|---|---|
 | macOS (no libusb: `transport_iokit.cpp`) | The wrapper still compiles `os/darwin_usb.c os/events_posix.c os/threads_posix.c`, unused | IOKit, CoreFoundation | None: a vendor-class device and an unsandboxed app (verified on macOS 26.6.2). Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
-| Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (unverified on a distro) |
+| Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (#419: in the app's setup help and the package; unverified on a distro) |
 | Windows (compiles with MSVC and starts, #350; no unit opened yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
 
 Read in libusb 1.0.30's source, not run. The Darwin rows no longer describe flipSID on
@@ -6854,6 +6893,78 @@ so about 65 KB per architecture for what exists; the scheduler, the service, the
 the UI come on top. The earlier estimate was 120–140 KB (§2.5). Details in
 `docs/hardsid-usb.md`. Measured before the IOKit transport: on macOS libusb's 45 KB goes
 and that transport comes instead (not re-measured).
+
+#### The setup help as built (#419, user request 2026-10-26)
+
+The first try on Linux (Garuda, an Arch Linux) found the 4U on the bus, and Test said
+"the system refused to open the unit (USB: access denied)", with nothing saying what to
+do.
+
+- **A structured flag, not the message's words**: `DeviceProvider::openRefused()` (the
+  HardSID provider's: the device failed with `DeviceFailure::OpenRefused`, so the unit is
+  there and the open wasn't allowed). The service publishes it as
+  `SidOutStatus::openRefused` (with Failed) and `SidOutTestResult::openRefused`. The row
+  text carries `setupHelp`.
+- **The row**: with `setupHelp`, the state after the name (**Failed**, or **Access
+  refused** for an unticked entry's test, in the error colour) is followed by a plain
+  **Fix...** button with the reason in its tooltip (user requests, 2026-10-26: where the
+  eye goes first; the state says what's wrong, the button what to do). The error line
+  below isn't drawn then, since it would say the same again. The button opens
+  **HardSID USB Help** window at its Access page. So does **Help > HardSID USB Help...**
+  (on every system since #421 added a page that matters everywhere).
+- **The window** (`ui::HardSidSetupWindow`): only this system's steps (user decision,
+  2026-10-26); README.md has every system's. On macOS it says a refused open means
+  another program has the unit. Each step is one line saying what it does, then its
+  command in a read-only field with a Copy button ("Copied" for 2 s). On Linux, one
+  sentence says why (a USB device opens only for a user it was given to), then tabs by
+  the distribution's init (user request, 2026-10-26, against a wall of text):
+  - **Distros with systemd** (open; Arch, Manjaro, Garuda, Debian, Ubuntu, Mint, Fedora,
+    openSUSE): write the `uaccess` rule with `echo '<rule>' | sudo tee
+    /etc/udev/rules.d/70-hardsid.rules`, `sudo udevadm control --reload-rules`, `sudo
+    udevadm trigger --subsystem-match=usb --attr-match=idVendor=6581`, then Test (replug
+    if it's still refused).
+  - **Without systemd** (Alpine, Void, Gentoo with OpenRC; not tested): the same with the
+    `MODE="0666"` rule.
+  - **Undo**: remove the file, reload.
+- **The rule**: `SUBSYSTEM=="usb", ATTR{idVendor}=="6581", ATTR{idProduct}=="858[0-2]",
+  TAG+="uaccess"`. One line covers the 4U, UPlay and Uno. `uaccess` gives the device to
+  the seat's user through systemd-logind, with no group to join. The file is numbered
+  70, under systemd's 73, where the tag is acted on. **Verified** on Garuda (an Arch
+  Linux, PipeWire 1.6.8) by the user, 2026-10-26: refused before, Test passed and the 4U
+  played after the three commands. The other distributions: not tried.
+- **Shipped**: `assets/dist/linux/70-hardsid.rules` goes into the Linux package (a line
+  in README.txt's contents), and README.txt and README.md have the steps.
+  `ui_hardsid_setup_test.cpp` checks that both READMEs and the file carry the window's
+  rule and command.
+- **What the READMEs claim** (user decision, 2026-10-26): the 4U "supported, tested" on
+  Windows, macOS and Linux, and the UPlay and the Uno "supported, untested". That's the
+  aim for the release: Windows (#314, #361) isn't tested yet, so it must be before one.
+  The Linux udev steps are (Garuda, above).
+- Windows: the Zadig steps of #314, in the window and the READMEs. Whether Windows
+  without WinUSB gives `OpenRefused` (libusb's `NOT_SUPPORTED` at the open) is
+  unverified.
+
+#### The dropout warning as built (#421, user request 2026-10-26)
+
+On the user's Garuda machine the HardSID slowed down: the 4U declares two isochronous
+endpoints it doesn't use (0x04 OUT 512 bytes/ms, 0x83 IN 64 bytes/ms) in its only setting,
+so the controller reserves that bandwidth from plug-in. The Razer USB sound card on the same
+root hub then lost its streaming setting about once a second ("Not enough bandwidth for
+altsetting 2" in the kernel log), PipeWire moved the stream to another sink and back each
+time, and the stalls starved the 4U's feed, which follows the audio clock. The sound card
+behind a USB 2.0 hub fixed it (115 s, no underrun).
+
+- **`DropoutWatch`** (`apps/flipsid/device_policy.h`, pure, fake-time tests): audio
+  reroutes, 4 within 10 s, and SID-out underruns, 3 within 30 s, each turn a warning on;
+  it goes 30 s after the last event. Audio dropouts win over the HardSID's, as their cause.
+- **The status bar**: "Audio keeps dropping out" (the tooltip counts the last minute's
+  reroutes and, with a HardSID ticked, names the USB bandwidth) or "HardSID keeps running
+  dry", in the warning colour. A click opens the **HardSID USB Help** window at its
+  **Dropouts** page (`HardSidHelpTopic`): the cause in one paragraph, then the two fixes
+  (another USB controller, or a USB 2.0 hub for the sound card), and on Linux `lsusb -t`
+  and `journalctl -k -b | grep -i 'not enough bandwidth'` to copy.
+- The thresholds are guesses from one machine. Whether other controllers share one budget
+  across their root ports, as this one (AMD 500 Series chipset xHCI) does, is unverified.
 
 #### Failures
 

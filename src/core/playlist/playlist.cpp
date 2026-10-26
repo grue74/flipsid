@@ -294,6 +294,107 @@ std::size_t dropCollectionFiles(Playlist& playlist)
     return dropped;
 }
 
+namespace {
+
+// With '/' for every separator and none at the end: a Windows folder and a file in it
+// written with either compare.
+std::string comparable(std::string_view path)
+{
+    std::string out(path);
+    std::ranges::replace(out, '\\', '/');
+    while (!out.empty() && out.back() == '/') {
+        out.pop_back();
+    }
+    return out;
+}
+
+// The rest of `file` after `root` ("/MUSICIANS/..."), both comparable(); empty when it
+// isn't under it.
+std::string_view underRoot(std::string_view file, std::string_view root)
+{
+    if (root.empty() || file.size() <= root.size() + 1 || !file.starts_with(root) || file[root.size()] != '/') {
+        return {};
+    }
+    return file.substr(root.size());
+}
+
+} // namespace
+
+std::optional<std::string> collectionRootOf(std::string_view hvscPath, std::string_view file)
+{
+    if (hvscPath.size() < 2 || hvscPath.front() != '/') {
+        return std::nullopt;
+    }
+    const std::string path = comparable(file);
+    if (path.size() <= hvscPath.size() || !path.ends_with(hvscPath)) {
+        return std::nullopt;
+    }
+    // The file's own spelling, separators and all: it's compared comparable() anyway.
+    std::string root(file.substr(0, file.size() - hvscPath.size()));
+    if (comparable(root).empty()) {
+        return std::nullopt; // "/MUSICIANS/..." itself says nothing of where it was
+    }
+    return root;
+}
+
+bool rebaseCollectionFile(std::string& hvscPath, std::string& file, std::span<const std::string> formerRoots,
+                          std::string_view root)
+{
+    const std::string now = comparable(root);
+    if (now.empty() || file.empty()) {
+        return false;
+    }
+    const std::string path = comparable(file);
+    std::string_view rest = underRoot(path, now);
+    bool moved = false;
+    if (rest.empty()) {
+        for (const std::string& former : formerRoots) {
+            const std::string was = comparable(former);
+            if (was != now) {
+                rest = underRoot(path, was);
+                if (!rest.empty()) {
+                    moved = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (rest.empty()) {
+        return false;
+    }
+    const std::string place(rest);
+    bool changed = false;
+    if (hvscPath.empty()) {
+        hvscPath = place;
+        changed = true;
+    }
+    if (moved) {
+        // In the new folder's separators: "C:\HVSC" with backslashes, as Windows writes it.
+        const char separator = root.find('/') == std::string_view::npos && root.find('\\') != std::string_view::npos
+                                   ? '\\'
+                                   : '/';
+        std::string_view base = root;
+        while (!base.empty() && (base.back() == '/' || base.back() == '\\')) {
+            base.remove_suffix(1);
+        }
+        file = std::string(base) + place;
+        if (separator != '/') {
+            std::replace(file.begin() + static_cast<std::ptrdiff_t>(base.size()), file.end(), '/', separator);
+        }
+        changed = true;
+    }
+    return changed;
+}
+
+std::size_t rebaseCollectionFiles(Playlist& playlist, std::span<const std::string> formerRoots, std::string_view root)
+{
+    std::size_t changed = 0;
+    for (PlaylistEntry& entry : playlist.entries) {
+        changed += rebaseCollectionFile(entry.hvscPath, entry.file, formerRoots, root) ? 1 : 0;
+    }
+    return changed;
+}
+
 std::string serializePlaylist(const Playlist& playlist, std::string_view preserve)
 {
     const json::MutDoc doc(yyjson_mut_doc_new(nullptr));

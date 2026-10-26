@@ -101,6 +101,10 @@ public:
                           std::span<const std::string> taken = {}) = 0;
     // Why the device's last open() or call failed, in English, for the log and the row.
     virtual std::string failureText() = 0;
+    // The last open() failed because the system wouldn't open a unit that is there: on
+    // Linux no udev rule gives the user the device, on Windows no WinUSB driver is bound.
+    // The app offers its setup help then (#419).
+    virtual bool openRefused() { return false; }
     // After an open() that gave InUse: who has the unit, when the system says, as "in use
     // by flipSID (pid 71004)". Empty otherwise: the service then says "another program".
     virtual std::string inUseText() { return {}; }
@@ -192,6 +196,7 @@ struct SidOutTestResult {
     std::string unit;     // the provider's description of the unit, when one was found
     std::string message;  // Failed: why
     SidOutCalibration calibration;  // Calibrate
+    bool openRefused = false;       // Failed: DeviceProvider::openRefused()
     bool operator==(const SidOutTestResult&) const = default;
 };
 
@@ -214,6 +219,7 @@ struct SidOutStatus {
     ServiceState state = ServiceState::Inactive;
     std::string id;       // the entry being driven; empty when none
     std::string message;  // InUse and Failed: why
+    bool openRefused = false; // Failed: DeviceProvider::openRefused(), the setup help applies
     std::string unit;     // the provider's description of the unit, once one was found
     std::string location; // and where it was found ("0-1.2"; UnitInfo::location)
     SchedulerStatus scheduler;
@@ -402,6 +408,7 @@ private:
     bool open_ = false;
     ServiceState state_ = ServiceState::Inactive;
     std::string message_;
+    bool openRefused_ = false; // with Failed: SidOutStatus::openRefused
     std::string unit_;
     std::string location_;
     SidOutTestResult test_;

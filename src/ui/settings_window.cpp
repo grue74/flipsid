@@ -129,12 +129,23 @@ void SettingsWindow::open()
     focus_ = true;
 }
 
+void SettingsWindow::open(SettingsPath field)
+{
+    open();
+    showField_ = field;
+    pageSelected_ = false;
+}
+
 bool SettingsWindow::pathRow(const char* label, SettingsPath which, const std::string& value,
                              std::string_view placeholder, const PathStatus& status,
                              std::string& result, SettingsEdits& edits)
 {
     ImGui::PushID(label);
     widgets::rowLabel(label, true);
+    if (showField_ == which) {
+        ImGui::SetScrollHereY(0.25f);
+        showField_.reset();
+    }
     std::string& draft = pathDrafts_[static_cast<std::size_t>(which)];
     const ImGuiStyle& style = ImGui::GetStyle();
     const char* choose = "Choose\xE2\x80\xA6";
@@ -216,9 +227,16 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
     Settings changed = settings;
     bool any = false;
 
+    // open(field): the page with that field, put in front once.
+    const char* fieldPage = nullptr;
+    if (showField_ && !pageSelected_) {
+        fieldPage = *showField_ == SettingsPath::Banner ? "Display" : "Library";
+        pageSelected_ = true;
+    }
     // Each page scrolls by itself under the tabs.
-    const auto beginPage = [](const char* name) {
-        if (!ImGui::BeginTabItem(name)) {
+    const auto beginPage = [fieldPage](const char* name) {
+        const bool select = fieldPage != nullptr && std::string_view(name) == fieldPage;
+        if (!ImGui::BeginTabItem(name, nullptr, select ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None)) {
             return false;
         }
         ImGui::BeginChild("##page", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);

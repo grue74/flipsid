@@ -20,12 +20,14 @@
 #include <flipsid/settings/settings.h>
 #include <flipsid/ui/filter_curves_panel.h>
 #include <flipsid/ui/format.h>
+#include <flipsid/ui/hardsid_setup_window.h>
 #include <flipsid/ui/hvsc_window.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/library_view.h>
 #include <flipsid/ui/playlist_panel.h>
 #include <flipsid/ui/search_panel.h>
 #include <flipsid/ui/selection.h>
+#include <flipsid/ui/settings_window.h>
 #include <flipsid/ui/theme_file.h>
 
 #include <imgui.h> // ImTextureID
@@ -88,6 +90,9 @@ struct OutputView {
         std::string_view testNote;
         bool testFailed = false;
         bool testRunning = false;
+        // The system refused to open the unit (the failure or the test's): the message
+        // leads to the setup help (#419).
+        bool setupHelp = false;
         bool playing = false;                 // the unit plays a tune: no socket test
         // The clock measurement of this entry's unit (the editor's Measure): what it says
         // now, how far a running one is (0-1), and the offset a finished one offers.
@@ -192,8 +197,12 @@ struct Commands {
     };
     std::optional<ExportPlaylist> exportPlaylist;
     bool openSettings = false; // show the Settings window
+    std::optional<SettingsPath> openSettingsAt; // show it at that field (#417)
     bool openHvsc = false; // show the HVSC window (File > HVSC..., the status bar's item)
     bool openAbout = false; // Help > About flipSID...
+    // Help > HardSID USB Help..., a refused open's Fix... (#419) and the status bar's
+    // dropout warning (#421), each at its page.
+    std::optional<HardSidHelpTopic> openHardsidHelp;
     bool openUserFolder = false; // Help > Open User Files Folder (the settings folder)
     bool openPlaylistsFolder = false; // Help > Open Playlists Folder
     bool openLogFolder = false; // Help > Open Log Folder
@@ -337,7 +346,7 @@ struct Commands {
         std::optional<std::uint16_t> chip;
         std::optional<std::string> profile;
         // The named SIDs it plays on in this playlist (#315); empty: the library's choice.
-        std::optional<std::vector<std::string>> sids;
+        std::optional<std::vector<std::string>> sids{};
     };
     std::optional<EntrySound> setEntrySound;
     // "Enter…" for an entry's length from outside its tab (the Browser's playlist rows):
@@ -418,6 +427,20 @@ public:
     // after Next on the last one; empty for none.
     // The status bar's notice in the warning colour, to stand out (#401).
     void setNoticeWarning(bool warning) { noticeWarning_ = warning; }
+    // The status bar's warning that the user's banner image can't be read (#417): a click
+    // opens Settings at the banner. Empty text: none.
+    void setBannerWarning(std::string text, std::string tooltip)
+    {
+        bannerWarning_ = std::move(text);
+        bannerWarningTooltip_ = std::move(tooltip);
+    }
+    // The status bar's warning that audio keeps dropping out, or a HardSID keeps running
+    // dry (#421): a click opens the help's Dropouts page. Empty text: none.
+    void setDropoutWarning(std::string text, std::string tooltip)
+    {
+        dropoutWarning_ = std::move(text);
+        dropoutWarningTooltip_ = std::move(tooltip);
+    }
     void setSubtuneNote(std::string note, std::uint32_t subtune)
     {
         subtuneNote_ = std::move(note);
@@ -608,6 +631,10 @@ private:
     std::string scrollingTitle_;
     bool subtuneListRequested_ = false; // openSubtuneList()
     bool noticeWarning_ = false;        // setNoticeWarning()
+    std::string bannerWarning_;         // setBannerWarning()
+    std::string bannerWarningTooltip_;
+    std::string dropoutWarning_;        // setDropoutWarning()
+    std::string dropoutWarningTooltip_;
     std::string subtuneNote_;           // setSubtuneNote()
     std::uint32_t subtuneNoteFor_ = 0;
     double scrollStart_ = 0.0;

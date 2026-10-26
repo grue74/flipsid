@@ -66,16 +66,16 @@ enum class ThemeBanner : std::uint8_t { Ask, Always, Never };
 // An Ultimate device the user added (DESIGN §7.1).
 struct UltimateDeviceSettings {
     std::string id;       // stable, assigned when added (e.g. 8 hex chars); files merge by it
-    std::string name;
-    std::string host;     // IP or DNS name, optional ":port"
-    std::string password; // plain text (user decision 2026-10-08); never logged
+    std::string name{};
+    std::string host{};     // IP or DNS name, optional ":port"
+    std::string password{}; // plain text (user decision 2026-10-08); never logged
     bool active = false;  // an output: the tune is sent to it
     std::uint32_t startDelayMs = 0;
     UltimateQuit onQuit = UltimateQuit::Ask;
     UltimateQuit onDisconnect = UltimateQuit::Ask;
     // From the last connect, refreshed on every connect: the box behind a host can change.
-    std::string product;
-    std::string firmware;
+    std::string product{};
+    std::string firmware{};
 
     bool operator==(const UltimateDeviceSettings&) const = default;
 };
@@ -116,10 +116,10 @@ std::string_view usbSidKindLabel(UsbSidKind kind) noexcept;
 struct UsbSidInstalled {
     // Given once, when the socket first gets a chip; empty before that.
     std::string id;
-    std::string name;  // empty: shown as "Socket 2 (6581)"
+    std::string name{}; // empty: shown as "Socket 2 (6581)"
     // What the user notes of it (#315): "warm filter", "a bit noisy". Shown in the menus'
     // tooltips.
-    std::string notes;
+    std::string notes{};
     bool operator==(const UsbSidInstalled&) const = default;
 };
 
@@ -157,11 +157,11 @@ using UsbSidDefault = std::array<std::string, usbSidDefaultSids>;
 struct UsbSidDeviceSettings {
     std::string id;       // stable, like an Ultimate's, and unique across both lists
     UsbSidKind kind = UsbSidKind::HardSid4U;
-    std::string name;
+    std::string name{};
     bool active = false;  // an output: the unit is claimed and plays the tune
     // The USB port location ("0-1.2", as hardsid_probe list prints it); empty takes the
     // first unit found.
-    std::string port;
+    std::string port{};
     // All None in a new entry, which can't play until they are set.
     std::array<UsbSidChip, usbSidSockets> sockets{};
     // "Play on" (#333): 0 for the automatic plan, 1-4 for the socket a tune's first SID
@@ -224,7 +224,7 @@ inline constexpr std::uint32_t defaultSkipShorterSeconds = 15;
 struct HvscSettings {
     // Where releases come from, an http:// address of the folder the archives are in.
     // Empty = the updater's own (hvsc::defaultHvscSource). No widget: the file only.
-    std::string source;
+    std::string source{};
     // Ask the source about weekly, at startup, whether there is a newer release. Off until
     // the user says so: the first-start dialog's tick writes it.
     bool checkReleases = false;

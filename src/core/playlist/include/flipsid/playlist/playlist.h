@@ -181,6 +181,23 @@ std::string serializePlaylist(const Playlist& playlist, std::string_view preserv
 // collection keeps its file, the only way to find it. Returns how many were dropped.
 std::size_t dropCollectionFiles(Playlist& playlist);
 
+// The collection's folder moved (#416, DESIGN §4.4): settings copied to another computer,
+// or HVSC put somewhere else. Tunes in it still play, found by MD5, but their files point
+// at the old folder, and a tune of the user's own without an HVSC path is lost.
+//
+// The folder the collection was in when an entry was recorded: its file ends with its
+// HVSC path ("E:\HardSID\C64Music\MUSICIANS/H/..." and "/MUSICIANS/H/..." give
+// "E:\HardSID\C64Music"). nullopt when it doesn't, or when nothing would be left of it.
+std::optional<std::string> collectionRootOf(std::string_view hvscPath, std::string_view file);
+// Moves a file under one of `formerRoots` to the same place under `root`, and gives an
+// entry without an HVSC path the one that place is. A file under `root` already (it may
+// be inside a former one) gets its HVSC path only. Returns whether either changed.
+bool rebaseCollectionFile(std::string& hvscPath, std::string& file, std::span<const std::string> formerRoots,
+                          std::string_view root);
+// The above for every entry. Returns how many changed.
+std::size_t rebaseCollectionFiles(Playlist& playlist, std::span<const std::string> formerRoots,
+                                  std::string_view root);
+
 // What an .m3u file carries of an entry beside its own lines, in a "#FLIPSID:" comment
 // (m3u.h, DESIGN §4.4, #322): the entry's JSON object as above, on one line, without the
 // subtune, the paths, the title and the author, which the file's lines say. So the MD5,

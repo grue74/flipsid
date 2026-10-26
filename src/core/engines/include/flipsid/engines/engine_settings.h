@@ -212,8 +212,8 @@ struct ReSidSettings {
     // The SOASC presets carry values for reSIDfp and reSID alike (chip_presets.h).
     Preset6581 preset6581 = Preset6581::Default;
     Preset8580 preset8580 = Preset8580::Default;
-    ReSidChip mos6581;
-    ReSidChip mos8580;
+    ReSidChip mos6581{};
+    ReSidChip mos8580{};
 
     bool operator==(const ReSidSettings&) const = default;
 };

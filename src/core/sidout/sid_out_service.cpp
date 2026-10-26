@@ -650,6 +650,11 @@ void SidOutService::tryOpen()
         setState(ServiceState::Ready);
         return;
     }
+    // Why, before the close: a close forgets the failure, and the row said only "failed"
+    // with no setup help (#419, the user's first try on Linux, 2026-10-26).
+    const bool failed = result != DeviceResult::InUse && result != DeviceResult::Gone;
+    const std::string why = failed ? provider_->failureText() : std::string();
+    const bool refused = failed && provider_->openRefused();
     // The driver closes a unit it gives up on; this is for the results that leave it open.
     device_->close();
     if (result == DeviceResult::InUse) {
@@ -661,8 +666,8 @@ void SidOutService::tryOpen()
     if (result == DeviceResult::Gone) {
         setState(ServiceState::NotConnected);
     } else {
-        std::string why = provider_->failureText();
-        setState(ServiceState::Failed, why.empty() ? std::string(resultName(result)) : std::move(why));
+        openRefused_ = refused;
+        setState(ServiceState::Failed, why.empty() ? std::string(resultName(result)) : why);
     }
     retryLater(nowNs);
 }
@@ -915,6 +920,7 @@ void SidOutService::runTest(const SidOutTest& test)
         if (why.empty()) {
             why = resultName(result);
         }
+        test_.openRefused = provider_->openRefused();
     }
     device_->close();
     if (result == DeviceResult::Ok || reopen) {
@@ -1133,7 +1139,13 @@ DeviceResult SidOutService::calibrate(double seconds)
 
 void SidOutService::setState(ServiceState state, std::string message)
 {
+    if (state != ServiceState::Failed) {
+        openRefused_ = false;
+    }
     if (state == state_ && message == message_) {
+        if (published_.openRefused != openRefused_) {
+            publish();
+        }
         return;
     }
     if (state == ServiceState::Failed || state == ServiceState::InUse) {
@@ -1154,6 +1166,7 @@ void SidOutService::publish()
 {
     std::lock_guard lock(mutex_);
     published_.state = state_;
+    published_.openRefused = openRefused_;
     if (published_.message != message_) {
         published_.message = message_;
     }

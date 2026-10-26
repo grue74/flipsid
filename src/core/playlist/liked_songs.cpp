@@ -74,10 +74,11 @@ std::string isoUtc(std::int64_t seconds)
     unsigned m = 0;
     unsigned d = 0;
     civilFromDays(days, y, m, d);
-    char text[32];
-    std::snprintf(text, sizeof(text), "%04lld-%02u-%02uT%02lld:%02lld:%02lldZ",
-                  static_cast<long long>(y), m, d, static_cast<long long>(rest / 3600),
-                  static_cast<long long>(rest / 60 % 60), static_cast<long long>(rest % 60));
+    // Room for any year a 64-bit count of days gives, so GCC can see nothing is cut.
+    const auto second = static_cast<unsigned>(rest); // 0 to 86399
+    char text[80];
+    std::snprintf(text, sizeof(text), "%04lld-%02u-%02uT%02u:%02u:%02uZ", static_cast<long long>(y), m, d,
+                  second / 3600, second / 60 % 60, second % 60);
     return text;
 }
 
@@ -353,6 +354,15 @@ std::size_t LikedSongs::dropCollectionFiles()
         }
     }
     return dropped;
+}
+
+std::size_t LikedSongs::rebaseCollectionFiles(std::span<const std::string> formerRoots, std::string_view root)
+{
+    std::size_t changed = 0;
+    for (LikedSong& song : songs_) {
+        changed += rebaseCollectionFile(song.hvscPath, song.file, formerRoots, root) ? 1 : 0;
+    }
+    return changed;
 }
 
 std::string serializeLikedSongs(const LikedSongs& liked, std::string_view preserve)

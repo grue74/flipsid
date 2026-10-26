@@ -15,6 +15,9 @@ add_library(ext_implot STATIC
     "${implotDir}/implot_demo.cpp"
 )
 add_library(ext::implot ALIAS ext_implot)
+# The demo ORs two flag enums together, deprecated in C++20 (GCC warns); not ours to fix.
+set_source_files_properties("${implotDir}/implot_demo.cpp" PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-deprecated-enum-enum-conversion>")
 
 target_include_directories(ext_implot SYSTEM PUBLIC "${implotDir}")
 target_link_libraries(ext_implot PUBLIC ext::imgui)

@@ -18,6 +18,7 @@ add_library(flipsid_ui STATIC
     fonts.cpp
     format.cpp
     frame_scheduler.cpp
+    hardsid_setup_window.cpp
     hvsc_window.cpp
     main_window.cpp
     player_frames.cpp

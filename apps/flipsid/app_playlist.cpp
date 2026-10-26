@@ -726,6 +726,50 @@ void App::changePlaylist(const std::string& id, Playlist playlist,
     scheduler_.requestFrame();
 }
 
+void App::rebaseCollectionFiles(const std::string& root)
+{
+    // Where the collection was: the folders the setting had (a copied settings.json's), and
+    // what the files themselves say (an M3U from another computer's "E:\HVSC\...").
+    std::vector<std::string> former = hvscFolders_;
+    const auto learn = [&](const std::string& hvscPath, const std::string& file) {
+        if (auto was = collectionRootOf(hvscPath, file); was && std::ranges::find(former, *was) == former.end()) {
+            former.push_back(std::move(*was));
+        }
+    };
+    for (const PlaylistSlot& slot : playlists_) {
+        for (const PlaylistEntry& entry : slot.playlist->entries) {
+            learn(entry.hvscPath, entry.file);
+        }
+    }
+    for (const LikedSong& song : liked_->songs()) {
+        learn(song.hvscPath, song.file);
+    }
+    std::size_t moved = 0;
+    for (PlaylistSlot& slot : playlists_) {
+        Playlist playlist = *slot.playlist;
+        if (const std::size_t changed = flipsid::rebaseCollectionFiles(playlist, former, root); changed != 0) {
+            moved += changed;
+            std::vector<std::optional<std::size_t>> same(playlist.entries.size());
+            for (std::size_t i = 0; i < same.size(); ++i) {
+                same[i] = i;
+            }
+            changePlaylist(slot.id, std::move(playlist), same);
+        }
+    }
+    LikedSongs liked = *liked_;
+    if (const std::size_t changed = liked.rebaseCollectionFiles(former, root); changed != 0) {
+        moved += changed;
+        const auto was = likedPlaylist();
+        liked_ = std::make_shared<const LikedSongs>(std::move(liked));
+        likedChanged(was);
+        settingsChanged();
+    }
+    if (moved != 0) {
+        logInfo("playlists: the files of %zu entr%s point into the collection's folder %s now", moved,
+                moved == 1 ? "y" : "ies", root.c_str());
+    }
+}
+
 std::string App::entryFile(const PlaylistEntry& entry) const
 {
     if (library_) {

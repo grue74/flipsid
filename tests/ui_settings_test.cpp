@@ -198,6 +198,66 @@ TEST_CASE("ui settings: the HVSC line: the release, the way to the HVSC window, 
     CHECK(openHvsc);
 }
 
+TEST_CASE("ui settings: a banner that can't be read: the status bar says so, a click opens Settings at it (#417)")
+{
+    Headless imgui;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigErrorRecoveryEnableAssert = false;
+    MainWindow main;
+    SettingsWindow window;
+    Settings settings;
+    settings.bannerPath = "/Users/someone/banner.png";
+    main.setBannerWarning("Banner missing", "The banner image /Users/someone/banner.png isn't there.");
+
+    std::string text;
+    std::optional<SettingsPath> openAt;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+            const Commands commands = main.draw({}, OutputView{});
+            window.draw(settings, {});
+            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+            ImGui::Render();
+            if (commands.openSettingsAt) {
+                openAt = commands.openSettingsAt;
+            }
+        }
+    };
+    frames(3);
+    CHECK(text.find("Banner missing") != std::string::npos);
+
+    // Its place on the bar, by sweeping the mouse along it; then a click.
+    ImGuiWindow* bar = ImGui::FindWindowByName("##StatusBar");
+    REQUIRE(bar != nullptr);
+    const float y = bar->Pos.y + bar->Size.y * 0.5f;
+    for (float x = bar->Pos.x + 2.0f; x < bar->Pos.x + bar->Size.x && !openAt; x += 4.0f) {
+        io.AddMousePosEvent(x, y);
+        frames(1);
+        if (ImGui::GetCurrentContext()->HoveredId != 0) {
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            frames(1);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            frames(1);
+        }
+    }
+    REQUIRE(openAt.has_value());
+    CHECK(*openAt == SettingsPath::Banner);
+
+    // The Display page in front, where the banner is, not the first one.
+    window.open(*openAt);
+    frames(3);
+    CHECK(text.find("Show a banner in the top bar") != std::string::npos);
+    CHECK(text.find("HVSC folder") == std::string::npos);
+
+    // Mended: the bar says nothing more.
+    main.setBannerWarning({}, {});
+    frames(2);
+    CHECK(text.find("Banner missing") == std::string::npos);
+}
+
 TEST_CASE("ui settings: File > Settings' shortcut")
 {
     Headless imgui;

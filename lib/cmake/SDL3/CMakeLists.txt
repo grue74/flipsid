@@ -47,6 +47,10 @@ if(APPLE)
     set(CMAKE_C_ARCHIVE_FINISH "<CMAKE_RANLIB> -no_warning_for_no_symbols <TARGET>")
 endif()
 
+# CMake 4.4 warns that SDL's check_c_source_compiles() passes backslashes through a macro
+# (CMP0219, unset by SDL's minimum version). OLD keeps what every CMake before did.
+set(CMAKE_POLICY_DEFAULT_CMP0219 OLD)
+
 # SYSTEM keeps SDL's headers out of our warnings; EXCLUDE_FROM_ALL builds only what we
 # link.
 add_subdirectory("${FLIPSID_LIB_DIR}/SDL3" "${CMAKE_CURRENT_BINARY_DIR}/SDL3"

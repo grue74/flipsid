@@ -845,6 +845,11 @@ void MainWindow::drawMenuBar(const LibraryView& library, Commands& commands)
         if (ImGui::MenuItem("About flipSID\xE2\x80\xA6")) {
             commands.openAbout = true;
         }
+        if (ImGui::MenuItem("HardSID USB Help\xE2\x80\xA6")) {
+            commands.openHardsidHelp = HardSidHelpTopic::Access;
+        }
+        ImGui::SetItemTooltip("What the system needs before flipSID may open a HardSID, and what to "
+                              "do when audio keeps dropping out beside one");
         if (ImGui::MenuItem("Open User Files Folder")) {
             commands.openUserFolder = true;
         }
@@ -1109,6 +1114,32 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                 commands.openHvsc = true;
             }
             ImGui::SetItemTooltip("%s", item.tooltip.c_str());
+        }
+
+        // A sound card that keeps dropping out, or a HardSID running dry (#421): the
+        // problem and the way to its fix, where it's seen.
+        if (!dropoutWarning_.empty()) {
+            statusSeparator();
+            ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+            if (ImGui::Selectable((dropoutWarning_ + "###dropoutWarning").c_str(), false, ImGuiSelectableFlags_None,
+                                  ImGui::CalcTextSize(dropoutWarning_.c_str()))) {
+                commands.openHardsidHelp = HardSidHelpTopic::Dropouts;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("%s", dropoutWarningTooltip_.c_str());
+        }
+
+        // Settings from another computer may name an image that isn't here (#417): said
+        // where it's seen, not only in the log, until it's mended in Settings.
+        if (!bannerWarning_.empty()) {
+            statusSeparator();
+            ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+            if (ImGui::Selectable(bannerWarning_.c_str(), false, ImGuiSelectableFlags_None,
+                                  ImGui::CalcTextSize(bannerWarning_.c_str()))) {
+                commands.openSettingsAt = SettingsPath::Banner;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("%s", bannerWarningTooltip_.c_str());
         }
 
         // Only while it renders: paused or stopped, the last values would just stay up,

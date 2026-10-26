@@ -42,8 +42,8 @@ struct TuneOverride {
     // The named SIDs it plays on (#315): ids, in the tune's SID order (DESIGN §7.3 "Named
     // SIDs, per-tune choices and several units"). Kept whether this computer knows them
     // or not.
-    std::vector<std::string> sids;
-    std::map<std::uint32_t, std::vector<std::string>> subtuneSids;
+    std::vector<std::string> sids{};
+    std::map<std::uint32_t, std::vector<std::string>> subtuneSids{};
 
     bool any() const { return chip != 0 || !profile.empty() || !sids.empty() || !subtuneSids.empty(); }
     // The SIDs chosen for `subtune` (1-based): its own, else the whole tune's; null for none.

@@ -78,6 +78,8 @@ public:
     void move(std::span<const std::size_t> rows, std::size_t before);
     // As playlist.h's dropCollectionFiles(), for an export.
     std::size_t dropCollectionFiles();
+    // As playlist.h's rebaseCollectionFiles(), for a collection that moved (#416).
+    std::size_t rebaseCollectionFiles(std::span<const std::string> formerRoots, std::string_view root);
 
     bool operator==(const LikedSongs&) const = default;
 

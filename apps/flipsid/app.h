@@ -43,6 +43,7 @@
 #include <flipsid/sidout/sid_out_service.h>
 #include <flipsid/ui/about_window.h>
 #include <flipsid/ui/frame_scheduler.h>
+#include <flipsid/ui/hardsid_setup_window.h>
 #include <flipsid/ui/hvsc_window.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/player_frames.h>
@@ -129,6 +130,8 @@ private:
     void reopenForTransition();
     void refreshOutputInfo();
     void pollOutputEvents();
+    // The status bar's warning from dropouts_, and the frame that takes it away (#421).
+    void updateDropoutWarning();
     void runLoop();
     void handleEvent(const SDL_Event& event);
     // Takes the player's snapshot, logs what changed and schedules the frames that show it.
@@ -468,6 +471,9 @@ private:
     // one runs, it runs once more afterwards.
     void probeHvsc();
     void takeHvscFacts(HvscFacts facts);
+    // The collection is in `root` now (#416): playlists' and Liked Songs' files under a
+    // folder it was in before move there.
+    void rebaseCollectionFiles(const std::string& root);
     void takeHvscJob(const hvsc::Updater::Snapshot& job); // a job is through
     // `folder` empty: over the settings' collection. release 0: the latest.
     void startHvscUpdate(int release, const std::string& folder);
@@ -493,6 +499,8 @@ private:
     std::shared_ptr<HvscProbe> hvscProbe_; // the thread holds it too
     bool hvscProbeAgain_ = false;
     HvscFacts hvscFacts_;                // as of the last probe
+    std::vector<std::string> hvscFolders_; // every folder the setting had this session (#416)
+    std::string hvscRebasedTo_;            // the folder files were last moved to
     bool hvscStartupCheck_ = false;      // the weekly check waits for the first facts
     bool hvscStartupFacts_ = false;      // the first facts aren't in: a missing folder opens the window
     bool hvscUserCheck_ = false;         // the running check was asked for: its failure shows
@@ -543,6 +551,7 @@ private:
     int debugFailOpens_ = 0;
     ReopenPolicy reopen_;
     RatePolicy ratePolicy_;
+    DropoutWatch dropouts_; // the status bar's dropout warning (#421)
     // Nothing loaded, or stopped at the start of a subtune: the rate can change for free.
     bool rateChangeFree_ = true;
     DeviceIdlePolicy deviceIdle_;
@@ -576,6 +585,7 @@ private:
     ui::ThemeEntry currentThemeEntry() const;
     ui::ThemeEditor themeEditor_;
     ui::AboutWindow aboutWindow_; // Help > About flipSID...
+    ui::HardSidSetupWindow hardsidSetupWindow_; // Help > HardSID USB Help... (#419, #421)
     std::vector<ui::ThemeEntry> themes_;
     std::string themeBannerPath_; // the current theme's banner (UTF-8); empty: none
     bool useThemeBanner_ = false; // shown instead of flipSID's own

@@ -65,6 +65,71 @@ TEST_CASE("playlists: an export drops the local files of tunes with an HVSC path
     CHECK(serializePlaylist(p).find("grue") == std::string::npos);
 }
 
+TEST_CASE("playlists: where the collection was, from a file and its HVSC path (#416)")
+{
+    const std::string tusker = "/MUSICIANS/G/Gray_Matt/Tusker.sid";
+    CHECK(collectionRootOf(tusker, "/Users/me/C64Music/MUSICIANS/G/Gray_Matt/Tusker.sid") == "/Users/me/C64Music");
+    CHECK(collectionRootOf(tusker, "C:\\HVSC\\MUSICIANS\\G\\Gray_Matt\\Tusker.sid") == "C:\\HVSC");
+    CHECK(collectionRootOf(tusker, "E:\\HardSID\\C64Music\\MUSICIANS/G/Gray_Matt/Tusker.sid") ==
+          "E:\\HardSID\\C64Music");
+    CHECK_FALSE(collectionRootOf(tusker, "/Users/me/Downloads/Tusker.sid"));
+    CHECK_FALSE(collectionRootOf(tusker, tusker)); // nothing of a folder
+    CHECK_FALSE(collectionRootOf("", "/Users/me/Downloads/Tusker.sid"));
+    // Only a whole name matches: "XTusker.sid" isn't in Gray_Matt's folder.
+    CHECK_FALSE(collectionRootOf("/Tusker.sid", "/Users/me/XTusker.sid"));
+}
+
+TEST_CASE("playlists: files follow the collection to its new folder (#416)")
+{
+    const std::vector<std::string> former{"/Users/someone/C64Music", "E:\\HardSID\\C64Music\\"};
+    Playlist p = playlistOf("abcdef");
+    p.entries[0].hvscPath = "/MUSICIANS/G/Gray_Matt/Tusker.sid";
+    p.entries[0].file = "/Users/someone/C64Music/MUSICIANS/G/Gray_Matt/Tusker.sid";
+    p.entries[1].file = "/Users/someone/C64Music/custom/good/Mine.sid"; // the user's own, no HVSC path
+    p.entries[2].file = "/Users/someone/Downloads/new.sid";              // outside the collection
+    p.entries[3].hvscPath = "/DEMOS/A-F/Demo.sid";
+    p.entries[3].file = "E:\\HardSID\\C64Music\\DEMOS/A-F/Demo.sid";
+    p.entries[4].file = "/home/me/Music/GAMES/A-F/Game.sid"; // in the new folder already
+    p.entries[5].hvscPath = "/MUSICIANS/H/Hubbard_Rob/Commando.sid"; // no file
+
+    CHECK(rebaseCollectionFiles(p, former, "/home/me/Music/") == 4);
+    CHECK(p.entries[0].file == "/home/me/Music/MUSICIANS/G/Gray_Matt/Tusker.sid");
+    CHECK(p.entries[0].hvscPath == "/MUSICIANS/G/Gray_Matt/Tusker.sid");
+    CHECK(p.entries[1].file == "/home/me/Music/custom/good/Mine.sid");
+    CHECK(p.entries[1].hvscPath == "/custom/good/Mine.sid");
+    CHECK(p.entries[2].file == "/Users/someone/Downloads/new.sid");
+    CHECK(p.entries[2].hvscPath.empty());
+    CHECK(p.entries[3].file == "/home/me/Music/DEMOS/A-F/Demo.sid");
+    CHECK(p.entries[4].file == "/home/me/Music/GAMES/A-F/Game.sid");
+    CHECK(p.entries[4].hvscPath == "/GAMES/A-F/Game.sid");
+    CHECK(p.entries[5].file.empty());
+    // Done once: nothing more to do.
+    CHECK(rebaseCollectionFiles(p, former, "/home/me/Music") == 0);
+}
+
+TEST_CASE("playlists: a collection moved into a Windows folder, or inside its old one (#416)")
+{
+    std::string hvscPath;
+    std::string file = "/Users/someone/C64Music/MUSICIANS/G/Gray_Matt/Tusker.sid";
+    const std::vector<std::string> mac{"/Users/someone/C64Music"};
+    CHECK(rebaseCollectionFile(hvscPath, file, mac, "D:\\C64\\HVSC\\"));
+    CHECK(file == "D:\\C64\\HVSC\\MUSICIANS\\G\\Gray_Matt\\Tusker.sid");
+    CHECK(hvscPath == "/MUSICIANS/G/Gray_Matt/Tusker.sid");
+
+    // The new folder inside the old one: a file in the new one stays where it is.
+    std::string inside;
+    file = "/data/C64Music/HVSC/MUSICIANS/A/Tune.sid";
+    const std::vector<std::string> outer{"/data/C64Music"};
+    CHECK(rebaseCollectionFile(inside, file, outer, "/data/C64Music/HVSC"));
+    CHECK(file == "/data/C64Music/HVSC/MUSICIANS/A/Tune.sid");
+    CHECK(inside == "/MUSICIANS/A/Tune.sid");
+
+    // No folder now: nothing to move to.
+    std::string none;
+    file = "/Users/someone/C64Music/MUSICIANS/G/Gray_Matt/Tusker.sid";
+    CHECK_FALSE(rebaseCollectionFile(none, file, mac, ""));
+}
+
 TEST_CASE("playlists: ids, the folder's files and names that don't clash")
 {
     const std::string id = newPlaylistId();

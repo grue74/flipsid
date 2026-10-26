@@ -1,0 +1,116 @@
+# Changelog
+
+What changed in each flipSID release. The release packages carry this file as
+`CHANGELOG.txt`.
+
+## 0.2.0 (2026-10-26)
+
+A private preview, like 0.1.0.
+
+**Real SID chips**
+
+- **HardSID on Linux**: when the system refuses to open the unit, its row in the Output
+  panel says "Failed" with a **Fix...** button. It opens **Help > HardSID USB Help...**,
+  where each command needed is on its own line with a Copy button: one udev rule, given for
+  distributions with and without systemd. Tested on Garuda (Arch Linux). The Linux package
+  includes the rule as `70-hardsid.rules`.
+- **Dropout warning**: when the computer's audio keeps dropping out, or a HardSID keeps
+  running dry, the status bar says so. A click shows the likely cause and the fix: a USB
+  sound card on the same USB controller as the HardSID 4U may not get enough bandwidth, so
+  plug one of them in elsewhere, or the sound card into a USB 2.0 hub.
+- **HardSID UPlay and Uno**: supported, untested. They are built from the reference code
+  alone; reports are welcome.
+- **Named SIDs**: give each chip a name and notes, choose the SIDs a tune, a subtune or a
+  playlist entry plays on, and keep spare chips in the **SID Chips** window. Defaults per
+  kind of tune (6581, 8580, 2SID, 3SID) are the collection's.
+- **Several HardSID units**: each tune plays on the unit its SIDs are in.
+
+**Playlists and Liked Songs**
+
+- Colour markers on playlist entries and in the library.
+- flipSID remembers where listening stopped in each playlist, and Play continues from
+  there.
+- No duplicate songs in playlists (a setting, on by default), with feedback.
+- Playlist files are named after their playlists, and any file name in the playlists folder
+  loads. **File > Reload Playlists from Disk**, and a playlist file changed outside flipSID
+  is read again or asked about.
+- Import and export flipSID's own `.json` playlists; an export leaves out the local files
+  of HVSC tunes.
+- Several likes at once keep their order, and drops land where they're shown. **Like N
+  Subtunes** skips the short ones.
+- Removing the playing entry lets the playlist go on after it.
+- A playlist selects and scrolls to what was just added to it.
+- When the collection's folder moves (settings copied to another computer, or HVSC put
+  somewhere else), the playlists' and Liked Songs' file links follow it.
+
+**Browsing and searching**
+
+- Subtunes open under their tune in the Browser and in Search, with their STIL names,
+  covers and artists.
+- Search shows one row per tune, with a **Show duplicates** checkbox.
+- Year and Size columns in the Browser, Search and playlists; the Browser sorts.
+- The Browser can follow Search or playback (the gear menu), and **Cmd/Ctrl+B** shows the
+  selected tune in the Browser and goes back again.
+- Tune Info: click a value to search for it or copy it.
+- Drag the playing song from the display to a playlist.
+
+**Display and interface**
+
+- The display's title spans the whole top row, and the subtune number sits by the author
+  and release. Next on the last subtune and Previous on the first say so.
+- Settings are on tabs in a resizable window.
+- A banner image that can't be read shows a warning in the status bar; a click opens
+  Settings at the banner.
+- The Engine panel's Advanced values say they're experimental.
+
+**Packages and building**
+
+- No C64 ROMs in the packages any more: set a folder with your own in **Settings > C64
+  ROMs** (most tunes play without them).
+- The libraries are fetched over HTTPS by default.
+- No compiler or CMake warnings with GCC 16 and CMake 4.4.
+
+**Fixes**
+
+- Search no longer crashes when browsing results after the query changed.
+- A HardSID whose open the system refused only said "failed" unless Test was pressed.
+
+## 0.1.0 (2026-10-15)
+
+The first private test release, for macOS, Windows and Linux.
+
+**Playback**
+
+- Three emulation engines, switchable per tune: reSIDfp (the default), classic reSID 1.0,
+  and Antti Lankila's original resid-fp with the community's measured filter curve presets.
+- Real SID chips: Ultimate devices (1541 Ultimate-II+, Ultimate 64) over the network, and
+  the HardSID 4U over USB, with a socket per SID for 2SID tunes and mixed chip models.
+- Song ends from the song lengths, with silence detection and a play forever mode; seeking,
+  subtunes, and a subtune from the file name (`Commando.3.sid`).
+- Graphs of the filter curves, to compare chips and presets.
+
+**Library**
+
+- Browses and searches the High Voltage SID Collection: title, author, released, path,
+  STIL and the BUGlist, with filters and sortable columns.
+- Downloads HVSC on the first start, and updates it to a new release in place, keeping your
+  own folders beside it. An optional weekly check says when a new release is out.
+- Song lengths from `Songlengths.md5`, with your own lengths on top.
+- Works without HVSC too, or with only `Songlengths.md5` and `STIL.txt`: open or drop any
+  `.sid` file.
+
+**Profiles and playlists**
+
+- SID profiles: one complete sound each (engine, chip model, filter and more). A tune gets
+  its profile from its chip, and the chip or the profile can be overridden per tune or per
+  playlist entry.
+- Several playlists in tabs, with drag and drop, play modes (repeat, shuffle), a filter,
+  Liked Songs, and M3U import and export.
+- Tunes are identified by their HVSC MD5, so playlists survive a moved or updated
+  collection.
+
+**Interface**
+
+- A dense, dockable workspace: Browser, Search, Playlist, Tune Info, Engine and Output.
+- Themes with an editor, and your own banner image.
+- GPU rendering with OpenGL 3.3, drawing only when something changes.

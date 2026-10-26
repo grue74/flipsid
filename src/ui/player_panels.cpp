@@ -2038,7 +2038,21 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
                 "One unit plays at a time: of several ticked entries the first has it.");
     ImGui::SameLine();
     ImGui::TextUnformatted(nameOf(settings));
-    stateLabel(device.state, device.problem);
+    stateLabel(device.state.empty() && device.setupHelp ? std::string_view("Access refused") : device.state,
+               device.problem || device.setupHelp);
+    if (device.setupHelp) {
+        // The system refused to open the unit (#419): the way to mend it right after the
+        // state, where the eye goes first (user requests, 2026-10-26). A plain button, as
+        // the row's others: the state says what's wrong.
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Fix\xE2\x80\xA6###setupHelp")) {
+            commands.openHardsidHelp = HardSidHelpTopic::Access;
+        }
+        const std::string why = device.message.empty() ? std::string("The system refused to open the unit.")
+                                                       : std::string(device.message);
+        itemTooltip(why + " Click for what the system needs before flipSID may open it: on Linux a udev "
+                          "rule, on Windows the WinUSB driver.");
+    }
     // A test's result follows the state for a while (user request, 2026-10-12): "Ready ·
     // Test: the unit answers". Where the panel is too narrow for it, it is the next line.
     const ImVec4& noteColor = device.testFailed ? widgets::errorColor() : dim;
@@ -2102,7 +2116,8 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
         devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(index));
         commands.usbSidDevices = std::move(devices);
     }
-    if (!device.message.empty()) {
+    // A refused open says so on the name's line, as its button (setupHelp below).
+    if (!device.message.empty() && !device.setupHelp) {
         textIn(widgets::errorColor(), device.message);
     }
     if (!device.plan.empty()) {
