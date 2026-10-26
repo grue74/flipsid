@@ -40,6 +40,28 @@ void syncUsbSidDefaults(std::vector<UsbSidDeviceSettings>& devices,
     }
 }
 
+std::size_t pruneUsbSidDefaults(std::array<UsbSidDefault, usbSidDefaultCases>& defaults,
+                                const std::vector<UsbSidDeviceSettings>& devices,
+                                const std::vector<UsbSidSpare>& spares)
+{
+    const auto known = [&](const std::string& id) {
+        return std::ranges::any_of(devices, [&](const UsbSidDeviceSettings& device) {
+                   return std::ranges::find(device.sids, id, &UsbSidInstalled::id) != device.sids.end();
+               })
+               || std::ranges::any_of(spares, [&](const UsbSidSpare& spare) { return spare.sid.id == id; });
+    };
+    std::size_t cleared = 0;
+    for (UsbSidDefault& chosen : defaults) {
+        for (std::string& id : chosen) {
+            if (!id.empty() && !id.starts_with('#') && !known(id)) {
+                id.clear();
+                ++cleared;
+            }
+        }
+    }
+    return cleared;
+}
+
 std::string_view usbSidDefaultKey(UsbSidDefaultCase which) noexcept
 {
     return keys[static_cast<std::size_t>(which)];

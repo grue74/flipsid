@@ -186,8 +186,8 @@ void readUsbSidSockets(const json::Reader& reader, UsbSidDeviceSettings& device,
 
 // "defaults": {"6581": ["51d00001"], "2sid8580": ["51d00004", "51d00001"]}: per kind of
 // tune the ids of the SIDs it plays on, in the tune's SID order. A kind that is missing or
-// empty has none; a SID that isn't in the entry is kept as written (the editor says so,
-// and its socket may get its chip back).
+// empty has none. A spare's id is kept (its chip may be fitted again); one in no socket and
+// no spare is dropped once the spares are read (pruneUsbSidDefaults(), #420).
 void readUsbSidDefaults(const json::Reader& reader, std::array<UsbSidDefault, usbSidDefaultCases>& out)
 {
     if (reader.get("defaults") == nullptr) {
@@ -343,6 +343,12 @@ void readUsbSidCollectionDefaults(const json::Reader& top, SettingsRead& read)
                 }
             }
         }
+    }
+    // Choices of SIDs removed from the collection (#420; a file from before the removal
+    // forgot them). The spares are read by now.
+    if (const std::size_t cleared = pruneUsbSidDefaults(s.usbSidDefaults, s.usbSidDevices, s.usbSidSpares)) {
+        read.notes.push_back("usbSid.defaults: " + std::to_string(cleared) + (cleared == 1 ? " SID" : " SIDs")
+                             + " no longer in the collection; automatic now");
     }
     syncUsbSidDefaults(s.usbSidDevices, s.usbSidDefaults);
 }

@@ -1194,13 +1194,16 @@ TEST_CASE("sid out view: a default is checked: fitted, complete, once each, and 
     CHECK_FALSE(check.applies);
     CHECK(check.note == "8580 tunes: the chosen SID isn't fitted any more, so the automatic "
                         "choice plays.");
-    // The row says what isn't used; a default of the other model is the editor's to say.
+    // The row says what isn't used; a default of the other model is the editor's to say,
+    // and one whose SID isn't fitted is simply automatic (#420).
     device.sockets[3] = UsbSidChip::Mos8580;
     defaultOf(device, Case::Triple6581) = {};
     UsbSidRowText row = describeUsbSidRow(device, UsbSidRole::Off, "", nullptr);
+    CHECK(row.warnings.empty());
+    defaultOf(device, Case::Dual6581) = {"51d00002", "51d00002"};
+    row = describeUsbSidRow(device, UsbSidRole::Off, "", nullptr);
     REQUIRE(row.warnings.size() == 1);
-    CHECK(row.warnings[0] == "Default for 2SID 6581 tunes: the SID chosen for SID 2 isn't fitted "
-                             "any more, so the automatic choice plays.");
+    CHECK(row.warnings[0] == "Default for 2SID 6581 tunes: one SID is chosen twice, so the automatic choice plays.");
     CHECK(row.facts == "HardSID 4U, sockets 6581 6581 6581 8580");
 
     // "#2" is the SID in socket 2, for one that has no id yet.

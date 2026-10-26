@@ -3433,7 +3433,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open, import and export dialogs': the last folder any of them used, #319), `panels` (open or closed by name), `window` (size, position, maximized) |
 | `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
-| `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four; each "6581"/"8580"/"none", or since #309 `{id, name, chip}` for an installed SID with its own id and name, §7.3 "The Output tab as built"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), defaults (since #334, below), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and both generators check both lists (#309: `finishUsbSidDevices()` for USB SID entries and their SIDs, `newDeviceId()` in `app_ultimate.cpp` for Ultimates). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is the entry's "Play on" since #333 (§7.3, "The status bar and the SID switch as built"): the socket a tune's first SID plays on, set from the row's buttons (#334) or the status bar's menu. `defaults` (#334, §7.3 "Play on in the row and the defaults as built") is an object with six members, `"6581"`, `"2sid6581"`, `"3sid6581"`, `"8580"`, `"2sid8580"` and `"3sid8580"`: each an array of installed SIDs' ids, in the tune's SID order, `[]` for the automatic choice (always written, all six). A file without `defaults` reads as all automatic; a member that isn't an array, too many ids and an id that isn't text are noted and skipped; unknown members of `defaults` are kept. An id no socket of the entry has is kept as written and counts as no choice. By hand `"#4"` names the SID in socket 4; the next change from the Output tab writes its id there. There is no switch for the whole group: libusb and its thread start only when an entry exists |
+| `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four; each "6581"/"8580"/"none", or since #309 `{id, name, chip}` for an installed SID with its own id and name, §7.3 "The Output tab as built"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), defaults (since #334, below), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and both generators check both lists (#309: `finishUsbSidDevices()` for USB SID entries and their SIDs, `newDeviceId()` in `app_ultimate.cpp` for Ultimates). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is the entry's "Play on" since #333 (§7.3, "The status bar and the SID switch as built"): the socket a tune's first SID plays on, set from the row's buttons (#334) or the status bar's menu. `defaults` (#334, §7.3 "Play on in the row and the defaults as built") is an object with six members, `"6581"`, `"2sid6581"`, `"3sid6581"`, `"8580"`, `"2sid8580"` and `"3sid8580"`: each an array of installed SIDs' ids, in the tune's SID order, `[]` for the automatic choice (always written, all six). A file without `defaults` reads as all automatic; a member that isn't an array, too many ids and an id that isn't text are noted and skipped; unknown members of `defaults` are kept. An id no socket of the entry has counts as no choice; a spare's is kept, and one that is in no socket and no spare is dropped and noted when the file is read (#420). By hand `"#4"` names the SID in socket 4; the next change from the Output tab writes its id there. There is no switch for the whole group: libusb and its thread start only when an entry exists |
 
 - **Reading** is forgiving **[PROPOSED]**:
   - A missing member, or one of the wrong type or out of range, keeps its default and is
@@ -6134,10 +6134,10 @@ of the tune's SIDs.
   moved to another socket is followed. A SID with no id yet is stored as `#<socket>`
   for the moment; `finishUsbSidDevices()` puts its id there when the entry is saved.
 - **A SID that is gone** (its socket set to Not used, or an id nothing has): the combo
-  reads `Not fitted`, the editor and the row say "...the chosen SID isn't fitted any
-  more, so the automatic choice plays", and the plan is the automatic one. The id is
-  kept **[PROPOSED]**: setting the socket back brings the default back; choosing
-  Automatic drops it.
+  read `Not fitted`, the editor and the row said "...the chosen SID isn't fitted any
+  more, so the automatic choice plays", and the plan is the automatic one. Since #420
+  (below) the combo reads `Auto` and says why in its tooltip, and neither the table nor
+  the row warns; a spare's id is kept, one that exists nowhere is dropped.
 - **The other chip model is allowed** (user decision): an 8580 for 6581 tunes. The
   editor says so under the table in the warning colour ("8580 tunes: socket 1 holds a
   6581."). The row says nothing: it is a choice.
@@ -6596,6 +6596,27 @@ second part, not built.
   with choices (from the first note, subtune before whole tune, a move for the playing
   tune, 2SID choices across models), the precedence, the collection kept whole, settings
   with notes and spares.
+
+#### Defaults whose SID isn't fitted (#420, user report 2026-10-26)
+
+After removing a HardSID entry, deleting its SIDs in SID Chips and adding the unit again,
+the SID Chips defaults read `Not fitted` for the kinds the user had set: they still named
+the deleted SIDs (deleting a SID left the defaults alone), while the new entry's sockets had
+new SIDs with new ids. The plan already played those kinds as automatic.
+
+- **Deleting a SID clears the defaults that chose it** (`pruneUsbSidDefaults()`, from the
+  SID Chips window's Remove), and so does **reading settings** that name a SID in no
+  socket and no spare: such a file (the user's) heals itself, with a note in the log.
+- **A spare's choice stays**: when the chip is fitted again it plays there again (#315).
+  Until then the combo reads `Auto`, its tooltip says "<name> isn't fitted, so the
+  automatic choice plays. It plays here again once it's fitted.", and neither the note
+  under the table nor the Output row warns of it: it isn't a problem.
+- The HardSID editor's "Defaults per kind of tune: in SID Chips." line, left from before the
+  defaults moved, is gone.
+- The automatic plan already prefers a socket of the tune's model, so #420's first idea
+  ("fall back to the same model, else any") needed nothing more.
+- Not explained: a spare the user deleted (`5855fbe8`, 22:46:07) was in the settings file
+  afterwards. Maybe a first-use bug; not reproduced.
 
 #### Several units as built (#315, second part)
 

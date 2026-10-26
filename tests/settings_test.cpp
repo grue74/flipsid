@@ -395,10 +395,22 @@ TEST_CASE("settings: the SID collection's defaults: SID ids per kind of tune (#3
     syncUsbSidDefaults(settings.usbSidDevices, settings.usbSidDefaults);
     text = serializeSettings(settings);
     read = parse(text);
-    CHECK(read.notes.empty());
+    // A SID in no socket and not a spare was removed from the collection: its choice goes,
+    // noted (#420). The rest are read as written.
+    REQUIRE(read.notes.size() == 1);
+    CHECK(anyNoteMentions(read.notes, "usbSid.defaults: 1 SID no longer in the collection"));
+    defaults[static_cast<std::size_t>(UsbSidDefaultCase::Triple8580)][2].clear();
+    syncUsbSidDefaults(settings.usbSidDevices, settings.usbSidDefaults);
     CHECK(read.settings == settings);
     CHECK(read.settings.usbSidDevices[0].defaults == defaults);
     CHECK(contains(text, "\"2sid8580\": [\n        \"51d00004\"\n      ]"));
+    // A spare's choice stays: the chip may be fitted again.
+    settings.usbSidSpares.push_back({{"5aa00001", "Spare one", ""}, UsbSidChip::Mos6581});
+    defaults[static_cast<std::size_t>(UsbSidDefaultCase::Triple8580)][2] = "5aa00001";
+    syncUsbSidDefaults(settings.usbSidDevices, settings.usbSidDefaults);
+    read = parse(serializeSettings(settings));
+    CHECK(read.notes.empty());
+    CHECK(read.settings.usbSidDefaults == defaults);
 
     // A file from before has none: every default is automatic, and nothing is noted.
     read = parse(R"({"schema": 1, "usbSid": {"devices": [

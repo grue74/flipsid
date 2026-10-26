@@ -2366,11 +2366,10 @@ void MainWindow::drawSidChipDefaults(const OutputView& output, Commands& command
                 UsbSidDeviceSettings seen = *unit;
                 seen.defaults = defaults;
                 const UsbSidDefaultCheck check = checkUsbSidDefault(seen, kind);
-                if (!check.note.empty()) {
+                // Not fitted: the combo says "Auto", its tooltip why (#420).
+                if (!check.note.empty() && !check.notFitted) {
                     notes.push_back(check.note);
                 }
-            } else if (!chosen[0].empty()) {
-                notes.push_back(label + ": the chosen SID isn't fitted, so the automatic choice plays.");
             }
             ImGui::PopID();
         }
@@ -2918,8 +2917,6 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
         note(dim, "2SID and 3SID tunes are skipped.");
     }
     ImGui::PopTextWrapPos();
-    // The defaults per kind of tune are the collection's since #315.
-    widgets::textDim("Defaults per kind of tune: in SID Chips.");
     // One entry per unit (#315, part 2).
     const auto sameUnit = std::ranges::find_if(output.usbSidDevices, [&](const OutputView::UsbSidDevice& other) {
         return !edit.port.empty() && other.settings->id != edit.id && other.settings->port == edit.port;

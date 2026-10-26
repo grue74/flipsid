@@ -285,6 +285,14 @@ void App::applySidOutCommands(const ui::Commands& c)
         for (const std::string& id : c.usbSidCollection->removed) {
             logInfo("sid out: removed the SID %s", id.c_str());
         }
+        // The defaults that chose it go back to automatic (#420): it can't come back.
+        if (const std::size_t cleared =
+                pruneUsbSidDefaults(settings_.usbSidDefaults, settings_.usbSidDevices, settings_.usbSidSpares)) {
+            logInfo("sid out: %zu default%s back to automatic", cleared, cleared == 1 ? "" : "s");
+            syncUsbSidDefaults(settings_.usbSidDevices, settings_.usbSidDefaults);
+            applySidOutDevices();
+            settingsChanged();
+        }
         if (settings_.usbSidSpares.size() != before) {
             settingsChanged();
         }

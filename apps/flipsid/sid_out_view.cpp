@@ -403,7 +403,9 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
     for (std::size_t which = 0; which < usbSidDefaultCases; ++which) {
         const UsbSidDefaultCheck check =
             checkUsbSidDefault(device, static_cast<UsbSidDefaultCase>(which));
-        if (check.problem) {
+        // A chosen SID that isn't fitted is the automatic choice, as SID Chips shows it
+        // (#420): nothing to warn of.
+        if (check.problem && !check.notFitted) {
             row.warnings.push_back("Default for " + check.note);
         }
     }

@@ -2567,11 +2567,21 @@ TEST_CASE("ui: SID Chips: the collection's defaults per kind of tune (#334, #315
     REQUIRE(picked);
     CHECK((*picked)[static_cast<std::size_t>(UsbSidDefaultCase::Dual6581)] == UsbSidDefault{"51d00002", "51d00001", ""});
 
-    // A SID that isn't fitted: said, and the automatic choice plays.
+    // A SID that isn't fitted: the automatic choice plays, and the combo says "Auto" as
+    // before it was chosen (#420), with no note under the table.
+    const auto autos = [&] {
+        std::size_t n = 0;
+        for (std::size_t at = text.find("Auto"); at != std::string::npos; at = text.find("Auto", at + 1)) {
+            ++n;
+        }
+        return n;
+    };
+    const std::size_t autosBefore = autos();
     defaults[static_cast<std::size_t>(UsbSidDefaultCase::Sid8580)] = {"51d0ffff", "", ""};
     frames(2);
-    CHECK(text.find("Not fitted") != std::string::npos);
-    CHECK(text.find("8580 tunes: the chosen SID isn't fitted, so the automatic choice plays.") != std::string::npos);
+    CHECK(autos() == autosBefore);
+    CHECK(text.find("Not fitted") == std::string::npos);
+    CHECK(text.find("8580 tunes: the chosen SID isn't fitted") == std::string::npos);
 }
 
 TEST_CASE("ui: the HardSID editor: the pitch option, the clock offset and its measurement")

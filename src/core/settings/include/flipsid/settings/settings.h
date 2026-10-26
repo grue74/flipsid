@@ -187,6 +187,14 @@ struct UsbSidDeviceSettings {
 // Copies the collection's defaults into every entry (UsbSidDeviceSettings::defaults).
 void syncUsbSidDefaults(std::vector<UsbSidDeviceSettings>& devices,
                         const std::array<UsbSidDefault, usbSidDefaultCases>& defaults);
+// Clears the defaults' choices of SIDs that are in no entry's socket and aren't spares
+// (#420): removed from the collection, so they can't come back, and the SID Chips window
+// would say "Not fitted" for good. A spare's stays: it gets its place back when fitted.
+// "#n" (a socket of a file from before #315) is left to finishUsbSidDevices(). Returns
+// how many it cleared.
+std::size_t pruneUsbSidDefaults(std::array<UsbSidDefault, usbSidDefaultCases>& defaults,
+                                const std::vector<UsbSidDeviceSettings>& devices,
+                                const std::vector<UsbSidSpare>& spares);
 
 // The member's name in the file ("2sid6581"), and what the UI calls the kind ("2SID 6581
 // tunes").
