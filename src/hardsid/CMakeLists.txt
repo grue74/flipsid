@@ -35,5 +35,9 @@ if(APPLE)
 else()
     target_link_libraries(flipsid_hardsid PRIVATE ext::libusb)
 endif()
+if(WIN32)
+    # A unit with no WinUSB driver, which libusb can't see (transport_libusb.cpp).
+    target_link_libraries(flipsid_hardsid PRIVATE cfgmgr32)
+endif()
 
 flipsid_configure_target(flipsid_hardsid)

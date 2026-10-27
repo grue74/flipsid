@@ -365,9 +365,17 @@ TEST_CASE("sid out view: an open the system refused leads to the setup help (#41
     row = describeUsbSidRow(device, UsbSidRole::Off, "", &idle);
     CHECK(row.testFailed);
     CHECK(row.setupHelp);
+    // A state and the reason of its own, which stays after the test's note is gone.
+    CHECK(row.state == "Failed");
+    CHECK(row.message == "The system refused to open the unit (USB: access denied).");
+    idle.test.message = sidout::noDriverMessage;
+    row = describeUsbSidRow(device, UsbSidRole::Off, "", &idle);
+    CHECK(row.message == "The unit has no WinUSB driver.");
     idle.test.state = SidOutTestState::Passed;
     row = describeUsbSidRow(device, UsbSidRole::Off, "", &idle);
     CHECK_FALSE(row.setupHelp);
+    CHECK(row.state.empty());
+    CHECK(row.message.empty());
 }
 
 TEST_CASE("sid out view: the status bar's warning for a tune on the wrong chips")

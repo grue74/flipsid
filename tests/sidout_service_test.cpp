@@ -250,7 +250,7 @@ public:
         bench_.taken.assign(taken.begin(), taken.end());
         sidout::UnitInfo unit;
         unit.presence = bench_.presence;
-        if (unit.presence != UnitPresence::Absent) {
+        if (unit.presence == UnitPresence::Present || unit.presence == UnitPresence::OtherModel) {
             unit.description = unit.presence == UnitPresence::Present ? "Simulated 4U, USB " : "Simulated Uno, USB ";
             unit.description += port.empty() ? "0-1" : std::string(port);
             unit.location = port.empty() ? "0-1" : std::string(port);
@@ -570,6 +570,22 @@ TEST_CASE("sidout: service: what can't play says why without touching the unit")
         REQUIRE(r.service.waitForState(ServiceState::Failed, 5s));
         CHECK(r.service.status().message == "Simulated Uno, USB 0-1 is another model: add it as a device of its own");
         CHECK(r.bench.locked([&] { return r.bench.opens; }) == 0);
+    }
+    SUBCASE("plugged in with no driver (Windows without WinUSB)")
+    {
+        ServiceRig r;
+        r.bench.presence = UnitPresence::NoDriver;
+        r.service.start();
+        r.service.setConfig(activeConfig());
+        REQUIRE(r.service.waitForState(ServiceState::Failed, 5s));
+        CHECK(r.service.status().message == sidout::noDriverMessage);
+        CHECK(r.service.status().openRefused); // the setup help applies
+        CHECK(r.bench.locked([&] { return r.bench.opens; }) == 0);
+
+        // Found again once the driver is on it, as an absent unit is.
+        r.bench.locked([&] { r.bench.presence = UnitPresence::Present; return 0; });
+        REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
+        CHECK_FALSE(r.service.status().openRefused);
     }
 }
 
@@ -1283,6 +1299,13 @@ TEST_CASE("sidout: service: a row's Test opens an unticked entry's unit, reads i
     result = waitForTest(r, 6);
     CHECK(result.state == sidout::SidOutTestState::Failed);
     CHECK(result.message == "Simulated Uno, USB 0-1 is another model: add it as a device of its own");
+    CHECK_FALSE(result.openRefused);
+    r.bench.locked([&] { r.bench.presence = UnitPresence::NoDriver; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 7);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == sidout::noDriverMessage);
+    CHECK(result.openRefused);
 
     r.service.shutdown();
     CHECK(r.bench.executed().empty());  // no write ever reached the unit

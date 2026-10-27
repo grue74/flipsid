@@ -6946,11 +6946,14 @@ do.
   there and the open wasn't allowed). The service publishes it as
   `SidOutStatus::openRefused` (with Failed) and `SidOutTestResult::openRefused`. The row
   text carries `setupHelp`.
-- **The row**: with `setupHelp`, the state after the name (**Failed**, or **Access
-  refused** for an unticked entry's test, in the error colour) is followed by a plain
-  **Fix...** button with the reason in its tooltip (user requests, 2026-10-26: where the
-  eye goes first; the state says what's wrong, the button what to do). The error line
-  below isn't drawn then, since it would say the same again. The button opens
+- **The row**: with `setupHelp`, the state after the name (**Failed**, in the error
+  colour, for an unticked entry's test too: it was **Access refused** there, wrong for a
+  Windows unit with no driver, user report 2026-10-27) is followed by a plain
+  **Fix...** button (user requests, 2026-10-26: where the eye goes first; the state says
+  what's wrong, the button what to do). The reason follows the button on the same line,
+  in the error colour (user requests, 2026-10-27: it was only in the button's tooltip,
+  which hid it, on Linux too), unless a failed test's note already says it. The button
+  opens
   **HardSID USB Help** window at its Access page. So does **Help > HardSID USB Help...**
   (on every system since #421 added a page that matters everywhere).
 - **The window** (`ui::HardSidSetupWindow`): only this system's steps (user decision,
@@ -6981,9 +6984,20 @@ do.
   Windows, macOS and Linux, and the UPlay and the Uno "supported, untested". That's the
   aim for the release: Windows (#314, #361) isn't tested yet, so it must be before one.
   The Linux udev steps are (Garuda, above).
-- Windows: the Zadig steps of #314, in the window and the READMEs. Whether Windows
-  without WinUSB gives `OpenRefused` (libusb's `NOT_SUPPORTED` at the open) is
-  unverified.
+- Windows: the Zadig steps of #314, in the window and the READMEs. Zadig's URL is a link
+  (ImGui's `TextLinkOpenURL`, opened by SDL_OpenURL).
+- **Windows without WinUSB** (found by the user, 2026-10-27, Windows 11, a 4U with no
+  driver: Device Manager had it with `CM_PROB_FAILED_INSTALL`): libusb doesn't list the
+  unit at all, so the row said **Not connected**, not `OpenRefused` as guessed above.
+  Now `UsbHost::driverless()` (Windows only, CfgMgr32: the present `USB\VID_6581&PID_858x`
+  devices whose driver service isn't WinUSB) is asked when libusb finds no unit. The
+  provider reports `UnitPresence::NoDriver` from `find()`, and lists the unit with no
+  location from `list()`, so the app doesn't untick an entry as unplugged. The service
+  goes Failed with `openRefused` and looks again every 2 s like an absent unit, so it
+  opens once Zadig is done. The row says **Failed**, **Fix...**, "The unit has no
+  WinUSB driver." `driverless()` is empty on Linux and macOS. Verified: the
+  lookup found the user's 4U (8580) while libusb listed none; the open after Zadig isn't
+  tried yet.
 
 #### The dropout warning as built (#421, user request 2026-10-26)
 

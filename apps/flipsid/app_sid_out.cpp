@@ -90,16 +90,23 @@ void App::applySidOutDevices()
     std::vector<UsbSidDeviceSettings> usable = settings_.usbSidDevices;
     if (sidOutStatus_.unitLists != 0) {
         std::map<std::string, std::size_t> unnamed; // units of a model no entry names
+        // A unit with no driver (Windows without WinUSB) has no location: any entry of its
+        // model may be for it, and is kept, so that its row says what the unit needs.
+        const auto noDriver = [](const sidout::UnitInfo& u) { return u.presence == sidout::UnitPresence::NoDriver; };
         for (const sidout::UnitInfo& unit : sidOutStatus_.units) {
-            if (std::ranges::none_of(usable, [&](const UsbSidDeviceSettings& d) { return d.port == unit.location; })) {
+            if (noDriver(unit)
+                || std::ranges::none_of(usable, [&](const UsbSidDeviceSettings& d) { return d.port == unit.location; })) {
                 ++unnamed[unit.model];
             }
         }
         for (UsbSidDeviceSettings& device : usable) {
+            const std::string kind(usbSidKindKey(device.kind));
             const bool there =
                 device.port.empty()
-                    ? unnamed[std::string(usbSidKindKey(device.kind))]-- > 0
-                    : std::ranges::any_of(sidOutStatus_.units, [&](const sidout::UnitInfo& u) { return u.location == device.port; });
+                    ? unnamed[kind]-- > 0
+                    : std::ranges::any_of(sidOutStatus_.units, [&](const sidout::UnitInfo& u) {
+                          return u.location == device.port || (noDriver(u) && u.model == kind);
+                      });
             // The one driven now stays: the service says itself when it isn't there.
             if (!there && device.id != sidOutDriven_) {
                 device.active = false;
@@ -694,7 +701,9 @@ void App::fillSidOutView(ui::OutputView& view) const
         portless[std::string(usbSidKindKey(d.kind))] += d.port.empty() ? 1 : 0;
     }
     for (const sidout::UnitInfo& unit : sidOutStatus_.units) {
-        const bool named = std::ranges::any_of(devices, [&](const UsbSidDeviceSettings& d) { return d.port == unit.location; });
+        // (A unit with no driver has no location, which only a portless entry would match.)
+        const bool named = unit.presence != sidout::UnitPresence::NoDriver
+                           && std::ranges::any_of(devices, [&](const UsbSidDeviceSettings& d) { return d.port == unit.location; });
         if (named) {
             continue;
         }

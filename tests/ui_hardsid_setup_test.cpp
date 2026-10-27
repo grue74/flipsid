@@ -146,10 +146,19 @@ TEST_CASE("hardsid setup: Help's menu item and a refused unit's row lead to it")
     REQUIRE(panel != nullptr);
     ImGui::FocusWindow(panel);
     frames(3);
-    // The state is the button, on the name's line; the message isn't said again below.
+    // The state, the button and the reason, on the name's line; the reason isn't said
+    // again below.
     CHECK(text.find("Failed") != std::string::npos);
     CHECK(text.find("Fix\xE2\x80\xA6") != std::string::npos);
-    CHECK(text.find("access denied") == std::string::npos);
+    CHECK(text.find("access denied") > text.find("Fix\xE2\x80\xA6"));
+    CHECK(text.find("access denied") == text.rfind("access denied"));
+    // A failed test's note says the reason already: not twice.
+    devices[0].testFailed = true;
+    devices[0].testNote = "Test failed: the system refused to open the unit (USB: access denied)";
+    frames(2);
+    CHECK(text.find("access denied") == text.rfind("access denied"));
+    devices[0].testFailed = false;
+    devices[0].testNote = {};
     CHECK_FALSE(commands.openHardsidHelp);
     // Without the flag, neither the button nor a click on the message.
     devices[0].setupHelp = false;

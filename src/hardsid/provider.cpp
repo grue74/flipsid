@@ -39,6 +39,11 @@ std::optional<Model> modelOfKind(std::string_view kind) noexcept
     return std::nullopt;
 }
 
+const char* modelKey(Model model) noexcept
+{
+    return model == Model::FourU ? "hardsid4u" : model == Model::UPlay ? "hardsiduplay" : "hardsiduno";
+}
+
 class HardSidProvider final : public sidout::DeviceProvider {
 public:
     ~HardSidProvider() override { stop(); }
@@ -98,6 +103,15 @@ public:
             other = other != nullptr ? other : &info;
         }
         if (found == nullptr && other == nullptr) {
+            // Not where it's plugged in: the system can't say that of a unit with no
+            // driver. Any unit of the model then stands for the entry.
+            for (const std::uint16_t productId : host_->driverless()) {
+                const std::optional<Model> is = modelOf(productId);
+                if (is && (!wanted || *is == *wanted)) {
+                    unit.presence = sidout::UnitPresence::NoDriver;
+                    break;
+                }
+            }
             return unit;
         }
         const UsbDeviceInfo& info = found != nullptr ? *found : *other;
@@ -147,7 +161,20 @@ public:
             unit.presence = sidout::UnitPresence::Present;
             unit.location = info.location();
             unit.description = std::string(productName(info.productId)) + ", USB " + unit.location;
-            unit.model = *model == Model::FourU ? "hardsid4u" : *model == Model::UPlay ? "hardsiduplay" : "hardsiduno";
+            unit.model = modelKey(*model);
+            units.push_back(std::move(unit));
+        }
+        // Without a location: the system can't say where a unit with no driver is. Listed,
+        // or the app would untick its entry as unplugged, and say nothing of the driver.
+        for (const std::uint16_t productId : host_->driverless()) {
+            const std::optional<Model> model = modelOf(productId);
+            if (!model) {
+                continue;
+            }
+            sidout::UnitInfo unit;
+            unit.presence = sidout::UnitPresence::NoDriver;
+            unit.description = std::string(productName(productId)) + ", no driver";
+            unit.model = modelKey(*model);
             units.push_back(std::move(unit));
         }
         return units;

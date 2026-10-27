@@ -615,6 +615,13 @@ void SidOutService::tryOpen()
         setState(ServiceState::Failed, unit_ + " is another model: add it as a device of its own");
         return;
     }
+    if (unit.presence == UnitPresence::NoDriver) {
+        // Looked for as often as an absent unit: it opens once the driver is on it.
+        openRefused_ = true;
+        setState(ServiceState::Failed, noDriverMessage);
+        retryAtNs_ = now() + notConnectedRetryNs;
+        return;
+    }
     if (unit.presence == UnitPresence::Absent || unit.device == nullptr) {
         setState(ServiceState::NotConnected);
         retryAtNs_ = now() + notConnectedRetryNs;
@@ -879,6 +886,14 @@ void SidOutService::runTest(const SidOutTest& test)
     }
     if (unit.presence == UnitPresence::OtherModel) {
         endTest(false, unit.description + " is another model: add it as a device of its own");
+        return;
+    }
+    if (unit.presence == UnitPresence::NoDriver) {
+        if (reopen) {
+            again();
+        }
+        test_.openRefused = true;
+        endTest(false, noDriverMessage);
         return;
     }
     if (unit.presence == UnitPresence::Absent || unit.device == nullptr) {

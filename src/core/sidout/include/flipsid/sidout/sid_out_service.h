@@ -54,7 +54,11 @@ struct ProviderEvents {
 enum class UnitPresence : std::uint8_t {
     Absent,
     Present,
-    OtherModel  // of the family, but not the model the entry is for
+    OtherModel, // of the family, but not the model the entry is for
+    // Plugged in, but the system has no driver on it that flipSID can open it with
+    // (Windows without WinUSB, where libusb doesn't list the unit at all). The setup help
+    // applies, as to a refused open.
+    NoDriver
 };
 
 struct UnitInfo {
@@ -249,6 +253,8 @@ inline constexpr std::chrono::milliseconds sidOutShutdownBudget{1000};
 inline constexpr std::int64_t serviceIdleWaitNs = 1'000'000'000;
 // While no unit is there, find() is tried this often even without a hotplug event.
 inline constexpr std::int64_t notConnectedRetryNs = 2'000'000'000;
+// The Failed message of a UnitPresence::NoDriver unit, and of its test.
+inline constexpr const char* noDriverMessage = "the unit has no WinUSB driver";
 // After an open or a device call failed with the unit still there, the reopen is tried
 // after these waits, then no more until the unit is plugged in again, a tune starts or
 // the configuration changes: a wedged unit only recovers by its power switch.

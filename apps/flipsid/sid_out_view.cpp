@@ -420,8 +420,7 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
         row.state = status->suspended ? "Asleep" : stateText(status->state);
         row.problem = status->state == ServiceState::Failed || status->state == ServiceState::InUse;
         row.message = sentence(status->message);
-        row.setupHelp = row.setupHelp || (status->state == ServiceState::Failed && status->openRefused);
-        const sidout::SchedulerStatus& scheduler = status->scheduler;
+        row.setupHelp = row.setupHelp || (status->state == ServiceState::Failed && status->openRefused);        const sidout::SchedulerStatus& scheduler = status->scheduler;
         const bool open = status->state == ServiceState::Ready
                           || status->state == ServiceState::Playing;
         if (open && hasTune(scheduler)) {
@@ -443,6 +442,15 @@ UsbSidRowText describeUsbSidRow(const UsbSidDeviceSettings& device, UsbSidRole r
     }
     if (noSocket && !(role == UsbSidRole::Driven && row.problem)) {
         row.warnings.push_back("No socket has a chip set, so it can't play: Edit sets them.");
+    }
+    if (row.setupHelp && row.state.empty()) {
+        // An unticked entry's refused test (#419). Its reason stays after the Fix button
+        // when the test's note is gone (user request, 2026-10-27: "Access refused" said
+        // the wrong thing of a Windows unit with no driver).
+        row.state = "Failed";
+        if (row.message.empty() && status != nullptr) {
+            row.message = sentence(status->test.message);
+        }
     }
     return row;
 }
