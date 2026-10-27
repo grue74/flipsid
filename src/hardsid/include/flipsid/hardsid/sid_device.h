@@ -51,6 +51,7 @@ public:
     std::uint64_t statusSerial() const noexcept override { return device_.stats().statusReads; }
     bool queueEmpty() const noexcept override { return device_.queueEmpty(); }
     std::int64_t stalledUs() const noexcept override { return device_.cursorStillUs(); }
+    std::string stateText() const override;
 
     HardSidDevice& device() noexcept { return device_; }
 

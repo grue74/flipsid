@@ -219,6 +219,7 @@ void Scheduler::tick(std::int64_t nowNs)
         // Before anything new goes out: whether the device ran through what it had.
         checkUnderrun();
         pump();
+        checkStuck();
         if (deviceUp_ && resetPending_ && !primed_) {
             runReset();
             pump();
@@ -1198,6 +1199,32 @@ void Scheduler::checkUnderrun()
     ++status_.underruns;
     primed_ = false;
     prime();
+}
+
+// Nothing went out for schedulerStuckNs while the tune plays, and every try found the
+// device busy: the unit isn't taking what it should have room for. Whatever the cause (in
+// #423 the driver took pkgCount's 0xFFFF for an abort under way, and since nothing more
+// went out the count stayed there), what a pause and play did mended it: abort, and prime
+// again in this tick. A unit that goes on refusing is restarted once a second.
+void Scheduler::checkStuck()
+{
+    const std::uint64_t sent = device_.sentCycles();
+    if (!deviceUp_ || abortPending_ || !primed_ || ending_ || sent != stuckSent_) {
+        stuckSent_ = sent;
+        stuckBusy_ = status_.busy;
+        stuckSinceNs_ = nowNs_;
+        return;
+    }
+    if (nowNs_ - stuckSinceNs_ < schedulerStuckNs || status_.busy == stuckBusy_) {
+        return;
+    }
+    // Before the abort, which moves the cursors.
+    stuckState_ = device_.stateText();
+    ++status_.stuckRestarts;
+    abortQueue();
+    stuckSent_ = device_.sentCycles();
+    stuckBusy_ = status_.busy;
+    stuckSinceNs_ = nowNs_;
 }
 
 std::int64_t Scheduler::streamAtX(std::uint64_t x) const noexcept

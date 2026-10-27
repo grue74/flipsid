@@ -64,6 +64,9 @@ inline constexpr std::int64_t maxClockExtrapolationNs = 20'000'000;
 inline constexpr std::int64_t resetIntervalNs = 250'000'000;
 // More than one package in the unit and no progress for this long: the unit is wedged.
 inline constexpr std::int64_t schedulerStallNs = 500'000'000;
+// Nothing sent for this long while a tune plays, with every try Busy: the unit is
+// aborted and the timeline primed again, as a pause and play would (#423).
+inline constexpr std::int64_t schedulerStuckNs = 1'000'000'000;
 inline constexpr std::size_t backlogCapacity = 65'536;
 // The throwaway delay that starts a primed timeline: the first delay after idle may not
 // count on the unit.
@@ -154,6 +157,7 @@ struct SchedulerStatus {
     std::uint64_t resetsSkipped = 0;   // requests the rate limit or a start took
     std::uint64_t primes = 0;
     std::uint64_t busy = 0;            // device calls that found no room
+    std::uint64_t stuckRestarts = 0;   // aborted and primed again after schedulerStuckNs
     std::uint64_t timeouts = 0;
 
     std::uint32_t backlog = 0;         // records held: not executed yet
@@ -201,6 +205,8 @@ public:
     DeviceResult quiesce(std::int64_t nowNs);
 
     const SchedulerStatus& status() const noexcept { return status_; }
+    // SidDevice::stateText() as it read before the last stuck restart, for the log.
+    const std::string& stuckState() const noexcept { return stuckState_; }
 
 private:
     using Image = RegisterImage;
@@ -254,6 +260,7 @@ private:
     void advanceReckoning(std::int64_t nowNs) noexcept;
     void observeDevice();
     void checkUnderrun();
+    void checkStuck();
     void foldExecuted() noexcept;
     void foldAllSent() noexcept;
     std::int64_t streamAtX(std::uint64_t x) const noexcept;
@@ -353,6 +360,12 @@ private:
     bool havePrevious_ = false;
     std::uint64_t previousX_ = 0;
     std::int64_t previousNs_ = 0;
+
+    // checkStuck(): what was sent, and how many calls were Busy, when progress was last seen.
+    std::uint64_t stuckSent_ = 0;
+    std::uint64_t stuckBusy_ = 0;
+    std::int64_t stuckSinceNs_ = 0;
+    std::string stuckState_;
 };
 
 } // namespace flipsid::sidout

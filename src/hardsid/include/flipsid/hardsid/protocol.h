@@ -341,13 +341,15 @@ constexpr unsigned packagesInUnit(std::uint16_t playCursor, std::uint16_t circBu
 }
 
 // The fill rule's first half (the other, the queue under D, is the scheduler's): `count`
-// more packages may go while the unit then holds at most maxPendingPackages, and never
-// while it is carrying out an abort. An idle unit counts as holding one, so it takes 7.
+// more packages may go while the unit then holds at most maxPendingPackages. An idle unit
+// counts as holding one, so it takes 7. By the cursors only: pkgCount is a 16-bit running
+// count, and it reads pkgCountAborting after 65,535 packages too (16 min 22 s of play
+// without an abort). Refusing then stopped the unit for good, since nothing more was sent
+// to move the count on (#423, seen on the unit, 2026-10-27). The driver's own abort is
+// waited out before anything else goes (HardSidDevice::abortFromStatus()).
 constexpr bool mayTakePackages(const Status& status, unsigned count = 1) noexcept
 {
-    return status.pkgCount != pkgCountAborting
-           && packagesInUnit(status.playCursor, status.circBuffCursor) + count
-                  <= maxPendingPackages;
+    return packagesInUnit(status.playCursor, status.circBuffCursor) + count <= maxPendingPackages;
 }
 
 // Free bytes in the device's ring, from the two cursors (the vendor's arithmetic; nothing

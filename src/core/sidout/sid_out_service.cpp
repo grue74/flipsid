@@ -652,6 +652,7 @@ void SidOutService::tryOpen()
         loggedScheduler_ = SchedulerState::NoDevice;
         loggedEpoch_ = 0;
         loggedTrouble_ = trouble();
+        loggedStuck_ = scheduler_->status().stuckRestarts;
         logInfo("sid out: opened %s for %s: sockets %s %s %s %s reset, clock %.3f Hz, pitch %s",
                 unit_.c_str(), config_.name.c_str(),
                 mask[0] ? "1" : "-", mask[1] ? "2" : "-", mask[2] ? "3" : "-", mask[3] ? "4" : "-",
@@ -1285,6 +1286,15 @@ void SidOutService::logHealth(std::int64_t nowNs)
                 schedulerStateName(status.state), status.staleClock ? " (stale clock)" : "");
         loggedScheduler_ = status.state;
         healthLogNs_ = nowNs;
+    }
+    if (status.stuckRestarts != loggedStuck_) {
+        // Each one, with the unit as the driver saw it: what was wrong is the point (#423).
+        loggedStuck_ = status.stuckRestarts;
+        logWarn("sid out: the unit took nothing for %lld ms while the tune played, so it was "
+                "aborted and started again (%llu so far); the unit: %s",
+                static_cast<long long>(schedulerStuckNs / 1'000'000),
+                static_cast<unsigned long long>(status.stuckRestarts),
+                scheduler_->stuckState().empty() ? "no details" : scheduler_->stuckState().c_str());
     }
     const Trouble current = trouble();
     if (!(current == loggedTrouble_) && nowNs - troubleLogNs_ >= troubleLogIntervalNs) {

@@ -599,10 +599,12 @@ DeviceResult HardSidDevice::ensureMode()
 // lastAbortUs_ is cleared by the public call, not here: the open sequence comes by twice.
 DeviceResult HardSidDevice::abortFromStatus()
 {
-    if (status_.pkgCount == 0) {
+    if (status_.pkgCount == 0 && queueEmpty()) {
         // Nothing was received since the last abort or mode block, so there is nothing to
         // drop. The reverse doesn't hold: pkgCount stays up on a unit that has executed
         // everything, and that idle unit gets the block. It takes it without harm (run 8).
+        // Not by pkgCount alone: it is 16 bits, and reads 0 again after 65,536 packages
+        // with the queue full (#423).
         return DeviceResult::Ok;
     }
     const Package block = abortBlock();

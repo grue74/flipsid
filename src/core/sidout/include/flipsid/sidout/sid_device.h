@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace flipsid::sidout {
 
@@ -112,6 +113,9 @@ public:
     // How long the unit has held more than one package without getting on, across the
     // status reads so far; 0 when it moves. The scheduler judges (schedulerStallNs).
     virtual std::int64_t stalledUs() const noexcept = 0;
+    // The driver's view of the unit in a line, for the log when the scheduler finds it
+    // taking nothing (schedulerStuckNs): its counters and cursors, as of the last status.
+    virtual std::string stateText() const { return {}; }
 };
 
 } // namespace flipsid::sidout

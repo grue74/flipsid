@@ -466,6 +466,7 @@ private:
     std::uint32_t loggedEpoch_ = 0;
     SchedulerState loggedScheduler_ = SchedulerState::NoDevice;
     Trouble loggedTrouble_;
+    std::uint64_t loggedStuck_ = 0; // SchedulerStatus::stuckRestarts as last logged
     std::int64_t troubleLogNs_ = 0;
     std::int64_t healthLogNs_ = 0;
 };

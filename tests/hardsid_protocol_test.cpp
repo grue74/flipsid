@@ -1360,9 +1360,10 @@ TEST_CASE("hardsid: when the mode block and a package may be sent")
     status.pkgCount = 1000;
     CHECK(hardsid::mayTakePackages(status, 7));
     CHECK_FALSE(hardsid::mayTakePackages(status, 8));
-    // ...except for the 0xFFFF of an abort under way.
+    // ...0xFFFF included: the 65,535th package reads it too, and refusing then stopped
+    // the unit for good (#423). The driver waits its own abort out before it sends.
     status.pkgCount = hardsid::pkgCountAborting;
-    CHECK_FALSE(hardsid::mayTakePackages(status));
+    CHECK(hardsid::mayTakePackages(status));
 }
 
 TEST_CASE("hardsid: free space in the device's ring")

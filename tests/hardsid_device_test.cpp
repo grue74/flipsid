@@ -864,11 +864,13 @@ TEST_CASE("hardsid: device: the open sequence's reset is tried again after Busy 
     }
     SUBCASE("the unit is busy for a few polls")
     {
-        // Eight packages of another's in the unit, then an abort under way, then room.
+        // Eight packages of another's in the unit for two polls, then room. (pkgCount plays
+        // no part, 0xFFFF included: #423.)
         Unit unit = Unit::idle();
         unit.receive(8);
         script.status(unit);
-        script.status(hardsid::pkgCountAborting);
+        unit.pkgCount = hardsid::pkgCountAborting;
+        script.status(unit);
         unit.finish();
         REQUIRE(unit.inUnit() == 7);
         script.status(unit);
@@ -1108,6 +1110,42 @@ TEST_CASE("hardsid: device: abort is sent only when pkgCount isn't 0")
     script.close();
 }
 
+TEST_CASE("hardsid: device: pkgCount's 16 bits running over don't stop the sends or an abort (#423)")
+{
+    Script script;
+    HardSidDevice device(script.usb, script.clock);
+    openWarm(script, device);
+
+    // 65,535 packages since the last abort: 16 min 22 s of play. Refusing at 0xFFFF
+    // stopped the unit for good, since nothing more went out to move the count on.
+    Unit unit = Unit::idle();
+    unit.receive(3);
+    unit.pkgCount = hardsid::pkgCountAborting;
+    const DeviceOp op = delayOp(5000);
+    REQUIRE(device.submit(std::span<const DeviceOp>(&op, 1)).result == DeviceResult::Ok);
+    script.status(unit);
+    script.out();
+    CHECK(device.flush() == DeviceResult::Ok);
+    CHECK(script.sent.size() == 1);
+    CHECK(device.stats().busy == 0);
+
+    // One more and it reads 0 with packages queued: an abort still sends its block.
+    unit.receive();
+    unit.pkgCount = 0;
+    REQUIRE(unit.inUnit() == 4);
+    script.status(unit);
+    script.out();
+    unit.abortBlock();
+    script.status(unit);
+    unit.abortDone();
+    script.status(unit);
+    CHECK(device.abort() == DeviceResult::Ok);
+    REQUIRE(script.sent.size() == 2);
+    CHECK(script.sent[1] == bytesOf(hardsid::abortBlock()));
+    CHECK(device.stats().aborts == 1);
+    script.close();
+}
+
 TEST_CASE("hardsid: device: an abort that doesn't empty the queue fails after the poll time")
 {
     Script script;
@@ -1157,11 +1195,8 @@ TEST_CASE("hardsid: device: a package goes out with 7 in the unit and not with 8
     CHECK(device.flush() == DeviceResult::Busy);
     CHECK(device.packagesInUnit() == 8);
     CHECK(device.hasUnsent());
-    // An abort under way: not now either, whatever the cursors say.
-    script.status(hardsid::pkgCountAborting);
-    CHECK(device.flush() == DeviceResult::Busy);
     CHECK(script.sent.empty());
-    CHECK(device.stats().busy == 2);
+    CHECK(device.stats().busy == 1);
     CHECK(device.state() == DeviceState::Ready);
 
     // pkgCount stays at what was received: it plays no part.

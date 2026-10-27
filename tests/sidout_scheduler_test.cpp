@@ -1340,6 +1340,55 @@ TEST_CASE("sidout: scheduler: a busy device loses nothing")
     CHECK(rig->device.mostInUnit <= SimDevice::pendingCap);
 }
 
+TEST_CASE("sidout: scheduler: a unit that takes nothing for a second is aborted and primed again (#423)")
+{
+    auto rig = makeRig();
+    rig->play(197);
+    rig->run(300 * ms);
+    const std::uint64_t aborts = rig->device.aborts;
+    const std::uint64_t primes = rig->status().primes;
+
+    // Every send refused, as the 4U's were at pkgCount 0xFFFF: not yet at 900 ms...
+    rig->device.holdBusy = true;
+    rig->run(900 * ms);
+    CHECK(rig->status().stuckRestarts == 0);
+    CHECK(rig->device.aborts == aborts);
+    // ...and at a second, what a pause and play would do.
+    rig->run(200 * ms);
+    CHECK(rig->status().stuckRestarts == 1);
+    CHECK(rig->device.aborts == aborts + 1);
+    CHECK(rig->status().primes > primes);
+    CHECK(rig->status().state != SchedulerState::NoDevice);
+
+    // Taking packages again, it plays on: writes go out, none late from here, no restart.
+    rig->device.holdBusy = false;
+    rig->run(300 * ms);
+    const std::uint64_t writes = rig->status().writesSent;
+    const std::uint64_t late = rig->status().lateWrites;
+    const std::uint64_t underruns = rig->status().underruns; // the unit ran dry while refusing
+    rig->run(2000 * ms);
+    CHECK(rig->status().writesSent > writes + 500);
+    CHECK(rig->status().lateWrites == late);
+    CHECK(rig->status().stuckRestarts == 1);
+    CHECK(rig->status().underruns == underruns);
+    CHECK(rig->status().state == SchedulerState::Playing);
+}
+
+TEST_CASE("sidout: scheduler: a busy device for less than a second isn't restarted")
+{
+    auto rig = makeRig();
+    rig->play(197);
+    rig->run(300 * ms);
+    // Busy now and then, as a full unit is: sends go out in between.
+    for (int i = 0; i < 20; ++i) {
+        rig->device.holdBusy = true;
+        rig->run(60 * ms);
+        rig->device.holdBusy = false;
+        rig->run(40 * ms);
+    }
+    CHECK(rig->status().stuckRestarts == 0);
+}
+
 TEST_CASE("sidout: scheduler: an underrun is counted and the timeline primed again")
 {
     auto rig = makeRig();
