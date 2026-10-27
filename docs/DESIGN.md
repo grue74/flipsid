@@ -6673,7 +6673,12 @@ between tunes. The others stand by. (The design's "every ticked unit open" is
   entry between tunes another transport onto the other unit, an entry with no port skips
   the one another names, and a unit the system refused (Code 10) is NoBandwidth without
   taking the other's place. A soak of the whole chain past 65,536 packages (half an hour
-  of a tune), which fails with #423's fill rule. **[UNVERIFIED]**: two 4Us on one
+  of a tune), which fails with #423's fill rule. An evening on two simulated 4Us (the
+  real scheduler and driver, a fake clock): twenty tunes of 20-49 s alternating between
+  the units, each a new epoch ended by its song length, a unit change silencing and
+  closing the other first, a pause in one; every tune plays on its own unit with no
+  underrun, late write or restart, in about 0.5 s of test time. The simulated unit now
+  takes the abort and mode blocks as the 4U does. **[UNVERIFIED]**: two 4Us on one
   controller may not both get their bandwidth (about 576 bytes a ms each, near a
   full-speed share), so the help, the READMEs and the bandwidth message name a second
   HardSID, and the event checklist in docs/hardsid-usb.md puts each on its own

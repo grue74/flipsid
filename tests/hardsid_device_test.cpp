@@ -2010,6 +2010,20 @@ public:
         }
         run();
         for (std::size_t at = 0; at + hardsid::packageSize <= data.size(); at += hardsid::packageSize) {
+            // The two command blocks, as the unit takes them (runs 5-10): an abort drops
+            // what is queued at once here (6-12 ms on the unit), a mode block sets the mode.
+            if (data[at] == 0xFF && data[at + 1] == 0xFF) {
+                ends_.clear();
+                lastEnd_ = static_cast<double>(clock_.now);
+                if (data[at + 2] == 0xFF && data[at + 3] == 0xFF) {
+                    unit.abortBlock();
+                    unit.abortDone();
+                    ++aborts;
+                } else {
+                    unit.modeBlock();
+                }
+                continue;
+            }
             double cycles = 0;
             for (std::size_t word = 0; word < hardsid::wordsPerPackage; ++word) {
                 const std::uint8_t value = data[at + 2 * word];
@@ -2072,6 +2086,7 @@ public:
 
     Unit unit = Unit::idle();
     unsigned mostInUnit = 0;
+    unsigned aborts = 0;
 
 private:
     FakeClock& clock_;
@@ -2536,6 +2551,202 @@ TEST_CASE("hardsid: provider: two 4Us by port, the next one between tunes, and o
     CHECK(listed[1].presence == sidout::UnitPresence::NoBandwidth);
     CHECK(listed[1].location.empty());
     provider->stop();
+}
+
+// An evening of tunes on two 4Us (#424), as the service drives them: one unit at a time,
+// a tune's unit opened at its start (the other let go of first, as closeDevice() does),
+// each tune a new epoch that ends at its song length. On a fake clock, 2 ms a tick.
+struct Evening {
+    static constexpr double c64Hz = 17'734'475.0 / 18.0;
+
+    FakeClock clock;
+    std::array<std::unique_ptr<RunningUnit>, 2> units{std::make_unique<RunningUnit>(clock, 1.0),
+                                                      std::make_unique<RunningUnit>(clock, 1.0)};
+    std::array<std::unique_ptr<HardSidDevice>, 2> devices{
+        std::make_unique<HardSidDevice>(*units[0], clock), std::make_unique<HardSidDevice>(*units[1], clock)};
+    std::array<std::unique_ptr<hardsid::HardSidOutput>, 2> outputs{
+        std::make_unique<hardsid::HardSidOutput>(*devices[0]),
+        std::make_unique<hardsid::HardSidOutput>(*devices[1])};
+    std::unique_ptr<sidout::SidStream> stream = std::make_unique<sidout::SidStream>();
+    sidout::SidStreamWriter writer{*stream};
+    std::unique_ptr<sidout::Scheduler> scheduler;
+    int driven = -1;
+    sidout::StreamFormat format{985'248'611, 1, {sidout::SidModel::Mos6581}};
+    sidout::RegisterImage image{};
+    sidout::SchedulerStatus totals; // summed over the schedulers of the evening
+
+    // The tune that plays: when its cycle 0 is heard, how often it writes, how long it is.
+    std::int64_t startUs = 0;
+    std::int64_t period = 197;
+    std::int64_t nextWrite = 0;
+    std::uint64_t written = 0;
+    std::int64_t lengthCycles = 0;
+    bool ended = false;
+    bool paused = false;
+    std::int64_t pausedAtUs = 0;
+
+    Evening()
+    {
+        image[0x01] = 0x1D;
+        image[0x04] = 0x41;
+        image[0x18] = 0x0F;
+    }
+
+    std::int64_t audible() const
+    {
+        const std::int64_t now = paused ? pausedAtUs : clock.now;
+        return now >= startUs ? std::llround(static_cast<double>(now - startUs) * c64Hz / 1e6) : 0;
+    }
+    void addUp()
+    {
+        const sidout::SchedulerStatus& s = scheduler->status();
+        totals.underruns += s.underruns;
+        totals.lateWrites += s.lateWrites;
+        totals.stuckRestarts += s.stuckRestarts;
+        totals.droppedRecords += s.droppedRecords;
+        totals.timeouts += s.timeouts;
+        totals.primes += s.primes;
+    }
+    // The tune's unit, as the service opens it; the other one silenced and closed first.
+    void drive(int unit)
+    {
+        if (driven == unit) {
+            return;
+        }
+        if (scheduler) {
+            REQUIRE(scheduler->quiesce(clock.now * 1000) == DeviceResult::Ok);
+            for (int i = 0; i < 30; ++i) { // the wait for the queue, about 41 ms
+                tick();
+            }
+            addUp();
+            outputs[driven]->close();
+            REQUIRE(units[driven]->unit.live == 0);
+        }
+        scheduler = std::make_unique<sidout::Scheduler>(*stream, *outputs[unit]);
+        sidout::SchedulerConfig config;
+        config.sockets = {sidout::SocketChip::Mos6581, sidout::SocketChip::Mos6581,
+                          sidout::SocketChip::NotUsed, sidout::SocketChip::NotUsed};
+        scheduler->configure(config);
+        REQUIRE(outputs[unit]->open({true, true, false, false}) == DeviceResult::Ok);
+        scheduler->deviceOpened(clock.now * 1000);
+        driven = unit;
+    }
+    // A new tune: a new epoch from its cycle 0, heard 20 ms from now.
+    void start(std::int64_t writePeriod, double seconds)
+    {
+        period = writePeriod;
+        nextWrite = period;
+        lengthCycles = std::llround(seconds * c64Hz);
+        startUs = clock.now + 20'000;
+        ended = false;
+        REQUIRE(writer.begin(0, format, std::span<const sidout::RegisterImage>(&image, 1)));
+    }
+    void pause()
+    {
+        paused = true;
+        pausedAtUs = clock.now;
+    }
+    void resume()
+    {
+        startUs += clock.now - pausedAtUs;
+        paused = false;
+    }
+    // The render thread's side of a tick, then the service's.
+    void tick()
+    {
+        clock.now += 2'000;
+        if (writer.beginOwed()) {
+            REQUIRE(writer.begin(static_cast<std::uint64_t>(audible()), format,
+                                 std::span<const sidout::RegisterImage>(&image, 1)));
+        }
+        const std::int64_t rendered = std::min(audible() + std::llround(0.150 * c64Hz), lengthCycles);
+        for (; nextWrite <= rendered; nextWrite += period) {
+            if (writer.write(0, static_cast<std::uint64_t>(nextWrite), 0x18,
+                             static_cast<std::uint8_t>(written & 0x0F))) {
+                ++written;
+            }
+        }
+        writer.clock(static_cast<std::uint64_t>(rendered));
+        if (!ended && rendered >= lengthCycles) {
+            REQUIRE(writer.end(static_cast<std::uint64_t>(lengthCycles)));
+            ended = true;
+        }
+        writer.publishClock(!paused && clock.now >= startUs, static_cast<std::uint64_t>(audible()),
+                            clock.now * 1000);
+        if (scheduler && scheduler->status().state != sidout::SchedulerState::NoDevice) {
+            scheduler->tick(clock.now * 1000);
+        }
+        units[0]->run();
+        units[1]->run();
+    }
+    void run(double seconds)
+    {
+        for (int i = 0; i < std::lround(seconds * 500.0); ++i) {
+            tick();
+        }
+    }
+};
+
+TEST_CASE("hardsid: device: an evening of tunes on two 4Us: each on its unit, nothing late or lost (#424)")
+{
+    Evening e;
+    // Twenty tunes, mostly alternating between the units, twice on the same one in a row;
+    // each of its own pace (a write every 150-283 cycles) and 20-49 s long, ended by its
+    // song length. A pause in one, as on the night.
+    const int units[] = {0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0};
+    std::array<std::uint64_t, 2> before{e.devices[0]->stats().writesSent, e.devices[1]->stats().writesSent};
+    std::array<int, 2> tunesOn{};
+    for (int tune = 0; tune < 20; ++tune) {
+        CAPTURE(tune);
+        const int unit = units[tune];
+        e.drive(unit);
+        const double seconds = 20.0 + (tune * 7) % 30;
+        e.start(150 + (tune * 37) % 134, seconds);
+        const std::uint64_t sentBefore = e.devices[unit]->stats().writesSent;
+        const std::uint64_t otherBefore = e.devices[1 - unit]->stats().writesSent;
+        if (tune == 7) {
+            e.run(seconds / 2);
+            e.pause();
+            e.run(3.0);
+            e.resume();
+            e.run(seconds / 2 + 0.5);
+        } else {
+            e.run(seconds + 0.5);
+        }
+        // Played to its end on its own unit, and nothing on the other.
+        CHECK(e.scheduler->status().state == sidout::SchedulerState::Ended);
+        const std::uint64_t writes = e.devices[unit]->stats().writesSent - sentBefore;
+        const auto expected = static_cast<double>(e.lengthCycles) / static_cast<double>(e.period);
+        CHECK(static_cast<double>(writes) > expected - 50.0);
+        CHECK(e.devices[1 - unit]->stats().writesSent == otherBefore);
+        CHECK(e.scheduler->status().underruns == 0);
+        CHECK(e.scheduler->status().lateWrites == 0);
+        CHECK(e.scheduler->status().stuckRestarts == 0);
+        ++tunesOn[unit];
+    }
+    e.addUp();
+    CHECK(tunesOn[0] == 10);
+    CHECK(tunesOn[1] == 10);
+    CHECK(e.devices[0]->stats().writesSent > before[0]);
+    CHECK(e.devices[1]->stats().writesSent > before[1]);
+    CHECK(e.totals.underruns == 0);
+    CHECK(e.totals.lateWrites == 0);
+    CHECK(e.totals.stuckRestarts == 0);
+    CHECK(e.totals.timeouts == 0);
+    CHECK(e.units[0]->mostInUnit <= hardsid::maxPendingPackages);
+    CHECK(e.units[1]->mostInUnit <= hardsid::maxPendingPackages);
+    // Every reopen of a unit that had played aborts first, and the pause did too.
+    CHECK(e.units[0]->aborts >= 5);
+    CHECK(e.units[1]->aborts >= 5);
+    CHECK(e.devices[0]->stats().aborts + e.devices[1]->stats().aborts
+          == e.units[0]->aborts + e.units[1]->aborts);
+
+    // The night's end: the driven unit silenced and closed, the other closed already.
+    REQUIRE(e.scheduler->quiesce(e.clock.now * 1000) == DeviceResult::Ok);
+    e.run(0.06);
+    e.outputs[e.driven]->close();
+    CHECK(e.units[0]->unit.live == 0);
+    CHECK(e.units[1]->unit.live == 0);
 }
 
 TEST_CASE("hardsid: device: a unit that fails mid-tune ends the scheduler's stream, and a reopen starts it once")
