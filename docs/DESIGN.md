@@ -209,6 +209,58 @@ recording feature (§8) will need.
   configurable in an advanced Audio section: the device buffer size ("Auto" by default),
   the ring length, and maybe WASAPI exclusive mode. **[OPEN]**
 
+#### Underruns under full CPU load (user report 2026-10-27; #425–#428, #200) **[PROPOSED]**
+
+A user on Windows started 48 VICE instances at once on a 48-thread machine, and the
+output began to underrun. Not yet reproduced here. The problem is generic: any OS
+starves a thread when more runnable threads than cores compete at its priority.
+
+Two threads matter. The device callback (miniaudio's thread) copies from the ring; the
+render thread (§3) emulates and fills it, 150 ms ahead. Which one runs dry isn't logged
+yet, but the render thread is the likely one: it does the work, and its priority is only
+raised a little.
+
+| OS | Render thread today | Under full load | Proposed |
+|---|---|---|---|
+| Windows | `THREAD_PRIORITY_HIGHEST` (10; VICE runs at 8) | strict priority should already win; the report says it doesn't always (not explained yet) | MMCSS "Pro Audio" (`AvSetMmThreadCharacteristicsW`, no admin): the real-time range, with ~20 % kept for the rest of the system (#426) |
+| macOS | QoS user-interactive | favoured, not real-time | `THREAD_TIME_CONSTRAINT_POLICY` or the device's audio workgroup (macOS 11+); the kernel demotes a thread over its budget, so the budget must cover the worst tune (#427) |
+| Linux | default (nice 0) | an equal share with every VICE thread: the most exposed | `SCHED_FIFO` if `RLIMIT_RTPRIO` allows, else a negative nice if `RLIMIT_NICE` allows; rtkit over D-Bus later, a new dependency to discuss (#200) |
+
+- **Ring length as an advanced Audio setting** (#428): 150 ms stays the default; up to
+  500 ms–1 s for loaded machines. Priority helps only while the scheduler honours it; a
+  longer ring rides out any stall shorter than itself, on every OS. Its cost: settings
+  changes heard later (seeks, loads and subtune changes flush, so they stay quick).
+  The ring part of #264, done without waiting for its latency measurements.
+- **First, measure** (#425): a repeatable all-cores-busy load on the three OSes, and the
+  underrun log saying whether the ring or the device's buffer ran dry. Its numbers decide
+  which of the others matter.
+- **Priority is always on, with no setting** (user decision, 2026-10-27). Users can't
+  judge a thread priority, it has no real downside, and DESIGN has no feature flags. The
+  OS guards it (MMCSS keeps ~20 % for the rest of the system; real-time on Linux falls
+  back to normal when not allowed), and the callback thread does little (copy, volume,
+  clip: a fraction of a millisecond per 10 ms period), so its priority costs no CPU or
+  power. macOS's time-constraint budget (#427) is ours to get right, not the user's. Only
+  the ring length is a setting, because it trades latency for margin.
+- **What miniaudio offers** (read from 0.11.25, not tested). Only for its own callback
+  thread; nothing for the render thread, no rtkit, no audio workgroups, no
+  time-constraint policy.
+
+  | Setting | Windows (WASAPI) | Linux (PulseAudio, ALSA) | macOS |
+  |---|---|---|---|
+  | `wasapi.usage` (device) | default does nothing; `ma_wasapi_usage_pro_audio` calls `AvSetMmThreadCharacteristicsA("Pro Audio")` on its thread at start (`miniaudio.h:24538`) | – | – |
+  | `threadPriority` (context), default "highest" | `THREAD_PRIORITY_HIGHEST` | in effect nothing (`SCHED_OTHER` has one priority) | unused: the callback runs on Core Audio's real-time IO thread |
+  | `threadPriority = ma_thread_priority_realtime` | `THREAD_PRIORITY_TIME_CRITICAL` | tries `SCHED_FIFO`, quietly normal on `EPERM` (`miniaudio.h:17691`) | unused |
+
+  flipSID sets neither today. Proposed: `pro_audio` and `realtime` on Windows (#426, a few
+  lines in `audio_output.cpp` that can land first) and `realtime` on Linux (#200).
+- One platform helper for thread priority, shared by the render thread and the HardSID
+  service thread (§7.3, which has a copy of the same lines today).
+- Each adds a few KB of platform code; none needs a new library (rtkit aside).
+- Until then, a workaround for such loads: start the emulators with lower priority
+  (`nice -n 10` on macOS and Linux, `start /belownormal` on Windows), or flipSID with
+  higher.
+- Priority: p2, not urgent (user decision, 2026-10-27).
+
 ### 2.2 Build
 
 - **CMake**, strictly modern: targets only (no global flags or `include_directories`),
@@ -1534,6 +1586,8 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
     woken while paused. Its priority is raised (QoS user-interactive on macOS,
     `THREAD_PRIORITY_HIGHEST` on Windows) because a fully loaded machine starved it into
     underruns; Linux keeps the default, since raising it needs privileges. **[PROPOSED]**
+    Stronger options per OS and a ring-length setting: §2.1, "Underruns under full CPU
+    load".
 
   The threads talk through lock-free queues (sizes in `src/core/player/shared.h`), triple
   buffers for status and an atomic for the position.
@@ -8471,6 +8525,12 @@ most worth a look. Each names the section with the details.
 - Forward seeks fast-forward the playing session (M2); backward seeks re-emulate from the
   subtune's start (60 s ≈ 3 s with reSIDfp) (§3). **[PROPOSED]**
 - Render thread priority raised on macOS and Windows, default on Linux (§3). **[PROPOSED]**
+- Underruns under full CPU load (a user's report, 2026-10-27; §2.1): measure first (#425),
+  then MMCSS on Windows (#426), a time-constraint policy or audio workgroup on macOS
+  (#427), real-time or nice on Linux (#200), and the ring length as an advanced setting
+  (#428). Priority always on with no setting (decided); miniaudio's `wasapi.usage` and
+  `threadPriority` for its callback thread. rtkit on Linux would need a D-Bus client.
+  **[PROPOSED]**
 - Tune files capped at 4 MB; header strings read as Latin-1 by the player but
   Windows-1252 by the library (§3, §4.1). **[PROPOSED]**
 - ROMs go to every session, so a real KERNAL shifts ordinary PSIDs' samples; or give them
