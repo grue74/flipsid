@@ -140,15 +140,22 @@ void HardSidSetupWindow::draw()
                   "per model. Not tested with flipSID yet.",
                   text);
         ImGui::Spacing();
-        paragraph("1. If the HardSID driver is installed: in Device Manager, uninstall the HardSID "
-                  "with \"Delete the driver software for this device\" ticked, and restart.",
+        paragraph("1. If the official HardSID driver is installed: in Device Manager, uninstall the "
+                  "HardSID with \"Delete the driver software for this device\" ticked, and restart.",
                   text);
         ImGui::Spacing();
-        step("2. Download Zadig:", "https://zadig.akeo.ie/");
+        // The SDL3 backend opens it with SDL_OpenURL, in the default browser.
+        ImGui::TextUnformatted("2. Download Zadig from");
+        ImGui::SameLine();
+        ImGui::TextLinkOpenURL("zadig.akeo.ie", "https://zadig.akeo.ie/");
+        ImGui::SetItemTooltip("Opens https://zadig.akeo.ie/ in your browser");
+        ImGui::Spacing();
         paragraph("3. In Zadig, with the unit on, pick \"HardSID 4U\" (USB ID 6581 8580; UPlay "
                   "8581, Uno 8582), choose WinUSB and press Install Driver.",
                   text);
-        paragraph("Only under Options > List All Devices: a driver is still bound; go back to step 1.",
+        // Zadig hides devices that have a driver, unless Options > List All Devices is on.
+        paragraph("HardSID missing from Zadig's list? The official driver is still installed: go "
+                  "back to step 1. Don't use Options > List All Devices to get around it.",
                   dim);
     }
     if (access && thisSystem == System::MacOs) {
