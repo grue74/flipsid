@@ -3,6 +3,28 @@
 What changed in each flipSID release. The release packages carry this file as
 `CHANGELOG.txt`.
 
+## 0.2.2 (2026-10-27)
+
+HardSID on Windows, and long sets on any system.
+
+- **The HardSID no longer stops after about 16 minutes** of a tune without a pause, seek
+  or tune change (on every system). A unit that takes nothing for a second while a tune
+  plays is now started again by itself, as a pause and play would, and the log says why.
+- **Windows: a HardSID without the WinUSB driver** says so on its row ("the unit has no
+  WinUSB driver") instead of "not connected", with **Fix...** to the Zadig steps, and
+  opens by itself once Zadig is done. The Zadig link opens in the browser.
+- **Windows: USB bandwidth.** A HardSID that Windows couldn't start because another USB
+  device on its controller has the bandwidth (Code 10) says so, and to switch it off and
+  on once that's free. A USB sound card refused because of a running HardSID is named in
+  the Output panel. Both lead to the help's Dropouts page, which now names any device that
+  streams (a second HardSID, a sound card, headset, microphone or webcam) and says to give
+  two HardSIDs a USB controller or hub each.
+- **Windows: a 1 ms timer while a HardSID plays**, kept with the window minimized.
+- A refused open's reason shows after its **Fix...** button on every system, and an
+  unticked entry's refused test says "Failed".
+- **A playlist's total length** in its status row ("452 entries · 1 d 2 h 13 min 5 s"),
+  by each entry's song length; entries without one are counted apart.
+
 ## 0.2.1 (2026-10-27)
 
 Fixes for real SID chips, mostly on Linux.
