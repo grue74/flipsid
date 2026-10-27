@@ -40,6 +40,22 @@ struct Commands;
 bool playlistFilterMatches(const library::LibraryIndex* index, const PlaylistEntry& entry,
                            const std::vector<std::string>& terms);
 
+// The collection's tune an entry is for: the one at its HVSC path, else the first with its
+// MD5; nullopt for a tune the collection doesn't have.
+std::optional<std::uint32_t> tuneOfEntry(const library::LibraryIndex& index, const PlaylistEntry& entry);
+
+// How long playing the entries takes (#348), for the status row.
+struct PlaylistLength {
+    std::uint64_t ms = 0;     // the entries with a known length
+    std::size_t unknown = 0;  // entries that have a subtune of no known length (not in ms)
+};
+// Each subtune entry by its own length (`entryOverrides`: not in Liked Songs) > the
+// collection's override > Songlengths.md5. A whole tune as it plays: all its subtunes, less
+// the short ones under Just Songs, or only its start one (PlayModes). Duplicates count each
+// time, as playing them does. `rows`: the ones counted; null for every entry.
+PlaylistLength playlistLength(const Playlist& playlist, const std::vector<std::size_t>* rows,
+                              const LibraryView& library, bool entryOverrides);
+
 // A tab in the playlists' tab strip: where it starts in the strip and how wide it is.
 struct TabExtent {
     float offset = 0.0f;
@@ -208,6 +224,20 @@ private:
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
     std::optional<library::Md5> playingMd5_;
     std::shared_ptr<const Playlist> duplicatesFor_;
+    // The status row's length (#348), kept until any of what it is counted from changes.
+    struct LengthKey {
+        std::shared_ptr<const Playlist> playlist;
+        std::shared_ptr<const library::LibraryIndex> index;
+        std::shared_ptr<const library::UserSongLengths> userLengths;
+        std::string filter;
+        bool allSubtunes = false;
+        bool justSongs = false;
+        std::uint32_t skipShorterMs = 0;
+        bool entryOverrides = false;
+        bool operator==(const LengthKey&) const = default;
+    };
+    LengthKey lengthFor_;
+    PlaylistLength length_;
     std::size_t duplicates_ = 0;
     PlayState playState_ = PlayState::Empty;
 

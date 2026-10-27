@@ -2728,9 +2728,11 @@ Asked for by the user; the details below are **[PROPOSED]**.
   Duplicates takes them out, the first of each staying. **Cmd/Ctrl+A** selects every
   shown row. With a
   filter only Liked Songs' matching songs show there.
-- **Total length** (#348, user request 2026-10-13; not built). The status line also says
-  how long the playlist is: "452 entries · 1 d 2 h 13 min 5 s · 3 without a length ·
-  3 duplicates".
+- **Total length** (#348, user request 2026-10-13; built 2026-10-27). The status line also
+  says how long the playlist is: "452 entries · 1 d 2 h 13 min 5 s · 3 without a length ·
+  3 duplicates". Short units (y, mo, d, h, min, s; user decision 2026-10-27), with the
+  long form's rule in the tooltip. `playlistLength()` in `playlist_panel.cpp`,
+  `formatDuration()` in `format.cpp`.
   - Each entry's length by the usual order: the entry's override, then the collection's
     override, then HVSC's Songlengths (§4.3).
   - An entry with no length set isn't counted, and the line warns: "3 without a
@@ -2739,9 +2741,15 @@ Asked for by the user; the details below are **[PROPOSED]**.
     one for accuracy ("13 min 5 s", "2 d 4 h 13 min 5 s").
   - Recalculated when the playlist's contents change, when a length override is made
     (the entry's or the collection's) and when the songlengths are reloaded. More often
-    is fine, but never every frame.
-  - **[PROPOSED]**, to settle while building: a month is 30 days and a year 365;
-    duplicates count each time; with a filter on, which total shows.
+    is fine, but never every frame. As built: kept against the playlist, the index and
+    the user's lengths (each a new object when it changes), the filter text and the play
+    modes, and counted again when any of them differs.
+  - **[PROPOSED]**, as built: a month is 30 days and a year 365; duplicates count each
+    time (it is what playing the list takes); with a filter on, the total is of the
+    entries shown ("12 of 452 entries · ..."). A whole tune counts as it plays: all its
+    subtunes less the short ones under Just Songs (playback's own `skippedSubtunes()`),
+    or only its start subtune; one of its subtunes without a length puts it in "without
+    a length", the known ones still counting. Liked Songs has no entry lengths of its own.
 - **Files from outside the collection** (#351, user report 2026-10-13, decisions
   2026-10-14; parts 1–3 built 2026-10-14). A dropped file that isn't in the collection
   plays and shows grey, which stays.

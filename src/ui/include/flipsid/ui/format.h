@@ -35,6 +35,11 @@ inline constexpr const char* openFolderLabel = "Open in File Manager";
 // writes lengths. Rounds down, so a position shows the second it's in.
 std::string formatTime(std::uint64_t ms);
 
+// A long duration, a playlist's length (#348): from the biggest unit that applies down to
+// seconds, every one given ("1 d 0 h 0 min 5 s", "13 min 5 s", "45 s", "0 s"). A month
+// is 30 days and a year 365: a duration has no calendar. Rounds down.
+std::string formatDuration(std::uint64_t ms);
+
 // A time typed for "go to": "1:30", "90" (seconds), "1:30.250", "1:02:03", with spaces
 // around it allowed. The first number may be any size; the ones after a colon must be
 // below 60. Up to three fraction digits after '.' or ','. Returns milliseconds, or

@@ -65,6 +65,30 @@ std::string formatTime(std::uint64_t ms)
     return text;
 }
 
+std::string formatDuration(std::uint64_t ms)
+{
+    struct Unit {
+        std::uint64_t seconds;
+        const char* name;
+    };
+    constexpr std::uint64_t day = 24 * 60 * 60;
+    constexpr Unit units[] = {{365 * day, "y"}, {30 * day, "mo"}, {day, "d"}, {60 * 60, "h"}, {60, "min"}, {1, "s"}};
+    std::uint64_t left = ms / 1000;
+    std::string text;
+    for (const Unit& unit : units) {
+        const std::uint64_t count = left / unit.seconds;
+        left %= unit.seconds;
+        // From the first unit that has any, every smaller one, zeros too; seconds always.
+        if (!text.empty() || count != 0 || unit.seconds == 1) {
+            if (!text.empty()) {
+                text += ' ';
+            }
+            text += std::to_string(count) + ' ' + unit.name;
+        }
+    }
+    return text;
+}
+
 std::optional<std::uint64_t> parseTime(std::string_view text)
 {
     text = trim(text);

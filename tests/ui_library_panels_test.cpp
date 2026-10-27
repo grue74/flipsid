@@ -12,8 +12,10 @@
 #include <flipsid/library/library_service.h>
 #include <flipsid/library/search.h>
 #include <flipsid/library/tree_filter.h>
+#include <flipsid/library/user_song_lengths.h>
 #include <flipsid/ui/library_panels.h>
 #include <flipsid/ui/main_window.h>
+#include <flipsid/ui/playlist_panel.h>
 
 #include <doctest/doctest.h>
 #include <imgui.h>
@@ -477,6 +479,107 @@ TEST_CASE("library panels: Liked Songs in the Browser, and liking what plays")
     // Nothing heard: nothing to like.
     playing.tuneHeard = false;
     CHECK_FALSE(f.press(ImGuiKey_L, view, playing).like);
+}
+
+// Commando's Songlengths: 3:55.594 1:01.288 0:06; Delta's: 12:00 0:30 (fake_collection.h).
+PlaylistEntry entryAt(const library::LibraryIndex& index, const char* path, std::uint32_t subtune)
+{
+    const auto tune = index.findPath(path);
+    REQUIRE_MESSAGE(tune, path);
+    return playlistEntry(index, *tune, subtune);
+}
+
+TEST_CASE("library panels: a playlist's length, by each entry's own, the collection's or HVSC's (#348)")
+{
+    Fixture f;
+    LibraryView view = f.view();
+    view.playModes.allSubtunes = true;
+    view.playModes.justSongs = false;
+    Playlist playlist;
+    playlist.entries.push_back(entryAt(*f.index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid", 2)); // 1:01.288
+    PlaylistEntry own = entryAt(*f.index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid", 1);
+    own.lengthMs = 10'000; // its own, in front of HVSC's 3:55.594
+    playlist.entries.push_back(own);
+    playlist.entries.push_back(entryAt(*f.index, "/MUSICIANS/H/Hubbard_Rob/Delta.sid", 0)); // 12:00 + 0:30
+    PlaylistEntry outside;
+    outside.md5 = *library::Md5::fromHex(std::string(32, 'e'));
+    outside.subtune = 2;
+    playlist.entries.push_back(outside); // no length anywhere
+
+    PlaylistLength length = playlistLength(playlist, nullptr, view, true);
+    CHECK(length.ms == 61'288 + 10'000 + 750'000);
+    CHECK(length.unknown == 1);
+
+    // In Liked Songs an entry has no length of its own.
+    CHECK(playlistLength(playlist, nullptr, view, false).ms == 61'288 + 235'594 + 750'000);
+
+    // The collection's override, in front of HVSC's, and for a tune it doesn't have too.
+    auto users = std::make_shared<library::UserSongLengths>();
+    users->set(playlist.entries[0].md5, 2, 2'000);
+    users->set(outside.md5, 2, 5'000);
+    view.userLengths = users;
+    length = playlistLength(playlist, nullptr, view, true);
+    CHECK(length.ms == 2'000 + 10'000 + 750'000 + 5'000);
+    CHECK(length.unknown == 0);
+
+    // A whole tune as it plays: the start subtune only, or all less the short ones.
+    view.playModes.allSubtunes = false;
+    CHECK(playlistLength(playlist, nullptr, view, true).ms == 2'000 + 10'000 + 720'000 + 5'000);
+    view.playModes.allSubtunes = true;
+    view.playModes.justSongs = true;
+    view.skipShorterMs = 60'000;
+    CHECK(playlistLength(playlist, nullptr, view, true).ms == 2'000 + 10'000 + 720'000 + 5'000);
+
+    // Only the rows asked for (a filter's), a duplicate as often as it is there.
+    const std::vector<std::size_t> rows{2, 2};
+    CHECK(playlistLength(playlist, &rows, view, true).ms == 2 * 720'000);
+    const std::vector<std::size_t> none;
+    CHECK(playlistLength(playlist, &none, view, true).ms == 0);
+}
+
+TEST_CASE("library panels: the playlist's status row says its length, and counts again on a new override")
+{
+    Fixture f;
+    auto playlist = std::make_shared<Playlist>();
+    playlist->entries.push_back(entryAt(*f.index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid", 2)); // 1:01.288
+    playlist->entries.push_back(entryAt(*f.index, "/MUSICIANS/H/Hubbard_Rob/Commando.sid", 3)); // 0:06
+    LibraryView view = f.view();
+    showPlaylist(f, view, playlist);
+    std::string text;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            f.imgui.frame([&] {
+                ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+                f.window.draw({}, {}, {}, view);
+                text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+                ImGui::LogFinish();
+            });
+        }
+    };
+    frames(3);
+    ImGui::FocusWindow(ImGui::FindWindowByName(playlistPanelName));
+    frames(2);
+    CHECK(text.find("2 entries \xC2\xB7 1 min 7 s") != std::string::npos);
+    CHECK(text.find("without a length") == std::string::npos);
+
+    // An override everywhere is a new set of lengths: the total follows at once.
+    auto users = std::make_shared<library::UserSongLengths>();
+    users->set(playlist->entries[0].md5, 3, 3'600'000);
+    view.userLengths = users;
+    frames(1);
+    CHECK(text.find("2 entries \xC2\xB7 1 h 1 min 1 s") != std::string::npos);
+
+    // An entry of no known length is left out, and said.
+    auto more = std::make_shared<Playlist>(*playlist);
+    PlaylistEntry outside;
+    outside.md5 = *library::Md5::fromHex(std::string(32, 'e'));
+    outside.subtune = 1;
+    more->entries.push_back(outside);
+    showPlaylist(f, view, more);
+    frames(2);
+    // (A warning-coloured item of its own after the total.)
+    CHECK(text.find("3 entries \xC2\xB7 1 h 1 min 1 s") != std::string::npos);
+    CHECK(text.find("\xC2\xB7 1 without a length") != std::string::npos);
 }
 
 TEST_CASE("library panels: the playlist's keys select, play and remove entries")

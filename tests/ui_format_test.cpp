@@ -37,6 +37,25 @@ TEST_CASE("ui format: times show as m:ss, rounded down, minutes past an hour")
     CHECK(formatTime(4'503'000) == "75:03"); // like Songlengths.md5, not 1:15:03
 }
 
+TEST_CASE("ui format: a playlist's length, from its biggest unit down to seconds (#348)")
+{
+    constexpr std::uint64_t s = 1000;
+    constexpr std::uint64_t day = 24 * 60 * 60 * s;
+    CHECK(formatDuration(0) == "0 s");
+    CHECK(formatDuration(999) == "0 s");
+    CHECK(formatDuration(59 * s) == "59 s");
+    CHECK(formatDuration(60 * s) == "1 min 0 s");
+    CHECK(formatDuration(13 * 60 * s + 5 * s) == "13 min 5 s");
+    CHECK(formatDuration(3600 * s) == "1 h 0 min 0 s");
+    CHECK(formatDuration(3600 * s + 5 * s) == "1 h 0 min 5 s");
+    CHECK(formatDuration(day + 2 * 3600 * s + 13 * 60 * s + 5 * s) == "1 d 2 h 13 min 5 s");
+    // A month is 30 days, a year 365.
+    CHECK(formatDuration(30 * day) == "1 mo 0 d 0 h 0 min 0 s");
+    CHECK(formatDuration(29 * day) == "29 d 0 h 0 min 0 s");
+    CHECK(formatDuration(365 * day + 31 * day + s) == "1 y 1 mo 1 d 0 h 0 min 1 s");
+    CHECK(formatDuration(3 * 365 * day) == "3 y 0 mo 0 d 0 h 0 min 0 s");
+}
+
 TEST_CASE("ui format: go-to times parse")
 {
     CHECK(parseTime("1:30") == 90'000u);

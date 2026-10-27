@@ -5,6 +5,7 @@
 #include "widgets.h"
 
 #include <flipsid/player/file_name_subtune.h>
+#include <flipsid/player/song_end.h>
 #include <flipsid/library/search.h>
 #include <flipsid/library/text_fold.h>
 #include <flipsid/ui/browser_tree.h>
@@ -206,12 +207,8 @@ std::vector<std::size_t> PlaylistPanel::selectedRows() const
     return std::vector<std::size_t>(selected_.begin(), selected_.end());
 }
 
-std::optional<std::uint32_t> PlaylistPanel::tuneOf(const PlaylistEntry& entry) const
+std::optional<std::uint32_t> tuneOfEntry(const LibraryIndex& index, const PlaylistEntry& entry)
 {
-    if (library_ == nullptr || library_->index == nullptr) {
-        return std::nullopt;
-    }
-    const LibraryIndex& index = *library_->index;
     const auto tunes = index.findMd5(entry.md5);
     for (const std::uint32_t tune : tunes) {
         if (index.tune(tune).path == entry.hvscPath) {
@@ -219,6 +216,74 @@ std::optional<std::uint32_t> PlaylistPanel::tuneOf(const PlaylistEntry& entry) c
         }
     }
     return tunes.empty() ? std::nullopt : std::optional<std::uint32_t>(tunes.front());
+}
+
+PlaylistLength playlistLength(const Playlist& playlist, const std::vector<std::size_t>* rows,
+                              const LibraryView& library, bool entryOverrides)
+{
+    PlaylistLength length;
+    const auto count = [&](const PlaylistEntry& entry) {
+        const std::optional<std::uint32_t> tune =
+            library.index ? tuneOfEntry(*library.index, entry) : std::nullopt;
+        if (entry.subtune != 0) {
+            std::optional<std::uint32_t> ms = entryOverrides ? entry.lengthMs : std::nullopt;
+            if (!ms && tune) {
+                ms = library.lengthMs(library.index->tune(*tune), entry.subtune);
+            } else if (!ms && library.userLengths) {
+                // A tune the collection doesn't have can still have the user's length.
+                ms = library.userLengths->lengthMs(entry.md5, entry.subtune);
+            }
+            if (ms) {
+                length.ms += *ms;
+            } else {
+                ++length.unknown;
+            }
+            return;
+        }
+        if (!tune) {
+            ++length.unknown;
+            return;
+        }
+        const LibraryTune& t = library.index->tune(*tune);
+        if (!library.playModes.allSubtunes) {
+            const auto ms = library.lengthMs(t, t.startSong);
+            ms ? void(length.ms += *ms) : void(++length.unknown);
+            return;
+        }
+        // As playback picks them: the short ones are passed over under Just Songs.
+        const auto lengthOf = [&](std::uint32_t subtune) { return library.lengthMs(t, subtune); };
+        const std::vector<bool> skipped = skippedSubtunes(
+            t.songs, library.playModes.justSongs ? library.skipShorterMs : 0, lengthOf);
+        bool known = true;
+        for (std::uint32_t subtune = 1; subtune <= t.songs; ++subtune) {
+            if (skipped[subtune - 1]) {
+                continue;
+            }
+            const auto ms = lengthOf(subtune);
+            ms ? void(length.ms += *ms) : void(known = false);
+        }
+        length.unknown += known ? 0 : 1;
+    };
+    if (rows != nullptr) {
+        for (const std::size_t row : *rows) {
+            if (row < playlist.entries.size()) {
+                count(playlist.entries[row]);
+            }
+        }
+    } else {
+        for (const PlaylistEntry& entry : playlist.entries) {
+            count(entry);
+        }
+    }
+    return length;
+}
+
+std::optional<std::uint32_t> PlaylistPanel::tuneOf(const PlaylistEntry& entry) const
+{
+    if (library_ == nullptr || library_->index == nullptr) {
+        return std::nullopt;
+    }
+    return tuneOfEntry(*library_->index, entry);
 }
 
 std::string PlaylistPanel::fileOf(const PlaylistEntry& entry) const
@@ -1796,16 +1861,40 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
             std::snprintf(status, sizeof(status), entries.size() == 1 ? "%zu entry" : "%zu entries",
                           entries.size());
         }
-        std::string line = status;
         if (duplicatesFor_ != playlist_) {
             duplicatesFor_ = playlist_;
             duplicates_ = duplicateRows(*playlist_).size();
         }
-        if (duplicates_ > 0) {
-            line += " \xC2\xB7 " + std::to_string(duplicates_) + (duplicates_ == 1 ? " duplicate" : " duplicates");
+        // Counted again only when something it is counted from changes (#348): a new
+        // playlist, index or set of the user's lengths is a new object, the filter is its
+        // text, and the play modes decide which subtunes a whole tune plays.
+        const LengthKey key{playlist_,
+                            library.index,
+                            library.userLengths,
+                            std::string(filterText_.data()),
+                            library.playModes.allSubtunes,
+                            library.playModes.justSongs,
+                            library.skipShorterMs,
+                            !showsLiked()};
+        if (!(key == lengthFor_)) {
+            lengthFor_ = key;
+            length_ = playlistLength(*playlist_, filtering() ? &shown_ : nullptr, library, key.entryOverrides);
         }
-        widgets::textDim(line);
+        const char* dot = " \xC2\xB7 ";
+        widgets::textDim(std::string(status) + dot + formatDuration(length_.ms));
+        ImGui::SetItemTooltip("How long playing %s takes, by each one's song length: its own, the "
+                              "collection's, or Songlengths.md5's. A month counts as 30 days and a "
+                              "year as 365.",
+                              filtering() ? "the entries shown" : "the playlist");
+        if (length_.unknown > 0) {
+            ImGui::SameLine(0.0f, 0.0f);
+            ImGui::TextColored(themeColor(Color::Warning), "%s%zu without a length", dot, length_.unknown);
+            ImGui::SetItemTooltip("Entries whose song length isn't known: they aren't in the total. "
+                                  "The default length (Settings) would play for them.");
+        }
         if (duplicates_ > 0) {
+            ImGui::SameLine(0.0f, 0.0f);
+            widgets::textDim(dot + std::to_string(duplicates_) + (duplicates_ == 1 ? " duplicate" : " duplicates"));
             ImGui::SetItemTooltip("Entries for a song that's in the playlist already. The tab's menu "
                                   "removes them (Remove Duplicates).");
         }
