@@ -354,7 +354,14 @@ TEST_CASE("sid out view: an open the system refused leads to the setup help (#41
     status.openRefused = true;
     row = describeUsbSidRow(device, UsbSidRole::Driven, "4U 6581", &status);
     CHECK(row.setupHelp);
+    CHECK_FALSE(row.bandwidthHelp);
     CHECK(row.message == "The system refused to open the unit (USB: access denied).");
+    // A sound card has the bandwidth (Windows): the dropout help instead.
+    status.noBandwidth = true;
+    row = describeUsbSidRow(device, UsbSidRole::Driven, "4U 6581", &status);
+    CHECK(row.setupHelp);
+    CHECK(row.bandwidthHelp);
+    status.noBandwidth = false;
 
     // The test's, with the entry not ticked.
     SidOutStatus idle;
@@ -371,6 +378,11 @@ TEST_CASE("sid out view: an open the system refused leads to the setup help (#41
     idle.test.message = sidout::noDriverMessage;
     row = describeUsbSidRow(device, UsbSidRole::Off, "", &idle);
     CHECK(row.message == "The unit has no WinUSB driver.");
+    CHECK_FALSE(row.bandwidthHelp);
+    idle.test.noBandwidth = true;
+    row = describeUsbSidRow(device, UsbSidRole::Off, "", &idle);
+    CHECK(row.bandwidthHelp);
+    idle.test.noBandwidth = false;
     idle.test.state = SidOutTestState::Passed;
     row = describeUsbSidRow(device, UsbSidRole::Off, "", &idle);
     CHECK_FALSE(row.setupHelp);

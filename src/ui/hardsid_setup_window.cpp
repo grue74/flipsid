@@ -166,19 +166,35 @@ void HardSidSetupWindow::draw()
     if (access) {
         ImGui::EndTabItem();
     }
-    // A USB sound card beside the unit (#421; found on Linux, 2026-10-26).
+    // Another USB device that streams beside the unit (#421; found with a sound card on
+    // Linux, 2026-10-26). Anything isochronous reserves bandwidth the same way: a headset,
+    // a microphone, a webcam (user request, 2026-10-27: not only sound cards).
     if (ImGui::BeginTabItem("Dropouts", nullptr, topicFlags(HardSidHelpTopic::Dropouts))) {
-        paragraph("The HardSID 4U reserves part of its USB bus as soon as it's plugged in. A USB "
-                  "sound card or headset on the same USB controller may then not get enough: it "
-                  "drops out about once a second, the computer's audio stutters, and the HardSID "
-                  "runs dry and slows down.",
-                  text);
+        if (thisSystem == System::Windows) {
+            // Windows refuses the second one outright (the same machine and ports as the
+            // Linux finding, 2026-10-27).
+            paragraph("The HardSID 4U reserves part of its USB bus as soon as it's switched on, "
+                      "whether a program uses it or not. Another USB device that streams on the "
+                      "same USB controller (a sound card, headset, microphone or webcam) may then not "
+                      "get enough, and Windows refuses whichever of the two comes second: the device "
+                      "won't work (a sound card won't open), or the HardSID doesn't start (Code 10 in "
+                      "Device Manager). Unticking the HardSID doesn't free the bandwidth; its power "
+                      "switch does.",
+                      text);
+        } else {
+            paragraph("The HardSID 4U reserves part of its USB bus as soon as it's plugged in. "
+                      "Another USB device that streams on the same USB controller (a sound card, "
+                      "headset, microphone or webcam) may then not get enough: a sound card drops out "
+                      "about once a second, the computer's audio stutters, and the HardSID runs dry "
+                      "and slows down.",
+                      text);
+        }
         ImGui::Spacing();
         paragraph("Give them separate shares of USB:", text);
-        paragraph("- Plug the sound card, or the HardSID, into a port on another USB controller: "
+        paragraph("- Plug that device, or the HardSID, into a port on another USB controller: "
                   "the back ports instead of the front ones, for example.",
                   text);
-        paragraph("- Or plug the sound card into a USB 2.0 hub: the devices behind a hub get a "
+        paragraph("- Or plug that device into a USB 2.0 hub: the devices behind a hub get a "
                   "share of their own.",
                   text);
         paragraph("- Or, to listen to the HardSID only, turn off Play through this computer in the "
@@ -187,8 +203,14 @@ void HardSidSetupWindow::draw()
         ImGui::Spacing();
         if (thisSystem == System::Linux) {
             step("See which bus each device is on (the same Bus number shares it):", "lsusb -t");
-            step("See whether the kernel refused the sound card its bandwidth:",
+            step("See whether the kernel refused a device its bandwidth:",
                  "journalctl -k -b | grep -i 'not enough bandwidth'");
+        }
+        if (thisSystem == System::Windows) {
+            paragraph("After moving a cable, switch the HardSID off and on, so that Windows starts "
+                      "it again.",
+                      text);
+            ImGui::Spacing();
         }
         paragraph("Seen with a USB sound card beside a HardSID 4U on Linux; behind a USB 2.0 hub "
                   "both played cleanly.",

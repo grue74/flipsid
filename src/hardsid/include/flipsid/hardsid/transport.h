@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include <flipsid/hardsid/windows_usb.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -174,10 +176,9 @@ public:
     // A transport for the 4U at `location` (UsbDeviceInfo::location()), or for the first
     // 4U found when it is empty. Nothing is opened yet. It must not outlive the host.
     virtual std::unique_ptr<UsbTransport> transport(std::string_view location) = 0;
-    // The product ids of the HardSID units the system has plugged in but list() can't
-    // see, for want of a driver to open them with. Only Windows has such units: libusb
-    // lists nothing there without WinUSB on the unit.
-    virtual std::vector<std::uint16_t> driverless() { return {}; }
+    // The HardSID units the system has plugged in but list() can't see, and why. Only
+    // Windows has such units (windows_usb.h): libusb lists nothing there that it can't open.
+    virtual std::vector<UnusableUnit> unusable() { return {}; }
 
     // False where libusb can't watch for devices; pollHotplug() then only waits, and the
     // caller finds a unit by list().

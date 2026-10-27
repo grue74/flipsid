@@ -580,12 +580,26 @@ TEST_CASE("sidout: service: what can't play says why without touching the unit")
         REQUIRE(r.service.waitForState(ServiceState::Failed, 5s));
         CHECK(r.service.status().message == sidout::noDriverMessage);
         CHECK(r.service.status().openRefused); // the setup help applies
+        CHECK_FALSE(r.service.status().noBandwidth);
         CHECK(r.bench.locked([&] { return r.bench.opens; }) == 0);
+
+        // Started by its driver with no bandwidth left: the dropout help.
+        r.bench.locked([&] { r.bench.presence = UnitPresence::NoBandwidth; return 0; });
+        const auto changedAt = std::chrono::steady_clock::now();
+        while (r.service.status().message != sidout::noBandwidthMessage
+               && std::chrono::steady_clock::now() - changedAt < 5s) {
+            std::this_thread::sleep_for(10ms);
+        }
+        CHECK(r.service.status().state == ServiceState::Failed);
+        CHECK(r.service.status().message == sidout::noBandwidthMessage);
+        CHECK(r.service.status().openRefused);
+        CHECK(r.service.status().noBandwidth);
 
         // Found again once the driver is on it, as an absent unit is.
         r.bench.locked([&] { r.bench.presence = UnitPresence::Present; return 0; });
         REQUIRE(r.service.waitForState(ServiceState::Ready, 5s));
         CHECK_FALSE(r.service.status().openRefused);
+        CHECK_FALSE(r.service.status().noBandwidth);
     }
 }
 
@@ -1306,6 +1320,14 @@ TEST_CASE("sidout: service: a row's Test opens an unticked entry's unit, reads i
     CHECK(result.state == sidout::SidOutTestState::Failed);
     CHECK(result.message == sidout::noDriverMessage);
     CHECK(result.openRefused);
+    CHECK_FALSE(result.noBandwidth);
+    r.bench.locked([&] { r.bench.presence = UnitPresence::NoBandwidth; return 0; });
+    r.service.requestTest(statusTest());
+    result = waitForTest(r, 8);
+    CHECK(result.state == sidout::SidOutTestState::Failed);
+    CHECK(result.message == sidout::noBandwidthMessage);
+    CHECK(result.openRefused);
+    CHECK(result.noBandwidth);
 
     r.service.shutdown();
     CHECK(r.bench.executed().empty());  // no write ever reached the unit

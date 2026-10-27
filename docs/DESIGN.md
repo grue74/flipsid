@@ -7029,6 +7029,36 @@ behind a USB 2.0 hub fixed it (115 s, no underrun).
   with how many weren't; other reroutes are logged each time.
 - The thresholds are guesses from one machine. Whether other controllers share one budget
   across their root ports, as this one (AMD 500 Series chipset xHCI) does, is unverified.
+- **Windows refuses instead** (user report, 2026-10-27; the same machine and ports, the
+  4U with WinUSB): no dropouts, but whichever of the two comes second fails. The 4U on
+  first: the Razer's open failed "Resource unavailable" and flipSID fell back to the null
+  device. The Razer streaming first: the 4U didn't start (Code 10,
+  `CM_PROB_FAILED_START`, problem status `0xC000009A` STATUS_INSUFFICIENT_RESOURCES), and
+  libusb didn't list it, so the row said "not connected". Unticking the 4U frees nothing;
+  its power switch does. **[UNVERIFIED]** that it's the start order (the 4U's start
+  against the sound card's stream start) rather than the plug order: read from how USB
+  bandwidth is reserved, not tried.
+  - `hardsid::unusableUnits()` (`windows_usb.cpp`, CfgMgr32) reports such a 4U as
+    `UnusableReason::NoBandwidth`; the provider makes it `UnitPresence::NoBandwidth`, and
+    the service fails with `noBandwidthMessage` and `SidOutStatus::noBandwidth` (with
+    `openRefused`), so the row's **Fix...** opens the Dropouts page.
+  - `hardsid::usbAudioBesideHardSid()` names the USB audio devices (service `usbaudio*`)
+    under the host controller of a started HardSID. The app asks once when no real
+    audio device opens (not when silent by choice), and the Output panel says "The
+    HardSID on the same USB controller as <name> has the bandwidth it needs. Switching
+    the HardSID off frees it." with a **Fix...** to the Dropouts page.
+  - The Dropouts page on Windows says Windows refuses the second device, and to power the
+    HardSID off and on after moving a cable. Linux and macOS: unchanged.
+  - Verified: the lookup found the user's 4U as no bandwidth, and after the Razer was
+    unplugged the 4U stayed at Code 10 until its power switch (Windows doesn't start it
+    again by itself); then it opened. The message says to switch it off and on. The
+    sound-card side isn't tried yet.
+  - **Not only sound cards** (user request, 2026-10-27): the texts about what takes the
+    HardSID's bandwidth (the message, the Dropouts page, the Fix tooltips, the HardSID
+    running dry warning, the READMEs) say "another USB device that streams (a sound card,
+    headset, microphone or webcam)". The ones about flipSID's own audio device keep
+    "sound card". The Output panel's hint still names only USB audio devices: other
+    streaming devices aren't looked for.
 
 #### Failures
 

@@ -544,6 +544,10 @@ private:
     // The null device is what's open: this computer is silent on purpose.
     bool outputSilent_ = false;
     std::string silentReason_; // why no real device is open
+    // While no real device is open: a USB sound card that a running HardSID shares its
+    // controller with (Windows refuses its open then), read once when the open failed.
+    std::string bandwidthRival_;
+    bool bandwidthChecked_ = false;
     NullDevicePolicy nullDevice_;
     bool nullWanted_ = false;       // nullOutputWanted() at the last updateNullOutput()
     // Local output off while SID hardware plays (#421): the null device keeps the time, so

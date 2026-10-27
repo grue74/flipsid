@@ -11,6 +11,7 @@
 #include <flipsid/hardsid/transport.h>
 
 #include <flipsid/hardsid/protocol.h>
+#include <flipsid/hardsid/windows_usb.h>
 
 // libusb.h includes <windows.h>, whose min and max macros would break std::max and
 // numeric_limits below (which are also written in parentheses, for a <windows.h> that got
@@ -20,17 +21,10 @@
 #define NOMINMAX
 #endif
 #include <libusb.h>
-#if defined(_WIN32)
-#include <cfgmgr32.h>
-#endif
 
 #include <algorithm>
 #include <atomic>
-#include <cwchar>
 #include <limits>
-#include <string>
-#include <string_view>
-#include <vector>
 
 namespace flipsid::hardsid {
 
@@ -143,51 +137,6 @@ bool describe(libusb_device* device, UsbDeviceInfo& info)
     }
     return true;
 }
-
-#if defined(_WIN32)
-// libusb lists a device only if it can open it, so a 4U with no driver, or with the
-// vendor's, isn't there at all (seen on Windows 11, 2026-10-27: Device Manager had it
-// with CM_PROB_FAILED_INSTALL). The configuration manager has every device plugged in,
-// and the driver service on it.
-std::vector<std::uint16_t> driverlessUnits()
-{
-    constexpr ULONG flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
-    ULONG size = 0;
-    if (CM_Get_Device_ID_List_SizeW(&size, L"USB", flags) != CR_SUCCESS || size == 0) {
-        return {};
-    }
-    std::wstring ids(size, L'\0');
-    if (CM_Get_Device_ID_ListW(L"USB", ids.data(), size, flags) != CR_SUCCESS) {
-        return {};
-    }
-    // "USB\VID_6581&PID_8580\6&3365FBAF&0&8": the device itself, not one of its interfaces.
-    constexpr std::wstring_view prefix = L"USB\\VID_6581&PID_";
-    constexpr std::size_t pidDigits = 4;
-    std::vector<std::uint16_t> units;
-    for (const wchar_t* id = ids.c_str(); *id != L'\0'; id += std::wcslen(id) + 1) {
-        const std::wstring_view text(id);
-        if (text.size() <= prefix.size() + pidDigits || _wcsnicmp(id, prefix.data(), prefix.size()) != 0
-            || text[prefix.size() + pidDigits] != L'\\') {
-            continue;
-        }
-        const std::uint16_t productId =
-            static_cast<std::uint16_t>(std::wcstoul(std::wstring(text.substr(prefix.size(), pidDigits)).c_str(),
-                                                    nullptr, 16));
-        DEVINST node = 0;
-        if (CM_Locate_DevNodeW(&node, const_cast<wchar_t*>(id), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) {
-            continue;
-        }
-        wchar_t service[64] = {};
-        ULONG bytes = sizeof(service);
-        if (CM_Get_DevNode_Registry_PropertyW(node, CM_DRP_SERVICE, nullptr, service, &bytes, 0) == CR_SUCCESS
-            && _wcsicmp(service, L"WinUSB") == 0) {
-            continue; // libusb's to list
-        }
-        units.push_back(productId);
-    }
-    return units;
-}
-#endif
 
 class LibusbHost;
 
@@ -358,9 +307,7 @@ public:
         return std::make_unique<LibusbTransport>(context_, location);
     }
 
-#if defined(_WIN32)
-    std::vector<std::uint16_t> driverless() override { return driverlessUnits(); }
-#endif
+    std::vector<UnusableUnit> unusable() override { return unusableUnits(); }
 
     bool hotplugSupported() const noexcept override { return hotplugRegistered_; }
 

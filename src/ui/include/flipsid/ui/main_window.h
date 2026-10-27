@@ -63,6 +63,9 @@ struct OutputView {
     // hardware plays the tune. error says why.
     bool silent = false;
     bool silentByChoice = false; // silent because local output is off while SID hardware plays (#421)
+    // No real device opened, and a USB sound card shares its controller with a HardSID that
+    // runs (Windows): its name ("Razer USB Sound Card"), or empty.
+    std::string_view bandwidthRival;
     bool stereo = true;                       // multi-SID tunes mixed in stereo (Settings)
     bool localOutput = true;                  // false: muted to the OS, for Ultimate output
 
@@ -94,6 +97,7 @@ struct OutputView {
         // The system refused to open the unit (the failure or the test's): the message
         // leads to the setup help (#419).
         bool setupHelp = false;
+        bool bandwidthHelp = false;           // with setupHelp: the help's Dropouts page
         bool playing = false;                 // the unit plays a tune: no socket test
         // The clock measurement of this entry's unit (the editor's Measure): what it says
         // now, how far a running one is (0-1), and the offset a finished one offers.

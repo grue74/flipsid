@@ -264,6 +264,15 @@ TEST_CASE("hardsid setup: local output off with a HardSID: the Output panel says
     output.silentByChoice = false;
     frames(2);
     CHECK(text.find("No audio device") != std::string::npos);
+    CHECK(text.find("same USB controller") == std::string::npos);
+    // A sound card a running HardSID took the bandwidth of (Windows): named, with the help.
+    output.bandwidthRival = "Razer USB Sound Card";
+    frames(2);
+    CHECK(text.find("The HardSID on the same USB controller as Razer USB Sound Card") != std::string::npos);
+    // Not when the silence is chosen.
+    output.silentByChoice = true;
+    frames(2);
+    CHECK(text.find("same USB controller") == std::string::npos);
 }
 
 } // namespace

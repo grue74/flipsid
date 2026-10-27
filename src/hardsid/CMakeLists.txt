@@ -23,6 +23,9 @@ if(APPLE)
 else()
     target_sources(flipsid_hardsid PRIVATE transport_libusb.cpp)
 endif()
+if(WIN32)
+    target_sources(flipsid_hardsid PRIVATE windows_usb.cpp)
+endif()
 add_library(flipsid::hardsid ALIAS flipsid_hardsid)
 
 target_include_directories(flipsid_hardsid PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -36,7 +39,7 @@ else()
     target_link_libraries(flipsid_hardsid PRIVATE ext::libusb)
 endif()
 if(WIN32)
-    # A unit with no WinUSB driver, which libusb can't see (transport_libusb.cpp).
+    # The units libusb can't see, and the sound cards beside them (windows_usb.cpp).
     target_link_libraries(flipsid_hardsid PRIVATE cfgmgr32)
 endif()
 

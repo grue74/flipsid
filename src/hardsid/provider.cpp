@@ -39,6 +39,11 @@ std::optional<Model> modelOfKind(std::string_view kind) noexcept
     return std::nullopt;
 }
 
+sidout::UnitPresence presenceOf(UnusableReason reason) noexcept
+{
+    return reason == UnusableReason::NoDriver ? sidout::UnitPresence::NoDriver : sidout::UnitPresence::NoBandwidth;
+}
+
 const char* modelKey(Model model) noexcept
 {
     return model == Model::FourU ? "hardsid4u" : model == Model::UPlay ? "hardsiduplay" : "hardsiduno";
@@ -103,12 +108,12 @@ public:
             other = other != nullptr ? other : &info;
         }
         if (found == nullptr && other == nullptr) {
-            // Not where it's plugged in: the system can't say that of a unit with no
-            // driver. Any unit of the model then stands for the entry.
-            for (const std::uint16_t productId : host_->driverless()) {
-                const std::optional<Model> is = modelOf(productId);
+            // Not where it's plugged in: the system can't say that of a unit it can't
+            // open. Any unit of the model then stands for the entry.
+            for (const UnusableUnit& unusable : host_->unusable()) {
+                const std::optional<Model> is = modelOf(unusable.productId);
                 if (is && (!wanted || *is == *wanted)) {
-                    unit.presence = sidout::UnitPresence::NoDriver;
+                    unit.presence = presenceOf(unusable.reason);
                     break;
                 }
             }
@@ -164,16 +169,17 @@ public:
             unit.model = modelKey(*model);
             units.push_back(std::move(unit));
         }
-        // Without a location: the system can't say where a unit with no driver is. Listed,
-        // or the app would untick its entry as unplugged, and say nothing of the driver.
-        for (const std::uint16_t productId : host_->driverless()) {
-            const std::optional<Model> model = modelOf(productId);
+        // Without a location: the system can't say where a unit it can't open is. Listed,
+        // or the app would untick its entry as unplugged, and say nothing of the cause.
+        for (const UnusableUnit& unusable : host_->unusable()) {
+            const std::optional<Model> model = modelOf(unusable.productId);
             if (!model) {
                 continue;
             }
             sidout::UnitInfo unit;
-            unit.presence = sidout::UnitPresence::NoDriver;
-            unit.description = std::string(productName(productId)) + ", no driver";
+            unit.presence = presenceOf(unusable.reason);
+            unit.description = std::string(productName(unusable.productId))
+                               + (unusable.reason == UnusableReason::NoDriver ? ", no driver" : ", no USB bandwidth");
             unit.model = modelKey(*model);
             units.push_back(std::move(unit));
         }

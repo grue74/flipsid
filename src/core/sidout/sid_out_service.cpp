@@ -615,10 +615,13 @@ void SidOutService::tryOpen()
         setState(ServiceState::Failed, unit_ + " is another model: add it as a device of its own");
         return;
     }
-    if (unit.presence == UnitPresence::NoDriver) {
-        // Looked for as often as an absent unit: it opens once the driver is on it.
+    if (unopenable(unit.presence)) {
+        // Looked for as often as an absent unit: it opens once the driver is on it, or
+        // once it has started with the bandwidth back.
+        const bool bandwidth = unit.presence == UnitPresence::NoBandwidth;
         openRefused_ = true;
-        setState(ServiceState::Failed, noDriverMessage);
+        noBandwidth_ = bandwidth;
+        setState(ServiceState::Failed, bandwidth ? noBandwidthMessage : noDriverMessage);
         retryAtNs_ = now() + notConnectedRetryNs;
         return;
     }
@@ -674,6 +677,7 @@ void SidOutService::tryOpen()
         setState(ServiceState::NotConnected);
     } else {
         openRefused_ = refused;
+        noBandwidth_ = false;
         setState(ServiceState::Failed, why.empty() ? std::string(resultName(result)) : why);
     }
     retryLater(nowNs);
@@ -888,12 +892,14 @@ void SidOutService::runTest(const SidOutTest& test)
         endTest(false, unit.description + " is another model: add it as a device of its own");
         return;
     }
-    if (unit.presence == UnitPresence::NoDriver) {
+    if (unopenable(unit.presence)) {
         if (reopen) {
             again();
         }
+        const bool bandwidth = unit.presence == UnitPresence::NoBandwidth;
         test_.openRefused = true;
-        endTest(false, noDriverMessage);
+        test_.noBandwidth = bandwidth;
+        endTest(false, bandwidth ? noBandwidthMessage : noDriverMessage);
         return;
     }
     if (unit.presence == UnitPresence::Absent || unit.device == nullptr) {
@@ -1156,9 +1162,10 @@ void SidOutService::setState(ServiceState state, std::string message)
 {
     if (state != ServiceState::Failed) {
         openRefused_ = false;
+        noBandwidth_ = false;
     }
     if (state == state_ && message == message_) {
-        if (published_.openRefused != openRefused_) {
+        if (published_.openRefused != openRefused_ || published_.noBandwidth != noBandwidth_) {
             publish();
         }
         return;
@@ -1182,6 +1189,7 @@ void SidOutService::publish()
     std::lock_guard lock(mutex_);
     published_.state = state_;
     published_.openRefused = openRefused_;
+    published_.noBandwidth = noBandwidth_;
     if (published_.message != message_) {
         published_.message = message_;
     }

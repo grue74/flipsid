@@ -85,10 +85,11 @@ with a Copy button.
   Without systemd-logind (Alpine, Void), write `MODE="0666"` in place of `TAG+="uaccess"`:
   every user may then open the unit (not tested).
 - **Audio drops out, the HardSID slows down**: the 4U reserves part of its USB bus as
-  soon as it's plugged in, and a USB sound card or headset on the same USB controller may
-  then not get enough bandwidth. flipSID says so on the status bar. Plug the sound card or
-  the HardSID into a port on another controller (back ports instead of front ones, for
-  example), or the sound card into a USB 2.0 hub. Or, to listen to the HardSID only, turn
+  soon as it's plugged in, and another USB device that streams on the same USB controller
+  (a sound card, headset, microphone or webcam) may then not get enough bandwidth. On
+  Windows the second of the two to start is refused instead. flipSID says so on the status
+  bar. Plug that device or the HardSID into a port on another controller (back ports
+  instead of front ones, for example), or that device into a USB 2.0 hub. Or, to listen to the HardSID only, turn
   off **Play through this computer** in the Output panel: then no sound card is used.
 - **Windows**: the unit needs the WinUSB driver. Uninstall the vendor driver in Device
   Manager ("Delete the driver software" ticked) and restart, then bind WinUSB to the

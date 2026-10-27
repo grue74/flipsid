@@ -1594,6 +1594,22 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
     }
 
     ImGui::Spacing();
+    // A sound card that a HardSID on its USB controller took the bandwidth of (Windows
+    // refuses its open then): named after the open's error, with the way out.
+    const auto bandwidthRival = [&] {
+        if (output.bandwidthRival.empty()) {
+            return;
+        }
+        ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+        textWrapped(std::string("The HardSID on the same USB controller as ") + std::string(output.bandwidthRival)
+                    + " has the bandwidth it needs. Switching the HardSID off frees it.");
+        ImGui::PopStyleColor();
+        if (ImGui::SmallButton("Fix\xE2\x80\xA6###bandwidthHelp")) {
+            commands.openHardsidHelp = HardSidHelpTopic::Dropouts;
+        }
+        itemTooltip("Click for how the HardSID and another USB device can both get the USB "
+                    "bandwidth they need.");
+    };
     if (output.silentByChoice) {
         // On purpose (#421): nothing to mend.
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -1611,6 +1627,7 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
             textWrapped(output.error);
             ImGui::PopStyleColor();
         }
+        bandwidthRival();
         if (ImGui::Button("Try again")) {
             commands.reopenOutput = true;
         }
@@ -1640,6 +1657,7 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         textWrapped(output.error.empty() ? std::string_view("No audio output is open.")
                                          : output.error);
         ImGui::PopStyleColor();
+        bandwidthRival();
         if (ImGui::Button("Try again")) {
             commands.reopenOutput = true;
         }
@@ -2053,10 +2071,13 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
         // the row's others: the state says what's wrong.
         ImGui::SameLine();
         if (ImGui::SmallButton("Fix\xE2\x80\xA6###setupHelp")) {
-            commands.openHardsidHelp = HardSidHelpTopic::Access;
+            commands.openHardsidHelp = device.bandwidthHelp ? HardSidHelpTopic::Dropouts : HardSidHelpTopic::Access;
         }
-        itemTooltip("Click for what the system needs before flipSID may open it: on Linux a udev "
-                    "rule, on Windows the WinUSB driver.");
+        itemTooltip(device.bandwidthHelp
+                        ? "Click for how the HardSID and another USB device can both get the USB "
+                          "bandwidth they need."
+                        : "Click for what the system needs before flipSID may open it: on Linux a "
+                          "udev rule, on Windows the WinUSB driver.");
         // The reason right after the button (user requests, 2026-10-27: the tooltip alone
         // hid it). A failed test's note says it already.
         if (!device.message.empty() && !(device.testFailed && !device.testNote.empty())) {

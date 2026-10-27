@@ -11,6 +11,7 @@
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
 #include <flipsid/engines/lankila_presets.h>
+#include <flipsid/hardsid/windows_usb.h>
 #include <flipsid/log/log.h>
 #include <flipsid/player/file_name_subtune.h>
 #include <flipsid/ui/context.h>
@@ -1034,6 +1035,20 @@ void App::refreshOutputInfo()
     } else {
         outputError_ = "The audio device stopped.";
     }
+    // Asked of the system's device tree once a failure, not every frame: a HardSID that
+    // started first keeps the bandwidth, opened by flipSID or not (Windows, 2026-10-27).
+    const bool failed = !outputOpen_ || (outputSilent_ && !nullByChoice_);
+    if (failed && !bandwidthChecked_) {
+        const std::vector<std::string> rivals = hardsid::usbAudioBesideHardSid();
+        bandwidthRival_ = rivals.empty() ? std::string() : rivals.front();
+        if (!bandwidthRival_.empty()) {
+            logWarn("audio output: %s shares its USB controller with a HardSID that runs",
+                    bandwidthRival_.c_str());
+        }
+    } else if (!failed) {
+        bandwidthRival_.clear();
+    }
+    bandwidthChecked_ = failed;
 }
 
 void App::updateDropoutWarning()
@@ -1060,8 +1075,9 @@ void App::updateDropoutWarning()
     case DropoutWatch::Warning::SidStarved:
         mainWindow_.setDropoutWarning("HardSID keeps running dry",
                                       "The HardSID ran out of writes several times in a short while, so the "
-                                      "tune stalls. A USB sound card on the HardSID's USB controller can do "
-                                      "this. Click for how to fix it.");
+                                      "tune stalls. Another USB device that streams on the HardSID's USB "
+                                      "controller, such as a sound card or webcam, can do this. Click for how "
+                                      "to fix it.");
         break;
     }
 }
@@ -2157,6 +2173,7 @@ ui::OutputView App::outputView() const
     view.silent = outputSilent_;
     view.silentByChoice = outputSilent_ && nullByChoice_;
     view.error = outputSilent_ ? silentReason_ : outputError_;
+    view.bandwidthRival = bandwidthRival_;
     view.stereo = settings_.stereo;
     fillUltimateView(view);
     fillSidOutView(view);

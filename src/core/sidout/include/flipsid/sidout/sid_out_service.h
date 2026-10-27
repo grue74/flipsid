@@ -58,8 +58,18 @@ enum class UnitPresence : std::uint8_t {
     // Plugged in, but the system has no driver on it that flipSID can open it with
     // (Windows without WinUSB, where libusb doesn't list the unit at all). The setup help
     // applies, as to a refused open.
-    NoDriver
+    NoDriver,
+    // Plugged in with its driver, which couldn't start it: the USB controller had too
+    // little bandwidth left, as another device on it had taken it (Windows; libusb doesn't
+    // list the unit). The dropout help applies.
+    NoBandwidth
 };
+
+// A unit the system has but flipSID can't open: it has no location, and isn't a device.
+constexpr bool unopenable(UnitPresence presence) noexcept
+{
+    return presence == UnitPresence::NoDriver || presence == UnitPresence::NoBandwidth;
+}
 
 struct UnitInfo {
     UnitPresence presence = UnitPresence::Absent;
@@ -201,6 +211,7 @@ struct SidOutTestResult {
     std::string message;  // Failed: why
     SidOutCalibration calibration;  // Calibrate
     bool openRefused = false;       // Failed: DeviceProvider::openRefused()
+    bool noBandwidth = false;       // Failed: UnitPresence::NoBandwidth (with openRefused)
     bool operator==(const SidOutTestResult&) const = default;
 };
 
@@ -224,6 +235,7 @@ struct SidOutStatus {
     std::string id;       // the entry being driven; empty when none
     std::string message;  // InUse and Failed: why
     bool openRefused = false; // Failed: DeviceProvider::openRefused(), the setup help applies
+    bool noBandwidth = false; // Failed: UnitPresence::NoBandwidth, the dropout help applies (with openRefused)
     std::string unit;     // the provider's description of the unit, once one was found
     std::string location; // and where it was found ("0-1.2"; UnitInfo::location)
     SchedulerStatus scheduler;
@@ -255,6 +267,12 @@ inline constexpr std::int64_t serviceIdleWaitNs = 1'000'000'000;
 inline constexpr std::int64_t notConnectedRetryNs = 2'000'000'000;
 // The Failed message of a UnitPresence::NoDriver unit, and of its test.
 inline constexpr const char* noDriverMessage = "the unit has no WinUSB driver";
+// And of a UnitPresence::NoBandwidth one. The other device may be gone since: Windows doesn't
+// start the unit again by itself, only at its next power-on (user report, 2026-10-27).
+inline constexpr const char* noBandwidthMessage =
+    "Windows couldn't start the unit for lack of USB bandwidth (another USB device on the same "
+    "controller, such as a sound card or webcam, may have taken it): switch the HardSID off and on "
+    "once it's free";
 // After an open or a device call failed with the unit still there, the reopen is tried
 // after these waits, then no more until the unit is plugged in again, a tune starts or
 // the configuration changes: a wedged unit only recovers by its power switch.
@@ -415,6 +433,7 @@ private:
     ServiceState state_ = ServiceState::Inactive;
     std::string message_;
     bool openRefused_ = false; // with Failed: SidOutStatus::openRefused
+    bool noBandwidth_ = false; // with Failed: SidOutStatus::noBandwidth
     std::string unit_;
     std::string location_;
     SidOutTestResult test_;
