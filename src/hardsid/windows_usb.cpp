@@ -24,6 +24,7 @@
 #include <initguid.h>
 #include <devpkey.h>
 #include <cfgmgr32.h>
+#include <timeapi.h>
 
 #include <algorithm>
 #include <cwchar>
@@ -134,6 +135,29 @@ std::string narrow(const std::wstring& text)
 }
 
 } // namespace
+
+void beginFineTimer() noexcept
+{
+#if defined(PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION)
+    // Once is enough, and a Windows without it (10 before 22H2's SDK says so) refuses it
+    // harmlessly: the resolution is then kept as long as the window is visible.
+    static const bool kept = [] {
+        PROCESS_POWER_THROTTLING_STATE state{};
+        state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+        state.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+        state.StateMask = 0; // never ignored
+        return SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof(state))
+               != 0;
+    }();
+    (void)kept;
+#endif
+    timeBeginPeriod(1);
+}
+
+void endFineTimer() noexcept
+{
+    timeEndPeriod(1);
+}
 
 std::vector<UnusableUnit> unusableUnits()
 {

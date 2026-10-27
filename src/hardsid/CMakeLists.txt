@@ -39,8 +39,9 @@ else()
     target_link_libraries(flipsid_hardsid PRIVATE ext::libusb)
 endif()
 if(WIN32)
-    # The units libusb can't see, and the sound cards beside them (windows_usb.cpp).
-    target_link_libraries(flipsid_hardsid PRIVATE cfgmgr32)
+    # The units libusb can't see, the sound cards beside them, and the 1 ms timer while a
+    # unit is open (windows_usb.cpp).
+    target_link_libraries(flipsid_hardsid PRIVATE cfgmgr32 winmm)
 endif()
 
 flipsid_configure_target(flipsid_hardsid)

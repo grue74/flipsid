@@ -174,6 +174,8 @@ public:
             result = fromLibusb(libusb_open(devices[i], &handle_));
             if (result != UsbResult::Ok) {
                 handle_ = nullptr;
+            } else {
+                beginFineTimer(); // Windows only: 1 ms, also minimized (#361)
             }
             break;
         }
@@ -234,6 +236,7 @@ public:
         }
         libusb_close(handle_);
         handle_ = nullptr;
+        endFineTimer();
     }
 
 private:
