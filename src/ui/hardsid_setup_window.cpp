@@ -175,16 +175,16 @@ void HardSidSetupWindow::draw()
             // Linux finding, 2026-10-27).
             paragraph("The HardSID 4U reserves part of its USB bus as soon as it's switched on, "
                       "whether a program uses it or not. Another USB device that streams on the "
-                      "same USB controller (a sound card, headset, microphone or webcam) may then not "
-                      "get enough, and Windows refuses whichever of the two comes second: the device "
+                      "same USB controller (a second HardSID, a sound card, headset, microphone or "
+                      "webcam) may then not get enough, and Windows refuses whichever of the two comes second: the device "
                       "won't work (a sound card won't open), or the HardSID doesn't start (Code 10 in "
                       "Device Manager). Unticking the HardSID doesn't free the bandwidth; its power "
                       "switch does.",
                       text);
         } else {
             paragraph("The HardSID 4U reserves part of its USB bus as soon as it's plugged in. "
-                      "Another USB device that streams on the same USB controller (a sound card, "
-                      "headset, microphone or webcam) may then not get enough: a sound card drops out "
+                      "Another USB device that streams on the same USB controller (a second HardSID, "
+                      "a sound card, headset, microphone or webcam) may then not get enough: a sound card drops out "
                       "about once a second, the computer's audio stutters, and the HardSID runs dry "
                       "and slows down.",
                       text);
@@ -196,6 +196,10 @@ void HardSidSetupWindow::draw()
                   text);
         paragraph("- Or plug that device into a USB 2.0 hub: the devices behind a hub get a "
                   "share of their own.",
+                  text);
+        // Two units reserve twice, near a whole full-speed share (#424; unverified).
+        paragraph("- With two HardSIDs: give each its own USB controller, or put each behind its "
+                  "own USB 2.0 hub.",
                   text);
         paragraph("- Or, to listen to the HardSID only, turn off Play through this computer in the "
                   "Output panel: then no sound card is used at all.",

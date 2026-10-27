@@ -128,10 +128,12 @@ Real SID chips
   If the computer's audio keeps dropping out and the HardSID slows
   down (the status bar says so): the 4U reserves part of its USB bus,
   and another USB device that streams on the same USB controller (a
-  sound card, headset, microphone or webcam) may not get enough; on
-  Windows the second of the two to start is refused instead. Plug one
-  of them into a port on another controller (back ports instead of
-  front ones), or that device into a USB 2.0 hub.
+  second HardSID, a sound card, headset, microphone or webcam) may not
+  get enough; on Windows the second of the two to start is refused
+  instead. Plug one of them into a port on another controller (back
+  ports instead of front ones), or that device into a USB 2.0 hub.
+  Two HardSIDs: each on its own controller, or each behind its own
+  USB 2.0 hub.
   Or, to listen to the HardSID only, turn off "Play through this
   computer" in the Output panel: then no sound card is used at all.
 

@@ -271,8 +271,8 @@ inline constexpr const char* noDriverMessage = "the unit has no WinUSB driver";
 // start the unit again by itself, only at its next power-on (user report, 2026-10-27).
 inline constexpr const char* noBandwidthMessage =
     "Windows couldn't start the unit for lack of USB bandwidth (another USB device on the same "
-    "controller, such as a sound card or webcam, may have taken it): switch the HardSID off and on "
-    "once it's free";
+    "controller, such as a second HardSID, a sound card or a webcam, may have taken it): switch the "
+    "HardSID off and on once it's free";
 // After an open or a device call failed with the unit still there, the reopen is tried
 // after these waits, then no more until the unit is plugged in again, a tune starts or
 // the configuration changes: a wedged unit only recovers by its power switch.

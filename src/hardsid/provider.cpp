@@ -51,11 +51,12 @@ const char* modelKey(Model model) noexcept
 
 class HardSidProvider final : public sidout::DeviceProvider {
 public:
+    explicit HardSidProvider(UsbHostFactory makeHost) : makeHost_(std::move(makeHost)) {}
     ~HardSidProvider() override { stop(); }
 
     bool start(std::string& error) override
     {
-        std::unique_ptr<UsbHost> host = createUsbHost(error);
+        std::unique_ptr<UsbHost> host = makeHost_ ? makeHost_(error) : createUsbHost(error);
         if (!host) {
             return false;
         }
@@ -291,6 +292,7 @@ public:
     }
 
 private:
+    UsbHostFactory makeHost_; // null: createUsbHost()
     // Guards host_ against wake() from another thread, and woken_.
     std::mutex mutex_;
     std::condition_variable changed_;
@@ -309,7 +311,12 @@ private:
 
 std::unique_ptr<sidout::DeviceProvider> makeHardSidProvider()
 {
-    return std::make_unique<HardSidProvider>();
+    return std::make_unique<HardSidProvider>(nullptr);
+}
+
+std::unique_ptr<sidout::DeviceProvider> makeHardSidProvider(UsbHostFactory makeHost)
+{
+    return std::make_unique<HardSidProvider>(std::move(makeHost));
 }
 
 } // namespace flipsid::hardsid

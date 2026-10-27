@@ -10,6 +10,7 @@
 
 #include <flipsid/hardsid/device.h>
 #include <flipsid/hardsid/protocol.h>
+#include <flipsid/hardsid/provider.h>
 #include <flipsid/hardsid/sid_device.h>
 #include <flipsid/hardsid/transport.h>
 #include <flipsid/sidout/scheduler.h>
@@ -2370,6 +2371,172 @@ struct TuneChain {
         }
     }
 };
+
+TEST_CASE("hardsid: device: a tune plays on past pkgCount's 16 bits, with nothing late, lost or restarted (#423)")
+{
+    // A soak of the whole chain: about half an hour of this tune without a pause, so the
+    // unit's pkgCount reads 0xFFFF on the 65,535th package and wraps to 0 on the next, as
+    // it did at 16:22 of Miami Vice on a 4U (where the fill rule then stopped for good).
+    TuneChain c;
+    REQUIRE(c.open() == DeviceResult::Ok);
+    constexpr std::uint64_t past = 65'536 + 2'000;
+    bool sawFfff = false;
+    for (int tick = 0; c.device.stats().packagesSent < past && tick < 2'000'000; ++tick) {
+        c.step();
+        sawFfff = sawFfff || c.usb.unit.pkgCount == hardsid::pkgCountAborting;
+    }
+    REQUIRE(c.device.stats().packagesSent >= past);
+    CHECK(sawFfff);
+    CHECK(c.usb.unit.pkgCount < 4'000); // wrapped
+    const sidout::SchedulerStatus& status = c.scheduler.status();
+    CHECK(status.state == sidout::SchedulerState::Playing);
+    CHECK(status.underruns == 0);
+    CHECK(status.lateWrites == 0);
+    CHECK(status.stuckRestarts == 0);
+    CHECK(status.aborts == 0);
+    CHECK(status.primes == 1);
+    CHECK(status.droppedRecords == 0);
+    CHECK(status.timeouts == 0);
+    CHECK(std::abs(status.driftCycles) <= 16'000);
+    CHECK(c.usb.mostInUnit <= hardsid::maxPendingPackages);
+    // (An abort after the wrap: "pkgCount's 16 bits running over don't stop the sends or an
+    // abort" above. This unit doesn't model the abort block.)
+}
+
+// --- Two units through the provider (#424) -------------------------------------------------
+
+// A transport onto a RunningUnit the test keeps, so that each unit's packages can be told
+// apart after the provider made and dropped transports for it.
+class UnitTransport final : public hardsid::UsbTransport {
+public:
+    explicit UnitTransport(RunningUnit& unit) : unit_(unit) {}
+    UsbResult open() override { return unit_.open(); }
+    UsbResult configuration(int& value) override { return unit_.configuration(value); }
+    UsbResult setConfiguration(int value) override { return unit_.setConfiguration(value); }
+    UsbResult claim(int interfaceNumber) override { return unit_.claim(interfaceNumber); }
+    UsbTransfer bulkOut(std::uint8_t endpoint, std::span<const std::uint8_t> data, unsigned timeoutMs) override
+    {
+        return unit_.bulkOut(endpoint, data, timeoutMs);
+    }
+    UsbTransfer bulkIn(std::uint8_t endpoint, std::span<std::uint8_t> data, unsigned timeoutMs) override
+    {
+        return unit_.bulkIn(endpoint, data, timeoutMs);
+    }
+    void close() noexcept override { unit_.close(); }
+
+private:
+    RunningUnit& unit_;
+};
+
+// Two 4U Studio Editions on ports 1-1 and 1-2, as at the user's event; the one at 1-2 can be
+// listed no more and refused by the system instead (Windows: Code 10, no bandwidth).
+class TwoUnitHost final : public hardsid::UsbHost {
+public:
+    TwoUnitHost(RunningUnit& first, RunningUnit& second, const bool& secondRefused)
+        : first_(first), second_(second), secondRefused_(secondRefused)
+    {
+    }
+    UsbResult list(std::vector<hardsid::UsbDeviceInfo>& out) override
+    {
+        out.clear();
+        out.push_back(info(1));
+        if (!secondRefused_) {
+            out.push_back(info(2));
+        }
+        return UsbResult::Ok;
+    }
+    std::unique_ptr<hardsid::UsbTransport> transport(std::string_view location) override
+    {
+        ++transports;
+        return std::make_unique<UnitTransport>(location == "1-2" ? second_ : first_);
+    }
+    std::vector<hardsid::UnusableUnit> unusable() override
+    {
+        if (!secondRefused_) {
+            return {};
+        }
+        return {{hardsid::productId4U, hardsid::UnusableReason::NoBandwidth}};
+    }
+    bool hotplugSupported() const noexcept override { return false; }
+    hardsid::HotplugEvents pollHotplug(unsigned) override { return {}; }
+    void wake() noexcept override {}
+
+    int transports = 0;
+
+private:
+    static hardsid::UsbDeviceInfo info(std::uint8_t port)
+    {
+        hardsid::UsbDeviceInfo device;
+        device.vendorId = hardsid::vendorId;
+        device.productId = hardsid::productId4U;
+        device.bus = 1;
+        device.ports[0] = port;
+        device.portCount = 1;
+        return device;
+    }
+    RunningUnit& first_;
+    RunningUnit& second_;
+    const bool& secondRefused_;
+};
+
+TEST_CASE("hardsid: provider: two 4Us by port, the next one between tunes, and one refused (#424)")
+{
+    FakeClock clock;
+    RunningUnit first(clock, 1.0);
+    RunningUnit second(clock, 1.0);
+    bool secondRefused = false;
+    TwoUnitHost* host = nullptr;
+    const auto provider = hardsid::makeHardSidProvider([&](std::string&) {
+        auto made = std::make_unique<TwoUnitHost>(first, second, secondRefused);
+        host = made.get();
+        return made;
+    });
+    std::string error;
+    REQUIRE(provider->start(error));
+
+    // Both are listed, each at its port.
+    const std::vector<sidout::UnitInfo> units = provider->list();
+    REQUIRE(units.size() == 2);
+    CHECK(units[0].location == "1-1");
+    CHECK(units[1].location == "1-2");
+    CHECK(units[0].model == "hardsid4u");
+
+    // The entry for 1-1 gets the unit there, and it is that unit that is opened.
+    sidout::UnitInfo a = provider->find("1-1", "hardsid4u", {});
+    REQUIRE(a.presence == sidout::UnitPresence::Present);
+    REQUIRE(a.device != nullptr);
+    CHECK(a.location == "1-1");
+    REQUIRE(a.device->open({true, true, true, true}) == DeviceResult::Ok);
+    const unsigned firstOuts = first.outs;
+    CHECK(firstOuts > 0);
+    CHECK(second.outs == 0);
+    a.device->close();
+
+    // Between tunes the next entry, for 1-2: another transport, onto the other unit.
+    sidout::UnitInfo b = provider->find("1-2", "hardsid4u", {});
+    REQUIRE(b.presence == sidout::UnitPresence::Present);
+    CHECK(b.location == "1-2");
+    CHECK(host->transports == 2);
+    REQUIRE(b.device->open({true, true, true, true}) == DeviceResult::Ok);
+    CHECK(second.outs > 0);
+    CHECK(first.outs == firstOuts);
+    b.device->close();
+
+    // An entry with no port yet skips the unit another entry names.
+    CHECK(provider->find("", "hardsid4u", std::vector<std::string>{"1-1"}).location == "1-2");
+    CHECK(provider->find("", "hardsid4u", {}).location == "1-1");
+
+    // The second didn't start for lack of bandwidth (another 4U or a sound card on its
+    // controller): its entry says so, and the first's entry still gets the first.
+    secondRefused = true;
+    CHECK(provider->find("1-2", "hardsid4u", {}).presence == sidout::UnitPresence::NoBandwidth);
+    CHECK(provider->find("1-1", "hardsid4u", {}).presence == sidout::UnitPresence::Present);
+    const std::vector<sidout::UnitInfo> listed = provider->list();
+    REQUIRE(listed.size() == 2);
+    CHECK(listed[1].presence == sidout::UnitPresence::NoBandwidth);
+    CHECK(listed[1].location.empty());
+    provider->stop();
+}
 
 TEST_CASE("hardsid: device: a unit that fails mid-tune ends the scheduler's stream, and a reopen starts it once")
 {

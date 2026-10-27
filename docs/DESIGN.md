@@ -6667,6 +6667,17 @@ between tunes. The others stand by. (The design's "every ticked unit open" is
   filled in without a reopen, the unit list.
 - **Not tried**: two units on one computer. Untested by the user too: a unit switch's
   click or gap, two units of one model.
+- **Before the user's event** (#424, 2026-10-27; two 4U Studio Editions, Windows or
+  macOS): a test of the real provider over a fake host with two 4Us
+  (`makeHardSidProvider(UsbHostFactory)`): each entry's port gets its unit, the next
+  entry between tunes another transport onto the other unit, an entry with no port skips
+  the one another names, and a unit the system refused (Code 10) is NoBandwidth without
+  taking the other's place. A soak of the whole chain past 65,536 packages (half an hour
+  of a tune), which fails with #423's fill rule. **[UNVERIFIED]**: two 4Us on one
+  controller may not both get their bandwidth (about 576 bytes a ms each, near a
+  full-speed share), so the help, the READMEs and the bandwidth message name a second
+  HardSID, and the event checklist in docs/hardsid-usb.md puts each on its own
+  controller or hub.
 
 #### Protocol as we will implement it
 

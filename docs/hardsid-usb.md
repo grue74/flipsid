@@ -485,6 +485,49 @@ need a Debug build.
 **No audio device**: as "The null audio device as built" says (step 20 (d)); new here is
 only that an unplug in that state pauses the player.
 
+## Before a live event (#424)
+
+For an evening of tunes from two 4Us in front of an audience (the user's, a weekend after
+2026-10-27, on Windows or macOS). What is known to work, what isn't tried, and the run to do
+a few days before with both units.
+
+**Known to work** (one 4U): setup on all three systems (Zadig on Windows, the udev rule on
+Linux, nothing on macOS); calibration; playback for 18 minutes without a pause, minimized
+too, past the point where it used to stop for good (16:22, #423); pause and play; the
+messages for a unit with no driver, with no USB bandwidth, or held by another program.
+
+**Not tried yet**: two units at once (#315, part 2: tests only); a playlist of many tunes in
+a row for an hour or more; unplugging or switching a unit off mid-tune on Windows; anything
+on macOS since #423 (the fix is in the shared code).
+
+### The run before the event
+
+| Step | Do | Expect |
+|---|---|---|
+| 1 | Plug both 4Us in, each on its **own USB controller** (on a desktop, one on the back ports and one on the front, or each behind its own USB 2.0 hub); headphones or a USB sound card on a third, or behind a hub | Both start. On Windows a unit or a sound card refused for bandwidth says so: on the HardSID's row, or under "No audio device" in the Output panel |
+| 2 | **Add device**, once for each unit | Both are offered, each with its USB port ("HardSID 4U, USB 1-8"); each entry keeps its port |
+| 3 | Name the SIDs of each unit (Edit), and calibrate each unit (**Measure**, 3 min each) | A figure for each; they differ by unit and by system (one 4U: −17 ppm on Windows, −46 on Linux, the same machine) |
+| 4 | Tick both. Set some tunes to the second unit's SIDs (the SID menu on a tune or a playlist entry), or a kind of tune to them (SID Chips' defaults) | The second entry reads "Standing by" until a tune for it starts |
+| 5 | Play a playlist that alternates between tunes for each unit, with song lengths, for an hour | Each tune on its unit; a switch takes about 0.1 s at a tune's start; no underruns or late writes in the log after each tune's first moment; no "took nothing" restart |
+| 6 | The status bar's SID switch while a tune plays: a socket of the other unit | The tune moves to that unit and stays there |
+| 7 | Mid-tune: switch the playing unit off, then on | Not connected, with the notice; the tune joins again when it's back |
+| 8 | Quit flipSID while a tune plays | Both units silent |
+
+The log (`%APPDATA%\flipSID\logs\flipsid.log` on Windows,
+`~/Library/Application Support/flipSID/logs/flipsid.log` on macOS) has a `sid out: playing:`
+line every 5 s: `late` and `underruns` should stay as they were after each tune's start, and
+`busy` should grow slowly at most.
+
+### On the night
+
+- Turn off system sleep and the screen saver's lock (flipSID doesn't hold the system awake
+  on Windows yet, #361).
+- Keep the units on the same ports as in the run before: an entry is its unit by port.
+- Play through this computer off, if only the HardSIDs are to be heard: no sound card can
+  then hold the units up, and none is refused bandwidth.
+- If a unit goes quiet: pause and play first (it aborts and starts the unit's queue again),
+  then its power switch.
+
 ## Correct playback: what we found
 
 The reference for "why does it play right, and how do we know". Measured on the user's

@@ -13,12 +13,20 @@
 
 #pragma once
 
+#include <flipsid/hardsid/transport.h>
 #include <flipsid/sidout/sid_out_service.h>
 
+#include <functional>
 #include <memory>
+#include <string>
 
 namespace flipsid::hardsid {
 
 std::unique_ptr<sidout::DeviceProvider> makeHardSidProvider();
+
+// The same over another host, made by `makeHost` at start() in place of createUsbHost():
+// for the tests, with units of their own (two 4Us, one of them refused by the system).
+using UsbHostFactory = std::function<std::unique_ptr<UsbHost>(std::string& error)>;
+std::unique_ptr<sidout::DeviceProvider> makeHardSidProvider(UsbHostFactory makeHost);
 
 } // namespace flipsid::hardsid
