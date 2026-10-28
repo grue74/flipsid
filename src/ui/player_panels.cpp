@@ -1639,6 +1639,11 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                       static_cast<int>(output.backend.size()), output.backend.data(),
                       output.sampleRate, output.channels, output.channels == 1 ? "" : "s");
         textDim(line);
+        if (output.deviceChannels > output.channels) {
+            itemTooltip("The device has " + std::to_string(output.deviceChannels) +
+                        " outputs: flipSID plays on the first " + std::to_string(output.channels) +
+                        ", and the rest are silent.");
+        }
         if (output.deviceSampleRate != 0 && output.deviceSampleRate != output.sampleRate) {
             std::snprintf(line, sizeof(line), "The device runs at %u Hz; miniaudio converts%s",
                           output.deviceSampleRate,

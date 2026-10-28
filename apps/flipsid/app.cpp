@@ -2178,6 +2178,7 @@ ui::OutputView App::outputView() const
     view.deviceSampleRate = activeDevice_.deviceSampleRate;
     view.rateChangePending = ratePolicy_.pending();
     view.channels = output_ ? output_->channels() : 0;
+    view.deviceChannels = activeDevice_.deviceChannels;
     view.latencyMs = view.sampleRate != 0 ? activeDevice_.latencyFrames * 1000 / view.sampleRate : 0;
     view.bufferMs = outputParams_.bufferMs;
     view.silent = outputSilent_;

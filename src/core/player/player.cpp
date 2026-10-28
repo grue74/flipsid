@@ -9,6 +9,7 @@
 #include <flipsid/log/log.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <cstdint>
 #include <limits>
@@ -218,13 +219,18 @@ bool Player::openOutput(const AudioOutput::OpenParams& params)
     if (ok) {
         const AudioOutput::ActiveDevice device = output.activeDevice();
         const std::uint32_t rate = output.sampleRate();
+        // The device's own channel count when it isn't ours: miniaudio maps ours onto it.
+        char deviceChannels[48] = "";
+        if (device.deviceChannels != 0 && device.deviceChannels != output.channels()) {
+            std::snprintf(deviceChannels, sizeof(deviceChannels), " (the device has %u)", device.deviceChannels);
+        }
         if (device.deviceSampleRate == rate) {
-            logInfo("Audio output: %s (%s), %u Hz (the device's own rate), %u channels",
-                    device.name.c_str(), device.backend.c_str(), rate, output.channels());
+            logInfo("Audio output: %s (%s), %u Hz (the device's own rate), %u channels%s",
+                    device.name.c_str(), device.backend.c_str(), rate, output.channels(), deviceChannels);
         } else {
-            logInfo("Audio output: %s (%s), %u Hz, %u channels; the device runs at %u Hz, "
+            logInfo("Audio output: %s (%s), %u Hz, %u channels%s; the device runs at %u Hz, "
                     "miniaudio converts%s",
-                    device.name.c_str(), device.backend.c_str(), rate, output.channels(),
+                    device.name.c_str(), device.backend.c_str(), rate, output.channels(), deviceChannels,
                     device.deviceSampleRate,
                     params.sampleRate == 0 ? " (the engines can't render at the device's rate)"
                                            : "");

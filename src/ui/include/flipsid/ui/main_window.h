@@ -56,6 +56,7 @@ struct OutputView {
     std::uint32_t deviceSampleRate = 0;       // what the device runs at (miniaudio converts)
     bool rateChangePending = false;           // moving to deviceSampleRate at the next transition
     std::uint32_t channels = 0;
+    std::uint32_t deviceChannels = 0;         // the device's own; ours go to its first ones
     std::uint32_t latencyMs = 0;              // the device's own buffering
     std::uint32_t bufferMs = 0;               // the ring the player renders into
     std::string_view error;                   // why no real device is open

@@ -114,6 +114,18 @@ recording feature (§8) will need.
   explicitly, and so does the app: the next bullet). A reopen with the same
   rate, channels and ring size keeps the ring, so switching devices keeps the buffered
   audio (reopen 55–75 ms, 0 underruns, measured on macOS).
+- **Devices with more outputs than we send** (#429, user report 2026-10-28): a MOTU M4
+  (4 outputs) on macOS played every tune on outputs 1–3. miniaudio opened the device's
+  4-channel stream and mapped our stereo onto it with its default rectangular mix: its
+  default 4-channel map is FL, FR, FC, BC, so (L+R) went to the front centre, output 3.
+  Since 0.2.3 the device is opened with `ma_channel_mix_mode_simple`: stereo on the first
+  two outputs, silence on the rest, mono still on both. The log and the Output panel's
+  tooltip give the device's own count when it differs ("2 channels (the device has 4)").
+  Multi-SID tunes are unaffected: the engines mix them to our 2 channels first (the
+  Output panel's stereo mix). Windows and Linux had the same risk; not tried there.
+  - *Future* (#430) **[PROPOSED]**: look further into miniaudio's channel mapping and
+    maybe offer it in Settings: which outputs get the stereo pair (e.g. 3–4 of an
+    interface), the mix mode, or a multi-SID tune's SIDs on outputs of their own.
 - **The null device** (#297, built 2026-10-11) **[PROPOSED]**: `OpenParams::nullDevice`
   opens miniaudio's null device from an output on the real backends. It takes the
   ring's audio in real time and plays nothing, so the player keeps its clock. The app

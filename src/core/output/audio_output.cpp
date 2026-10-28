@@ -382,6 +382,11 @@ bool AudioOutput::open(const OpenParams& params)
     config.playback.format = ma_format_f32;
     config.playback.channels = params.channels;
     config.playback.shareMode = ma_share_mode_shared;
+    // On a device with more channels than we send (a 4-output interface), miniaudio maps
+    // its extra ones by position: the default rectangular mix put (L+R) on a MOTU M4's
+    // third output, as a front centre (#429). Simple puts stereo on the first two and
+    // silence on the rest, as other players do; mono still goes to both.
+    config.playback.channelMixMode = ma_channel_mix_mode_simple;
     // The null device runs at whatever it's asked for, and at miniaudio's default for 0.
     config.sampleRate =
         params.nullDevice && params.sampleRate == 0 ? params.fallbackRate : params.sampleRate;
