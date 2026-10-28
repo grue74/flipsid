@@ -23,6 +23,9 @@
 //    fader the user moves between songs isn't overwritten when nothing faded.
 //  - test(): asks for the fader's level and reports it (or why not) through
 //    takeTestResults(), for the Output tab's Test button.
+//  - Every 0.5 s (not during a fade) the fader and the mute are read, for states(): the
+//    row shows the fader where the mixer has it, and the status bar a muted channel.
+//  - A manual mixer (MixerConfig::manual) is the user's: no fades, no restores.
 
 #pragma once
 
@@ -47,6 +50,16 @@ struct TestResult {
     std::string text;             // "Channel 3 is at -5.0 dB", or why it couldn't be read
 };
 
+// What a mixer's channel is at, as last read (every 0.5 s) or set, for its row.
+struct MixerState {
+    std::string id;
+    bool reachable = false;       // the last read was answered
+    std::optional<float> faderDb; // -inf: all the way down
+    std::optional<bool> muted;
+    bool fading = false;          // a fade of ours is moving the fader
+    bool operator==(const MixerState&) const = default;
+};
+
 class MixerController {
 public:
     // onResult is called on the controller's thread when a test result is in, to wake the
@@ -64,6 +77,12 @@ public:
     void songStarted();
     void test(std::string id);
     std::vector<TestResult> takeTestResults();
+    // The user's: the fader (a manual mixer's) and the mute (any mixer's; flipSID never
+    // mutes or unmutes by itself).
+    void setFader(std::string id, float db);
+    void setMuted(std::string id, bool muted);
+    // Each mixer's state; onResult is called when one changes.
+    std::vector<MixerState> states() const;
 
     // Whether any mixer is active: the player then waits for a fade even when the
     // emulated sound doesn't fade.

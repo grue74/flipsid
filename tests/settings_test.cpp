@@ -186,7 +186,7 @@ TEST_CASE("settings: mixers (#432)")
         {.id = "m1x00001", .name = "FOH", .kind = "xair", .active = true, .host = "192.168.1.20",
          .port = 0, .channel = 3, .levelDb = std::nullopt},
         {.id = "m1x00002", .name = "Stage", .kind = "xair", .active = false, .host = "10.0.0.5",
-         .port = 10025, .channel = 12, .levelDb = -5.5f},
+         .port = 10025, .channel = 12, .levelDb = -5.5f, .manual = true},
     };
     const std::string text = serializeSettings(s);
     for (const char* member : {"\"mixers\": {", "\"kind\": \"xair\"", "\"levelDb\": null",

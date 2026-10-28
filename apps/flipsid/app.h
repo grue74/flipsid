@@ -636,6 +636,7 @@ private:
     std::optional<FadeKey> mixerFaded_;       // the fade the mixers were told about
     std::map<std::string, mixer::TestResult> mixerTests_; // the last Test per mixer id
     mutable std::vector<ui::OutputView::MixerTest> mixerTestViews_; // for the view
+    mutable std::vector<ui::OutputView::MixerState> mixerStateViews_;
     std::vector<ultimate::DeviceStatus> ultimateStatus_; // as of the last updateUltimate()
     std::unique_ptr<sidout::SidOutService> sidOut_;
     bool sidOutActive_ = false;

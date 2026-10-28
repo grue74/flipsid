@@ -27,6 +27,11 @@ constexpr Ms stepInterval(25);
 constexpr Ms queryTimeout(300);
 // A console that's off isn't tried again for every step of a fade.
 constexpr Ms reconnectInterval(2000);
+// The row's fader and mute follow the mixer this often. Each read waits at most
+// pollTimeout, so a fade asked for meanwhile starts that much late at worst (its time
+// runs from the call: only its first steps are skipped).
+constexpr Ms pollInterval(500);
+constexpr Ms pollTimeout(100);
 
 } // namespace
 
@@ -48,11 +53,13 @@ std::string describe(const MixerConfig& mixer)
 
 struct MixerController::Impl {
     struct Command {
-        enum class Kind { Configure, Fade, SongStarted, Test } kind = Kind::Fade;
+        enum class Kind { Configure, Fade, SongStarted, Test, SetFader, SetMuted } kind = Kind::Fade;
         std::vector<MixerConfig> mixers;
         Ms duration{0};
         Clock::time_point at;
         std::string id;
+        float db = 0.0f;   // SetFader
+        bool muted = false; // SetMuted
     };
 
     struct Ramp {
@@ -71,7 +78,9 @@ struct MixerController::Impl {
         std::optional<Ramp> ramp;
         float currentDb = 0.0f; // the last level sent while lowering
         Clock::time_point nextStep;
+        Clock::time_point nextPoll;
         std::string lastError; // logged once until something works again
+        MixerState state;      // as published
     };
 
     std::function<void()> onResult;
@@ -80,6 +89,7 @@ struct MixerController::Impl {
     std::vector<Command> commands;
     std::vector<MixerConfig> configs; // for anyActive()
     std::vector<TestResult> results;
+    std::vector<MixerState> published;
     bool quit = false;
     std::thread thread;
 
@@ -102,9 +112,12 @@ struct MixerController::Impl {
     void songStarted();
     void test(const std::string& id);
     void step(Mixer& m, Clock::time_point now);
+    void poll(Mixer& m, Clock::time_point now);
+    void publish();
 
     bool connect(Mixer& m, std::string& error);
-    std::optional<float> queryLevel(Mixer& m, std::string& error);
+    std::optional<OscReply> query(Mixer& m, const std::string& address, Ms timeout, std::string& error);
+    std::optional<float> queryLevel(Mixer& m, std::string& error, Ms timeout = queryTimeout);
     bool setLevel(Mixer& m, float db, std::string& error);
     void fail(Mixer& m, const std::string& what, const std::string& error);
 };
@@ -119,6 +132,8 @@ void MixerController::Impl::run()
             for (const Mixer& m : mixers) {
                 if (m.ramp) {
                     next = next ? std::min(*next, m.nextStep) : m.nextStep;
+                } else if (m.config.active) {
+                    next = next ? std::min(*next, m.nextPoll) : m.nextPoll;
                 }
             }
             const auto ready = [this] { return quit || !commands.empty(); };
@@ -141,8 +156,11 @@ void MixerController::Impl::run()
             for (Mixer& m : mixers) {
                 if (m.ramp && now >= m.nextStep) {
                     step(m, now);
+                } else if (!m.ramp && m.config.active && now >= m.nextPoll) {
+                    poll(m, now);
                 }
             }
+            publish();
         } catch (const std::exception& e) {
             logError("mixer: %s", e.what());
         }
@@ -164,6 +182,31 @@ void MixerController::Impl::apply(Command& command)
     case Command::Kind::Test:
         test(command.id);
         break;
+    case Command::Kind::SetFader:
+    case Command::Kind::SetMuted:
+        for (Mixer& m : mixers) {
+            if (m.config.id != command.id) {
+                continue;
+            }
+            std::string error;
+            if (command.kind == Command::Kind::SetFader) {
+                m.ramp.reset();
+                if (setLevel(m, command.db, error)) {
+                    m.state.faderDb = command.db;
+                } else {
+                    fail(m, "can't move the fader", error);
+                }
+            } else {
+                const std::string address = xairMuteAddress(m.config.channel);
+                if (connect(m, error) && m.udp.send(oscMessage(address, std::int32_t{command.muted ? 0 : 1}), error)) {
+                    m.state.muted = command.muted;
+                    logInfo("%s: %s by the user", describe(m.config).c_str(), command.muted ? "muted" : "unmuted");
+                } else {
+                    fail(m, "can't mute or unmute", error);
+                }
+            }
+        }
+        break;
     }
 }
 
@@ -184,10 +227,20 @@ void MixerController::Impl::configure(std::vector<MixerConfig> list)
             if (kept.config.levelDb != config.levelDb && config.levelDb && kept.lowered) {
                 kept.restoreDb = config.levelDb; // the new fixed level is where it goes back to
             }
+            if (kept.config.manual != config.manual) {
+                // Either way, what a fade remembered is gone: the user's fader is where the
+                // next fade starts (and, for the mixer's own level, goes back to).
+                kept.ramp.reset();
+                kept.lowered = false;
+                kept.restoreDb.reset();
+                kept.state.fading = false;
+                logInfo("%s: %s control", describe(config).c_str(), config.manual ? "manual" : "automatic");
+            }
             kept.config = std::move(config);
             next.push_back(std::move(kept));
         } else {
             Mixer added;
+            added.state.id = config.id;
             added.config = std::move(config);
             next.push_back(std::move(added));
         }
@@ -199,7 +252,7 @@ void MixerController::Impl::fade(Clock::time_point at, Ms duration)
 {
     const double totalMs = static_cast<double>(std::max<std::int64_t>(duration.count(), 1));
     for (Mixer& m : mixers) {
-        if (!m.config.active) {
+        if (!m.config.active || m.config.manual) {
             continue;
         }
         if (m.ramp) {
@@ -226,6 +279,7 @@ void MixerController::Impl::fade(Clock::time_point at, Ms duration)
         m.currentDb = from;
         m.ramp = Ramp{at, totalMs, from};
         m.nextStep = Clock::now();
+        m.state.fading = true;
         logInfo("%s: fading out from %s over %.1f s", describe(m.config).c_str(), formatDb(from).c_str(),
                 totalMs / 1000.0);
     }
@@ -240,6 +294,7 @@ void MixerController::Impl::step(Mixer& m, Clock::time_point now)
     std::string error;
     if (setLevel(m, db, error)) {
         m.currentDb = db;
+        m.state.faderDb = db;
         m.lastError.clear();
     } else {
         fail(m, "can't move the fader", error);
@@ -247,6 +302,9 @@ void MixerController::Impl::step(Mixer& m, Clock::time_point now)
     if (remaining <= 0.0) {
         m.ramp.reset();
         m.currentDb = minusInfinityDb;
+        m.state.faderDb = minusInfinityDb;
+        m.state.fading = false;
+        m.nextPoll = now + pollInterval;
         return;
     }
     m.nextStep = now + stepInterval;
@@ -255,13 +313,15 @@ void MixerController::Impl::step(Mixer& m, Clock::time_point now)
 void MixerController::Impl::songStarted()
 {
     for (Mixer& m : mixers) {
-        if (!m.lowered) {
+        if (!m.lowered || m.config.manual) {
             continue;
         }
         m.ramp.reset();
+        m.state.fading = false;
         const float level = m.restoreDb.value_or(0.0f);
         std::string error;
         if (setLevel(m, level, error)) {
+            m.state.faderDb = level;
             m.lowered = false;
             m.lastError.clear();
             logInfo("%s: back to %s", describe(m.config).c_str(), formatDb(level).c_str());
@@ -318,33 +378,82 @@ bool MixerController::Impl::connect(Mixer& m, std::string& error)
     return m.udp.connect(m.config.host, m.config.effectivePort(), error);
 }
 
-std::optional<float> MixerController::Impl::queryLevel(Mixer& m, std::string& error)
+std::optional<OscReply> MixerController::Impl::query(Mixer& m, const std::string& address, Ms timeout,
+                                                     std::string& error)
 {
     if (!connect(m, error)) {
         return std::nullopt;
     }
-    const auto deadline = Clock::now() + queryTimeout;
+    const auto deadline = Clock::now() + timeout;
     const auto left = [&] {
         return std::max(std::chrono::duration_cast<Ms>(deadline - Clock::now()), Ms(0));
     };
-    const std::uint32_t channel = m.config.channel;
     while (m.udp.receive(Ms(0))) {
+        // Late answers to an earlier read aren't this one's.
     }
-    const std::string address = xairFaderAddress(channel);
     if (!m.udp.send(oscMessage(address), error)) {
         return std::nullopt;
     }
     while (const auto packet = m.udp.receive(left())) {
-        const auto reply = parseOsc(*packet);
-        if (!reply) {
-            continue;
-        }
-        if (reply->address == address && reply->f) {
-            return xairFaderToDb(*reply->f);
+        auto reply = parseOsc(*packet);
+        if (reply && reply->address == address && (reply->f || reply->i)) {
+            return reply;
         }
     }
-    error = "no answer within " + std::to_string(queryTimeout.count()) + " ms";
+    error = "no answer within " + std::to_string(timeout.count()) + " ms";
     return std::nullopt;
+}
+
+std::optional<float> MixerController::Impl::queryLevel(Mixer& m, std::string& error, Ms timeout)
+{
+    const auto reply = query(m, xairFaderAddress(m.config.channel), timeout, error);
+    if (!reply || !reply->f) {
+        if (reply) {
+            error = "the mixer's answer had no level";
+        }
+        return std::nullopt;
+    }
+    return xairFaderToDb(*reply->f);
+}
+
+void MixerController::Impl::poll(Mixer& m, Clock::time_point now)
+{
+    m.nextPoll = now + pollInterval;
+    std::string error;
+    const auto level = queryLevel(m, error, pollTimeout);
+    m.state.reachable = level.has_value();
+    if (!level) {
+        return; // not logged: a mixer that's off would fill the log
+    }
+    m.state.faderDb = *level;
+    if (const auto on = query(m, xairMuteAddress(m.config.channel), pollTimeout, error)) {
+        if (on->i) {
+            m.state.muted = *on->i == 0;
+        } else if (on->f) {
+            m.state.muted = *on->f < 0.5f;
+        }
+    }
+}
+
+void MixerController::Impl::publish()
+{
+    std::vector<MixerState> now;
+    now.reserve(mixers.size());
+    for (Mixer& m : mixers) {
+        m.state.id = m.config.id;
+        now.push_back(m.state);
+    }
+    bool changed = false;
+    {
+        std::lock_guard lock(mutex);
+        changed = now != published;
+        if (changed) {
+            published = std::move(now);
+        }
+    }
+    if (changed && onResult) {
+        onResult();
+    }
 }
 
 bool MixerController::Impl::setLevel(Mixer& m, float db, std::string& error)
@@ -415,6 +524,30 @@ void MixerController::test(std::string id)
     command.kind = Impl::Command::Kind::Test;
     command.id = std::move(id);
     impl_->push(std::move(command));
+}
+
+void MixerController::setFader(std::string id, float db)
+{
+    Impl::Command command;
+    command.kind = Impl::Command::Kind::SetFader;
+    command.id = std::move(id);
+    command.db = db;
+    impl_->push(std::move(command));
+}
+
+void MixerController::setMuted(std::string id, bool muted)
+{
+    Impl::Command command;
+    command.kind = Impl::Command::Kind::SetMuted;
+    command.id = std::move(id);
+    command.muted = muted;
+    impl_->push(std::move(command));
+}
+
+std::vector<MixerState> MixerController::states() const
+{
+    std::lock_guard lock(impl_->mutex);
+    return impl_->published;
 }
 
 std::vector<TestResult> MixerController::takeTestResults()

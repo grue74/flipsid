@@ -7577,6 +7577,20 @@ channel. Built as a best guess, **not yet tried on a real mixer**.
   text RCP over TCP 49280, or the "yosc" OSC it documents only for the DM3, DM7 and RIVAGE
   PM) was built as a guess and **dropped** before it was tried (user decision 2026-10-28:
   the event uses an X Air). `MixerKind` stays, for another kind later.
+- **The row** (user design 2026-10-28): under the entry's facts, **Manual control**, the
+  channel's **fader** and its **Mute**:
+  - The fader shows where the mixer has it, read every 0.5 s (`/ch/NN/mix/fader` and
+    `/ch/NN/mix/on`, 100 ms each; skipped during a fade, whose steps it shows instead,
+    with ", fading"). "not answering" when the mixer doesn't.
+  - **Automatic** (the default): flipSID fades it with the tunes; the fader is shown,
+    greyed. **Manual** (`mixers.devices[].manual`): the user sets it, on the row or the
+    mixer, and flipSID doesn't fade or restore it, while the entry stays active. The
+    player then doesn't time fades for it (`App::mixerFades()` counts automatic ones).
+    Switching either way forgets a fade's stored level, so with "back to its own level"
+    the level the user left is the next fade's start and its way back.
+  - **Mute** is the user's alone: flipSID never mutes or unmutes by itself. While an
+    active mixer's channel is muted, the status bar says "<name> muted" in red; a click
+    shows the Output panel.
 - **When**: the app follows the snapshot (`fadeStartMs`, `fadeMs`, `changeFade`, §4.3) by
   the heard position (`app_mixer.cpp`): when it reaches the fade, the mixers ramp over
   what's left of it with the player's square law (`fadeLevelDb()`), an update every 25 ms,

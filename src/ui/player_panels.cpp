@@ -7,6 +7,7 @@
 #include "widgets.h"
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/mixer/protocol.h>
 #include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
 #include <flipsid/profiles/profile_store.h>
@@ -3120,6 +3121,62 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
             textIn(test.ok ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : widgets::errorColor(), test.text);
         }
     }
+    // The channel as the mixer has it (read every 0.5 s): its fader, which moves with a
+    // fade, and its mute. Manual control gives the fader to the user; the mute is always
+    // theirs (user design 2026-10-28).
+    const OutputView::MixerState* state = nullptr;
+    for (const OutputView::MixerState& s : output.mixerStates) {
+        if (s.id == settings.id) {
+            state = &s;
+        }
+    }
+    const bool reachable = settings.active && state != nullptr && state->reachable;
+    bool manual = settings.manual;
+    if (ImGui::Checkbox("Manual control", &manual)) {
+        std::vector<MixerSettings> mixers = mixersOf(output);
+        mixers[index].manual = manual;
+        commands.mixers = std::move(mixers);
+    }
+    itemTooltip(manual ? "You set the fader, here or on the mixer, and flipSID doesn't fade it. Click to "
+                         "let flipSID fade it with the tunes again."
+                       : "flipSID fades the fader with the tunes and puts it back for the next song. Click "
+                         "to set it yourself instead.");
+    ImGui::SameLine();
+    float fader = state != nullptr && state->faderDb ? mixer::xairDbToFader(*state->faderDb) : 0.0f;
+    char faderText[48];
+    if (state != nullptr && state->faderDb && std::isinf(*state->faderDb)) {
+        std::snprintf(faderText, sizeof(faderText), "-inf dB%s", state->fading ? ", fading" : "");
+    } else if (state != nullptr && state->faderDb) {
+        std::snprintf(faderText, sizeof(faderText), "%.1f dB%s", static_cast<double>(*state->faderDb),
+                      state->fading ? ", fading" : "");
+    } else {
+        std::snprintf(faderText, sizeof(faderText), "%s", settings.active ? "not answering" : "off");
+    }
+    ImGui::BeginDisabled(!(manual && reachable));
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+    if (ImGui::SliderFloat("##fader", &fader, 0.0f, 1.0f, faderText, ImGuiSliderFlags_NoRoundToFormat)) {
+        commands.mixerFader = Commands::MixerFader{settings.id, mixer::xairFaderToDb(fader)};
+    }
+    ImGui::EndDisabled();
+    itemTooltip(!reachable ? "The mixer doesn't answer: is it on, at this address, on this network?"
+                : manual   ? "The channel's fader on the mixer. Ctrl+click (Cmd+click) to type a value."
+                           : "The channel's fader on the mixer, moving with flipSID's fades. Tick Manual "
+                             "control to set it here.");
+    ImGui::SameLine();
+    const bool muted = state != nullptr && state->muted && *state->muted;
+    ImGui::BeginDisabled(!reachable);
+    if (muted) {
+        ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+    }
+    if (ImGui::SmallButton(muted ? "Muted###mute" : "Mute###mute")) {
+        commands.mixerMuted = Commands::MixerMuted{settings.id, !muted};
+    }
+    if (muted) {
+        ImGui::PopStyleColor();
+    }
+    ImGui::EndDisabled();
+    itemTooltip(muted ? "The channel is muted on the mixer. Click to unmute it."
+                      : "Mute the channel on the mixer. flipSID never mutes or unmutes it by itself.");
     if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
         mixerEdit_ = settings;
         mixerEditIsNew_ = false;

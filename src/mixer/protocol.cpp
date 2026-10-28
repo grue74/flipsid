@@ -183,6 +183,13 @@ std::optional<OscReply> parseOsc(std::string_view packet)
     return reply;
 }
 
+std::string xairMuteAddress(std::uint32_t channel)
+{
+    char address[32];
+    std::snprintf(address, sizeof(address), "/ch/%02u/mix/on", static_cast<unsigned>(channel));
+    return address;
+}
+
 std::string xairFaderAddress(std::uint32_t channel)
 {
     char text[32];

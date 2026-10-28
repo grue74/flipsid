@@ -148,6 +148,15 @@ struct OutputView {
         std::string text;
     };
     std::span<const MixerTest> mixerTests;
+    // Where each mixer's channel is (mixer::MixerState), read every 0.5 s.
+    struct MixerState {
+        std::string id;
+        bool reachable = false;
+        std::optional<float> faderDb;
+        std::optional<bool> muted;
+        bool fading = false;
+    };
+    std::span<const MixerState> mixerStates;
     // The SID collection (#315): the SIDs that aren't fitted; the fitted ones are in the
     // entries' sockets.
     std::span<const UsbSidSpare> usbSidSpares;
@@ -285,6 +294,16 @@ struct Commands {
     std::optional<std::string> checkUltimate; // GET /v1/info on this device (by id)
     std::optional<std::vector<MixerSettings>> mixers; // the new list (#432); a new one has no id
     std::optional<std::string> testMixer;             // read this mixer's fader level (by id)
+    struct MixerFader {
+        std::string id;
+        float db = 0.0f;
+    };
+    std::optional<MixerFader> mixerFader; // a manual mixer's fader, moved on its row
+    struct MixerMuted {
+        std::string id;
+        bool muted = false;
+    };
+    std::optional<MixerMuted> mixerMuted; // its Mute button (the user's only)
     // The USB SID devices after an edit, likewise; a new one has no id yet.
     std::optional<std::vector<UsbSidDeviceSettings>> usbSidDevices;
     std::optional<std::string> checkUsbSid;   // a status read of this entry's unit (by id)

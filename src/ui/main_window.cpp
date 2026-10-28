@@ -1208,6 +1208,28 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
             ImGui::SetItemTooltip("The volume, set in the Output panel");
         }
 
+        // An active mixer's channel muted (its Mute is the user's alone, so flipSID only says
+        // so): the real SIDs behind it are silent.
+        for (const MixerSettings& mixer : output.mixers) {
+            const bool muted = mixer.active && std::ranges::any_of(output.mixerStates, [&](const auto& state) {
+                return state.id == mixer.id && state.muted && *state.muted;
+            });
+            if (!muted) {
+                continue;
+            }
+            statusSeparator();
+            const std::string text = (mixer.name.empty() ? std::string("Mixer") : mixer.name) + " muted";
+            ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+            if (ImGui::Selectable((text + "###mixerMuted" + mixer.id).c_str(), false, ImGuiSelectableFlags_None,
+                                  ImGui::CalcTextSize(text.c_str()))) {
+                focusOutput_ = true;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("Channel %u is muted on the mixer, so what comes in on it is silent. Click "
+                                  "for the Output panel, where its Mute button unmutes it.",
+                                  mixer.channel);
+        }
+
         drawStatusOutputs(player, output, profiles, commands);
 
         // A new HVSC release, or the update that runs (DESIGN §8.1): before the figures,

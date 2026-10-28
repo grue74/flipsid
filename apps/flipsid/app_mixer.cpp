@@ -33,6 +33,7 @@ mixer::MixerConfig mixerConfig(const MixerSettings& settings)
     config.port = settings.port;
     config.channel = settings.channel;
     config.levelDb = settings.levelDb;
+    config.manual = settings.manual;
     return config;
 }
 
@@ -72,6 +73,12 @@ void App::applyMixerCommands(const ui::Commands& c)
         settingsChanged();
         scheduler_.requestFrame();
     }
+    if (c.mixerFader && mixers_) {
+        mixers_->setFader(c.mixerFader->id, c.mixerFader->db);
+    }
+    if (c.mixerMuted && mixers_) {
+        mixers_->setMuted(c.mixerMuted->id, c.mixerMuted->muted);
+    }
     if (c.testMixer) {
         applyMixers(); // made on the first mixer
         if (mixers_) {
@@ -89,11 +96,20 @@ void App::fillMixerView(ui::OutputView& view) const
         mixerTestViews_.push_back({id, result.ok, result.text});
     }
     view.mixerTests = mixerTestViews_;
+    mixerStateViews_.clear();
+    if (mixers_) {
+        for (const mixer::MixerState& state : mixers_->states()) {
+            mixerStateViews_.push_back({state.id, state.reachable, state.faderDb, state.muted, state.fading});
+        }
+    }
+    view.mixerStates = mixerStateViews_;
 }
 
 bool App::mixerFades() const
 {
-    return std::ranges::any_of(settings_.mixers, [](const MixerSettings& m) { return m.active && !m.host.empty(); });
+    // A manual one is the user's to move.
+    return std::ranges::any_of(settings_.mixers,
+                               [](const MixerSettings& m) { return m.active && !m.manual && !m.host.empty(); });
 }
 
 void App::applyMixers()

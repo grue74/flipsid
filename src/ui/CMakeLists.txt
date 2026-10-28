@@ -53,6 +53,8 @@ target_link_libraries(flipsid_ui PUBLIC flipsid::library)
 target_link_libraries(flipsid_ui PUBLIC flipsid::profiles)
 # Liked Songs: the Browser's folder and the hearts.
 target_link_libraries(flipsid_ui PUBLIC flipsid::playlist)
+# A mixer row's fader, by the mixer's own fader law (#432).
+target_link_libraries(flipsid_ui PRIVATE flipsid::mixer)
 
 # About 106 KB of font data in the binary (DESIGN §5.5).
 set(fontDir "${PROJECT_SOURCE_DIR}/assets/fonts")

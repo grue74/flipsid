@@ -28,7 +28,8 @@ struct QuietLog {
     ~QuietLog() { log::setStderrEcho(true); }
 };
 
-// Answers fader queries with `fader` and records every fader it's sent.
+// Answers fader queries with its fader (`fader` at first, then what it's sent) and records
+// every fader it's sent; answers and takes the mute (/mix/on) too.
 class FakeXAir {
 public:
     explicit FakeXAir(float fader, bool answers = true) : fader_(fader), answers_(answers)
@@ -54,6 +55,8 @@ public:
         return sets_;
     }
     int queries() const { return queries_; }
+    bool muted() const { return muted_; }
+    int muteSets() const { return muteSets_; }
     // Waits until a set matches, or a second has passed.
     bool waitFor(const std::function<bool(const std::vector<Set>&)>& done)
     {
@@ -77,12 +80,22 @@ private:
                 continue;
             }
             const auto message = parseOsc(*packet);
+            if (message && message->address == "/ch/03/mix/on") {
+                if (message->i) {
+                    muted_ = *message->i == 0;
+                    ++muteSets_;
+                } else if (answers_) {
+                    socket_.sendTo(oscMessage("/ch/03/mix/on", std::int32_t{muted_ ? 0 : 1}), from);
+                }
+                continue;
+            }
             if (!message || message->address != "/ch/03/mix/fader") {
                 continue;
             }
             if (message->f) {
                 std::lock_guard lock(mutex_);
                 sets_.push_back({Clock::now(), *message->f});
+                fader_ = *message->f; // as a mixer would, it answers what it was set to
             } else {
                 ++queries_;
                 if (answers_) {
@@ -93,10 +106,12 @@ private:
     }
 
     net::UdpSocket socket_;
-    float fader_;
+    std::atomic<float> fader_;
     bool answers_;
     std::atomic<bool> stop_{false};
     std::atomic<int> queries_{0};
+    std::atomic<bool> muted_{false};
+    std::atomic<int> muteSets_{0};
     std::mutex mutex_;
     std::vector<Set> sets_;
     std::thread thread_;
@@ -132,7 +147,7 @@ TEST_CASE("mixer controller: fades the X Air's fader out and back")
     controller.fadeOut(200ms);
     REQUIRE(fake.waitFor([](const auto& sets) { return !sets.empty() && sets.back().fader == 0.0f; }));
     const auto sets = fake.sets();
-    CHECK(fake.queries() == 1);
+    CHECK(fake.queries() >= 1); // the fade's, and the row's reads every 0.5 s
     CHECK(sets.size() >= 4);
     CHECK(sets.front().fader <= 0.5f);
     for (std::size_t i = 1; i < sets.size(); ++i) {
@@ -158,7 +173,8 @@ TEST_CASE("mixer controller: a fixed level isn't asked for; a silent mixer isn't
         controller.configure({config});
         controller.fadeOut(60ms);
         REQUIRE(fake.waitFor([](const auto& sets) { return !sets.empty() && sets.back().fader == 0.0f; }));
-        CHECK(fake.queries() == 0);
+        CHECK(fake.sets().front().fader <= 0.75f); // from the fixed level, not the mixer's 0.5
+        CHECK(fake.sets().front().fader > 0.6f);
         controller.songStarted();
         REQUIRE(fake.waitFor([](const auto& sets) { return sets.back().fader > 0.0f; }));
         CHECK(fake.sets().back().fader == doctest::Approx(0.75f));
@@ -169,9 +185,70 @@ TEST_CASE("mixer controller: a fixed level isn't asked for; a silent mixer isn't
         controller.configure({xair(fake.port())});
         controller.fadeOut(60ms);
         std::this_thread::sleep_for(500ms); // the 300 ms query timeout and the fade's time
-        CHECK(fake.queries() == 1);
+        CHECK(fake.queries() >= 1);
         CHECK(fake.sets().empty());
     }
+}
+
+// Waits up to a second for the controller's published state to satisfy `done`.
+bool waitForState(const MixerController& controller, const std::function<bool(const MixerState&)>& done)
+{
+    const auto deadline = Clock::now() + 1500ms;
+    while (Clock::now() < deadline) {
+        for (const MixerState& state : controller.states()) {
+            if (done(state)) {
+                return true;
+            }
+        }
+        std::this_thread::sleep_for(10ms);
+    }
+    return false;
+}
+
+TEST_CASE("mixer controller: the row's state, the user's fader and mute, and manual control")
+{
+    QuietLog quiet;
+    FakeXAir fake(0.5f); // -10 dB
+    MixerController controller;
+    MixerConfig config = xair(fake.port());
+    controller.configure({config});
+    // Read by itself: where the fader is, and that it isn't muted.
+    REQUIRE(waitForState(controller, [](const MixerState& s) {
+        return s.reachable && s.faderDb && s.muted && !*s.muted;
+    }));
+    CHECK(*controller.states().front().faderDb == doctest::Approx(-10.0f));
+
+    // The user's mute: sent as /mix/on 0, never touched by a fade.
+    controller.setMuted("m1", true);
+    REQUIRE(waitForState(controller, [](const MixerState& s) { return s.muted && *s.muted; }));
+    CHECK(fake.muted());
+    controller.fadeOut(60ms);
+    REQUIRE(fake.waitFor([](const auto& sets) { return !sets.empty() && sets.back().fader == 0.0f; }));
+    controller.songStarted();
+    REQUIRE(fake.waitFor([](const auto& sets) { return sets.back().fader > 0.0f; }));
+    CHECK(fake.muteSets() == 1);
+    CHECK(fake.muted());
+
+    // Manual: no fades; the user's fader goes to the mixer.
+    config.manual = true;
+    controller.configure({config});
+    const std::size_t before = fake.sets().size();
+    controller.fadeOut(60ms);
+    std::this_thread::sleep_for(200ms);
+    CHECK(fake.sets().size() == before);
+    controller.setFader("m1", 0.0f);
+    REQUIRE(fake.waitFor([](const auto& sets) { return sets.back().fader == doctest::Approx(0.75f); }));
+
+    // Back to automatic: the next fade starts from where the user left it (0 dB), and goes
+    // back there.
+    config.manual = false;
+    controller.configure({config});
+    std::this_thread::sleep_for(50ms);
+    controller.fadeOut(60ms);
+    REQUIRE(fake.waitFor([](const auto& sets) { return sets.back().fader == 0.0f; }));
+    controller.songStarted();
+    REQUIRE(fake.waitFor([](const auto& sets) { return sets.back().fader > 0.0f; }));
+    CHECK(fake.sets().back().fader == doctest::Approx(0.75f));
 }
 
 TEST_CASE("mixer controller: a test reports the fader's level")

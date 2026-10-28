@@ -47,6 +47,10 @@ struct MixerConfig {
     // The level the fader goes back to when the next song starts. nullopt: the level the
     // fader had just before the fade, read from the mixer, so the user's own setting stays.
     std::optional<float> levelDb;
+    // The user moves the fader (from flipSID or the mixer): no fades on it. Switching it
+    // either way forgets a fade's level to go back to, so with levelDb unset the level the
+    // user left is the next fade's start (user decision 2026-10-28).
+    bool manual = false;
 
     std::uint16_t effectivePort() const { return port != 0 ? port : defaultPort(kind); }
     bool operator==(const MixerConfig&) const = default;
@@ -75,6 +79,9 @@ struct OscReply {
 // nullopt for a packet that isn't a well-formed OSC message (a bundle, truncated).
 std::optional<OscReply> parseOsc(std::string_view packet);
 
+// "/ch/03/mix/on": an int, 1 on, 0 muted. flipSID never sets it by itself; the row's Mute
+// button does, and the status bar warns while it's muted.
+std::string xairMuteAddress(std::uint32_t channel);
 // "/ch/03/mix/fader".
 std::string xairFaderAddress(std::uint32_t channel);
 

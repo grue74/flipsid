@@ -93,6 +93,8 @@ struct MixerSettings {
     // The level the fader goes back to at the next song; nullopt: the one it had before
     // the fade, read from the mixer.
     std::optional<float> levelDb{};
+    // The user moves the fader (the row's, or the mixer's own): flipSID doesn't fade it.
+    bool manual = false;
 
     bool operator==(const MixerSettings&) const = default;
 };

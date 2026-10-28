@@ -174,6 +174,9 @@ void readMixers(const json::Reader& top, SettingsRead& read)
         if (const auto flag = reader.boolean("active")) {
             mixer.active = *flag;
         }
+        if (const auto flag = reader.boolean("manual")) {
+            mixer.manual = *flag;
+        }
         if (const auto text = reader.string("host")) {
             mixer.host = *text;
         }
@@ -886,6 +889,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
         writer.string("name", mixer.name);
         writer.string("kind", mixer.kind);
         writer.boolean("active", mixer.active);
+        writer.boolean("manual", mixer.manual);
         writer.string("host", mixer.host);
         writer.integer("port", mixer.port);
         writer.integer("channel", std::clamp<std::uint32_t>(mixer.channel, 1, 256));
