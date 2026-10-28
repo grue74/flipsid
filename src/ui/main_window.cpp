@@ -274,7 +274,9 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         if (search.options.browserFollowsPlayback) {
             commands.browserFollowsPlayback = search.options.browserFollowsPlayback;
         }
-        commands.redrawIn = search.redrawIn;
+        if (search.redrawIn) {
+            redrawWithin(commands, *search.redrawIn);
+        }
         commands.searchShown = std::move(search.shown);
     }
     // Last, so it shows what the Browser or Search selected in this frame.
@@ -409,6 +411,41 @@ void MainWindow::drawThemeMenu(Commands& commands)
     }
     ImGui::SetItemTooltip("Where your own themes go: a folder each, with its theme.json");
     ImGui::EndMenu();
+}
+
+void redrawWithin(Commands& commands, double seconds)
+{
+    commands.redrawIn = commands.redrawIn ? std::min(*commands.redrawIn, seconds) : seconds;
+}
+
+bool fadingNow(const PlayerSnapshot& player)
+{
+    return player.fadeMs >= 1000 && player.tuneHeard && player.positionMs >= player.fadeStartMs &&
+           player.positionMs < player.fadeStartMs + player.fadeMs;
+}
+
+std::string MainWindow::steadyText(SteadyText& steady, std::string now, const PlayerSnapshot& player,
+                                   Commands& commands)
+{
+    constexpr double grace = 0.4;
+    const bool transient = player.busy || player.activity == PlayerActivity::Loading ||
+                           (player.tune && !player.tuneHeard);
+    const double time = ImGui::GetTime();
+    if (!transient) {
+        steady.transientSince = -1.0;
+        steady.shown = now;
+        return now;
+    }
+    if (steady.transientSince < 0.0) {
+        steady.transientSince = time;
+    }
+    if (time - steady.transientSince < grace && !steady.shown.empty()) {
+        // The new text if it's still in between then.
+        redrawWithin(commands, grace - (time - steady.transientSince));
+        return steady.shown;
+    }
+    steady.shown = now;
+    return now;
 }
 
 void MainWindow::drawThemeBannerQuestion(Commands& commands)
@@ -1133,7 +1170,12 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
     if (ImGui::BeginViewportSideBar("##StatusBar", viewport, ImGuiDir_Down, height, flags) &&
         ImGui::BeginMenuBar()) {
         std::string state(stateName(player.state));
-        if (player.activity == PlayerActivity::Loading) {
+        if (fadingNow(player)) {
+            state = "Fading out";
+            if (player.state != PlayState::Playing) {
+                redrawWithin(commands, 0.1); // a Stop fades with nothing else drawing
+            }
+        } else if (player.activity == PlayerActivity::Loading) {
             state = "Loading\xE2\x80\xA6";
         } else if (player.activity == PlayerActivity::Seeking) {
             char text[64];
@@ -1144,6 +1186,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         } else if (player.switchingEngine) {
             state += ", switching engine\xE2\x80\xA6";
         }
+        state = steadyText(steadyState_, std::move(state), player, commands);
         ImGui::TextUnformatted(state.c_str());
 
         // Mute and volume last from one launch to the next, and their controls may be on a

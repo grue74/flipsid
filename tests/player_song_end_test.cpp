@@ -519,6 +519,54 @@ TEST_CASE("Player's change within the subtune's own fade goes on down from where
     CHECK(silentAt < rate * 2000 / 1000);
 }
 
+// Where `pattern` (a run of reference frames) first appears in `frames`, as a frame index.
+std::optional<std::size_t> findFrames(const std::vector<float>& frames, const std::vector<float>& pattern)
+{
+    if (pattern.empty() || frames.size() < pattern.size()) {
+        return std::nullopt;
+    }
+    for (std::size_t at = 0; at + pattern.size() <= frames.size(); at += 2) {
+        if (std::equal(pattern.begin(), pattern.end(), frames.begin() + static_cast<std::ptrdiff_t>(at))) {
+            return at / 2;
+        }
+    }
+    return std::nullopt;
+}
+
+TEST_CASE("Player's end fade after a new fade time and a seek back is the new one, at the end")
+{
+    // A user report (2026-10-28): the fade set to 2 s, then a seek to 15-20 s before the
+    // end gave a longer fade that started well before it.
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0, 48000 * 40);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid(1);
+    player.setEngineSettings(resid());
+    player.setSongEnd(endAfter(20000, 0, 3000));
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.state == PlayState::Playing && s.tuneHeard && s.positionMs > 1000;
+    }, patience));
+    const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
+    player.setSongEnd(endAfter(20000, 0, 2000));
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.fadeMs == 2000; }, patience));
+    CHECK(player.snapshot().fadeStartMs == 18000);
+    player.seek(4000);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.songsEnded == 1 && s.state == PlayState::Stopped && !s.busy;
+    }, patience));
+
+    // From the seek on, the subtune as it renders, faded over its last 2 s exactly.
+    const std::size_t endFrame = rate * 20;
+    const std::size_t seekFrame = rate * 4;
+    const auto expected = faded(referenceRender(data, resid(), 1, delay, endFrame), endFrame, rate * 2);
+    const auto frames = sink.frames();
+    const auto at = findFrames(frames, slice(expected, seekFrame, 64));
+    REQUIRE(at);
+    REQUIRE(frames.size() / 2 >= *at + (endFrame - seekFrame));
+    CHECK(firstDifference(slice(frames, *at, endFrame - seekFrame), slice(expected, seekFrame, endFrame - seekFrame)) == -1);
+}
+
 TEST_CASE("Player fades out before Stop; Play during the fade starts the subtune again")
 {
     Rig rig;

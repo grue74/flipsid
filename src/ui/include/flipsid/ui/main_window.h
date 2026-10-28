@@ -203,6 +203,14 @@ struct DefaultProfile {
 };
 
 // Requests from the UI that the app carries out after the frame.
+struct Commands;
+// Asks for a frame within `seconds`, keeping an earlier request.
+void redrawWithin(Commands& commands, double seconds);
+// A fade of a second or more being heard now (the snapshot's fadeStartMs and fadeMs): the
+// display and the status bar say so (user request 2026-10-28); a shorter one passes
+// unremarked.
+bool fadingNow(const PlayerSnapshot& player);
+
 struct Commands {
     bool openFile = false; // show the open-file dialog
     bool importPlaylist = false; // show the dialog for playlist files (.m3u) to import
@@ -661,6 +669,16 @@ private:
     bool themeBannerRemember_ = false;
     // The display's title line while it scrolls, and when it started (ImGui's time).
     std::string scrollingTitle_;
+    // A short in-between state (a load, a playlist going on to its next entry, a quick
+    // seek) keeps the last text on the display and the status bar for up to 0.4 s, so
+    // "of 3:00" and "Playing" don't flicker at every song change (user, 2026-10-28).
+    struct SteadyText {
+        std::string shown;
+        double transientSince = -1.0; // ImGui time; -1: not in one
+    };
+    SteadyText steadyUnder_;
+    SteadyText steadyState_;
+    std::string steadyText(SteadyText& steady, std::string now, const PlayerSnapshot& player, Commands& commands);
     bool subtuneListRequested_ = false; // openSubtuneList()
     bool noticeWarning_ = false;        // setNoticeWarning()
     std::string bannerWarning_;         // setBannerWarning()

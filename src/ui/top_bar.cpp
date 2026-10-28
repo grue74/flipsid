@@ -417,6 +417,8 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         under = text;
     } else if (player.activity == PlayerActivity::Loading) {
         under = "loading\xE2\x80\xA6";
+    } else if (loaded && fadingNow(player)) {
+        under = "fading out";
     } else if (loaded && player.lengthMs > 0) {
         under = "of " + formatTime(player.lengthMs);
         if (player.songEnd.playForever) {
@@ -425,6 +427,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             under += ", default";
         }
     }
+    under = steadyText(steadyUnder_, std::move(under), player, commands);
     const std::string time = formatTime(player.positionMs);
     float timeWidth = 0.0f;
     {

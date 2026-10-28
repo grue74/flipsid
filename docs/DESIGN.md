@@ -2586,6 +2586,15 @@ it plays, from the right-click menus.
     timed but not heard (`SongEndOptions::fadeAudio`): the stream ends at full level where
     they end, and the mixer fades the channel. The snapshot's `fadeStartMs`, `fadeMs` and
     `changeFade` say when.
+  - **Shown** (user request 2026-10-28): while a fade of 1 s or more is heard, the
+    display says "fading out" under the time and the status bar "Fading out"; shorter
+    ones pass unremarked. In-between states at a song change (a load, a playlist going on
+    to its next entry, a quick seek) keep the last "of 3:00" and "Playing" for up to 0.4
+    s (`MainWindow::steadyText()`), so they don't flicker; a longer one shows.
+  - A user report of a fade "longer, and starting ~10 s early" after a seek near the end
+    of Last_Ninja_Remix.sid #3 was the tune's own: it fades from 4:14 to −52 dB at 4:19
+    and loops at 4:20, inside Songlengths' 4:22, and flipSID's 2 s fade took the loop's
+    start. A test checks the end fade after a new time and a seek back, frame for frame.
 - **Where a subtune ends**: the render thread ends the stream exactly at the length (§3).
   **[PROPOSED]**
   - A fade-out lies inside the length (the tune still ends at its length) and falls off as
@@ -7561,14 +7570,13 @@ channel. Built as a best guess, **not yet tried on a real mixer**.
   other rows. Settings: `mixers.devices[]` = `{id ("mx" + 6 hex), name, kind, active, host,
   port, channel, levelDb (null: the mixer's own)}`, merged by id like the other device
   lists.
-- **Kinds** (`src/mixer`, `protocol.h`):
-
-  | Kind | Protocol | Fader | Status |
-  |---|---|---|---|
-  | `xair` Behringer X Air (XR12/16/18, MR18) | OSC over UDP 10024 | `/ch/NN/mix/fader` float 0–1, X32 fader law (0.75 = 0 dB); a query is the address alone, answered to the sender | Address and law confirmed by X32/X Air users; the port on an XR18 and the reply port **unverified** |
-  | `yamaha-ql` Yamaha QL / CL | Yamaha's text RCP over TCP 49280 | `set MIXER:Current/InCh/Fader/Level <ch-1> 0 <0.01 dB>`, -32768 = -inf; `get ...` answers `OK get ... <value>` | What Yamaha documents for CL/QL and Companion uses for QL1/5; the port and reply line **unverified** |
-  | `yamaha-osc` Yamaha (OSC) | "yosc" over UDP 49900 | `/yosc:req/set/MIXER:Current/InCh/Fader/Level/<ch>/1` int 0.01 dB | Documented for the DM3, DM7 and RIVAGE PM only; for the QL1 in case a friend's word that it speaks OSC holds |
-
+- **One kind**: the Behringer X Air (XR12/16/18, MR18), OSC over UDP 10024,
+  `/ch/NN/mix/fader` with a float 0–1 by the X32 fader law (0.75 = 0 dB); a query is the
+  address alone, answered to the sender. The address and the law are confirmed by X32/X Air
+  users; the port on an XR18 and the reply port are **unverified**. A Yamaha QL1 (Yamaha's
+  text RCP over TCP 49280, or the "yosc" OSC it documents only for the DM3, DM7 and RIVAGE
+  PM) was built as a guess and **dropped** before it was tried (user decision 2026-10-28:
+  the event uses an X Air). `MixerKind` stays, for another kind later.
 - **When**: the app follows the snapshot (`fadeStartMs`, `fadeMs`, `changeFade`, §4.3) by
   the heard position (`app_mixer.cpp`): when it reaches the fade, the mixers ramp over
   what's left of it with the player's square law (`fadeLevelDb()`), an update every 25 ms,

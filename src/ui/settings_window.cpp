@@ -48,8 +48,10 @@ float stepperWidth(const char* widest)
 float labelWidth()
 {
     float width = 0.0f;
+    // Every page's labels: the widest sets the column.
     for (const char* label : {"Default length", "Display refresh", "Connect timeout",
-                              "Request timeout"}) {
+                              "Request timeout", "Skip shorter than", "Fade at the end",
+                              "Fade on a change"}) {
         width = std::max(width, ImGui::CalcTextSize(label).x);
     }
     return width;
@@ -353,7 +355,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                                                          : "seconds of silence end such a tune too");
 
             // The fades are switched in the Output panel ("Fade out"); these are their times.
-            widgets::rowLabel("Fade out at the end", true);
+            widgets::rowLabel("Fade at the end", true);
             float fade = static_cast<float>(settings.fadeOutMs) / 1000.0f;
             ImGui::SetNextItemWidth(stepperWidth("30.0 s"));
             if (ImGui::InputFloat("##fade", &fade, 0.5f, 1.0f, "%.1f s")) {
@@ -368,7 +370,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
             widgets::textDim(changed.fadeOutMs == 0 ? "off: tunes end at full volume"
                                                     : "over the end of every tune");
 
-            widgets::rowLabel("Fade out on a change", true);
+            widgets::rowLabel("Fade on a change", true);
             float changeFade = static_cast<float>(settings.changeFadeMs) / 1000.0f;
             ImGui::SetNextItemWidth(stepperWidth("30.0 s"));
             if (ImGui::InputFloat("##changeFade", &changeFade, 0.1f, 0.5f, "%.1f s")) {
