@@ -104,6 +104,11 @@ public:
     // every file's size and time in the collection (not just the folders'), reading what
     // changed; rereadEverything reads every tune again.
     void refresh(bool rereadEverything = false);
+    // Files the app deleted itself (Move to Trash): drops them from the catalog and builds
+    // the index again, without checking the collection, which a refresh would (a stat of
+    // every file, ~0.2 s for HVSC with the files in the OS cache, far more without).
+    // Folders' times are taken afresh, so the next start doesn't list them again.
+    void forget(std::vector<std::filesystem::path> files);
 
     std::shared_ptr<const LibraryIndex> index() const;
     LibraryStatus status() const;
@@ -130,6 +135,7 @@ private:
     void load(const LibrarySources& sources, bool refresh, bool checkEveryFile,
               bool rereadEverything);
     void loadDocuments(const LibrarySources& sources, bool onlyChanged, bool& changed);
+    void forgetFiles(const std::vector<std::filesystem::path>& files);
     void publish(std::shared_ptr<const LibraryIndex> index);
     void setActivity(LibraryActivity activity);
     void addProblem(std::string problem);
@@ -148,6 +154,7 @@ private:
     std::optional<LibrarySources> requestedSources_;
     bool pendingRefresh_ = false;
     bool pendingReread_ = false;
+    std::vector<std::filesystem::path> pendingForget_;
     bool loaderBusy_ = false;
     std::atomic<bool> cancel_{false};
     // ...and what it owns (only the loader thread touches these).

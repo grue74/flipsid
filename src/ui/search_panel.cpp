@@ -1204,6 +1204,13 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
                 if (auto marker = tuneMarkerMenu(*library_, tune)) {
                     commands.setTuneMarker = std::move(marker);
                 }
+                ImGui::Separator();
+                std::vector<TrashFile> trash;
+                if (auto own = trashableTune(index, shown_->hits[r].tune)) {
+                    trash.push_back(std::move(*own));
+                }
+                trashMenuItem((std::string("Move to ") + trashName).c_str(), std::move(trash), commands.askTrash,
+                              commands.trashFiles);
                 ImGui::EndPopup();
             }
             if (isSelected && scrollToSelection_) {

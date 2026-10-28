@@ -100,6 +100,8 @@ add_executable(flipsid_tests
     hvsc_unpack_test.cpp
     hvsc_updater_test.cpp
     hvsc_view_test.cpp
+    trash_test.cpp
+    ${PROJECT_SOURCE_DIR}/apps/flipsid/trash.cpp
 )
 
 target_link_libraries(flipsid_tests PRIVATE

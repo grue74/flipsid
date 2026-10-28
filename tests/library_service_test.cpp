@@ -129,6 +129,52 @@ TEST_CASE("library service: first start, cached start, refresh")
     }
 }
 
+TEST_CASE("library service: forgetting files the app deleted")
+{
+    QuietLog quiet;
+    FakeCollection collection;
+    test::TempDir prefs("flipsid-prefs");
+    LibrarySources sources;
+    sources.hvscRoot = collection.root();
+    sources.cacheFile = prefs.path() / "cache" / "library.index";
+    const fs::path own = collection.root() / "my tunes" / "Filter Copy.sid";
+    {
+        LibraryService service;
+        service.setSources(sources);
+        REQUIRE(service.waitUntilIdle(timeout));
+        REQUIRE(service.index()->findPath("/my tunes/Filter Copy.sid"));
+        const std::uint32_t scansRead = service.status().lastScan->filesRead;
+
+        // Moved to the Trash: dropped without a scan, and the cache saved without it.
+        fs::remove(own);
+        service.forget({own});
+        REQUIRE(service.waitUntilIdle(timeout));
+        CHECK(service.status().generation == 2);
+        CHECK(service.index()->size() == 5);
+        CHECK(!service.index()->findPath("/my tunes/Filter Copy.sid"));
+        CHECK(service.index()->findPath("/MUSICIANS/H/Hubbard_Rob/Commando.sid"));
+        CHECK(service.status().lastScan->filesRead == scansRead); // still the first scan's
+        std::string error;
+        const auto cached = library::loadCatalog(sources.cacheFile, error);
+        REQUIRE_MESSAGE(cached, error);
+        CHECK(cached->tuneCount() == 5);
+
+        // A file it doesn't have, or one outside the collection: nothing new.
+        service.forget({own, prefs.path() / "Elsewhere.sid"});
+        REQUIRE(service.waitUntilIdle(timeout));
+        CHECK(service.status().generation == 2);
+    }
+    // The next start's check finds nothing to list: the folder's time was taken afresh.
+    {
+        LibraryService service;
+        service.setSources(sources);
+        REQUIRE(service.waitUntilIdle(timeout));
+        CHECK(service.index()->size() == 5);
+        REQUIRE(service.status().lastScan);
+        CHECK(service.status().lastScan->foldersListed == 0);
+    }
+}
+
 TEST_CASE("library service: a damaged cache is scanned over")
 {
     QuietLog quiet;

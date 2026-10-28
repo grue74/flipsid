@@ -405,6 +405,11 @@ struct Commands {
     bool previousEntry = false;
     bool nextEntry = false;
     std::optional<std::string> reveal;          // show this file or folder (UTF-8) in the file manager
+    // Custom tunes' files (outside HVSC's own folders) to move to the Trash, from the
+    // Browser's, Search's and the playlist's menus: askTrash is asked about first
+    // (MainWindow), then comes back as trashFiles; a Shift-click gives trashFiles at once.
+    std::vector<TrashFile> askTrash;
+    std::vector<std::string> trashFiles;
     bool refreshLibrary = false;                // check the collection for changes
     bool rereadLibrary = false;                 // read every tune in it again
     std::optional<std::string> browserFilter;   // the browser's filter text changed; "" is none
@@ -540,6 +545,8 @@ public:
     // Asks whether the theme just switched to may replace flipSID's banner with its own
     // (Commands::useThemeBanner).
     void askThemeBanner(std::string themeName) { themeBannerQuestion_ = std::move(themeName); }
+    // "Move these to the Trash?" (Commands::askTrash), answered with Commands::trashFiles.
+    void askTrash(std::vector<TrashFile> files) { trashQuestion_ = std::move(files); }
 
     // Tune Info's Follow playback toggle, for the settings file.
     bool tuneInfoFollowsPlayback() const { return tuneInfo_.followPlayback(); }
@@ -588,6 +595,7 @@ private:
     void cycleFocus(int step);
     void drawThemeMenu(Commands& commands);
     void drawThemeBannerQuestion(Commands& commands);
+    void drawTrashQuestion(Commands& commands);
 
     bool showEngine_ = true;
     bool showOutput_ = true;
@@ -632,6 +640,7 @@ private:
     std::string currentTheme_;
     bool themesLocked_ = false;
     std::optional<std::string> themeBannerQuestion_;
+    std::vector<TrashFile> trashQuestion_; // askTrash, while it's asked
     bool themeBannerRemember_ = false;
     // The display's title line while it scrolls, and when it started (ImGui's time).
     std::string scrollingTitle_;

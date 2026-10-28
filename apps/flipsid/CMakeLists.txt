@@ -40,6 +40,7 @@ add_executable(flipsid
     app_ultimate.cpp
     main.cpp
     reveal.cpp
+    trash.cpp
 )
 
 target_link_libraries(flipsid PRIVATE
@@ -88,11 +89,11 @@ endif()
 set(iconDir "${PROJECT_SOURCE_DIR}/assets/icon")
 
 if(APPLE)
-    target_sources(flipsid PRIVATE macos/app_menu.cpp macos/display_link.cpp macos/window_sheet.cpp
+    target_sources(flipsid PRIVATE macos/app_menu.cpp macos/display_link.cpp macos/trash.cpp macos/window_sheet.cpp
         "${iconDir}/flipsid.icns")
     set_source_files_properties("${iconDir}/flipsid.icns" PROPERTIES
         MACOSX_PACKAGE_LOCATION Resources)
-    target_link_libraries(flipsid PRIVATE "-framework CoreVideo")
+    target_link_libraries(flipsid PRIVATE "-framework CoreVideo" "-framework CoreFoundation" "-framework Foundation")
     set_target_properties(flipsid PROPERTIES
         MACOSX_BUNDLE TRUE
         OUTPUT_NAME flipSID

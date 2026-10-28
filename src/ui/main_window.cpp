@@ -255,6 +255,12 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         if (search.setTuneMarker) {
             commands.setTuneMarker = std::move(search.setTuneMarker);
         }
+        if (!search.askTrash.empty()) {
+            commands.askTrash = std::move(search.askTrash);
+        }
+        for (std::string& file : search.trashFiles) {
+            commands.trashFiles.push_back(std::move(file));
+        }
         commands.tunes.take(std::move(search.tunes));
         commands.show.take(std::move(search.show));
         if (search.addToPlaylist) {
@@ -281,6 +287,9 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     }
     if (commands.askDeletePlaylist) {
         playlist_.askDelete(*commands.askDeletePlaylist);
+    }
+    if (!commands.askTrash.empty()) {
+        askTrash(std::exchange(commands.askTrash, {}));
     }
     if (commands.tunes.askLength) {
         playlist_.askTuneLength(*std::exchange(commands.tunes.askLength, std::nullopt));
@@ -354,6 +363,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
 
     drawUltimateQuestion(output, commands);
     drawThemeBannerQuestion(commands);
+    drawTrashQuestion(commands);
     return commands;
 }
 
@@ -432,6 +442,53 @@ void MainWindow::drawThemeBannerQuestion(Commands& commands)
     ImGui::SameLine();
     if (ImGui::Button("Keep flipSID's") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
         answer(false);
+    }
+    ImGui::EndPopup();
+}
+
+void MainWindow::drawTrashQuestion(Commands& commands)
+{
+    constexpr const char* popup = "Delete SID files";
+    if (!trashQuestion_.empty() && !ImGui::IsPopupOpen(popup)) {
+        ImGui::OpenPopup(popup);
+    }
+    if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    const std::size_t count = trashQuestion_.size();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+    if (count == 1) {
+        ImGui::Text("Move \"%s\" to the %s?", trashQuestion_.front().name.c_str(), trashName);
+    } else {
+        ImGui::Text("Move these %zu SID files to the %s?", count, trashName);
+    }
+    ImGui::Spacing();
+    // The files themselves, a dozen at most, so it's clear what goes.
+    constexpr std::size_t shown = 12;
+    for (std::size_t i = 0; i < std::min(count, shown); ++i) {
+        widgets::textDim(trashQuestion_[i].file);
+    }
+    if (count > shown) {
+        widgets::textDim("and " + std::to_string(count - shown) + " more");
+    }
+    ImGui::Spacing();
+    ImGui::Text(count == 1 ? "It's deleted from the disk, not only from lists; the %s can give it back."
+                           : "They're deleted from the disk, not only from lists; the %s can give them back.",
+                trashName);
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    const std::string move = std::string("Move to ") + trashName;
+    if (ImGui::Button(move.c_str())) {
+        for (TrashFile& f : trashQuestion_) {
+            commands.trashFiles.push_back(std::move(f.file));
+        }
+        trashQuestion_.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        trashQuestion_.clear();
+        ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
 }

@@ -4,6 +4,7 @@
 
 #include "widgets.h"
 
+#include <flipsid/common/file_io.h>
 #include <flipsid/player/file_name_subtune.h>
 #include <flipsid/player/song_end.h>
 #include <flipsid/library/search.h>
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -1194,6 +1196,29 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
             copy([](const PlaylistEntry& e) { return e.md5.hex(); });
         }
         ImGui::EndMenu();
+    }
+    // The files themselves, off the disk (user request 2026-10-28): worded apart from
+    // Remove, and only here, with no key. Custom tunes only; a file outside the collection
+    // counts as one. Entries for several subtunes of a tune share its file.
+    {
+        std::vector<TrashFile> trash;
+        for (const std::size_t r : rows) {
+            const PlaylistEntry& e = playlist_->entries[r];
+            std::optional<TrashFile> own;
+            if (const auto t = tuneOf(e)) {
+                own = trashableTune(*library_->index, *t);
+            } else if (std::error_code ec; !e.file.empty() && std::filesystem::is_regular_file(fileio::pathFromUtf8(e.file), ec)) {
+                own = TrashFile{e.file, e.title.empty() ? fileNameOf(e.file) : e.title};
+            }
+            if (own && std::ranges::none_of(trash, [&](const TrashFile& f) { return f.file == own->file; })) {
+                trash.push_back(std::move(*own));
+            }
+        }
+        ImGui::Separator();
+        const std::string label = (trash.size() > 1 ? "Move " + std::to_string(trash.size()) + " SID Files to "
+                                                    : std::string("Move SID File to ")) +
+                                  trashName;
+        trashMenuItem(label.c_str(), std::move(trash), commands.askTrash, commands.trashFiles);
     }
     if (showsLiked()) {
         return; // Liked Songs can't be cleared all at once by mistake

@@ -208,6 +208,37 @@ TextRef Catalog::addText(std::string_view value)
     return ref;
 }
 
+Catalog withoutFiles(const Catalog& catalog, std::span<const std::string> hvscPaths, std::size_t& removed)
+{
+    const std::unordered_set<std::string_view> gone(hvscPaths.begin(), hvscPaths.end());
+    Catalog out;
+    out.root = catalog.root;
+    out.hvscVersion = catalog.hvscVersion;
+    out.parserVersion = catalog.parserVersion;
+    out.folders = catalog.folders;
+    out.text = catalog.text; // what the removed ones used stays, unreferenced
+    out.files.reserve(catalog.files.size());
+    removed = 0;
+    // Each folder's files are contiguous and in the folders' order, so firstFile is where
+    // its kept ones start.
+    for (CatalogFolder& folder : out.folders) {
+        const std::uint32_t first = folder.firstFile;
+        const std::uint32_t count = folder.fileCount;
+        folder.firstFile = static_cast<std::uint32_t>(out.files.size());
+        folder.fileCount = 0;
+        for (std::uint32_t f = first; f < first + count; ++f) {
+            const CatalogFile& file = catalog.files[f];
+            if (!gone.empty() && gone.contains(catalog.hvscPath(file))) {
+                ++removed;
+                continue;
+            }
+            out.files.push_back(file);
+            ++folder.fileCount;
+        }
+    }
+    return out;
+}
+
 std::string Catalog::hvscPath(const CatalogFile& file) const
 {
     const std::string_view folder = view(folders[file.folder].path);

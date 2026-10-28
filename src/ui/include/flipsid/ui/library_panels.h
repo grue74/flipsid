@@ -250,6 +250,21 @@ std::optional<TuneMarkerRequest> tuneMarkerMenu(const LibraryView& library, cons
 std::optional<std::uint32_t> libraryMarkerColor(const LibraryView& library, const library::Md5& md5,
                                                 std::uint32_t subtune = 0); // an ImU32
 
+// A custom tune's file that a menu can move to the Trash (user request 2026-10-28).
+struct TrashFile {
+    std::string file; // UTF-8
+    std::string name; // the tune's title, for the question
+};
+// The file of index tune `tune`, when it's a custom tune: one outside HVSC's own folders
+// (category Other), whose file is there. None for HVSC's: an update would bring them back,
+// and their MD5s are what the user's data refers to.
+std::optional<TrashFile> trashableTune(const library::LibraryIndex& index, std::uint32_t tune);
+// The item that moves them to the Trash, `label` and "…": greyed out, saying why, when
+// `files` is empty. Picked, they go to askTrash, to be asked about (Commands::askTrash), or
+// with Shift held to trashFiles.
+void trashMenuItem(const char* label, std::vector<TrashFile> files, std::vector<TrashFile>& askTrash,
+                   std::vector<std::string>& trashFiles);
+
 // The "Like" item of a tune's context menu (Liked Songs, DESIGN §4.4): a toggle for a tune
 // with one subtune, else a submenu with one per subtune. `file` is where it plays from
 // (empty: unknown). Returns what was picked. For the Browser and Search. The submenu starts

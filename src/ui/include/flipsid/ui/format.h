@@ -18,17 +18,20 @@
 
 namespace flipsid::ui {
 
-// What the file manager's "show this file" and "open this folder" are called on each
-// platform.
+// What the file manager's "show this file" and "open this folder", and the trash, are
+// called on each platform.
 #if defined(__APPLE__)
 inline constexpr const char* revealLabel = "Reveal in Finder";
 inline constexpr const char* openFolderLabel = "Open in Finder";
+inline constexpr const char* trashName = "Trash";
 #elif defined(_WIN32)
 inline constexpr const char* revealLabel = "Show in Explorer";
 inline constexpr const char* openFolderLabel = "Open in Explorer";
+inline constexpr const char* trashName = "Recycle Bin";
 #else
 inline constexpr const char* revealLabel = "Show in File Manager";
 inline constexpr const char* openFolderLabel = "Open in File Manager";
+inline constexpr const char* trashName = "Trash";
 #endif
 
 // "m:ss". Minutes don't roll over into hours ("75:03"), the way HVSC's Songlengths.md5

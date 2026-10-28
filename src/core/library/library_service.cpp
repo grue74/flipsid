@@ -140,6 +140,19 @@ void LibraryService::refresh(bool rereadEverything)
     loaderWake_.notify_one();
 }
 
+void LibraryService::forget(std::vector<std::filesystem::path> files)
+{
+    if (files.empty()) {
+        return;
+    }
+    {
+        std::lock_guard lock(mutex_);
+        pendingForget_.insert(pendingForget_.end(), std::make_move_iterator(files.begin()),
+                              std::make_move_iterator(files.end()));
+    }
+    loaderWake_.notify_one();
+}
+
 std::shared_ptr<const LibraryIndex> LibraryService::index() const
 {
     std::lock_guard lock(mutex_);
@@ -216,7 +229,9 @@ void LibraryService::loaderMain()
 {
     for (;;) {
         std::unique_lock lock(mutex_);
-        loaderWake_.wait(lock, [this] { return stopping_ || pendingSources_ || pendingRefresh_; });
+        loaderWake_.wait(lock, [this] {
+            return stopping_ || pendingSources_ || pendingRefresh_ || !pendingForget_.empty();
+        });
         if (stopping_) {
             return;
         }
@@ -224,13 +239,18 @@ void LibraryService::loaderMain()
         const LibrarySources sources = full ? *pendingSources_ : sources_;
         const bool deep = pendingRefresh_;
         const bool reread = pendingReread_;
+        // A load or refresh scans, which finds them gone anyway.
+        const std::vector<fs::path> forget = std::exchange(pendingForget_, {});
+        const bool justForget = !full && !deep && !forget.empty();
         pendingSources_.reset();
         pendingRefresh_ = false;
         pendingReread_ = false;
         cancel_ = false;
         loaderBusy_ = true;
-        // Each load finds its problems anew.
-        status_.problems.clear();
+        // Each load finds its problems anew; forgetting files keeps them.
+        if (!justForget) {
+            status_.problems.clear();
+        }
         if (full) {
             status_.lastScan.reset();
         }
@@ -249,7 +269,11 @@ void LibraryService::loaderMain()
                 loadStart_ = Clock::now();
                 firstIndexTimed_ = false;
             }
-            load(sources, !full, deep, reread);
+            if (justForget) {
+                forgetFiles(forget);
+            } else {
+                load(sources, !full, deep, reread);
+            }
         } catch (const std::exception& e) {
             // Out of memory, in practice; the index stays as it was.
             addProblem(std::string("loading failed: ") + e.what());
@@ -414,6 +438,61 @@ void LibraryService::load(const LibrarySources& sources, bool refresh, bool chec
         if (saveCatalog(sources.cacheFile, *catalog_, error)) {
             logInfo("library: saved the index cache in %.0f ms", secondsSince(start) * 1000.0);
         } else {
+            addProblem("can't save the index cache: " + error);
+        }
+    }
+}
+
+void LibraryService::forgetFiles(const std::vector<fs::path>& files)
+{
+    if (catalog_ == nullptr || sources_.hvscRoot.empty()) {
+        return;
+    }
+    const auto start = Clock::now();
+    // The index made the files' paths from the catalog's root, so they're under it as it is.
+    const fs::path root = fileio::pathFromUtf8(catalog_->root);
+    std::vector<std::string> paths;
+    for (const fs::path& file : files) {
+        const fs::path relative = file.lexically_normal().lexically_relative(root);
+        if (relative.empty() || *relative.begin() == "..") {
+            continue; // not in the collection
+        }
+        const std::u8string path = relative.generic_u8string(); // '/' on Windows too
+        paths.push_back("/" + std::string(path.begin(), path.end()));
+    }
+    std::size_t removed = 0;
+    Catalog catalog = withoutFiles(*catalog_, paths, removed);
+    if (removed == 0) {
+        return;
+    }
+    // Their folders' new times, so the next start's check doesn't list them again.
+    for (const std::string& path : paths) {
+        const std::size_t slash = path.rfind('/');
+        const std::string_view folder = std::string_view(path).substr(1, slash > 0 ? slash - 1 : 0); // "" the root
+        for (CatalogFolder& f : catalog.folders) {
+            if (catalog.view(f.path) == folder) {
+                std::uint64_t size = 0;
+                std::int64_t modified = 0;
+                if (fileStamp(root / fileio::pathFromUtf8(folder), size, modified)) {
+                    f.modified = modified;
+                }
+                break;
+            }
+        }
+    }
+    catalog_ = std::make_shared<const Catalog>(std::move(catalog));
+    setActivity(LibraryActivity::Indexing);
+    auto index = LibraryIndex::build({catalog_, songLengths_, stil_, bugList_}, &cancel_);
+    if (index == nullptr || loaderCancelled()) {
+        return;
+    }
+    publish(std::move(index));
+    logInfo("library: dropped %zu deleted files from the index in %.0f ms", removed,
+            secondsSince(start) * 1000.0);
+    if (!sources_.cacheFile.empty()) {
+        setActivity(LibraryActivity::Saving);
+        std::string error;
+        if (!saveCatalog(sources_.cacheFile, *catalog_, error)) {
             addProblem("can't save the index cache: " + error);
         }
     }

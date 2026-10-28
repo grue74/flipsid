@@ -9,6 +9,7 @@
 
 #include "app.h"
 #include "reveal.h"
+#include "trash.h"
 
 #include <flipsid/common/file_io.h>
 #include <flipsid/log/log.h>
@@ -21,6 +22,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace flipsid {
 namespace {
@@ -275,6 +277,35 @@ void App::applyLibraryCommands(const ui::Commands& c)
             notice_ = "Couldn't open the file manager: " + error;
             scheduler_.requestFrame();
         }
+    }
+    if (!c.trashFiles.empty()) {
+        // A tune that plays goes on: it's in memory. The index forgets the files, and
+        // playlist entries find another copy by MD5, or show as gone.
+        std::size_t moved = 0;
+        std::string firstError;
+        std::vector<std::filesystem::path> trashed;
+        for (const std::string& file : c.trashFiles) {
+            std::string error;
+            if (moveToTrash(pathOf(file), error)) {
+                logInfo("library: moved %s to the trash", file.c_str());
+                trashed.push_back(pathOf(file));
+                ++moved;
+            } else {
+                logError("couldn't move %s to the trash: %s", file.c_str(), error.c_str());
+                if (firstError.empty()) {
+                    firstError = fileio::utf8FromPath(pathOf(file).filename()) + ": " + error;
+                }
+            }
+        }
+        if (!firstError.empty()) {
+            const std::size_t failed = c.trashFiles.size() - moved;
+            notice_ = failed == 1 ? "Couldn't delete " + firstError
+                                  : "Couldn't delete " + std::to_string(failed) + " files, e.g. " + firstError;
+        }
+        if (library_) {
+            library_->forget(std::move(trashed)); // just those: no check of the whole collection
+        }
+        scheduler_.requestFrame();
     }
 }
 

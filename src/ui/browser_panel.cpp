@@ -1156,6 +1156,42 @@ std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::ui
     return picked;
 }
 
+std::optional<TrashFile> trashableTune(const LibraryIndex& index, std::uint32_t tune)
+{
+    const LibraryTune& t = index.tune(tune);
+    if (t.category != library::Category::Other) {
+        return std::nullopt;
+    }
+    std::string file = utf8(index.filePath(t));
+    if (file.empty()) {
+        return std::nullopt;
+    }
+    return TrashFile{std::move(file), tuneTitle(t)};
+}
+
+void trashMenuItem(const char* label, std::vector<TrashFile> files, std::vector<TrashFile>& askTrash,
+                   std::vector<std::string>& trashFiles)
+{
+    const std::string text = std::string(label) + "\xE2\x80\xA6";
+    const bool any = !files.empty();
+    if (ImGui::MenuItem(text.c_str(), nullptr, false, any)) {
+        if (ImGui::GetIO().KeyShift) {
+            for (TrashFile& f : files) {
+                trashFiles.push_back(std::move(f.file));
+            }
+        } else {
+            askTrash = std::move(files);
+        }
+    }
+    if (!any) {
+        ImGui::SetItemTooltip("Only your own tunes, outside HVSC's MUSICIANS, GAMES and DEMOS, "
+                              "can be moved to the %s here", trashName);
+    } else {
+        ImGui::SetItemTooltip("Deletes the file from the disk, into the %s, after asking. "
+                              "Shift-click: without asking", trashName);
+    }
+}
+
 std::optional<LikeRequest> likeMenu(const LikedSongs* liked, const LibraryView& library,
                                     const LibraryTune& tune, std::string_view file,
                                     std::optional<PlaylistAdd>& all)
@@ -1540,6 +1576,13 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
     if (auto marker = tuneMarkerMenu(*library_, t)) {
         commands.setTuneMarker = std::move(marker);
     }
+    ImGui::Separator();
+    std::vector<TrashFile> trash;
+    if (auto own = trashableTune(index, tune)) {
+        trash.push_back(std::move(*own));
+    }
+    trashMenuItem((std::string("Move to ") + trashName).c_str(), std::move(trash), commands.askTrash,
+                  commands.trashFiles);
 }
 
 std::string BrowserPanel::likedFile(std::uint32_t song) const

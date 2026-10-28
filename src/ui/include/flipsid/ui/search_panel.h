@@ -67,6 +67,8 @@ struct SearchCommands {
     std::optional<PlayRequest> play;
     std::optional<LikeRequest> like; // Liked Songs, from a row's menu
     std::optional<TuneMarkerRequest> setTuneMarker; // a row's Marker menu (#369)
+    std::vector<TrashFile> askTrash;    // a custom tune's Move to Trash (Commands::askTrash)
+    std::vector<std::string> trashFiles; // the same Shift-clicked
     std::optional<PlaylistAdd> addToPlaylist;
     TuneChanges tunes; // a row's Override Everywhere (#158, #143)
     ShowRequests show; // a row's Show menu

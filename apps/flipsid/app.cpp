@@ -1791,6 +1791,14 @@ void App::runDebugAction()
         commands.openAbout = true;
     } else if (action == "hvscfolder") {
         commands.openHvscFolder = true; // Help > Open HVSC Folder
+    } else if (action.starts_with("asktrash:") || action.starts_with("trash:")) {
+        // Move to Trash on a file (UTF-8), as a menu gives it: asked first, or Shift-clicked.
+        const std::string file = action.substr(action.find(':') + 1);
+        if (action.starts_with("asktrash:")) {
+            mainWindow_.askTrash({ui::TrashFile{file, file.substr(file.find_last_of("/\\") + 1)}});
+        } else {
+            commands.trashFiles.push_back(file);
+        }
     } else if (runHvscDebugAction(action, commands)) {
         // The HVSC window's and the first start's (app_hvsc.cpp).
     } else if (action.starts_with("theme:")) {

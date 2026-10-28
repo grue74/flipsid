@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -122,6 +123,12 @@ struct Catalog {
     // Heap bytes held, for the log.
     std::size_t memoryBytes() const;
 };
+
+// The catalog without the files at these HVSC paths ("/custom/Mine.sid"), for files the app
+// deleted itself: what a scan would find then, without one. Paths it doesn't have are
+// ignored; `removed` says how many it had. The folders' times stay, so the next scan lists
+// those folders again (cheap) unless the caller sets them.
+Catalog withoutFiles(const Catalog& catalog, std::span<const std::string> hvscPaths, std::size_t& removed);
 
 TuneHeaderFields headerFields(const TuneInfo& info);
 // A TuneInfo with these fields and empty strings, for its accessors (sidCount() and so on).

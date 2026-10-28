@@ -449,7 +449,8 @@ raised a little.
       `hvsc:check`, `hvsc:update`, `hvsc:cancel`, `hvsc:folder:<folder>`, `hvsc:status`
       (logs the updater's state), `firststart` (the dialog), `firststart:folder:<folder>`,
       `firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`;
-      `hvscfolder` is Help > Open HVSC Folder.
+      `hvscfolder` is Help > Open HVSC Folder. `asktrash:<file>` and `trash:<file>` are a
+      custom tune's Move to Trash, asked first or Shift-clicked.
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
@@ -2677,6 +2678,33 @@ subtune**. **[PROPOSED]**
   submenu with HVSC Path, File Path and MD5 (one line per selected entry; HVSC Paths
   leaves out entries outside the collection). The Browser's menus keep them as plain
   items. **[PROPOSED]**: Copy ▸ in the Browser and Search too, for one menu everywhere.
+- **Move to Trash** (user request 2026-10-28): the user's own tunes can be deleted from
+  the disk, into the Trash (the Recycle Bin on Windows), so they can be put back.
+  - **Which**: custom tunes only, files in the collection outside HVSC's MUSICIANS, GAMES
+    and DEMOS (category Other, `trashableTune()`), and a playlist entry's file outside the
+    collection. HVSC's own tunes have the item greyed out, saying why: an update would
+    bring them back. The playlist's entries that play an HVSC copy (found by MD5) count
+    as HVSC's.
+  - **Where**: the last item of the Browser's and Search's tune menus, "Move to Trash…";
+    in the playlist and Liked Songs, "Move SID File to Trash…" ("Move 3 SID Files to
+    Trash…" for a selection, the files of all selected entries, each file once), worded
+    apart from Remove, which only takes entries out of the list. Menus only: no key.
+  - **Asked first**: a modal names the tune (or the count) and lists up to 12 files, saying
+    they leave the disk, not only lists; Move to Trash or Cancel (Esc). **Shift-click**
+    moves them at once.
+  - **Then**: `LibraryService::forget()` drops just those files from the catalog
+    (`withoutFiles()`), builds the index again and saves the cache, with their folders'
+    new times so the next start doesn't list them again. No Refresh (user, 2026-10-28):
+    that stats every file of the collection (~0.2 s for HVSC in the OS cache, far more
+    cold) and checks the DOCUMENTS files; what's left is the index build (~130 ms for
+    HVSC). The Browser and Search lose them. A tune that plays goes on (it's in memory). Playlist entries find another copy by MD5, else
+    show as gone with their saved title and author. A failure is logged and noticed.
+  - **How** (`apps/flipsid/trash.cpp`): macOS `-[NSFileManager trashItemAtURL:…]` (Put
+    Back works); Windows `SHFileOperationW` with `FOF_ALLOWUNDO`; Linux the freedesktop
+    Trash spec by hand: the home trash on the home's file system, else
+    `$topdir/.Trash-$uid` (the admin-made `$topdir/.Trash` isn't looked for). The
+    freedesktop part has a unit test on any POSIX system; Windows and Linux aren't
+    tried yet (**unverified**).
 - **The Show menu** (user request 2026-10-11, #324) took Show in Browser's place in the
   playlist's, the Browser's (tunes and Liked Songs) and Search's row menus:
   - **In Browser**: with one file of that MD5 in the collection, an item; with several
