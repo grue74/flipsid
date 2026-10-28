@@ -197,8 +197,8 @@ bool LibraryService::waitUntilIdle(std::chrono::milliseconds timeout) const
 {
     std::unique_lock lock(mutex_);
     return waitFor(idle_, lock, timeout, [this] {
-        return !loaderBusy_ && !pendingSources_ && !pendingRefresh_ && !searchBusy_ &&
-               !pendingQuery_;
+        return !loaderBusy_ && !pendingSources_ && !pendingRefresh_ && pendingForget_.empty() &&
+               !searchBusy_ && !pendingQuery_;
     });
 }
 
