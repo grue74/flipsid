@@ -2627,6 +2627,12 @@ subtune**. **[PROPOSED]**
   the TITLE of the tune it covers; a one-subtune tune's file block): "#3 Rushin' In", in
   the playlist, Liked Songs and the subtune menus; the whole line in a tooltip when the
   column cuts it.
+- **Subtune authors** (user request 2026-10-28): in a file by several composers STIL
+  gives a subtune its own AUTHOR (757 in HVSC #85), e.g. Last_Ninja_Remix.sid's #1 is
+  Anthony Lees's though the header says Reyn Ouwehand. The Author column of playlist and
+  Liked Songs entries (in their tabs and in the Browser), the Browser's and Search's
+  subtune rows (empty before), the playlist filter and the display's author line show
+  that AUTHOR (`authorOf()`), else the header's. A tune's own row keeps the header's.
 - **Covers and artists** (#376, user decisions 2026-10-25):
   - **The artist after the title, dim**: "#3 Overture by Gioacchino Antonio Rossini"
     (`subtuneLabelOf()`), in the Browser's and Search's subtune rows, the playlist and
@@ -3874,7 +3880,8 @@ search field. Left to right:
   track).
 - **The display**, like a hi-fi's LCD, 34 em wide (less in a narrow window): on the left
   the title, with the subtune's STIL name and its number in grey when the tune has
-  several ("Last Ninja 2 - The Street (in-game) #4"), the author and the release (cut
+  several ("Last Ninja 2 - The Street (in-game) #4"), the author (the subtune's STIL
+  AUTHOR when it has one, once it's heard) and the release (cut
   with an ellipsis; the full text in a tooltip); then the subtune as **"#4 / 9"**, which
   opens the subtune list (each with its length, the start one and the file name's
   marked) on a left or right click, outlined on hover; and the time, big, in JetBrains

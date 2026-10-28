@@ -1000,7 +1000,8 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
     if (rowHovered && !tip.empty()) {
         ImGui::SetTooltip("%s", tip.c_str());
     }
-    ImGui::TableNextColumn(); // Author
+    ImGui::TableNextColumn(); // Author: the subtune's own STIL AUTHOR, else the tune's
+    text(authorOf(&index, tune.md5, tune.path, s, tune.author));
     ImGui::TableNextColumn(); // Released
     ImGui::TableNextColumn(); // Path
     ImGui::TableNextColumn(); // Songs

@@ -56,6 +56,15 @@ SubtuneName subtuneNameOf(const library::LibraryIndex* index, const library::Md5
 std::string subtuneName(const library::LibraryIndex* index, const library::Md5& md5,
                         std::string_view hvscPath, std::uint32_t subtune,
                         std::optional<std::uint64_t> positionMs = std::nullopt);
+// STIL's AUTHOR for the subtune (its own block; a one-subtune tune's file block): in a
+// file by several composers, who wrote that one, e.g. Last_Ninja_Remix.sid's #1 is Anthony
+// Lees's though the header says Reyn Ouwehand. Empty when STIL doesn't say.
+std::string subtuneAuthor(const library::LibraryIndex* index, const library::Md5& md5,
+                          std::string_view hvscPath, std::uint32_t subtune);
+// The subtune's author where a row or the display names one: subtuneAuthor(), else
+// tuneAuthor (the header's).
+std::string authorOf(const library::LibraryIndex* index, const library::Md5& md5, std::string_view hvscPath,
+                     std::uint32_t subtune, std::string_view tuneAuthor);
 // "Overture [from X] (1:09)" without "[from X]", its spaces tidied; the text itself when
 // it's nothing but brackets.
 std::string withoutBrackets(std::string_view text);

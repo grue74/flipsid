@@ -118,6 +118,17 @@ TEST_CASE("browser and tune info over HVSC" * doctest::test_suite("hvsc"))
         CHECK(label.cover);
         CHECK(!subtuneLabelOf(lengthsOnly.get(), t.md5, t.path, 1).cover);
         CHECK(coverCount(*lengthsOnly, t) == 2);
+        // No AUTHOR of its own: the header's.
+        CHECK(subtuneAuthor(lengthsOnly.get(), t.md5, t.path, 3).empty());
+        CHECK(authorOf(lengthsOnly.get(), t.md5, t.path, 3, "Georg Brandt") == "Georg Brandt");
+    }
+    // A subtune by another composer than the file's: STIL's AUTHOR, for the playlist's
+    // Author column and the display.
+    if (const auto tune = lengthsOnly->findPath("/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_Remix.sid")) {
+        const library::LibraryTune& t = lengthsOnly->tune(*tune);
+        CHECK(authorOf(lengthsOnly.get(), t.md5, t.path, 1, "Reyn Ouwehand") == "Anthony Lees");
+        CHECK(authorOf(lengthsOnly.get(), t.md5, t.path, 2, "Reyn Ouwehand") == "Reyn Ouwehand");
+        CHECK(subtuneAuthor(lengthsOnly.get(), t.md5, t.path, 0).empty());
     }
 
     library::IndexSources sources = docs;

@@ -541,14 +541,17 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         }
     }
 
-    // Left: the title (with the subtune's STIL name and number), author and release.
+    // Left: the title (with the subtune's STIL name and number), author (the subtune's,
+    // when STIL names one) and release.
     const float left = min.x + pad.x;
     const float top = textTop;
     bool cut = false;
     std::string title = loaded ? tune->title : std::string("Nothing playing");
     std::string number;
+    std::string author = loaded ? tune->author : std::string();
     if (loaded && player.tuneHeard && player.subtune != 0) {
         if (const auto md5 = library::Md5::fromHex(tune->md5)) {
+            author = authorOf(library.index.get(), *md5, {}, player.subtune, tune->author);
             // Copies of a tune share its STIL entry, so any of them will do.
             const std::string name =
                 subtuneName(library.index.get(), *md5, {}, player.subtune, player.positionMs);
@@ -602,7 +605,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         }
     }
     if (loaded) {
-        cut = displayLine(ImVec2(left, top + metrics.heading), infoRight, tune->author, textColor) || cut;
+        cut = displayLine(ImVec2(left, top + metrics.heading), infoRight, author, textColor) || cut;
         cut = displayLine(ImVec2(left, top + metrics.heading + metrics.body), infoRight,
                           tune->released, dimColor) || cut;
         // The song that plays can be dragged to a playlist from here (#380): its tune and
@@ -615,7 +618,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         }
         if (cut && !subtuneHovered && ImGui::IsMouseHoveringRect(ImVec2(left, min.y), ImVec2(textRight, max.y)) &&
             ImGui::IsWindowHovered()) {
-            ImGui::SetTooltip("%s\n%s\n%s", title.c_str(), tune->author.c_str(),
+            ImGui::SetTooltip("%s\n%s\n%s", title.c_str(), author.c_str(),
                               tune->released.c_str());
         }
     } else {

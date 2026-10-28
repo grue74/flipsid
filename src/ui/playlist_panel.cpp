@@ -164,7 +164,8 @@ bool playlistFilterMatches(const LibraryIndex* index, const PlaylistEntry& entry
         text += '\x01';
     };
     add(tune != nullptr ? tuneTitle(*tune) : entry.title.empty() ? fileNameOf(entry.file) : entry.title);
-    add(tune != nullptr ? std::string_view(tune->author) : std::string_view(entry.author));
+    add(authorOf(index, entry.md5, entry.hvscPath, entry.subtune,
+                 tune != nullptr ? std::string_view(tune->author) : std::string_view(entry.author)));
     if (entry.subtune != 0) {
         add(subtuneName(index, entry.md5, entry.hvscPath, entry.subtune));
     }
@@ -1804,7 +1805,9 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     }
 
                     if (ImGui::TableNextColumn()) {
-                        const std::string author = t != nullptr ? std::string(t->author) : entry.author;
+                        const std::string author =
+                            authorOf(index, entry.md5, entry.hvscPath, entry.subtune,
+                                     t != nullptr ? std::string_view(t->author) : std::string_view(entry.author));
                         ImGui::TextUnformatted(author.c_str());
                     }
                     if (ImGui::TableNextColumn()) {

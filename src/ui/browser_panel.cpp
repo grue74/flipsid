@@ -367,6 +367,24 @@ std::string subtuneName(const LibraryIndex* index, const library::Md5& md5,
     return subtuneNameOf(index, md5, hvscPath, subtune, positionMs).full();
 }
 
+std::string subtuneAuthor(const LibraryIndex* index, const library::Md5& md5, std::string_view hvscPath,
+                          std::uint32_t subtune)
+{
+    const LibraryTune* t = tuneOf(index, md5, hvscPath);
+    if (t == nullptr || subtune == 0) {
+        return {};
+    }
+    const std::optional<library::StilBlock> block = subtuneBlock(*index, *t, subtune);
+    return block ? firstLine(block->first(library::StilFieldKind::Author)) : std::string();
+}
+
+std::string authorOf(const LibraryIndex* index, const library::Md5& md5, std::string_view hvscPath,
+                     std::uint32_t subtune, std::string_view tuneAuthor)
+{
+    std::string author = subtuneAuthor(index, md5, hvscPath, subtune);
+    return author.empty() ? std::string(tuneAuthor) : author;
+}
+
 SubtuneLabel subtuneLabelOf(const LibraryIndex* index, const library::Md5& md5, std::string_view hvscPath,
                             std::uint32_t subtune)
 {
@@ -1893,7 +1911,8 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
         ImGui::EndPopup();
     }
     if (ImGui::TableNextColumn()) {
-        ImGui::TextUnformatted(t != nullptr ? std::string(t->author).c_str() : e.author.c_str());
+        ImGui::TextUnformatted(
+            authorOf(&index, e.md5, e.hvscPath, e.subtune, t != nullptr ? std::string_view(t->author) : e.author).c_str());
     }
     if (ImGui::TableNextColumn() && t != nullptr && t->songs > 0) {
         textRight(std::to_string(t->songs));
@@ -2030,7 +2049,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
         ImGui::EndPopup();
     }
     if (ImGui::TableNextColumn() && t != nullptr) {
-        ImGui::TextUnformatted(std::string(t->author).c_str());
+        ImGui::TextUnformatted(authorOf(&index, s.md5, s.hvscPath, s.subtune, t->author).c_str());
     }
     if (ImGui::TableNextColumn() && t != nullptr && t->songs > 0) {
         textRight(std::to_string(t->songs));
@@ -2124,7 +2143,15 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
         drawSubtuneMenu(row.item, s, commands);
         ImGui::EndPopup();
     }
-    ImGui::TableNextColumn(); // Author: the tune's, on its row
+    if (ImGui::TableNextColumn()) {
+        // The subtune's own STIL AUTHOR, else the tune's (user request 2026-10-28).
+        const std::string author = authorOf(&index, t.md5, t.path, s, t.author);
+        if (isUnknownText(author)) {
+            widgets::textDim(author);
+        } else {
+            ImGui::TextUnformatted(author.c_str());
+        }
+    }
     ImGui::TableNextColumn(); // Songs
     if (ImGui::TableNextColumn()) {
         if (const auto ms = library_->lengthMs(t, s)) {
