@@ -3,6 +3,23 @@
 What changed in each flipSID release. The release packages carry this file as
 `CHANGELOG.txt`.
 
+## 0.2.4 (2026-10-28)
+
+Fade-outs, and a mixer that fades with them.
+
+- **Fade out** (Output panel, on by default): tunes fade out over their last 3 s (at most a
+  quarter of a short one), and over 0.5 s before another tune, subtune, Next, Previous or
+  Stop you ask for while one plays; the change comes once the fade is heard. The volume
+  stays as set. Settings > Playback has the times. A fade of 1 s or more says "fading out"
+  on the display and in the status bar.
+- **A Behringer X Air mixer** (Output devices > Add device > Mixer): its input channel's
+  fader fades with the tunes and comes back up for the next one, so a HardSID's or an
+  Ultimate's real SIDs fade too. The row shows the fader as the mixer has it, a Mute that
+  only you change (the status bar warns while it's muted), and Manual control to set the
+  fader yourself. Not yet tried on a real mixer.
+- The display and the status bar no longer flicker "loading" or "Stopped" at every song
+  change.
+
 ## 0.2.3 (2026-10-28)
 
 A fix for sound cards with more than two outputs, and deleting your own tunes.

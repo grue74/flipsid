@@ -509,7 +509,9 @@ raised a little.
     2026-10-27 (user request): Windows HardSID support (#361's no-driver and timer parts,
     the bandwidth detection), #423's fix, #348 and #424, for the Windows release. 0.2.3
     from 2026-10-28 (user request): #429's fix, subtune authors, Move to Trash and Help >
-    Open HVSC Folder, for a macOS release.
+    Open HVSC Folder, for a macOS release. 0.2.4 from 2026-10-28 (user request): the
+    fade-outs (#431) and the X Air mixer fader (#432), for an event's tests on macOS and
+    Windows.
   - The zip holds one folder: the app (with `themes/` beside it, or inside
     `flipSID.app`), `README.txt` from `assets/dist/README.txt.in` (version, commit and
     date, getting started, keys, what's where, where flipSID keeps its files, HardSID
