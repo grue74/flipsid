@@ -78,6 +78,8 @@ add_executable(flipsid_tests
     ui_menu_dim_test.cpp
     ui_playlist_m3u_test.cpp
     ui_tune_details_test.cpp
+    mixer_controller_test.cpp
+    mixer_protocol_test.cpp
     ultimate_device_api_test.cpp
     ultimate_device_info_test.cpp
     ultimate_http_test.cpp
@@ -127,6 +129,7 @@ target_link_libraries(flipsid_tests PRIVATE
     flipsid::profiles
     flipsid::playlist
     flipsid::ultimate
+    flipsid::mixer
     flipsid::sidout
     flipsid::hardsid
     flipsid::hvsc

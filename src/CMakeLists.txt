@@ -16,6 +16,7 @@
 #   core/output        emulated audio or a hardware output target
 #   core/sidout        register writes for host-driven SID hardware (DESIGN §7.3)
 #   ultimate           Ultimate-II+ / Ultimate 64 control
+#   mixer              a digital mixer's channel fader over the network (fades for real SIDs)
 #   hardsid            HardSID 4U: wire protocol, USB transport (libusb), device
 #   hvsc               HVSC onto the disk: download a release, unpack it, install it
 #   recording          audio recording (FLAC)
@@ -42,6 +43,7 @@ set(flipsidModules
     core/player
     core/sidout
     ultimate
+    mixer
     hardsid
     hvsc
     recording
