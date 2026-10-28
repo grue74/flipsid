@@ -3,6 +3,23 @@
 What changed in each flipSID release. The release packages carry this file as
 `CHANGELOG.txt`.
 
+## 0.2.3 (2026-10-28)
+
+A fix for sound cards with more than two outputs, and deleting your own tunes.
+
+- **Sound cards with more than two outputs** (e.g. a MOTU M4) got the tune on a third
+  output too, the left and right mixed together. Now only the first two get it, and the
+  rest are silent. The log and the Output panel's tooltip say how many outputs the device
+  has.
+- **Subtune authors**: a subtune that STIL says is by someone else than the file's author
+  shows that author, in the playlist, Liked Songs, the Browser's and Search's subtune rows
+  and the display. E.g. Last_Ninja_Remix.sid's #1 is Anthony Lees's.
+- **Move to Trash**: your own tunes (outside HVSC's MUSICIANS, GAMES and DEMOS) can be
+  deleted from the disk from the Browser's, Search's and the playlist's menus, into the
+  Trash or the Recycle Bin. It asks first, unless Shift is held. In the playlist it works
+  on the whole selection and is worded apart from Remove, which only takes entries out.
+- **Help > Open HVSC Folder** opens the collection's folder.
+
 ## 0.2.2 (2026-10-27)
 
 HardSID on Windows, and long sets on any system.

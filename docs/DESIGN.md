@@ -506,7 +506,9 @@ raised a little.
     (2026-10-26), whose Linux package came from the container build. 0.2.1 from
     2026-10-27 (user request): #420 and #421's fixes, for the Linux release. 0.2.2 from
     2026-10-27 (user request): Windows HardSID support (#361's no-driver and timer parts,
-    the bandwidth detection), #423's fix, #348 and #424, for the Windows release.
+    the bandwidth detection), #423's fix, #348 and #424, for the Windows release. 0.2.3
+    from 2026-10-28 (user request): #429's fix, subtune authors, Move to Trash and Help >
+    Open HVSC Folder, for a macOS release.
   - The zip holds one folder: the app (with `themes/` beside it, or inside
     `flipSID.app`), `README.txt` from `assets/dist/README.txt.in` (version, commit and
     date, getting started, keys, what's where, where flipSID keeps its files, HardSID
