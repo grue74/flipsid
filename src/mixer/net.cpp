@@ -19,7 +19,6 @@
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
-#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -37,7 +36,6 @@ using Native = SOCKET;
 constexpr Native invalidSocket = INVALID_SOCKET;
 
 int lastSocketError() { return WSAGetLastError(); }
-bool inProgress(int error) { return error == WSAEWOULDBLOCK || error == WSAEINPROGRESS; }
 void closeNative(Native s) { closesocket(s); }
 int pollSockets(WSAPOLLFD* fds, ULONG count, int timeoutMs) { return WSAPoll(fds, count, timeoutMs); }
 using PollFd = WSAPOLLFD;
@@ -57,27 +55,16 @@ bool startWinsock(std::string& error)
     return true;
 }
 
-bool setNonBlocking(Native s)
-{
-    u_long on = 1;
-    return ioctlsocket(s, FIONBIO, &on) == 0;
-}
 #else
 using Native = int;
 constexpr Native invalidSocket = -1;
 
 int lastSocketError() { return errno; }
-bool inProgress(int error) { return error == EINPROGRESS || error == EAGAIN; }
 void closeNative(Native s) { ::close(s); }
 int pollSockets(pollfd* fds, nfds_t count, int timeoutMs) { return ::poll(fds, count, timeoutMs); }
 using PollFd = pollfd;
 bool startWinsock(std::string&) { return true; }
 
-bool setNonBlocking(Native s)
-{
-    const int flags = fcntl(s, F_GETFL, 0);
-    return flags >= 0 && fcntl(s, F_SETFL, flags | O_NONBLOCK) == 0;
-}
 #endif
 
 #if defined(MSG_NOSIGNAL)
@@ -266,130 +253,6 @@ void UdpSocket::close()
         closeNative(native(socket_));
         open_ = false;
     }
-}
-
-TcpLines::~TcpLines()
-{
-    close();
-}
-
-bool TcpLines::connect(const std::string& host, std::uint16_t port, std::chrono::milliseconds timeout,
-                       std::string& error)
-{
-    close();
-    if (!startWinsock(error)) {
-        return false;
-    }
-    sockaddr_in address{};
-    if (!resolve(host, port, SOCK_STREAM, address, error)) {
-        return false;
-    }
-    const Native s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (s == invalidSocket) {
-        error = "can't make a TCP socket: " + socketError(lastSocketError());
-        return false;
-    }
-    // Non-blocking, so a console that's off can't hold the thread for the OS's own
-    // connect timeout (a minute or more).
-    if (!setNonBlocking(s)) {
-        error = "can't make the socket non-blocking";
-        closeNative(s);
-        return false;
-    }
-    if (::connect(s, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 &&
-        !inProgress(lastSocketError())) {
-        error = "can't connect to " + host + ": " + socketError(lastSocketError());
-        closeNative(s);
-        return false;
-    }
-    if (!waitFor(static_cast<SocketHandle>(s), true, timeout)) {
-        error = "no answer from " + host + ":" + std::to_string(port);
-        closeNative(s);
-        return false;
-    }
-    int failure = 0;
-    socklen_t size = sizeof(failure);
-    getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&failure), &size);
-    if (failure != 0) {
-        error = "can't connect to " + host + ":" + std::to_string(port) + ": " + socketError(failure);
-        closeNative(s);
-        return false;
-    }
-    socket_ = static_cast<SocketHandle>(s);
-    open_ = true;
-    buffer_.clear();
-    return true;
-}
-
-bool TcpLines::send(std::string_view text, std::string& error)
-{
-    while (open_ && !text.empty()) {
-        if (!waitFor(socket_, true, std::chrono::milliseconds(500))) {
-            error = "the connection is stuck";
-            close();
-            return false;
-        }
-        const auto sent = ::send(native(socket_), text.data(), static_cast<int>(text.size()), sendFlags);
-        if (sent <= 0) {
-            if (sent < 0 && inProgress(lastSocketError())) {
-                continue;
-            }
-            error = "the connection closed: " + socketError(lastSocketError());
-            close();
-            return false;
-        }
-        text.remove_prefix(static_cast<std::size_t>(sent));
-    }
-    if (!open_) {
-        error = "not connected";
-        return false;
-    }
-    return true;
-}
-
-std::optional<std::string> TcpLines::readLine(std::chrono::milliseconds timeout)
-{
-    const auto deadline = std::chrono::steady_clock::now() + timeout;
-    for (;;) {
-        if (const std::size_t end = buffer_.find('\n'); end != std::string::npos) {
-            std::string line = buffer_.substr(0, end);
-            buffer_.erase(0, end + 1);
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
-            }
-            return line;
-        }
-        if (!open_) {
-            return std::nullopt;
-        }
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-        if (!waitFor(socket_, false, std::max(left, std::chrono::milliseconds(0)))) {
-            return std::nullopt;
-        }
-        char chunk[1024];
-        const auto got = ::recv(native(socket_), chunk, static_cast<int>(sizeof(chunk)), 0);
-        if (got <= 0) {
-            if (got < 0 && inProgress(lastSocketError())) {
-                continue;
-            }
-            close();
-            return std::nullopt;
-        }
-        buffer_.append(chunk, static_cast<std::size_t>(got));
-        // A console that never sends '\n' can't make this grow without end.
-        if (buffer_.size() > 64 * 1024) {
-            buffer_.clear();
-        }
-    }
-}
-
-void TcpLines::close()
-{
-    if (open_) {
-        closeNative(native(socket_));
-        open_ = false;
-    }
-    buffer_.clear();
 }
 
 } // namespace flipsid::mixer::net

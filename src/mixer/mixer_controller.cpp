@@ -25,7 +25,6 @@ using Ms = std::chrono::milliseconds;
 constexpr Ms stepInterval(25);
 // How long a mixer gets to say where its fader is. A fade waits for it, so it's short.
 constexpr Ms queryTimeout(300);
-constexpr Ms connectTimeout(1000);
 // A console that's off isn't tried again for every step of a fade.
 constexpr Ms reconnectInterval(2000);
 
@@ -66,7 +65,6 @@ struct MixerController::Impl {
     struct Mixer {
         MixerConfig config;
         net::UdpSocket udp;
-        std::unique_ptr<net::TcpLines> tcp = std::make_unique<net::TcpLines>();
         std::optional<Clock::time_point> lastConnect;
         std::optional<float> restoreDb; // the level a fade started from
         bool lowered = false;           // a fade of ours has moved the fader
@@ -181,7 +179,6 @@ void MixerController::Impl::configure(std::vector<MixerConfig> list)
             if (kept.config.host != config.host || kept.config.effectivePort() != config.effectivePort() ||
                 kept.config.kind != config.kind) {
                 kept.udp.close();
-                kept.tcp->close();
                 kept.lastConnect.reset();
             }
             if (kept.config.levelDb != config.levelDb && config.levelDb && kept.lowered) {
@@ -305,8 +302,7 @@ void MixerController::Impl::test(const std::string& id)
 
 bool MixerController::Impl::connect(Mixer& m, std::string& error)
 {
-    const bool udp = m.config.kind != MixerKind::YamahaQl;
-    if (udp ? m.udp.isOpen() : m.tcp->isOpen()) {
+    if (m.udp.isOpen()) {
         return true;
     }
     const auto now = Clock::now();
@@ -319,8 +315,7 @@ bool MixerController::Impl::connect(Mixer& m, std::string& error)
         error = "no address set";
         return false;
     }
-    return udp ? m.udp.connect(m.config.host, m.config.effectivePort(), error)
-               : m.tcp->connect(m.config.host, m.config.effectivePort(), connectTimeout, error);
+    return m.udp.connect(m.config.host, m.config.effectivePort(), error);
 }
 
 std::optional<float> MixerController::Impl::queryLevel(Mixer& m, std::string& error)
@@ -333,30 +328,9 @@ std::optional<float> MixerController::Impl::queryLevel(Mixer& m, std::string& er
         return std::max(std::chrono::duration_cast<Ms>(deadline - Clock::now()), Ms(0));
     };
     const std::uint32_t channel = m.config.channel;
-    if (m.config.kind == MixerKind::YamahaQl) {
-        while (m.tcp->readLine(Ms(0))) {
-            // What came unasked (NOTIFY lines, OKs of our sets) isn't the answer.
-        }
-        if (!m.tcp->send(rcpGetFader(channel), error)) {
-            return std::nullopt;
-        }
-        while (const auto line = m.tcp->readLine(left())) {
-            if (const auto level = parseRcpFader(*line, channel)) {
-                return dbFromYamahaLevel(*level);
-            }
-            if (line->rfind("ERROR", 0) == 0) {
-                error = "the console said: " + *line;
-                return std::nullopt;
-            }
-        }
-        error = m.tcp->isOpen() ? "no answer within " + std::to_string(queryTimeout.count()) + " ms"
-                                : std::string("the connection closed");
-        return std::nullopt;
-    }
     while (m.udp.receive(Ms(0))) {
     }
-    const bool xair = m.config.kind == MixerKind::XAir;
-    const std::string address = xair ? xairFaderAddress(channel) : yamahaOscFaderAddress(false, channel);
+    const std::string address = xairFaderAddress(channel);
     if (!m.udp.send(oscMessage(address), error)) {
         return std::nullopt;
     }
@@ -365,18 +339,8 @@ std::optional<float> MixerController::Impl::queryLevel(Mixer& m, std::string& er
         if (!reply) {
             continue;
         }
-        if (xair && reply->address == address && reply->f) {
+        if (reply->address == address && reply->f) {
             return xairFaderToDb(*reply->f);
-        }
-        // Yamaha's answer format isn't documented for get (unverified): take the first
-        // reply about this parameter that carries a level.
-        if (!xair && reply->address.find("MIXER:Current/InCh/Fader/Level") != std::string::npos) {
-            if (reply->i) {
-                return dbFromYamahaLevel(*reply->i);
-            }
-            if (reply->f) {
-                return *reply->f;
-            }
         }
     }
     error = "no answer within " + std::to_string(queryTimeout.count()) + " ms";
@@ -389,21 +353,7 @@ bool MixerController::Impl::setLevel(Mixer& m, float db, std::string& error)
         return false;
     }
     const std::uint32_t channel = m.config.channel;
-    switch (m.config.kind) {
-    case MixerKind::XAir:
-        return m.udp.send(oscMessage(xairFaderAddress(channel), xairDbToFader(db)), error);
-    case MixerKind::YamahaOsc:
-        return m.udp.send(oscMessage(yamahaOscFaderAddress(true, channel), yamahaLevelFromDb(db)), error);
-    case MixerKind::YamahaQl:
-        if (!m.tcp->send(rcpSetFader(channel, yamahaLevelFromDb(db)), error)) {
-            return false;
-        }
-        // The console answers every set; read what's there so it doesn't pile up.
-        while (m.tcp->readLine(Ms(0))) {
-        }
-        return true;
-    }
-    return false;
+    return m.udp.send(oscMessage(xairFaderAddress(channel), xairDbToFader(db)), error);
 }
 
 void MixerController::Impl::fail(Mixer& m, const std::string& what, const std::string& error)

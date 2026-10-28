@@ -1735,10 +1735,8 @@ struct MixerKindInfo {
     const char* label;
     std::uint16_t port;
 };
-constexpr std::array<MixerKindInfo, 3> mixerKinds{{
+constexpr std::array<MixerKindInfo, 1> mixerKinds{{
     {"xair", "Behringer X Air (OSC)", 10024},
-    {"yamaha-ql", "Yamaha QL / CL (RCP)", 49280},
-    {"yamaha-osc", "Yamaha (OSC)", 49900},
 }};
 
 const MixerKindInfo& mixerKindOf(std::string_view name)
@@ -2031,8 +2029,8 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
             mixerEditOpen_ = true;
         }
         itemTooltip("A digital mixer whose input channel fades with flipSID's fade-outs, so a "
-                    "HardSID's or an Ultimate's real SIDs fade too: a Behringer X Air (OSC) or "
-                    "a Yamaha QL/CL. Untested on a real mixer yet.");
+                    "HardSID's or an Ultimate's real SIDs fade too: a Behringer X Air (XR12, XR16, "
+                    "XR18, MR18) over OSC. Untested on a real mixer yet.");
         ImGui::EndPopup();
     }
     if (!output.usbSidDevices.empty() || !output.usbSidSpares.empty()) {
@@ -3184,10 +3182,8 @@ void MainWindow::drawMixerEditor(const OutputView& output, Commands& commands)
             }
             ImGui::EndCombo();
         }
-        itemTooltip("Behringer X Air (XR12, XR16, XR18, MR18): OSC over UDP. Yamaha QL / CL: "
-                    "Yamaha's remote control protocol over TCP, which Yamaha documents for these. "
-                    "Yamaha (OSC): the OSC Yamaha documents for the DM3, DM7 and RIVAGE PM. "
-                    "None of them tried on a real mixer yet.");
+        itemTooltip("Behringer X Air (XR12, XR16, XR18, MR18), over OSC. Not yet tried on a real "
+                    "mixer.");
         rowLabel("Address", true);
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
@@ -3205,8 +3201,7 @@ void MainWindow::drawMixerEditor(const OutputView& output, Commands& commands)
         ImGui::SameLine();
         textDim(edit.port == 0 ? "0: the mixer's own (" + std::to_string(mixerKindOf(edit.kind).port) + ")"
                                : std::string());
-        itemTooltip("0 uses the usual port for the kind: 10024 for an X Air, 49280 for a QL / CL, "
-                    "49900 for Yamaha's OSC.");
+        itemTooltip("0 uses the X Air's own port, 10024.");
         rowLabel("Channel", true);
         int channel = static_cast<int>(edit.channel);
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);

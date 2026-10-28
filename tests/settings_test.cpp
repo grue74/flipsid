@@ -185,11 +185,11 @@ TEST_CASE("settings: mixers (#432)")
     s.mixers = {
         {.id = "m1x00001", .name = "FOH", .kind = "xair", .active = true, .host = "192.168.1.20",
          .port = 0, .channel = 3, .levelDb = std::nullopt},
-        {.id = "m1x00002", .name = "QL", .kind = "yamaha-ql", .active = false, .host = "10.0.0.5",
-         .port = 49280, .channel = 12, .levelDb = -5.5f},
+        {.id = "m1x00002", .name = "Stage", .kind = "xair", .active = false, .host = "10.0.0.5",
+         .port = 10025, .channel = 12, .levelDb = -5.5f},
     };
     const std::string text = serializeSettings(s);
-    for (const char* member : {"\"mixers\": {", "\"kind\": \"yamaha-ql\"", "\"levelDb\": null",
+    for (const char* member : {"\"mixers\": {", "\"kind\": \"xair\"", "\"levelDb\": null",
                                "\"levelDb\": -5.5", "\"channel\": 12"}) {
         CAPTURE(member);
         CHECK(contains(text, member));
@@ -200,7 +200,7 @@ TEST_CASE("settings: mixers (#432)")
 
     // An unknown kind or a duplicate id is skipped, noted; the rest is read.
     const SettingsRead bad = parse(R"({"schema": 1, "mixers": {"devices": [
-        {"id": "a", "kind": "behringer-wing", "host": "x"},
+        {"id": "a", "kind": "yamaha-ql", "host": "x"},
         {"id": "b", "host": "y", "channel": 999},
         {"id": "b", "host": "z"}]}})");
     REQUIRE(bad.settings.mixers.size() == 1);

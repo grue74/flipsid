@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // The mixer messages (src/mixer/protocol.h): OSC encoding and parsing, the X Air fader
-// law, Yamaha's level unit and RCP lines, and the fade curve.
+// law, and the fade curve.
 
 #include <flipsid/mixer/protocol.h>
 
@@ -68,43 +68,20 @@ TEST_CASE("mixer: the X Air fader law, both ways")
     }
 }
 
-TEST_CASE("mixer: Yamaha levels and RCP lines")
+TEST_CASE("mixer: X Air fader addresses")
 {
-    CHECK(yamahaLevelFromDb(-10.0f) == -1000);
-    CHECK(yamahaLevelFromDb(0.0f) == 0);
-    CHECK(yamahaLevelFromDb(15.0f) == 1000);
-    CHECK(yamahaLevelFromDb(-138.0f) == -13800);
-    CHECK(yamahaLevelFromDb(-139.0f) == -32768);
-    CHECK(yamahaLevelFromDb(minusInfinityDb) == -32768);
-    CHECK(dbFromYamahaLevel(-1000) == doctest::Approx(-10.0f));
-    CHECK(std::isinf(dbFromYamahaLevel(-32768)));
-
-    CHECK(rcpSetFader(3, -1000) == "set MIXER:Current/InCh/Fader/Level 2 0 -1000\n");
-    CHECK(rcpGetFader(1) == "get MIXER:Current/InCh/Fader/Level 0 0\n");
-    CHECK(parseRcpFader("OK get MIXER:Current/InCh/Fader/Level 2 0 -1000", 3) == -1000);
-    CHECK(parseRcpFader("OK get MIXER:Current/InCh/Fader/Level 2 0 -32768\r\n", 3) == -32768);
-    CHECK(parseRcpFader("OK get MIXER:Current/InCh/Fader/Level 2 0 -1000 \"-10.00\"", 3) == -1000);
-    CHECK(!parseRcpFader("OK get MIXER:Current/InCh/Fader/Level 1 0 -1000", 3)); // channel 2
-    CHECK(!parseRcpFader("NOTIFY set MIXER:Current/InCh/Fader/Level 2 0 -1000", 3));
-    CHECK(!parseRcpFader("ERROR get UnknownAddress", 3));
-
     CHECK(xairFaderAddress(3) == "/ch/03/mix/fader");
     CHECK(xairFaderAddress(16) == "/ch/16/mix/fader");
-    CHECK(yamahaOscFaderAddress(true, 3) == "/yosc:req/set/MIXER:Current/InCh/Fader/Level/3/1");
-    CHECK(yamahaOscFaderAddress(false, 3) == "/yosc:req/get/MIXER:Current/InCh/Fader/Level/3/1");
 }
 
 TEST_CASE("mixer: kinds, names and ports")
 {
-    for (const MixerKind kind : {MixerKind::XAir, MixerKind::YamahaQl, MixerKind::YamahaOsc}) {
-        CHECK(kindFromName(kindName(kind)) == kind);
-    }
+    CHECK(kindFromName(kindName(MixerKind::XAir)) == MixerKind::XAir);
     CHECK(!kindFromName("x32"));
+    CHECK(!kindFromName("yamaha-ql")); // dropped before it was tried
     CHECK(defaultPort(MixerKind::XAir) == 10024);
-    CHECK(defaultPort(MixerKind::YamahaQl) == 49280);
     MixerConfig config;
-    config.kind = MixerKind::YamahaQl;
-    CHECK(config.effectivePort() == 49280);
+    CHECK(config.effectivePort() == 10024);
     config.port = 5000;
     CHECK(config.effectivePort() == 5000);
 }

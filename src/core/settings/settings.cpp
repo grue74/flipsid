@@ -164,7 +164,7 @@ void readMixers(const json::Reader& top, SettingsRead& read)
             mixer.name = *text;
         }
         if (const auto text = reader.string("kind")) {
-            if (*text == "xair" || *text == "yamaha-ql" || *text == "yamaha-osc") {
+            if (*text == "xair") {
                 mixer.kind = *text;
             } else {
                 read.notes.push_back(path + ".kind: \"" + *text + "\" isn't one this version knows; skipped");

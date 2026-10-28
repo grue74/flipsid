@@ -85,7 +85,7 @@ struct UltimateDeviceSettings {
 struct MixerSettings {
     std::string id;           // stable, assigned when added; files merge by it
     std::string name{};
-    std::string kind = "xair"; // "xair", "yamaha-ql" or "yamaha-osc" (mixer::kindName())
+    std::string kind = "xair"; // "xair" (mixer::kindName()): the one kind so far
     bool active = true;
     std::string host{};       // IP or DNS name
     std::uint16_t port = 0;   // 0: the kind's default

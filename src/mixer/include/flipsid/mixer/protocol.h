@@ -12,16 +12,6 @@
 // Sources: Behringer's "X AIR OSC" document (fw 1.11) and the X32 OSC protocol paper by
 // Patrick-Gilles Maillot, as quoted on behringer.world and in forums; the port and the law
 // on an XR18 are **unverified** here (no mixer to try).
-//
-// Yamaha QL1/QL5 (and CL): Yamaha publishes OSC specs ("/yosc:req/set/<param>/<X>/<Y>",
-// UDP 49900, levels as int32 in 0.01 dB, -32768 = -inf) only for the DM3, DM7, DME7 and
-// RIVAGE PM; none was found for CL/QL. What CL/QL are known to take is Yamaha's text
-// Remote Control Protocol over TCP 49280 ("set MIXER:Current/InCh/Fader/Level 0 0 -1000",
-// "get ..." answered "OK get ... -1000"; channel 0-based), which Bitfocus Companion's
-// yamaha-rcp module and the yamaha-rcp-osc-bridge use with QL consoles. So YamahaQl speaks
-// that, and YamahaOsc is the yosc form for a console that does have OSC (a friend of the
-// user says the QL1 does: **unverified**). The yosc channel index here is 1-based with
-// Y = 1, following the DM7 spec's "Ch 61 -> /Level/61"; **unverified** for any console.
 
 #pragma once
 
@@ -33,16 +23,15 @@
 
 namespace flipsid::mixer {
 
+// One kind so far: Yamaha's QL was dropped before it was tried (user decision 2026-10-28).
 enum class MixerKind : std::uint8_t {
-    XAir,      // Behringer X Air: OSC over UDP 10024
-    YamahaQl,  // Yamaha QL/CL: Remote Control Protocol (text) over TCP 49280
-    YamahaOsc, // Yamaha "yosc" OSC over UDP 49900 (DM3/DM7/RIVAGE; QL unverified)
+    XAir, // Behringer X Air: OSC over UDP 10024
 };
 
-// "xair", "yamaha-ql", "yamaha-osc": the settings file's names.
+// "xair": the settings file's name.
 std::string_view kindName(MixerKind kind);
 std::optional<MixerKind> kindFromName(std::string_view name);
-// "Behringer X Air", "Yamaha QL (RCP)", "Yamaha (OSC)": for the UI.
+// "Behringer X Air": for the UI.
 std::string_view kindLabel(MixerKind kind);
 std::uint16_t defaultPort(MixerKind kind);
 
@@ -70,10 +59,6 @@ inline constexpr float minusInfinityDb = -std::numeric_limits<float>::infinity()
 float xairFaderToDb(float fader);
 float xairDbToFader(float db);
 
-// Yamaha's level unit: 0.01 dB in an int, -32768 for -inf, at most +10 dB (1000). Its
-// faders go down to -138 dB (-13800); anything lower is -inf.
-std::int32_t yamahaLevelFromDb(float db);
-float dbFromYamahaLevel(std::int32_t level);
 
 // OSC 1.0 packets: the address and the type tags each NUL-terminated and padded to 4
 // bytes, then the arguments big-endian.
@@ -92,16 +77,6 @@ std::optional<OscReply> parseOsc(std::string_view packet);
 
 // "/ch/03/mix/fader".
 std::string xairFaderAddress(std::uint32_t channel);
-// "/yosc:req/set/MIXER:Current/InCh/Fader/Level/3/1" (get: "/yosc:req/get/...").
-std::string yamahaOscFaderAddress(bool set, std::uint32_t channel);
-
-// Yamaha RCP lines, '\n'-terminated: "set MIXER:Current/InCh/Fader/Level 2 0 -1000\n" and
-// "get MIXER:Current/InCh/Fader/Level 2 0\n" for channel 3.
-std::string rcpSetFader(std::uint32_t channel, std::int32_t level);
-std::string rcpGetFader(std::uint32_t channel);
-// The level in an answer to rcpGetFader(channel): "OK get MIXER:Current/InCh/Fader/Level
-// 2 0 -1000" gives -1000. nullopt for any other line (another channel, NOTIFY, ERROR).
-std::optional<std::int32_t> parseRcpFader(std::string_view line, std::uint32_t channel);
 
 // Where a fade is: the fader's dB at `remaining` of `total` milliseconds left, falling from
 // fromDb by the player's square law (gain (remaining/total)^2, i.e. 40 log10 of the
