@@ -138,6 +138,13 @@ void App::applyUltimateDevices()
 
 void App::applyUltimateCommands(const ui::Commands& c)
 {
+    if (c.fadeOut && *c.fadeOut != settings_.fadeOut) {
+        settings_.fadeOut = *c.fadeOut;
+        logInfo("settings: fade-outs %s", settings_.fadeOut ? "on" : "off");
+        applySongEnd();
+        settingsChanged();
+        scheduler_.requestFrame();
+    }
     if (c.localOutput && *c.localOutput != settings_.localOutput) {
         settings_.localOutput = *c.localOutput;
         logInfo("local audio output: %s", settings_.localOutput ? "on" : "off (muted to the OS)");

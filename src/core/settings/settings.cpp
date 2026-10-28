@@ -507,6 +507,16 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = playback.integer("fadeOutMs", 0, maxFadeOutMs)) {
         s.fadeOutMs = static_cast<std::uint32_t>(*value);
     }
+    if (const auto value = output.boolean("fadeOut")) {
+        s.fadeOut = *value;
+    } else if (s.fadeOutMs == 0) {
+        // From before the switch, when 0 was how it was off (and the default): on now,
+        // with the new default (user request 2026-10-28).
+        s.fadeOutMs = defaultFadeOutMs;
+    }
+    if (const auto value = playback.integer("changeFadeMs", 0, maxChangeFadeMs)) {
+        s.changeFadeMs = static_cast<std::uint32_t>(*value);
+    }
     if (const auto value = playback.boolean("playForever")) {
         s.playForever = *value;
     }
@@ -704,12 +714,14 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     output.boolean("muted", s.muted);
     output.boolean("stereo", s.stereo);
     output.boolean("localOutput", s.localOutput);
+    output.boolean("fadeOut", s.fadeOut);
 
     json::Writer playback = top.object("playback");
     playback.integer("defaultSongLengthMs",
                      std::clamp(s.defaultSongLengthMs, minSongLengthMs, maxSongLengthMs));
     playback.integer("silenceSeconds", clampSeconds(s.silenceSeconds));
     playback.integer("fadeOutMs", std::min(s.fadeOutMs, maxFadeOutMs));
+    playback.integer("changeFadeMs", std::min(s.changeFadeMs, maxChangeFadeMs));
     playback.boolean("playForever", s.playForever);
     playback.integer("skipShorterSeconds", std::min(s.skipShorterSeconds, maxSkipShorterSeconds));
     playback.boolean("shuffle", s.playModes.shuffle);

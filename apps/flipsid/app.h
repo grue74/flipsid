@@ -241,6 +241,9 @@ private:
     // Hands the player's lookups what's new of them.
     void setEntryOverrides(std::optional<EntryOverrides> overrides);
     SongEndOptions songEndOptions() const;
+    // An active mixer fades the sound along (OSC, #432): the player times the fades for it
+    // even with "Fade out" off.
+    bool mixerFades() const;
     void applySongEnd();       // the settings' song ends, to the player and the UI
 
     // Liked Songs (app_liked.cpp, DESIGN §4.4): liked.json, loaded with the settings and

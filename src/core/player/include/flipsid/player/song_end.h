@@ -39,8 +39,16 @@ struct SongEndOptions {
     // A subtune with a known length plays to it, pauses and all.
     std::uint32_t silenceSeconds = 3;
     // Fades out over the last this long before the length; 0 ends it at full volume (with
-    // a 5 ms ramp, so it doesn't click).
+    // a 5 ms ramp, so it doesn't click). Never over more than a quarter of the length, so
+    // a 16 s jingle isn't mostly fade (user, 2026-10-28).
     std::uint32_t fadeOutMs = 0;
+    // A change the user asks for while a subtune plays (another tune, subtune or Stop)
+    // first fades what plays out over this long, and happens once that has been heard;
+    // 0: at once, with the output's 5 ms ramp.
+    std::uint32_t changeFadeMs = 0;
+    // false: the fades above are only timed, not heard: the stream ends where they would,
+    // at full volume (a 5 ms ramp). For a mixer that fades the sound itself (OSC).
+    bool fadeAudio = true;
     // Neither the length nor silence ends anything.
     bool playForever = false;
     // At a subtune's end the tune's next subtune plays; false: the player stops there, as

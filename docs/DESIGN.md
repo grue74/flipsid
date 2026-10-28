@@ -2557,7 +2557,34 @@ it plays, from the right-click menus.
   database is ready gets its lengths when it arrives: on a first run without a cache,
   when the scan ends (about 4 s). **[PROPOSED]**
 - **Settings** (§4.5): default length 3:00 (1 s–24 h), silence 3 s (0–600 s, 0 = off),
-  fade-out 0 = off (0–30 s), play forever off.
+  fade-out 3 s (0–30 s; 0 = off until 2026-10-28), a change's fade 0.5 s (0–5 s), play
+  forever off.
+- **Fades** (#431, user request 2026-10-28): the Output panel's **Fade out** ("At the end
+  and on a change", `output.fadeOut`, default on) switches both on flipSID's own audio;
+  Settings > Playback has their times (the panel's **Times...** opens that page). They dim
+  the sound before the volume, which stays as set.
+  - **At the end**: over the last `fadeOutMs` of a subtune that ends by its length, at most
+    a quarter of it (SID tunes are often short: 3 s is less than the 5–10 s of other
+    players, and a 16 s jingle fades over 4 s). A file from before the switch, where 0
+    was off and the default, reads as on with 3 s.
+  - **On a change** (Next, Previous, another tune or subtune, Stop) asked for while a
+    subtune is heard playing: it fades out over `changeFadeMs` and the change comes once
+    the fade has been heard, so nothing is cut off. Seek and Pause stay as they were (a 5
+    ms ramp). Not a song end: `songsEnded` doesn't count it, so a playlist doesn't move
+    on. A second change during the fade takes the first's place; a seek or a change that
+    can't fade (paused, loading) drops it. Play during a fading Stop starts the subtune
+    again, where the stop would have left it.
+  - **How**: the Player sends the change with `Command::fadeMs` instead of taking a hold;
+    the worker keeps it (`deferred_`) and sends a `SetEnd` with `changeFadeMs`. The render
+    thread places that fade where it is when the message arrives (the worker's position
+    is ~90 ms behind by then, which made the gain jump in the first try), ending the
+    stream there plus the fade, and starts it from the gain of a song-end fade under way
+    (a longer square curve through it), so it never goes back up. At that end the worker
+    runs the change instead of moving on. It's heard about 150 ms (the ring) after asking.
+  - **For a mixer** (#432, §7.4): with Fade out off and an active mixer, the fades are
+    timed but not heard (`SongEndOptions::fadeAudio`): the stream ends at full level where
+    they end, and the mixer fades the channel. The snapshot's `fadeStartMs`, `fadeMs` and
+    `changeFade` say when.
 - **Where a subtune ends**: the render thread ends the stream exactly at the length (§3).
   **[PROPOSED]**
   - A fade-out lies inside the length (the tune still ends at its length) and falls off as
@@ -3545,8 +3572,8 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | `paths` | `hvsc`, `songlengths`, `stil`, `roms` (UTF-8; unset ones written as `null`) |
 | `hvsc` | Built (#181, §8.1) **[PROPOSED]**, a new group with no schema change. `source` (where releases come from; `null`: `http://hvsc.brona.dk/HVSC`; the file only, no widget), `checkReleases` (default off; the first-start dialog's tick writes it), `lastCheck` (when the source last answered, Unix seconds; 0: never), `latestSeen` (the release it had then, 0–9999; 0: none), `asked` (the first-start dialog was answered or skipped) |
 | `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused, its clock and stereo too |
-| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before), `localOutput` (off: flipSID's audio muted while the emulation runs, for Ultimate output; #151) |
-| `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs`, `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
+| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before), `localOutput` (off: flipSID's audio muted while the emulation runs, for Ultimate output; #151), `fadeOut` (the fades on flipSID's audio, default on; #431) |
+| `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs` (default 3000), `changeFadeMs` (default 500; #431), `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open, import and export dialogs': the last folder any of them used, #319), `panels` (open or closed by name), `window` (size, position, maximized) |
 | `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
 | `usbSid` | Built (#294, §7.3) **[PROPOSED]**, a new group with no schema change. `devices`: an array of `{id, kind ("hardsid4u"), name, active, port ("": the first unit found; else a USB port location), sockets (four; each "6581"/"8580"/"none", or since #309 `{id, name, chip}` for an installed SID with its own id and name, §7.3 "The Output tab as built"; all "none" in a new entry), playOn ("auto" (the default) or a socket 1–4), defaults (since #334, below), pitch ("corrected" (the default)/"raw"), clockPpm (−2000…2000, default 0)}`. Merged per `id` like `ultimate.devices`, which keeps its own group. Always written, even empty, like `ultimate`, so a removed entry stays removed (arrays aren't merged from the old file). Ids are unique across both arrays: the reader skips an entry whose id an Ultimate or an earlier entry has, and both generators check both lists (#309: `finishUsbSidDevices()` for USB SID entries and their SIDs, `newDeviceId()` in `app_ultimate.cpp` for Ultimates). An entry of a `kind` this version doesn't know is noted and skipped; a missing `kind` is `hardsid4u`. `sockets` shorter than four is filled with `"none"`. `playOn` is the entry's "Play on" since #333 (§7.3, "The status bar and the SID switch as built"): the socket a tune's first SID plays on, set from the row's buttons (#334) or the status bar's menu. `defaults` (#334, §7.3 "Play on in the row and the defaults as built") is an object with six members, `"6581"`, `"2sid6581"`, `"3sid6581"`, `"8580"`, `"2sid8580"` and `"3sid8580"`: each an array of installed SIDs' ids, in the tune's SID order, `[]` for the automatic choice (always written, all six). A file without `defaults` reads as all automatic; a member that isn't an array, too many ids and an id that isn't text are noted and skipped; unknown members of `defaults` are kept. An id no socket of the entry has counts as no choice; a spare's is kept, and one that is in no socket and no spare is dropped and noted when the file is read (#420). By hand `"#4"` names the SID in socket 4; the next change from the Output tab writes its id there. There is no switch for the whole group: libusb and its thread start only when an entry exists |

@@ -842,7 +842,7 @@ TEST_CASE("ui: the Output panel's devices: every control has a tooltip")
     CHECK(list->ScrollMax.y == 0.0f);
     const ImVec2 empty(panel->InnerRect.Min.x + 8.0f, panel->InnerRect.Min.y + 6.0f);
     const std::vector<Hoverable> found = sweepHoverables(*panel, frame);
-    // Device, Volume, Mute, Stereo, Local output; per device the switch, Edit, Test,
+    // Device, Volume, Mute, Stereo, Fade out and its Times, Local output; per device the switch, Edit, Test,
     // Remove, and a HardSID's Debug; Add device.
     CHECK(found.size() >= 22);
     for (const Hoverable& item : found) {

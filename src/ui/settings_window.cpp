@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 namespace flipsid::ui {
 namespace {
@@ -129,6 +130,12 @@ void SettingsWindow::open()
     focus_ = true;
 }
 
+void SettingsWindow::openPage(std::string page)
+{
+    open();
+    openPage_ = std::move(page);
+}
+
 void SettingsWindow::open(SettingsPath field)
 {
     open();
@@ -229,9 +236,12 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
 
     // open(field): the page with that field, put in front once.
     const char* fieldPage = nullptr;
+    const std::string page = std::exchange(openPage_, {});
     if (showField_ && !pageSelected_) {
         fieldPage = *showField_ == SettingsPath::Banner ? "Display" : "Library";
         pageSelected_ = true;
+    } else if (!page.empty()) {
+        fieldPage = page.c_str();
     }
     // Each page scrolls by itself under the tabs.
     const auto beginPage = [fieldPage](const char* name) {
@@ -342,7 +352,8 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
             widgets::textDim(changed.silenceSeconds == 0 ? "off: silence doesn't end tunes"
                                                          : "seconds of silence end such a tune too");
 
-            widgets::rowLabel("Fade out", true);
+            // The fades are switched in the Output panel ("Fade out"); these are their times.
+            widgets::rowLabel("Fade out at the end", true);
             float fade = static_cast<float>(settings.fadeOutMs) / 1000.0f;
             ImGui::SetNextItemWidth(stepperWidth("30.0 s"));
             if (ImGui::InputFloat("##fade", &fade, 0.5f, 1.0f, "%.1f s")) {
@@ -350,10 +361,28 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                 changed.fadeOutMs = static_cast<std::uint32_t>(std::lround(seconds * 1000.0f));
                 any |= changed.fadeOutMs != settings.fadeOutMs;
             }
-            ImGui::SetItemTooltip("0 ends tunes at full volume");
+            ImGui::SetItemTooltip("Over the end of a tune that ends by its length, at most a quarter of it "
+                                  "(a 16 s jingle fades over 4 s). 0 ends tunes at full volume. On while the "
+                                  "Output panel's \"Fade out\" is.");
             ImGui::SameLine();
             widgets::textDim(changed.fadeOutMs == 0 ? "off: tunes end at full volume"
                                                     : "over the end of every tune");
+
+            widgets::rowLabel("Fade out on a change", true);
+            float changeFade = static_cast<float>(settings.changeFadeMs) / 1000.0f;
+            ImGui::SetNextItemWidth(stepperWidth("30.0 s"));
+            if (ImGui::InputFloat("##changeFade", &changeFade, 0.1f, 0.5f, "%.1f s")) {
+                const float seconds =
+                    std::clamp(changeFade, 0.0f, static_cast<float>(maxChangeFadeMs) / 1000.0f);
+                changed.changeFadeMs = static_cast<std::uint32_t>(std::lround(seconds * 1000.0f));
+                any |= changed.changeFadeMs != settings.changeFadeMs;
+            }
+            ImGui::SetItemTooltip("When you pick another tune or subtune, or press Next, Previous or Stop "
+                                  "while one plays: it fades out over this long first, and the change "
+                                  "comes after. 0 changes at once.");
+            ImGui::SameLine();
+            widgets::textDim(changed.changeFadeMs == 0 ? "off: a change cuts in at once"
+                                                       : "before another tune, subtune or Stop");
 
             widgets::rowLabel("Skip shorter than", true);
             int skip = static_cast<int>(settings.skipShorterSeconds);

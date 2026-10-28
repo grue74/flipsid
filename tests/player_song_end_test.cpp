@@ -15,6 +15,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -388,7 +389,7 @@ TEST_CASE("Player takes lengths from the lookup, and the default where it has no
     }, patience));
 }
 
-TEST_CASE("Player fades out over the end")
+TEST_CASE("Player fades out over the end, over a quarter of the length at most")
 {
     Rig rig;
     RingSink sink(rig.output.ring(), 4.0);
@@ -401,12 +402,159 @@ TEST_CASE("Player fades out over the end")
         return s.songsEnded == 1 && s.state == PlayState::Stopped && !s.busy;
     }, patience));
     const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
-    const auto expected = faded(referenceRender(data, resid(), 1, delay, rate), rate, rate * 400 / 1000);
+    // 400 ms asked for, but the subtune is 1 s long: a quarter of it.
+    const auto expected = faded(referenceRender(data, resid(), 1, delay, rate), rate, rate * 250 / 1000);
     const auto frames = sink.frames();
     REQUIRE(frames.size() / 2 >= rate);
     CHECK(firstDifference(slice(frames, 0, rate), expected) == -1);
     // Halfway through the fade, a quarter of the level.
     CHECK(fadeOutGain(rate * 200 / 1000, rate * 400 / 1000) == doctest::Approx(0.25f));
+}
+
+// Where a change's fade ended subtune 1 in `frames`: the end frame for which they are the
+// reference faded over fadeFrames, found near where they first differ from it.
+std::optional<std::size_t> changeEndIn(const std::vector<float>& frames, const std::vector<float>& reference,
+                                       std::size_t fadeFrames)
+{
+    const std::size_t count = std::min(frames.size(), reference.size()) / 2;
+    const long differs = firstDifference(slice(frames, 0, count), slice(reference, 0, count));
+    if (differs < 0) {
+        return std::nullopt;
+    }
+    for (std::size_t end = static_cast<std::size_t>(differs) + fadeFrames - 3;
+         end <= static_cast<std::size_t>(differs) + fadeFrames + 3; ++end) {
+        if (end * 2 <= frames.size() && firstDifference(slice(frames, 0, end), faded(reference, end, fadeFrames)) == -1) {
+            return end;
+        }
+    }
+    return std::nullopt;
+}
+
+TEST_CASE("Player fades out before a change the user asks for, and then makes it")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    SongEndOptions options = endAfter(10000);
+    options.changeFadeMs = 300;
+    player.setEngineSettings(resid());
+    player.setSongEnd(options);
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.state == PlayState::Playing && s.tuneHeard && s.positionMs > 300;
+    }, patience));
+    const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
+
+    player.selectSubtune(2);
+    // Subtune 1 plays on while it fades, and the snapshot says what's coming.
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.changeFade; }, patience));
+    CHECK(player.snapshot().subtune == 1);
+    CHECK(player.snapshot().fadeMs == 300);
+    CHECK(player.snapshot().state == PlayState::Playing);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.subtune == 2 && s.tuneHeard && s.positionMs > 300;
+    }, patience));
+    const PlayerSnapshot& s = player.snapshot();
+    CHECK(s.songsEnded == 0); // a change, not an end: a playlist doesn't move on
+    CHECK_FALSE(s.changeFade);
+    CHECK(s.errorCount == 0);
+
+    // Subtune 1 as it renders, faded out over 300 ms, then subtune 2 from its first frame.
+    const std::size_t fadeFrames = rate * 300 / 1000;
+    const auto frames = sink.frames();
+    const auto end = changeEndIn(frames, referenceRender(data, resid(), 1, delay, rate), fadeFrames);
+    REQUIRE(end);
+    CHECK(*end >= rate * 300 / 1000 + fadeFrames); // it played on after asking, then faded
+    const auto second = referenceRender(data, resid(), 2, delay, rate);
+    REQUIRE(frames.size() / 2 >= *end + rate / 4);
+    CHECK(firstDifference(slice(frames, *end, rate / 4), slice(second, 0, rate / 4)) == -1);
+}
+
+TEST_CASE("Player's change within the subtune's own fade goes on down from where it is")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid(1);
+    // A 2 s subtune fading over its last 500 ms; the change asks for 300 ms more.
+    SongEndOptions options = endAfter(2000, 0, 500);
+    options.changeFadeMs = 300;
+    player.setEngineSettings(resid());
+    player.setSongEnd(options);
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.state == PlayState::Playing && s.tuneHeard && s.positionMs > 1450;
+    }, patience));
+    const std::uint16_t delay = player.snapshot().tune->powerOnDelay;
+    player.stop();
+    REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) { return rig.output.paused() && !s.busy; },
+                            patience));
+    CHECK(player.snapshot().songsEnded == 0);
+
+    // The gain (output over the unfaded render) never rises again on its way down.
+    const auto reference = referenceRender(data, resid(), 1, delay, rate);
+    const auto frames = sink.frames();
+    const std::size_t from = rate * 1500 / 1000;
+    const std::size_t to = std::min({frames.size(), reference.size()}) / 2;
+    float last = 1.0f;
+    std::size_t rises = 0;
+    std::size_t silentAt = to;
+    for (std::size_t i = from; i < to; ++i) {
+        const float ref = reference[i * 2];
+        if (std::abs(ref) < 0.02f) {
+            continue; // near a zero crossing the ratio says little
+        }
+        const float gain = frames[i * 2] / ref;
+        if (gain > last + 1e-3f) {
+            ++rises;
+        }
+        last = std::min(last, gain);
+        if (gain < 1e-4f && silentAt == to) {
+            silentAt = i;
+        }
+    }
+    CHECK(rises == 0);
+    // Silent before the subtune's own end at 2 s: the change's fade ended it.
+    CHECK(silentAt < rate * 2000 / 1000);
+}
+
+TEST_CASE("Player fades out before Stop; Play during the fade starts the subtune again")
+{
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    SongEndOptions options = endAfter(10000);
+    options.changeFadeMs = 300;
+    player.setEngineSettings(resid());
+    player.setSongEnd(options);
+    player.load(makeSweepPsid());
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.state == PlayState::Playing && s.tuneHeard && s.positionMs > 300;
+    }, patience));
+
+    player.stop();
+    CHECK(player.snapshot().state == PlayState::Stopped);
+    CHECK_FALSE(rig.output.paused()); // heard to the end of the fade
+    REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& s) {
+        return rig.output.paused() && !s.busy;
+    }, patience));
+    CHECK(player.snapshot().songsEnded == 0);
+    CHECK(player.snapshot().state == PlayState::Stopped);
+
+    // Again, but Play before the fade is done: from the start, playing.
+    player.play();
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.state == PlayState::Playing && s.positionMs > 300;
+    }, patience));
+    player.stop();
+    player.play();
+    CHECK(player.snapshot().state == PlayState::Playing);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return !s.busy && s.tuneHeard && s.positionMs > 50 && s.positionMs < 1000;
+    }, patience));
+    CHECK(player.snapshot().state == PlayState::Playing);
+    CHECK_FALSE(rig.output.paused());
 }
 
 TEST_CASE("Player plays forever when asked, and ends at once when that's turned off late")

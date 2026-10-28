@@ -55,6 +55,11 @@ struct Command {
     SubtuneSource subtuneSource = SubtuneSource::Caller; // Load*
     int step = 0;                       // StepSubtune
     std::uint64_t ms = 0;               // Seek
+    // Load*, Stop, SelectSubtune, StepSubtune: fade what plays out over this long first,
+    // and do it once that has been heard (SongEndOptions::changeFadeMs). Such a command
+    // comes without a hold; the worker takes one when it runs, or at once when nothing
+    // audible plays.
+    std::uint32_t fadeMs = 0;
     std::string name;                   // LoadFile: the path; LoadData: the name; SetRoms: the folder
     std::vector<std::uint8_t> data;     // LoadData
     EngineSettings settings;            // SetEngine
@@ -73,6 +78,11 @@ struct SongEnd {
     std::uint64_t lengthMs = 0; // 0: no end
     std::uint32_t fadeMs = 0;
     std::uint32_t silenceMs = 0; // 0: silence doesn't end it
+    bool fadeGain = true;        // false: fadeMs isn't applied (SongEndOptions::fadeAudio)
+    // A change the user asked for fades it out over this long, from wherever the render
+    // thread is when this arrives (the worker can't know: it renders on meanwhile), unless
+    // it ends sooner by itself. Kept while later ends say the same; 0 drops it.
+    std::uint32_t changeFadeMs = 0;
 };
 
 struct RenderMessage {
@@ -166,6 +176,12 @@ struct WorkerStatus {
     SongEndReason lastEnd = SongEndReason::Length;
     // Times the worker stopped (paused) the output after a tune's last subtune ended.
     std::uint32_t endStops = 0;
+    // How the playing subtune fades out, in its own time: from fadeStartMs over fadeMs
+    // (0: it doesn't, or isn't known to end). changeFade: a change the user asked for is
+    // waiting for it (SongEndOptions::changeFadeMs), rather than the subtune's end.
+    std::uint64_t fadeStartMs = 0;
+    std::uint32_t fadeMs = 0;
+    bool changeFade = false;
 };
 
 struct RenderStatus {

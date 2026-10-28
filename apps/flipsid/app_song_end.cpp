@@ -215,11 +215,22 @@ SongEndOptions App::songEndOptions() const
     SongEndOptions options;
     options.defaultLengthMs = settings_.defaultSongLengthMs;
     options.silenceSeconds = settings_.silenceSeconds;
-    options.fadeOutMs = settings_.fadeOutMs;
+    // The fades are heard with the Output panel's "Fade out"; without it, a mixer that
+    // fades along still gets their timing (the stream ends where they would), and the
+    // sound stays at full level (SongEndOptions::fadeAudio).
+    const bool timed = settings_.fadeOut || mixerFades();
+    options.fadeOutMs = timed ? settings_.fadeOutMs : 0;
+    options.changeFadeMs = timed ? settings_.changeFadeMs : 0;
+    options.fadeAudio = settings_.fadeOut;
     options.playForever = settings_.playForever;
     options.skipShorterThanMs = settings_.playModes.justSongs ? settings_.skipShorterSeconds * 1000 : 0;
     options.advanceSubtunes = advanceSubtunes_;
     return options;
+}
+
+bool App::mixerFades() const
+{
+    return false;
 }
 
 void App::applySongEnd()

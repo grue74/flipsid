@@ -549,10 +549,37 @@ void Renderer::applyEnd(const SongEnd& end)
         fadeFrames_ = 0;
     } else {
         endFrame_ = end.lengthMs * rate / 1000;
-        const double fadeMs = std::max<double>(end.fadeMs, endRampMs);
+        const double fadeMs = std::max<double>(end.fadeGain ? end.fadeMs : 0, endRampMs);
         fadeFrames_ = std::min(endFrame_, static_cast<std::uint64_t>(std::llround(rate * fadeMs / 1000.0)));
     }
     silenceFrames_ = std::uint64_t{end.silenceMs} * rate / 1000;
+
+    if (end.changeFadeMs == 0 || !current_) {
+        changeEndFrame_ = std::numeric_limits<std::uint64_t>::max();
+        return;
+    }
+    if (changeEndFrame_ == std::numeric_limits<std::uint64_t>::max()) {
+        const std::uint64_t position = current_->nextFrame();
+        const auto frames = static_cast<std::uint64_t>(std::llround(rate * end.changeFadeMs / 1000.0));
+        changeEndFrame_ = position + frames;
+        changeFadeFrames_ = frames;
+        // Within the subtune's own fade already: the square law's curve through the gain
+        // heard now, which is a longer fade ending at the change's end.
+        if (end.fadeGain && inFadeOut(position, 1) && endFrame_ > position) {
+            const float gain = fadeOutGain(endFrame_ - position, fadeFrames_);
+            if (gain < 1.0f) {
+                changeFadeFrames_ = static_cast<std::uint64_t>(
+                    std::llround(static_cast<double>(frames) / std::sqrt(std::max(static_cast<double>(gain), 1e-6))));
+            }
+        }
+    }
+    if (changeEndFrame_ < endFrame_) {
+        endFrame_ = changeEndFrame_;
+        const double rampFrames = rate * endRampMs / 1000.0;
+        fadeFrames_ = end.fadeGain ? changeFadeFrames_
+                                   : std::min(changeFadeFrames_, static_cast<std::uint64_t>(std::llround(rampFrames)));
+        silenceFrames_ = 0;
+    }
 }
 
 bool Renderer::inFadeOut(std::uint64_t position, std::size_t count) const

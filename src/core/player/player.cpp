@@ -72,6 +72,9 @@ struct Player::Impl {
     // stopped tune isn't reported playing while the next loads.
     std::optional<PlayState> stateWhileLoading;
     std::uint32_t loadCommand = 0;
+    // stop() that fades out first: the worker stops once the fade has been heard. A play()
+    // before then starts the subtune again, as play() after a stop does.
+    bool stopFading = false;
     PlayerSnapshot snapshot;
 };
 
@@ -158,7 +161,22 @@ void Player::Impl::send(Command&& command)
 
 void Player::Impl::startTransition(Command& command, bool play)
 {
-    command.hold = shared.output.hold();
+    stopFading = false;
+    // A change while a subtune is heard playing fades it out first (SongEndOptions::
+    // changeFadeMs): no hold, so it plays on, and the worker takes one when the fade is
+    // done. The worker does it at once instead when it finds nothing audible to fade.
+    // A seek or a restart stays as quick as it was.
+    using Kind = Command::Kind;
+    const bool change = command.kind == Kind::LoadFile || command.kind == Kind::LoadData ||
+                        command.kind == Kind::Stop || command.kind == Kind::SelectSubtune ||
+                        command.kind == Kind::StepSubtune;
+    const bool fade = change && songEnd.changeFadeMs > 0 && !paused && !stopped && !stateWhileLoading &&
+                      snapshot.state == PlayState::Playing && snapshot.tuneHeard;
+    if (fade) {
+        command.fadeMs = songEnd.changeFadeMs;
+    } else {
+        command.hold = shared.output.hold();
+    }
     if (play) {
         // The hold keeps it silent until the new audio is there.
         paused = false;
@@ -257,8 +275,8 @@ void Player::load(std::string path, std::uint32_t subtune, SubtuneSource source)
     command.name = std::move(path);
     command.subtune = subtune;
     command.subtuneSource = source;
-    impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->startTransition(command, true);
+    impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->send(std::move(command));
     impl_->loadCommand = impl_->commandsSent;
 }
@@ -272,8 +290,8 @@ void Player::load(std::span<const std::uint8_t> data, std::string name, std::uin
     command.data.assign(data.begin(), data.end());
     command.subtune = subtune;
     command.subtuneSource = source;
-    impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->startTransition(command, true);
+    impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->send(std::move(command));
     impl_->loadCommand = impl_->commandsSent;
 }
@@ -282,6 +300,15 @@ void Player::play()
 {
     Impl& d = *impl_;
     d.shared.renderStatus.update();
+    if (d.stopFading) {
+        // Stop is still fading out: it would stop once that's heard. Play from the start,
+        // where a stop would have left it.
+        Command command;
+        command.kind = Command::Kind::Restart;
+        d.startTransition(command, true);
+        d.send(std::move(command));
+        return;
+    }
     if (d.shared.renderStatus.read().failed) {
         // The emulation stopped (a CPU jam): start the subtune again.
         Command command;
@@ -314,7 +341,12 @@ void Player::stop()
     d.startTransition(command, false);
     d.paused = true;
     d.stopped = true;
-    d.shared.output.setPaused(true);
+    if (command.fadeMs > 0) {
+        // Heard to the end of the fade; the worker pauses the output then.
+        d.stopFading = true;
+    } else {
+        d.shared.output.setPaused(true);
+    }
     d.send(std::move(command));
 }
 
@@ -546,6 +578,9 @@ const PlayerSnapshot& Player::snapshot()
     }
     s.songEnd = d.songEnd;
     s.songsEnded = w.songsEnded;
+    s.fadeStartMs = w.fadeStartMs;
+    s.fadeMs = w.fadeMs;
+    s.changeFade = w.changeFade;
     s.lastEnd = w.lastEnd;
     s.endStops = w.endStops;
 

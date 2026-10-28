@@ -1580,6 +1580,27 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                     "libsidplayfp's stereo mixing matrix (SimpleMixer), mixed by flipSID in "
                     "float.");
 
+        rowLabel("Fade out", true);
+        bool fadeOut = output.fadeOut;
+        if (ImGui::Checkbox("At the end and on a change", &fadeOut)) {
+            commands.fadeOut = fadeOut;
+        }
+        {
+            char tip[320];
+            std::snprintf(tip, sizeof(tip),
+                          "Fades flipSID's own audio out over a tune's last %.1f s (at most a quarter "
+                          "of it), and over %.1f s before another tune, subtune or Stop you ask for "
+                          "while one plays; the change comes after. Before the volume, which stays "
+                          "as it is. The times are in Settings > Playback. Default on.",
+                          output.fadeOutMs / 1000.0, output.changeFadeMs / 1000.0);
+            itemTooltip(tip);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Times...")) {
+            commands.openFadeSettings = true;
+        }
+        itemTooltip("How long the fades are: Settings > Playback.");
+
         rowLabel("Local output", true);
         bool local = output.localOutput;
         if (ImGui::Checkbox("Play through this computer", &local)) {

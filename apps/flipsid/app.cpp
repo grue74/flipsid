@@ -2186,6 +2186,9 @@ ui::OutputView App::outputView() const
     view.error = outputSilent_ ? silentReason_ : outputError_;
     view.bandwidthRival = bandwidthRival_;
     view.stereo = settings_.stereo;
+    view.fadeOut = settings_.fadeOut;
+    view.fadeOutMs = settings_.fadeOutMs;
+    view.changeFadeMs = settings_.changeFadeMs;
     fillUltimateView(view);
     fillSidOutView(view);
     return view;
@@ -2349,6 +2352,11 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     if (c.openSettings) {
         checkSettingsPaths();
         settingsWindow_.open();
+        scheduler_.requestFrame();
+    }
+    if (c.openFadeSettings) {
+        checkSettingsPaths();
+        settingsWindow_.openPage("Playback");
         scheduler_.requestFrame();
     }
     if (c.openSettingsAt) {

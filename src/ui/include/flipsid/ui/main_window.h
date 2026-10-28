@@ -69,6 +69,9 @@ struct OutputView {
     std::string_view bandwidthRival;
     bool stereo = true;                       // multi-SID tunes mixed in stereo (Settings)
     bool localOutput = true;                  // false: muted to the OS, for Ultimate output
+    bool fadeOut = true;                      // the fades on flipSID's own audio (Settings' times)
+    std::uint32_t fadeOutMs = 0;              // at a tune's end, for the tooltip
+    std::uint32_t changeFadeMs = 0;           // before a change, for the tooltip
 
     // Ultimate devices (DESIGN §7.1): the settings and what each is doing.
     struct UltimateDevice {
@@ -257,6 +260,8 @@ struct Commands {
     std::optional<bool> muted;
     std::optional<bool> stereo;        // multi-SID tunes mixed in stereo
     std::optional<bool> localOutput;   // flipSID's audio to the OS on or off
+    std::optional<bool> fadeOut;       // the Output panel's "Fade out"
+    bool openFadeSettings = false;     // Settings > Playback, where the fade times are
     // The Ultimate devices after an edit (added, changed, removed, (de)activated): the
     // whole list, in order.
     std::optional<std::vector<UltimateDeviceSettings>> ultimateDevices;

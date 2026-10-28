@@ -151,6 +151,11 @@ private:
     std::uint64_t endFrame_ = std::numeric_limits<std::uint64_t>::max();
     std::uint64_t fadeFrames_ = 0;
     std::uint64_t silenceFrames_ = 0; // 0: silence doesn't end it
+    // A change's fade (SongEnd::changeFadeMs), placed where it arrived: where it ends, and
+    // the length of its curve (longer when it starts within the subtune's own fade, so the
+    // gain carries on from where it was). endFrame_ is the nearer of the two ends.
+    std::uint64_t changeEndFrame_ = std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t changeFadeFrames_ = 0;
     SilenceDetector silence_;
     bool endReached_ = false; // nothing more to render; waiting for the device
     SongEndReason endReason_ = SongEndReason::Length;

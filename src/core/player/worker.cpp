@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <cinttypes>
 #include <exception>
 #include <string>
@@ -362,6 +363,14 @@ void Worker::handle(Command& command)
 {
     using Kind = Command::Kind;
     if (command.kind == Kind::LoadFile || command.kind == Kind::LoadData) {
+        if (command.fadeMs > 0 && fadeFirst(command)) {
+            return;
+        }
+        if (command.fadeMs > 0 && !command.hold) {
+            command.hold = s_.output.hold();
+        }
+        deferred_.reset();
+        changeEnd_.reset();
         load(command);
         return;
     }
@@ -387,6 +396,19 @@ void Worker::handle(Command& command)
     if (command.kind == Kind::AddSidTee) {
         addSidTee();
         return;
+    }
+    if (command.fadeMs > 0 && fadeFirst(command)) {
+        return;
+    }
+    if (command.fadeMs > 0 && !command.hold) {
+        // Nothing to fade: the change happens at once, quieted as the UI would have.
+        command.hold = s_.output.hold();
+    }
+    if (deferred_ && command.kind != Kind::AddSidTee) {
+        // Another change replaces what plays first (a seek, a restart, or one without a
+        // fade): the waiting one is dropped, with the end its fade set.
+        deferred_.reset();
+        changeEnd_.reset();
     }
     if (!files_) {
         // Nothing loaded (yet, or the load failed): nothing to do but let the output go.
@@ -1046,7 +1068,7 @@ void Worker::setSongEnd(Command& command)
         // What plays ends by the new rules too (a Replace on its way brings its own).
         RenderMessage message;
         message.kind = RenderMessage::Kind::SetEnd;
-        message.end = endOf(subtune_);
+        message.end = endWithChange(subtune_);
         send(std::move(message));
     }
 }
@@ -1081,10 +1103,20 @@ SongEnd Worker::endOf(std::uint32_t subtune) const
     }
     const SubtuneLength& length = (*lengths_)[subtune - 1];
     end.lengthMs = length.ms;
-    end.fadeMs = endOptions_.fadeOutMs;
+    end.fadeMs = std::min<std::uint32_t>(endOptions_.fadeOutMs, length.ms / 4);
+    end.fadeGain = endOptions_.fadeAudio;
     // A known length is the length: a tune may well pause longer than a few seconds.
     if (length.source == LengthSource::Default) {
         end.silenceMs = endOptions_.silenceSeconds * 1000;
+    }
+    return end;
+}
+
+SongEnd Worker::endWithChange(std::uint32_t subtune) const
+{
+    SongEnd end = endOf(subtune);
+    if (changeEnd_ && changeEnd_->lineage == lineage_ && subtune == subtune_) {
+        end.changeFadeMs = changeEnd_->fadeMs;
     }
     return end;
 }
@@ -1094,21 +1126,106 @@ std::optional<std::chrono::milliseconds> Worker::renderedUntilEnd() const
     if (!files_ || lineage_ == 0 || !lengths_) {
         return std::nullopt;
     }
-    const SongEnd end = endOf(subtune_);
+    SongEnd end = endWithChange(subtune_);
     const auto position = RenderPosition::unpack(s_.renderPosition.load(std::memory_order_acquire));
     const std::uint32_t rate = format().sampleRate;
-    if (end.lengthMs == 0 || rate == 0 || position.lineage != (lineage_ & RenderPosition::lineageMask)) {
+    if ((end.lengthMs == 0 && end.changeFadeMs == 0) || rate == 0 ||
+        position.lineage != (lineage_ & RenderPosition::lineageMask)) {
         return std::nullopt;
     }
-    const std::uint64_t endFrame = end.lengthMs * rate / 1000;
+    if (end.lengthMs == 0) {
+        end.lengthMs = std::numeric_limits<std::uint32_t>::max();
+    }
+    std::uint64_t endFrame = end.lengthMs * rate / 1000;
+    if (end.changeFadeMs != 0) {
+        endFrame = std::min(endFrame, (changeEnd_->startMs + end.changeFadeMs) * rate / 1000);
+    }
     const std::uint64_t left = endFrame > position.frame ? endFrame - position.frame : 0;
     return std::chrono::milliseconds(left * 1000 / rate);
+}
+
+bool Worker::fadeFirst(Command& command)
+{
+    if (!files_ || lineage_ == 0 || s_.output.paused() || ended_) {
+        return false;
+    }
+    const auto position = RenderPosition::unpack(s_.renderPosition.load(std::memory_order_acquire));
+    const std::uint64_t rate = format().sampleRate;
+    if (rate == 0 || position.lineage != (lineage_ & RenderPosition::lineageMask)) {
+        return false; // what plays isn't ours yet (a change on its way): nothing to fade
+    }
+    if (changeEnd_ && changeEnd_->lineage == lineage_) {
+        // Another change while one fades: it takes the waiting one's place, and the fade
+        // goes on as it was.
+        logInfo("Player: a newer change waits for the fade-out instead");
+        command.hold.reset();
+        deferred_ = std::move(command);
+        return true;
+    }
+    // The fade starts about where the render thread is (exactly: where it is when the
+    // SetEnd arrives). What's in the ring before it plays as it was, so it's heard the
+    // ring's 150 ms after asking.
+    const std::uint64_t frame = position.frame;
+    const std::uint64_t startMs = (frame * 1000 + rate - 1) / rate;
+    const std::uint32_t fadeMs = command.fadeMs;
+    const SongEnd own = endOf(subtune_);
+    if (own.lengthMs != 0 && own.lengthMs <= startMs + fadeMs) {
+        // It ends by itself sooner: the change waits for that end.
+        command.hold.reset();
+        deferred_ = std::move(command);
+        return true;
+    }
+    changeEnd_ = ChangeEnd{lineage_, startMs, fadeMs};
+    command.hold.reset();
+    deferred_ = std::move(command);
+    logInfo("Player: fading out over %u ms before the change", fadeMs);
+    RenderMessage message;
+    message.kind = RenderMessage::Kind::SetEnd;
+    message.end = endWithChange(subtune_);
+    send(std::move(message));
+    return true;
+}
+
+void Worker::updateFadeStatus()
+{
+    status_.fadeStartMs = 0;
+    status_.fadeMs = 0;
+    status_.changeFade = false;
+    if (!files_ || lineage_ == 0) {
+        return;
+    }
+    if (changeEnd_ && changeEnd_->lineage == lineage_) {
+        status_.fadeStartMs = changeEnd_->startMs;
+        status_.fadeMs = changeEnd_->fadeMs;
+        status_.changeFade = true;
+        return;
+    }
+    const SongEnd end = endOf(subtune_);
+    if (end.lengthMs != 0 && end.fadeMs > 0) {
+        status_.fadeStartMs = end.lengthMs - end.fadeMs;
+        status_.fadeMs = end.fadeMs;
+    }
+    status_.changeFade = deferred_.has_value();
 }
 
 void Worker::songEnded()
 {
     const Ended ended = *std::exchange(ended_, std::nullopt);
     if (!files_ || ended.lineage != lineage_) {
+        return;
+    }
+    if (deferred_) {
+        // The fade a change asked for has been heard (or the subtune ended first): now the
+        // change, not the next subtune, and not counted as an end.
+        Command command = std::move(*deferred_);
+        deferred_.reset();
+        changeEnd_.reset();
+        command.fadeMs = 0;
+        command.hold = s_.output.hold();
+        if (command.kind == Command::Kind::Stop) {
+            s_.output.setPaused(true); // Player::stop() left it playing for the fade
+        }
+        handle(command);
         return;
     }
     // The device has played the end already, so there's nothing to fade out: the hold
@@ -1381,6 +1498,7 @@ void Worker::waitForWork()
 
 void Worker::publish(bool wakeUi)
 {
+    updateFadeStatus();
     s_.workerStatus.publish(status_);
     if (wakeUi) {
         std::lock_guard lock(s_.wakeMutex);

@@ -150,10 +150,33 @@ TEST_CASE("settings: the file uses the documented names")
     CHECK(contains(text, "\"hvsc\": \"/music/C64Music\""));
     CHECK(contains(text, "\"songlengths\": null")); // unset paths are null
     CHECK(contains(text, "\"defaultSongLengthMs\": 180000"));
-    CHECK(contains(text, "\"fadeOutMs\": 0"));
+    CHECK(contains(text, "\"fadeOutMs\": 3000"));
+    CHECK(contains(text, "\"changeFadeMs\": 500"));
+    CHECK(contains(text, "\"fadeOut\": true"));
     CHECK(text.back() == '\n');
     // The engine settings are profiles' now.
     CHECK_FALSE(contains(text, "\"engine\""));
+}
+
+TEST_CASE("settings: the fades, and a file from before their switch")
+{
+    // Before the Output panel's "Fade out", 0 (the default) was off: on now, at 3 s.
+    SettingsRead read = parse(R"({"schema": 1, "playback": {"fadeOutMs": 0}})");
+    CHECK(read.settings.fadeOut);
+    CHECK(read.settings.fadeOutMs == defaultFadeOutMs);
+    CHECK(read.settings.changeFadeMs == defaultChangeFadeMs);
+    // One set by hand stays.
+    read = parse(R"({"schema": 1, "playback": {"fadeOutMs": 1500}})");
+    CHECK(read.settings.fadeOut);
+    CHECK(read.settings.fadeOutMs == 1500);
+    // With the switch, 0 is 0, and off is off.
+    read = parse(R"({"schema": 1, "output": {"fadeOut": false}, "playback": {"fadeOutMs": 0, "changeFadeMs": 0}})");
+    CHECK_FALSE(read.settings.fadeOut);
+    CHECK(read.settings.fadeOutMs == 0);
+    CHECK(read.settings.changeFadeMs == 0);
+    // Past the range: the default, noted.
+    read = parse(R"({"schema": 1, "output": {"fadeOut": true}, "playback": {"changeFadeMs": 99999}})");
+    CHECK(read.settings.changeFadeMs == defaultChangeFadeMs);
 }
 
 TEST_CASE("settings: the hvsc group (DESIGN §8.1)")

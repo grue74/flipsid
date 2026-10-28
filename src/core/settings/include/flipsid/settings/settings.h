@@ -227,6 +227,8 @@ UsbSidDefaultCheck checkUsbSidDefault(const UsbSidDeviceSettings& device, UsbSid
 
 // Settings::skipShorterSeconds' default: over most effects and jingles, under most tunes.
 inline constexpr std::uint32_t defaultSkipShorterSeconds = 15;
+inline constexpr std::uint32_t defaultFadeOutMs = 3000;
+inline constexpr std::uint32_t defaultChangeFadeMs = 500;
 
 // HVSC download and update (DESIGN §8.1, #181).
 struct HvscSettings {
@@ -265,11 +267,19 @@ struct Settings {
     // Off: flipSID's own audio stays off the speakers while the emulation keeps running,
     // for when Ultimate devices play the tune.
     bool localOutput = true;
+    // The fades (fadeOutMs at a song's end, changeFadeMs before a change the user asks
+    // for) on flipSID's own audio: the Output panel's "Fade out" (user request 2026-10-28).
+    bool fadeOut = true;
 
     // Song ends (DESIGN §4.3).
     std::uint32_t defaultSongLengthMs = 3 * 60 * 1000; // for tunes without a known length
     std::uint32_t silenceSeconds = 3;                  // this much silence ends such a tune; 0: off
-    std::uint32_t fadeOutMs = 0;                       // a fade-out over a tune's last ms; 0: none
+    // A fade-out over a tune's last ms (at most a quarter of it), while fadeOut is on; 0:
+    // none. 3 s: SID tunes are often short, so less than the 5-10 s of other players.
+    std::uint32_t fadeOutMs = defaultFadeOutMs;
+    // Before another tune, subtune or Stop asked for while one plays, so it isn't cut off;
+    // 0: at once (a 5 ms ramp).
+    std::uint32_t changeFadeMs = defaultChangeFadeMs;
     bool playForever = false;                          // neither of them ends a tune
     // Subtunes known to be shorter than this are sound effects and jingles: passed over
     // when a tune plays through its subtunes, and left out of the default "add" (DESIGN
@@ -349,6 +359,7 @@ inline constexpr std::uint32_t maxSongLengthMs = 24 * 60 * 60 * 1000;
 inline constexpr std::uint32_t maxSilenceSeconds = 600;
 inline constexpr std::uint32_t maxSkipShorterSeconds = 600;
 inline constexpr std::uint32_t maxFadeOutMs = 30 * 1000;
+inline constexpr std::uint32_t maxChangeFadeMs = 5 * 1000;
 inline constexpr std::uint32_t minPlayingFps = 1;
 inline constexpr std::uint32_t maxPlayingFps = 60;
 inline constexpr std::uint32_t maxUltimateStartDelayMs = 5000;

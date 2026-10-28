@@ -83,11 +83,17 @@ private:
     EngineSettings settingsFor(const TuneInfo& tune, std::uint32_t subtune) const;
     // Where a subtune of the loaded tune ends, as the render thread needs it.
     SongEnd endOf(std::uint32_t subtune) const;
+    // endOf(), or the nearer end a change's fade put on what plays (changeEnd_).
+    SongEnd endWithChange(std::uint32_t subtune) const;
     // How much of the playing subtune the render thread has still to render, when it
     // has an end: for waking up in time for it.
     std::optional<std::chrono::milliseconds> renderedUntilEnd() const;
     // After a subtune played to its end: the next one, or a stop after the last.
     void songEnded();
+    // A change with Command::fadeMs: fades what plays out first and keeps the command in
+    // deferred_ until that has been heard. false when nothing audible plays to fade.
+    bool fadeFirst(Command& command);
+    void updateFadeStatus();
     // Moves on from the playing subtune as its end does, for `why` (the log's words); hold
     // keeps the output quiet until the next audio is in.
     void finishSubtune(SongEndReason reason, const char* why, std::optional<std::uint32_t> hold);
@@ -165,6 +171,18 @@ private:
         SongEndReason reason;
     };
     std::optional<Ended> ended_;
+    // A change waiting for the fade-out it asked for (Command::fadeMs), and the end that
+    // fade put on what plays, nearer than its own. Both go once the change runs or another
+    // replaces what plays.
+    std::optional<Command> deferred_;
+    struct ChangeEnd {
+        std::uint32_t lineage;
+        // Where the fade starts, in the subtune's time: about, since the render thread
+        // places it where it is when the SetEnd arrives (SongEnd::changeFadeMs).
+        std::uint64_t startMs;
+        std::uint32_t fadeMs;
+    };
+    std::optional<ChangeEnd> changeEnd_;
     // How the newest session handed over maps its timeline to emulated time.
     struct Timeline {
         std::int64_t offset = 0;

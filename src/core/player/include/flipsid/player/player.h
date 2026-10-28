@@ -149,6 +149,13 @@ struct PlayerSnapshot {
     // How many times playback has stopped by itself because a tune ended (its last subtune,
     // or any subtune with SongEndOptions::advanceSubtunes off): what a playlist moves on at.
     std::uint32_t endStops = 0;
+    // How the subtune the player is on fades out, in its time (compare positionMs once
+    // tuneHeard): from fadeStartMs over fadeMs; 0: no fade (none set, or no known end).
+    // changeFade: it's a change the user asked for that waits for it (changeFadeMs), not
+    // the subtune's end. For a mixer that fades along (OSC).
+    std::uint64_t fadeStartMs = 0;
+    std::uint32_t fadeMs = 0;
+    bool changeFade = false;
 
     // The settings new sessions use. Differs from engine while a switch is on its way.
     EngineSettings requestedEngine;
