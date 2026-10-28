@@ -7532,8 +7532,8 @@ replay" isn't among them any more: the running gate does it in the first version
 | #315 | F: Several HardSID units at once; one unit driven by two ticked entries (mirroring) | 5 |
 | #307 | F: Optionally use ACID64's silence and reset sequences (ACID64 is GPL-3.0-or-later: settle the licence question first) | 2 |
 
-Playback comparisons (user decisions, 2026-10-14; p2, 10 h, not urgent: the rest of the
-software comes first). The real C64 is the ground truth, and ACID64 tells a difference
+Playback comparisons (user decisions, 2026-10-14 and 2026-10-28; p2, 18 h, not
+urgent: the rest of the software comes first). The real C64 is the ground truth, and ACID64 tells a difference
 that is the HardSID's own from one that is flipSID's.
 
 - **Recorded**, through the user's Focusrite Scarlett (now available; the bring-up's "the
@@ -7551,9 +7551,100 @@ that is the HardSID's own from one that is flipSID's.
   difference sends the same tunes through ACID64 on the same 4U (#353): if ACID64 has it
   too it is the HardSID's own, otherwise a bug task.
 
+**Test set (2026-10-28).** User decision: hand-made test tunes *and* real music. The size
+and the tune list are **[PROPOSED]**.
+
+- **Size**: about 12 real tunes and 2 test tunes, 2–3 min each; two of them 5–10 min,
+  since drift needs minutes (20 s gives a clock to only ±1,300–1,700 ppm, see "Traps"
+  in `docs/hardsid-usb.md`). Every tune twice on each side: start latency varies run to
+  run (#387), and two takes show that noise.
+- **Test tunes** (small hand-written `.sid` fixtures, no HVSC content):
+  - *Pitch*: a chromatic scale over the whole range, pure triangle, no filter, 2 s a
+    note. Gives the error in cents per note. Pitch Raw against Corrected must read about
+    26 cents apart, which checks the setup.
+  - *Timing*: a short click every 50 frames for 10 min. Gives the drift in ppm and the
+    start offset, for each clock.
+  - An analysis script aligns each pair and reports pitch (cents), drift (ppm), level
+    and a spectrogram difference.
+- **What the 4U's 1 MHz chips may still change** despite the pitch correction
+  (reasoning, not measured):
+  - Low bass notes: the rescaled 16-bit frequency is coarsest there, so the pitch error
+    should be largest in the bass.
+  - Envelopes run about 1.5 % fast, so the ADSR delay bug and hard restarts behave
+    differently.
+  - Pulse-width and test-bit digis depend on exact cycle timing: the likeliest to differ.
+  - Both clocks are off (the unit −46 ppm, run 19; a C64 crystal some tens of ppm):
+    the C64's clock is measured from the long recordings, not assumed.
+- **Real tunes** (paths under `C64Music/`, all present in HVSC; clock, model and speed
+  flags read from the headers):
+
+| Purpose | Tune | Notes |
+|---|---|---|
+| Pitch, plain | `MUSICIANS/H/Hubbard_Rob/Monty_on_the_Run.sid` | PAL 6581 |
+| Pitch, long notes | `MUSICIANS/G/Galway_Martin/Comic_Bakery.sid` | PAL |
+| Timing, long and steady | `MUSICIANS/D/Daglish_Ben/Last_Ninja.sid` | subtune 3 (the default) |
+| Heavy filter | `MUSICIANS/H/Hubbard_Rob/Sanxion.sid` | PAL 6581 |
+| Filter sweeps | `MUSICIANS/G/Galway_Martin/Parallax.sid` | PAL 6581 |
+| Filter and `$D418` drums | `MUSICIANS/G/Galway_Martin/Arkanoid.sid` | PAL 6581 |
+| `$D418` digi | `MUSICIANS/H/Hubbard_Rob/Skate_or_Die_intro.sid` | played in the bring-up |
+| Dense digi | `MUSICIANS/M/Mahoney/Kapla_Caves.sid` | 11,700 writes a second (run 17) |
+| Advanced digi | `MUSICIANS/M/Mahoney/Musik_Run_Stop.sid` | |
+| CIA-timed | `MUSICIANS/H/Huelsbeck_Chris/Shades.sid` | CIA speed flag |
+| CIA-timed, subtunes | `MUSICIANS/G/Galway_Martin/Wizball.sid` | subtune 4, CIA flags |
+| NTSC | `MUSICIANS/G/Galway_Martin/Times_of_Lore.sid` | NTSC 6581, if the C64 or SIDFX runs NTSC |
+| Already suspect | `MUSICIANS/F/Follin_Tim/Bionic_Commando.sid` (subtune 6), the Robocop 3 remake | Robocop 3 "might have had timing/filter issues" by ear |
+| 2SID (SIDFX) | `MUSICIANS/M/Mahoney/Stereophonik_6581_2SID.sid` | v3 header, 2SID, 6581 |
+
+- **Still to find**: a multi-speed tune (the header doesn't give the real play rate:
+  confirm one by the writes-a-second log line) and a test-bit digi (none confirmed).
+
+**The recording tool (2026-10-28).** User decision: our own tool, trusted only after it
+is validated. The details are **[PROPOSED]**.
+
+- A small capture CLI in `tools/` on miniaudio, as `hardsid_probe` is: the same code on
+  Windows, macOS and Linux, no new dependency, and its capture code later serves #165.
+  It runs as a process of its own, so a stall in flipSID can't disturb the capture.
+- It records for a set time or until stopped, to 24-bit or float WAV, with 1–2 s of
+  lead-in and tail around each tune (start clicks, hanging notes). It prints the device,
+  the device's actual rate and format, and the sample count at the end, and refuses to
+  record when the rate or format isn't the one asked for (miniaudio would otherwise
+  convert silently).
+- Scripted: a driver starts flipSID's tune (debug actions, DEBUG build) and the capture
+  together and walks the tune list. If the real C64 has a 1541 Ultimate-II+, flipSID's
+  Ultimate output starts its tunes too and both sides run unattended; otherwise the C64
+  side is by hand.
+- Settings: the same Scarlett for both sides (its clock is the common reference, and
+  its own error cancels in each pair); a fixed rate, 48 or 96 kHz, in Focusrite Control
+  and the OS; WASAPI exclusive on Windows (miniaudio has no ASIO); one gain for every
+  take on both sides.
+- **For end users too** (user decision, 2026-10-28; #433): the tool also ships, so users
+  can send bug reports with sample recordings. The shape is **[PROPOSED]**:
+  - The capture code is a core library (`src/recording`, shared with #165 and #171), used
+    by the `tools/` CLI for scripted runs and by the app itself. In the app it is a
+    hidden-until-used "Record a sample" in the Help menu, not a separate download: one
+    binary to ship and sign, and miniaudio and libFLAC are in it anyway (adds little to
+    the binary; not measured).
+  - A report is one zip: the recording (FLAC), the log, the tune's MD5 and subtune, the
+    profile's parameters, the output devices and the HardSID or Ultimate entries, and
+    the capture's own figures (device, rate, sample count). Paths in it are shortened to
+    the HVSC-relative ones.
+  - Recording an input needs the user's consent on every OS: on macOS a microphone
+    permission (`NSMicrophoneUsageDescription` in Info.plist, asked at the first
+    recording), on Windows the microphone privacy setting.
+  - **[OPEN]**: how a report reaches us (the user attaches the zip to a GitLab issue or
+    an email, or an upload of our own); whether the app's own output (no hardware) can
+    be recorded as well, by a loopback of the rendered audio rather than an input; the
+    zip (libarchive is built as a 7z reader only), or a plain folder instead.
+
+| Check | How | Passes when |
+|---|---|---|
+| Dropouts (once per OS, 30 min; 5 min before each session) | A steady sine into the Scarlett input, from its own output or a generator | No phase jumps; the sample count matches the elapsed time |
+| Format (once per OS) | Ask for the session's rate and format | The reported device rate and format are those; a mismatch is refused |
+| Level and channels (once per OS) | The same sine recorded with Audacity or SoX, one after the other | Peak, RMS and channel order match |
+
 | Task | Title | h |
 |---|---|---|
-| #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip | 6 |
+| #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip (with the test tunes, the capture tool and its validation) | 14 |
 | #353 | F: Compare flipSID's HardSID playback with ACID64's on the same 4U (after #354, if it finds a difference) | 4 |
 
 ### 7.4 Mixers: a channel fader that fades with the tunes (#432) **[PROPOSED]**
@@ -9157,6 +9248,18 @@ the user was away; each line is the assistant's choice.
   10–15 ms apart (the audible clock wobbles by −10 to +5 ms); trying the real device
   again at every tune start as well; use the null device without SID hardware too, for
   the "Playing 0:00" item under UI?
+- The real-C64 comparison's test set and recording tool (#354, §7.3, "Playback
+  comparisons", 2026-10-28). **[PROPOSED]**: about 12 real tunes (the table) and 2
+  hand-made test tunes (a pitch scale, a timing click), each taken twice on each side;
+  a miniaudio capture CLI in `tools/`, trusted after a 30-minute sine, a format check and
+  a level match against Audacity or SoX on each OS. **[OPEN]**: a multi-speed tune and a
+  test-bit digi for the list; whether the real C64 has a 1541 Ultimate-II+ for an
+  unattended run.
+- Bug reports with a sample recording for end users (#433, §7.3, "For end users too",
+  2026-10-28). **[PROPOSED]**: the capture code as `src/recording`, in the app as "Record
+  a sample" in the Help menu, a report as one zip with the recording, the log and the
+  tune, profile and device details. **[OPEN]**: how a report reaches us; recording the
+  app's own output by loopback; zip or a plain folder.
 
 **Process**
 
