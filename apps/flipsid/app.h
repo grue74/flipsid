@@ -50,6 +50,7 @@
 #include <flipsid/ui/settings_window.h>
 #include <flipsid/ui/theme_editor.h>
 #include <flipsid/ultimate/ultimate_service.h>
+#include <flipsid/mixer/mixer_controller.h>
 
 #include <SDL3/SDL.h>
 
@@ -424,6 +425,12 @@ private:
     void holdForUltimate();        // after a command that starts something: wait for them
     void releaseUltimateHold(const char* why);
     void updateUltimate(const PlayerSnapshot& snapshot);
+    // Mixers (#432, app_mixer.cpp): the controller made for the settings' mixers, and the
+    // fades followed on them.
+    void applyMixers();
+    void updateMixers(const PlayerSnapshot& snapshot);
+    void applyMixerCommands(const ui::Commands& c);
+    void fillMixerView(ui::OutputView& view) const;
     bool ultimateActive() const;   // a device is an active output: no pause, no seek
     void fillUltimateView(ui::OutputView& view) const;
 
@@ -611,6 +618,24 @@ private:
     std::string prefDir_; // UTF-8, ending in a separator; empty without one
     std::unique_ptr<library::LibraryService> library_;
     std::unique_ptr<ultimate::UltimateService> ultimate_;
+    std::unique_ptr<mixer::MixerController> mixers_; // made once there are mixers
+    struct SongKey {
+        const TuneInfo* tune = nullptr;
+        std::uint32_t subtune = 0;
+        bool operator==(const SongKey&) const = default;
+    };
+    struct FadeKey {
+        SongKey song;
+        std::uint64_t startMs = 0;
+        bool change = false;
+        bool operator==(const FadeKey&) const = default;
+    };
+    SongKey mixerSong_;                       // the song last heard starting
+    std::uint64_t mixerPositionMs_ = 0;       // where it was heard last, for restarts
+    PlayState mixerState_ = PlayState::Empty; // as of the last updateMixers()
+    std::optional<FadeKey> mixerFaded_;       // the fade the mixers were told about
+    std::map<std::string, mixer::TestResult> mixerTests_; // the last Test per mixer id
+    mutable std::vector<ui::OutputView::MixerTest> mixerTestViews_; // for the view
     std::vector<ultimate::DeviceStatus> ultimateStatus_; // as of the last updateUltimate()
     std::unique_ptr<sidout::SidOutService> sidOut_;
     bool sidOutActive_ = false;

@@ -80,6 +80,23 @@ struct UltimateDeviceSettings {
     bool operator==(const UltimateDeviceSettings&) const = default;
 };
 
+// A digital mixer whose input channel fader fades with the player's fades (#432, DESIGN
+// §7.4), so real SID chips fade too.
+struct MixerSettings {
+    std::string id;           // stable, assigned when added; files merge by it
+    std::string name{};
+    std::string kind = "xair"; // "xair", "yamaha-ql" or "yamaha-osc" (mixer::kindName())
+    bool active = true;
+    std::string host{};       // IP or DNS name
+    std::uint16_t port = 0;   // 0: the kind's default
+    std::uint32_t channel = 1; // input channel, 1-based as on the mixer
+    // The level the fader goes back to at the next song; nullopt: the one it had before
+    // the fade, read from the mixer.
+    std::optional<float> levelDb{};
+
+    bool operator==(const MixerSettings&) const = default;
+};
+
 // A USB SID device the user added (DESIGN §7.3): hardware that flipSID feeds with the
 // tune's register writes. The HardSID USB family; the UPlay and the Uno since #304.
 enum class UsbSidKind : std::uint8_t { HardSid4U, HardSidUPlay, HardSidUno };
@@ -345,6 +362,8 @@ struct Settings {
     std::uint32_t ultimateRequestTimeoutMs = 15000;
     // USB SID devices, in the order the user added them. Empty: no USB code runs at all.
     std::vector<UsbSidDeviceSettings> usbSidDevices;
+    // Mixers, in the order the user added them (#432).
+    std::vector<MixerSettings> mixers;
     // The named SIDs that aren't fitted (#315), in the order they were taken out.
     std::vector<UsbSidSpare> usbSidSpares;
     // The SIDs each kind of tune plays on by default (#334), for the whole collection since

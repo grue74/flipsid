@@ -139,6 +139,15 @@ struct OutputView {
         std::span<const DebugValue> debug;
     };
     std::span<const UsbSidDevice> usbSidDevices;
+    // Mixers (#432): their settings, and each one's last Test ("Channel 3 is at -5.0 dB",
+    // or why it couldn't be read), by id.
+    std::span<const MixerSettings> mixers;
+    struct MixerTest {
+        std::string id;
+        bool ok = false;
+        std::string text;
+    };
+    std::span<const MixerTest> mixerTests;
     // The SID collection (#315): the SIDs that aren't fitted; the fitted ones are in the
     // entries' sockets.
     std::span<const UsbSidSpare> usbSidSpares;
@@ -266,6 +275,8 @@ struct Commands {
     // whole list, in order.
     std::optional<std::vector<UltimateDeviceSettings>> ultimateDevices;
     std::optional<std::string> checkUltimate; // GET /v1/info on this device (by id)
+    std::optional<std::vector<MixerSettings>> mixers; // the new list (#432); a new one has no id
+    std::optional<std::string> testMixer;             // read this mixer's fader level (by id)
     // The USB SID devices after an edit, likewise; a new one has no id yet.
     std::optional<std::vector<UsbSidDeviceSettings>> usbSidDevices;
     std::optional<std::string> checkUsbSid;   // a status read of this entry's unit (by id)
@@ -711,6 +722,7 @@ private:
     // A row was added: it is selected once the list has it (the app gives it its id).
     struct DeviceAdded {
         bool usbSid = false;
+        bool mixer = false;
         std::size_t count = 0; // rows of that kind before
     };
     std::optional<DeviceAdded> deviceAdded_;
@@ -733,6 +745,14 @@ private:
     std::array<std::array<char, 64>, usbSidSockets> usbSidSocketNames_{}; // each SID's own
     // The Ultimate device editor: the device being added or edited.
     void drawUltimateEditor(const OutputView& output, Commands& commands);
+    void drawMixerRow(const OutputView& output, std::size_t index, Commands& commands);
+    void drawMixerEditor(const OutputView& output, Commands& commands);
+    std::optional<MixerSettings> mixerEdit_;
+    bool mixerEditIsNew_ = false;
+    bool mixerEditOpen_ = false;
+    std::array<char, 128> mixerName_{};
+    std::array<char, 256> mixerHost_{};
+    bool mixerLevelFixed_ = false; // the editor's "Back to": a fixed level, not the mixer's own
     void drawUltimateQuestion(const OutputView& output, Commands& commands);
     bool ultimateRemember_ = false; // the question's "Remember this choice"
     std::optional<UltimateDeviceSettings> ultimateEdit_;

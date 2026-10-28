@@ -31,6 +31,7 @@ add_executable(flipsid
     app_hvsc.cpp
     app_library.cpp
     app_liked.cpp
+    app_mixer.cpp
     app_playlist.cpp
     app_profiles.cpp
     app_settings.cpp
@@ -50,6 +51,7 @@ target_link_libraries(flipsid PRIVATE
     flipsid::hvsc
     flipsid::library
     flipsid::log
+    flipsid::mixer
     flipsid::output
     flipsid::platform
     flipsid::player

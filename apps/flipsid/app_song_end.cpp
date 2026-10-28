@@ -228,11 +228,6 @@ SongEndOptions App::songEndOptions() const
     return options;
 }
 
-bool App::mixerFades() const
-{
-    return false;
-}
-
 void App::applySongEnd()
 {
     const SongEndOptions options = songEndOptions();

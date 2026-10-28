@@ -179,6 +179,36 @@ TEST_CASE("settings: the fades, and a file from before their switch")
     CHECK(read.settings.changeFadeMs == defaultChangeFadeMs);
 }
 
+TEST_CASE("settings: mixers (#432)")
+{
+    Settings s;
+    s.mixers = {
+        {.id = "m1x00001", .name = "FOH", .kind = "xair", .active = true, .host = "192.168.1.20",
+         .port = 0, .channel = 3, .levelDb = std::nullopt},
+        {.id = "m1x00002", .name = "QL", .kind = "yamaha-ql", .active = false, .host = "10.0.0.5",
+         .port = 49280, .channel = 12, .levelDb = -5.5f},
+    };
+    const std::string text = serializeSettings(s);
+    for (const char* member : {"\"mixers\": {", "\"kind\": \"yamaha-ql\"", "\"levelDb\": null",
+                               "\"levelDb\": -5.5", "\"channel\": 12"}) {
+        CAPTURE(member);
+        CHECK(contains(text, member));
+    }
+    const SettingsRead read = parse(text);
+    CHECK(read.notes.empty());
+    CHECK(read.settings.mixers == s.mixers);
+
+    // An unknown kind or a duplicate id is skipped, noted; the rest is read.
+    const SettingsRead bad = parse(R"({"schema": 1, "mixers": {"devices": [
+        {"id": "a", "kind": "behringer-wing", "host": "x"},
+        {"id": "b", "host": "y", "channel": 999},
+        {"id": "b", "host": "z"}]}})");
+    REQUIRE(bad.settings.mixers.size() == 1);
+    CHECK(bad.settings.mixers[0].host == "y");
+    CHECK(bad.settings.mixers[0].channel == 1); // out of range: the default
+    CHECK(bad.notes.size() >= 3);
+}
+
 TEST_CASE("settings: the hvsc group (DESIGN §8.1)")
 {
     // Nobody was asked yet: no check, no source of the user's own.

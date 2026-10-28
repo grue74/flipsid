@@ -432,6 +432,7 @@ App::~App()
 {
     // Their threads wake the loop through SDL's event queue, so they go before SDL does.
     ultimate_.reset();
+    mixers_.reset();
     stopHvsc();
     library_.reset();
     browserFilter_.reset();
@@ -1209,6 +1210,7 @@ void App::runLoop()
             startLibrary(prefDir_);
             startAudio();
             startUltimate();
+            applyMixers();
             startHvsc();
             // Before the first tune, so its session has the write tee from the start.
             applySidOutDevices();
@@ -1791,6 +1793,11 @@ void App::runDebugAction()
         commands.openAbout = true;
     } else if (action == "hvscfolder") {
         commands.openHvscFolder = true; // Help > Open HVSC Folder
+    } else if (action == "mixertest") {
+        // The first mixer's Test button (#432).
+        if (!settings_.mixers.empty()) {
+            commands.testMixer = settings_.mixers.front().id;
+        }
     } else if (action.starts_with("asktrash:") || action.starts_with("trash:")) {
         // Move to Trash on a file (UTF-8), as a menu gives it: asked first, or Shift-clicked.
         const std::string file = action.substr(action.find(':') + 1);
@@ -2053,6 +2060,7 @@ void App::updatePlayer()
     logPlayerChanges(snapshot);
     updatePlaylist(snapshot);
     updateUltimate(snapshot);
+    updateMixers(snapshot);
     updateSidOut(snapshot);
     playerFrames_.setPlayingInterval(std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / std::max(settings_.playingFps, minPlayingFps))));
@@ -2191,6 +2199,7 @@ ui::OutputView App::outputView() const
     view.changeFadeMs = settings_.changeFadeMs;
     fillUltimateView(view);
     fillSidOutView(view);
+    fillMixerView(view);
     return view;
 }
 
@@ -2416,6 +2425,7 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     applyProfileCommands(c);
     applyLengthCommands(c);
     applyUltimateCommands(c);
+    applyMixerCommands(c);
     applySidOutCommands(c);
     applyThemeCommands(c);
     // What the panels change is kept for the next launch.

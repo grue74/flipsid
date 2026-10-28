@@ -1724,12 +1724,50 @@ const char* nameOf(const UsbSidDeviceSettings& device)
     return device.name.empty() ? usbSidKindLabel(device.kind).data() : device.name.c_str();
 }
 
-// The device list's rows in order: the Ultimates, then the USB SID devices.
+std::vector<MixerSettings> mixersOf(const OutputView& output)
+{
+    return {output.mixers.begin(), output.mixers.end()};
+}
+
+// The mixers flipSID speaks to (#432), as settings name them: label, default port.
+struct MixerKindInfo {
+    const char* name;
+    const char* label;
+    std::uint16_t port;
+};
+constexpr std::array<MixerKindInfo, 3> mixerKinds{{
+    {"xair", "Behringer X Air (OSC)", 10024},
+    {"yamaha-ql", "Yamaha QL / CL (RCP)", 49280},
+    {"yamaha-osc", "Yamaha (OSC)", 49900},
+}};
+
+const MixerKindInfo& mixerKindOf(std::string_view name)
+{
+    for (const MixerKindInfo& kind : mixerKinds) {
+        if (name == kind.name) {
+            return kind;
+        }
+    }
+    return mixerKinds[0];
+}
+
+const char* nameOf(const MixerSettings& mixer)
+{
+    return mixer.name.empty() ? mixerKindOf(mixer.kind).label : mixer.name.c_str();
+}
+
+// The device list's rows in order: the Ultimates, the USB SID devices, then the mixers.
 const std::string& deviceIdAt(const OutputView& output, std::size_t row)
 {
     const std::size_t ultimates = output.ultimateDevices.size();
-    return row < ultimates ? output.ultimateDevices[row].settings->id
-                           : output.usbSidDevices[row - ultimates].settings->id;
+    const std::size_t usbSids = output.usbSidDevices.size();
+    if (row < ultimates) {
+        return output.ultimateDevices[row].settings->id;
+    }
+    if (row < ultimates + usbSids) {
+        return output.usbSidDevices[row - ultimates].settings->id;
+    }
+    return output.mixers[row - ultimates - usbSids].id;
 }
 
 void textIn(const ImVec4& color, std::string_view text)
@@ -1795,18 +1833,22 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
     ImGui::SeparatorText("Output devices");
     const std::size_t ultimates = output.ultimateDevices.size();
     const std::size_t usbSids = output.usbSidDevices.size();
-    const std::size_t count = ultimates + usbSids;
+    const std::size_t mixers = output.mixers.size();
+    const std::size_t count = ultimates + usbSids + mixers;
     if (count == 0) {
         textWrapped("Plays the tunes on real hardware as well as here: on a C64 with a 1541 "
                     "Ultimate-II+ or on an Ultimate 64 over the network, or on the SID chips "
-                    "of a HardSID 4U, UPlay or Uno over USB.");
+                    "of a HardSID 4U, UPlay or Uno over USB. A mixer's channel can fade "
+                    "with the tunes too.");
     }
 
     // A row just added is the selected one, as soon as the list has it.
     if (deviceAdded_) {
-        const std::size_t now = deviceAdded_->usbSid ? usbSids : ultimates;
+        const std::size_t now = deviceAdded_->mixer ? mixers : deviceAdded_->usbSid ? usbSids : ultimates;
         if (now > deviceAdded_->count) {
-            deviceSelected_ = deviceIdAt(output, deviceAdded_->usbSid ? count - 1 : ultimates - 1);
+            deviceSelected_ = deviceIdAt(output, deviceAdded_->mixer    ? count - 1
+                                                 : deviceAdded_->usbSid ? ultimates + usbSids - 1
+                                                                        : ultimates - 1);
             deviceScroll_ = true;
             deviceAdded_.reset();
         } else if (now < deviceAdded_->count) {
@@ -1888,8 +1930,10 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
                 ImGui::BeginGroup();
                 if (row < ultimates) {
                     drawUltimateRow(output, row, commands);
-                } else {
+                } else if (row < ultimates + usbSids) {
                     drawUsbSidRow(output, row - ultimates, commands);
+                } else {
+                    drawMixerRow(output, row - ultimates - usbSids, commands);
                 }
                 ImGui::EndGroup();
                 ImGui::PopID();
@@ -1938,7 +1982,8 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
         commands.listUsbSidUnits = true;
     }
     itemTooltip("Add an output device: a 1541 Ultimate-II(+/+L) or an Ultimate 64 by its "
-                "network address, or a HardSID 4U, UPlay or Uno on USB.");
+                "network address, a HardSID 4U, UPlay or Uno on USB, or a mixer whose channel "
+                "fades with the tunes.");
     if (ImGui::BeginPopup("##addDevice")) {
         if (ImGui::MenuItem("Ultimate (network)...")) {
             ultimateEdit_ = UltimateDeviceSettings{};
@@ -1979,6 +2024,15 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
         }
         itemTooltip("A HardSID Uno: one SID. Untested: nobody with flipSID has one yet, so "
                     "please report how it goes.");
+        ImGui::Separator();
+        if (ImGui::MenuItem("Mixer (network)...")) {
+            mixerEdit_ = MixerSettings{};
+            mixerEditIsNew_ = true;
+            mixerEditOpen_ = true;
+        }
+        itemTooltip("A digital mixer whose input channel fades with flipSID's fade-outs, so a "
+                    "HardSID's or an Ultimate's real SIDs fade too: a Behringer X Air (OSC) or "
+                    "a Yamaha QL/CL. Untested on a real mixer yet.");
         ImGui::EndPopup();
     }
     if (!output.usbSidDevices.empty() || !output.usbSidSpares.empty()) {
@@ -1991,6 +2045,7 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
     }
     drawUltimateEditor(output, commands);
     drawUsbSidEditor(output, commands);
+    drawMixerEditor(output, commands);
 }
 
 // "Remove <name>?" in the row's popup; true when the user said yes.
@@ -2061,7 +2116,7 @@ void MainWindow::drawUltimateRow(const OutputView& output, std::size_t index, Co
     }
     itemTooltip("Remove the device from flipSID (after asking).");
     if (drawRemovePopup(nameOf(settings))) {
-        const std::size_t count = output.ultimateDevices.size() + output.usbSidDevices.size();
+        const std::size_t count = output.ultimateDevices.size() + output.usbSidDevices.size() + output.mixers.size();
         const auto next = rowAfterRemove(count, index);
         deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
         std::vector<UltimateDeviceSettings> devices = devicesOf(output);
@@ -2168,7 +2223,8 @@ void MainWindow::drawUsbSidRow(const OutputView& output, std::size_t index, Comm
     itemTooltip("Remove the device from flipSID (after asking).");
     if (drawRemovePopup(nameOf(settings))) {
         const std::size_t ultimates = output.ultimateDevices.size();
-        const auto next = rowAfterRemove(ultimates + output.usbSidDevices.size(), ultimates + index);
+        const auto next =
+            rowAfterRemove(ultimates + output.usbSidDevices.size() + output.mixers.size(), ultimates + index);
         deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
         std::vector<UsbSidDeviceSettings> devices = usbSidDevicesOf(output);
         devices.erase(devices.begin() + static_cast<std::ptrdiff_t>(index));
@@ -3007,7 +3063,7 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
         }
         std::vector<UsbSidDeviceSettings> devices = usbSidDevicesOf(output);
         if (usbSidEditIsNew_) {
-            deviceAdded_ = DeviceAdded{true, devices.size()};
+            deviceAdded_ = DeviceAdded{.usbSid = true, .count = devices.size()};
             devices.push_back(edit); // the app gives it an id
         } else {
             for (UsbSidDeviceSettings& device : devices) {
@@ -3032,6 +3088,178 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
         ImGui::CloseCurrentPopup();
     }
     itemTooltip("Closes this without changing the device (Esc).");
+    ImGui::EndPopup();
+}
+
+void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Commands& commands)
+{
+    const MixerSettings& settings = output.mixers[index];
+    const bool isSelected = settings.id == deviceSelected_;
+    bool active = settings.active;
+    if (ImGui::Checkbox("##active", &active)) {
+        std::vector<MixerSettings> mixers = mixersOf(output);
+        mixers[index].active = active;
+        commands.mixers = std::move(mixers);
+    }
+    itemTooltip(active ? "The channel fades with flipSID's fade-outs. Click to leave the mixer alone."
+                       : "Click to fade this mixer's channel with flipSID's fade-outs.");
+    ImGui::SameLine();
+    ImGui::TextUnformatted(nameOf(settings));
+    ImGui::Indent();
+    const MixerKindInfo& kind = mixerKindOf(settings.kind);
+    char facts[320];
+    char level[48];
+    if (settings.levelDb) {
+        std::snprintf(level, sizeof(level), "back to %.1f dB", static_cast<double>(*settings.levelDb));
+    } else {
+        std::snprintf(level, sizeof(level), "back to its own level");
+    }
+    std::snprintf(facts, sizeof(facts), "%s, %s:%u, channel %u, %s", kind.label, settings.host.c_str(),
+                  static_cast<unsigned>(settings.port != 0 ? settings.port : kind.port), settings.channel, level);
+    textIn(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), facts);
+    for (const OutputView::MixerTest& test : output.mixerTests) {
+        if (test.id == settings.id) {
+            textIn(test.ok ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : widgets::errorColor(), test.text);
+        }
+    }
+    if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
+        mixerEdit_ = settings;
+        mixerEditIsNew_ = false;
+        mixerEditOpen_ = true;
+    }
+    itemTooltip("Change the mixer's name, kind, address, channel and level.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Test")) {
+        commands.testMixer = settings.id;
+    }
+    itemTooltip("Reads the channel's fader level from the mixer. Doesn't move the fader.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Remove") || (isSelected && deviceRemoveAsked_)) {
+        ImGui::OpenPopup("##removeDevice");
+    }
+    itemTooltip("Remove the mixer from flipSID (after asking).");
+    if (drawRemovePopup(nameOf(settings))) {
+        const std::size_t before = output.ultimateDevices.size() + output.usbSidDevices.size();
+        const auto next = rowAfterRemove(before + output.mixers.size(), before + index);
+        deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
+        std::vector<MixerSettings> mixers = mixersOf(output);
+        mixers.erase(mixers.begin() + static_cast<std::ptrdiff_t>(index));
+        commands.mixers = std::move(mixers);
+    }
+    ImGui::Unindent();
+}
+
+void MainWindow::drawMixerEditor(const OutputView& output, Commands& commands)
+{
+    constexpr const char* popup = "Mixer";
+    if (mixerEditOpen_ && mixerEdit_) {
+        copyText(mixerName_, mixerEdit_->name);
+        copyText(mixerHost_, mixerEdit_->host);
+        mixerLevelFixed_ = mixerEdit_->levelDb.has_value();
+        ImGui::OpenPopup(popup);
+        mixerEditOpen_ = false;
+    }
+    if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    if (!mixerEdit_) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    MixerSettings& edit = *mixerEdit_;
+    const float field = ImGui::GetFontSize() * 18.0f;
+    if (beginDetailsTable("mixerEdit")) {
+        rowLabel("Name", true);
+        ImGui::SetNextItemWidth(field);
+        ImGui::InputTextWithHint("##name", "e.g. FOH", mixerName_.data(), mixerName_.size());
+        rowLabel("Mixer", true);
+        ImGui::SetNextItemWidth(field);
+        const MixerKindInfo& current = mixerKindOf(edit.kind);
+        if (ImGui::BeginCombo("##kind", current.label)) {
+            for (const MixerKindInfo& kind : mixerKinds) {
+                if (ImGui::Selectable(kind.label, &kind == &current)) {
+                    edit.kind = kind.name;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        itemTooltip("Behringer X Air (XR12, XR16, XR18, MR18): OSC over UDP. Yamaha QL / CL: "
+                    "Yamaha's remote control protocol over TCP, which Yamaha documents for these. "
+                    "Yamaha (OSC): the OSC Yamaha documents for the DM3, DM7 and RIVAGE PM. "
+                    "None of them tried on a real mixer yet.");
+        rowLabel("Address", true);
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(field);
+        ImGui::InputTextWithHint("##host", "IP address or name, e.g. 192.168.1.20", mixerHost_.data(),
+                                 mixerHost_.size());
+        itemTooltip("The mixer's address on the network.");
+        rowLabel("Port", true);
+        int port = edit.port;
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        if (ImGui::InputInt("##port", &port, 0, 0)) {
+            edit.port = static_cast<std::uint16_t>(std::clamp(port, 0, 65535));
+        }
+        ImGui::SameLine();
+        textDim(edit.port == 0 ? "0: the mixer's own (" + std::to_string(mixerKindOf(edit.kind).port) + ")"
+                               : std::string());
+        itemTooltip("0 uses the usual port for the kind: 10024 for an X Air, 49280 for a QL / CL, "
+                    "49900 for Yamaha's OSC.");
+        rowLabel("Channel", true);
+        int channel = static_cast<int>(edit.channel);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+        if (ImGui::InputInt("##channel", &channel, 1, 4)) {
+            edit.channel = static_cast<std::uint32_t>(std::clamp(channel, 1, 256));
+        }
+        itemTooltip("The input channel the SID's sound comes in on, numbered as on the mixer.");
+        rowLabel("Back to", true);
+        ImGui::Checkbox("A fixed level", &mixerLevelFixed_);
+        itemTooltip("Off: before each fade flipSID reads the fader's level from the mixer and "
+                    "puts it back there when the next song starts, so your own setting stays. "
+                    "On: the fader goes back to this level.");
+        if (mixerLevelFixed_) {
+            ImGui::SameLine();
+            float level = edit.levelDb.value_or(0.0f);
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+            if (ImGui::InputFloat("dB##level", &level, 0.5f, 3.0f, "%.1f")) {
+                edit.levelDb = std::clamp(level, -90.0f, 10.0f);
+            }
+        }
+        ImGui::EndTable();
+    }
+    const std::string host = trimmed(mixerHost_.data());
+    ImGui::BeginDisabled(host.empty());
+    if (ImGui::Button(mixerEditIsNew_ ? "Add" : "Save")) {
+        edit.name = trimmed(mixerName_.data());
+        edit.host = host;
+        if (!mixerLevelFixed_) {
+            edit.levelDb.reset();
+        } else if (!edit.levelDb) {
+            edit.levelDb = 0.0f;
+        }
+        std::vector<MixerSettings> mixers = mixersOf(output);
+        if (mixerEditIsNew_) {
+            deviceAdded_ = DeviceAdded{.mixer = true, .count = mixers.size()};
+            mixers.push_back(edit); // the app gives it an id
+        } else {
+            for (MixerSettings& mixer : mixers) {
+                if (mixer.id == edit.id) {
+                    mixer = edit;
+                }
+            }
+        }
+        commands.mixers = std::move(mixers);
+        mixerEdit_.reset();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        mixerEdit_.reset();
+        ImGui::CloseCurrentPopup();
+    }
     ImGui::EndPopup();
 }
 
@@ -3114,7 +3342,7 @@ void MainWindow::drawUltimateEditor(const OutputView& output, Commands& commands
         edit.password = ultimatePassword_.data();
         std::vector<UltimateDeviceSettings> devices = devicesOf(output);
         if (ultimateEditIsNew_) {
-            deviceAdded_ = DeviceAdded{false, devices.size()};
+            deviceAdded_ = DeviceAdded{.count = devices.size()};
             devices.push_back(edit); // the app gives it an id
         } else {
             for (UltimateDeviceSettings& device : devices) {

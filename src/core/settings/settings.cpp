@@ -127,6 +127,72 @@ void readUltimateDevices(const json::Reader& top, SettingsRead& read)
     }
 }
 
+// "mixers": {"devices": [...]} (#432). Ids as the Ultimates' are.
+void readMixers(const json::Reader& top, SettingsRead& read)
+{
+    const json::Reader group = top.object("mixers");
+    yyjson_val* list = group.get("devices");
+    if (list == nullptr) {
+        return;
+    }
+    if (!yyjson_is_arr(list)) {
+        group.note("devices", "expected an array");
+        return;
+    }
+    std::vector<MixerSettings>& mixers = read.settings.mixers;
+    std::size_t index = 0;
+    yyjson_arr_iter iter = yyjson_arr_iter_with(list);
+    while (yyjson_val* value = yyjson_arr_iter_next(&iter)) {
+        const std::string path = "mixers.devices[" + std::to_string(index++) + "]";
+        if (!yyjson_is_obj(value)) {
+            read.notes.push_back(path + ": expected an object; skipped");
+            continue;
+        }
+        const json::Reader reader(value, path, &read.notes);
+        MixerSettings mixer;
+        if (const auto id = reader.string("id"); id && !id->empty()) {
+            mixer.id = *id;
+        } else {
+            read.notes.push_back(path + ": no id; skipped");
+            continue;
+        }
+        if (std::ranges::find(mixers, mixer.id, &MixerSettings::id) != mixers.end()) {
+            read.notes.push_back(path + ": the id \"" + mixer.id + "\" is taken; skipped");
+            continue;
+        }
+        if (const auto text = reader.string("name")) {
+            mixer.name = *text;
+        }
+        if (const auto text = reader.string("kind")) {
+            if (*text == "xair" || *text == "yamaha-ql" || *text == "yamaha-osc") {
+                mixer.kind = *text;
+            } else {
+                read.notes.push_back(path + ".kind: \"" + *text + "\" isn't one this version knows; skipped");
+                continue;
+            }
+        }
+        if (const auto flag = reader.boolean("active")) {
+            mixer.active = *flag;
+        }
+        if (const auto text = reader.string("host")) {
+            mixer.host = *text;
+        }
+        if (const auto port = reader.integer("port", 0, 65535)) {
+            mixer.port = static_cast<std::uint16_t>(*port);
+        }
+        if (const auto channel = reader.integer("channel", 1, 256)) {
+            mixer.channel = static_cast<std::uint32_t>(*channel);
+        }
+        // null (or missing): the mixer's own level.
+        if (yyjson_val* level = reader.get("levelDb"); level != nullptr && !yyjson_is_null(level)) {
+            if (const auto db = reader.number("levelDb", -90.0, 10.0)) {
+                mixer.levelDb = static_cast<float>(*db);
+            }
+        }
+        mixers.push_back(std::move(mixer));
+    }
+}
+
 // "sockets": a socket is "6581", "8580" or "none" (the first form, still read and still
 // written for a socket with neither id nor name), or {"id", "name", "chip"} for an
 // installed SID with its own id and name. A socket the list doesn't reach, or whose chip
@@ -653,6 +719,7 @@ bool parseSettings(std::string_view text, SettingsRead& read)
 
     readUltimateDevices(top, read);
     readUsbSidDevices(top, read);
+    readMixers(top, read);
     readUsbSidSpares(top, read);
     readUsbSidCollectionDefaults(top, read);
     return true;
@@ -808,6 +875,27 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     }
 
     // The same rules as the Ultimates' list: always written, merged by id.
+    json::Writer mixersGroup = top.object("mixers");
+    yyjson_mut_val* mixerList = yyjson_mut_arr(doc);
+    yyjson_mut_obj_add_val(doc, mixersGroup.value(), "devices", mixerList);
+    for (const MixerSettings& mixer : s.mixers) {
+        yyjson_mut_val* object = yyjson_mut_obj(doc);
+        yyjson_mut_arr_append(mixerList, object);
+        json::Writer writer(doc, object);
+        writer.string("id", mixer.id);
+        writer.string("name", mixer.name);
+        writer.string("kind", mixer.kind);
+        writer.boolean("active", mixer.active);
+        writer.string("host", mixer.host);
+        writer.integer("port", mixer.port);
+        writer.integer("channel", std::clamp<std::uint32_t>(mixer.channel, 1, 256));
+        if (mixer.levelDb && std::isfinite(*mixer.levelDb)) {
+            writer.floatNumber("levelDb", std::clamp(*mixer.levelDb, -90.0f, 10.0f));
+        } else {
+            yyjson_mut_obj_add_null(doc, object, "levelDb");
+        }
+    }
+
     json::Writer usbSid = top.object("usbSid");
     yyjson_mut_val* usbDevices = yyjson_mut_arr(doc);
     yyjson_mut_obj_add_val(doc, usbSid.value(), "devices", usbDevices);
@@ -901,7 +989,7 @@ yyjson_val* objectWithId(yyjson_val* list, std::string_view id)
 
 // What a newer version keeps per device (members this one doesn't know) comes back from
 // the file's device with the same id, as profiles.json does it; known members stay ours.
-// `group` is "ultimate" or "usbSid".
+// `group` is "ultimate", "usbSid" or "mixers".
 void mergeUnknownDeviceMembers(yyjson_mut_doc* doc, yyjson_mut_val* root, yyjson_val* oldRoot,
                                const char* group)
 {
@@ -1003,6 +1091,7 @@ std::string serializeSettings(const Settings& s, std::string_view preserve, cons
     // After takeUnchanged(): an unchanged list is the file's own already, unknowns and all.
     mergeUnknownDeviceMembers(doc.get(), root, oldRoot, "ultimate");
     mergeUnknownDeviceMembers(doc.get(), root, oldRoot, "usbSid");
+    mergeUnknownDeviceMembers(doc.get(), root, oldRoot, "mixers");
     json::mergeMissing(doc.get(), root, oldRoot);
     return json::write(doc.get());
 }

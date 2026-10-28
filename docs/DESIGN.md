@@ -462,7 +462,8 @@ raised a little.
       (logs the updater's state), `firststart` (the dialog), `firststart:folder:<folder>`,
       `firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`;
       `hvscfolder` is Help > Open HVSC Folder. `asktrash:<file>` and `trash:<file>` are a
-      custom tune's Move to Trash, asked first or Shift-clicked.
+      custom tune's Move to Trash, asked first or Shift-clicked. `mixertest` is the first
+      mixer's Test (#432).
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
@@ -7545,6 +7546,47 @@ that is the HardSID's own from one that is flipSID's.
 |---|---|---|
 | #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip | 6 |
 | #353 | F: Compare flipSID's HardSID playback with ACID64's on the same 4U (after #354, if it finds a difference) | 4 |
+
+### 7.4 Mixers: a channel fader that fades with the tunes (#432) **[PROPOSED]**
+
+User request 2026-10-28, for an event on 2026-10-29: flipSID's fades (§4.3, #431) dim only
+its own audio, so the real SID chips (a HardSID, an Ultimate) need the mixer to fade their
+channel. Built as a best guess, **not yet tried on a real mixer**.
+
+- **An entry in the Output devices list**, after the Ultimates and USB SID devices ("Add
+  device... > Mixer (network)..."): name, kind, address, port (0: the kind's default),
+  input channel (1-based, as on the mixer), and **Back to**: the fader's own level (read
+  from the mixer before each fade, so the user's setting stays) or a fixed dB. Active,
+  Edit, Test (reads the channel's level: "Channel 3 is at -5.0 dB") and Remove, as the
+  other rows. Settings: `mixers.devices[]` = `{id ("mx" + 6 hex), name, kind, active, host,
+  port, channel, levelDb (null: the mixer's own)}`, merged by id like the other device
+  lists.
+- **Kinds** (`src/mixer`, `protocol.h`):
+
+  | Kind | Protocol | Fader | Status |
+  |---|---|---|---|
+  | `xair` Behringer X Air (XR12/16/18, MR18) | OSC over UDP 10024 | `/ch/NN/mix/fader` float 0–1, X32 fader law (0.75 = 0 dB); a query is the address alone, answered to the sender | Address and law confirmed by X32/X Air users; the port on an XR18 and the reply port **unverified** |
+  | `yamaha-ql` Yamaha QL / CL | Yamaha's text RCP over TCP 49280 | `set MIXER:Current/InCh/Fader/Level <ch-1> 0 <0.01 dB>`, -32768 = -inf; `get ...` answers `OK get ... <value>` | What Yamaha documents for CL/QL and Companion uses for QL1/5; the port and reply line **unverified** |
+  | `yamaha-osc` Yamaha (OSC) | "yosc" over UDP 49900 | `/yosc:req/set/MIXER:Current/InCh/Fader/Level/<ch>/1` int 0.01 dB | Documented for the DM3, DM7 and RIVAGE PM only; for the QL1 in case a friend's word that it speaks OSC holds |
+
+- **When**: the app follows the snapshot (`fadeStartMs`, `fadeMs`, `changeFade`, §4.3) by
+  the heard position (`app_mixer.cpp`): when it reaches the fade, the mixers ramp over
+  what's left of it with the player's square law (`fadeLevelDb()`), an update every 25 ms,
+  to -inf. A wake is scheduled for the fade, so it happens with the window hidden too.
+  When the next song is heard (another tune or subtune, a restart, Play after Stop), the
+  faders it lowered go back up; a fader nothing lowered isn't touched.
+- **A mixer that doesn't answer** the level query isn't moved (an error in the log): a
+  guessed level could raise a fader the user had down. Connections are retried at most
+  every 2 s.
+- **With "Fade out" off** but a mixer active, the player still times the fades (the
+  stream ends where they end), at full level, and the mixer does the fade.
+- `MixerController` owns one thread; its calls return at once. Tests: the protocol's bytes
+  and lines, the fader law, and a fake X Air on 127.0.0.1 (a fade, a fixed level, no
+  answer, a test). In the app, a fake X Air in Python saw the change fade (0.5 s), the
+  restore at the next subtune and a song-end fade (1.5 s on a 6 s subtune). Three early
+  runs saw no mixer traffic at all, unexplained (a stale binary is the likely cause;
+  **watch for it**).
+- Size: about 50 KB of code per architecture. No new dependency.
 
 ## 8. Future features (not in v1)
 
