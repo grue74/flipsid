@@ -7624,17 +7624,19 @@ is validated. The details are **[PROPOSED]**.
     hidden-until-used "Record a sample" in the Help menu, not a separate download: one
     binary to ship and sign, and miniaudio and libFLAC are in it anyway (adds little to
     the binary; not measured).
-  - A report is one zip: the recording (FLAC), the log, the tune's MD5 and subtune, the
+  - A report is a folder of plain files (user decision, 2026-10-28: no zip, so no
+    archive writer): the recording (FLAC), the log, the tune's MD5 and subtune, the
     profile's parameters, the output devices and the HardSID or Ultimate entries, and
     the capture's own figures (device, rate, sample count). Paths in it are shortened to
-    the HVSC-relative ones.
+    the HVSC-relative ones. Users send the files whichever way suits them.
   - Recording an input needs the user's consent on every OS: on macOS a microphone
     permission (`NSMicrophoneUsageDescription` in Info.plist, asked at the first
     recording), on Windows the microphone privacy setting.
-  - **[OPEN]**: how a report reaches us (the user attaches the zip to a GitLab issue or
-    an email, or an upload of our own); whether the app's own output (no hardware) can
-    be recorded as well, by a loopback of the rendered audio rather than an input; the
-    zip (libarchive is built as a 7z reader only), or a plain folder instead.
+  - Later (user, 2026-10-28; #434, p3): recording flipSID's own emulated output too,
+    tapped from the rendered audio rather than an input, so no hardware and no
+    microphone permission.
+  - **[OPEN]**: the way users send a report (TBD: a GitLab issue, email, or something
+    else).
 
 | Check | How | Passes when |
 |---|---|---|
@@ -9257,9 +9259,9 @@ the user was away; each line is the assistant's choice.
   unattended run.
 - Bug reports with a sample recording for end users (#433, §7.3, "For end users too",
   2026-10-28). **[PROPOSED]**: the capture code as `src/recording`, in the app as "Record
-  a sample" in the Help menu, a report as one zip with the recording, the log and the
-  tune, profile and device details. **[OPEN]**: how a report reaches us; recording the
-  app's own output by loopback; zip or a plain folder.
+  a sample" in the Help menu. Decided: a report is a folder of plain files (the
+  recording, the log, the tune, profile and device details), no zip; the emulated
+  output's recording is later (#434). **[OPEN]**: the way users send a report.
 
 **Process**
 
