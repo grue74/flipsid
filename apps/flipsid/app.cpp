@@ -1789,6 +1789,8 @@ void App::runDebugAction()
         commands.openSettings = true;
     } else if (action == "about") {
         commands.openAbout = true;
+    } else if (action == "hvscfolder") {
+        commands.openHvscFolder = true; // Help > Open HVSC Folder
     } else if (runHvscDebugAction(action, commands)) {
         // The HVSC window's and the first start's (app_hvsc.cpp).
     } else if (action.starts_with("theme:")) {
@@ -2367,6 +2369,11 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         ui::AboutCommands open;
         open.openFolder = utf8FromPath(playlistsFolder_);
         applyAboutCommands(open);
+    }
+    if (c.openHvscFolder && !settings_.hvscPath.empty()) {
+        ui::HvscCommands open;
+        open.openFolder = settings_.hvscPath;
+        applyHvscCommands(open);
     }
     if (c.openLogFolder) {
         const ui::AboutView about = aboutView();

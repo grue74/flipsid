@@ -448,7 +448,8 @@ raised a little.
     - Actions for HVSC's download and update (#181, §8.1): `hvsc` (the window),
       `hvsc:check`, `hvsc:update`, `hvsc:cancel`, `hvsc:folder:<folder>`, `hvsc:status`
       (logs the updater's state), `firststart` (the dialog), `firststart:folder:<folder>`,
-      `firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`.
+      `firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`;
+      `hvscfolder` is Help > Open HVSC Folder.
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
@@ -2958,7 +2959,9 @@ and what's planned:
   but no files). **[PROPOSED]** Debug actions `exportjson:<path>` and
   `importfile:<path>`.
 - **Help menu** (#364, built 2026-10-24): Open User Files Folder (the settings folder)
-  and Open Playlists Folder come before Open Log Folder.
+  and Open Playlists Folder come before Open Log Folder. **Open HVSC Folder** (user
+  request 2026-10-28) sits between the playlists and the log: Settings' HVSC folder,
+  greyed out when none is set or it's missing, with the reason in its tooltip.
 
 **What any characters in a file name cost**, and how the name is made from a playlist's
 name (decided by the user, 2026-10-24: characters that can't be used become `_`, and

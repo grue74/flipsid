@@ -210,6 +210,7 @@ struct Commands {
     std::optional<HardSidHelpTopic> openHardsidHelp;
     bool openUserFolder = false; // Help > Open User Files Folder (the settings folder)
     bool openPlaylistsFolder = false; // Help > Open Playlists Folder
+    bool openHvscFolder = false; // Help > Open HVSC Folder (Settings' HVSC folder)
     bool openLogFolder = false; // Help > Open Log Folder
     // Ask "Where are your SID files?" again (the empty Browser's button; hvsc_window.h).
     bool openFirstStart = false;
@@ -549,7 +550,7 @@ public:
     TuneInfoPanel& tuneInfoPanel() { return tuneInfo_; }
 
 private:
-    void drawMenuBar(const LibraryView& library, Commands& commands);
+    void drawMenuBar(const LibraryView& library, const HvscView& hvsc, Commands& commands);
     // The Show menus' and Tune Info's requests: the Browser at a tune, or Search with a
     // filter or words.
     void applyShow(const ShowRequests& show);

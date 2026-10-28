@@ -176,7 +176,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     handleShortcuts(player, library, commands);
     // The menu bar and the status bar take their room from the viewport's edges; the top
     // bar and the dockspace share what's left.
-    drawMenuBar(library, commands);
+    drawMenuBar(library, hvsc, commands);
     // For the HardSID menu's Save (#315): an entry to save to.
     playingFromPlaylist_ = library.playingList == PlayList::Playlist && library.playingEntry.has_value();
     drawStatusBar(player, output, notice, profiles, hvsc, commands);
@@ -768,7 +768,7 @@ void MainWindow::applyShow(const ShowRequests& show)
     }
 }
 
-void MainWindow::drawMenuBar(const LibraryView& library, Commands& commands)
+void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, Commands& commands)
 {
     if (!ImGui::BeginMainMenuBar()) {
         return;
@@ -858,6 +858,13 @@ void MainWindow::drawMenuBar(const LibraryView& library, Commands& commands)
             commands.openPlaylistsFolder = true;
         }
         ImGui::SetItemTooltip("A playlist file is read when flipSID starts, and with File > Reload Playlists from Disk");
+        const bool hvscFolder = !hvsc.collection.empty() && !hvsc.collectionMissing;
+        if (ImGui::MenuItem("Open HVSC Folder", nullptr, false, hvscFolder)) {
+            commands.openHvscFolder = true;
+        }
+        ImGui::SetItemTooltip("%s", hvscFolder ? "The SID collection set in Settings > HVSC"
+                              : hvsc.collection.empty() ? "No HVSC folder is set (Settings > HVSC)"
+                                                        : "The HVSC folder isn't there: moved or deleted?");
         if (ImGui::MenuItem("Open Log Folder")) {
             commands.openLogFolder = true;
         }
