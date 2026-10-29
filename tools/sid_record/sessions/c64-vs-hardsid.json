@@ -31,9 +31,9 @@
     { "name": "acid64", "player": "acid64c", "exe": "C:/Tools/acid64c/acid64c.exe", "device": "1" }
   ],
   "tunes": [
-    { "path": "../../../tests/fixtures/data/test_tunes/pitch_scale.sid", "seconds": 200,
+    { "path": "../../test_tunes/pitch_scale.sid", "seconds": 200,
       "purpose": "Test tune: pitch, a chromatic scale (cents per note)" },
-    { "path": "../../../tests/fixtures/data/test_tunes/timing_click.sid", "seconds": 600, "takes": 1,
+    { "path": "../../test_tunes/timing_click.sid", "seconds": 600, "takes": 1,
       "purpose": "Test tune: timing, a click every 50 frames (drift in ppm)" },
     { "path": "MUSICIANS/H/Hubbard_Rob/Monty_on_the_Run.sid", "purpose": "Pitch, plain" },
     { "path": "MUSICIANS/G/Galway_Martin/Comic_Bakery.sid", "purpose": "Pitch, long notes" },

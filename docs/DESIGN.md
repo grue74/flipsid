@@ -7568,6 +7568,21 @@ and the tune list are **[PROPOSED]**.
     start offset, for each clock.
   - An analysis script aligns each pair and reports pitch (cents), drift (ppm), level
     and a spectrogram difference.
+  - **Built (#437, #438, 2026-10-29)**: `tools/test_tunes/make_test_tunes.py` writes
+    `pitch_scale.sid` (a 440 Hz marker, then C0 to A#7, 95 notes; B7 is past the
+    SID's top at PAL) and `timing_click.sid` (a 20 ms 2 kHz burst every 50 frames,
+    the oscillator reset with the test bit each time so every burst starts at the same
+    phase). Attack, decay and release are 0, so the ADSR delay bug can't move a note.
+    `tools/sid_analysis/sid_analysis.py` (Python, numpy and scipy, user decision
+    2026-10-29; its own PNG writer, no matplotlib) does `scale`, `click`, `pair` and
+    `session` (a `report.md` for a session folder). Through reSID and Lankila it reads
+    +0.002 cents and within 1 ppm of PAL, with 0.7 µs jitter between bursts.
+  - **Found with them (#440)**: reSIDfp plays flat and slow: −0.35 cents at 44.1 kHz,
+    −0.38 at 48 kHz, −0.83 at 96 kHz (−0.05 with Interpolate), the same ratio in tempo
+    (+218 ppm on the click tune and on Monty on the Run against reSID). Its resampler
+    truncates `clock / rate × 1024` to an integer (`SincResampler.cpp:191`). Inaudible,
+    but it will show in the comparisons; whether it also moves the HardSID's tempo is
+    not measured.
 - **What the 4U's 1 MHz chips may still change** despite the pitch correction
   (reasoning, not measured):
   - Low bass notes: the rescaled 16-bit frequency is coarsest there, so the pitch error
