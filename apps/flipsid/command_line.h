@@ -24,7 +24,8 @@ namespace flipsid {
 struct ScriptedRun {
     double seconds = 0; // of the tune's own time, then quit
     // A HardSID entry's name or id: only it plays (every other HardSID and Ultimate is
-    // unticked for the run); "emulation": none plays. Empty: as the settings have it.
+    // unticked for the run, and the local output is off); "emulation": none plays, and the
+    // local output is on. Empty: as the settings have it.
     std::string output;
     std::uint8_t socket = 0;      // "Play on" for the output, 1-4; 0: the automatic plan
     std::optional<bool> rawPitch; // the output's pitch; nullopt: as set

@@ -10,11 +10,14 @@
 add_executable(sid_record
     main.cpp
     capture_cli.cpp
+    players.cpp
+    process.cpp
     session.cpp
     stop.cpp
 )
 target_include_directories(sid_record PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../common")
-target_link_libraries(sid_record PRIVATE flipsid::recording flipsid::output flipsid::common)
+target_link_libraries(sid_record PRIVATE
+    flipsid::recording flipsid::output flipsid::common flipsid::ultimate flipsid::library ext::yyjson)
 flipsid_configure_target(sid_record)
 if(WIN32)
     target_link_libraries(sid_record PRIVATE shell32)

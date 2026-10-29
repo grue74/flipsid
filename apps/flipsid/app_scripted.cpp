@@ -60,6 +60,9 @@ bool App::applyScriptedRun()
         for (UltimateDeviceSettings& device : settings_.ultimateDevices) {
             device.active = false;
         }
+        // The emulation is the take; beside a HardSID it would only leak into the
+        // recording when the interface is the PC's sound card too.
+        settings_.localOutput = chosen == nullptr;
     }
     if (chosen != nullptr) {
         if (run.socket != 0) {

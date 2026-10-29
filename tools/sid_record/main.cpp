@@ -15,6 +15,7 @@
 // library flipsid::recording, which the app will use too (#165, #433).
 
 #include "capture_cli.h"
+#include "process.h"
 #include "session.h"
 #include "stop.h"
 #include "utf8_args.h"
@@ -426,6 +427,10 @@ int main(int argc, char* argv[])
     }
     if (command == "run") {
         return runSession(args);
+    }
+    // The helper Process::sendEscape() starts: not for typing in.
+    if (command == "send-escape" && args.size() == 1) {
+        return sendEscapeToConsoleOf(std::strtol(args[0].c_str(), nullptr, 10));
     }
     printUsage();
     return exitUsage;

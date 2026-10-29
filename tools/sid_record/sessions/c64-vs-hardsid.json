@@ -1,0 +1,56 @@
+{
+  // The real-C64 comparison (#354, DESIGN §7.3, "Test set"): the same tunes on the same
+  // SID chip, in the HardSID 4U driven by flipSID and in a real C64 through its Ultimate,
+  // each taken twice on each side. ACID64 on the same 4U (#353) is the third side, for
+  // when the first two differ: run it with --side acid64.
+  //
+  // Before the session: set the capture device ("sid_record devices"), the C64's Ultimate
+  // address, the acid64c path, and the HardSID entry's name as flipSID's settings have it.
+  // Validate the capture first (README.md, "Validation").
+  "schema": 1,
+  "output": "../../../recordings/c64-vs-hardsid",
+  "hvsc": "../../../C64Music",
+  "capture": {
+    // The Scarlett's input; empty: the system's default input.
+    "device": "",
+    "rate": 48000,
+    "channels": 2,
+    "format": "s24",
+    "exclusive": true
+  },
+  "leadInSeconds": 2,
+  "tailSeconds": 2,
+  "pauseSeconds": 3,
+  "takes": 2,
+  "seconds": 150,
+  "sides": [
+    { "name": "hardsid", "player": "flipsid",
+      "exe": "../../../build/windows-release/apps/flipsid/flipsid.exe",
+      "output": "GrueSID", "socket": 3, "pitch": "corrected" },
+    { "name": "c64", "player": "ultimate", "host": "192.168.1.64", "password": "" },
+    { "name": "acid64", "player": "acid64c", "exe": "C:/Tools/acid64c/acid64c.exe", "device": "1" }
+  ],
+  "tunes": [
+    { "path": "../../../tests/fixtures/data/test_tunes/pitch_scale.sid", "seconds": 200,
+      "purpose": "Test tune: pitch, a chromatic scale (cents per note)" },
+    { "path": "../../../tests/fixtures/data/test_tunes/timing_click.sid", "seconds": 600, "takes": 1,
+      "purpose": "Test tune: timing, a click every 50 frames (drift in ppm)" },
+    { "path": "MUSICIANS/H/Hubbard_Rob/Monty_on_the_Run.sid", "purpose": "Pitch, plain" },
+    { "path": "MUSICIANS/G/Galway_Martin/Comic_Bakery.sid", "purpose": "Pitch, long notes" },
+    { "path": "MUSICIANS/D/Daglish_Ben/Last_Ninja.sid", "subtune": 3, "seconds": 480, "takes": 1,
+      "purpose": "Timing, long and steady" },
+    { "path": "MUSICIANS/H/Hubbard_Rob/Sanxion.sid", "purpose": "Heavy filter" },
+    { "path": "MUSICIANS/G/Galway_Martin/Parallax.sid", "purpose": "Filter sweeps" },
+    { "path": "MUSICIANS/G/Galway_Martin/Arkanoid.sid", "purpose": "Filter and $D418 drums" },
+    { "path": "MUSICIANS/H/Hubbard_Rob/Skate_or_Die_intro.sid", "purpose": "$D418 digi" },
+    { "path": "MUSICIANS/M/Mahoney/Kapla_Caves.sid", "purpose": "Dense digi" },
+    { "path": "MUSICIANS/M/Mahoney/Musik_Run_Stop.sid", "purpose": "Advanced digi" },
+    { "path": "MUSICIANS/H/Huelsbeck_Chris/Shades.sid", "purpose": "CIA-timed" },
+    { "path": "MUSICIANS/G/Galway_Martin/Wizball.sid", "subtune": 4, "purpose": "CIA-timed, subtunes" },
+    { "path": "MUSICIANS/F/Follin_Tim/Bionic_Commando.sid", "subtune": 6, "purpose": "Already suspect" },
+    { "path": "MUSICIANS/A/Agemixer/Robocop_3_remake.sid", "purpose": "Already suspect (timing or filter by ear)" }
+    // Left out until the setup allows them (DESIGN §7.3):
+    // NTSC, if the C64 or SIDFX runs NTSC: MUSICIANS/G/Galway_Martin/Times_of_Lore.sid
+    // 2SID, with the SIDFX: MUSICIANS/M/Mahoney/Stereophonik_6581_2SID.sid
+  ]
+}

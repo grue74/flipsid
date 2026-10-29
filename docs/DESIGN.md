@@ -7640,10 +7640,30 @@ is validated. The details are **[PROPOSED]** unless marked as built.
   played its time, 1 the tune didn't start within 30 s or stopped early, 2 a bad command
   line or an unknown output. Tried on the 4U (2026-10-29): 10.000 s on socket 3, every
   socket silent at the quit, `settings.json` unchanged.
-- Scripted: a driver starts flipSID's tune and the capture together and walks the tune
-  list. If the real C64 has a 1541 Ultimate-II+, flipSID's
-  Ultimate output starts its tunes too and both sides run unattended; otherwise the C64
-  side is by hand.
+- **Built (#439, 2026-10-29)**: `sid_record run SESSION.json` walks a tune list
+  (`tools/sid_record/README.md`; the #354 test set is `sessions/c64-vs-hardsid.json`).
+  For each tune, take and side it starts the capture, waits the lead-in (2 s), starts
+  the player, stops it after the time, records the tail (2 s), and writes the WAV, a JSON
+  manifest (tune MD5 and subtune, the capture's figures, when the player started and
+  stopped in the file's time, the player's command and exit code) and the player's log.
+  The sides alternate within a take, so a slow drift touches them alike. A take with a
+  complete manifest is skipped on the next run (resume). Sides (user decisions,
+  2026-10-29):
+  - `flipsid`: the scripted run above, on a HardSID entry; it times itself.
+  - `ultimate`: the C64 through the Ultimate's REST API in-process (`runners:sidplay`,
+    then `machine:reset`), so the C64 side runs unattended too; not flipSID's Ultimate
+    output, which the session leaves unticked. Not yet tried on the C64.
+  - `acid64c`: ACID64's console player (Windows only; `-s` song, `-d` device), in a
+    console of its own. It has no time limit and quits on Escape, so the session types
+    Escape into that console through a helper process (`AttachConsole`,
+    `WriteConsoleInput`); one that doesn't quit in 5 s is terminated. Tried with a
+    stand-in, not with acid64c itself.
+  - `manual`: the terminal asks the user to start and stop the tune.
+  - Tried on this PC (2026-10-29) with loopback capture: the emulation side recorded
+    the tune, the HardSID side played its 8 s on the 4U (silence in the loopback, as it
+    should be), the stand-in quit on Escape, and a second run skipped the done takes.
+  - Process spawning is written for macOS and Linux too (`posix_spawn`); only built and
+    run on Windows so far.
 - Settings: the same Scarlett for both sides (its clock is the common reference, and
   its own error cancels in each pair); a fixed rate, 48 or 96 kHz, in Focusrite Control
   and the OS; WASAPI exclusive on Windows (miniaudio has no ASIO); one gain for every
