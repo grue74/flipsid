@@ -3,7 +3,10 @@
 
 #include "command_line.h"
 
+#include <cctype>
 #include <charconv>
+#include <cstdlib>
+#include <string>
 
 namespace flipsid {
 namespace {
@@ -22,11 +25,16 @@ bool parseSubtune(std::string_view text, int& subtune)
 
 bool parseSeconds(std::string_view text, double& seconds)
 {
-    double value = 0;
-    const char* end = text.data() + text.size();
-    const auto [ptr, error] = std::from_chars(text.data(), end, value);
+    // strtod, not from_chars: the double overload needs macOS 26 and we target 11.
+    // It wants a terminated string and skips leading spaces, which from_chars didn't.
+    if (text.empty() || std::isspace(static_cast<unsigned char>(text.front()))) {
+        return false;
+    }
+    const std::string terminated(text);
+    char* end = nullptr;
+    const double value = std::strtod(terminated.c_str(), &end);
     // Up to a day: a recording session's longest take is minutes.
-    if (error != std::errc() || ptr != end || !(value > 0) || value > 86400) {
+    if (*end != '\0' || !(value > 0) || value > 86400) {
         return false;
     }
     seconds = value;

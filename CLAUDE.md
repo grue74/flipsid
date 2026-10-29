@@ -50,6 +50,11 @@ DESIGN section before starting a task.
 - Match the surrounding code: its naming, comment density and idioms. Until a
   `.clang-format` lands, use 4-space indents, `PascalCase` types, `camelCase`
   functions and variables, `snake_case` file names, and `namespace flipsid`.
+- Stick to the standard library that all three platforms ship at the minimum OS. On
+  macOS 11, libc++ marks some C++17/20 parts unavailable: notably `std::from_chars` /
+  `std::to_chars` for **floating point** (macOS 26+; the integer overloads are fine).
+  Parse floats with `std::strtod` on a terminated string. Code tested on Windows only
+  isn't done: build it on macOS (the `release-universal` preset) and Linux too.
 - Modules live under `src/` as static libraries (core/player, core/library,
   core/songlengths, core/profiles, core/playlist, core/sidstate, core/output, core/sidout,
   hardsid, hvsc, ultimate,
