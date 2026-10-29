@@ -2,13 +2,35 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
 // flipsid [--subtune N] [file.sid] | --version | --help | --self-test
+//
+// A scripted run (#436, DESIGN §7.3, "The recording tool") plays one tune for a set time
+// and quits, for sid_record's sessions:
+//
+//   flipsid --play-seconds S [--output NAME] [--socket N] [--pitch raw|corrected]
+//           [--subtune N] file.sid
+//
+// It reads the settings but never writes them, so the run's choices (the output, no
+// fades, no song ends) last only as long as it does.
 
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
 namespace flipsid {
+
+struct ScriptedRun {
+    double seconds = 0; // of the tune's own time, then quit
+    // A HardSID entry's name or id: only it plays (every other HardSID and Ultimate is
+    // unticked for the run); "emulation": none plays. Empty: as the settings have it.
+    std::string output;
+    std::uint8_t socket = 0;      // "Play on" for the output, 1-4; 0: the automatic plan
+    std::optional<bool> rawPitch; // the output's pitch; nullopt: as set
+
+    bool operator==(const ScriptedRun&) const = default;
+};
 
 struct CommandLine {
     enum class Action { Run, Version, Help, SelfTest };
@@ -16,6 +38,7 @@ struct CommandLine {
     Action action = Action::Run;
     std::string file;  // UTF-8; empty = none
     int subtune = 0;   // 0 = the tune's start song (or its file name's, "Tune.3.sid")
+    std::optional<ScriptedRun> scripted; // --play-seconds and the options that need it
     std::string error; // set when the command line is invalid (exit code 2)
 };
 

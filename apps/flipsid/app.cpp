@@ -473,6 +473,15 @@ int App::run(const CommandLine& commandLine)
     }
     // Before the window and the audio device, which they describe.
     loadSettings(pref);
+    if (commandLine.scripted) {
+        scripted_ = commandLine.scripted;
+        // Its window keeps the default layout, and doesn't save one.
+        iniPath_.clear();
+        if (!applyScriptedRun()) {
+            log::shutdown();
+            return 2;
+        }
+    }
 
     SDL_SetAppMetadata("flipSID", versionString, bundleId);
     // SDL keeps the display awake by default (a game's choice); a music player shouldn't.
@@ -538,7 +547,7 @@ int App::run(const CommandLine& commandLine)
     shutdownVideo();
     SDL_Quit();
     log::shutdown();
-    return 0;
+    return exitCode_;
 }
 
 bool App::renderSelfTest()
@@ -1162,6 +1171,11 @@ void App::runLoop()
         if (ultimateWakeAt_) {
             const Clock::duration untilUltimate = std::max(*ultimateWakeAt_ - now, Clock::duration::zero());
             wait = wait ? std::min(*wait, untilUltimate) : untilUltimate;
+        }
+        // Nor is a scripted run's end.
+        if (scriptedWakeAt_) {
+            const Clock::duration untilScripted = std::max(*scriptedWakeAt_ - now, Clock::duration::zero());
+            wait = wait ? std::min(*wait, untilScripted) : untilScripted;
         }
         // Nor is saving the settings.
         if (const auto untilSave = untilSettingsSave(now)) {
@@ -2062,6 +2076,7 @@ void App::updatePlayer()
     updateUltimate(snapshot);
     updateMixers(snapshot);
     updateSidOut(snapshot);
+    updateScriptedRun(snapshot);
     playerFrames_.setPlayingInterval(std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / std::max(settings_.playingFps, minPlayingFps))));
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);

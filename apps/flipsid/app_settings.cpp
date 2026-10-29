@@ -222,6 +222,9 @@ void App::saveSettingsIfDue(Clock::time_point now)
 void App::saveSettings()
 {
     settingsSaveAt_.reset();
+    if (scripted_) {
+        return; // its choices are for the run only
+    }
     saveProfiles();
     saveTuneOverrides();
     saveTuneMarkers();

@@ -97,5 +97,40 @@ TEST_CASE("command line: UTF-8 paths pass through unchanged")
     CHECK(parse({path}).file == path);
 }
 
+TEST_CASE("command line: a scripted run plays a file on one output for a time")
+{
+    CommandLine result = parse({"--play-seconds", "150.5", "--output", "HardSID 4U", "--socket=3",
+                                "--pitch", "raw", "--subtune", "2", "Tune.sid"});
+    REQUIRE(result.error.empty());
+    REQUIRE(result.scripted.has_value());
+    CHECK(result.scripted->seconds == 150.5);
+    CHECK(result.scripted->output == "HardSID 4U");
+    CHECK(result.scripted->socket == 3);
+    CHECK(result.scripted->rawPitch == true);
+    CHECK(result.subtune == 2);
+    CHECK(result.file == "Tune.sid");
+
+    result = parse({"--play-seconds=10", "--output=emulation", "Tune.sid"});
+    REQUIRE(result.error.empty());
+    CHECK(result.scripted->output == "emulation");
+    CHECK(result.scripted->socket == 0);
+    CHECK_FALSE(result.scripted->rawPitch.has_value());
+
+    CHECK_FALSE(parse({"Tune.sid"}).scripted.has_value());
+}
+
+TEST_CASE("command line: a scripted run's mistakes are errors")
+{
+    // Its options mean nothing without the time, and the time nothing without a file.
+    CHECK_FALSE(parse({"--output", "HardSID 4U", "Tune.sid"}).error.empty());
+    CHECK_FALSE(parse({"--play-seconds", "10"}).error.empty());
+    CHECK_FALSE(parse({"--play-seconds", "0", "Tune.sid"}).error.empty());
+    CHECK_FALSE(parse({"--play-seconds", "ten", "Tune.sid"}).error.empty());
+    CHECK_FALSE(parse({"--play-seconds", "10", "--socket", "5", "--output", "x", "Tune.sid"}).error.empty());
+    CHECK_FALSE(parse({"--play-seconds", "10", "--socket", "3", "Tune.sid"}).error.empty());
+    CHECK_FALSE(parse({"--play-seconds", "10", "--pitch", "exact", "Tune.sid"}).error.empty());
+    CHECK_FALSE(parse({"--play-seconds", "10", "--output"}).error.empty());
+}
+
 } // namespace
 } // namespace flipsid

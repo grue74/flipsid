@@ -20,12 +20,48 @@ bool parseSubtune(std::string_view text, int& subtune)
     return true;
 }
 
+bool parseSeconds(std::string_view text, double& seconds)
+{
+    double value = 0;
+    const char* end = text.data() + text.size();
+    const auto [ptr, error] = std::from_chars(text.data(), end, value);
+    // Up to a day: a recording session's longest take is minutes.
+    if (error != std::errc() || ptr != end || !(value > 0) || value > 86400) {
+        return false;
+    }
+    seconds = value;
+    return true;
+}
+
+// "--name value" or "--name=value" into value; false when arg isn't this option.
+bool optionValue(std::string_view name, std::string_view arg, int argc, const char* const* argv,
+                 int& i, std::string_view& value, std::string& error)
+{
+    if (arg == name) {
+        if (i + 1 >= argc) {
+            error = std::string(name) + " needs a value";
+            return true;
+        }
+        value = argv[++i];
+        return true;
+    }
+    if (arg.size() > name.size() && arg.starts_with(name) && arg[name.size()] == '=') {
+        value = arg.substr(name.size() + 1);
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 CommandLine parseCommandLine(int argc, const char* const* argv)
 {
     CommandLine result;
     bool optionsEnded = false;
+    ScriptedRun scripted;
+    bool scriptedOption = false;
+    bool playSeconds = false;
+    std::string_view optionText;
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -59,6 +95,46 @@ CommandLine parseCommandLine(int argc, const char* const* argv)
                                    "'";
                     return result;
                 }
+            } else if (optionValue("--play-seconds", arg, argc, argv, i, optionText, result.error)) {
+                if (!result.error.empty()) {
+                    return result;
+                }
+                if (!parseSeconds(optionText, scripted.seconds)) {
+                    result.error = "--play-seconds needs a number of seconds, got '" +
+                                   std::string(optionText) + "'";
+                    return result;
+                }
+                playSeconds = true;
+            } else if (optionValue("--output", arg, argc, argv, i, optionText, result.error)) {
+                if (!result.error.empty()) {
+                    return result;
+                }
+                if (optionText.empty()) {
+                    result.error = "--output needs a HardSID entry's name or id, or 'emulation'";
+                    return result;
+                }
+                scripted.output = optionText;
+                scriptedOption = true;
+            } else if (optionValue("--socket", arg, argc, argv, i, optionText, result.error)) {
+                if (!result.error.empty()) {
+                    return result;
+                }
+                if (optionText.size() != 1 || optionText[0] < '1' || optionText[0] > '4') {
+                    result.error = "--socket needs a socket from 1 to 4, got '" + std::string(optionText) + "'";
+                    return result;
+                }
+                scripted.socket = static_cast<std::uint8_t>(optionText[0] - '0');
+                scriptedOption = true;
+            } else if (optionValue("--pitch", arg, argc, argv, i, optionText, result.error)) {
+                if (!result.error.empty()) {
+                    return result;
+                }
+                if (optionText != "raw" && optionText != "corrected") {
+                    result.error = "--pitch is raw or corrected, got '" + std::string(optionText) + "'";
+                    return result;
+                }
+                scripted.rawPitch = optionText == "raw";
+                scriptedOption = true;
             } else if (arg.starts_with("-psn_")) {
                 // Older macOS passes a process serial number to apps started from Finder.
             } else {
@@ -75,19 +151,44 @@ CommandLine parseCommandLine(int argc, const char* const* argv)
         }
         result.file = arg;
     }
+    if (scriptedOption && !playSeconds) {
+        result.error = "--output, --socket and --pitch are for a scripted run, with --play-seconds";
+        return result;
+    }
+    if (playSeconds) {
+        if (result.file.empty()) {
+            result.error = "--play-seconds needs a file to play";
+            return result;
+        }
+        if (scripted.socket != 0 && (scripted.output.empty() || scripted.output == "emulation")) {
+            result.error = "--socket needs --output with a HardSID entry";
+            return result;
+        }
+        result.scripted = scripted;
+    }
     return result;
 }
 
 std::string_view usageText()
 {
     return "Usage: flipsid [--subtune N] [file.sid]\n"
+           "       flipsid --play-seconds S [--output NAME] [--socket N] [--pitch P]\n"
+           "               [--subtune N] file.sid\n"
            "       flipsid --version | --help | --self-test\n"
            "\n"
            "  --subtune N   play subtune N (1-256) instead of the tune's start song, or\n"
            "                the one its file name gives (Tune.3.sid plays subtune 3)\n"
            "  --version     print the version and exit\n"
            "  --self-test   draw the UI in a hidden window, list audio devices, and exit\n"
-           "  -h, --help    show this help\n";
+           "  -h, --help    show this help\n"
+           "\n"
+           "A scripted run (for recordings) plays the file for S seconds of its own time and\n"
+           "quits, with no fades and no song ends, and saves no settings:\n"
+           "  --play-seconds S        play S seconds, then quit\n"
+           "  --output NAME           play only on this HardSID entry (its name or id), or only\n"
+           "                          on 'emulation'\n"
+           "  --socket N              the HardSID socket (1-4) the tune's first SID plays on\n"
+           "  --pitch raw|corrected   the HardSID's pitch correction\n";
 }
 
 } // namespace flipsid

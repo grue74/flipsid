@@ -34,6 +34,7 @@ add_executable(flipsid
     app_mixer.cpp
     app_playlist.cpp
     app_profiles.cpp
+    app_scripted.cpp
     app_settings.cpp
     app_sid_out.cpp
     app_song_end.cpp

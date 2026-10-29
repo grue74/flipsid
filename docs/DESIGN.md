@@ -7630,8 +7630,18 @@ is validated. The details are **[PROPOSED]** unless marked as built.
     run with an interface.**
 - It records for a set time or until stopped, with 1–2 s of lead-in and tail around each
   tune (start clicks, hanging notes).
-- Scripted: a driver starts flipSID's tune (debug actions, DEBUG build) and the capture
-  together and walks the tune list. If the real C64 has a 1541 Ultimate-II+, flipSID's
+- **Built (#436, 2026-10-29)**: flipSID's scripted run, for the driver.
+  `flipsid --play-seconds S [--output NAME] [--socket N] [--pitch raw|corrected] file.sid`
+  plays S seconds of the tune's own time and quits, in a release build too (no debug
+  actions). For the run only: `--output` ticks that one HardSID entry (by name or id)
+  and unticks the others and every Ultimate (the session drives the C64's Ultimate
+  itself), or `emulation`; `--socket` is "Play on"; fades and song ends are off. It saves
+  nothing: not the settings, profiles, playlists, nor the window layout. Exit codes: 0
+  played its time, 1 the tune didn't start within 30 s or stopped early, 2 a bad command
+  line or an unknown output. Tried on the 4U (2026-10-29): 10.000 s on socket 3, every
+  socket silent at the quit, `settings.json` unchanged.
+- Scripted: a driver starts flipSID's tune and the capture together and walks the tune
+  list. If the real C64 has a 1541 Ultimate-II+, flipSID's
   Ultimate output starts its tunes too and both sides run unattended; otherwise the C64
   side is by hand.
 - Settings: the same Scarlett for both sides (its clock is the common reference, and

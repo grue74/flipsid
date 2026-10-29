@@ -138,6 +138,10 @@ private:
     void handleEvent(const SDL_Event& event);
     // Takes the player's snapshot, logs what changed and schedules the frames that show it.
     void updatePlayer();
+    // A scripted run (app_scripted.cpp): the settings it changes for itself, and quitting
+    // once the tune has played its time.
+    bool applyScriptedRun();
+    void updateScriptedRun(const PlayerSnapshot& snapshot);
     // Stops the audio device after a while without playing, and starts it again before
     // anything plays or while a transition needs it (DeviceIdlePolicy).
     void updateDeviceIdle(const PlayerSnapshot& snapshot);
@@ -582,6 +586,11 @@ private:
         int subtune = 0;
     };
     std::optional<PendingOpen> pendingOpen_; // the command line's tune, until audio starts
+    std::optional<ScriptedRun> scripted_;    // --play-seconds: nothing is saved
+    std::optional<ui::FrameScheduler::TimePoint> scriptedWakeAt_;
+    bool scriptedHeard_ = false;
+    bool scriptedDone_ = false;
+    int exitCode_ = 0;
     Logged logged_;
 
     std::string iniPath_;
