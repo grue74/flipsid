@@ -7534,7 +7534,7 @@ replay" isn't among them any more: the running gate does it in the first version
 | #315 | F: Several HardSID units at once; one unit driven by two ticked entries (mirroring) | 5 |
 | #307 | F: Optionally use ACID64's silence and reset sequences (ACID64 is GPL-3.0-or-later: settle the licence question first) | 2 |
 
-Playback comparisons (user decisions, 2026-10-14 and 2026-10-28; p2, 18 h, not
+Playback comparisons (user decisions, 2026-10-14, 2026-10-28 and 2026-10-29; p2, 37 h, not
 urgent: the rest of the software comes first). The real C64 is the ground truth, and ACID64 tells a difference
 that is the HardSID's own from one that is flipSID's.
 
@@ -7601,16 +7601,35 @@ and the tune list are **[PROPOSED]**.
   confirm one by the writes-a-second log line) and a test-bit digi (none confirmed).
 
 **The recording tool (2026-10-28).** User decision: our own tool, trusted only after it
-is validated. The details are **[PROPOSED]**.
+is validated. The details are **[PROPOSED]** unless marked as built.
 
-- A small capture CLI in `tools/` on miniaudio, as `hardsid_probe` is: the same code on
-  Windows, macOS and Linux, no new dependency, and its capture code later serves #165.
-  It runs as a process of its own, so a stall in flipSID can't disturb the capture.
-- It records for a set time or until stopped, to 24-bit or float WAV, with 1–2 s of
-  lead-in and tail around each tune (start clicks, hanging notes). It prints the device,
-  the device's actual rate and format, and the sample count at the end, and refuses to
-  record when the rate or format isn't the one asked for (miniaudio would otherwise
-  convert silently).
+- **Built (#435, 2026-10-29)**: the capture code is the core library `src/recording`
+  from the start (user decision, 2026-10-29), so #165, #171 and #433 build on it, and
+  `tools/sid_record` is a thin CLI over it. No new dependency. The CLI runs as a process
+  of its own, so a stall in flipSID can't disturb the capture.
+  - miniaudio capture into an `AudioRing` (4 s), a writer thread to WAV
+    (`WAVE_FORMAT_EXTENSIBLE`, s16/s24/s32/f32; the header's sizes patched every second,
+    so a cut-short file still reads). The callback only converts and copies.
+  - **Refuses** when the device's own rate, channel count or format isn't the one asked
+    for; a file format that holds the device's samples exactly is accepted (s24 from a
+    24-in-32 device). WASAPI's own resampling (`AUTOCONVERTPCM`) is turned off, since it
+    would otherwise hide a rate mismatch. Shared mode delivers the system mix's floats,
+    so it records f32 by default; `--exclusive` records s24.
+  - Reports the device, its rate, format and period, frames captured and written,
+    frames lost in the ring, peak and clipping per channel, and the device's clock
+    against the system's (from 2 s on: WASAPI delivers one extra period in a burst at
+    the start). More than 500 ppm off fails the take.
+  - `sid_record validate` plays a 997 Hz sine on an output and records it; `check-sine`
+    checks any recorded sine. The check compares each 10 ms block with the sine: a lost
+    or repeated sample moves the phase (0.13 rad at 48 kHz, threshold 0.01 rad), a gap
+    drops the level; a generator's clock offset is tracked and reported in ppm.
+  - `--loopback` records what a playback device plays (WASAPI), to test the whole path
+    without an interface. On this PC (2026-10-29, Windows 11, an NVIDIA HDMI output):
+    60 s, no dropouts, the level exact (-12.00 dBFS), the device +30 ppm against the
+    system clock. Loopback is taken before the endpoint's volume and mute. **Not yet
+    run with an interface.**
+- It records for a set time or until stopped, with 1–2 s of lead-in and tail around each
+  tune (start clicks, hanging notes).
 - Scripted: a driver starts flipSID's tune (debug actions, DEBUG build) and the capture
   together and walks the tune list. If the real C64 has a 1541 Ultimate-II+, flipSID's
   Ultimate output starts its tunes too and both sides run unattended; otherwise the C64
@@ -7648,7 +7667,12 @@ is validated. The details are **[PROPOSED]**.
 
 | Task | Title | h |
 |---|---|---|
-| #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip (with the test tunes, the capture tool and its validation) | 14 |
+| #435 | F: Capture library (src/recording) and the sid_record CLI: devices, capture to WAV, sine validation (p1: #165 builds on it) | 8 |
+| #436 | F: Scripted playback: flipsid command-line flags to play a tune on a chosen output for a set time, then quit | 3 |
+| #437 | F: Test tunes for the playback comparison: pitch scale and timing click (hand-made .sid) | 3 |
+| #438 | F: Recording analysis script: align pairs, pitch (cents), drift (ppm), level, spectrogram difference (Python, numpy, scipy) | 6 |
+| #439 | F: Recording session runner: a tune list through flipSID's HardSID, the Ultimate's C64 and ACID64, unattended | 8 |
+| #354 | F: Compare flipSID's HardSID playback with a real C64 playing the same SID chip (the session on the hardware and its results) | 5 |
 | #353 | F: Compare flipSID's HardSID playback with ACID64's on the same 4U (after #354, if it finds a difference) | 4 |
 
 ### 7.4 Mixers: a channel fader that fades with the tunes (#432) **[PROPOSED]**
@@ -9253,10 +9277,11 @@ the user was away; each line is the assistant's choice.
   again at every tune start as well; use the null device without SID hardware too, for
   the "Playing 0:00" item under UI?
 - The real-C64 comparison's test set and recording tool (#354, §7.3, "Playback
-  comparisons", 2026-10-28). **[PROPOSED]**: about 12 real tunes (the table) and 2
-  hand-made test tunes (a pitch scale, a timing click), each taken twice on each side;
-  a miniaudio capture CLI in `tools/`, trusted after a 30-minute sine, a format check and
-  a level match against Audacity or SoX on each OS. **[OPEN]**: a multi-speed tune and a
+  comparisons", 2026-10-28; split into #435–#439 on 2026-10-29). **[PROPOSED]**: about
+  12 real tunes (the table) and 2 hand-made test tunes (a pitch scale, a timing click),
+  each taken twice on each side. Built: the capture library and `sid_record` (#435),
+  to be trusted after a 30-minute sine, a format check and a level match against
+  Audacity or SoX on each OS. **[OPEN]**: a multi-speed tune and a
   test-bit digi for the list; whether the real C64 has a 1541 Ultimate-II+ for an
   unattended run.
 - Bug reports with a sample recording for end users (#433, §7.3, "For end users too",

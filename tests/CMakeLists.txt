@@ -13,6 +13,7 @@ add_executable(flipsid_tests
     common_audio_ring_test.cpp
     common_triple_buffer_test.cpp
     audio_output_test.cpp
+    recording_test.cpp
     engines_chip_presets_test.cpp
     engines_dither_test.cpp
     engines_factory_test.cpp
@@ -118,6 +119,7 @@ target_link_libraries(flipsid_tests PRIVATE
     ext::residfp_internal # for the noise index, engines_write_tee_test.cpp
     flipsid::common
     flipsid::output
+    flipsid::recording
     flipsid::engines
     flipsid::library
     flipsid::cli

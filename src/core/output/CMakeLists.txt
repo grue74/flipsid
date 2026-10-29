@@ -6,6 +6,7 @@
 
 add_library(flipsid_output STATIC
     audio_output.cpp
+    miniaudio_ids.cpp
     output_stage.cpp
 )
 add_library(flipsid::output ALIAS flipsid_output)
@@ -14,8 +15,9 @@ target_include_directories(flipsid_output PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
-# miniaudio stays PRIVATE: only audio_output.cpp includes it, so our headers don't drag its
-# 95k lines (or its configuration macros) into every user.
+# miniaudio stays PRIVATE: only audio_output.cpp and miniaudio_ids.cpp include it, so our
+# headers don't drag its 95k lines (or its configuration macros) into every user.
+# miniaudio_ids.h is the exception, for flipsid::recording, which links miniaudio itself.
 target_link_libraries(flipsid_output
     PUBLIC flipsid::common
     PRIVATE ext::miniaudio
