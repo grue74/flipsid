@@ -42,3 +42,6 @@ temp-*.txt
 
 # Recordings from tools/sid_record sessions (big WAV files)
 /recordings/
+
+# Python bytecode from the tools
+__pycache__/
