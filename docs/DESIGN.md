@@ -290,7 +290,12 @@ raised a little.
   commit `3bf8eff`, the one libsidplayfp 2.16.1 uses), doctest 2.5.2, trompeloeil v49.
   Since: resid-fp from libsidplayfp's `0.1.1` tag (`lib/residfp-2011`, a second clone of
   the same mirror, #240, 2026-10-06) and ImPlot at master `09e2ba7` (2026-09-18;
-  `extlib/epezent-implot`, #248, 2026-10-07).
+  `extlib/epezent-implot`, #248, 2026-10-07). ImPlot is built for `float` and `double`
+  only (`IMPLOT_CUSTOM_NUMERIC_TYPES`, 2026-10-30): its default ten types made
+  `implot_items.cpp` the build's slowest file (74 s alone at -O3 on an Intel i9-9880H,
+  133 s in a parallel build; 20 s now). ImPlot's demo window would need its int types
+  back. The shipped binary shouldn't change (`-dead_strip` dropped the unused ones; not
+  measured).
   Approved for USB SID output (§7.3; user decision, 2026-10-10): libusb 1.0.30 (tag
   `v1.0.30`, commit `87a5563`; `extlib/libusb`), in `lib/libusb/` and in both fetch
   scripts, with its wrapper `lib/cmake/libusb/` (#291). Since 2026-10-10 only the Linux
