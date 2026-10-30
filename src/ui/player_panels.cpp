@@ -3217,6 +3217,32 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
             textIn(test.ok ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : widgets::errorColor(), test.text);
         }
     }
+    if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
+        mixerEdit_ = settings;
+        mixerEditIsNew_ = false;
+        mixerEditOpen_ = true;
+    }
+    itemTooltip("Change the mixer's name, kind, address, channel and level.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Test")) {
+        commands.testMixer = settings.id;
+    }
+    itemTooltip("Reads the channel's fader level from the mixer. Doesn't move the fader.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Remove") || (isSelected && deviceRemoveAsked_)) {
+        ImGui::OpenPopup("##removeDevice");
+    }
+    itemTooltip("Remove the mixer from flipSID (after asking).");
+    if (drawRemovePopup(nameOf(settings))) {
+        const std::size_t before = output.ultimateDevices.size() + output.usbSidDevices.size();
+        const auto next = rowAfterRemove(before + output.mixers.size(), before + index);
+        deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
+        std::vector<MixerSettings> mixers = mixersOf(output);
+        mixers.erase(mixers.begin() + static_cast<std::ptrdiff_t>(index));
+        commands.mixers = std::move(mixers);
+    }
+    // The entry's buttons above, the channel's controls below (user request 2026-10-30).
+    ImGui::Separator();
     // The channel as the mixer has it (read every 0.5 s): its fader, which moves with a
     // fade, and its mute. Manual control gives the fader to the user; the mute is always
     // theirs (user design 2026-10-28).
@@ -3237,34 +3263,60 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
                          "(Fade out still does). Click to let flipSID fade it with the tunes again."
                        : "flipSID fades the fader with the tunes and puts it back for the next song. Click "
                          "to set it yourself instead.");
-    ImGui::SameLine();
+    if (manual) {
+        // So a song's end that doesn't fade the real chips isn't a surprise (user request
+        // 2026-10-30).
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(themeColor(Color::Warning), "Automatic song fade-out disabled");
+    }
+    // Mute and Fade out / Fade in go after the fader, as tall as it and its scale, when the
+    // panel has room for them and a fader whose marks still read; else after Manual control.
+    // Fixed widths, so the fader doesn't shift as their labels change.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const auto widest = [&](const char* a, const char* b) {
+        return std::max(ImGui::CalcTextSize(a).x, ImGui::CalcTextSize(b).x) + style.FramePadding.x * 2.0f;
+    };
+    const float muteWidth = widest("Muted", "Mute");
+    const float fadeWidth = widest("Fade out", "Fade in");
+    const float buttonsWidth = muteWidth + fadeWidth + style.ItemSpacing.x * 2.0f;
+    const float faderMax = ImGui::GetFontSize() * 24.0f;
+    const bool buttonsBeside = ImGui::GetContentRegionAvail().x - buttonsWidth >= ImGui::GetFontSize() * 10.0f;
     const bool muted = state != nullptr && state->muted && *state->muted;
-    ImGui::BeginDisabled(!reachable);
-    if (muted) {
-        ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
-    }
-    if (ImGui::SmallButton(muted ? "Muted###mute" : "Mute###mute")) {
-        commands.mixerMuted = Commands::MixerMuted{settings.id, !muted};
-    }
-    if (muted) {
-        ImGui::PopStyleColor();
-    }
-    ImGui::EndDisabled();
-    itemTooltip(muted ? "The channel is muted on the mixer. Click to unmute it."
-                      : "Mute the channel on the mixer. flipSID never mutes or unmutes it by itself.");
-    // The user's fade (user request 2026-10-30): it turns at once, so a click mid-fade
-    // goes back from where the fader is, and Fade in stops at the level Fade out left.
-    ImGui::SameLine();
     const bool fadedOut = state != nullptr && state->userFadedOut;
-    ImGui::BeginDisabled(!reachable);
-    if (ImGui::SmallButton(fadedOut ? "Fade in###userFade" : "Fade out###userFade")) {
-        commands.mixerUserFade = Commands::MixerUserFade{settings.id, !fadedOut};
+    const auto drawButtons = [&](float height) {
+        ImGui::BeginDisabled(!reachable);
+        if (muted) {
+            ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+        }
+        if (ImGui::Button(muted ? "Muted###mute" : "Mute###mute", {muteWidth, height})) {
+            commands.mixerMuted = Commands::MixerMuted{settings.id, !muted};
+        }
+        if (muted) {
+            ImGui::PopStyleColor();
+        }
+        ImGui::EndDisabled();
+        itemTooltip(muted ? "The channel is muted on the mixer. Click to unmute it."
+                          : "Mute the channel on the mixer. flipSID never mutes or unmutes it by itself.");
+        // The user's fade (user request 2026-10-30): it turns at once, so a click mid-fade
+        // goes back from where the fader is, and Fade in stops at the level Fade out left.
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!reachable);
+        if (ImGui::Button(fadedOut ? "Fade in###userFade" : "Fade out###userFade", {fadeWidth, height})) {
+            commands.mixerUserFade = Commands::MixerUserFade{settings.id, !fadedOut};
+        }
+        ImGui::EndDisabled();
+        itemTooltip(fadedOut ? "Fade the channel back up to where it was before Fade out, over the fade-out "
+                               "time. Click again while it fades to turn back."
+                             : "Fade the channel down to nothing over the fade-out time; Fade in then brings it "
+                               "back to this level. Until then the tunes' fades leave it alone.");
+    };
+    if (!buttonsBeside) {
+        if (!manual) {
+            ImGui::SameLine(); // with manual control, the note above takes the room
+        }
+        drawButtons(0.0f);
     }
-    ImGui::EndDisabled();
-    itemTooltip(fadedOut ? "Fade the channel back up to where it was before Fade out, over the fade-out time. "
-                           "Click again while it fades to turn back."
-                         : "Fade the channel down to nothing over the fade-out time; Fade in then brings it "
-                           "back to this level. Until then the tunes' fades leave it alone.");
     float fader = state != nullptr && state->faderDb ? mixer::xairDbToFader(*state->faderDb) : 0.0f;
     char faderText[48];
     if (state != nullptr && state->faderDb && std::isinf(*state->faderDb)) {
@@ -3276,8 +3328,9 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
         std::snprintf(faderText, sizeof(faderText), "%s", settings.active ? "not answering" : "off");
     }
     ImGui::BeginDisabled(!(manual && reachable));
-    // On a line of its own, as wide as the panel lets it be: the scale's marks need room.
-    ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 24.0f));
+    // As wide as the panel lets it be: the scale's marks need room.
+    ImGui::SetNextItemWidth(
+        std::min(ImGui::GetContentRegionAvail().x - (buttonsBeside ? buttonsWidth : 0.0f), faderMax));
     const bool aboveZero = state != nullptr && state->faderDb && *state->faderDb > 0.05f;
     if (aboveZero) {
         ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
@@ -3313,30 +3366,32 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
         }
     }
     itemTooltip(faderTip.c_str());
-    ImGui::Dummy({0.0f, faderScaleHeight() - ImGui::GetStyle().ItemSpacing.y});
-    if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
-        mixerEdit_ = settings;
-        mixerEditIsNew_ = false;
-        mixerEditOpen_ = true;
+    // Disabled, the fader takes no clicks: one says why, and offers the way to move it
+    // (user request 2026-10-30).
+    if (reachable && !manual && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        ImGui::OpenPopup("##manualNeeded");
     }
-    itemTooltip("Change the mixer's name, kind, address, channel and level.");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Test")) {
-        commands.testMixer = settings.id;
+    if (ImGui::BeginPopup("##manualNeeded")) {
+        ImGui::TextUnformatted("flipSID moves this fader with the tunes' fades.\nTurn on Manual control to "
+                               "move it yourself.");
+        if (ImGui::Button("Turn on Manual control")) {
+            std::vector<MixerSettings> mixers = mixersOf(output);
+            mixers[index].manual = true;
+            commands.mixers = std::move(mixers);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
-    itemTooltip("Reads the channel's fader level from the mixer. Doesn't move the fader.");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Remove") || (isSelected && deviceRemoveAsked_)) {
-        ImGui::OpenPopup("##removeDevice");
-    }
-    itemTooltip("Remove the mixer from flipSID (after asking).");
-    if (drawRemovePopup(nameOf(settings))) {
-        const std::size_t before = output.ultimateDevices.size() + output.usbSidDevices.size();
-        const auto next = rowAfterRemove(before + output.mixers.size(), before + index);
-        deviceSelected_ = next ? deviceIdAt(output, *next) : std::string();
-        std::vector<MixerSettings> mixers = mixersOf(output);
-        mixers.erase(mixers.begin() + static_cast<std::ptrdiff_t>(index));
-        commands.mixers = std::move(mixers);
+    if (buttonsBeside) {
+        ImGui::SameLine();
+        drawButtons(ImGui::GetFrameHeight() + faderScaleHeight());
+    } else {
+        ImGui::Dummy({0.0f, faderScaleHeight() - style.ItemSpacing.y});
     }
     ImGui::Unindent();
 }

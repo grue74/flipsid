@@ -7747,8 +7747,11 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
   text RCP over TCP 49280, or the "yosc" OSC it documents only for the DM3, DM7 and RIVAGE
   PM) was built as a guess and **dropped** before it was tried (user decision 2026-10-28:
   the event uses an X Air). `MixerKind` stays, for another kind later.
-- **The row** (user design 2026-10-28): under the entry's facts, **Manual control**, the
-  channel's **fader**, its **Mute** and **Fade out / Fade in**:
+- **The row** (user design 2026-10-28): under the entry's facts, its Edit, Test and Remove,
+  a separator line, then **Manual control**, and the channel's **fader** with its **Mute**
+  and **Fade out / Fade in** after it, as tall as the fader and its scale (user request
+  2026-10-30). When the panel leaves the fader under 10 em, the two buttons go after
+  Manual control instead, at the normal height.
   - The fader shows where the mixer has it, read every 0.5 s (`/ch/NN/mix/fader` and
     `/ch/NN/mix/on`, 100 ms each; skipped during a fade, whose steps it shows instead,
     with ", fading"). "not answering" when the mixer doesn't.
@@ -7795,7 +7798,9 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
     kind** on the same entry forgets every fade's level: it belonged to another fader.
   - Manual control stopping the tunes' fades confused the user at first (2026-10-30);
     left as designed (manual and automatic fades would fight), and its tooltip now says
-    so.
+    so. A click on the fader while it's automatic opens a note saying so, with a "Turn on
+    Manual control" button; with manual control on, "Automatic song fade-out disabled"
+    follows the checkbox in the warning colour (user requests 2026-10-30).
 - **When**: the app follows the snapshot (`fadeStartMs`, `fadeMs`, `changeFade`, §4.3) by
   the heard position (`app_mixer.cpp`): when it reaches the fade, the mixers ramp over
   what's left of it with the player's square law (`fadeLevelDb()`), an update every 25 ms,
