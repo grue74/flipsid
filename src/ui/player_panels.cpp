@@ -1593,7 +1593,8 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                           "Fades flipSID's own audio out over a tune's last %.1f s (at most a quarter "
                           "of it), and over %.1f s before another tune, subtune or Stop you ask for "
                           "while one plays; the change comes after. Before the volume, which stays "
-                          "as it is. The times are in Settings > Playback. Default on.",
+                          "as it is. The mixers in Output devices fade along, unless under manual "
+                          "control. The times are in Settings > Playback. Default on.",
                           output.fadeOutMs / 1000.0, output.changeFadeMs / 1000.0);
             itemTooltip(tip);
         }
@@ -3253,6 +3254,30 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
         }
     }
     const bool reachable = settings.active && state != nullptr && state->reachable;
+    // The Output panel's "Fade out" here too, the same setting: the mixer's automatic fades
+    // follow it, so it's where they're set up (user decision 2026-10-30).
+    bool songFade = output.fadeOut;
+    if (ImGui::Checkbox("Fade out songs##songFade", &songFade)) {
+        commands.fadeOut = songFade;
+    }
+    itemTooltip("The same setting as the Output panel's Fade out: flipSID's own audio and the mixers "
+                "in automatic control fade at a tune's end and before a change you ask for. The times "
+                "are in Settings > Playback.");
+    if (!output.fadeOut && !settings.manual) {
+        const char* off = "Song fade-out disabled";
+        ImGui::SameLine();
+        if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(off).x) {
+            ImGui::NewLine();
+        }
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
+        if (ImGui::Selectable(off, false, ImGuiSelectableFlags_None, ImGui::CalcTextSize(off))) {
+            commands.fadeOut = true;
+        }
+        ImGui::PopStyleColor();
+        itemTooltip("Songs end and change at full level: neither flipSID's audio nor this mixer's "
+                    "channel fades. Click to turn Fade out on.");
+    }
     bool manual = settings.manual;
     if (ImGui::Checkbox("Manual control", &manual)) {
         std::vector<MixerSettings> mixers = mixersOf(output);

@@ -215,12 +215,11 @@ SongEndOptions App::songEndOptions() const
     SongEndOptions options;
     options.defaultLengthMs = settings_.defaultSongLengthMs;
     options.silenceSeconds = settings_.silenceSeconds;
-    // The fades are heard with the Output panel's "Fade out"; without it, a mixer that
-    // fades along still gets their timing (the stream ends where they would), and the
-    // sound stays at full level (SongEndOptions::fadeAudio).
-    const bool timed = settings_.fadeOut || mixerFades();
-    options.fadeOutMs = timed ? settings_.fadeOutMs : 0;
-    options.changeFadeMs = timed ? settings_.changeFadeMs : 0;
+    // The Output panel's "Fade out" (also on each mixer's row) switches the fades for
+    // flipSID's audio and the mixers alike (user decision 2026-10-30): off, a mixer
+    // doesn't fade either.
+    options.fadeOutMs = settings_.fadeOut ? settings_.fadeOutMs : 0;
+    options.changeFadeMs = settings_.fadeOut ? settings_.changeFadeMs : 0;
     options.fadeAudio = settings_.fadeOut;
     options.playForever = settings_.playForever;
     options.skipShorterThanMs = settings_.playModes.justSongs ? settings_.skipShorterSeconds * 1000 : 0;

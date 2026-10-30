@@ -142,8 +142,6 @@ void App::applyMixers()
         configs.push_back(mixerConfig(settings));
     }
     mixers_->configure(std::move(configs));
-    // The player times the fades for them even with "Fade out" off.
-    applySongEnd();
 }
 
 void App::updateMixers(const PlayerSnapshot& s)

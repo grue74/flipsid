@@ -246,8 +246,8 @@ private:
     // Hands the player's lookups what's new of them.
     void setEntryOverrides(std::optional<EntryOverrides> overrides);
     SongEndOptions songEndOptions() const;
-    // An active mixer fades the sound along (OSC, #432): the player times the fades for it
-    // even with "Fade out" off.
+    // An active mixer in automatic control (OSC, #432): its fader follows the player's
+    // fades, when "Fade out" has them, and goes back up for the next song.
     bool mixerFades() const;
     // Whether the mixers send their meters: while a row shows them (#443).
     void meterMixers(bool shown);

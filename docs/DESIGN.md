@@ -2568,7 +2568,8 @@ it plays, from the right-click menus.
   fade-out 3 s (0–30 s; 0 = off until 2026-10-28), a change's fade 0.5 s (0–5 s), play
   forever off.
 - **Fades** (#431, user request 2026-10-28): the Output panel's **Fade out** ("At the end
-  and on a change", `output.fadeOut`, default on) switches both on flipSID's own audio;
+  and on a change", `output.fadeOut`, default on) switches both on flipSID's own audio
+  and, since 2026-10-30, on the mixers' channels too (§7.4, where each row repeats it);
   Settings > Playback has their times (the panel's **Times...** opens that page). They dim
   the sound before the volume, which stays as set.
   - **At the end**: over the last `fadeOutMs` of a subtune that ends by its length, at most
@@ -7810,8 +7811,11 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
 - **A mixer that doesn't answer** the level query isn't moved (an error in the log): a
   guessed level could raise a fader the user had down. Connections are retried at most
   every 2 s.
-- **With "Fade out" off** but a mixer active, the player still times the fades (the
-  stream ends where they end), at full level, and the mixer does the fade.
+- **With "Fade out" off**, no mixer fades either (user decision 2026-10-30; until then the
+  player still timed the fades for an active mixer, at full level, and the mixer did the
+  fade). Each mixer row has the same setting as a checkbox, "Fade out songs", above Manual
+  control; off, an automatic mixer's row says "Song fade-out
+  disabled" in the warning colour, and a click on that turns it on.
 - `MixerController` owns one thread; its calls return at once. Tests: the protocol's bytes
   and lines, the fader law, and a fake X Air on 127.0.0.1 (a fade, a fixed level, no
   answer, a test). In the app, a fake X Air in Python saw the change fade (0.5 s), the
