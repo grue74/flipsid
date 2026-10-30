@@ -1755,6 +1755,61 @@ const char* nameOf(const MixerSettings& mixer)
     return mixer.name.empty() ? mixerKindOf(mixer.kind).label : mixer.name.c_str();
 }
 
+// dB marks under a mixer row's fader (user request 2026-10-30), at the X Air's law: where
+// the levels are without dragging it. 0 dB is marked stronger and the part above it is
+// tinted, since few setups want a channel there.
+void drawFaderScale(ImVec2 min, ImVec2 max)
+{
+    // Where ImGui's slider puts the grab's centre for a value (SliderBehaviorT's bounds).
+    const float padding = 2.0f;
+    const float grab = std::min(ImGui::GetStyle().GrabMinSize, max.x - min.x - padding * 2.0f);
+    const float left = min.x + padding + grab * 0.5f;
+    const float usable = max.x - min.x - padding * 2.0f - grab;
+    const auto xOf = [&](float db) { return std::round(left + usable * mixer::xairDbToFader(db)); };
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    ImVec4 hot = widgets::errorColor();
+    const ImU32 strong = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImU32 dim = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    const ImU32 warn = ImGui::GetColorU32(hot);
+    hot.w *= 0.22f;
+    draw->AddRectFilled({xOf(0.0f), min.y + 1.0f}, {max.x - 1.0f, max.y - 1.0f}, ImGui::GetColorU32(hot));
+
+    struct Mark {
+        float db;
+        const char* label;
+    };
+    constexpr std::array<Mark, 8> marks{{{mixer::minusInfinityDb, "-inf"},
+                                         {-30.0f, "-30"},
+                                         {-20.0f, "-20"},
+                                         {-10.0f, "-10"},
+                                         {-5.0f, "-5"},
+                                         {0.0f, "0"},
+                                         {5.0f, "+5"},
+                                         {10.0f, "+10"}}};
+    ImFont* font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize() * 0.75f;
+    const float tick = (max.y - min.y) * 0.25f;
+    for (const Mark& mark : marks) {
+        const float x = xOf(mark.db);
+        const ImU32 color = mark.db > 0.0f ? warn : mark.db == 0.0f ? strong : dim;
+        if (mark.db == 0.0f) {
+            draw->AddLine({x, min.y}, {x, max.y}, color, 1.5f);
+        } else {
+            draw->AddLine({x, max.y - tick}, {x, max.y}, color);
+        }
+        const ImVec2 text = font->CalcTextSizeA(size, FLT_MAX, 0.0f, mark.label);
+        const float textX = std::clamp(x - text.x * 0.5f, min.x, max.x - text.x);
+        draw->AddText(font, size, {textX, max.y + 1.0f}, color, mark.label);
+    }
+}
+
+// The height drawFaderScale()'s labels take under the fader.
+float faderScaleHeight()
+{
+    return ImGui::GetFontSize() * 0.75f + 1.0f;
+}
+
 // The device list's rows in order: the Ultimates, the USB SID devices, then the mixers.
 const std::string& deviceIdAt(const OutputView& output, std::size_t row)
 {
@@ -2031,7 +2086,7 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
         }
         itemTooltip("A digital mixer whose input channel fades with flipSID's fade-outs, so a "
                     "HardSID's or an Ultimate's real SIDs fade too: a Behringer X Air (XR12, XR16, "
-                    "XR18, MR18) over OSC. Untested on a real mixer yet.");
+                    "XR18, MR18) over OSC.");
         ImGui::EndPopup();
     }
     if (!output.usbSidDevices.empty() || !output.usbSidSpares.empty()) {
@@ -3142,27 +3197,6 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
                        : "flipSID fades the fader with the tunes and puts it back for the next song. Click "
                          "to set it yourself instead.");
     ImGui::SameLine();
-    float fader = state != nullptr && state->faderDb ? mixer::xairDbToFader(*state->faderDb) : 0.0f;
-    char faderText[48];
-    if (state != nullptr && state->faderDb && std::isinf(*state->faderDb)) {
-        std::snprintf(faderText, sizeof(faderText), "-inf dB%s", state->fading ? ", fading" : "");
-    } else if (state != nullptr && state->faderDb) {
-        std::snprintf(faderText, sizeof(faderText), "%.1f dB%s", static_cast<double>(*state->faderDb),
-                      state->fading ? ", fading" : "");
-    } else {
-        std::snprintf(faderText, sizeof(faderText), "%s", settings.active ? "not answering" : "off");
-    }
-    ImGui::BeginDisabled(!(manual && reachable));
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
-    if (ImGui::SliderFloat("##fader", &fader, 0.0f, 1.0f, faderText, ImGuiSliderFlags_NoRoundToFormat)) {
-        commands.mixerFader = Commands::MixerFader{settings.id, mixer::xairFaderToDb(fader)};
-    }
-    ImGui::EndDisabled();
-    itemTooltip(!reachable ? "The mixer doesn't answer: is it on, at this address, on this network?"
-                : manual   ? "The channel's fader on the mixer. Ctrl+click (Cmd+click) to type a value."
-                           : "The channel's fader on the mixer, moving with flipSID's fades. Tick Manual "
-                             "control to set it here.");
-    ImGui::SameLine();
     const bool muted = state != nullptr && state->muted && *state->muted;
     ImGui::BeginDisabled(!reachable);
     if (muted) {
@@ -3177,6 +3211,36 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
     ImGui::EndDisabled();
     itemTooltip(muted ? "The channel is muted on the mixer. Click to unmute it."
                       : "Mute the channel on the mixer. flipSID never mutes or unmutes it by itself.");
+    float fader = state != nullptr && state->faderDb ? mixer::xairDbToFader(*state->faderDb) : 0.0f;
+    char faderText[48];
+    if (state != nullptr && state->faderDb && std::isinf(*state->faderDb)) {
+        std::snprintf(faderText, sizeof(faderText), "-inf dB%s", state->fading ? ", fading" : "");
+    } else if (state != nullptr && state->faderDb) {
+        std::snprintf(faderText, sizeof(faderText), "%.1f dB%s", static_cast<double>(*state->faderDb),
+                      state->fading ? ", fading" : "");
+    } else {
+        std::snprintf(faderText, sizeof(faderText), "%s", settings.active ? "not answering" : "off");
+    }
+    ImGui::BeginDisabled(!(manual && reachable));
+    // On a line of its own, as wide as the panel lets it be: the scale's marks need room.
+    ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 24.0f));
+    const bool aboveZero = state != nullptr && state->faderDb && *state->faderDb > 0.05f;
+    if (aboveZero) {
+        ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+    }
+    if (ImGui::SliderFloat("##fader", &fader, 0.0f, 1.0f, faderText, ImGuiSliderFlags_NoRoundToFormat)) {
+        commands.mixerFader = Commands::MixerFader{settings.id, mixer::xairFaderToDb(fader)};
+    }
+    if (aboveZero) {
+        ImGui::PopStyleColor();
+    }
+    ImGui::EndDisabled();
+    drawFaderScale(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    itemTooltip(!reachable ? "The mixer doesn't answer: is it on, at this address, on this network?"
+                : manual   ? "The channel's fader on the mixer. Ctrl+click (Cmd+click) to type a value."
+                           : "The channel's fader on the mixer, moving with flipSID's fades. Tick Manual "
+                             "control to set it here.");
+    ImGui::Dummy({0.0f, faderScaleHeight() - ImGui::GetStyle().ItemSpacing.y});
     if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
         mixerEdit_ = settings;
         mixerEditIsNew_ = false;
@@ -3239,8 +3303,7 @@ void MainWindow::drawMixerEditor(const OutputView& output, Commands& commands)
             }
             ImGui::EndCombo();
         }
-        itemTooltip("Behringer X Air (XR12, XR16, XR18, MR18), over OSC. Not yet tried on a real "
-                    "mixer.");
+        itemTooltip("Behringer X Air (XR12, XR16, XR18, MR18), over OSC.");
         rowLabel("Address", true);
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();

@@ -7729,7 +7729,8 @@ is validated. The details are **[PROPOSED]** unless marked as built.
 
 User request 2026-10-28, for an event on 2026-10-29: flipSID's fades (§4.3, #431) dim only
 its own audio, so the real SID chips (a HardSID, an Ultimate) need the mixer to fade their
-channel. Built as a best guess, **not yet tried on a real mixer**.
+channel. Built as a best guess; **tried on the user's X Air on 2026-10-30**: the fades, the
+row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix/on`).
 
 - **An entry in the Output devices list**, after the Ultimates and USB SID devices ("Add
   device... > Mixer (network)..."): name, kind, address, port (0: the kind's default),
@@ -7751,6 +7752,9 @@ channel. Built as a best guess, **not yet tried on a real mixer**.
   - The fader shows where the mixer has it, read every 0.5 s (`/ch/NN/mix/fader` and
     `/ch/NN/mix/on`, 100 ms each; skipped during a fade, whose steps it shows instead,
     with ", fading"). "not answering" when the mixer doesn't.
+  - **A dB scale** under the fader (#442, user request 2026-10-30): marks at -inf, -30,
+    -20, -10, -5, 0, +5 and +10 dB by the X Air law, 0 dB as a full-height line, the part
+    above 0 dB tinted red, and the value in red while the fader is above 0 dB.
   - **Automatic** (the default): flipSID fades it with the tunes; the fader is shown,
     greyed. **Manual** (`mixers.devices[].manual`): the user sets it, on the row or the
     mixer, and flipSID doesn't fade or restore it, while the entry stays active. The
