@@ -15,6 +15,10 @@ cmake_minimum_required(VERSION 3.25...3.31)
 # The compiler probe in project() reads this, so it has to be set first.
 if(CMAKE_HOST_APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
+    # CMake 4 no longer passes -isysroot by default, and without one Apple clang adds
+    # -I/usr/local/include, which is searched before our -isystem dirs: Homebrew's SDL3
+    # headers then shadow the pinned clone's. An explicit SDK stops that injection.
+    set(CMAKE_OSX_SYSROOT "macosx" CACHE STRING "macOS SDK to build against")
 endif()
 
 # MSVC: the C and C++ runtime linked into the executable (/MT), for every target including
