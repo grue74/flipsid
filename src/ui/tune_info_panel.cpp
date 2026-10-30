@@ -522,8 +522,10 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         ImGui::SeparatorText("Playing");
         drawPlayingRows(player, labels);
     }
-    if (!details_.header.empty()) {
-        ImGui::SeparatorText(details_.folder ? "Folder" : "Header");
+    // A folder's summary leads; a tune's header goes last (user request 2026-10-30): what's
+    // known about the tune comes before the file's own fields.
+    if (details_.folder && !details_.header.empty()) {
+        ImGui::SeparatorText("Folder");
         drawDetailRows("header", details_.header, labels, commands);
     }
     if constexpr (showPlayerRoutine) {
@@ -609,6 +611,10 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
             ImGui::SameLine();
             wrappedText(bug);
         }
+    }
+    if (!details_.folder && !details_.header.empty()) {
+        ImGui::SeparatorText("Header");
+        drawDetailRows("header", details_.header, labels, commands);
     }
     ImGui::End();
 }

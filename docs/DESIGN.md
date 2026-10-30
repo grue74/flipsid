@@ -3395,7 +3395,7 @@ is how the user reaches them and sees them.
   whose it is and what the tune says: "8580 in this playlist; the tune says 6581",
   "\"Warm\" (8580) everywhere; the tune says 6581". A profile shows there as its chip.
   Search has no Chip column, so no mark there.
-- **Tune Info** has two sections after the header (split by user request 2026-10-11;
+- **Tune Info** has two sections after Playing (split by user request 2026-10-11;
   one "Overrides" section before), each only when it has rows: **Global overrides** and
   **Playlist "<name>" overrides**: the tune's choices
   everywhere, then, when it plays from a playlist, that entry's ("8580 everywhere; the
@@ -4409,9 +4409,10 @@ resolved profile (M4) **[PROPOSED]**:
 
 - It follows the selection, or shows the playing tune when nothing is selected. Buttons:
   Play, Show Playing, Show in Browser. A selected folder shows its counts and STIL entry.
-- Sections: Header, Library (HVSC path, MD5, file), Song lengths (a grid with the start
-  subtune and default lengths marked), the STIL entry, the composer folder's STIL entry,
-  and BUGlist.
+- Sections: Library (HVSC path, MD5, file), Song lengths (a grid with the start subtune
+  and default lengths marked), the STIL entry, the composer folder's STIL entry, BUGlist,
+  and the Header last (user request 2026-10-30; it was first). A folder's summary stays
+  first.
 - The HVSC path and MD5 copy themselves on a click. **The file** (2026-10-14, the user)
   gives a menu on a click, either button: "Show in Explorer" ("Reveal in Finder", "Show
   in File Manager"), its folder with it selected, then "Copy Path". It is written with
