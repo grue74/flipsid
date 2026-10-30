@@ -828,10 +828,6 @@ private:
     FilterCurvesPanel filterCurves_;
 };
 
-// Tune Info's rows for the tune that plays: the subtune, the time, and a warning when it
-// needs ROMs it hasn't got. labelWidth lines them up with the panel's other tables.
-void drawPlayingRows(const PlayerSnapshot& player, float labelWidth);
-
 // Liking or unliking the subtune that's heard; nullopt when nothing is (or there are no
 // Liked Songs).
 std::optional<LikeRequest> toggledLike(const PlayerSnapshot& player, const LikedSongs* liked);

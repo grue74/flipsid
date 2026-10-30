@@ -480,6 +480,32 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
             wrappedText(details_.title);
         }
         drawHeart(library, player, selection, commands);
+        // What plays: a tag after the title, in the lists' playing colour, in place of a
+        // Playing section (user request 2026-10-30; the top bar has its subtune and time).
+        // Not when the selection names another subtune of it.
+        const auto& selected = selection.selected();
+        const std::uint32_t selectedSubtune = showsSelection_ && selected ? selected->subtune : 0;
+        if (showsPlaying_ && player.tune && (selectedSubtune == 0 || selectedSubtune == player.subtune)) {
+            const float titleHeight = ImGui::GetTextLineHeight();
+            ImGui::SameLine();
+            ScopedFont tag(fonts().heading, fonts().textSize * 0.8f);
+            const char* playing = "PLAYING";
+            if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(playing).x) {
+                ImGui::NewLine();
+            } else {
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (titleHeight - ImGui::GetTextLineHeight()) * 0.5f);
+            }
+            ImGui::TextColored(widgets::playingColor(), "%s", playing);
+        }
+    }
+    // Heard without the ROMs it needs: said where the silence is noticed.
+    if (showsPlaying_ && player.tune && player.tuneHeard && player.tune->basic && !player.romsInUse.basic) {
+        ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
+        wrappedText("Needs the C64's BASIC and KERNAL ROMs: choose their folder in File > Settings");
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("A BASIC program, which libsidplayfp can't run without the real ROMs. "
+                              "They're copyrighted, so flipSID can't include them; VICE comes with "
+                              "them.");
     }
     // A debug action's menu to open (openValueMenu()), once.
     const auto takeOpenMenu = [this](std::string_view which) {
@@ -517,11 +543,6 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
     }
 
     const float labels = labelWidth(details_);
-    // What plays now: the subtune, the time (until M2 Now Playing's).
-    if (showsPlaying_ && player.tune) {
-        ImGui::SeparatorText("Playing");
-        drawPlayingRows(player, labels);
-    }
     // A folder's summary leads; a tune's header goes last (user request 2026-10-30): what's
     // known about the tune comes before the file's own fields.
     if (details_.folder && !details_.header.empty()) {

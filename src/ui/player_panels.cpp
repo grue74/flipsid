@@ -50,14 +50,6 @@ void textWrapped(std::string_view text)
     ImGui::PopTextWrapPos();
 }
 
-std::string subtuneText(const PlayerSnapshot& player)
-{
-    char text[32];
-    std::snprintf(text, sizeof(text), "%u / %u", player.subtune,
-                  player.tune ? player.tune->subtunes : 0u);
-    return text;
-}
-
 // labels: every label the table may show, so its first column keeps one width when rows
 // come and go (e.g. the Engine panel's rows for each engine). Empty: fit what's shown.
 bool beginDetailsTable(const char* id, std::initializer_list<const char*> labels = {})
@@ -492,58 +484,6 @@ std::optional<LikeRequest> toggledLike(const PlayerSnapshot& player, const Liked
     }
     return LikeRequest{*md5, player.subtune, !liked->contains(*md5, player.subtune),
                        player.tune->path};
-}
-
-void drawPlayingRows(const PlayerSnapshot& player, float labelWidth)
-{
-    const TuneInfo* tune = player.tune.get();
-    if (tune == nullptr || !ImGui::BeginTable("playing", 2, ImGuiTableFlags_SizingFixedFit)) {
-        return;
-    }
-    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
-    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
-    // Inter's digits are tabular (DESIGN §5.5), so times and counts don't jitter.
-    rowLabel("Subtune");
-    ImGui::TextUnformatted(subtuneText(player).c_str());
-    // Until the tune is heard, player.subtune may still be the last tune's.
-    const SubtuneNote fileNameNote =
-        player.tuneHeard ? fileNameSubtuneNote(*tune, player.subtune) : SubtuneNote{};
-    if (!fileNameNote.note.empty()) {
-        ImGui::SameLine();
-        textDim(fileNameNote.note);
-        ImGui::SetItemTooltip("%s", fileNameNote.tooltip.c_str());
-    } else if (tune->subtunes > 1 && tune->startSubtune != player.subtune) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("(start %u)", tune->startSubtune);
-    }
-
-    rowLabel("Time");
-    ImGui::TextUnformatted(formatTime(player.positionMs).c_str());
-    if (player.lengthMs > 0) {
-        ImGui::SameLine(0.0f, 0.0f);
-        ImGui::TextUnformatted((" / " + formatTime(player.lengthMs)).c_str());
-        std::string tooltip = "The length: " + lengthSourceText(player.lengthSource) + ".";
-        if (player.songEnd.playForever) {
-            tooltip += "\nPlay forever is on, so it plays on past it.";
-        }
-        ImGui::SetItemTooltip("%s", tooltip.c_str());
-        if (player.lengthSource == LengthSource::Default || player.songEnd.playForever) {
-            ImGui::SameLine();
-            textDim(player.songEnd.playForever ? "playing forever" : "default length");
-        }
-    }
-
-    // Heard without the ROMs it needs: say so where it's noticed, the silence.
-    if (player.tuneHeard && tune->basic && !player.romsInUse.basic) {
-        rowLabel("Needs");
-        ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
-        textWrapped("the C64's BASIC and KERNAL ROMs: choose their folder in File > Settings");
-        ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("A BASIC program, which libsidplayfp can't run without the real "
-                              "ROMs. They're copyrighted, so flipSID can't include them; VICE "
-                              "comes with them.");
-    }
-    ImGui::EndTable();
 }
 
 std::optional<std::string> MainWindow::profilePicker(const char* id, const ProfileSet& set,
@@ -1588,7 +1528,7 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
             commands.fadeOut = fadeOut;
         }
         {
-            char tip[320];
+            char tip[512];
             std::snprintf(tip, sizeof(tip),
                           "Fades flipSID's own audio out over a tune's last %.1f s (at most a quarter "
                           "of it), and over %.1f s before another tune, subtune or Stop you ask for "
