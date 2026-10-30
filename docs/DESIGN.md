@@ -7755,6 +7755,15 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
   - **A dB scale** under the fader (#442, user request 2026-10-30): marks at -inf, -30,
     -20, -10, -5, 0, +5 and +10 dB by the X Air law, 0 dB as a full-height line, the part
     above 0 dB tinted red, and the value in red while the fader is above 0 dB.
+  - **The channel's level** (#443, user request 2026-10-30): a bar along the fader's top on
+    the same scale, so its marks read as dBFS: the input dimmed, the level after the fader
+    and Mute bright; green, the warning colour from -6 dBFS, red from -1. From X Air's
+    `/meters` `,si` `"/meters/0"` with the channel 0-based: every 50 ms for 10 s, asked again
+    every 5 s; of its 8 values [0] is the input and [4] after the fader (both seen on the
+    user's XR18, 2026-10-30: [4] was [0] minus the fader's dB, and fell to nothing on Mute).
+    Only while an active mixer's row is drawn in a window that's seen, since it redraws
+    the UI 20 times a second; in 0.5 dB steps, and below -90 dB is nothing (the noise floor
+    reads about -100), so a quiet channel doesn't redraw. Stale after 1 s without.
   - **Automatic** (the default): flipSID fades it with the tunes; the fader is shown,
     greyed. **Manual** (`mixers.devices[].manual`): the user sets it, on the row or the
     mixer, and flipSID doesn't fade or restore it, while the entry stays active. The

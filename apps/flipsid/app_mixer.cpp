@@ -105,10 +105,21 @@ void App::fillMixerView(ui::OutputView& view) const
     if (mixers_) {
         for (const mixer::MixerState& state : mixers_->states()) {
             mixerStateViews_.push_back({state.id, state.reachable, state.faderDb, state.muted, state.fading,
-                                        state.userFadedOut});
+                                        state.userFadedOut, state.inDb, state.outDb});
         }
     }
     view.mixerStates = mixerStateViews_;
+}
+
+void App::meterMixers(bool shown)
+{
+    // Only while a row shows them in a window that's seen: they'd redraw it 20 times a
+    // second.
+    const bool on = shown && scheduler_.visible();
+    if (mixers_ && on != mixerMetering_) {
+        mixerMetering_ = on;
+        mixers_->setMetering(on);
+    }
 }
 
 bool App::mixerFades() const

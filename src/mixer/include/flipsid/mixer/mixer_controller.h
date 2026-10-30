@@ -33,6 +33,9 @@
 //    and off keeps the first level. While faded out by the user, the tunes' fades and
 //    restores leave the fader alone; moving it (the row's fader, or on the mixer while it
 //    rests at -inf) ends the user's fade.
+//  - setMetering(): while the rows are on screen, each active mixer sends its channel's
+//    meters 20 times a second (renewed every 5 s), for states(): the level going in and
+//    the one after the fader.
 
 #pragma once
 
@@ -65,6 +68,9 @@ struct MixerState {
     std::optional<bool> muted;
     bool fading = false;          // a fade of ours is moving the fader
     bool userFadedOut = false;    // the user's Fade out, under way or done: the button says Fade in
+    // The channel's meters while setMetering() is on, in 0.5 dB steps (-inf: nothing).
+    std::optional<float> inDb;  // the input, before the fader
+    std::optional<float> outDb; // after the fader and Mute
     bool operator==(const MixerState&) const = default;
 };
 
@@ -91,6 +97,9 @@ public:
     void setMuted(std::string id, bool muted);
     // The user's Fade out (out) or Fade in (!out), over `duration` from end to end.
     void userFade(std::string id, bool out, std::chrono::milliseconds duration);
+    // Whether the mixers' meters are wanted (the rows are on screen). Off, none are asked
+    // for, and the thread doesn't wake for them.
+    void setMetering(bool on);
     // Each mixer's state; onResult is called when one changes.
     std::vector<MixerState> states() const;
 

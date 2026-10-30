@@ -2317,6 +2317,7 @@ void App::renderFrame()
     rendering_ = false;
 
     applyCommands(commands, snapshot);
+    meterMixers(commands.mixerMetersShown);
     applySettingsEdits(settingsEdits, snapshot);
     applyThemeEdits(themeEdits);
     applyAboutCommands(aboutCommands);
@@ -2586,6 +2587,9 @@ void App::updateVisibility()
     }
 #endif
     scheduler_.setVisible((flags & unseen) == 0);
+    if (!scheduler_.visible()) {
+        meterMixers(false); // no frame says so while it's unseen
+    }
 }
 
 void App::updateContentScale()

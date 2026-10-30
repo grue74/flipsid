@@ -28,6 +28,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -1758,14 +1759,19 @@ const char* nameOf(const MixerSettings& mixer)
 // dB marks under a mixer row's fader (user request 2026-10-30), at the X Air's law: where
 // the levels are without dragging it. 0 dB is marked stronger and the part above it is
 // tinted, since few setups want a channel there.
-void drawFaderScale(ImVec2 min, ImVec2 max)
+// Where ImGui's slider puts the grab's centre for a dB value (SliderBehaviorT's bounds).
+float faderX(ImVec2 min, ImVec2 max, float db)
 {
-    // Where ImGui's slider puts the grab's centre for a value (SliderBehaviorT's bounds).
     const float padding = 2.0f;
     const float grab = std::min(ImGui::GetStyle().GrabMinSize, max.x - min.x - padding * 2.0f);
     const float left = min.x + padding + grab * 0.5f;
     const float usable = max.x - min.x - padding * 2.0f - grab;
-    const auto xOf = [&](float db) { return std::round(left + usable * mixer::xairDbToFader(db)); };
+    return std::round(left + usable * mixer::xairDbToFader(db));
+}
+
+void drawFaderScale(ImVec2 min, ImVec2 max)
+{
+    const auto xOf = [&](float db) { return faderX(min, max, db); };
 
     ImDrawList* draw = ImGui::GetWindowDrawList();
     ImVec4 hot = widgets::errorColor();
@@ -1801,6 +1807,41 @@ void drawFaderScale(ImVec2 min, ImVec2 max)
         const ImVec2 text = font->CalcTextSizeA(size, FLT_MAX, 0.0f, mark.label);
         const float textX = std::clamp(x - text.x * 0.5f, min.x, max.x - text.x);
         draw->AddText(font, size, {textX, max.y + 1.0f}, color, mark.label);
+    }
+}
+
+// The channel's meters (#443) along the top of the fader, on the same scale, so the marks
+// read as dBFS for them: the input dimmed, after the fader full. Green, then the warning
+// colour from -6 dBFS, the error colour from -1 (the mixer's clip is 0).
+void drawFaderMeter(ImVec2 min, ImVec2 max, std::optional<float> inDb, std::optional<float> outDb)
+{
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const float top = min.y + 1.0f;
+    const float bottom = top + std::max(3.0f, std::round((max.y - min.y) * 0.2f));
+    const float start = min.x + 2.0f;
+    const auto bar = [&](float db, float alpha) {
+        if (std::isinf(db)) {
+            return;
+        }
+        const float end = faderX(min, max, db);
+        const std::array<std::pair<float, Color>, 3> zones{
+            {{-6.0f, Color::MarkerGreen}, {-1.0f, Color::Warning}, {mixer::xairFaderToDb(1.0f), Color::Error}}};
+        float from = start;
+        for (const auto& [upTo, color] : zones) {
+            const float to = std::min(end, faderX(min, max, upTo));
+            if (to > from) {
+                ImVec4 c = themeColor(color);
+                c.w *= alpha;
+                draw->AddRectFilled({from, top}, {to, bottom}, ImGui::GetColorU32(c));
+            }
+            from = std::max(from, to);
+        }
+    };
+    if (inDb) {
+        bar(*inDb, 0.35f);
+    }
+    if (outDb) {
+        bar(*outDb, 1.0f);
     }
 }
 
@@ -3249,10 +3290,29 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
     }
     ImGui::EndDisabled();
     drawFaderScale(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    itemTooltip(!reachable ? "The mixer doesn't answer: is it on, at this address, on this network?"
-                : manual   ? "The channel's fader on the mixer. Ctrl+click (Cmd+click) to type a value."
-                           : "The channel's fader on the mixer, moving with flipSID's fades. Tick Manual "
-                             "control to set it here.");
+    if (settings.active) {
+        commands.mixerMetersShown = true;
+        if (state != nullptr) {
+            drawFaderMeter(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), state->inDb, state->outDb);
+        }
+    }
+    std::string faderTip = !reachable ? "The mixer doesn't answer: is it on, at this address, on this network?"
+                           : manual   ? "The channel's fader on the mixer. Ctrl+click (Cmd+click) to type a value."
+                                      : "The channel's fader on the mixer, moving with flipSID's fades. Tick "
+                                        "Manual control to set it here.";
+    if (reachable && settings.active) {
+        faderTip += "\n\nThe bar along its top is the channel's level on the same scale, in dBFS: dimmed "
+                    "going in, bright after the fader and Mute.";
+        if (state != nullptr && state->inDb && state->outDb) {
+            const auto dbfs = [](float db) {
+                char text[24];
+                std::snprintf(text, sizeof(text), std::isinf(db) ? "nothing" : "%.1f dBFS", static_cast<double>(db));
+                return std::string(text);
+            };
+            faderTip += " Now " + dbfs(*state->inDb) + " in, " + dbfs(*state->outDb) + " out.";
+        }
+    }
+    itemTooltip(faderTip.c_str());
     ImGui::Dummy({0.0f, faderScaleHeight() - ImGui::GetStyle().ItemSpacing.y});
     if (ImGui::SmallButton("Edit") || (isSelected && deviceEditAsked_)) {
         mixerEdit_ = settings;

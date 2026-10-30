@@ -13,9 +13,11 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -31,7 +33,8 @@ struct QuietLog {
 };
 
 // Answers fader queries with its fader (`fader` at first, then what it's sent) and records
-// every fader it's sent; answers and takes the mute (/mix/on) too.
+// every fader it's sent; answers and takes the mute (/mix/on) too. Asked for meters, it sends
+// them every 20 ms: -20 dB in, and that plus its fader out.
 class FakeXAir {
 public:
     explicit FakeXAir(float fader, bool answers = true) : fader_(fader), answers_(answers)
@@ -61,6 +64,8 @@ public:
     void move(float fader) { fader_ = fader; }
     bool muted() const { return muted_; }
     int muteSets() const { return muteSets_; }
+    int meterRequests() const { return meterRequests_; }
+    int meterChannel() const { return meterChannel_; }
     // Waits until a set matches, or a second has passed.
     bool waitFor(const std::function<bool(const std::vector<Set>&)>& done)
     {
@@ -80,10 +85,20 @@ private:
         while (!stop_) {
             net::UdpSocket::Peer from;
             const auto packet = socket_.receive(20ms, &from);
+            if (meterPeer_) {
+                socket_.sendTo(meters(-20.0f, -20.0f + xairFaderToDb(fader_)), *meterPeer_);
+            }
             if (!packet) {
                 continue;
             }
             const auto message = parseOsc(*packet);
+            if (message && message->address == "/meters") {
+                // Its ",si": "/meters/0" and the channel, the int after the padded string.
+                meterChannel_ = static_cast<unsigned char>(packet->back());
+                ++meterRequests_;
+                meterPeer_ = from;
+                continue;
+            }
             if (message && message->address == "/ch/03/mix/on") {
                 if (message->i) {
                     muted_ = *message->i == 0;
@@ -109,7 +124,27 @@ private:
         }
     }
 
+    // "/meters/0" with 8 values, [0] and [4] as given (1/256 dB, little-endian).
+    static std::string meters(float inDb, float outDb)
+    {
+        const auto raw = [](float db) {
+            return static_cast<std::uint16_t>(static_cast<std::int16_t>(std::max(db, -128.0f) * 256.0f));
+        };
+        const std::uint16_t values[8] = {raw(inDb), raw(inDb), 0, 0, raw(outDb), raw(outDb), raw(inDb), raw(inDb)};
+        std::string blob{8, 0, 0, 0};
+        for (const std::uint16_t v : values) {
+            blob += static_cast<char>(v & 0xff);
+            blob += static_cast<char>(v >> 8);
+        }
+        std::string packet("/meters/0\0\0\0,b\0\0", 16);
+        packet += std::string{0, 0, 0, static_cast<char>(blob.size())};
+        return packet + blob;
+    }
+
     net::UdpSocket socket_;
+    std::optional<net::UdpSocket::Peer> meterPeer_; // the fake's thread's only
+    std::atomic<int> meterRequests_{0};
+    std::atomic<int> meterChannel_{-1};
     std::atomic<float> fader_;
     bool answers_;
     std::atomic<bool> stop_{false};
@@ -480,6 +515,38 @@ TEST_CASE("mixer controller: moving the fader, or another channel, ends a fade's
     std::this_thread::sleep_for(150ms);
     CHECK(fake.sets().size() == from);
     CHECK(!controller.states().front().userFadedOut);
+}
+
+TEST_CASE("mixer controller: the channel's meters, only while they're shown")
+{
+    QuietLog quiet;
+    FakeXAir fake(0.5f); // -10 dB
+    MixerController controller;
+    controller.configure({xair(fake.port())});
+    REQUIRE(waitForState(controller, [](const MixerState& s) { return s.reachable; }));
+    std::this_thread::sleep_for(100ms);
+    CHECK(fake.meterRequests() == 0);
+    CHECK(!controller.states().front().inDb);
+
+    controller.setMetering(true);
+    REQUIRE(waitForState(controller, [](const MixerState& s) {
+        return s.inDb == -20.0f && s.outDb == -30.0f;
+    }));
+    CHECK(fake.meterChannel() == 2); // channel 3, 0-based
+
+    // The reads and a fade go on between them: the fader's reply isn't lost among meters.
+    CHECK(fadeTo(fake, [&] { controller.fadeOut(200ms); }, 0.0f));
+    REQUIRE(waitForState(controller, [](const MixerState& s) { return s.outDb && std::isinf(*s.outDb); }));
+    CHECK(fadeTo(fake, [&] { controller.songStarted(); }, 0.5f));
+    REQUIRE(waitForState(controller, [](const MixerState& s) { return s.outDb == -30.0f; }));
+
+    // Hidden: gone at once, and not asked for again.
+    controller.setMetering(false);
+    REQUIRE(waitForState(controller, [](const MixerState& s) { return !s.inDb && !s.outDb; }));
+    const int requests = fake.meterRequests();
+    std::this_thread::sleep_for(150ms);
+    CHECK(!controller.states().front().inDb);
+    CHECK(fake.meterRequests() == requests);
 }
 
 } // namespace

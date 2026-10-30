@@ -70,11 +70,14 @@ std::string oscMessage(std::string_view address, float value);
 std::string oscMessage(std::string_view address, std::int32_t value);
 // The address with no arguments (type tag string ","): a query on X Air.
 std::string oscMessage(std::string_view address);
+// A string and an int (",si"): X Air's meter subscription.
+std::string oscMessage(std::string_view address, std::string_view text, std::int32_t value);
 
 struct OscReply {
     std::string address;
     std::optional<float> f;        // the first argument, when it's a float
     std::optional<std::int32_t> i; // or an int
+    std::string blob;              // or a blob, its bytes
 };
 // nullopt for a packet that isn't a well-formed OSC message (a bundle, truncated).
 std::optional<OscReply> parseOsc(std::string_view packet);
@@ -84,6 +87,21 @@ std::optional<OscReply> parseOsc(std::string_view packet);
 std::string xairMuteAddress(std::uint32_t channel);
 // "/ch/03/mix/fader".
 std::string xairFaderAddress(std::uint32_t channel);
+
+// One channel strip's meters (#443): "/meters" ",si" "/meters/0" with the channel 0-based.
+// The mixer then sends "/meters/0" every 50 ms for 10 s, so it's asked again before that.
+// Its blob is a little-endian int32 count and that many little-endian int16s in 1/256 dB
+// (dBFS, -128 for nothing). Of the 8, seen on the user's XR18 (2026-10-30): [0] the input,
+// [4] after the fader (the fader's dB below [0]; it falls to nothing on Mute).
+std::string xairMeterRequest(std::uint32_t channel);
+inline constexpr std::string_view xairChannelMetersAddress = "/meters/0";
+struct ChannelMeters {
+    float inDb = minusInfinityDb;  // the input, before the fader
+    float outDb = minusInfinityDb; // after the fader and Mute
+};
+// nullopt for any other message, or a blob too short. Below -90 dB is -inf (the noise
+// floor reads about -100).
+std::optional<ChannelMeters> parseXairChannelMeters(const OscReply& reply);
 
 // Where a fade is: the fader's dB at `remaining` of `total` milliseconds left, falling from
 // fromDb by the player's square law (gain (remaining/total)^2, i.e. 40 log10 of the

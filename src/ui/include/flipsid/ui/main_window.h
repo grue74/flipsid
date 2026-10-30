@@ -156,6 +156,8 @@ struct OutputView {
         std::optional<bool> muted;
         bool fading = false;
         bool userFadedOut = false; // the row's Fade out, under way or done
+        std::optional<float> inDb;  // the channel's meters (#443), while metering
+        std::optional<float> outDb;
     };
     std::span<const MixerState> mixerStates;
     // The SID collection (#315): the SIDs that aren't fitted; the fitted ones are in the
@@ -310,6 +312,7 @@ struct Commands {
         bool out = false; // Fade out, or Fade in
     };
     std::optional<MixerUserFade> mixerUserFade; // its Fade out / Fade in button
+    bool mixerMetersShown = false; // an active mixer's row was drawn: its meters are wanted
     // The USB SID devices after an edit, likewise; a new one has no id yet.
     std::optional<std::vector<UsbSidDeviceSettings>> usbSidDevices;
     std::optional<std::string> checkUsbSid;   // a status read of this entry's unit (by id)

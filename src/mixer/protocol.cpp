@@ -153,6 +153,16 @@ std::string oscMessage(std::string_view address)
     return out;
 }
 
+std::string oscMessage(std::string_view address, std::string_view text, std::int32_t value)
+{
+    std::string out;
+    appendPadded(out, address);
+    appendPadded(out, ",si");
+    appendPadded(out, text);
+    appendBigEndian(out, static_cast<std::uint32_t>(value));
+    return out;
+}
+
 std::optional<OscReply> parseOsc(std::string_view packet)
 {
     if (packet.empty() || packet[0] != '/' || packet.size() % 4 != 0) {
@@ -178,6 +188,8 @@ std::optional<OscReply> parseOsc(std::string_view packet)
             reply.f = std::bit_cast<float>(raw);
         } else if ((*tags)[1] == 'i') {
             reply.i = static_cast<std::int32_t>(raw);
+        } else if ((*tags)[1] == 'b' && raw <= packet.size() - at - 4) {
+            reply.blob = std::string(packet.substr(at + 4, raw));
         }
     }
     return reply;
@@ -197,6 +209,30 @@ std::string xairFaderAddress(std::uint32_t channel)
     return text;
 }
 
+std::string xairMeterRequest(std::uint32_t channel)
+{
+    return oscMessage("/meters", xairChannelMetersAddress, static_cast<std::int32_t>(channel) - 1);
+}
+
+std::optional<ChannelMeters> parseXairChannelMeters(const OscReply& reply)
+{
+    const std::string_view blob = reply.blob;
+    if (reply.address != xairChannelMetersAddress || blob.size() < 4) {
+        return std::nullopt;
+    }
+    const auto byte = [&](std::size_t i) { return static_cast<std::uint32_t>(static_cast<unsigned char>(blob[i])); };
+    const std::uint32_t count = byte(0) | byte(1) << 8 | byte(2) << 16 | byte(3) << 24;
+    if (count < 5 || blob.size() < 4 + 2 * std::size_t{5}) {
+        return std::nullopt;
+    }
+    const auto db = [&](std::size_t index) {
+        const std::size_t at = 4 + 2 * index;
+        const auto raw = static_cast<std::int16_t>(static_cast<std::uint16_t>(byte(at) | byte(at + 1) << 8));
+        const float value = static_cast<float>(raw) / 256.0f;
+        return value < -90.0f ? minusInfinityDb : value;
+    };
+    return ChannelMeters{db(0), db(4)};
+}
 
 float fadeLevelDb(float fromDb, double remaining, double total)
 {

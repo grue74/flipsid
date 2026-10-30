@@ -32,6 +32,11 @@ constexpr Ms reconnectInterval(2000);
 // runs from the call: only its first steps are skipped).
 constexpr Ms pollInterval(500);
 constexpr Ms pollTimeout(100);
+// The X Air sends a meter subscription's values every 50 ms for 10 s. Asked again well
+// before then, so a lost request doesn't blank the meter; stale after a second without.
+constexpr Ms meterInterval(50);
+constexpr Ms meterRenew(5000);
+constexpr Ms meterStale(1000);
 
 } // namespace
 
@@ -53,7 +58,7 @@ std::string describe(const MixerConfig& mixer)
 
 struct MixerController::Impl {
     struct Command {
-        enum class Kind { Configure, Fade, SongStarted, Test, SetFader, SetMuted, UserFade } kind = Kind::Fade;
+        enum class Kind { Configure, Fade, SongStarted, Test, SetFader, SetMuted, UserFade, Metering } kind = Kind::Fade;
         std::vector<MixerConfig> mixers;
         Ms duration{0};
         Clock::time_point at;
@@ -61,6 +66,7 @@ struct MixerController::Impl {
         float db = 0.0f;   // SetFader
         bool muted = false; // SetMuted
         bool out = false;   // UserFade
+        bool on = false;    // Metering
     };
 
     struct Ramp {
@@ -103,6 +109,8 @@ struct MixerController::Impl {
         float currentDb = 0.0f; // the last level sent while lowering
         Clock::time_point nextStep;
         Clock::time_point nextPoll;
+        std::optional<Clock::time_point> nextSubscribe; // the meters' next request; none: now
+        Clock::time_point lastMeters;                   // when the last ones came
         std::string lastError; // logged once until something works again
         MixerState state;      // as published
         bool moving() const { return ramp || (userFade && userFade->moving()); }
@@ -120,6 +128,7 @@ struct MixerController::Impl {
 
     // The thread's own.
     std::vector<Mixer> mixers;
+    bool metering = false;
 
     void push(Command command)
     {
@@ -140,6 +149,9 @@ struct MixerController::Impl {
     void step(Mixer& m, Clock::time_point now);
     void stepUser(Mixer& m, Clock::time_point now);
     void poll(Mixer& m, Clock::time_point now);
+    void meter(Mixer& m, Clock::time_point now);
+    bool takeMeters(Mixer& m, std::string_view packet);
+    void setMetering(bool on);
     void publish();
 
     bool connect(Mixer& m, std::string& error);
@@ -161,6 +173,10 @@ void MixerController::Impl::run()
                     next = next ? std::min(*next, m.nextStep) : m.nextStep;
                 } else if (m.config.active) {
                     next = next ? std::min(*next, m.nextPoll) : m.nextPoll;
+                }
+                if (metering && m.config.active) {
+                    const auto due = Clock::now() + meterInterval;
+                    next = next ? std::min(*next, due) : due;
                 }
             }
             const auto ready = [this] { return quit || !commands.empty(); };
@@ -188,6 +204,12 @@ void MixerController::Impl::run()
                 } else if (!m.moving() && m.config.active && now >= m.nextPoll) {
                     poll(m, now);
                 }
+                if (metering && m.config.active) {
+                    meter(m, now);
+                } else if (m.state.inDb || m.state.outDb) {
+                    m.state.inDb.reset(); // switched off while shown
+                    m.state.outDb.reset();
+                }
             }
             publish();
         } catch (const std::exception& e) {
@@ -210,6 +232,9 @@ void MixerController::Impl::apply(Command& command)
         break;
     case Command::Kind::Test:
         test(command.id);
+        break;
+    case Command::Kind::Metering:
+        setMetering(command.on);
         break;
     case Command::Kind::SetFader:
     case Command::Kind::SetMuted:
@@ -274,7 +299,10 @@ void MixerController::Impl::configure(std::vector<MixerConfig> list)
                 kept.state.faderDb.reset();
                 kept.state.muted.reset();
                 kept.state.reachable = false;
+                kept.state.inDb.reset();
+                kept.state.outDb.reset();
                 kept.nextPoll = {};
+                kept.nextSubscribe.reset();
             }
             if (kept.config.levelDb != config.levelDb && config.levelDb && kept.lowered) {
                 kept.restoreDb = config.levelDb; // the new fixed level is where it goes back to
@@ -551,13 +579,16 @@ std::optional<OscReply> MixerController::Impl::query(Mixer& m, const std::string
     const auto left = [&] {
         return std::max(std::chrono::duration_cast<Ms>(deadline - Clock::now()), Ms(0));
     };
-    while (m.udp.receive(Ms(0))) {
-        // Late answers to an earlier read aren't this one's.
+    while (const auto packet = m.udp.receive(Ms(0))) {
+        takeMeters(m, *packet); // late answers to an earlier read aren't this one's
     }
     if (!m.udp.send(oscMessage(address), error)) {
         return std::nullopt;
     }
     while (const auto packet = m.udp.receive(left())) {
+        if (takeMeters(m, *packet)) {
+            continue;
+        }
         auto reply = parseOsc(*packet);
         if (reply && reply->address == address && (reply->f || reply->i)) {
             return reply;
@@ -610,6 +641,54 @@ void MixerController::Impl::poll(Mixer& m, Clock::time_point now)
             m.state.muted = *on->f < 0.5f;
         }
     }
+}
+
+void MixerController::Impl::setMetering(bool on)
+{
+    metering = on;
+    for (Mixer& m : mixers) {
+        // Off, the subscriptions run out by themselves within 10 s; what still comes is
+        // drained with the next read.
+        m.nextSubscribe.reset();
+        m.state.inDb.reset();
+        m.state.outDb.reset();
+    }
+}
+
+void MixerController::Impl::meter(Mixer& m, Clock::time_point now)
+{
+    if (!m.nextSubscribe || now >= *m.nextSubscribe) {
+        m.nextSubscribe = now + meterRenew;
+        std::string error;
+        if (!connect(m, error) || !m.udp.send(xairMeterRequest(m.config.channel), error)) {
+            return; // not logged: the row says it isn't answering
+        }
+    }
+    while (const auto packet = m.udp.receive(Ms(0))) {
+        takeMeters(m, *packet);
+    }
+    if (now - m.lastMeters > meterStale) {
+        m.state.inDb.reset();
+        m.state.outDb.reset();
+    }
+}
+
+bool MixerController::Impl::takeMeters(Mixer& m, std::string_view packet)
+{
+    const auto reply = parseOsc(packet);
+    const auto meters = reply ? parseXairChannelMeters(*reply) : std::nullopt;
+    if (!meters) {
+        return false;
+    }
+    if (!metering || !m.config.active) {
+        return true; // a subscription running out
+    }
+    // In 0.5 dB steps: finer only redraws the row for nothing.
+    const auto step = [](float db) { return std::isinf(db) ? db : std::round(db * 2.0f) / 2.0f; };
+    m.state.inDb = step(meters->inDb);
+    m.state.outDb = step(meters->outDb);
+    m.lastMeters = Clock::now();
+    return true;
 }
 
 void MixerController::Impl::publish()
@@ -728,6 +807,14 @@ void MixerController::userFade(std::string id, bool out, std::chrono::millisecon
     command.id = std::move(id);
     command.out = out;
     command.duration = duration;
+    impl_->push(std::move(command));
+}
+
+void MixerController::setMetering(bool on)
+{
+    Impl::Command command;
+    command.kind = Impl::Command::Kind::Metering;
+    command.on = on;
     impl_->push(std::move(command));
 }
 

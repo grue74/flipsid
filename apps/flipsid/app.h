@@ -249,6 +249,8 @@ private:
     // An active mixer fades the sound along (OSC, #432): the player times the fades for it
     // even with "Fade out" off.
     bool mixerFades() const;
+    // Whether the mixers send their meters: while a row shows them (#443).
+    void meterMixers(bool shown);
     void applySongEnd();       // the settings' song ends, to the player and the UI
 
     // Liked Songs (app_liked.cpp, DESIGN §4.4): liked.json, loaded with the settings and
@@ -646,6 +648,7 @@ private:
     std::map<std::string, mixer::TestResult> mixerTests_; // the last Test per mixer id
     mutable std::vector<ui::OutputView::MixerTest> mixerTestViews_; // for the view
     mutable std::vector<ui::OutputView::MixerState> mixerStateViews_;
+    bool mixerMetering_ = false; // the mixers were asked for their meters
     std::vector<ultimate::DeviceStatus> ultimateStatus_; // as of the last updateUltimate()
     std::unique_ptr<sidout::SidOutService> sidOut_;
     bool sidOutActive_ = false;

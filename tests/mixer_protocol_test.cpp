@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 
 namespace flipsid::mixer {
@@ -93,6 +94,55 @@ TEST_CASE("mixer: the fade falls as the player's does")
     CHECK(fadeLevelDb(-5.0f, 500.0, 1000.0) == doctest::Approx(-5.0f - 12.04f).epsilon(1e-3));
     CHECK(std::isinf(fadeLevelDb(-5.0f, 0.0, 1000.0)));
     CHECK(std::isinf(fadeLevelDb(0.0f, 10.0, 0.0)));
+}
+
+// A "/meters/0" packet as the XR18 sends it: the blob's count and values little-endian.
+std::string channelMeters(std::initializer_list<std::int16_t> values)
+{
+    std::string blob;
+    const auto count = static_cast<std::uint32_t>(values.size());
+    for (int shift = 0; shift < 32; shift += 8) {
+        blob += static_cast<char>(count >> shift);
+    }
+    for (const std::int16_t v : values) {
+        blob += static_cast<char>(static_cast<std::uint16_t>(v) & 0xff);
+        blob += static_cast<char>(static_cast<std::uint16_t>(v) >> 8);
+    }
+    const auto size = static_cast<std::uint32_t>(blob.size());
+    std::string packet = std::string("/meters/0\0\0\0,b\0\0", 16) +
+                         bytes({int(size >> 24), int(size >> 16 & 0xff), int(size >> 8 & 0xff), int(size & 0xff)});
+    packet += blob;
+    while (packet.size() % 4 != 0) {
+        packet += '\0';
+    }
+    return packet;
+}
+
+TEST_CASE("mixer: X Air channel meters, asked for and read")
+{
+    CHECK(xairMeterRequest(1) == std::string("/meters\0,si\0/meters/0\0\0\0", 24) + bytes({0, 0, 0, 0}));
+    CHECK(xairMeterRequest(16).substr(24) == bytes({0, 0, 0, 15}));
+
+    // -18.7 dB in, -25.3 dB after a fader at -6.6 dB, as read on 2026-10-30.
+    const auto reply = parseOsc(channelMeters({-4787, -4787, 0, 0, -6477, -6477, -4864, -4864}));
+    REQUIRE(reply);
+    CHECK(reply->blob.size() == 20);
+    const auto meters = parseXairChannelMeters(*reply);
+    REQUIRE(meters);
+    CHECK(meters->inDb == doctest::Approx(-18.7).epsilon(0.001));
+    CHECK(meters->outDb == doctest::Approx(-25.3).epsilon(0.001));
+
+    // Nothing there (-128 dB) and the noise floor (about -100) both read as -inf.
+    const auto quiet = parseXairChannelMeters(*parseOsc(channelMeters({-25600, 0, 0, 0, -25856, 0, 0, 0})));
+    REQUIRE(quiet);
+    CHECK(std::isinf(quiet->inDb));
+    CHECK(std::isinf(quiet->outDb));
+
+    // Too short, or another meter set: not a channel's.
+    CHECK_FALSE(parseXairChannelMeters(*parseOsc(channelMeters({-4787, -4787}))));
+    auto other = *reply;
+    other.address = "/meters/1";
+    CHECK_FALSE(parseXairChannelMeters(other));
 }
 
 } // namespace
