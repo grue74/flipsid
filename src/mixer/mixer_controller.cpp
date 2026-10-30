@@ -53,19 +53,42 @@ std::string describe(const MixerConfig& mixer)
 
 struct MixerController::Impl {
     struct Command {
-        enum class Kind { Configure, Fade, SongStarted, Test, SetFader, SetMuted } kind = Kind::Fade;
+        enum class Kind { Configure, Fade, SongStarted, Test, SetFader, SetMuted, UserFade } kind = Kind::Fade;
         std::vector<MixerConfig> mixers;
         Ms duration{0};
         Clock::time_point at;
         std::string id;
         float db = 0.0f;   // SetFader
         bool muted = false; // SetMuted
+        bool out = false;   // UserFade
     };
 
     struct Ramp {
         Clock::time_point start;
         double totalMs = 0.0;
         float fromDb = 0.0f;
+    };
+
+    // The user's Fade out / Fade in. A position (1: at levelDb, 0: -inf) that moves with
+    // time rather than a ramp from a start, so turning around mid-way takes as long back
+    // as it took to get there, without a jump.
+    struct UserFade {
+        float levelDb = 0.0f; // where Fade in goes back to
+        double position = 1.0;
+        bool out = true;      // the way it was last asked to go
+        double totalMs = 0.0;
+        Clock::time_point moved; // when position was last moved
+        bool settled = false;    // the end's level reached the mixer (a lost one is sent again)
+        bool ramping() const { return out ? position > 0.0 : position < 1.0; }
+        bool moving() const { return ramping() || !settled; }
+        void advance(Clock::time_point now)
+        {
+            if (ramping()) {
+                const double elapsed = std::chrono::duration<double, std::milli>(now - moved).count();
+                position = std::clamp(position + (out ? -elapsed : elapsed) / totalMs, 0.0, 1.0);
+            }
+            moved = now;
+        }
     };
 
     // One mixer, as the thread keeps it.
@@ -76,11 +99,13 @@ struct MixerController::Impl {
         std::optional<float> restoreDb; // the level a fade started from
         bool lowered = false;           // a fade of ours has moved the fader
         std::optional<Ramp> ramp;
+        std::optional<UserFade> userFade; // from a Fade out until a Fade in is done
         float currentDb = 0.0f; // the last level sent while lowering
         Clock::time_point nextStep;
         Clock::time_point nextPoll;
         std::string lastError; // logged once until something works again
         MixerState state;      // as published
+        bool moving() const { return ramp || (userFade && userFade->moving()); }
     };
 
     std::function<void()> onResult;
@@ -111,7 +136,9 @@ struct MixerController::Impl {
     void fade(Clock::time_point at, Ms duration);
     void songStarted();
     void test(const std::string& id);
+    void userFade(Mixer& m, bool out, Ms duration);
     void step(Mixer& m, Clock::time_point now);
+    void stepUser(Mixer& m, Clock::time_point now);
     void poll(Mixer& m, Clock::time_point now);
     void publish();
 
@@ -130,7 +157,7 @@ void MixerController::Impl::run()
             std::unique_lock lock(mutex);
             std::optional<Clock::time_point> next;
             for (const Mixer& m : mixers) {
-                if (m.ramp) {
+                if (m.moving()) {
                     next = next ? std::min(*next, m.nextStep) : m.nextStep;
                 } else if (m.config.active) {
                     next = next ? std::min(*next, m.nextPoll) : m.nextPoll;
@@ -154,9 +181,11 @@ void MixerController::Impl::run()
             }
             const auto now = Clock::now();
             for (Mixer& m : mixers) {
-                if (m.ramp && now >= m.nextStep) {
+                if (m.userFade && m.userFade->moving() && now >= m.nextStep) {
+                    stepUser(m, now);
+                } else if (m.ramp && now >= m.nextStep) {
                     step(m, now);
-                } else if (!m.ramp && m.config.active && now >= m.nextPoll) {
+                } else if (!m.moving() && m.config.active && now >= m.nextPoll) {
                     poll(m, now);
                 }
             }
@@ -184,14 +213,25 @@ void MixerController::Impl::apply(Command& command)
         break;
     case Command::Kind::SetFader:
     case Command::Kind::SetMuted:
+    case Command::Kind::UserFade:
         for (Mixer& m : mixers) {
             if (m.config.id != command.id) {
                 continue;
             }
             std::string error;
-            if (command.kind == Command::Kind::SetFader) {
+            if (command.kind == Command::Kind::UserFade) {
+                userFade(m, command.out, command.duration);
+            } else if (command.kind == Command::Kind::SetFader) {
+                // The user took the fader: where it is now is theirs, whatever a fade of
+                // ours (the tunes' or the button's) remembered.
                 m.ramp.reset();
+                m.lowered = false;
+                m.restoreDb.reset();
+                m.userFade.reset();
+                m.state.userFadedOut = false;
+                m.state.fading = false;
                 if (setLevel(m, command.db, error)) {
+                    m.currentDb = command.db;
                     m.state.faderDb = command.db;
                 } else {
                     fail(m, "can't move the fader", error);
@@ -220,9 +260,21 @@ void MixerController::Impl::configure(std::vector<MixerConfig> list)
         if (old != mixers.end()) {
             Mixer kept = std::move(*old);
             if (kept.config.host != config.host || kept.config.effectivePort() != config.effectivePort() ||
-                kept.config.kind != config.kind) {
+                kept.config.kind != config.kind || kept.config.channel != config.channel) {
+                // Another fader: what a fade knew about the old one (its level to come back
+                // to) could raise this one, and the old one is no longer ours to move.
                 kept.udp.close();
                 kept.lastConnect.reset();
+                kept.ramp.reset();
+                kept.lowered = false;
+                kept.restoreDb.reset();
+                kept.userFade.reset();
+                kept.state.fading = false;
+                kept.state.userFadedOut = false;
+                kept.state.faderDb.reset();
+                kept.state.muted.reset();
+                kept.state.reachable = false;
+                kept.nextPoll = {};
             }
             if (kept.config.levelDb != config.levelDb && config.levelDb && kept.lowered) {
                 kept.restoreDb = config.levelDb; // the new fixed level is where it goes back to
@@ -233,7 +285,7 @@ void MixerController::Impl::configure(std::vector<MixerConfig> list)
                 kept.ramp.reset();
                 kept.lowered = false;
                 kept.restoreDb.reset();
-                kept.state.fading = false;
+                kept.state.fading = kept.userFade && kept.userFade->moving(); // the user's goes on
                 logInfo("%s: %s control", describe(config).c_str(), config.manual ? "manual" : "automatic");
             }
             kept.config = std::move(config);
@@ -253,6 +305,27 @@ void MixerController::Impl::fade(Clock::time_point at, Ms duration)
     const double totalMs = static_cast<double>(std::max<std::int64_t>(duration.count(), 1));
     for (Mixer& m : mixers) {
         if (!m.config.active || m.config.manual) {
+            continue;
+        }
+        if (m.userFade && m.userFade->out) {
+            continue; // faded out by the user: theirs until Fade in
+        }
+        if (m.userFade) {
+            // On its way back in: the tune's fade takes over from where it is, and the next
+            // song brings back the level the user's fade started from.
+            UserFade& user = *m.userFade;
+            user.advance(Clock::now());
+            const float current = fadeLevelDb(user.levelDb, user.position * user.totalMs, user.totalMs);
+            m.restoreDb = user.levelDb;
+            m.lowered = true;
+            m.currentDb = current;
+            m.ramp = Ramp{at, totalMs, current};
+            m.nextStep = Clock::now();
+            m.userFade.reset();
+            m.state.fading = true;
+            m.state.userFadedOut = false;
+            logInfo("%s: fading out from %s over %.1f s, ending the user's Fade in", describe(m.config).c_str(),
+                    formatDb(current).c_str(), totalMs / 1000.0);
             continue;
         }
         if (m.ramp) {
@@ -313,7 +386,7 @@ void MixerController::Impl::step(Mixer& m, Clock::time_point now)
 void MixerController::Impl::songStarted()
 {
     for (Mixer& m : mixers) {
-        if (!m.lowered || m.config.manual) {
+        if (!m.lowered || m.config.manual || m.userFade) {
             continue;
         }
         m.ramp.reset();
@@ -329,6 +402,96 @@ void MixerController::Impl::songStarted()
             // Stays lowered, so the next song start tries again.
             fail(m, "can't put the fader back", error);
         }
+    }
+}
+
+void MixerController::Impl::userFade(Mixer& m, bool out, Ms duration)
+{
+    const auto now = Clock::now();
+    if (m.userFade) {
+        UserFade& fade = *m.userFade;
+        if (fade.out == out) {
+            return; // asked again before the button turned
+        }
+        fade.advance(now); // turns around from where it is
+        fade.out = out;
+        fade.settled = false;
+        fade.totalMs = static_cast<double>(std::max<std::int64_t>(duration.count(), 1));
+        m.nextStep = now;
+        m.state.fading = fade.moving();
+        m.state.userFadedOut = out;
+        logInfo("%s: fading %s by the user, back to %s", describe(m.config).c_str(), out ? "out" : "in",
+                formatDb(fade.levelDb).c_str());
+        return;
+    }
+    if (!out) {
+        return; // up already
+    }
+    // The level to come back to: where a fade of ours started (it's what the next song
+    // would have restored), or else where the fader is. Not a guess: one could later
+    // raise a fader the user had down.
+    float level = 0.0f;
+    float current = 0.0f;
+    if (m.ramp) {
+        level = m.restoreDb.value_or(m.currentDb);
+        current = m.currentDb;
+    } else {
+        std::string error;
+        const auto read = queryLevel(m, error);
+        if (!read) {
+            fail(m, "can't read the fader, so it doesn't fade", error);
+            return;
+        }
+        current = *read;
+        // Still down from a tune's fade: it comes back to that fade's level. Moved since,
+        // and where it is now is the user's.
+        level = m.lowered && std::isinf(*read) && m.restoreDb ? *m.restoreDb : *read;
+    }
+    // Where the fader is on the way down (the fade's square law backwards), so a fade of
+    // ours taken over goes on from there.
+    double position = 0.0;
+    if (!std::isinf(level) && !std::isinf(current)) {
+        position = std::clamp(std::pow(10.0, static_cast<double>(current - level) / 40.0), 0.0, 1.0);
+    }
+    m.ramp.reset();
+    m.lowered = false;
+    m.restoreDb.reset();
+    const double totalMs = static_cast<double>(std::max<std::int64_t>(duration.count(), 1));
+    m.userFade = UserFade{level, position, true, totalMs, now};
+    m.nextStep = now;
+    m.state.fading = m.userFade->moving();
+    m.state.userFadedOut = true;
+    logInfo("%s: fading out by the user from %s over %.1f s", describe(m.config).c_str(), formatDb(current).c_str(),
+            position * totalMs / 1000.0);
+}
+
+void MixerController::Impl::stepUser(Mixer& m, Clock::time_point now)
+{
+    UserFade& fade = *m.userFade;
+    fade.advance(now);
+    const float db = fadeLevelDb(fade.levelDb, fade.position * fade.totalMs, fade.totalMs);
+    std::string error;
+    const bool sent = setLevel(m, db, error);
+    if (sent) {
+        m.currentDb = db;
+        m.state.faderDb = db;
+        m.lastError.clear();
+    } else {
+        fail(m, "can't move the fader", error);
+    }
+    // The end's level is sent until it goes through: a fader left above -inf would read as
+    // moved by the user, and the level to come back to would be forgotten.
+    if (fade.ramping() || !sent) {
+        m.nextStep = now + stepInterval;
+        return;
+    }
+    fade.settled = true;
+    m.state.fading = false;
+    m.nextPoll = now + pollInterval;
+    if (!fade.out) {
+        logInfo("%s: faded in by the user, at %s", describe(m.config).c_str(), formatDb(fade.levelDb).c_str());
+        m.userFade.reset();
+        m.state.userFadedOut = false;
     }
 }
 
@@ -426,6 +589,20 @@ void MixerController::Impl::poll(Mixer& m, Clock::time_point now)
         return; // not logged: a mixer that's off would fill the log
     }
     m.state.faderDb = *level;
+    if (m.userFade && !m.userFade->moving() && !std::isinf(*level)) {
+        // Raised on the mixer while faded out: the level is the user's again, and a Fade in
+        // would first drop it to nothing.
+        logInfo("%s: moved on the mixer, so it's no longer faded out", describe(m.config).c_str());
+        m.userFade.reset();
+        m.state.userFadedOut = false;
+    }
+    if (m.lowered && !m.ramp && !std::isinf(*level)) {
+        // Likewise after a tune's fade: the next song doesn't put back a level over theirs.
+        logInfo("%s: moved on the mixer after a fade, so the next song leaves it", describe(m.config).c_str());
+        m.lowered = false;
+        m.restoreDb.reset();
+        m.currentDb = *level;
+    }
     if (const auto on = query(m, xairMuteAddress(m.config.channel), pollTimeout, error)) {
         if (on->i) {
             m.state.muted = *on->i == 0;
@@ -541,6 +718,16 @@ void MixerController::setMuted(std::string id, bool muted)
     command.kind = Impl::Command::Kind::SetMuted;
     command.id = std::move(id);
     command.muted = muted;
+    impl_->push(std::move(command));
+}
+
+void MixerController::userFade(std::string id, bool out, std::chrono::milliseconds duration)
+{
+    Impl::Command command;
+    command.kind = Impl::Command::Kind::UserFade;
+    command.id = std::move(id);
+    command.out = out;
+    command.duration = duration;
     impl_->push(std::move(command));
 }
 

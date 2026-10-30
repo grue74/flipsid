@@ -3192,8 +3192,8 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
         mixers[index].manual = manual;
         commands.mixers = std::move(mixers);
     }
-    itemTooltip(manual ? "You set the fader, here or on the mixer, and flipSID doesn't fade it. Click to "
-                         "let flipSID fade it with the tunes again."
+    itemTooltip(manual ? "You set the fader, here or on the mixer, and the tunes' fade-outs don't move it "
+                         "(Fade out still does). Click to let flipSID fade it with the tunes again."
                        : "flipSID fades the fader with the tunes and puts it back for the next song. Click "
                          "to set it yourself instead.");
     ImGui::SameLine();
@@ -3211,6 +3211,19 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
     ImGui::EndDisabled();
     itemTooltip(muted ? "The channel is muted on the mixer. Click to unmute it."
                       : "Mute the channel on the mixer. flipSID never mutes or unmutes it by itself.");
+    // The user's fade (user request 2026-10-30): it turns at once, so a click mid-fade
+    // goes back from where the fader is, and Fade in stops at the level Fade out left.
+    ImGui::SameLine();
+    const bool fadedOut = state != nullptr && state->userFadedOut;
+    ImGui::BeginDisabled(!reachable);
+    if (ImGui::SmallButton(fadedOut ? "Fade in###userFade" : "Fade out###userFade")) {
+        commands.mixerUserFade = Commands::MixerUserFade{settings.id, !fadedOut};
+    }
+    ImGui::EndDisabled();
+    itemTooltip(fadedOut ? "Fade the channel back up to where it was before Fade out, over the fade-out time. "
+                           "Click again while it fades to turn back."
+                         : "Fade the channel down to nothing over the fade-out time; Fade in then brings it "
+                           "back to this level. Until then the tunes' fades leave it alone.");
     float fader = state != nullptr && state->faderDb ? mixer::xairDbToFader(*state->faderDb) : 0.0f;
     char faderText[48];
     if (state != nullptr && state->faderDb && std::isinf(*state->faderDb)) {

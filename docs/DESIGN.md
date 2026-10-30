@@ -468,7 +468,7 @@ raised a little.
       `firststart:use:<folder>`, `firststart:download[:<folder>]`, `firststart:skip`;
       `hvscfolder` is Help > Open HVSC Folder. `asktrash:<file>` and `trash:<file>` are a
       custom tune's Move to Trash, asked first or Shift-clicked. `mixertest` is the first
-      mixer's Test (#432).
+      mixer's Test (#432), `mixerfade` its Fade out / Fade in (#441).
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
@@ -7748,7 +7748,7 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
   PM) was built as a guess and **dropped** before it was tried (user decision 2026-10-28:
   the event uses an X Air). `MixerKind` stays, for another kind later.
 - **The row** (user design 2026-10-28): under the entry's facts, **Manual control**, the
-  channel's **fader** and its **Mute**:
+  channel's **fader**, its **Mute** and **Fade out / Fade in**:
   - The fader shows where the mixer has it, read every 0.5 s (`/ch/NN/mix/fader` and
     `/ch/NN/mix/on`, 100 ms each; skipped during a fade, whose steps it shows instead,
     with ", fading"). "not answering" when the mixer doesn't.
@@ -7764,6 +7764,29 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
   - **Mute** is the user's alone: flipSID never mutes or unmutes by itself. While an
     active mixer's channel is muted, the status bar says "<name> muted" in red; a click
     shows the Output panel.
+  - **Fade out / Fade in** (#441, user request 2026-10-30), in automatic and manual
+    control alike: "Fade out" while the channel is up; a click fades it to -inf by the
+    square law over the fade-out time (`fadeOutMs`, 3 s when that's 0) and the button
+    turns to "Fade in" at once, which fades it back to the level it had before. A click
+    mid-fade turns around from where the fader is, taking as long back as it went
+    (a position along the law, not a new ramp), and the level to come back to stays the
+    first one however often it's clicked, so it never goes above it. A Fade out during a
+    tune's fade takes it over and comes back to that fade's level. While faded out, the
+    tunes' fades and the next song's restore leave the fader alone, and the status bar
+    says "<name> faded out", dimmed. Moving the fader ends it: the row's (manual
+    control), or on the mixer while it rests at -inf. Manual control alone doesn't. A
+    tune's fade during a Fade in takes over from where the fader is, and the next song
+    brings back the user's level. The end's level is sent again until it goes through,
+    so a lost last step doesn't read as a fader the user moved.
+    Tried on the X Air (2026-10-30, -6.6 dB out and back, turned around mid-way, on/off/
+    on/off, and a tune's fade and song start while faded out).
+  - **Moving the fader ends a tune's fade too** (found in review, 2026-10-30): the row's
+    fader, or a level other than -inf read from the mixer after the fade, and the next
+    song no longer puts back the level from before it. **Another channel, host, port or
+    kind** on the same entry forgets every fade's level: it belonged to another fader.
+  - Manual control stopping the tunes' fades confused the user at first (2026-10-30);
+    left as designed (manual and automatic fades would fight), and its tooltip now says
+    so.
 - **When**: the app follows the snapshot (`fadeStartMs`, `fadeMs`, `changeFade`, §4.3) by
   the heard position (`app_mixer.cpp`): when it reaches the fade, the mixers ramp over
   what's left of it with the player's square law (`fadeLevelDb()`), an update every 25 ms,

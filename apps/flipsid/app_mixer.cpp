@@ -79,6 +79,11 @@ void App::applyMixerCommands(const ui::Commands& c)
     if (c.mixerMuted && mixers_) {
         mixers_->setMuted(c.mixerMuted->id, c.mixerMuted->muted);
     }
+    if (c.mixerUserFade && mixers_) {
+        // As long as the tunes' fade-outs, or their default when those are off.
+        const std::uint32_t ms = settings_.fadeOutMs != 0 ? settings_.fadeOutMs : defaultFadeOutMs;
+        mixers_->userFade(c.mixerUserFade->id, c.mixerUserFade->out, std::chrono::milliseconds(ms));
+    }
     if (c.testMixer) {
         applyMixers(); // made on the first mixer
         if (mixers_) {
@@ -99,7 +104,8 @@ void App::fillMixerView(ui::OutputView& view) const
     mixerStateViews_.clear();
     if (mixers_) {
         for (const mixer::MixerState& state : mixers_->states()) {
-            mixerStateViews_.push_back({state.id, state.reachable, state.faderDb, state.muted, state.fading});
+            mixerStateViews_.push_back({state.id, state.reachable, state.faderDb, state.muted, state.fading,
+                                        state.userFadedOut});
         }
     }
     view.mixerStates = mixerStateViews_;

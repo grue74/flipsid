@@ -1812,6 +1812,14 @@ void App::runDebugAction()
         if (!settings_.mixers.empty()) {
             commands.testMixer = settings_.mixers.front().id;
         }
+    } else if (action == "mixerfade") {
+        // The first mixer's Fade out / Fade in button (#441), whichever it shows.
+        if (!settings_.mixers.empty() && mixers_) {
+            const std::string& id = settings_.mixers.front().id;
+            const auto states = mixers_->states();
+            const bool fadedOut = std::ranges::any_of(states, [&](const auto& s) { return s.id == id && s.userFadedOut; });
+            commands.mixerUserFade = ui::Commands::MixerUserFade{id, !fadedOut};
+        }
     } else if (action.starts_with("asktrash:") || action.starts_with("trash:")) {
         // Move to Trash on a file (UTF-8), as a menu gives it: asked first, or Shift-clicked.
         const std::string file = action.substr(action.find(':') + 1);

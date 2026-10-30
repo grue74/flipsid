@@ -26,6 +26,13 @@
 //  - Every 0.5 s (not during a fade) the fader and the mute are read, for states(): the
 //    row shows the fader where the mixer has it, and the status bar a muted channel.
 //  - A manual mixer (MixerConfig::manual) is the user's: no fades, no restores.
+//  - userFade(): the row's Fade out / Fade in, on any active mixer, manual or not. Fade
+//    out remembers the level the fader has (or the one a fade of ours started from) and
+//    falls to -inf by the square law; Fade in rises back to that level, never above it.
+//    Either one turns a fade under way around from where the fader is, so clicking on
+//    and off keeps the first level. While faded out by the user, the tunes' fades and
+//    restores leave the fader alone; moving it (the row's fader, or on the mixer while it
+//    rests at -inf) ends the user's fade.
 
 #pragma once
 
@@ -57,6 +64,7 @@ struct MixerState {
     std::optional<float> faderDb; // -inf: all the way down
     std::optional<bool> muted;
     bool fading = false;          // a fade of ours is moving the fader
+    bool userFadedOut = false;    // the user's Fade out, under way or done: the button says Fade in
     bool operator==(const MixerState&) const = default;
 };
 
@@ -81,6 +89,8 @@ public:
     // mutes or unmutes by itself).
     void setFader(std::string id, float db);
     void setMuted(std::string id, bool muted);
+    // The user's Fade out (out) or Fade in (!out), over `duration` from end to end.
+    void userFade(std::string id, bool out, std::chrono::milliseconds duration);
     // Each mixer's state; onResult is called when one changes.
     std::vector<MixerState> states() const;
 

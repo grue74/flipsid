@@ -1229,6 +1229,26 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                                   "for the Output panel, where its Mute button unmutes it.",
                                   mixer.channel);
         }
+        // Faded out with its row's button: silent too, by the user's choice, so only dim.
+        for (const MixerSettings& mixer : output.mixers) {
+            const bool fadedOut = mixer.active && std::ranges::any_of(output.mixerStates, [&](const auto& state) {
+                return state.id == mixer.id && state.userFadedOut;
+            });
+            if (!fadedOut) {
+                continue;
+            }
+            statusSeparator();
+            const std::string text = (mixer.name.empty() ? std::string("Mixer") : mixer.name) + " faded out";
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            if (ImGui::Selectable((text + "###mixerFadedOut" + mixer.id).c_str(), false, ImGuiSelectableFlags_None,
+                                  ImGui::CalcTextSize(text.c_str()))) {
+                focusOutput_ = true;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip("Channel %u is faded out with its Fade out button. Click for the Output "
+                                  "panel, where Fade in brings it back.",
+                                  mixer.channel);
+        }
 
         drawStatusOutputs(player, output, profiles, commands);
 

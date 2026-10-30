@@ -155,6 +155,7 @@ struct OutputView {
         std::optional<float> faderDb;
         std::optional<bool> muted;
         bool fading = false;
+        bool userFadedOut = false; // the row's Fade out, under way or done
     };
     std::span<const MixerState> mixerStates;
     // The SID collection (#315): the SIDs that aren't fitted; the fitted ones are in the
@@ -304,6 +305,11 @@ struct Commands {
         bool muted = false;
     };
     std::optional<MixerMuted> mixerMuted; // its Mute button (the user's only)
+    struct MixerUserFade {
+        std::string id;
+        bool out = false; // Fade out, or Fade in
+    };
+    std::optional<MixerUserFade> mixerUserFade; // its Fade out / Fade in button
     // The USB SID devices after an edit, likewise; a new one has no id yet.
     std::optional<std::vector<UsbSidDeviceSettings>> usbSidDevices;
     std::optional<std::string> checkUsbSid;   // a status read of this entry's unit (by id)
