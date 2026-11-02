@@ -195,6 +195,10 @@ how). The libraries' licenses are in licenses/.
 Thanks
 ------
 
+Thanks to Tero "Terwiz" Tervala for inspiring this project in the first
+place. The Alumni logo in the Alumni theme is Copyright Tero "Terwiz"
+Tervala and is used with permission.
+
 flipSID stands on more than thirty years of SID emulation work: Dag Lem
 (reSID), Antti Lankila (resid-fp), Leandro Nini (reSIDfp, libsidplayfp),
 Simon White and Michael Schwendt (libsidplay2), the VICE team, the HVSC

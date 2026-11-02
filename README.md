@@ -176,6 +176,15 @@ work, begun in the early 1990s and carried on ever since by the people behind th
 emulators, the players, the collection and the hardware that plays real chips today.
 Thank you.
 
+**How it started**
+
+- **Tero "Terwiz" Tervala**, for inspiring this project in the first place.
+
+**Artwork**
+
+- The **Alumni logo**, the Alumni theme's banner (`assets/themes/alumni/alumni-logo.png`),
+  is Copyright Tero "Terwiz" Tervala and is used with permission.
+
 **Testing and ideas**
 
 - **Grue** and **Zamdee**, for testing flipSID and for their feedback and suggestions.
