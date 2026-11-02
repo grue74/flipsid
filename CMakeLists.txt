@@ -36,7 +36,7 @@ if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
 endif()
 
 project(flipsid
-    VERSION 0.2.4
+    VERSION 0.3.0
     DESCRIPTION "C64 SID player"
     HOMEPAGE_URL "https://gitlab.com/dahliazone/c64/flipsid"
     LANGUAGES C CXX

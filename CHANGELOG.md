@@ -3,6 +3,32 @@
 What changed in each flipSID release. The release packages carry this file as
 `CHANGELOG.txt`.
 
+## 0.3.0 (2026-11-03)
+
+The first public build: flipSID by Alumni, with builds at https://flipsid.thealumni.fi/.
+
+- **Stock playlists**: a new settings folder starts with nine playlists of HVSC tunes:
+  Epic C64 SID Collection, Sound Test SIDs, 10 Years HVSC and ZOO 2026's 2SID, bangers,
+  chill, covers, games and grue. **Settings > Playback > Restore Stock Playlists** makes
+  any you deleted again and adds back the songs they're missing, without duplicates.
+- **Themes**: the Alumni theme has the Alumni logo as its banner, edge to edge (a theme
+  can now say so in its `theme.json`, and the theme editor's Banner page has the
+  checkbox). Basic Blue is now **Violet**; Paper and ZOO 2026 are gone, and settings that
+  named them get the flipSID theme.
+- **Banners in the settings folder**: flipSID's and Alumni's logos are copied to
+  `banners/` there, to use with any theme. The banner picker opens there.
+- **Edge-to-edge banners** no longer hide their top row under the menu bar's line in
+  themes with framed controls, such as Alumni.
+- **Mixer row** (Behringer X Air): a dB scale and the channel's level along the fader, a
+  Fade out / Fade in button, and Fade out in the Output panel now switches the mixers'
+  fades too.
+- **Tune Info**: a PLAYING tag after the title replaces the Playing section, and the
+  Header section is last.
+- **About and Help**: About says flipSID is by Alumni and links to the website, to the
+  GitLab issues for bugs and ideas, and to Finer Things Software, who kindly supported
+  flipSID's development. **Help > Report a Bug or Idea…** opens the issues.
+- Release packages no longer open with the private preview notice.
+
 ## 0.2.4 (2026-10-28)
 
 Fade-outs, and a mixer that fades with them.

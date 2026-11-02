@@ -5,7 +5,7 @@
 # packages"). Run in script mode after the build, from scripts/release.sh or .ps1:
 #
 #   cmake -DBUILD_DIR=build/windows-release -DPLATFORM=windows-x64 \
-#         [-DOUT_DIR=build/dist] [-DALLOW_DIRTY=ON] [-DPREVIEW=OFF] -P cmake/package_release.cmake
+#         [-DOUT_DIR=build/dist] [-DALLOW_DIRTY=ON] [-DPREVIEW=ON] -P cmake/package_release.cmake
 #
 # PLATFORM names the zip and picks the layout: windows-x64 and linux-<arch> take
 # flipsid(.exe) with themes/ beside it, macos-universal takes flipSID.app (they are
@@ -298,10 +298,11 @@ set(FLIPSID_PLATFORM "${PLATFORM}")
 set(FLIPSID_APP "${appName}")
 set(FLIPSID_CONTENTS "${contents}")
 set(FLIPSID_SOURCE "${sourceName}.zip")
-# Until the first public release every package is a private preview (the user,
-# 2026-10-15): README.txt opens with a notice. PREVIEW=OFF leaves it out.
+# Until the first public release (0.3.0) every package was a private preview (the user,
+# 2026-10-15). PREVIEW=ON puts the notice back at README.txt's top, for a test build
+# sent to a few people.
 if(NOT DEFINED PREVIEW)
-    set(PREVIEW ON)
+    set(PREVIEW OFF)
 endif()
 if(PREVIEW)
     string(JOIN "\n" FLIPSID_PREVIEW_NOTE

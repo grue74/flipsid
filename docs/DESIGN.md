@@ -525,9 +525,10 @@ raised a little.
     Windows. The GPL goes in as `COPYING.txt` (user decision, 2026-10-15): Windows has no
     program for a file without an extension. The repository keeps `COPYING`.
   - **A private preview** (user decision, 2026-10-15): until the first public release
-    README.txt opens with a boxed notice, "PRIVATE PREVIEW BUILD - PLEASE DON'T SHARE IT",
+    README.txt opened with a boxed notice, "PRIVATE PREVIEW BUILD - PLEASE DON'T SHARE IT",
     saying the GPL would allow passing it on but it isn't ready for general use yet.
-    `-DPREVIEW=OFF` to `package_release.cmake` leaves it out; the scripts don't pass it.
+    **0.3.0 is the first public build** (2026-11-03): the notice is off by default, and
+    `-DPREVIEW=ON` to `package_release.cmake` puts it back; the scripts don't pass it.
   - **The source as its own zip** (user decision, 2026-10-15; it was `source/` in the
     package, with only the GPL and LGPL libraries): `flipSID-<version>[-dirty]-source.zip`
     beside the packages, without a platform in its name since it is the same for all. It

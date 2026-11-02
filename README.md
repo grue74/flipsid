@@ -154,9 +154,9 @@ commit it was built from. Beside each zip is a `.sha256` file. The zip holds one
 `themes/` beside it, or inside `flipSID.app`), `README.txt` (from
 [`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `CHANGELOG.txt` (from
 [`CHANGELOG.md`](CHANGELOG.md)), `COPYING.txt`, `licenses/`
-(the shipped libraries' and fonts' licenses, with an index). Until the first public
-release, README.txt opens with a "private preview" notice (`-DPREVIEW=OFF` to the
-packaging script leaves it out).
+(the shipped libraries' and fonts' licenses, with an index). `-DPREVIEW=ON` to the
+packaging script opens README.txt with a "private preview" notice, for a test build
+sent to a few people.
 
 The source goes beside the packages as `flipSID-<version>-source.zip` (the same for every
 platform): the repository at the commit with every `lib/` clone at its pin, so it builds
