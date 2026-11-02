@@ -4014,6 +4014,14 @@ search field. Left to right:
   (`SDL_LoadPNG`, `SDL_LoadBMP`): no image library, so nothing added to the binary. It's
   an OpenGL texture of the app's own (ImGui's textures filter linearly). Examples in
   `gfx/`.
+  - **flipSID's banners in the settings folder** (user request 2026-11-02): each start
+    writes the built-in banners that are missing to `<settings>/banners/` (today
+    `flipSID.png`; Alumni's logo joins when it's ready), so they can be mixed with any
+    theme without looking inside the app. The banner picker opens there while no image
+    of the user's is set. A deleted one comes back next start, so a new release's
+    banners reach existing settings too.
+  - **The built-in flipSID theme shows the flipSID logo** unless the user picked an
+    image (which wins over every theme) or a theme's banner was accepted.
 - A title too long for the display **scrolls** while the tune plays (#224): to its end
   and back at 2 em a second, resting 1.5 s at each end; paused or stopped it has an
   ellipsis. A medley's title follows its STIL times (§5.3). The time opens "go to" on a

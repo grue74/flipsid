@@ -185,6 +185,9 @@ private:
     // applied to what they're for; saved on the UI thread a second after the last change,
     // and on quit.
     void loadSettings(const std::string& prefDir);
+    // flipSID's own banners into <settings>/banners/, where the banner picker starts, for
+    // mixing with any theme: each one that isn't there.
+    static void copyBundledBanners(const std::string& prefDir);
     // flipSID's own ROMs beside the app (findBundledRoms()); empty when left out.
     static std::string bundledRomDirectory();
     // The settings' ROM folder, or flipSID's own without one.

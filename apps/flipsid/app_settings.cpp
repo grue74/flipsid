@@ -9,6 +9,7 @@
 #include "file_dialogs.h"
 
 #include <flipsid/common/file_io.h>
+#include <flipsid/default_banner.h>
 #include <flipsid/log/log.h>
 
 #include <SDL3/SDL.h>
@@ -18,7 +19,9 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -72,6 +75,34 @@ std::string startFolder(const std::string& current, bool isFolder)
 
 } // namespace
 
+void App::copyBundledBanners(const std::string& prefDir)
+{
+    if (prefDir.empty()) {
+        return;
+    }
+    // A new release's banner reaches settings that are there already; one the user deleted
+    // comes back too, which is the price of that.
+    const std::pair<const char*, const std::span<const unsigned char>*> banners[] = {
+        {"flipSID.png", &embedded::defaultBanner},
+    };
+    const std::filesystem::path folder = pathOf(prefDir) / "banners";
+    for (const auto& [name, data] : banners) {
+        const std::filesystem::path file = folder / name;
+        std::error_code error;
+        if (std::filesystem::exists(file, error) || error) {
+            continue;
+        }
+        std::filesystem::create_directories(folder, error);
+        std::string failure;
+        if (!fileio::writeFileAtomically(
+                file, std::string_view(reinterpret_cast<const char*>(data->data()), data->size()), failure)) {
+            logWarn("banners: couldn't write %s: %s", fileio::utf8FromPath(file).c_str(), failure.c_str());
+        } else {
+            logInfo("banners: %s written", fileio::utf8FromPath(file).c_str());
+        }
+    }
+}
+
 void App::loadSettings(const std::string& prefDir)
 {
     if (prefDir.empty()) {
@@ -110,6 +141,7 @@ void App::loadSettings(const std::string& prefDir)
     loadUserLengths(prefDir);
     loadLiked(prefDir);
     loadPlaylists(prefDir);
+    copyBundledBanners(prefDir);
 
     lastDirectory_ = settings_.lastDirectory;
     bundledRoms_ = bundledRomDirectory();
@@ -457,7 +489,11 @@ void App::showSettingsPicker(ui::SettingsPath which)
     case ui::SettingsPath::Banner: {
         static const SDL_DialogFileFilter images[] = {{"Images (PNG, BMP)", "png;bmp"},
                                                       {"All files", "*"}};
-        showFileDialog(which, false, images, 2, dialogFolder(startFolder(settings_.bannerPath, false)));
+        // Without an image of the user's, where flipSID's own are (copyBundledBanners()).
+        const std::string start = !settings_.bannerPath.empty() || prefDir_.empty()
+                                      ? startFolder(settings_.bannerPath, false)
+                                      : fileio::utf8FromPath(pathOf(prefDir_) / "banners");
+        showFileDialog(which, false, images, 2, dialogFolder(start));
         break;
     }
     }
