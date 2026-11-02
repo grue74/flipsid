@@ -172,6 +172,12 @@ be the build's own. The Windows, macOS and Linux packages have been built and tr
 installers and the CI's use of the script are still to do (DESIGN §2.2, "Release
 packages").
 
+## Bugs and ideas
+
+Report bugs and suggest features in the [GitLab issues](https://gitlab.com/dahliazone/c64/flipsid/-/issues)
+(Help > Report a Bug or Idea… in the app). For a bug, the log helps: Help > Open Log
+Folder has this run's `flipsid.log` and the one before's `flipsid.log.1`.
+
 ## Support
 
 flipSID's development was kindly supported by [Finer Things Software](http://finerthings.software/).

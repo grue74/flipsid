@@ -80,6 +80,9 @@ AboutCommands AboutWindow::draw(const AboutView& view)
         };
         row("Website");
         ImGui::TextLinkOpenURL("flipsid.thealumni.fi", "https://flipsid.thealumni.fi/");
+        row("Bugs, ideas");
+        ImGui::TextLinkOpenURL("GitLab issues", issuesUrl);
+        ImGui::SetItemTooltip("%s", issuesUrl);
         row("Built with");
         ImGui::TextUnformatted(view.libraries.c_str());
         row("Platform");

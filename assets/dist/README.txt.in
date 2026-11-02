@@ -170,11 +170,13 @@ Command line
 A file name like Commando.3.sid plays subtune 3.
 
 
-Problems and source code
-------------------------
+Bugs, ideas and source code
+---------------------------
 
-Report problems at https://gitlab.com/dahliazone/c64/flipsid/-/issues,
-with the log file (see above) if you can.
+Report bugs and suggest features at
+https://gitlab.com/dahliazone/c64/flipsid/-/issues (Help > Report a Bug
+or Idea... in the app), with the log file (see above) for a bug if you
+can.
 
 If flipSID crashes, please say what you were doing and send:
 

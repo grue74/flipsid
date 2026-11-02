@@ -963,6 +963,14 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
             commands.openLogFolder = true;
         }
         ImGui::SetItemTooltip("For a problem report: the log of this run and of the one before");
+        ImGui::Separator();
+        if (ImGui::MenuItem("Report a Bug or Idea\xE2\x80\xA6")) {
+            // As TextLinkOpenURL() does: the SDL3 backend opens it with SDL_OpenURL.
+            if (ImGuiPlatformIO& platform = ImGui::GetPlatformIO(); platform.Platform_OpenInShellFn) {
+                platform.Platform_OpenInShellFn(ImGui::GetCurrentContext(), issuesUrl);
+            }
+        }
+        ImGui::SetItemTooltip("Opens flipSID's GitLab issues in the browser: %s", issuesUrl);
         ImGui::EndMenu();
     }
 #ifndef NDEBUG

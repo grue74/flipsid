@@ -43,6 +43,8 @@ private:
 };
 
 inline constexpr const char* aboutWindowName = "About flipSID";
+// Where bugs and ideas go, as the READMEs say: About and Help link to it.
+inline constexpr const char* issuesUrl = "https://gitlab.com/dahliazone/c64/flipsid/-/issues";
 // flipSID's own copyright, as README.md, README.txt and the macOS Info.plist say it.
 inline constexpr const char* copyrightNotice = "Copyright (C) 2026 Max A. Vilkki a.k.a. codise";
 
