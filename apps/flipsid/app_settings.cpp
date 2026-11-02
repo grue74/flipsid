@@ -336,6 +336,9 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     if (edits.openHvsc) {
         openHvscWindow();
     }
+    if (edits.restorePlaylists) {
+        restoreBundledPlaylistsByHand();
+    }
     if (!edits.settings) {
         return;
     }

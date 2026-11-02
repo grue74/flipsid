@@ -1,0 +1,286 @@
+{
+  "schema": 1,
+  "name": "10 Years HVSC",
+  "entries": [
+    {
+      "md5": "ac9bfcefaad95c862c2d11c7e3ba892d",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/A-Man/Flobber.sid",
+      "title": "Flobber",
+      "author": "Steven Diemer (A-Man)"
+    },
+    {
+      "md5": "e3b0cb96ba2c67ecb0d47dd33c4e131a",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Bayliss_Richard/High_Voltage_Trance.sid",
+      "title": "High Voltage Trance",
+      "author": "Richard Bayliss"
+    },
+    {
+      "md5": "5738f6d255bbf1134973c09723004ae5",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/BlackBeltJones/Suppressed.sid",
+      "title": "Suppressed",
+      "author": "BlackBeltJones"
+    },
+    {
+      "md5": "9bd35cb7b8089c791716ae1d01d8031a",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Blues_Muz/Gallefoss_Glenn/Stort_Plaster.sid",
+      "title": "Stort Plaster",
+      "author": "Glenn Rune Gallefoss"
+    },
+    {
+      "md5": "f789d2b445a053c49a44cab83bac871d",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Cadaver/Fight_the_Machine.sid",
+      "title": "Fight the Machine",
+      "author": "Lasse Öörni (Cadaver)"
+    },
+    {
+      "md5": "d14883f84ef0abcd39cb609f3035abbe",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dalezy/lunar_tick.sid",
+      "title": "lunar tick",
+      "author": "Ronny Engmann (dalezy)"
+    },
+    {
+      "md5": "00007e7149d3986249f3872b6e1af812",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Deetsay/Low_Current_Sid_Tune.sid",
+      "title": "Low Current Sid Tune",
+      "author": "Tero Mäyränen (Deetsay)"
+    },
+    {
+      "md5": "52d0a69aedfb63dc299ba7ebc2c627c8",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/DRAX/Happy_Anniversary.sid",
+      "title": "Happy Anniversary",
+      "author": "Thomas Mogensen (DRAX)"
+    },
+    {
+      "md5": "c8b37615f526944807d7210c0f25e2a9",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/DRAX/Introject.sid",
+      "title": "Introject",
+      "author": "Thomas Mogensen (DRAX)"
+    },
+    {
+      "md5": "331496a77c670cc74854b223733d3429",
+      "subtune": 1,
+      "path": "/MUSICIANS/E/Eeben_Aleksi/Spaceman_Salutes_Commodore.sid",
+      "title": "Spaceman Salutes Commodore",
+      "author": "Aleksi Eeben"
+    },
+    {
+      "md5": "6ad206adf3540159cb7280930ce5a393",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Factor6/Marjon_Loves_the_HVSID.sid",
+      "title": "Marjon Loves the HVSID",
+      "author": "Factor6"
+    },
+    {
+      "md5": "b4900d1bc74eff092c9ce80fa812cdf7",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Fanta/Random_2.sid",
+      "title": "Random 2",
+      "author": "Alexander Rotzsch (Fanta)"
+    },
+    {
+      "md5": "2a9585d40192e16fd0bda13eb8fa490d",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gilmore_Adam/AtomicMegaToonX.sid",
+      "title": "AtomicMegaToonX",
+      "author": "Adam Gilmore"
+    },
+    {
+      "md5": "556f24af5199d3929d1ba75424cad968",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Goto80/Afternorm.sid",
+      "title": "Afternorm",
+      "author": "Anders Carlsson (Goto80)"
+    },
+    {
+      "md5": "c5793b6afa879a98c8c600032d05212e",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Holt_Hein/Jam_Rejammed.sid",
+      "title": "The Jam (Rejammed)",
+      "author": "Hein Holt"
+    },
+    {
+      "md5": "f363f2cd5434f92ac0e98fa48cf16a02",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Huelsbeck_Chris/Metro_Dance.sid",
+      "title": "Metro Dance",
+      "author": "Chris Hülsbeck"
+    },
+    {
+      "md5": "19430a55d6ae9832b140c33407a8a684",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Jammer/HVSC.sid",
+      "title": "HVSC",
+      "author": "Kamil Wolnikowski (Jammer)"
+    },
+    {
+      "md5": "6339b284267ef168bdf5e7618e31ecfb",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Jenny16/HoVuSaCa.sid",
+      "title": "HoVuSaCa",
+      "author": "Jenny16"
+    },
+    {
+      "md5": "11332f5cfcd4d2de0be724d0c1c1be9f",
+      "subtune": 1,
+      "path": "/MUSICIANS/K/Krolzig_Jan/X-Out_Level_8.sid",
+      "title": "X-Out Level 8",
+      "author": "Jan Krolzig"
+    },
+    {
+      "md5": "4972276a076bae72718c551e81fc013d",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Laxity/IAME.sid",
+      "title": "IAME",
+      "author": "Thomas E. Petersen (Laxity)"
+    },
+    {
+      "md5": "35908d486f716a739c0be569bef7beec",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Laxity/String.sid",
+      "title": "String",
+      "author": "Thomas E. Petersen (Laxity)"
+    },
+    {
+      "md5": "3556f70af3e11123325bc76b7c8e3ad7",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Maktone/den_oaendliga_spiralen.sid",
+      "title": "den oändliga spiralen",
+      "author": "Martin Nordell (Maktone)"
+    },
+    {
+      "md5": "bde53d7eeae718819d5888ff403217e1",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Merken_Vincent/waves_of_Day.sid",
+      "title": "waves of Day",
+      "author": "Vincent Merken (_V_)"
+    },
+    {
+      "md5": "ef84045e59e76b00a155947a9f9249cb",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Monk/Beyond_Fluctuation.sid",
+      "title": "Beyond Fluctuation",
+      "author": "Antti Mäkynen (Monk)"
+    },
+    {
+      "md5": "4741c425da0ff709b093e9207a6504e7",
+      "subtune": 2,
+      "path": "/MUSICIANS/M/Morton_Adam/Sidigital.sid",
+      "title": "Sidigital",
+      "author": "Adam Morton"
+    },
+    {
+      "md5": "804ed79373e1d30b8ff3042004160fea",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nagie_Sascha/Tribute.sid",
+      "title": "The Tribute",
+      "author": "Sascha Nagie (celticdesign)"
+    },
+    {
+      "md5": "61dcce012c45bd3dae5fdef541c610a1",
+      "subtune": 1,
+      "path": "/MUSICIANS/P/Pedersen_Inge/Sagyrs_Castle.sid",
+      "title": "Sagyr's Castle",
+      "author": "Inge H. Pedersen"
+    },
+    {
+      "md5": "1613ea564d9c352e64635b765675389c",
+      "subtune": 1,
+      "path": "/MUSICIANS/P/Psych858o/Unfetter.sid",
+      "title": "Unfetter",
+      "author": "Marcin Majdzik (Psycho)"
+    },
+    {
+      "md5": "4331d981ee64ff962322e769dc4bf0c3",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hoffmann_Michal/10_Reefers_in_a_Plastic_Bag.sid",
+      "title": "10 Reefers in a Plastic Bag",
+      "author": "Michal Hoffmann (Randall)"
+    },
+    {
+      "md5": "16e5c63bcdd4610cb4ec09488a1edac5",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rio/Jellydogs_Chippie_2_6581.sid",
+      "title": "Jellydog's Chippie 2 (6581)",
+      "author": "Sebastian Kuehn (Rio)"
+    },
+    {
+      "md5": "4de46ef5dcd0bd688f155e0e35385672",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/Sanden_Peter/DNA-Dream.sid",
+      "title": "DNA-Dream",
+      "author": "Yodelking & UL-Tomten"
+    },
+    {
+      "md5": "d0bf08e13ea20d0b699d228ba9f80ee3",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/Schneider_Markus/Leave_for_Battle.sid",
+      "title": "Leave for Battle",
+      "author": "Markus Schneider"
+    },
+    {
+      "md5": "bc64e5702873508ca5bc123fc4392222",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/Sidder/Funny_Bee.sid",
+      "title": "Funny Bee",
+      "author": "Marcin Romanowski (Sidder)"
+    },
+    {
+      "md5": "aeeb601c58d94c1b133d931cff414c7a",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/SounDemoN/Bright.sid",
+      "title": "Bright",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "f23966ce69d45c75e7942a7ebdcb4f48",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/Surgeon/Second_Time.sid",
+      "title": "Second Time",
+      "author": "Przemek Mroczkowski (Surgeon)"
+    },
+    {
+      "md5": "15bc02c81fc5ea6c7fe3b557bc7ef670",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/TC/Casuality.sid",
+      "title": "Casuality",
+      "author": "Timur Baysal (Taron)"
+    },
+    {
+      "md5": "e4ad2f522f9a4351abb0f46cc6bb70ab",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/Tel_Jeroen/JT_in_Robs.sid",
+      "title": "JT in Rob's",
+      "author": "Jeroen Tel"
+    },
+    {
+      "md5": "f053132386c083b24459dff06dae85ca",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/Tinnitus/Asterion/Caer_Aisling.sid",
+      "title": "Caer Aisling",
+      "author": "Rafal Kazimierski (Asterion)"
+    },
+    {
+      "md5": "c8450de72ad71a44d0e6be5560c6e72f",
+      "subtune": 1,
+      "path": "/MUSICIANS/W/Wijnhoven_Joachim/Robbels.sid",
+      "title": "Robbels",
+      "author": "Joachim Wijnhoven"
+    },
+    {
+      "md5": "ce03ac6c6f5b8bd8354c36c2af339fd5",
+      "subtune": 1,
+      "path": "/MUSICIANS/X/Xiny6581/Sissy_Clown.sid",
+      "title": "The Sissy Clown",
+      "author": "Cris (Xiny6581)"
+    }
+  ]
+}

@@ -1,0 +1,664 @@
+{
+  "schema": 1,
+  "name": "ZOO 2026-covers",
+  "entries": [
+    {
+      "md5": "6ab05ace839a055cec3801a424087c4e",
+      "subtune": 1,
+      "path": "/MUSICIANS/Y/Yoko/Terminator_II_Dance_Mix.sid",
+      "title": "Terminator II (Dance Mix)",
+      "author": "Simon Andreasen (Yoko)"
+    },
+    {
+      "md5": "cd84bc637a8be5c7e42caf28cdd36380",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Crowley_Owen/Smo0oth_Crimin4l.sid",
+      "title": "Smo0oth Crimin4l",
+      "author": "Owen Crowley (CRD)"
+    },
+    {
+      "md5": "2a486490cb3f677ad75cee4b2fe89fc3",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Crowley_Owen/Axel_F.sid",
+      "title": "Axel F (?)",
+      "author": "Owen Crowley"
+    },
+    {
+      "md5": "2632d0479439e356e815c67dd9a05acf",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Agemixer/Freestyler.sid",
+      "title": "Freestyler",
+      "author": "Ari Yliaho (Agemixer)"
+    },
+    {
+      "md5": "633cd146f294c5bd834eb443e002893c",
+      "subtune": 1,
+      "path": "/GAMES/G-L/Gerry_Andersons_Thunderbirds.sid",
+      "title": "Gerry Anderson's Thunderbirds",
+      "author": "<?>"
+    },
+    {
+      "md5": "34399c9f0500d53b678a996f77c50110",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dunn_David/Theatre_Europe.sid",
+      "title": "Theatre Europe",
+      "author": "David Dunn"
+    },
+    {
+      "md5": "60682ef3183339e5490e6ae17e58d788",
+      "subtune": 6,
+      "path": "/MUSICIANS/G/Galway_Martin/Mikie.sid",
+      "title": "Mikie",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "51bc0f2d1b91ec0e4e5d9da3217a8900",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Heat_Is_On.sid",
+      "title": "The Heat Is On",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "cc89286789393564f062c4c37024fbab",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Heroes.sid",
+      "title": "Heroes",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "03d2957e180c087623136046c7502f09",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Hump.sid",
+      "title": "Hump",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "fca78be8fad347aae4d063a6a8fcc544",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humppaa_Suomesta.sid",
+      "title": "Humppaa Suomesta",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "17d8df224c4e9f2a882db7362e00573c",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humppa_Raikaa.sid",
+      "title": "Humppa Raikaa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "f4f6b40acb378e8de9e19c63ce99f5df",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humppa_After_Midnight.sid",
+      "title": "Humppa After Midnight",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "653ca183cba27ba96759671c91a6f146",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humpalle_Vaan.sid",
+      "title": "Humpalle Vaan",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "1ecc0b0c8f1d228248dbc717a51f0ab6",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Hullun_Jenkka.sid",
+      "title": "Hullun Jenkka",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "49ca091f28fa1413f4b192a72085dbe6",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Herra_Kekkonen.sid",
+      "title": "Herra Kekkonen",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "7908ec999744dfe45564a3b335bcc252",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Hapankaalihumppa.sid",
+      "title": "Hapankaalihumppa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "bb028917b8f304467c2ac2b773d751d9",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Halloween_IV_part_2.sid",
+      "title": "Halloween IV (part 2)",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "db7794d0dc7c30ff2d9a8e906e59b500",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Haevisin_lotossa_taas.sid",
+      "title": "Hävisin lotossa taas",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "140ac17eb95207a5d332e7f36c78b095",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Girls_Just_Wanna_Have_Fun.sid",
+      "title": "Girls Just Wanna Have Fun",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "b53a4b392d37730f02dfb10e59cb3d7b",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Jukolan_humppa.sid",
+      "title": "Jukolan humppa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "675ab5900b9a5953794e8e7e75e43884",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Je_t_aime_ZOO_Moi.sid",
+      "title": "Je t'aime...ZOO Moi",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "53b4121881f8f507456208d042e2d1ec",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humppaukot.sid",
+      "title": "Humppaukot",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "6ede2533cb6961067b76159825c600fc",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humppasonni.sid",
+      "title": "Humppasonni",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "3b16f79164b4f39fc7a5e87905755f1e",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humpparaakki.sid",
+      "title": "Humpparaakki",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "6170bb0336ccbdc207a372768d5b1fa0",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humppanautinto.sid",
+      "title": "Humppanautinto",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "bccf60527efa523426c85f766098465a",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Humppamaratooni.sid",
+      "title": "Humppamaratooni",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "d7b9cdadf9e0ee53ddfe0d94a3181a25",
+      "subtune": 1,
+      "path": "/MUSICIANS/Y/Yzi/Abrels_Napen.sid",
+      "title": "Abrels Napen",
+      "author": "Yrjö Fager (Yzi)"
+    },
+    {
+      "md5": "3b6513c893a5c6db956706dedee2e495",
+      "subtune": 1,
+      "path": "/MUSICIANS/Y/Yzi/RIPLoiri.sid",
+      "title": "RIPLoiri",
+      "author": "Yrjö Fager (Yzi)"
+    },
+    {
+      "md5": "3a8c6a6c527c2f83886dc8512e788acb",
+      "subtune": 1,
+      "path": "/MUSICIANS/Y/Yzi/Tiskari_Plus.sid",
+      "title": "Tiskari Plus",
+      "author": "Yrjö Fager (Yzi)"
+    },
+    {
+      "md5": "702d82d66583f49a375415ac7665c7bb",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Easy_Livin.sid",
+      "title": "Easy Livin'",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "5a5db4d19441f769e1b427530f37b788",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Dont_Go.sid",
+      "title": "Don't Go",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "49a45540e97a50c0659519318848508a",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Das_Model.sid",
+      "title": "Das Model",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "af07736ab37c98426fcbe6b4f8e3fa96",
+      "subtune": 4,
+      "path": "/MUSICIANS/R/Rock/Challenge.sid",
+      "title": "Challenge",
+      "author": "Sami Seppä (Rock) & J. Granberg"
+    },
+    {
+      "md5": "aea54f4427949d1a80a8c751678a9905",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Bailando.sid",
+      "title": "Bailando",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "e3ae6a0843e7d4978d7b3a5eb1377e15",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Astuva_Humppa.sid",
+      "title": "Astuva Humppa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "cf97846dd8c2a2f8ecea904014d65306",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Ashes_to_Ashes.sid",
+      "title": "Ashes to Ashes",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "3d868d186d286f6baead6f926aa7938d",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Around_the_Planet.sid",
+      "title": "Around the Planet",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "39657f966befc364f743723767aa513f",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Always_on_My_Mind.sid",
+      "title": "Always on My Mind",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "12eb3bd115a95aeb448f3e14383d28b4",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/7_on_the_Top.sid",
+      "title": "7 on the Top",
+      "author": "Sami Seppä (Rock) & J. Granberg"
+    },
+    {
+      "md5": "6c00421e0f658df7021819a086cde079",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Gimme_Gimme_Gimme.sid",
+      "title": "Gimme Gimme Gimme",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "7587c0f62ee2d0754c2f22bb6abb2fa4",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/For_Non_Humppa_Blondes.sid",
+      "title": "For Non Humppa Blondes",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "35e54eb2300d7d20b17f77036b96db0f",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Elaen_Humpalla.sid",
+      "title": "Elän Humpalla",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "9f4c61d22a5dd2436759f226678867ae",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Ei_Siis_Hai_Humppa.sid",
+      "title": "Ei Siis Hai Humppa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "78ab872669a4cde28f2bcec59e78f05d",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/La_Isla_Bonita.sid",
+      "title": "La Isla Bonita",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "aeb9968ce17fd7c6c70a1e2eaee5bb8e",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Money_Money_Money.sid",
+      "title": "Money Money Money",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "37f19167f9588aba2c0e23c470a40fe6",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/R_O_C_K_Rock.sid",
+      "title": "R.O.C.K. Rock",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "5e0aa03f3302c6f39404e34f1a71735c",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Pyjamahumppa.sid",
+      "title": "Pyjamahumppa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "030cba49304bf13a743c99487aa78bc2",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Bayliss_Richard/Ecuador.sid",
+      "title": "Ecuador",
+      "author": "Richard Bayliss"
+    },
+    {
+      "md5": "8f206c473f21d3b7969aae65ad5c8347",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Puliukkohumppa.sid",
+      "title": "Puliukkohumppa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "904b51cb27bf4b78e3a8b75be55024a4",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Paratiisihumppa.sid",
+      "title": "Paratiisihumppa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "3df0020c0de3cb475f5e1fd9b5f22dc0",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Papa_Dont_Preach.sid",
+      "title": "Papa Don't Preach",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "81c3a71957cd1f194b060403497f5d34",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Paeaetoen_Humppa.sid",
+      "title": "Päätön Humppa",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "0da3aaed090647687a9676d0b027e8aa",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Tubescroller_Theme_Remake.sid",
+      "title": "Tubescroller Theme Remake",
+      "author": "Sami Seppä (Rock) & Proton"
+    },
+    {
+      "md5": "c395f42714e85161c48a3a2116a20293",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/We_Like_to_Party.sid",
+      "title": "We Like to Party",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "fdcf824a41cc9bcc89eee9e6e957bf2f",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Winner_Takes_It_All.sid",
+      "title": "The Winner Takes It All",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "a2b48c78afb030b6b1637d64a7f3bc7c",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Live_to_Tell.sid",
+      "title": "Live to Tell",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "e7fdba19ba7bb04d917fd78a01187e93",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Lets_Dance.sid",
+      "title": "Let's Dance",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "16ad6ba36993ee001e4502f54c665f37",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Funkyhips.sid",
+      "title": "Funkyhips",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "49b7b5b8087f0a8f9e3ca66d92d38cee",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Ghostbusters.sid",
+      "title": "Ghostbusters",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "afe43658430009f35ed223161b80e0a4",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Real_Ghostbusters.sid",
+      "title": "The Real Ghostbusters",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "beed44aff4caea8b5afcd8286e7d7fb6",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Johnson_Kyle/Duck_Tales_The_Quest_for_Gold.sid",
+      "title": "Duck Tales: The Quest for Gold",
+      "author": "Kyle Johnson & Leif Marwede"
+    },
+    {
+      "md5": "86abd0d34ccf69fa5c7ff69d3ead6929",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Greg/Ducktales_remixed.sid",
+      "title": "Ducktales (remixed)",
+      "author": "Gergely Erdélyi (Greg)"
+    },
+    {
+      "md5": "e68f36543fc7f9360cf6eb0ff69f52b7",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Goto80/Italo_Megamix.sid",
+      "title": "Italo Megamix",
+      "author": "Anders Carlsson (Goto80)"
+    },
+    {
+      "md5": "49d79bb531a40b15a7c6ee9d56cf16b5",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Bayliss_Richard/Yet_Another_Airwolf_Remix.sid",
+      "title": "Yet Another Airwolf Remix",
+      "author": "Richard Bayliss"
+    },
+    {
+      "md5": "5ebcf0e99310dd245ea3d4ff9cd2d4b5",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Michael_Jackson-Thriller.sid",
+      "title": "Michael Jackson - Thriller",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "3a6b564195d4f510fe0659ee2171c728",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Danko_Tomas/Pink_Panther_Theme.sid",
+      "title": "The Pink Panther Theme",
+      "author": "Tomas Danko"
+    },
+    {
+      "md5": "ed5e0e033c9d2171e2764ca543efdf34",
+      "subtune": 1,
+      "path": "/MUSICIANS/Z/Zorro/Mission_Impossible.sid",
+      "title": "Mission Impossible",
+      "author": "Zorro"
+    },
+    {
+      "md5": "b3d434d4bc4ecf93f75c558fde6ddfe7",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Argon/Mission_Impossible.sid",
+      "title": "Mission Impossible",
+      "author": "Teemu Astikainen (Argon)"
+    },
+    {
+      "md5": "bf7b4b0dea8b6c3c1398b480fd84be80",
+      "subtune": 11,
+      "path": "/MUSICIANS/G/Grigg_Chris/California_Games.sid",
+      "title": "California Games",
+      "author": "Chris Grigg"
+    },
+    {
+      "md5": "bf7b4b0dea8b6c3c1398b480fd84be80",
+      "subtune": 8,
+      "path": "/MUSICIANS/G/Grigg_Chris/California_Games.sid",
+      "title": "California Games",
+      "author": "Chris Grigg"
+    },
+    {
+      "md5": "bf7b4b0dea8b6c3c1398b480fd84be80",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Grigg_Chris/California_Games.sid",
+      "title": "California Games",
+      "author": "Chris Grigg"
+    },
+    {
+      "md5": "95a0aa4edf71efd167b14431cf58dbbc",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Battle_without_Honor_or_Humanity.sid",
+      "title": "Battle w/o Honor or Humanity",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "997aea96f587d889cd051def2ca6904f",
+      "subtune": 1,
+      "path": "/MUSICIANS/P/Prosonix/Pedersen_Stein/Batman_Theme.sid",
+      "title": "Batman Theme",
+      "author": "Stein Pedersen"
+    },
+    {
+      "md5": "7c595d35bb4c06d9878d146ff1730206",
+      "subtune": 19,
+      "path": "/MUSICIANS/G/Galway_Martin/Yie_Ar_Kung_Fu.sid",
+      "title": "Yie Ar Kung Fu",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "fac8199a6aacf1c97b19a69bc100da31",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Laxity/TWINE_Intro.sid",
+      "title": "TWINE Intro",
+      "author": "Thomas E. Petersen (Laxity)"
+    },
+    {
+      "md5": "08f8dcbeec97ba808053ae1198374b45",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Turtle_Power.sid",
+      "title": "Turtle Power",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "28a204d71c690f04db3207ec58f10fa9",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Moughtin_Kevin/Thunderbirds.sid",
+      "title": "Thunderbirds",
+      "author": "Kevin A. Moughtin <?>"
+    },
+    {
+      "md5": "c1e80e3ed61ffd4911a5019e1bb70841",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Ferrara/Rusketusraidat_C64_edit.sid",
+      "title": "Rusketusraidat (C64 edit)",
+      "author": "Toni Cavén (Ferrara)"
+    },
+    {
+      "md5": "916000c6972f461056c8301e300094b0",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Geoff/Aiginas_Prophecy.sid",
+      "title": "Aigina's Prophecy",
+      "author": "Geoff Follin"
+    },
+    {
+      "md5": "f3ed751396046611e5ce73a710281b4f",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Daley_Thompsons_Decathlon_loader.sid",
+      "title": "Daley Thompson's Decathlon load",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "eb523c4ab8de442f4d4c94fe1d9e3d06",
+      "subtune": 26,
+      "path": "/MUSICIANS/G/Galway_Martin/Hyper_Sports.sid",
+      "title": "Hyper Sports",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "5bb1040fa4b5bc7588ad694a47c7e023",
+      "subtune": 2,
+      "path": "/MUSICIANS/0-9/20CC/van_Santen_Edwin/All_That_She_Wants.sid",
+      "title": "All That She Wants",
+      "author": "Edwin van Santen"
+    },
+    {
+      "md5": "e3ff32c594a27203042d1bfcadc673c9",
+      "subtune": 10,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Samantha_Fox_Strip_Poker.sid",
+      "title": "Samantha Fox Strip Poker",
+      "author": "Rob Hubbard (John York)"
+    },
+    {
+      "md5": "e3ff32c594a27203042d1bfcadc673c9",
+      "subtune": 9,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Samantha_Fox_Strip_Poker.sid",
+      "title": "Samantha Fox Strip Poker",
+      "author": "Rob Hubbard (John York)"
+    },
+    {
+      "md5": "246017cf101bbd189ea4e9f68f5af272",
+      "subtune": 4,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_Remix.sid",
+      "title": "Last Ninja Remix",
+      "author": "Reyn Ouwehand & Anthony Lees"
+    },
+    {
+      "md5": "1f557d333e7270cb9ec4cca1d51c9056",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Audial_Arts/Pasch_Ronny/Humanoid.sid",
+      "title": "Humanoid",
+      "author": "Ronny Pasch (Cody)"
+    },
+    {
+      "md5": "dc2869a56316116976df81cca5fc6f34",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Airwolf_2026.sid",
+      "title": "Airwolf 2026",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "d0875d0119e28c83ea4d4010e55cc701",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Connolly_Sean/Clockwork_Orange_Theme.sid",
+      "title": "Clockwork Orange Theme",
+      "author": "Sean Connolly"
+    },
+    {
+      "md5": "f48c56e3ec51e6079774c2d13883d1ba",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Connolly_Sean/CDU_Magazine_loadertune.sid",
+      "title": "CDU Magazine (loadertune)",
+      "author": "Sean Connolly"
+    },
+    {
+      "md5": "b0c5f7f8487228532d40984501c0a152",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Russian.sid",
+      "title": "Russian",
+      "author": "Antti Hannula"
+    },
+    {
+      "md5": "753b27e6a6e3f5a732e4382577886c24",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Dead_Lock_2SID.sid",
+      "title": "Dead Lock",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "0b8e96be8112c454c7a035de5cc5274f",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Eternity_2SID.sid",
+      "title": "Eternity",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "cbf90271aecad30c39f969369fd6c04c",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Domino_Dancing.sid",
+      "title": "Domino Dancing",
+      "author": "Antti Hannula (Flex)"
+    }
+  ]
+}

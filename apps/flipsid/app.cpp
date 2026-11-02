@@ -1941,6 +1941,8 @@ void App::runDebugAction()
             mainWindow_.playlistPanel().activePlaylist(), {std::strtoull(action.c_str() + 12, nullptr, 10)}};
     } else if (action == "reloadplaylists") {
         commands.reloadPlaylists = true;
+    } else if (action == "restoreplaylists") {
+        restoreBundledPlaylistsByHand();
     } else if (action == "checkplaylists") {
         checkPlaylistFiles(true); // as the window getting focus does
     } else if (action.starts_with("outside:")) {

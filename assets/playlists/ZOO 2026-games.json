@@ -1,0 +1,1442 @@
+{
+  "schema": 1,
+  "name": "ZOO 2026-games",
+  "entries": [
+    {
+      "md5": "0ea8bd0fda16f4c8f5b1450b1c33dd2d",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Gray_Matt/Tusker.sid",
+      "title": "Tusker",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "a746607d5ce470600c23e668960e1f68",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gray_Fred/Transformers.sid",
+      "title": "Transformers",
+      "author": "Fred Gray"
+    },
+    {
+      "md5": "0ea8bd0fda16f4c8f5b1450b1c33dd2d",
+      "subtune": 3,
+      "path": "/MUSICIANS/G/Gray_Matt/Tusker.sid",
+      "title": "Tusker",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "21c6f09db3a420264d70e486601e5c48",
+      "subtune": 10,
+      "path": "/MUSICIANS/Y/Yip/Scroll_Machine.sid",
+      "title": "Scroll Machine",
+      "author": "Jori Olkkonen (Yip)"
+    },
+    {
+      "md5": "eb21b936cfe2ba25a57d45781e1d253d",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Blues_Muz/Gallefoss_Glenn/Day_of_the_Tentacle_DOTT.sid",
+      "title": "Day of the Tentacle (DOTT)",
+      "author": "Glenn Rune Gallefoss"
+    },
+    {
+      "md5": "5ddad4efec2e5afe983d897cc27f51d7",
+      "subtune": 3,
+      "path": "/MUSICIANS/V/Vaca_Ramiro/Rock_n_Roll.sid",
+      "title": "Rock'n Roll",
+      "author": "Ramiro Vaca & Chris Hülsbeck"
+    },
+    {
+      "md5": "5ddad4efec2e5afe983d897cc27f51d7",
+      "subtune": 4,
+      "path": "/MUSICIANS/V/Vaca_Ramiro/Rock_n_Roll.sid",
+      "title": "Rock'n Roll",
+      "author": "Ramiro Vaca & Chris Hülsbeck"
+    },
+    {
+      "md5": "60682ef3183339e5490e6ae17e58d788",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Mikie.sid",
+      "title": "Mikie",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "ba4717f906273b1c69cd4405cd3b9bf0",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Gray_Fred/Mutants.sid",
+      "title": "Mutants",
+      "author": "Fred Gray"
+    },
+    {
+      "md5": "2bc504b167d821b675cc96092c0d8c77",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gray_Matt/Vendetta.sid",
+      "title": "Vendetta",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "5414ae8e802260d8d0ab964151e480f4",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Ghosts_n_Goblins.sid",
+      "title": "Ghosts'n Goblins",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "0c44fb2f7a8debb27bcd8e762563a3d9",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Linus/Fortress_of_Narzod.sid",
+      "title": "Fortress of Narzod",
+      "author": "Sascha Zeidler (Linus)"
+    },
+    {
+      "md5": "3b2fcd6845f8c97af4f6cf1d6381645e",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Monkey_Island-LeChuck.sid",
+      "title": "Monkey Island - LeChuck",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "058cf6ed1bb5ede5c87abae801b65f04",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/IK_plus.sid",
+      "title": "IK+",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "6d019ecba831a9f853675aac29a61c10",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",
+      "title": "Commando",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "6d019ecba831a9f853675aac29a61c10",
+      "subtune": 2,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Commando.sid",
+      "title": "Commando",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "1d46bc325e51b8cc21ec5bf4e06caecf",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Bayliss_Richard/Underwater_Theme_remix.sid",
+      "title": "Underwater Theme (remix)",
+      "author": "Richard Bayliss"
+    },
+    {
+      "md5": "8d843c1ee00c22c043e08f6efe2f1b61",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Castlevania-Beginning.sid",
+      "title": "Castlevania - Beginning",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "e1eacb77811be4a6eb3895394a106ad9",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Castlevania-Bloody_Tears.sid",
+      "title": "Castlevania - Bloody Tears",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "a92f1d2fb0831ff69f3be8c5997e2de3",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Castlevania_IV-Theme_of_Simon.sid",
+      "title": "Castlevania IV - Theme of Simon",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "58829d3ac737edccd00ec85cc149d8b9",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Chrono_Trigger-Intro.sid",
+      "title": "Chrono Trigger - Intro",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "22f8e7ec22969b1e9348956fdb7fdf2c",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Deus_Ex-Hells_Kitchen.sid",
+      "title": "Deus Ex - Hell's Kitchen",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "857355dfdb46f0d1cbcf5f3e721e0c81",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Deus_Ex-UNATCO.sid",
+      "title": "Deus Ex - UNATCO",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "c9fbba76c5dfb4235af9d1af502670a6",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/C0zmo/R-Type_Amiga_Title_Remake.sid",
+      "title": "R-Type Amiga Title Remake",
+      "author": "Markus Jentsch (c0zmo)"
+    },
+    {
+      "md5": "b7710da03e7be3a4ac11a5082745c3d6",
+      "subtune": 2,
+      "path": "/MUSICIANS/Y/Yip/Uuno_Turhapuro.sid",
+      "title": "Uuno Turhapuro",
+      "author": "Jori Olkkonen (Yip)"
+    },
+    {
+      "md5": "155476c7a77ac676d5b243e5a77b5b2e",
+      "subtune": 1,
+      "path": "/GAMES/M-R/Painterboy.sid",
+      "title": "Painterboy",
+      "author": "Jani Luomajärvi"
+    },
+    {
+      "md5": "3788e77df6e526cc44fd389d98c1d5b7",
+      "subtune": 1,
+      "path": "/GAMES/G-L/Hat_Trick.sid",
+      "title": "Hat Trick",
+      "author": "<?>"
+    },
+    {
+      "md5": "bba7b0a4ccc0d26c92df91ff588b679b",
+      "subtune": 1,
+      "path": "/MUSICIANS/E/Et1999cc/Time_Trax_Title_Screen.sid",
+      "title": "Time Trax (Title Screen)",
+      "author": "Esteban Trujillo (et1999cc)"
+    },
+    {
+      "md5": "d846ef2e50837aab3affa7d784b58796",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Daglish_Ben/Cobra.sid",
+      "title": "Cobra",
+      "author": "Ben Daglish"
+    },
+    {
+      "md5": "6b5be383e36ddea535e86b8aab96dcc1",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Agemixer/Robocop_3_remake.sid",
+      "title": "Robocop 3 remake",
+      "author": "Ari Yliaho (Agemixer)"
+    },
+    {
+      "md5": "9a463833f78035d196ba4878c5ba03ed",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Aegis/Journey_to_Silius.sid",
+      "title": "Journey to Silius",
+      "author": "Erik Ruotsalainen (Aegis)"
+    },
+    {
+      "md5": "02304a44a5cb67a4c8d0ddd3b8fee703",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Tim/Black_Lamp.sid",
+      "title": "Black Lamp",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "ac6789b30fc5ac5ebd3690907fa9f59c",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Hawkeye_2018.sid",
+      "title": "Hawkeye 2018",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "7ead5ceed41ba999adc054e6fe227496",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/DJ_Space/Contra_Jungle_Theme.sid",
+      "title": "Contra (Jungle Theme)",
+      "author": "Thanos B. (DJ Space)"
+    },
+    {
+      "md5": "66025598ac97cf3569ff4fa27f4cdf96",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Linus/Nanako_in_Classic_Japanese_Monster_Castle.sid",
+      "title": "Nanako in Classic Japanese M.C.",
+      "author": "Sascha Zeidler & Mikael Backlund"
+    },
+    {
+      "md5": "66025598ac97cf3569ff4fa27f4cdf96",
+      "subtune": 2,
+      "path": "/MUSICIANS/L/Linus/Nanako_in_Classic_Japanese_Monster_Castle.sid",
+      "title": "Nanako in Classic Japanese M.C.",
+      "author": "Sascha Zeidler & Mikael Backlund"
+    },
+    {
+      "md5": "972a63acc80359dbebe9cb7decd9db3a",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/Tel_Jeroen/Kinetix.sid",
+      "title": "Kinetix",
+      "author": "Jeroen Tel"
+    },
+    {
+      "md5": "972a63acc80359dbebe9cb7decd9db3a",
+      "subtune": 2,
+      "path": "/MUSICIANS/T/Tel_Jeroen/Kinetix.sid",
+      "title": "Kinetix",
+      "author": "Jeroen Tel"
+    },
+    {
+      "md5": "4f5f847e412bf440381a005fa08ae823",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Tim/Bionic_Commando.sid",
+      "title": "Bionic Commando",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "4f5f847e412bf440381a005fa08ae823",
+      "subtune": 5,
+      "path": "/MUSICIANS/F/Follin_Tim/Bionic_Commando.sid",
+      "title": "Bionic Commando",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "4f5f847e412bf440381a005fa08ae823",
+      "subtune": 6,
+      "path": "/MUSICIANS/F/Follin_Tim/Bionic_Commando.sid",
+      "title": "Bionic Commando",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "7be7c5afced5be3b8243da063229e25d",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Skate_or_Die_intro.sid",
+      "title": "Skate or Die (intro)",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "7803efcb5f13575a2a125bd45c5987df",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Daglish_Ben/He-Man_and_the_Masters_of_the_Universe.sid",
+      "title": "He-Man & Masters of the Universe",
+      "author": "Ben Daglish"
+    },
+    {
+      "md5": "4e3839008f18c2b5651210f07182c9ba",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Daglish_Ben/Masters_of_the_Universe.sid",
+      "title": "Masters of the Universe",
+      "author": "Ben Daglish"
+    },
+    {
+      "md5": "5d83e69bb840b7018bcdf32e9df4d6ee",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Daglish_Ben/Mickey_Mouse.sid",
+      "title": "Mickey Mouse",
+      "author": "Ben Daglish"
+    },
+    {
+      "md5": "366ce59fbdae473fa14b93384385f05f",
+      "subtune": 2,
+      "path": "/MUSICIANS/D/Daglish_Ben/Kettle.sid",
+      "title": "Kettle",
+      "author": "Ben Daglish"
+    },
+    {
+      "md5": "2f45e160dcad4942d1fc98415eb5a188",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Daglish_Ben/DeathWish_III.sid",
+      "title": "DeathWish III",
+      "author": "Ben Daglish"
+    },
+    {
+      "md5": "c3bf8bcfcdde43e0075abe6236a3d329",
+      "subtune": 1,
+      "path": "/DEMOS/S-Z/Ys_II_Opening_tune_1.sid",
+      "title": "Ys II Opening (tune 1)",
+      "author": "Aleksa Odzakovic (spaztron64)"
+    },
+    {
+      "md5": "2bc504b167d821b675cc96092c0d8c77",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Gray_Matt/Vendetta.sid",
+      "title": "Vendetta",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "34399c9f0500d53b678a996f77c50110",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dunn_David/Theatre_Europe.sid",
+      "title": "Theatre Europe",
+      "author": "David Dunn"
+    },
+    {
+      "md5": "452fb5bd46d96c8a2309e89c5dfd3137",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Huelsbeck_Chris/Great_Giana_Sisters.sid",
+      "title": "The Great Giana Sisters",
+      "author": "Chris Hülsbeck"
+    },
+    {
+      "md5": "452fb5bd46d96c8a2309e89c5dfd3137",
+      "subtune": 3,
+      "path": "/MUSICIANS/H/Huelsbeck_Chris/Great_Giana_Sisters.sid",
+      "title": "The Great Giana Sisters",
+      "author": "Chris Hülsbeck"
+    },
+    {
+      "md5": "452fb5bd46d96c8a2309e89c5dfd3137",
+      "subtune": 5,
+      "path": "/MUSICIANS/H/Huelsbeck_Chris/Great_Giana_Sisters.sid",
+      "title": "The Great Giana Sisters",
+      "author": "Chris Hülsbeck"
+    },
+    {
+      "md5": "187e4556d9fa1bdcfab91cca40156d10",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Huelsbeck_Chris/Grand_Monster_Slam.sid",
+      "title": "Grand Monster Slam",
+      "author": "Chris Hülsbeck"
+    },
+    {
+      "md5": "802e2873835b2fdd73f722b7d54738c6",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/Tel_Jeroen/Tintin_on_the_Moon.sid",
+      "title": "Tintin on the Moon",
+      "author": "Jeroen Tel"
+    },
+    {
+      "md5": "880950566cb1d615c2b1e4f637f08e72",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Huelsbeck_Chris/Jinks.sid",
+      "title": "Jinks",
+      "author": "Chris Hülsbeck"
+    },
+    {
+      "md5": "880950566cb1d615c2b1e4f637f08e72",
+      "subtune": 2,
+      "path": "/MUSICIANS/H/Huelsbeck_Chris/Jinks.sid",
+      "title": "Jinks",
+      "author": "Chris Hülsbeck"
+    },
+    {
+      "md5": "60682ef3183339e5490e6ae17e58d788",
+      "subtune": 6,
+      "path": "/MUSICIANS/G/Galway_Martin/Mikie.sid",
+      "title": "Mikie",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "60682ef3183339e5490e6ae17e58d788",
+      "subtune": 9,
+      "path": "/MUSICIANS/G/Galway_Martin/Mikie.sid",
+      "title": "Mikie",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "0ea8bd0fda16f4c8f5b1450b1c33dd2d",
+      "subtune": 4,
+      "path": "/MUSICIANS/G/Gray_Matt/Tusker.sid",
+      "title": "Tusker",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "69ecd5a4c3632079159df4205cb22055",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gray_Matt/Last_Ninja_2.sid",
+      "title": "Last Ninja 2",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "69ecd5a4c3632079159df4205cb22055",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Gray_Matt/Last_Ninja_2.sid",
+      "title": "Last Ninja 2",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "69ecd5a4c3632079159df4205cb22055",
+      "subtune": 12,
+      "path": "/MUSICIANS/G/Gray_Matt/Last_Ninja_2.sid",
+      "title": "Last Ninja 2",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "9d98c4cd33a17eb219315a34e884b5ff",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Nightshade_Intro.sid",
+      "title": "Nightshade Intro",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "3d6396bdf9e508c2084dd9e4c2105e6e",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Monkeys_in_Space_Island.sid",
+      "title": "Monkeys in Space Island",
+      "author": "Sami Seppä (Rock) & JLD"
+    },
+    {
+      "md5": "d645c11e864d304678483e64822c68b1",
+      "subtune": 1,
+      "path": "/MUSICIANS/W/Whittaker_David/Real_Ghostbusters.sid",
+      "title": "The Real Ghostbusters",
+      "author": "David Whittaker"
+    },
+    {
+      "md5": "c5210490d17542d6a47e5cad6128dcbe",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Lieblich_Russell/Ghostbusters.sid",
+      "title": "Ghostbusters",
+      "author": "Russell Lieblich"
+    },
+    {
+      "md5": "beed44aff4caea8b5afcd8286e7d7fb6",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Johnson_Kyle/Duck_Tales_The_Quest_for_Gold.sid",
+      "title": "Duck Tales: The Quest for Gold",
+      "author": "Kyle Johnson & Leif Marwede"
+    },
+    {
+      "md5": "9b3de64be5086e0ff167bd3f6108acef",
+      "subtune": 1,
+      "path": "/MUSICIANS/W/Whittaker_David/Lazy_Jones.sid",
+      "title": "Lazy Jones",
+      "author": "David Whittaker",
+      "lengthMs": 37445
+    },
+    {
+      "md5": "4f47f238f0aa9070c12291c97bd19ea3",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Mahoney/Lazy_Jones_remix.sid",
+      "title": "Lazy Jones (remix)",
+      "author": "Pex Tufvesson (Mahoney)"
+    },
+    {
+      "md5": "5b8a6dffa87dc44cd45feeac0841e902",
+      "subtune": 1,
+      "path": "/GAMES/G-L/Into_the_Eagles_Nest.sid",
+      "title": "Into the Eagle's Nest",
+      "author": "<?>"
+    },
+    {
+      "md5": "e549c80f3a9facd6ba6cf78e036e63b9",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Lagace_Ken/Airborne_Ranger.sid",
+      "title": "Airborne Ranger",
+      "author": "Ken Lagace"
+    },
+    {
+      "md5": "07948a4d8291df54c16d2e395df7ad0a",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Seven_Cities_of_Gold.sid",
+      "title": "Seven Cities of Gold",
+      "author": "Roy Glover <?>"
+    },
+    {
+      "md5": "ed5ccbb94bbb802b7d1e73c5efb10e34",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/Tel_Jeroen/Supremacy.sid",
+      "title": "Supremacy",
+      "author": "Jeroen Tel"
+    },
+    {
+      "md5": "90163e52ec876f97f900863a95dd5f23",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Strike_Fleet.sid",
+      "title": "Strike Fleet",
+      "author": "Nicolaas TenBroek"
+    },
+    {
+      "md5": "d9cfa3844ce71901c074e1d1a060732c",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Brennan_Neil/Fist_II-The_Legend_Continues.sid",
+      "title": "Fist II - The Legend Continues",
+      "author": "Neil Brennan"
+    },
+    {
+      "md5": "d9cfa3844ce71901c074e1d1a060732c",
+      "subtune": 3,
+      "path": "/MUSICIANS/B/Brennan_Neil/Fist_II-The_Legend_Continues.sid",
+      "title": "Fist II - The Legend Continues",
+      "author": "Neil Brennan"
+    },
+    {
+      "md5": "9b9819dee858de85154466b24a99e764",
+      "subtune": 3,
+      "path": "/MUSICIANS/B/Brennan_Neil/Way_of_the_Exploding_Fist.sid",
+      "title": "The Way of the Exploding Fist",
+      "author": "Neil Brennan"
+    },
+    {
+      "md5": "9b9819dee858de85154466b24a99e764",
+      "subtune": 2,
+      "path": "/MUSICIANS/B/Brennan_Neil/Way_of_the_Exploding_Fist.sid",
+      "title": "The Way of the Exploding Fist",
+      "author": "Neil Brennan"
+    },
+    {
+      "md5": "2f0e7cfbd1bebab0e2655461ecdeeb5c",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/NM156/Puzzle_Bobble.sid",
+      "title": "Puzzle Bobble",
+      "author": "NM156"
+    },
+    {
+      "md5": "2f0e7cfbd1bebab0e2655461ecdeeb5c",
+      "subtune": 9,
+      "path": "/MUSICIANS/N/NM156/Puzzle_Bobble.sid",
+      "title": "Puzzle Bobble",
+      "author": "NM156"
+    },
+    {
+      "md5": "3a878e4e18dc8c11c3e7852c0be16371",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/The_Dungeon_Master/Knight_n_Grail.sid",
+      "title": "Knight'n'Grail",
+      "author": "Hans Axelsson"
+    },
+    {
+      "md5": "560cc680de41fb9ed56727ad5889a1c6",
+      "subtune": 1,
+      "path": "/MUSICIANS/W/Warhol_Dave/Curse_of_the_Azure_Bonds.sid",
+      "title": "Curse of the Azure Bonds",
+      "author": "Dave Warhol"
+    },
+    {
+      "md5": "62f317eda85b17aff013948253ba5eab",
+      "subtune": 1,
+      "path": "/GAMES/A-F/Boulder_Dash.sid",
+      "title": "Boulder Dash",
+      "author": "Jeff Schneider <?>"
+    },
+    {
+      "md5": "0b323f4c5266675884170604699a21d3",
+      "subtune": 1,
+      "path": "/GAMES/M-R/M_U_L_E.sid",
+      "title": "M.U.L.E.",
+      "author": "Roy Glover"
+    },
+    {
+      "md5": "fa7000a894a46886639fad3f98af13bc",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Lagace_Ken/Project_Stealth_Fighter.sid",
+      "title": "Project Stealth Fighter",
+      "author": "Ken Lagace"
+    },
+    {
+      "md5": "55f8e04607231fe33570d0d22b02a011",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Fitzpatrick_John/Bruce_Lee.sid",
+      "title": "Bruce Lee",
+      "author": "John A. Fitzpatrick"
+    },
+    {
+      "md5": "b62669f0c7d94a0ba094eb7d2c2aac6b",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/Scarim_Nick/Spy_vs_Spy.sid",
+      "title": "Spy vs Spy",
+      "author": "Nick Scarim"
+    },
+    {
+      "md5": "3088d071eb54c49b3394092bc01e3211",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dunbar_Tommy/Archon.sid",
+      "title": "Archon",
+      "author": "Tommy V. Dunbar"
+    },
+    {
+      "md5": "049595d6dc96a7d3d00896e169f68b1f",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Clarke_Peter/Bubble_Bobble.sid",
+      "title": "Bubble Bobble",
+      "author": "Peter Clarke"
+    },
+    {
+      "md5": "049595d6dc96a7d3d00896e169f68b1f",
+      "subtune": 2,
+      "path": "/MUSICIANS/C/Clarke_Peter/Bubble_Bobble.sid",
+      "title": "Bubble Bobble",
+      "author": "Peter Clarke"
+    },
+    {
+      "md5": "b3f824b0948adcbf183ed3c6fcac9a71",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Zak_McKracken.sid",
+      "title": "Zak McKracken",
+      "author": "Matthew Kane"
+    },
+    {
+      "md5": "b8193eee77d0e2cffcefed735f9d9566",
+      "subtune": 9,
+      "path": "/MUSICIANS/E/Electronic_Speech_Systems/Impossible_Mission.sid",
+      "title": "Impossible Mission",
+      "author": "Electronic Speech Systems"
+    },
+    {
+      "md5": "bf7b4b0dea8b6c3c1398b480fd84be80",
+      "subtune": 11,
+      "path": "/MUSICIANS/G/Grigg_Chris/California_Games.sid",
+      "title": "California Games",
+      "author": "Chris Grigg"
+    },
+    {
+      "md5": "bf7b4b0dea8b6c3c1398b480fd84be80",
+      "subtune": 8,
+      "path": "/MUSICIANS/G/Grigg_Chris/California_Games.sid",
+      "title": "California Games",
+      "author": "Chris Grigg"
+    },
+    {
+      "md5": "bf7b4b0dea8b6c3c1398b480fd84be80",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Grigg_Chris/California_Games.sid",
+      "title": "California Games",
+      "author": "Chris Grigg"
+    },
+    {
+      "md5": "f06b5d79d10e1f5eb7a5864f2eb77e12",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/Donkey_Kong_Country-Fear_Factory.sid",
+      "title": "Donkey Kong Country-Fear Factory",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "980490fcaee897cb6e9462dfda711bcd",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Ames_John/Final_Fantasy-Battle_Theme.sid",
+      "title": "Final Fantasy - Battle Theme",
+      "author": "John Ames"
+    },
+    {
+      "md5": "aacf30dac1e26f541d953e027a9f1d64",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Batsman/Mega_Man_2-Dr_Wilys_Castle.sid",
+      "title": "Mega Man 2 - Dr. Wily's Castle",
+      "author": "Fredrik Bengtsson (Båtsman)"
+    },
+    {
+      "md5": "a8cee7334834353470a1a5fa1653cee8",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/Taylor_Andy/Double_Dragon_3.sid",
+      "title": "Double Dragon 3",
+      "author": "Andy Taylor"
+    },
+    {
+      "md5": "00a0e5ce90540ff8c66b997a7f3b0fad",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/Tonge_Paul/Saint_Dragon.sid",
+      "title": "Saint Dragon",
+      "author": "Paul Tonge"
+    },
+    {
+      "md5": "c0a19e1d5bacc158f499716ab86c61a2",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Deenen_Charles/Double_Dragon.sid",
+      "title": "Double Dragon",
+      "author": "Charles Deenen"
+    },
+    {
+      "md5": "f3feccedc99bec3e3261daf12ce1c422",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Nemesis_the_Warlock.sid",
+      "title": "Nemesis the Warlock",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "37063a23f48f6ac2e00c4ac2d609b4e3",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Fitzpatrick_John/Goonies_disk_version.sid",
+      "title": "Goonies (disk version)",
+      "author": "John A. Fitzpatrick"
+    },
+    {
+      "md5": "39524caeb8a154e020e4d57b2c3c7e49",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Speed_King.sid",
+      "title": "Speed King",
+      "author": "Mervyn J. Estcourt"
+    },
+    {
+      "md5": "160df3d32c1ecb35e3cae3c7c5b31831",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Spelunker.sid",
+      "title": "Spelunker",
+      "author": "Tim Martin <?>"
+    },
+    {
+      "md5": "c22b3b09607adf9da4bd71ecdadcc8ee",
+      "subtune": 3,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Master_of_Magic.sid",
+      "title": "The Master of Magic",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "c22b3b09607adf9da4bd71ecdadcc8ee",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Master_of_Magic.sid",
+      "title": "The Master of Magic",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "3743abb00943857ca38e9e4b063be901",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/ACE_II.sid",
+      "title": "ACE II",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "55b374a3882aaba51d23ddf30e6445f5",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Deenen_Charles/Zamzara.sid",
+      "title": "Zamzara",
+      "author": "Charles Deenen"
+    },
+    {
+      "md5": "55b374a3882aaba51d23ddf30e6445f5",
+      "subtune": 2,
+      "path": "/MUSICIANS/D/Deenen_Charles/Zamzara.sid",
+      "title": "Zamzara",
+      "author": "Charles Deenen"
+    },
+    {
+      "md5": "7c595d35bb4c06d9878d146ff1730206",
+      "subtune": 19,
+      "path": "/MUSICIANS/G/Galway_Martin/Yie_Ar_Kung_Fu.sid",
+      "title": "Yie Ar Kung Fu",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "85b465ee661ad958c85f42ca227c68ae",
+      "subtune": 1,
+      "path": "/MUSICIANS/W/Warhol_Dave/Racing_Destruction_Set.sid",
+      "title": "Racing Destruction Set",
+      "author": "Dave Warhol"
+    },
+    {
+      "md5": "c2dd92e227a0a7f0b5746901e7954144",
+      "subtune": 1,
+      "path": "/MUSICIANS/N/Nordischsound/TMNT-Intro.sid",
+      "title": "TMNT - Intro",
+      "author": "Benjamin Dibbert (Nordischsound)"
+    },
+    {
+      "md5": "2e1041ddf0779f0595fca702b0beaa4a",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Street_Sports_Basketball.sid",
+      "title": "Street Sports Basketball",
+      "author": "<?>"
+    },
+    {
+      "md5": "56ddd5fe57515d69a1d43c2ad6bc51e6",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rodger_Andrew/All-American_Basketball.sid",
+      "title": "All-American Basketball",
+      "author": "Andrew Rodger"
+    },
+    {
+      "md5": "18a857f924f7686d97b7375cedbb261b",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dunbar_Tommy/GBA_Championship_Basketball-Two_on_Two.sid",
+      "title": "GBA Champ Basketball-Two on Two",
+      "author": "Tommy V. Dunbar"
+    },
+    {
+      "md5": "fadfa8809dc8e677904d5770be8569c3",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Bogas_Ed/Law_of_the_West.sid",
+      "title": "Law of the West",
+      "author": "Ed Bogas"
+    },
+    {
+      "md5": "fadfa8809dc8e677904d5770be8569c3",
+      "subtune": 2,
+      "path": "/MUSICIANS/B/Bogas_Ed/Law_of_the_West.sid",
+      "title": "Law of the West",
+      "author": "Ed Bogas"
+    },
+    {
+      "md5": "9073056c5ef8fce5ebfa47937ab622b2",
+      "subtune": 1,
+      "path": "/GAMES/G-L/Gyruss.sid",
+      "title": "Gyruss",
+      "author": "<?>"
+    },
+    {
+      "md5": "cf482c2d8aa4910d0cdc8533a6a4e549",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dunn_Jonathan/Rambo_3.sid",
+      "title": "Rambo 3",
+      "author": "Jonathan Dunn"
+    },
+    {
+      "md5": "cf482c2d8aa4910d0cdc8533a6a4e549",
+      "subtune": 3,
+      "path": "/MUSICIANS/D/Dunn_Jonathan/Rambo_3.sid",
+      "title": "Rambo 3",
+      "author": "Jonathan Dunn"
+    },
+    {
+      "md5": "cf482c2d8aa4910d0cdc8533a6a4e549",
+      "subtune": 8,
+      "path": "/MUSICIANS/D/Dunn_Jonathan/Rambo_3.sid",
+      "title": "Rambo 3",
+      "author": "Jonathan Dunn"
+    },
+    {
+      "md5": "d32644475ada2d29c0ce141b8560421f",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Kings_of_the_Beach_intro.sid",
+      "title": "Kings of the Beach (intro)",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "39612ff55acbec048d36382faf432b94",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Wonderboy_in_Monsterland.sid",
+      "title": "Wonderboy in Monsterland",
+      "author": "James Smart"
+    },
+    {
+      "md5": "39612ff55acbec048d36382faf432b94",
+      "subtune": 3,
+      "path": "/GAMES/S-Z/Wonderboy_in_Monsterland.sid",
+      "title": "Wonderboy in Monsterland",
+      "author": "James Smart"
+    },
+    {
+      "md5": "39612ff55acbec048d36382faf432b94",
+      "subtune": 7,
+      "path": "/GAMES/S-Z/Wonderboy_in_Monsterland.sid",
+      "title": "Wonderboy in Monsterland",
+      "author": "James Smart"
+    },
+    {
+      "md5": "39612ff55acbec048d36382faf432b94",
+      "subtune": 12,
+      "path": "/GAMES/S-Z/Wonderboy_in_Monsterland.sid",
+      "title": "Wonderboy in Monsterland",
+      "author": "James Smart"
+    },
+    {
+      "md5": "3d9d29fcf771f605579bb4bc7bd2e799",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Joseph_Richard/Barbarian.sid",
+      "title": "Barbarian",
+      "author": "Richard Joseph"
+    },
+    {
+      "md5": "87612c4ba2a1c077b563d97092eb527f",
+      "subtune": 1,
+      "path": "/GAMES/A-F/Cauldron.sid",
+      "title": "Cauldron",
+      "author": "Keith Miller"
+    },
+    {
+      "md5": "ff8db638c1f6fac0654c3b0821a46e3a",
+      "subtune": 9,
+      "path": "/MUSICIANS/J/Joseph_Richard/Cauldron_II.sid",
+      "title": "Cauldron II",
+      "author": "Richard Joseph"
+    },
+    {
+      "md5": "c65d7b0d22267dc91a0e3cffca12be70",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Daglish_Ben/Firelord.sid",
+      "title": "Firelord",
+      "author": "Ben Daglish"
+    },
+    {
+      "md5": "482fafc83ea5df903b33e23f6fbd8217",
+      "subtune": 1,
+      "path": "/MUSICIANS/P/Page_Jason/Rainbow_Islands.sid",
+      "title": "Rainbow Islands",
+      "author": "Jason Page"
+    },
+    {
+      "md5": "314b676f321bc88166588e012389ab0e",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/One_on_One_Jordan_vs_Bird.sid",
+      "title": "One on One: Jordan vs Bird",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "b8ba057cfddb80312c621277fa445947",
+      "subtune": 1,
+      "path": "/GAMES/G-L/Legacy_of_the_Ancients.sid",
+      "title": "Legacy of the Ancients",
+      "author": "Johnny Klonaris"
+    },
+    {
+      "md5": "28a204d71c690f04db3207ec58f10fa9",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Moughtin_Kevin/Thunderbirds.sid",
+      "title": "Thunderbirds",
+      "author": "Kevin A. Moughtin <?>"
+    },
+    {
+      "md5": "633cd146f294c5bd834eb443e002893c",
+      "subtune": 1,
+      "path": "/GAMES/G-L/Gerry_Andersons_Thunderbirds.sid",
+      "title": "Gerry Anderson's Thunderbirds",
+      "author": "<?>"
+    },
+    {
+      "md5": "cb1bc49677129a0ffd613085ee37b034",
+      "subtune": 1,
+      "path": "/MUSICIANS/P/Page_Jason/Ivan_Ironman_Stewarts_Super_Off_Road.sid",
+      "title": "Ivan 'Ironman' S. Super Off Road",
+      "author": "Jason Page"
+    },
+    {
+      "md5": "42e5178971b61c438a90ccf933395055",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Miami_Vice.sid",
+      "title": "Miami Vice",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "42e5178971b61c438a90ccf933395055",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Galway_Martin/Miami_Vice.sid",
+      "title": "Miami Vice",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "8f8b04a2a38a1f4a6ff80ac7d26f1b2d",
+      "subtune": 1,
+      "path": "/GAMES/G-L/Lords_of_Conquest.sid",
+      "title": "Lords of Conquest",
+      "author": "Mark Sutton-Smith"
+    },
+    {
+      "md5": "b9caba47aee1461fe4ff4ee0932883de",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/MovieMovies1/Mega_Turrican-Stage_1-2.sid",
+      "title": "Mega Turrican - Stage 1-2",
+      "author": "Njål Pettersen (MovieMovies1)"
+    },
+    {
+      "md5": "684c4d73a9fd79228f2fa9fd9fc63c15",
+      "subtune": 1,
+      "path": "/MUSICIANS/W/Warhol_Dave/Ski_or_Die.sid",
+      "title": "Ski or Die",
+      "author": "Dave Warhol <?>"
+    },
+    {
+      "md5": "684c4d73a9fd79228f2fa9fd9fc63c15",
+      "subtune": 2,
+      "path": "/MUSICIANS/W/Warhol_Dave/Ski_or_Die.sid",
+      "title": "Ski or Die",
+      "author": "Dave Warhol <?>"
+    },
+    {
+      "md5": "a0f7016d4b55194e071b0aeab8048399",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dr_Piotr/Wolfenstein.sid",
+      "title": "Wolfenstein",
+      "author": "Piotr Rakint (Dr. Piotr)"
+    },
+    {
+      "md5": "219cc8121757c933b4e8a235c4983957",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Saboteur.sid",
+      "title": "Saboteur",
+      "author": "<?>"
+    },
+    {
+      "md5": "57852577a3990cb26638c23be95d2154",
+      "subtune": 1,
+      "path": "/MUSICIANS/V/Vieira_Bob/Super_Cycle.sid",
+      "title": "Super Cycle",
+      "author": "Bob Vieira"
+    },
+    {
+      "md5": "ed255a347822244770badf17c8c0c98a",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Rasputin.sid",
+      "title": "Rasputin",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "2eb14966772b35d7a07d26bbdc40558d",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Joseph_Richard/Sacred_Armour_of_Antiriad.sid",
+      "title": "Sacred Armour of Antiriad",
+      "author": "Richard Joseph"
+    },
+    {
+      "md5": "94320fb7692519cd9d77db9f66c3b0ea",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Clarke_Peter/Head_Over_Heels.sid",
+      "title": "Head Over Heels",
+      "author": "Peter Clarke"
+    },
+    {
+      "md5": "6301ce1f8314cf20cc264f32f72816e0",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Crazy_Comets.sid",
+      "title": "Crazy Comets",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "863ea540b2c4541f3197e28ee8c7e0cd",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Mega_Apocalypse.sid",
+      "title": "Mega Apocalypse",
+      "author": "Rob Hubbard & Simon Nicol"
+    },
+    {
+      "md5": "b4a0ccfa6216b398047e4236affc587f",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Butler_Paul/Train-Escape_to_Normandy.sid",
+      "title": "The Train - Escape to Normandy",
+      "author": "Paul Butler"
+    },
+    {
+      "md5": "148d6641688e47ae855ecfc415eb7504",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Bogas_Ed/Steel_Thunder.sid",
+      "title": "Steel Thunder",
+      "author": "Ed Bogas"
+    },
+    {
+      "md5": "277410e3db3eadf24eea3a88ec381f14",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Brimble_Allister/Rampart.sid",
+      "title": "Rampart",
+      "author": "Allister Brimble"
+    },
+    {
+      "md5": "277410e3db3eadf24eea3a88ec381f14",
+      "subtune": 20,
+      "path": "/MUSICIANS/B/Brimble_Allister/Rampart.sid",
+      "title": "Rampart",
+      "author": "Allister Brimble"
+    },
+    {
+      "md5": "b30cc9929c673cb451dc4b4812121cfb",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Tim/Gauntlet_III.sid",
+      "title": "Gauntlet III",
+      "author": "Tim & Geoff Follin"
+    },
+    {
+      "md5": "87e0a687004730aaf3d2e6f0d450dec7",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Tim/Ghouls_n_Ghosts.sid",
+      "title": "Ghouls 'n' Ghosts",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "87e0a687004730aaf3d2e6f0d450dec7",
+      "subtune": 2,
+      "path": "/MUSICIANS/F/Follin_Tim/Ghouls_n_Ghosts.sid",
+      "title": "Ghouls 'n' Ghosts",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "87e0a687004730aaf3d2e6f0d450dec7",
+      "subtune": 6,
+      "path": "/MUSICIANS/F/Follin_Tim/Ghouls_n_Ghosts.sid",
+      "title": "Ghouls 'n' Ghosts",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "87e0a687004730aaf3d2e6f0d450dec7",
+      "subtune": 7,
+      "path": "/MUSICIANS/F/Follin_Tim/Ghouls_n_Ghosts.sid",
+      "title": "Ghouls 'n' Ghosts",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "87e0a687004730aaf3d2e6f0d450dec7",
+      "subtune": 8,
+      "path": "/MUSICIANS/F/Follin_Tim/Ghouls_n_Ghosts.sid",
+      "title": "Ghouls 'n' Ghosts",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "87e0a687004730aaf3d2e6f0d450dec7",
+      "subtune": 9,
+      "path": "/MUSICIANS/F/Follin_Tim/Ghouls_n_Ghosts.sid",
+      "title": "Ghouls 'n' Ghosts",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "e8b714cb103beb9d2f430f1e0038eb09",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Geoff/Solar_Jetman.sid",
+      "title": "Solar Jetman",
+      "author": "Geoff Follin"
+    },
+    {
+      "md5": "e82b28580ac33e9e5ff4d0abf80bab1e",
+      "subtune": 4,
+      "path": "/MUSICIANS/F/Follin_Tim/Bodyslam.sid",
+      "title": "Bodyslam",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "e82b28580ac33e9e5ff4d0abf80bab1e",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Tim/Bodyslam.sid",
+      "title": "Bodyslam",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "38e7b7c24d159e64ecd5bca00d756897",
+      "subtune": 11,
+      "path": "/MUSICIANS/F/Follin_Tim/Qix.sid",
+      "title": "Qix",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "754ec8260a721f82a70cd373523f5c29",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Tim/Magic_Johnsons_Basketball.sid",
+      "title": "Magic Johnson's Basketball",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "916000c6972f461056c8301e300094b0",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Geoff/Aiginas_Prophecy.sid",
+      "title": "Aigina's Prophecy",
+      "author": "Geoff Follin"
+    },
+    {
+      "md5": "916000c6972f461056c8301e300094b0",
+      "subtune": 3,
+      "path": "/MUSICIANS/F/Follin_Geoff/Aiginas_Prophecy.sid",
+      "title": "Aigina's Prophecy",
+      "author": "Geoff Follin"
+    },
+    {
+      "md5": "76d18ca5404da004b8729b06fb706cea",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Galway_Martin/Green_Beret.sid",
+      "title": "Green Beret",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "76d18ca5404da004b8729b06fb706cea",
+      "subtune": 3,
+      "path": "/MUSICIANS/G/Galway_Martin/Green_Beret.sid",
+      "title": "Green Beret",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "76d18ca5404da004b8729b06fb706cea",
+      "subtune": 10,
+      "path": "/MUSICIANS/G/Galway_Martin/Green_Beret.sid",
+      "title": "Green Beret",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "f3ed751396046611e5ce73a710281b4f",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Daley_Thompsons_Decathlon_loader.sid",
+      "title": "Daley Thompson's Decathlon load",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "73c90219d04f2fd41f830e4842433d04",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Game_Over.sid",
+      "title": "Game Over",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "aba7af02428d71b993781537ed2f9f23",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Ocean_Loader_2.sid",
+      "title": "Ocean Loader 2",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "b100f65c7bc89a2186d4ea6fb5d7695f",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Galway_Martin/Rastan.sid",
+      "title": "Rastan",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "f95a84bd04dc3d16d620e680bc116861",
+      "subtune": 8,
+      "path": "/MUSICIANS/G/Galway_Martin/Terra_Cresta.sid",
+      "title": "Terra Cresta",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "017e3b4b60780bc3e5726cf0fdab8e15",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Comic_Bakery.sid",
+      "title": "Comic Bakery",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "a08d5643f6656285493b58f6cc32befc",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Combat_School.sid",
+      "title": "Combat School",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "0e824520b43377104168bbfdabe93ed9",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Parallax.sid",
+      "title": "Parallax",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "0e824520b43377104168bbfdabe93ed9",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Galway_Martin/Parallax.sid",
+      "title": "Parallax",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "eb523c4ab8de442f4d4c94fe1d9e3d06",
+      "subtune": 26,
+      "path": "/MUSICIANS/G/Galway_Martin/Hyper_Sports.sid",
+      "title": "Hyper Sports",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "404843568aef98b7d4d0397a0d41691e",
+      "subtune": 1,
+      "path": "/GAMES/S-Z/Track_and_Field_1987.sid",
+      "title": "Track & Field",
+      "author": "<?>"
+    },
+    {
+      "md5": "e085bab1012edf63da61ebe0764eb6a7",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gray_Matt/Fruit_Machine_Simulator.sid",
+      "title": "Fruit Machine Simulator",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "b6976e76db80c22c3f8a87f5138010ce",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Athena.sid",
+      "title": "Athena",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "b6976e76db80c22c3f8a87f5138010ce",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Galway_Martin/Athena.sid",
+      "title": "Athena",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "b6976e76db80c22c3f8a87f5138010ce",
+      "subtune": 4,
+      "path": "/MUSICIANS/G/Galway_Martin/Athena.sid",
+      "title": "Athena",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "e3ff32c594a27203042d1bfcadc673c9",
+      "subtune": 10,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Samantha_Fox_Strip_Poker.sid",
+      "title": "Samantha Fox Strip Poker",
+      "author": "Rob Hubbard (John York)"
+    },
+    {
+      "md5": "e3ff32c594a27203042d1bfcadc673c9",
+      "subtune": 9,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Samantha_Fox_Strip_Poker.sid",
+      "title": "Samantha Fox Strip Poker",
+      "author": "Rob Hubbard (John York)"
+    },
+    {
+      "md5": "79a51dafc38b0f55a98a4fb55eb663ae",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rowlands_Steve/Retrograde.sid",
+      "title": "Retrograde",
+      "author": "Steve Rowlands"
+    },
+    {
+      "md5": "79a51dafc38b0f55a98a4fb55eb663ae",
+      "subtune": 4,
+      "path": "/MUSICIANS/R/Rowlands_Steve/Retrograde.sid",
+      "title": "Retrograde",
+      "author": "Steve Rowlands"
+    },
+    {
+      "md5": "5d2577e6b167052e9da60c47ad3043d5",
+      "subtune": 1,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Arena.sid",
+      "title": "Arena",
+      "author": "Reyn Ouwehand"
+    },
+    {
+      "md5": "5d2577e6b167052e9da60c47ad3043d5",
+      "subtune": 2,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Arena.sid",
+      "title": "Arena",
+      "author": "Reyn Ouwehand"
+    },
+    {
+      "md5": "246017cf101bbd189ea4e9f68f5af272",
+      "subtune": 3,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_Remix.sid",
+      "title": "Last Ninja Remix",
+      "author": "Reyn Ouwehand & Anthony Lees"
+    },
+    {
+      "md5": "246017cf101bbd189ea4e9f68f5af272",
+      "subtune": 2,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_Remix.sid",
+      "title": "Last Ninja Remix",
+      "author": "Reyn Ouwehand & Anthony Lees"
+    },
+    {
+      "md5": "e7c2ee739008d3d035a20d39ceefd115",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Knucklebusters.sid",
+      "title": "Knucklebusters",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "eeb1bf652061865c43169013bed66cd0",
+      "subtune": 3,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_3.sid",
+      "title": "Last Ninja 3",
+      "author": "Reyn Ouwehand"
+    },
+    {
+      "md5": "eeb1bf652061865c43169013bed66cd0",
+      "subtune": 6,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_3.sid",
+      "title": "Last Ninja 3",
+      "author": "Reyn Ouwehand"
+    },
+    {
+      "md5": "eeb1bf652061865c43169013bed66cd0",
+      "subtune": 5,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_3.sid",
+      "title": "Last Ninja 3",
+      "author": "Reyn Ouwehand"
+    },
+    {
+      "md5": "eeb1bf652061865c43169013bed66cd0",
+      "subtune": 7,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_3.sid",
+      "title": "Last Ninja 3",
+      "author": "Reyn Ouwehand"
+    },
+    {
+      "md5": "eeb1bf652061865c43169013bed66cd0",
+      "subtune": 8,
+      "path": "/MUSICIANS/O/Ouwehand_Reyn/Last_Ninja_3.sid",
+      "title": "Last Ninja 3",
+      "author": "Reyn Ouwehand"
+    },
+    {
+      "md5": "f95a84bd04dc3d16d620e680bc116861",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Terra_Cresta.sid",
+      "title": "Terra Cresta",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "83b4bb570fb478189fb4e27b8acf236d",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/DJ_Space/DooM_Medley.sid",
+      "title": "DooM Medley",
+      "author": "Thanos B. (DJ Space)"
+    },
+    {
+      "md5": "ba4717f906273b1c69cd4405cd3b9bf0",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gray_Fred/Mutants.sid",
+      "title": "Mutants",
+      "author": "Fred Gray"
+    }
+  ]
+}

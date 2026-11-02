@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "name": "Sound Test SIDs",
+  "entries": [
+    {
+      "md5": "572cd54a4de62c9347fef4815c957a1e",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dobek_Eric/Roland_Rats_Race.sid",
+      "title": "Roland Rat's Race",
+      "author": "Eric Dobek"
+    },
+    {
+      "md5": "ba4717f906273b1c69cd4405cd3b9bf0",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gray_Fred/Mutants.sid",
+      "title": "Mutants",
+      "author": "Fred Gray"
+    },
+    {
+      "md5": "ba4717f906273b1c69cd4405cd3b9bf0",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Gray_Fred/Mutants.sid",
+      "title": "Mutants",
+      "author": "Fred Gray"
+    },
+    {
+      "md5": "02304a44a5cb67a4c8d0ddd3b8fee703",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Follin_Tim/Black_Lamp.sid",
+      "title": "Black Lamp",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "0c44fb2f7a8debb27bcd8e762563a3d9",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Linus/Fortress_of_Narzod.sid",
+      "title": "Fortress of Narzod",
+      "author": "Sascha Zeidler (Linus)"
+    },
+    {
+      "md5": "6b5be383e36ddea535e86b8aab96dcc1",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Agemixer/Robocop_3_remake.sid",
+      "title": "Robocop 3 remake",
+      "author": "Ari Yliaho (Agemixer)"
+    },
+    {
+      "md5": "66025598ac97cf3569ff4fa27f4cdf96",
+      "subtune": 2,
+      "path": "/MUSICIANS/L/Linus/Nanako_in_Classic_Japanese_Monster_Castle.sid",
+      "title": "Nanako in Classic Japanese M.C.",
+      "author": "Sascha Zeidler & Mikael Backlund"
+    },
+    {
+      "md5": "972a63acc80359dbebe9cb7decd9db3a",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/Tel_Jeroen/Kinetix.sid",
+      "title": "Kinetix",
+      "author": "Jeroen Tel"
+    },
+    {
+      "md5": "e47896e985a02822606d737161df7028",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Jeff/Anal_ogue.sid",
+      "title": "Anal'ogue",
+      "author": "Søren Lund (Jeff)"
+    },
+    {
+      "md5": "abf805df98503d99c5c6ff90706c7b74",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Mitch_and_Dane/In_Velvet.sid",
+      "title": "In Velvet",
+      "author": "Mitch & Dane"
+    },
+    {
+      "md5": "c74e0f77bf5b890d3cf8b1242c036e86",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Mitch_and_Dane/Gloria.sid",
+      "title": "Gloria",
+      "author": "Mitch & Dane"
+    },
+    {
+      "md5": "4f5f847e412bf440381a005fa08ae823",
+      "subtune": 6,
+      "path": "/MUSICIANS/F/Follin_Tim/Bionic_Commando.sid",
+      "title": "Bionic Commando",
+      "author": "Tim Follin"
+    },
+    {
+      "md5": "7be7c5afced5be3b8243da063229e25d",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Skate_or_Die_intro.sid",
+      "title": "Skate or Die (intro)",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "2bc504b167d821b675cc96092c0d8c77",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Gray_Matt/Vendetta.sid",
+      "title": "Vendetta",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "34399c9f0500d53b678a996f77c50110",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dunn_David/Theatre_Europe.sid",
+      "title": "Theatre Europe",
+      "author": "David Dunn"
+    },
+    {
+      "md5": "92d23bf8d5502470717f628949699663",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Jeff/Cyberworld.sid",
+      "title": "Cyberworld",
+      "author": "Søren Lund (Jeff)"
+    },
+    {
+      "md5": "187e4556d9fa1bdcfab91cca40156d10",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Huelsbeck_Chris/Grand_Monster_Slam.sid",
+      "title": "Grand Monster Slam",
+      "author": "Chris Hülsbeck"
+    }
+  ]
+}

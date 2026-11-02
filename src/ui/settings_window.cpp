@@ -415,6 +415,13 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         }
         ImGui::SetItemTooltip("Files and folders dropped on the window go to the end of the "
                               "playlist; this plays the first of them too.");
+        if (ImGui::Button("Restore Stock Playlists")) {
+            edits.restorePlaylists = true;
+        }
+        ImGui::SetItemTooltip("The playlists that come with flipSID (Epic C64 SID Collection, "
+                              "Sound Test SIDs, the ZOO 2026 ones and 10 Years HVSC): one that's "
+                              "gone is made again, and songs taken out of one go back at its end. "
+                              "Songs you added stay, and none are there twice.");
         endPage();
     }
 

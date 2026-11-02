@@ -51,6 +51,7 @@ struct SettingsEdits {
     std::optional<Settings> settings;    // the settings as changed: apply and save them
     std::optional<SettingsPath> browse;  // show the picker for this path
     bool openHvsc = false;               // show the HVSC window (the HVSC line's button)
+    bool restorePlaylists = false;       // add the stock playlists' songs back
 };
 
 class SettingsWindow {

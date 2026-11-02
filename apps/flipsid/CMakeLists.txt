@@ -140,4 +140,22 @@ flipsid_embed_files(flipsid
         defaultBanner=${PROJECT_SOURCE_DIR}/assets/banner/flipsid-128.png
 )
 
+# The playlists a new settings folder starts with (DESIGN §4.4), copied there on the first
+# run; HVSC tunes only. About 185 KB.
+set(playlistDir "${PROJECT_SOURCE_DIR}/assets/playlists")
+flipsid_embed_files(flipsid
+    NAMESPACE flipsid::embedded
+    HEADER flipsid/bundled_playlists.h
+    FILES
+        "playlistEpic=${playlistDir}/Epic C64 SID Collection.json"
+        "playlistSoundTest=${playlistDir}/Sound Test SIDs.json"
+        "playlistZoo2Sid=${playlistDir}/ZOO 2026-2SID.json"
+        "playlistZooBangers=${playlistDir}/ZOO 2026-bangers.json"
+        "playlistZooChill=${playlistDir}/ZOO 2026-chill.json"
+        "playlistZooCovers=${playlistDir}/ZOO 2026-covers.json"
+        "playlistZooGames=${playlistDir}/ZOO 2026-games.json"
+        "playlistZooGrue=${playlistDir}/ZOO 2026-grue.json"
+        "playlist10YearsHvsc=${playlistDir}/10 Years HVSC.json"
+)
+
 flipsid_configure_app(flipsid)

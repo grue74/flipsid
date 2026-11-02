@@ -1,0 +1,461 @@
+{
+  "schema": 1,
+  "name": "ZOO 2026-bangers",
+  "entries": [
+    {
+      "md5": "0c44fb2f7a8debb27bcd8e762563a3d9",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Linus/Fortress_of_Narzod.sid",
+      "title": "Fortress of Narzod",
+      "author": "Sascha Zeidler (Linus)"
+    },
+    {
+      "md5": "c6f7e1d0a883eb5331e9f80b5d9c578e",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Blues_Muz/Gallefoss_Glenn/Product.sid",
+      "title": "The Product",
+      "author": "Glenn Rune Gallefoss"
+    },
+    {
+      "md5": "927db254f6c212b2187a14a9d2f93578",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Aomeba/This_is_Spedecore.sid",
+      "title": "This is Spedecore",
+      "author": "Jaakko Viitalähde (Aomeba)"
+    },
+    {
+      "md5": "6b5be383e36ddea535e86b8aab96dcc1",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Agemixer/Robocop_3_remake.sid",
+      "title": "Robocop 3 remake",
+      "author": "Ari Yliaho (Agemixer)"
+    },
+    {
+      "md5": "b1020d82c2498002a74afd64fecb78ae",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Space_Debris.sid",
+      "title": "Space Debris",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "a954bfc8adb2107292852e48ed061318",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Behdad_Arman/Electric_Jesus.sid",
+      "title": "Electric Jesus",
+      "author": "Arman Behdad (Intensity)"
+    },
+    {
+      "md5": "31518fbd23ba29bea181e5827fb5eeaa",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Fanta/Fanta_in_Space.sid",
+      "title": "Fanta in Space",
+      "author": "Alexander Rotzsch (Fanta)"
+    },
+    {
+      "md5": "85f2724f76074bde0469f106381c5e67",
+      "subtune": 1,
+      "path": "/DEMOS/0-9/1982_Senioridevaaja.sid",
+      "title": "1982",
+      "author": "Senioridevaaja"
+    },
+    {
+      "md5": "cd581f70bbf16da533d45d6caca4df9b",
+      "subtune": 1,
+      "path": "/DEMOS/0-9/83.sid",
+      "title": "83",
+      "author": "Øyvind P. Noste (Zixaq)"
+    },
+    {
+      "md5": "2632d0479439e356e815c67dd9a05acf",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/Agemixer/Freestyler.sid",
+      "title": "Freestyler",
+      "author": "Ari Yliaho (Agemixer)"
+    },
+    {
+      "md5": "ac6789b30fc5ac5ebd3690907fa9f59c",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Hawkeye_2018.sid",
+      "title": "Hawkeye 2018",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "66025598ac97cf3569ff4fa27f4cdf96",
+      "subtune": 2,
+      "path": "/MUSICIANS/L/Linus/Nanako_in_Classic_Japanese_Monster_Castle.sid",
+      "title": "Nanako in Classic Japanese M.C.",
+      "author": "Sascha Zeidler & Mikael Backlund"
+    },
+    {
+      "md5": "66025598ac97cf3569ff4fa27f4cdf96",
+      "subtune": 3,
+      "path": "/MUSICIANS/L/Linus/Nanako_in_Classic_Japanese_Monster_Castle.sid",
+      "title": "Nanako in Classic Japanese M.C.",
+      "author": "Sascha Zeidler & Mikael Backlund"
+    },
+    {
+      "md5": "e47896e985a02822606d737161df7028",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Jeff/Anal_ogue.sid",
+      "title": "Anal'ogue",
+      "author": "Søren Lund (Jeff)"
+    },
+    {
+      "md5": "c74e0f77bf5b890d3cf8b1242c036e86",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Mitch_and_Dane/Gloria.sid",
+      "title": "Gloria",
+      "author": "Mitch & Dane"
+    },
+    {
+      "md5": "37894817fa201d0371228f4d5003f002",
+      "subtune": 1,
+      "path": "/MUSICIANS/L/Linus/Cauldron_II_Remix.sid",
+      "title": "Cauldron II Remix",
+      "author": "Sascha Zeidler (Linus)"
+    },
+    {
+      "md5": "2a2a5d769b32e1588745b27d0366bcce",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Jeff/Commodore_64.sid",
+      "title": "Commodore 64",
+      "author": "Søren Lund (Jeff)"
+    },
+    {
+      "md5": "cd84bc637a8be5c7e42caf28cdd36380",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Crowley_Owen/Smo0oth_Crimin4l.sid",
+      "title": "Smo0oth Crimin4l",
+      "author": "Owen Crowley (CRD)"
+    },
+    {
+      "md5": "e662691e5563b40acbed63fef1068ed1",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Crowley_Owen/Danger_Zone.sid",
+      "title": "Danger Zone",
+      "author": "Owen Crowley (Conrad)"
+    },
+    {
+      "md5": "b8e0d08ca2fcc55f367201eda975b4d7",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Crowley_Owen/242.sid",
+      "title": "242",
+      "author": "Owen Crowley (Conrad)"
+    },
+    {
+      "md5": "2ded27e39a00427484bc1ead93ef5f23",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Last_Night.sid",
+      "title": "Last Night",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "601ad53f3a17999ca29735bb514a69e4",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Zoo_Makiaksi.sid",
+      "title": "ZOO Makiaksi",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "06e4b4179c1ec395819368a7de7f7835",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Britelite/Starfall.sid",
+      "title": "Starfall",
+      "author": "Peter Halin (Brite-Lite)"
+    },
+    {
+      "md5": "3347bd2a2bd1b0ffe5533697d31efffc",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Starfall_Remix.sid",
+      "title": "Starfall Remix",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "4d9dd242cdd59857aacaa545a27f4199",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Rainy_Day.sid",
+      "title": "Rainy Day",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "ecd8a7f5c4f22700f0b0f3391976fe5c",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Massive_Wormhole.sid",
+      "title": "Massive Wormhole",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "7aa470166497f189ab7780d82cd5dcf2",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Lollipop.sid",
+      "title": "Lollipop",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "cecc60f2ae87236ad5b47990b1817e65",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Draxmaniac.sid",
+      "title": "Draxmaniac!",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "d03b02cf09ec9fd4274f3fc8040472ba",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Demo_Tune_10.sid",
+      "title": "Demo Tune 10",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "078846e1e5a18096f08c9ccbb64e8b17",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/D_Y_S_P_I_D_C_E_part_2.sid",
+      "title": "D.Y.S.P.I.D.C.E. (part 2)",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "7c65a8cdf431ee594eae26b152b2cb42",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Adios_Arpeggios.sid",
+      "title": "Adios Arpeggios",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "3189e8d02b99f3e1b33569d837d4ad7c",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Ruuvari/Boom_Boom.sid",
+      "title": "Boom Boom",
+      "author": "Mikko Immonen (ruuvari)"
+    },
+    {
+      "md5": "09ee8c734e4a2378dc453ccc15838192",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Ruuvari/Kymmene.sid",
+      "title": "Kymmene",
+      "author": "Mikko Immonen (ruuvari)"
+    },
+    {
+      "md5": "dc25be1ebd68a0bf13f17c73f46387f2",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Ruuvari/Problem.sid",
+      "title": "Problem",
+      "author": "Mikko Immonen (ruuvari)"
+    },
+    {
+      "md5": "4332958b616dc5f0636ede37031235fe",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Crowley_Owen/Intrinsic_v2.sid",
+      "title": "Intrinsic (v2)",
+      "author": "Owen Crowley (Conrad)"
+    },
+    {
+      "md5": "b074ad8dd12c18a3e0965700f3886e40",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/TBB/Orivesi.sid",
+      "title": "Orivesi",
+      "author": "Tero Hilpinen (TBB)"
+    },
+    {
+      "md5": "16ec3542949cea7ac58b04325c650020",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/TBB/Viidakko.sid",
+      "title": "Viidakko",
+      "author": "Tero Hilpinen (TBB)"
+    },
+    {
+      "md5": "3672943fe0281878442f64304a58e76a",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/Shogoon/Love_tune_2.sid",
+      "title": "Love (tune 2)",
+      "author": "Wojciech Radziejewski (Shogoon)"
+    },
+    {
+      "md5": "c1e80e3ed61ffd4911a5019e1bb70841",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Ferrara/Rusketusraidat_C64_edit.sid",
+      "title": "Rusketusraidat (C64 edit)",
+      "author": "Toni Cavén (Ferrara)"
+    },
+    {
+      "md5": "76d18ca5404da004b8729b06fb706cea",
+      "subtune": 10,
+      "path": "/MUSICIANS/G/Galway_Martin/Green_Beret.sid",
+      "title": "Green Beret",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "aba7af02428d71b993781537ed2f9f23",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Ocean_Loader_2.sid",
+      "title": "Ocean Loader 2",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "7e38fa2b16b840dfbf7529db4be4b0c4",
+      "subtune": 1,
+      "path": "/MUSICIANS/0-9/20CC/van_Santen_Edwin/Enigma_Intro_Tune.sid",
+      "title": "Enigma Intro Tune",
+      "author": "Edwin van Santen"
+    },
+    {
+      "md5": "7d04245e3e8af7346a99bd1e642218f0",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Ferrara/Way_of_the_Exploding_Wrist.sid",
+      "title": "Way of the Exploding Wrist",
+      "author": "Toni Cavén (Ferrara)"
+    },
+    {
+      "md5": "906a2cf2fd0eb83b998ba923618a87f3",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Codehead/Jokela_3.sid",
+      "title": "Jokela 3",
+      "author": "Samuli Piela (Codehead)"
+    },
+    {
+      "md5": "1dc044c69453ff7da9b0a8811d53c030",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Codehead/Uraputki.sid",
+      "title": "Uraputki",
+      "author": "Samuli Piela (Codehead)"
+    },
+    {
+      "md5": "871bb4600a0a65af74c7e09a6de4e539",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Codehead/Jari_Tyyli_Theme.sid",
+      "title": "Jari Tyyli Theme",
+      "author": "Samuli Piela (Codehead)"
+    },
+    {
+      "md5": "30b54df0bf18c4b90ece5ed481d9d47c",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Blues_Muz/Gallefoss_Glenn/A_Look_to_the_East.sid",
+      "title": "A Look to the East",
+      "author": "Glenn Rune Gallefoss"
+    },
+    {
+      "md5": "9c58f916fd78a61c6039962789062cee",
+      "subtune": 1,
+      "path": "/DEMOS/M-R/Outerversal_2SID.sid",
+      "title": "Outerversal",
+      "author": "Abyxus"
+    },
+    {
+      "md5": "4c552567402c89c3a21a4039934f0b7a",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Mike/Enigma.sid",
+      "title": "Enigma",
+      "author": "Michael Vandenberg (MB 7447)"
+    },
+    {
+      "md5": "4830d74f9daa063432d53e72d9ad806a",
+      "subtune": 1,
+      "path": "/MUSICIANS/V/Voois_Vincent/Enigma.sid",
+      "title": "Enigma",
+      "author": "Vincent Voois"
+    },
+    {
+      "md5": "a51d3b472669387821a79fa7c251cc69",
+      "subtune": 1,
+      "path": "/MUSICIANS/A/A-Man/Cyberware.sid",
+      "title": "Cyberware",
+      "author": "Steven Diemer (A-Man)"
+    },
+    {
+      "md5": "22ea67a73b01ad6519fdd496fd1cbad5",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/SounDemoN/Bojojoing.sid",
+      "title": "Bojojoing",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "22ea67a73b01ad6519fdd496fd1cbad5",
+      "subtune": 2,
+      "path": "/MUSICIANS/S/SounDemoN/Bojojoing.sid",
+      "title": "Bojojoing",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "6ee64415876acd3c32b04e1565e2cf5b",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/Sequencer/Hypershitfunk.sid",
+      "title": "Hypershitfunk",
+      "author": "Neil Voss (Sequencer)"
+    },
+    {
+      "md5": "2a91f148814ba54479eeb8f92d4abbc3",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Britelite/Summerhit_of_2006.sid",
+      "title": "Summerhit of 2006",
+      "author": "Peter Halin (Britelite)"
+    },
+    {
+      "md5": "b0c5f7f8487228532d40984501c0a152",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Russian.sid",
+      "title": "Russian",
+      "author": "Antti Hannula"
+    },
+    {
+      "md5": "522335f263f08f3a65b105bb8e25522b",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Pilgrimage_to_Paradise.sid",
+      "title": "Pilgrimage to Paradise",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "ca6a031d2c8496e0849e7eb23884e2d4",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Axiom_of_Choice.sid",
+      "title": "Axiom of Choice",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "9985014ec40776cb198a76c9edca4c2b",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Brutopian_Schlager.sid",
+      "title": "Brutopian Schlager",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "0140669c9a462a150c53a006aa665f20",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Neon.sid",
+      "title": "Neon",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "8bf21074bfaba5716c9893d5a4cdfc2d",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Lundia.sid",
+      "title": "Lundia",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "9367642b58dca7837829dabe6add6e92",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Hypnopompa.sid",
+      "title": "Hypnopompa",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "8db0c5021cd0c8f02e0f823023b6bedc",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Janne/Cakewalk.sid",
+      "title": "Cakewalk",
+      "author": "Janne Hannula (Jangler)"
+    },
+    {
+      "md5": "86284065fe900d07a65ea1bd1d6d0b11",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Janne/Futurology.sid",
+      "title": "Futurology",
+      "author": "Janne Hannula (Jangler)"
+    },
+    {
+      "md5": "9139a8ef85a8ea12e342ec91a7b3f2d8",
+      "subtune": 1,
+      "path": "/MUSICIANS/C/Cycleburner/Youthquake_part_2.sid",
+      "title": "Youthquake (part 2)",
+      "author": "Even Scharning (Cycleburner)"
+    }
+  ]
+}

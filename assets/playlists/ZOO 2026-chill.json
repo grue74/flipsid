@@ -1,0 +1,258 @@
+{
+  "schema": 1,
+  "name": "ZOO 2026-chill",
+  "entries": [
+    {
+      "md5": "0ea8bd0fda16f4c8f5b1450b1c33dd2d",
+      "subtune": 2,
+      "path": "/MUSICIANS/G/Gray_Matt/Tusker.sid",
+      "title": "Tusker",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "a746607d5ce470600c23e668960e1f68",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gray_Fred/Transformers.sid",
+      "title": "Transformers",
+      "author": "Fred Gray"
+    },
+    {
+      "md5": "0ea8bd0fda16f4c8f5b1450b1c33dd2d",
+      "subtune": 3,
+      "path": "/MUSICIANS/G/Gray_Matt/Tusker.sid",
+      "title": "Tusker",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "21c6f09db3a420264d70e486601e5c48",
+      "subtune": 10,
+      "path": "/MUSICIANS/Y/Yip/Scroll_Machine.sid",
+      "title": "Scroll Machine",
+      "author": "Jori Olkkonen (Yip)"
+    },
+    {
+      "md5": "1d46bc325e51b8cc21ec5bf4e06caecf",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Bayliss_Richard/Underwater_Theme_remix.sid",
+      "title": "Underwater Theme (remix)",
+      "author": "Richard Bayliss"
+    },
+    {
+      "md5": "2bc504b167d821b675cc96092c0d8c77",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Gray_Matt/Vendetta.sid",
+      "title": "Vendetta",
+      "author": "Matt Gray"
+    },
+    {
+      "md5": "d846ef2e50837aab3affa7d784b58796",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Daglish_Ben/Cobra.sid",
+      "title": "Cobra",
+      "author": "Ben Daglish"
+    },
+    {
+      "md5": "b1020d82c2498002a74afd64fecb78ae",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Space_Debris.sid",
+      "title": "Space Debris",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "31518fbd23ba29bea181e5827fb5eeaa",
+      "subtune": 1,
+      "path": "/MUSICIANS/F/Fanta/Fanta_in_Space.sid",
+      "title": "Fanta in Space",
+      "author": "Alexander Rotzsch (Fanta)"
+    },
+    {
+      "md5": "abf805df98503d99c5c6ff90706c7b74",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Mitch_and_Dane/In_Velvet.sid",
+      "title": "In Velvet",
+      "author": "Mitch & Dane"
+    },
+    {
+      "md5": "2a2a5d769b32e1588745b27d0366bcce",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Jeff/Commodore_64.sid",
+      "title": "Commodore 64",
+      "author": "Søren Lund (Jeff)"
+    },
+    {
+      "md5": "e498918a2b525f2a3ba976ce85de2100",
+      "subtune": 1,
+      "path": "/GAMES/A-F/Alone_and_Dangerous.sid",
+      "title": "Alone and Dangerous",
+      "author": "Jimmy Pesola"
+    },
+    {
+      "md5": "633cd146f294c5bd834eb443e002893c",
+      "subtune": 1,
+      "path": "/GAMES/G-L/Gerry_Andersons_Thunderbirds.sid",
+      "title": "Gerry Anderson's Thunderbirds",
+      "author": "<?>"
+    },
+    {
+      "md5": "ed3b0aa722e2413e361736c1064c1ad8",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Snakepit_end.sid",
+      "title": "Snakepit (end)",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "e295f855e6761f7080fb6921285f6149",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Snikkare.sid",
+      "title": "Snikkare",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "c06b09bba42d6305ea35a5c626e72157",
+      "subtune": 1,
+      "path": "/MUSICIANS/R/Rock/Darkened.sid",
+      "title": "Darkened",
+      "author": "Sami Seppä (Rock)"
+    },
+    {
+      "md5": "beed44aff4caea8b5afcd8286e7d7fb6",
+      "subtune": 2,
+      "path": "/MUSICIANS/J/Johnson_Kyle/Duck_Tales_The_Quest_for_Gold.sid",
+      "title": "Duck Tales: The Quest for Gold",
+      "author": "Kyle Johnson & Leif Marwede"
+    },
+    {
+      "md5": "51e0d229f4f09869b59dd8a41c620e39",
+      "subtune": 1,
+      "path": "/MUSICIANS/B/Bayliss_Richard/1917.sid",
+      "title": "1917",
+      "author": "Richard Bayliss"
+    },
+    {
+      "md5": "eb523c4ab8de442f4d4c94fe1d9e3d06",
+      "subtune": 26,
+      "path": "/MUSICIANS/G/Galway_Martin/Hyper_Sports.sid",
+      "title": "Hyper Sports",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "0e824520b43377104168bbfdabe93ed9",
+      "subtune": 1,
+      "path": "/MUSICIANS/G/Galway_Martin/Parallax.sid",
+      "title": "Parallax",
+      "author": "Martin Galway"
+    },
+    {
+      "md5": "f66407f23799aa7565032e1c323db7f6",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Gremlins.sid",
+      "title": "Gremlins",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "f66407f23799aa7565032e1c323db7f6",
+      "subtune": 2,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Gremlins.sid",
+      "title": "Gremlins",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "f66407f23799aa7565032e1c323db7f6",
+      "subtune": 5,
+      "path": "/MUSICIANS/H/Hubbard_Rob/Gremlins.sid",
+      "title": "Gremlins",
+      "author": "Rob Hubbard"
+    },
+    {
+      "md5": "79a51dafc38b0f55a98a4fb55eb663ae",
+      "subtune": 4,
+      "path": "/MUSICIANS/R/Rowlands_Steve/Retrograde.sid",
+      "title": "Retrograde",
+      "author": "Steve Rowlands"
+    },
+    {
+      "md5": "f252940639da959efc2b080dffab3384",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/SounDemoN/Church_of_64.sid",
+      "title": "Church of 64",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "48bcfe1e849627dd680a7b8d69a9d432",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/SounDemoN/Vicious_SID_2-1st_loader.sid",
+      "title": "Vicious SID 2 - 1st loader",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "48a3418ebaa3faf66e58dd9644503e4a",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/SounDemoN/Vicious_SID_2-Escos.sid",
+      "title": "Vicious SID 2 - Escos",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "22ea67a73b01ad6519fdd496fd1cbad5",
+      "subtune": 2,
+      "path": "/MUSICIANS/S/SounDemoN/Bojojoing.sid",
+      "title": "Bojojoing",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "cdb9affb7be0a5ab0f9e6a2141fa88b9",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/SounDemoN/Fuknky.sid",
+      "title": "Fuknky",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "251d4d7f128046c320724671d9e1fb82",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/SounDemoN/Funkny.sid",
+      "title": "Funkny",
+      "author": "Otto Järvinen (SounDemoN)"
+    },
+    {
+      "md5": "6ee64415876acd3c32b04e1565e2cf5b",
+      "subtune": 1,
+      "path": "/MUSICIANS/S/Sequencer/Hypershitfunk.sid",
+      "title": "Hypershitfunk",
+      "author": "Neil Voss (Sequencer)"
+    },
+    {
+      "md5": "a0f7016d4b55194e071b0aeab8048399",
+      "subtune": 1,
+      "path": "/MUSICIANS/D/Dr_Piotr/Wolfenstein.sid",
+      "title": "Wolfenstein",
+      "author": "Piotr Rakint (Dr. Piotr)"
+    },
+    {
+      "md5": "125daec7643f27c0c3ebf94324ed855c",
+      "subtune": 1,
+      "path": "/MUSICIANS/Z/Zardax/Suerya.sid",
+      "title": "Suerya",
+      "author": "Ari-Pekka Paljakka (Zardax)"
+    },
+    {
+      "md5": "8bea44c2ee0a89559bf6f3de0d936610",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Juzdie/Saab_69.sid",
+      "title": "Saab 69",
+      "author": "Jussi Hannula (Juzdie)"
+    },
+    {
+      "md5": "4a00cd62e5f172b0b825454cf2371cfb",
+      "subtune": 1,
+      "path": "/MUSICIANS/J/Juzdie/Bahamamas_on_My_Mind.sid",
+      "title": "Bahamamas on My Mind",
+      "author": "Jussi Hannula (Juzdie)"
+    },
+    {
+      "md5": "a5c43fe01bcf48d61ce314f856555d31",
+      "subtune": 1,
+      "path": "/MUSICIANS/T/The_Dungeon_Master/Ska_Nya_Roester_Sjunga.sid",
+      "title": "Ska Nya Röster Sjunga",
+      "author": "Hans Axelsson (TDM)"
+    }
+  ]
+}

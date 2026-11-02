@@ -2793,6 +2793,25 @@ subtune**. **[PROPOSED]**
   bottom row; in Liked Songs, where the newest go on top, at the top row (likes added by
   a drop or a menu, `App::applyLikes()`). Another tab's additions leave its view alone
   (`PlaylistPanel::showAdded()`). Scrolling while dragging is #390.
+- **Stock playlists** (user request 2026-11-02): flipSID comes with nine of the user's
+  playlists, in `assets/playlists/` and embedded in the app (`flipsid_embed_files`, about
+  185 KB): Epic C64 SID Collection (209 songs), Sound Test SIDs (17), 10 Years HVSC (40)
+  and ZOO 2026-2SID, -bangers, -chill, -covers, -games and -grue (3 to 207).
+  - **On the first run** (no `settings.json` and no playlists yet) they're copied into
+    `playlists/` beside the empty "Playlist", which stays the open tab; the others are in
+    the Browser's playlists. A settings folder that lost only its `settings.json` keeps
+    what it has.
+  - **Restore Stock Playlists** (Settings ▸ Playback ▸ Playlists) brings them back: one
+    that's gone is made again; one by the same name keeps its order and the user's own
+    songs, and gets the stock songs it lacks at its end (`newEntries()`), so none is
+    there twice. The status bar says how many went in. Debug action: `restoreplaylists`.
+  - **Made from the user's files** with HVSC #85: only tunes whose MD5 is in HVSC's
+    Songlengths, each by its HVSC path (copies under the user's `/custom/` folder were
+    the same files), without the local `file` paths. Left out: 5 tunes that aren't in
+    HVSC (Bossa in Do in three lists, Rave Power, GTA San Andreas, Partybus to ZOO), a
+    repeated Out Run #2, and a profile of the user's own (on BMX Kidz). Profiles kept are
+    ready-made ones, whose ids are fixed. A test (`bundled_playlists_test.cpp`) checks
+    these rules and that every file is embedded.
 - **No duplicates** (#402, user request 2026-10-25): "No duplicates in a playlist"
   (`playback.noDuplicates`, on by default, Settings ▸ Playback ▸ Playlists). Adding a
   song (the same tune and subtune) a playlist has already does nothing for it, by any

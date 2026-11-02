@@ -10,6 +10,7 @@
 
 #include "file_dialogs.h"
 
+#include <flipsid/bundled_playlists.h>
 #include <flipsid/common/file_io.h>
 #include <flipsid/library/md5.h>
 #include <flipsid/library/tune_info.h>
@@ -120,6 +121,11 @@ void App::loadPlaylists(const std::string& prefDir)
     if (playlists_.empty()) {
         // The first run: one to start with, saved once it has something.
         createPlaylist("Playlist", {}, false);
+        // A new settings folder gets the bundled ones too; one whose settings.json went
+        // missing doesn't, as its playlists are what the user left.
+        if (settingsLoaded_ == SettingsStore::Status::Missing) {
+            restoreBundledPlaylists();
+        }
     }
     // The tabs that were open, and the one in front; the first playlist on the first run.
     // Ids that have no file any more are dropped, so they don't pile up.
@@ -151,6 +157,74 @@ void App::loadPlaylists(const std::string& prefDir)
                });
     });
     expandWholeEntries();
+}
+
+std::size_t App::restoreBundledPlaylists(std::size_t* made)
+{
+    const std::span<const unsigned char>* const bundled[] = {
+        &embedded::playlistEpic,      &embedded::playlistSoundTest, &embedded::playlistZoo2Sid,
+        &embedded::playlistZooBangers, &embedded::playlistZooChill,  &embedded::playlistZooCovers,
+        &embedded::playlistZooGames,   &embedded::playlistZooGrue,   &embedded::playlist10YearsHvsc,
+    };
+    std::size_t added = 0;
+    for (const auto* data : bundled) {
+        PlaylistRead read;
+        const std::string_view json(reinterpret_cast<const char*>(data->data()), data->size());
+        if (!parsePlaylist(json, read)) {
+            logWarn("playlists: a bundled playlist isn't one");
+            continue;
+        }
+        for (const std::string& note : read.notes) {
+            logWarn("playlists: bundled \"%s\": %s", read.playlist.name.c_str(), note.c_str());
+        }
+        const auto same = std::ranges::find_if(
+            playlists_, [&](const PlaylistSlot& slot) { return slot.playlist->name == read.playlist.name; });
+        if (same == playlists_.end()) {
+            added += read.playlist.entries.size();
+            createPlaylist(read.playlist.name, std::move(read.playlist.entries), false);
+            if (made != nullptr) {
+                ++*made;
+            }
+            continue;
+        }
+        // The user's copy keeps its order and its own changes; what it lacks goes at its
+        // end, so songs taken out come back but none twice.
+        const std::string id = same->id;
+        Playlist playlist = *same->playlist;
+        const std::vector<bool> fresh = newEntries(playlist, read.playlist.entries);
+        std::vector<std::optional<std::size_t>> oldOf;
+        for (std::size_t i = 0; i < playlist.entries.size(); ++i) {
+            oldOf.emplace_back(i);
+        }
+        for (std::size_t i = 0; i < fresh.size(); ++i) {
+            if (fresh[i]) {
+                playlist.entries.push_back(std::move(read.playlist.entries[i]));
+                oldOf.emplace_back(std::nullopt);
+            }
+        }
+        const std::size_t extra = static_cast<std::size_t>(std::ranges::count(fresh, true));
+        if (extra != 0) {
+            logInfo("playlists: \"%s\": %zu bundled songs added again", playlist.name.c_str(), extra);
+            added += extra;
+            changePlaylist(id, std::move(playlist), oldOf);
+        }
+    }
+    return added;
+}
+
+void App::restoreBundledPlaylistsByHand()
+{
+    std::size_t made = 0;
+    const std::size_t added = restoreBundledPlaylists(&made);
+    if (added == 0) {
+        showTimedNotice("The stock playlists have all their songs already.", shortNoticeTime);
+    } else if (made != 0) {
+        showTimedNotice("Stock playlists restored: " + std::to_string(made) + " made again, " +
+                            std::to_string(added) + " songs added in all.",
+                        shortNoticeTime);
+    } else {
+        showTimedNotice("Stock playlists restored: " + std::to_string(added) + " songs added back.", shortNoticeTime);
+    }
 }
 
 std::optional<App::FileStamp> App::stampOf(const std::filesystem::path& file)

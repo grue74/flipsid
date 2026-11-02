@@ -287,6 +287,12 @@ private:
         bool gone = false;
     };
     void loadPlaylists(const std::string& prefDir);
+    // The playlists that come with flipSID (assets/playlists/), made the user's own: on
+    // the first run, and by Settings' Restore Stock Playlists. One by that name gets the
+    // songs it lacks at its end; one that isn't there is made (`made` counts them).
+    // Returns how many songs went in.
+    std::size_t restoreBundledPlaylists(std::size_t* made = nullptr);
+    void restoreBundledPlaylistsByHand(); // and says what it did
     // A playlist's file, read; what couldn't be used is logged.
     static Playlist readPlaylistFile(PlaylistStore& store);
     // Reload Playlists from Disk (#366): files added to the folder become playlists, ones

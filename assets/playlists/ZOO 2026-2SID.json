@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "ZOO 2026-2SID",
+  "entries": [
+    {
+      "md5": "893c172076a35e9fd7dfdbf57422a884",
+      "subtune": 1,
+      "path": "/MUSICIANS/H/Hannula_Antti/Onward_Ride_C64_remix_2SID.sid",
+      "title": "Onward Ride (C64 remix)",
+      "author": "Antti Hannula (Flex)"
+    },
+    {
+      "md5": "6179573955b64c4e973d60edec2e85b1",
+      "subtune": 1,
+      "path": "/MUSICIANS/M/Manganoid/Pianoesque_2SID.sid",
+      "title": "Pianoesque",
+      "author": "Zack Maxis (manganoid)"
+    },
+    {
+      "md5": "9c58f916fd78a61c6039962789062cee",
+      "subtune": 1,
+      "path": "/DEMOS/M-R/Outerversal_2SID.sid",
+      "title": "Outerversal",
+      "author": "Abyxus"
+    }
+  ]
+}
