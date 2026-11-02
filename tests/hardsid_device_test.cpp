@@ -2659,7 +2659,7 @@ struct Evening {
             REQUIRE(writer.begin(static_cast<std::uint64_t>(audible()), format,
                                  std::span<const sidout::RegisterImage>(&image, 1)));
         }
-        const std::int64_t rendered = std::min(audible() + std::llround(0.150 * c64Hz), lengthCycles);
+        const std::int64_t rendered = std::min<std::int64_t>(audible() + std::llround(0.150 * c64Hz), lengthCycles);
         for (; nextWrite <= rendered; nextWrite += period) {
             if (writer.write(0, static_cast<std::uint64_t>(nextWrite), 0x18,
                              static_cast<std::uint8_t>(written & 0x0F))) {
