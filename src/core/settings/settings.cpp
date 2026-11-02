@@ -684,8 +684,13 @@ bool parseSettings(std::string_view text, SettingsRead& read)
         s.bannerEdgeToEdge = *value;
     }
     if (const auto value = ui.string("theme")) {
-        // Graphite became the built-in theme (2026-10-15): the same look, no folder.
-        s.theme = *value == "graphite" ? std::string() : *value;
+        // Graphite became the built-in theme (2026-10-15): the same look, no folder. Basic
+        // Blue was renamed Violet and Paper went (2026-11-02).
+        if (*value == "graphite" || *value == "paper") {
+            s.theme.clear();
+        } else {
+            s.theme = *value == "basic-blue" ? std::string("violet") : *value;
+        }
     }
     readEnum(ui, "themeBanner", themeBannerNames, s.themeBanner);
     if (const auto value = ui.string("themeBannerAccepted")) {

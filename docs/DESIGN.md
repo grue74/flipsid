@@ -4780,9 +4780,12 @@ not yet by the user)
   Fonts (built-in fonts and the folder's TTF/OTF files, size), Banner (the folder's
   PNG/BMP files) and Metrics. Closing with unsaved changes asks Save / Discard / Cancel;
   View > Theme can't switch while there are some.
-- Built-in themes in `assets/themes/`: three of the four default candidates, on the
-  built-in fonts: dark **Basic Blue** (C64 blue-violet, the display as the C64's screen)
-  and **SID Chip** (charcoal, gold, a red LED display), and light **Paper**. The fourth,
+- Built-in themes in `assets/themes/`: two of the four default candidates, on the
+  built-in fonts: dark **Violet** (C64 blue-violet, the display as the C64's screen; called
+  Basic Blue until 2026-11-02, when the user found the name inaccurate: its accent leans to
+  red) and **SID Chip** (charcoal, gold, a red LED display). Light **Paper** went
+  (user decision 2026-11-02); settings that named it get the built-in theme, and
+  `basic-blue` becomes `violet`. The fourth,
   dark Graphite, became the compiled-in default (2026-10-15). Plus **Alumni**
   (Silkscreen headings, JetBrains Mono text, square corners, framed controls) and
   **ZOO 2026** (dark: black, deep-blue controls, orange marks, cyan display; IBM Plex

@@ -908,6 +908,8 @@ TEST_CASE("settings: the theme and its banner choice")
 
     // Graphite is the built-in theme now: no folder of its own.
     CHECK(parse(R"({"schema": 1, "ui": {"theme": "graphite"}})").settings.theme.empty());
+    CHECK(parse(R"({"schema": 1, "ui": {"theme": "paper"}})").settings.theme.empty());
+    CHECK(parse(R"({"schema": 1, "ui": {"theme": "basic-blue"}})").settings.theme == "violet");
 }
 
 TEST_CASE("settings: members this version doesn't know are kept when saving")
