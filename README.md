@@ -1,12 +1,13 @@
-# flipSID
-
-**flipSID by [Alumni](https://thealumni.fi/).** Builds for Windows, macOS and Linux are on
-the official website: **<https://flipsid.thealumni.fi/>**.
+# flipSID by [Alumni](https://thealumni.fi/)
 
 A small, fast, cross-platform (Windows, macOS, Linux) native player for Commodore 64 SID
 music, written in C++20. It plays through emulation (reSIDfp, reSID, resid-fp) and
 through real SID chips: Ultimate devices over the network and HardSID USB devices (the
 4U, tested; the UPlay and the Uno, untested).
+
+**Download** for Windows, macOS and Linux: **<https://flipsid.thealumni.fi/>**
+
+[What's new](CHANGELOG.md) · [Report a bug or idea](https://gitlab.com/dahliazone/c64/flipsid/-/issues)
 
 Human-designed, agent-built, human-tested.
 
