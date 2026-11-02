@@ -10,8 +10,8 @@
 // no arguments asks for it, and the mixer answers to the sender's address and port. The
 // float maps to dB by the X32's fader law (xairFaderToDb()), which X Air Edit shows too.
 // Sources: Behringer's "X AIR OSC" document (fw 1.11) and the X32 OSC protocol paper by
-// Patrick-Gilles Maillot, as quoted on behringer.world and in forums; the port and the law
-// on an XR18 are **unverified** here (no mixer to try).
+// Patrick-Gilles Maillot, as quoted on behringer.world and in forums. The port, the reply
+// to the sender and the fades were tried on an XR18 (2026-10-30).
 
 #pragma once
 

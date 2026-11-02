@@ -27,9 +27,9 @@ Human-designed, agent-built, human-tested.
   subtunes, and a subtune from the file name (`Commando.3.sid`).
 - **Fade-outs**: tunes fade out over their last few seconds. Changing the tune or pressing
   Stop fades out quickly too.
-- **Software-controlled mixer** (Behringer X Air): its channel's fader fades with the
-  tunes, so real SIDs fade out too. The row shows the fader in dB, with a mute and manual
-  control.
+- **Software-controlled mixer** (Behringer X Air, tried on an XR18): its channel's fader
+  fades with the tunes, so real SIDs fade out too. The row shows the fader in dB, with a
+  mute and manual control.
 - Graphs of the filter curves, to compare chips and presets.
 
 **Library**

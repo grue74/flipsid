@@ -7784,9 +7784,9 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
 - **One kind**: the Behringer X Air (XR12/16/18, MR18), OSC over UDP 10024,
   `/ch/NN/mix/fader` with a float 0–1 by the X32 fader law (0.75 = 0 dB); a query is the
   address alone, answered to the sender. The address and the law are confirmed by X32/X Air
-  users; the port on an XR18 and the reply port are **unverified**. A Yamaha QL1 (Yamaha's
-  text RCP over TCP 49280, or the "yosc" OSC it documents only for the DM3, DM7 and RIVAGE
-  PM) was built as a guess and **dropped** before it was tried (user decision 2026-10-28:
+  users, and the port and the reply to the sender were confirmed on the user's XR18
+  (2026-10-30). A Yamaha QL1 (Yamaha's text RCP over TCP 49280, or the "yosc" OSC it
+  documents only for the DM3, DM7 and RIVAGE PM) was built as a guess and **dropped** before it was tried (user decision 2026-10-28:
   the event uses an X Air). `MixerKind` stays, for another kind later.
 - **The row** (user design 2026-10-28): under the entry's facts, its Edit, Test and Remove,
   a separator line, then **Manual control**, and the channel's **fader** with its **Mute**
