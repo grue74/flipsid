@@ -102,7 +102,7 @@ AboutCommands AboutWindow::draw(const AboutView& view)
 
     // The same words as README.md's and README.txt's Support sections.
     ImGui::SeparatorText("Support");
-    widgets::wrappedText("flipSID's development was supported by Finer Things Software. To support "
+    widgets::wrappedText("flipSID's development was kindly supported by Finer Things Software. To support "
                          "flipSID, try out their products.",
                          width, ImGui::GetStyleColorVec4(ImGuiCol_Text));
     // The SDL3 backend opens it with SDL_OpenURL, in the default browser.

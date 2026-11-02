@@ -174,7 +174,7 @@ packages").
 
 ## Support
 
-flipSID's development was supported by [Finer Things Software](http://finerthings.software/).
+flipSID's development was kindly supported by [Finer Things Software](http://finerthings.software/).
 To support flipSID, try out their products.
 
 ## Special thanks
