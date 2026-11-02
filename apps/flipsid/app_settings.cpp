@@ -82,23 +82,42 @@ void App::copyBundledBanners(const std::string& prefDir)
     }
     // A new release's banner reaches settings that are there already; one the user deleted
     // comes back too, which is the price of that.
-    const std::pair<const char*, const std::span<const unsigned char>*> banners[] = {
-        {"flipSID.png", &embedded::defaultBanner},
-    };
     const std::filesystem::path folder = pathOf(prefDir) / "banners";
-    for (const auto& [name, data] : banners) {
+    const auto write = [&folder](const char* name, std::string_view data) {
         const std::filesystem::path file = folder / name;
         std::error_code error;
-        if (std::filesystem::exists(file, error) || error) {
-            continue;
-        }
         std::filesystem::create_directories(folder, error);
         std::string failure;
-        if (!fileio::writeFileAtomically(
-                file, std::string_view(reinterpret_cast<const char*>(data->data()), data->size()), failure)) {
+        if (!fileio::writeFileAtomically(file, data, failure)) {
             logWarn("banners: couldn't write %s: %s", fileio::utf8FromPath(file).c_str(), failure.c_str());
         } else {
             logInfo("banners: %s written", fileio::utf8FromPath(file).c_str());
+        }
+    };
+    const auto missing = [&folder](const char* name) {
+        std::error_code error;
+        return !std::filesystem::exists(folder / name, error) && !error;
+    };
+    if (missing("flipSID.png")) {
+        write("flipSID.png", std::string_view(reinterpret_cast<const char*>(embedded::defaultBanner.data()),
+                                              embedded::defaultBanner.size()));
+    }
+    // A theme's logo ships in its folder beside the app, not in the binary; a distributor
+    // who left the theme out leaves its logo out too.
+    const std::pair<const char*, const char*> themeBanners[] = {
+        {"Alumni.png", "alumni/alumni-logo.png"},
+    };
+    for (const auto& [name, source] : themeBanners) {
+        if (!missing(name)) {
+            continue;
+        }
+        for (const std::filesystem::path& root : bundledThemeRoots()) {
+            std::string data;
+            std::string failure;
+            if (fileio::readWholeFile(root / pathOf(source), data, failure)) {
+                write(name, data);
+                break;
+            }
         }
     }
 }

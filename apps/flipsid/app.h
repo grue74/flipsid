@@ -616,6 +616,7 @@ private:
     // Themes (app_theme.cpp, DESIGN §5.8): flipSID's own themes/ beside the app, then the
     // user's in the settings folder.
     std::vector<std::filesystem::path> themeRoots() const;
+    static std::vector<std::filesystem::path> bundledThemeRoots(); // the ones beside the app
     void refreshThemes();
     // Loads the theme (the built-in one for "" or one that's gone), its fonts and style,
     // and decides about its banner; `ask` lets it ask (not at startup). Between frames.

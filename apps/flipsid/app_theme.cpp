@@ -21,7 +21,7 @@ namespace flipsid {
 using fileio::pathFromUtf8;
 using fileio::utf8FromPath;
 
-std::vector<std::filesystem::path> App::themeRoots() const
+std::vector<std::filesystem::path> App::bundledThemeRoots()
 {
     std::vector<std::filesystem::path> roots;
     // As the ROMs: macOS, the bundle's Contents/Resources/; Windows and a build tree, the
@@ -31,6 +31,12 @@ std::vector<std::filesystem::path> App::themeRoots() const
         roots.push_back(folder / "themes");
         roots.push_back(folder / ".." / "share" / "flipsid" / "themes");
     }
+    return roots;
+}
+
+std::vector<std::filesystem::path> App::themeRoots() const
+{
+    std::vector<std::filesystem::path> roots = bundledThemeRoots();
     if (!prefDir_.empty()) {
         roots.push_back(pathFromUtf8(prefDir_) / "themes");
     }

@@ -4017,8 +4017,8 @@ search field. Left to right:
   an OpenGL texture of the app's own (ImGui's textures filter linearly). Examples in
   `gfx/`.
   - **flipSID's banners in the settings folder** (user request 2026-11-02): each start
-    writes the built-in banners that are missing to `<settings>/banners/` (today
-    `flipSID.png`; Alumni's logo joins when it's ready), so they can be mixed with any
+    writes the built-in banners that are missing to `<settings>/banners/` (`flipSID.png`
+    from the binary, `Alumni.png` from the Alumni theme's folder when it ships), so they can be mixed with any
     theme without looking inside the app. The banner picker opens there while no image
     of the user's is set. A deleted one comes back next start, so a new release's
     banners reach existing settings too.
@@ -4734,7 +4734,7 @@ which go down after the events (user decision 2026-10-25):
 
 | Theme | From | Palette | Fonts |
 |---|---|---|---|
-| Alumni (green phosphor) | the Alumni party's site, colours after the Alumni demo group, without the site's top-left image | dark: background `#000100`, panel `#051107`, raised `#0a1c0c`, accent `#20e000` (hover `#5cff3d`, ink `#001a00`), text `#90ff90`, strong `#d0ffd0`, muted `#5fa862`, borders accent at 35 %/16 %, danger `#ff5a4f`, warning `#ffd23f`, info `#3fd8ff`; a light "printed on paper" variant exists | Silkscreen (pixel, headings), JetBrains Mono (everything else); both OFL |
+| Alumni (green phosphor) | the Alumni party's site, colours after the Alumni demo group, without the site's top-left image; its banner is the Alumni logo on a running-track shape (`alumni-logo.png`, 964×242, 130 KB lossless: a 256-colour copy is 28 KB but bands in the shadows; user request 2026-11-03) | dark: background `#000100`, panel `#051107`, raised `#0a1c0c`, accent `#20e000` (hover `#5cff3d`, ink `#001a00`), text `#90ff90`, strong `#d0ffd0`, muted `#5fa862`, borders accent at 35 %/16 %, danger `#ff5a4f`, warning `#ffd23f`, info `#3fd8ff`; a light "printed on paper" variant exists | Silkscreen (pixel, headings), JetBrains Mono (everything else); both OFL |
 | ZOO 2026 (Hard Day's Ware) | the ZOO 2026 party's site | orange `#fc990a`, cyan `#00ceff` (keys, selected, black text on it), deep blue `#25729c` (active, links), yellow `#f5d063` (hover, warnings), brown `#865417` (titles), black/white surfaces; dark mode black with text `#e4e7ea`, muted `#a3acb5`, cyan links, orange titles; square corners, hard shadows | IBM Plex Sans (text), IBM Plex Mono (labels), "ZOO Pixel" (Sixtyfour redrawn, effect only); all OFL |
 
 - The default is one of the light or dark candidates, picked by the user from

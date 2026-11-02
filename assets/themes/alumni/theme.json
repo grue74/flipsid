@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "Alumni",
   "author": "flipSID",
+  "banner": "alumni-logo.png",
   "base": {
     "background": "#000100",
     "surface": "#051107",
