@@ -328,10 +328,14 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     // edge. The texture samples nearest pixels.
     if (banner_ != ImTextureID_Invalid && bannerHeight_ > 0) {
         // Edge to edge: the window's whole height, up to its right edge, over the padding.
+        // Below the menu bar's line, though: a theme with framed controls has one there
+        // (ImGui draws it with FrameBorderSize, half of it over this bar), and it would
+        // cover the image's top.
         const ImVec2 window = ImGui::GetWindowPos();
         const ImVec2 windowSize = ImGui::GetWindowSize();
-        const float top = bannerEdgeToEdge_ ? window.y : origin.y;
-        const float tall = bannerEdgeToEdge_ ? windowSize.y : height;
+        const float line = std::ceil(style.FrameBorderSize * 0.5f);
+        const float top = bannerEdgeToEdge_ ? window.y + line : origin.y;
+        const float tall = bannerEdgeToEdge_ ? windowSize.y - line : height;
         const float end = bannerEdgeToEdge_ ? window.x + windowSize.x : right;
         const float bannerWidth = std::round(tall * static_cast<float>(bannerWidth_) /
                                              static_cast<float>(bannerHeight_));

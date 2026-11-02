@@ -4010,7 +4010,9 @@ search field. Left to right:
   it fits it's aligned to the bar's right end; otherwise it starts right after the
   volume and is cut at the window's edge. **Edge to edge** (`ui.bannerEdgeToEdge`, off by
   default, only for the user's own image) draws it over the bar's margins: the bar's
-  whole height, up to its right edge. PNG and BMP, which SDL3 reads itself
+  whole height, up to its right edge, but below the menu bar's line (a theme with
+  framed controls, e.g. Alumni, has one, half of it over the bar; it hid the image's top
+  row, user report 2026-11-02). PNG and BMP, which SDL3 reads itself
   (`SDL_LoadPNG`, `SDL_LoadBMP`): no image library, so nothing added to the binary. It's
   an OpenGL texture of the app's own (ImGui's textures filter linearly). Examples in
   `gfx/`.
