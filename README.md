@@ -8,11 +8,6 @@ music, written in C++20. It plays through emulation (reSIDfp, reSID, resid-fp) a
 through real SID chips: Ultimate devices over the network and HardSID USB devices (the
 4U, tested; the UPlay and the Uno, untested).
 
-- What changed in each release: [`CHANGELOG.md`](CHANGELOG.md).
-- Design, scope and decisions: [`docs/DESIGN.md`](docs/DESIGN.md).
-- HardSID USB support (the 4U): [`docs/hardsid-usb.md`](docs/hardsid-usb.md).
-- Copyright (C) 2026 Max A. Vilkki a.k.a. codise. License: GPL-2.0-or-later, see [`COPYING`](COPYING).
-
 Human-designed, agent-built, human-tested.
 
 ## Features
@@ -252,3 +247,10 @@ Thank you.
   XZ Utils' liblzma.
 - **Viktor Kirilov**, for doctest, and **Björn Fahller**, for trompeloeil.
 - **Rasmus Andersson**, for the Inter typeface, and **JetBrains**, for JetBrains Mono.
+
+## Documents and license
+
+- What changed in each release: [`CHANGELOG.md`](CHANGELOG.md).
+- Design, scope and decisions: [`docs/DESIGN.md`](docs/DESIGN.md).
+- HardSID USB support (the 4U): [`docs/hardsid-usb.md`](docs/hardsid-usb.md).
+- Copyright (C) 2026 Max A. Vilkki a.k.a. codise. License: GPL-2.0-or-later, see [`COPYING`](COPYING).
