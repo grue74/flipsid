@@ -86,6 +86,7 @@ void App::switchTheme(const std::string& id, bool ask)
     // Its banner: the user's own always wins, and then it's Always, Never, or asked.
     themeBannerPath_ = theme.banner.empty() ? std::string()
                                             : utf8FromPath(theme.folder / pathFromUtf8(theme.banner));
+    themeBannerEdgeToEdge_ = theme.bannerEdgeToEdge;
     useThemeBanner_ = false;
     if (!themeBannerPath_.empty() && settings_.bannerPath.empty()) {
         switch (settings_.themeBanner) {

@@ -631,6 +631,7 @@ private:
     std::vector<ui::ThemeEntry> themes_;
     std::string themeBannerPath_; // the current theme's banner (UTF-8); empty: none
     bool useThemeBanner_ = false; // shown instead of flipSID's own
+    bool themeBannerEdgeToEdge_ = false; // ui::Theme::bannerEdgeToEdge
     // The top bar's banner (Settings::bannerPath, else the theme's when useThemeBanner_)
     // as an OpenGL texture; 0 for none.
     void loadBanner();

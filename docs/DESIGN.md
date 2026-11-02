@@ -4009,7 +4009,8 @@ search field. Left to right:
   its aspect ratio kept, sampled nearest-neighbour so pixel art stays sharp-edged. When
   it fits it's aligned to the bar's right end; otherwise it starts right after the
   volume and is cut at the window's edge. **Edge to edge** (`ui.bannerEdgeToEdge`, off by
-  default, only for the user's own image) draws it over the bar's margins: the bar's
+  default, for the user's own image; a theme sets its own with `bannerEdgeToEdge` in
+  `theme.json`, Alumni's on since 2026-11-03, user request) draws it over the bar's margins: the bar's
   whole height, up to its right edge, but below the menu bar's line (a theme with
   framed controls, e.g. Alumni, has one, half of it over the bar; it hid the image's top
   row, user report 2026-11-02). PNG and BMP, which SDL3 reads itself
@@ -4697,7 +4698,8 @@ should be able to dress it as the party's own.
   "effect" font for big titles. Each is a file in the theme folder (TTF/OTF) or one of
   the built-in fonts (Inter, JetBrains Mono), with a size. A missing file falls back to
   the built-in font, with a note.
-- **Banner**: the theme may name a banner image. The user's own banner choice wins; when
+- **Banner**: the theme may name a banner image, and say whether it's drawn edge to edge
+  (`bannerEdgeToEdge`, a checkbox on the editor's Banner page). The user's own banner choice wins; when
   the user switches to a theme that has a banner, flipSID asks whether to use it
   (with "always" / "never" remembered). **[PROPOSED]**
 - **Style metrics**: rounding, border sizes, padding (a pixel-art theme wants square
@@ -4725,8 +4727,8 @@ should be able to dress it as the party's own.
 - The new default is picked from **2–3 light and 2–3 dark candidates**, by screenshots.
   Today's look is **replaced**, not kept as a theme (it's #272's reference for "no
   visible change", then it goes).
-- ZOO 2026 ships with plain **Sixtyfour** (OFL) as its effect font and **no banner**
-  until the organisers agree to their artwork.
+- ZOO 2026 has plain **Sixtyfour** (OFL) as its effect font and **no banner** until the
+  organisers agree to their artwork; since 2026-11-03 it isn't shipped at all (below).
 
 **Built-in themes** (#274): a new default look, plus two party themes made from the
 PartyMan instances' CSS (read 2026-10-08). The themes don't name or link the sites,
@@ -4767,7 +4769,7 @@ not yet by the user)
   not Graphite's 6/4/4/6).
 - `ui/theme_file.h`: `theme.json` as in the header's example: `base`, `colors` (token
   overrides, `#rrggbb` or `#rrggbbaa`), `fonts` (`file` and/or `builtin`, `size` 6–96),
-  `banner`, `metrics` (0–64; pairs as `[x, y]`). Paths must stay inside the folder (no
+  `banner` (and `bannerEdgeToEdge`, saved only with a banner), `metrics` (0–64; pairs as `[x, y]`). Paths must stay inside the folder (no
   absolute paths, drive letters, backslashes or `..`). Bad values are notes in the log;
   a newer `schema` or a file that isn't JSON leaves the theme out.
 - Theme folders: `Resources/themes/` in the macOS bundle, `themes/` beside the
@@ -4801,8 +4803,12 @@ not yet by the user)
   **ZOO 2026** (dark: black, deep-blue controls, orange marks, cyan display; IBM Plex
   Sans/Mono, Sixtyfour as the effect font, square corners). Of the six candidates first
   made, the user kept these four and dropped light Breadbin (C64 beige) and Mint
-  (2026-10-09). ZOO 2026 stays, with its fonts, but its look is still thin: to improve
-  later (#284).
+  (2026-10-09). ZOO 2026 stays in the repository, with its fonts, but its look is still
+  thin: to improve later (#284). **It's left out of the builds** (user decision
+  2026-11-03): `themesLeftOut` in `apps/flipsid/CMakeLists.txt`, so releases ship
+  Violet, SID Chip and Alumni beside the compiled-in flipSID theme, and drop the 596 KB
+  of its fonts. Settings that name it get the built-in theme, as for any theme that's
+  gone.
 - `tools/fonts/update_theme_fonts.sh` fetches the theme fonts from pinned sources:
   Silkscreen (13 KB) and Sixtyfour (20 KB, its variable font's default instance) are
   Latin subsets like the UI fonts. **IBM Plex has the Reserved Font Name "Plex"**, so a

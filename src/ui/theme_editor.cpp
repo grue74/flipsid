@@ -162,6 +162,14 @@ void ThemeEditor::setBanner(std::string file)
     }
 }
 
+void ThemeEditor::setBannerEdgeToEdge(bool on)
+{
+    if (on != edited_.bannerEdgeToEdge) {
+        edited_.bannerEdgeToEdge = on;
+        markEdited();
+    }
+}
+
 void ThemeEditor::setMetric(int metric, ImVec2 value)
 {
     if (metric < 0 || metric >= metricCount) {
@@ -484,6 +492,14 @@ void ThemeEditor::drawBanner()
         }
         ImGui::EndCombo();
     }
+    ImGui::BeginDisabled(edited_.banner.empty());
+    bool edgeToEdge = edited_.bannerEdgeToEdge;
+    if (ImGui::Checkbox("Edge to edge", &edgeToEdge)) {
+        setBannerEdgeToEdge(edgeToEdge);
+    }
+    ImGui::SetItemTooltip("The banner fills the top bar's whole height and reaches its right "
+                          "edge, without its margins");
+    ImGui::EndDisabled();
 }
 
 void ThemeEditor::drawMetrics()

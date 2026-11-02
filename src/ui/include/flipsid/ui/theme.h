@@ -138,6 +138,9 @@ struct Theme {
     // built-in theme.
     std::filesystem::path folder;
     std::string banner; // an image in the folder; empty: none
+    // The banner fills the top bar's whole height up to its right edge, as the user's own
+    // can (Settings::bannerEdgeToEdge): for an image made with its own margins.
+    bool bannerEdgeToEdge = false;
     BaseColors base{};
     std::array<std::optional<ImVec4>, colorCount> overrides{};
     std::array<FontSpec, fontRoleCount> fonts{};

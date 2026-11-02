@@ -209,6 +209,7 @@ std::optional<Theme> parseTheme(std::string_view text, std::vector<std::string>&
     theme.overrides = {};
     theme.folder.clear();
     theme.banner.clear();
+    theme.bannerEdgeToEdge = false;
     theme.name = root.string("name").value_or("");
     theme.author = root.string("author").value_or("");
 
@@ -246,6 +247,7 @@ std::optional<Theme> parseTheme(std::string_view text, std::vector<std::string>&
             root.note("banner", "must be a file in the theme's folder");
         }
     }
+    theme.bannerEdgeToEdge = root.boolean("bannerEdgeToEdge").value_or(false);
     readMetrics(root.object("metrics"), theme);
     return theme;
 }
@@ -294,6 +296,9 @@ std::string serializeTheme(const Theme& theme)
     }
     if (!theme.banner.empty()) {
         root.string("banner", theme.banner);
+        if (theme.bannerEdgeToEdge) {
+            root.boolean("bannerEdgeToEdge", true);
+        }
     }
     json::Writer metrics = root.object("metrics");
     for (int i = 0; i < metricCount; ++i) {

@@ -105,7 +105,7 @@ TEST_CASE("theme file: tokens, fonts, banner and metrics")
             "heading": {"builtin": "Inter Regular", "size": 18.5},
             "effect": {"file": "Pixel.ttf", "size": 24}
         },
-        "banner": "banner.png",
+        "banner": "banner.png", "bannerEdgeToEdge": true,
         "metrics": {"rounding.frame": 0, "padding.window": [6, 4], "border.frame": 1}
     })", notes);
     REQUIRE(theme);
@@ -120,6 +120,7 @@ TEST_CASE("theme file: tokens, fonts, banner and metrics")
     CHECK(theme->fonts[static_cast<int>(FontRole::Heading)].size == 18.5f);
     CHECK(theme->fonts[static_cast<int>(FontRole::Effect)].file == "Pixel.ttf");
     CHECK(theme->banner == "banner.png");
+    CHECK(theme->bannerEdgeToEdge);
     CHECK(theme->metrics[*findMetric("rounding.frame")].x == 0.0f);
     CHECK(theme->metrics[*findMetric("padding.window")].x == 6.0f);
     CHECK(theme->metrics[*findMetric("padding.window")].y == 4.0f);
@@ -211,6 +212,7 @@ TEST_CASE("theme file: written and read back, the same theme")
     theme.metrics[*findMetric("rounding.frame")] = ImVec2(0.0f, 0.0f);
     theme.metrics[*findMetric("padding.frame")] = ImVec2(5.0f, 3.0f);
     theme.banner = "strip.png";
+    theme.bannerEdgeToEdge = true;
 
     const std::string json = serializeTheme(theme);
     CHECK(json.find("\"schema\": 1") != std::string::npos);
@@ -226,6 +228,7 @@ TEST_CASE("theme file: written and read back, the same theme")
     CHECK(back->name == theme.name);
     CHECK(back->author == theme.author);
     CHECK(back->banner == theme.banner);
+    CHECK(back->bannerEdgeToEdge);
     CHECK(back->fonts == theme.fonts);
     CHECK(sameMetrics(back->metrics, theme.metrics));
     for (int i = 0; i < baseColorCount; ++i) {

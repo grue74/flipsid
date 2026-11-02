@@ -63,6 +63,7 @@ public:
     void setToken(int token, std::optional<ImVec4> value); // nullopt: derived again
     void setFont(FontRole role, FontSpec font);
     void setBanner(std::string file);
+    void setBannerEdgeToEdge(bool on);
     void setMetric(int metric, ImVec2 value);
 
 private:

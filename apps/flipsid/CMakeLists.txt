@@ -71,9 +71,15 @@ target_link_libraries(flipsid PRIVATE
 # and fonts, shipped as files beside the app. macOS: Resources/themes/;
 # elsewhere themes/ next to the executable. Re-run CMake after adding a file.
 set(themeDir "${PROJECT_SOURCE_DIR}/assets/themes")
+# Kept in the repository but not shipped: ZOO 2026 waits for the organisers' artwork
+# (user decision 2026-11-03).
+set(themesLeftOut zoo-2026)
 file(GLOB_RECURSE themeFiles CONFIGURE_DEPENDS "${themeDir}/*")
 list(FILTER themeFiles EXCLUDE REGEX "/\\.[^/]*$")
 list(FILTER themeFiles EXCLUDE REGEX "/README\\.md$")
+foreach(theme IN LISTS themesLeftOut)
+    list(FILTER themeFiles EXCLUDE REGEX "/assets/themes/${theme}/")
+endforeach()
 if(APPLE)
     foreach(file IN LISTS themeFiles)
         file(RELATIVE_PATH relative "${themeDir}" "${file}")
@@ -83,9 +89,17 @@ if(APPLE)
             MACOSX_PACKAGE_LOCATION "Resources/themes/${subdir}")
     endforeach()
 elseif(themeFiles)
-    add_custom_command(TARGET flipsid POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${themeDir}" "$<TARGET_FILE_DIR:flipsid>/themes"
-        VERBATIM)
+    # File by file, so the left-out themes stay out; themes/ is made afresh each time,
+    # so one left out after a build doesn't linger there.
+    set(themeCopies COMMAND "${CMAKE_COMMAND}" -E rm -rf "$<TARGET_FILE_DIR:flipsid>/themes")
+    foreach(file IN LISTS themeFiles)
+        file(RELATIVE_PATH relative "${themeDir}" "${file}")
+        get_filename_component(subdir "${relative}" DIRECTORY)
+        list(APPEND themeCopies
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:flipsid>/themes/${subdir}"
+            COMMAND "${CMAKE_COMMAND}" -E copy "${file}" "$<TARGET_FILE_DIR:flipsid>/themes/${subdir}")
+    endforeach()
+    add_custom_command(TARGET flipsid POST_BUILD ${themeCopies} VERBATIM)
 endif()
 
 # The app icon (DESIGN §5, "App icon"): rendered by tools/icon/ into assets/icon/.

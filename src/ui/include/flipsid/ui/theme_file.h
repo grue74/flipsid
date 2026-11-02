@@ -14,7 +14,7 @@
 //     "colors": {"button.hovered": "#5cff3d", "display.digits": "#20e000cc", ...},
 //     "fonts": {"text": {"file": "JetBrainsMono-Regular.ttf", "size": 15},
 //               "heading": {"builtin": "Inter SemiBold", "size": 17}, ...},
-//     "banner": "banner.png",
+//     "banner": "banner.png", "bannerEdgeToEdge": true,
 //     "metrics": {"rounding.frame": 0, "padding.window": [10, 10], ...}
 //   }
 // Whatever it leaves out falls back to what its base colours derive (colours), then to the
