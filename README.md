@@ -24,8 +24,8 @@ Human-designed, agent-built, human-tested.
   playlist entry plays on, and keep spare chips in the SID Chips window.
 - Song ends from the song lengths, with silence detection and a play forever mode; seeking,
   subtunes, and a subtune from the file name (`Commando.3.sid`).
-- **Fade-outs**: tunes fade out over their last seconds, and briefly before a tune change
-  or Stop you ask for.
+- **Fade-outs**: tunes fade out over their last few seconds. Changing the tune or pressing
+  Stop fades out quickly too.
 - **Software-controlled mixer** (Behringer X Air): its channel's fader fades with the
   tunes, so real SIDs fade out too. The row shows the fader in dB, with a mute and manual
   control.
