@@ -9,6 +9,8 @@ through real SID chips: Ultimate devices over the network and HardSID USB device
 
 [What's new](CHANGELOG.md) · [Report a bug or idea](https://gitlab.com/dahliazone/c64/flipsid/-/issues)
 
+![flipSID on Windows, playing Rob Hubbard's Commando from the ZOO 2026 games playlist](docs/images/flipsid-screenshot.png)
+
 Human-designed, agent-built, human-tested.
 
 ## Features
