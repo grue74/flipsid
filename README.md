@@ -1,5 +1,8 @@
 # flipSID
 
+**flipSID by [Alumni](https://thealumni.fi/).** Builds for Windows, macOS and Linux are on
+the official website: **<https://flipsid.thealumni.fi/>**.
+
 A small, fast, cross-platform (Windows, macOS, Linux) native player for Commodore 64 SID
 music, written in C++20. It plays through emulation (reSIDfp, reSID, resid-fp) and
 through real SID chips: Ultimate devices over the network and HardSID USB devices (the
@@ -168,6 +171,11 @@ A tree with uncommitted changes to tracked files is refused, since the source zi
 be the build's own. The Windows, macOS and Linux packages have been built and tried; signing,
 installers and the CI's use of the script are still to do (DESIGN §2.2, "Release
 packages").
+
+## Support
+
+flipSID's development was supported by [Finer Things Software](http://finerthings.software/).
+To support flipSID, try out their products.
 
 ## Special thanks
 

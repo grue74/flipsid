@@ -8,7 +8,9 @@ over USB.
 
   Version:   @FLIPSID_VERSION@ (@FLIPSID_COMMIT@, built @FLIPSID_DATE@)
   Platform:  @FLIPSID_PLATFORM@
-  Home page: https://gitlab.com/dahliazone/c64/flipsid
+  By:        Alumni (https://thealumni.fi/)
+  Website:   https://flipsid.thealumni.fi/ (the builds)
+  Code:      https://gitlab.com/dahliazone/c64/flipsid
   Copyright: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
   License:   GPL-2.0-or-later (see COPYING.txt)
   Source:    @FLIPSID_SOURCE@, beside this package
@@ -190,6 +192,14 @@ The source code of this build comes beside this package, as
 flipSID's own, with every library it is built from in lib/, at the
 commits it was built from, so it builds as it is (README.md in it says
 how). The libraries' licenses are in licenses/.
+
+
+Support
+-------
+
+flipSID's development was supported by Finer Things Software
+(http://finerthings.software/). To support flipSID, try out their
+products.
 
 
 Thanks

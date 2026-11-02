@@ -58,6 +58,10 @@ AboutCommands AboutWindow::draw(const AboutView& view)
     ImGui::PushFont(fonts().heading, fonts().titleSize);
     ImGui::TextUnformatted("flipSID");
     ImGui::PopFont();
+    // As README.md's first line says it.
+    ImGui::TextUnformatted("by");
+    ImGui::SameLine(0.0f, ImGui::CalcTextSize(" ").x);
+    ImGui::TextLinkOpenURL("Alumni", "https://thealumni.fi/");
     ImGui::Text("Version %s (%s build)", view.version.c_str(), view.build.c_str());
     ImGui::TextUnformatted(copyrightNotice);
     widgets::wrappedText("A small, fast player for Commodore 64 SID music. Free software under the "
@@ -74,6 +78,8 @@ AboutCommands AboutWindow::draw(const AboutView& view)
             widgets::textDim(label);
             ImGui::TableNextColumn();
         };
+        row("Website");
+        ImGui::TextLinkOpenURL("flipsid.thealumni.fi", "https://flipsid.thealumni.fi/");
         row("Built with");
         ImGui::TextUnformatted(view.libraries.c_str());
         row("Platform");
@@ -92,6 +98,15 @@ AboutCommands AboutWindow::draw(const AboutView& view)
         }
         ImGui::EndTable();
     }
+    ImGui::Spacing();
+
+    // The same words as README.md's and README.txt's Support sections.
+    ImGui::SeparatorText("Support");
+    widgets::wrappedText("flipSID's development was supported by Finer Things Software. To support "
+                         "flipSID, try out their products.",
+                         width, ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    // The SDL3 backend opens it with SDL_OpenURL, in the default browser.
+    ImGui::TextLinkOpenURL("finerthings.software", "http://finerthings.software/");
     ImGui::Spacing();
 
     // A crash or a problem report wants the log, and which build it came from.
