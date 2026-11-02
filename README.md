@@ -18,16 +18,24 @@ Human-designed, agent-built, human-tested.
   **reSID 1.0**, and Antti Lankila's original **resid-fp** with the community's measured
   filter curve presets.
 - Real SID chips: **Ultimate** devices (1541 Ultimate-II+, Ultimate 64) over the network,
-  and the **HardSID 4U** over USB, with a socket per SID for 2SID tunes and mixed chip
-  models.
+  and **HardSID USB** devices (the 4U; the UPlay and the Uno untested), with a socket per
+  SID for 2SID tunes and mixed chip models, and several units at once.
+- **Named SIDs**: give each chip a name and notes, choose the SIDs a tune, subtune or
+  playlist entry plays on, and keep spare chips in the SID Chips window.
 - Song ends from the song lengths, with silence detection and a play forever mode; seeking,
   subtunes, and a subtune from the file name (`Commando.3.sid`).
+- **Fade-outs**: tunes fade out over their last seconds, and briefly before a tune change
+  or Stop you ask for.
+- **Software-controlled mixer** (Behringer X Air): its channel's fader fades with the
+  tunes, so real SIDs fade out too. The row shows the fader in dB, with a mute and manual
+  control.
 - Graphs of the filter curves, to compare chips and presets.
 
 **Library**
 
 - Browses and searches the **High Voltage SID Collection**: title, author, released, path,
-  STIL and the BUGlist, with filters and sortable columns.
+  STIL and the BUGlist, with filters and sortable columns, and subtunes with their STIL
+  names, covers and artists.
 - **Downloads HVSC** for you on the first start, and updates it to a new release in
   place, keeping your own folders beside it. An optional weekly check says when a new
   release is out; nothing is downloaded without a click.
@@ -41,7 +49,10 @@ Human-designed, agent-built, human-tested.
   gets its profile from its chip, and you can override the chip or the profile per tune or
   per playlist entry.
 - Several **playlists** in tabs, with drag and drop, play modes (repeat, shuffle), a
-  filter, **Liked Songs**, and M3U import and export.
+  filter, colour markers, **Liked Songs**, and M3U and JSON import and export. Each
+  playlist remembers where listening stopped.
+- **Stock playlists** to start with: nine of HVSC tunes, from the Epic C64 SID Collection
+  to ZOO 2026's 2SID picks.
 - Tunes are identified by their HVSC MD5, so playlists survive a moved or updated
   collection.
 
@@ -51,127 +62,6 @@ Human-designed, agent-built, human-tested.
 - Themes with an editor, and your own banner image.
 - Fast, smooth GPU rendering of the UI using OpenGL.
 - Renders only when something changes, with no busy loops, to keep power use low.
-
-## HardSID USB support and setup
-
-| Model | Windows | macOS | Linux |
-|---|---|---|---|
-| HardSID 4U | Supported, tested | Supported, tested | Supported, tested |
-| HardSID UPlay, Uno | Supported, untested | Supported, untested | Supported, untested |
-
-The 4U is the unit flipSID is developed and tested with. The UPlay and the Uno are built
-from the reference code alone and nobody has played one with flipSID yet: reports are
-welcome.
-
-flipSID drives the HardSID USB units (4U, UPlay, Uno) itself, with no vendor driver. When
-the system refuses to open one, the unit's row in the Output panel says so, and its **Fix...**
-button opens these steps in the app (also **Help > HardSID USB Help...**), each command
-with a Copy button.
-
-- **macOS**: nothing to set up.
-- **Linux**: a udev rule gives the logged-in user the unit. Run these one at a time, then
-  press Test on the HardSID's row; if it's still refused, replug the unit. The release
-  package has the rule as `70-hardsid.rules` too.
-
-  ```sh
-  echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="6581", ATTR{idProduct}=="858[0-2]", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-hardsid.rules
-  sudo udevadm control --reload-rules
-  sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=6581
-  ```
-
-  The same on Arch, Debian, Ubuntu, Fedora and openSUSE (systemd's udev and logind).
-  Without systemd-logind (Alpine, Void), write `MODE="0666"` in place of `TAG+="uaccess"`:
-  every user may then open the unit (not tested).
-- **Audio drops out, the HardSID slows down**: the 4U reserves part of its USB bus as
-  soon as it's plugged in, and another USB device that streams on the same USB controller
-  (a second HardSID, a sound card, headset, microphone or webcam) may then not get enough
-  bandwidth. On Windows the second of the two to start is refused instead. flipSID says so
-  on the status bar. Plug that device or the HardSID into a port on another controller
-  (back ports instead of front ones, for example), or that device into a USB 2.0 hub. Two
-  HardSIDs: each on its own controller, or each behind its own USB 2.0 hub. Or, to listen
-  to the HardSID only, turn off **Play through this computer** in the Output panel: then
-  no sound card is used.
-- **Windows**: the unit needs the WinUSB driver. Uninstall the vendor driver in Device
-  Manager ("Delete the driver software" ticked) and restart, then bind WinUSB to the
-  HardSID with [Zadig](https://zadig.akeo.ie), once for each model. Not tested with flipSID
-  yet.
-
-## Tech
-
-- **C++20**, CMake with presets, Ninja. Runs on Windows 10, macOS 11 (universal binary)
-  and Linux distributions from about 2020 on.
-- **SDL3** for the window, input and dialogs; **Dear ImGui** (docking) and **ImPlot** on
-  OpenGL 3.3.
-- **libsidplayfp 3.x** for the C64 and reSIDfp, with classic reSID and the original
-  resid-fp through flipSID's own SID builders.
-- **miniaudio** for audio output.
-- HardSID 4U: flipSID's own driver, on IOKit (macOS) and **libusb** (Linux, Windows).
-  Ultimate devices: their REST API, with flipSID's own HTTP client.
-- **yyjson** for settings, profiles and playlists; **libarchive** and **liblzma** for
-  unpacking HVSC releases.
-- Tests with **doctest** and **trompeloeil**.
-- Every library is a pinned clone built from source into one binary of about 5 MB (the
-  target, excluding HVSC). No system packages and no plugins.
-
-## Building a release
-
-Fetch the pinned libraries once (`lib/fetch_externals.sh`, or `lib\fetch_externals.cmd`
-on Windows; over HTTPS, no account needed, or `--ssh` for SSH), then run the release
-script for your platform:
-
-```sh
-scripts/release.sh          # macOS, Linux, and Windows from Git Bash or MSYS2
-scripts\release.ps1         # Windows PowerShell 5.1 or PowerShell 7
-```
-
-Both take the same options: `--clean` (an empty build directory first), `--skip-tests`
-and `--allow-dirty` (package uncommitted changes, for a test package). On Windows they
-set up the Visual Studio environment themselves (the "Desktop development with C++"
-workload). They configure, build and test the platform's release preset, then package it
-with `cmake/package_release.cmake` into `build/dist/`:
-
-| Platform | Preset | Package |
-|---|---|---|
-| Windows | `windows-release` | `flipSID-<version>-windows-x64.zip` |
-| macOS | `release-universal` | `flipSID-<version>-macos-universal.zip` |
-| Linux | `release` | `flipSID-<version>-linux-<arch>.zip` |
-
-**The Linux package for others** comes from `scripts/release-linux.sh` (the same options),
-not from `release.sh` on a desktop distribution: that links against the host's glibc and
-libstdc++, which on a rolling distribution are newer than most users have. It runs
-`release.sh` in a Podman (or Docker) container on Ubuntu 20.04 with GCC 13, libstdc++ and
-libgcc linked statically, so the app needs glibc 2.30 or newer: Ubuntu 20.04, Debian 11
-and anything since. It builds a clone of HEAD (commit first) and puts the zips in
-`build/dist-linux/`.
-
-The names carry the version only, from any commit; README.txt in the package says which
-commit it was built from. Beside each zip is a `.sha256` file. The zip holds one folder with the app (with
-`themes/` beside it, or inside `flipSID.app`), `README.txt` (from
-[`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `CHANGELOG.txt` (from
-[`CHANGELOG.md`](CHANGELOG.md)), `COPYING.txt`, `licenses/`
-(the shipped libraries' and fonts' licenses, with an index). `-DPREVIEW=ON` to the
-packaging script opens README.txt with a "private preview" notice, for a test build
-sent to a few people.
-
-The source goes beside the packages as `flipSID-<version>-source.zip` (the same for every
-platform): the repository at the commit with every `lib/` clone at its pin, so it builds
-offline as it is, without `fetch_externals`. About 44 MB, most of it SDL3.
-
-Beside each zip, `-symbols.zip` is the full package again with the app's debug symbols
-beside the app (`flipSID.app.dSYM`, `flipsid.pdb` or `flipsid.debug`), with its own
-`.sha256`: unzipped, it runs and debugs the release by itself. Keep it with the release
-to read crash reports from it, and don't hand it out.
-
-A tree with uncommitted changes to tracked files is refused, since the source zip has to
-be the build's own. The Windows, macOS and Linux packages have been built and tried; signing,
-installers and the CI's use of the script are still to do (DESIGN §2.2, "Release
-packages").
-
-## Bugs and ideas
-
-Report bugs and suggest features in the [GitLab issues](https://gitlab.com/dahliazone/c64/flipsid/-/issues)
-(Help > Report a Bug or Idea… in the app). For a bug, the log helps: Help > Open Log
-Folder has this run's `flipsid.log` and the one before's `flipsid.log.1`.
 
 ## Support
 
@@ -247,6 +137,127 @@ Thank you.
   XZ Utils' liblzma.
 - **Viktor Kirilov**, for doctest, and **Björn Fahller**, for trompeloeil.
 - **Rasmus Andersson**, for the Inter typeface, and **JetBrains**, for JetBrains Mono.
+
+## Tech
+
+- **C++20**, CMake with presets, Ninja. Runs on Windows 10, macOS 11 (universal binary)
+  and Linux distributions from about 2020 on.
+- **SDL3** for the window, input and dialogs; **Dear ImGui** (docking) and **ImPlot** on
+  OpenGL 3.3.
+- **libsidplayfp 3.x** for the C64 and reSIDfp, with classic reSID and the original
+  resid-fp through flipSID's own SID builders.
+- **miniaudio** for audio output.
+- HardSID 4U: flipSID's own driver, on IOKit (macOS) and **libusb** (Linux, Windows).
+  Ultimate devices: their REST API, with flipSID's own HTTP client.
+- **yyjson** for settings, profiles and playlists; **libarchive** and **liblzma** for
+  unpacking HVSC releases.
+- Tests with **doctest** and **trompeloeil**.
+- Every library is a pinned clone built from source into one binary of about 5 MB (the
+  target, excluding HVSC). No system packages and no plugins.
+
+## HardSID USB support and setup
+
+| Model | Windows | macOS | Linux |
+|---|---|---|---|
+| HardSID 4U | Supported, tested | Supported, tested | Supported, tested |
+| HardSID UPlay, Uno | Supported, untested | Supported, untested | Supported, untested |
+
+The 4U is the unit flipSID is developed and tested with. The UPlay and the Uno are built
+from the reference code alone and nobody has played one with flipSID yet: reports are
+welcome.
+
+flipSID drives the HardSID USB units (4U, UPlay, Uno) itself, with no vendor driver. When
+the system refuses to open one, the unit's row in the Output panel says so, and its **Fix...**
+button opens these steps in the app (also **Help > HardSID USB Help...**), each command
+with a Copy button.
+
+- **macOS**: nothing to set up.
+- **Linux**: a udev rule gives the logged-in user the unit. Run these one at a time, then
+  press Test on the HardSID's row; if it's still refused, replug the unit. The release
+  package has the rule as `70-hardsid.rules` too.
+
+  ```sh
+  echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="6581", ATTR{idProduct}=="858[0-2]", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-hardsid.rules
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=6581
+  ```
+
+  The same on Arch, Debian, Ubuntu, Fedora and openSUSE (systemd's udev and logind).
+  Without systemd-logind (Alpine, Void), write `MODE="0666"` in place of `TAG+="uaccess"`:
+  every user may then open the unit (not tested).
+- **Audio drops out, the HardSID slows down**: the 4U reserves part of its USB bus as
+  soon as it's plugged in, and another USB device that streams on the same USB controller
+  (a second HardSID, a sound card, headset, microphone or webcam) may then not get enough
+  bandwidth. On Windows the second of the two to start is refused instead. flipSID says so
+  on the status bar. Plug that device or the HardSID into a port on another controller
+  (back ports instead of front ones, for example), or that device into a USB 2.0 hub. Two
+  HardSIDs: each on its own controller, or each behind its own USB 2.0 hub. Or, to listen
+  to the HardSID only, turn off **Play through this computer** in the Output panel: then
+  no sound card is used.
+- **Windows**: the unit needs the WinUSB driver. Uninstall the vendor driver in Device
+  Manager ("Delete the driver software" ticked) and restart, then bind WinUSB to the
+  HardSID with [Zadig](https://zadig.akeo.ie), once for each model. Not tested with flipSID
+  yet.
+
+## Building a release
+
+Fetch the pinned libraries once (`lib/fetch_externals.sh`, or `lib\fetch_externals.cmd`
+on Windows; over HTTPS, no account needed, or `--ssh` for SSH), then run the release
+script for your platform:
+
+```sh
+scripts/release.sh          # macOS, Linux, and Windows from Git Bash or MSYS2
+scripts\release.ps1         # Windows PowerShell 5.1 or PowerShell 7
+```
+
+Both take the same options: `--clean` (an empty build directory first), `--skip-tests`
+and `--allow-dirty` (package uncommitted changes, for a test package). On Windows they
+set up the Visual Studio environment themselves (the "Desktop development with C++"
+workload). They configure, build and test the platform's release preset, then package it
+with `cmake/package_release.cmake` into `build/dist/`:
+
+| Platform | Preset | Package |
+|---|---|---|
+| Windows | `windows-release` | `flipSID-<version>-windows-x64.zip` |
+| macOS | `release-universal` | `flipSID-<version>-macos-universal.zip` |
+| Linux | `release` | `flipSID-<version>-linux-<arch>.zip` |
+
+**The Linux package for others** comes from `scripts/release-linux.sh` (the same options),
+not from `release.sh` on a desktop distribution: that links against the host's glibc and
+libstdc++, which on a rolling distribution are newer than most users have. It runs
+`release.sh` in a Podman (or Docker) container on Ubuntu 20.04 with GCC 13, libstdc++ and
+libgcc linked statically, so the app needs glibc 2.30 or newer: Ubuntu 20.04, Debian 11
+and anything since. It builds a clone of HEAD (commit first) and puts the zips in
+`build/dist-linux/`.
+
+The names carry the version only, from any commit; README.txt in the package says which
+commit it was built from. Beside each zip is a `.sha256` file. The zip holds one folder with the app (with
+`themes/` beside it, or inside `flipSID.app`), `README.txt` (from
+[`assets/dist/README.txt.in`](assets/dist/README.txt.in)), `CHANGELOG.txt` (from
+[`CHANGELOG.md`](CHANGELOG.md)), `COPYING.txt`, `licenses/`
+(the shipped libraries' and fonts' licenses, with an index). `-DPREVIEW=ON` to the
+packaging script opens README.txt with a "private preview" notice, for a test build
+sent to a few people.
+
+The source goes beside the packages as `flipSID-<version>-source.zip` (the same for every
+platform): the repository at the commit with every `lib/` clone at its pin, so it builds
+offline as it is, without `fetch_externals`. About 44 MB, most of it SDL3.
+
+Beside each zip, `-symbols.zip` is the full package again with the app's debug symbols
+beside the app (`flipSID.app.dSYM`, `flipsid.pdb` or `flipsid.debug`), with its own
+`.sha256`: unzipped, it runs and debugs the release by itself. Keep it with the release
+to read crash reports from it, and don't hand it out.
+
+A tree with uncommitted changes to tracked files is refused, since the source zip has to
+be the build's own. The Windows, macOS and Linux packages have been built and tried; signing,
+installers and the CI's use of the script are still to do (DESIGN §2.2, "Release
+packages").
+
+## Bugs and ideas
+
+Report bugs and suggest features in the [GitLab issues](https://gitlab.com/dahliazone/c64/flipsid/-/issues)
+(Help > Report a Bug or Idea… in the app). For a bug, the log helps: Help > Open Log
+Folder has this run's `flipsid.log` and the one before's `flipsid.log.1`.
 
 ## Documents and license
 
