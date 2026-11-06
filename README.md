@@ -7,7 +7,7 @@ through real SID chips: Ultimate devices over the network and HardSID USB device
 
 **Download** for Windows, macOS and Linux: **<https://flipsid.thealumni.fi/>**
 
-[What's new](CHANGELOG.md) · [Report a bug or idea](https://gitlab.com/dahliazone/c64/flipsid/-/issues)
+[What's new](CHANGELOG.md) · [Report a bug or idea](https://gitlab.com/dahliazone/c64/flipsid/-/work_items)
 
 ![flipSID on Windows, playing Rob Hubbard's Commando from the ZOO 2026 games playlist](docs/images/flipsid-screenshot.png)
 
@@ -258,7 +258,7 @@ packages").
 
 ## Bugs and ideas
 
-Report bugs and suggest features in the [GitLab issues](https://gitlab.com/dahliazone/c64/flipsid/-/issues)
+Report bugs and suggest features in the [GitLab issues](https://gitlab.com/dahliazone/c64/flipsid/-/work_items)
 (Help > Report a Bug or Idea… in the app). For a bug, the log helps: Help > Open Log
 Folder has this run's `flipsid.log` and the one before's `flipsid.log.1`.
 

@@ -3,6 +3,12 @@
 What changed in each flipSID release. The release packages carry this file as
 `CHANGELOG.txt`.
 
+## Unreleased
+
+- **Help > Report a Bug or Idea...**, the About window and the READMEs link to the
+  project's work items page on GitLab (`/-/work_items`); the old `/-/issues` address
+  answers 404 to visitors who are not signed in.
+
 ## 0.3.0 (2026-11-03)
 
 The first public build: flipSID by Alumni, with builds at https://flipsid.thealumni.fi/.
