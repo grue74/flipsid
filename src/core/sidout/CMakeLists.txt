@@ -26,7 +26,7 @@ target_include_directories(flipsid_sidout PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/in
 find_package(Threads REQUIRED)
 target_link_libraries(flipsid_sidout
     PUBLIC flipsid::common
-    PRIVATE flipsid::log Threads::Threads
+    PRIVATE flipsid::log flipsid::platform Threads::Threads
 )
 
 flipsid_configure_target(flipsid_sidout)

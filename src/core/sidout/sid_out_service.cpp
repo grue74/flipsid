@@ -4,6 +4,7 @@
 #include <flipsid/sidout/sid_out_service.h>
 
 #include <flipsid/log/log.h>
+#include <flipsid/platform/thread_priority.h>
 #include <flipsid/sidout/sequences.h>
 
 #include <algorithm>
@@ -14,35 +15,11 @@
 #include <thread>
 #include <utility>
 
-#if defined(__APPLE__)
-#include <pthread.h>
-#include <sys/qos.h>
-#elif defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
 namespace flipsid::sidout {
 namespace {
 
 // Between two tries while the unit takes the silence, and while its queue plays out.
 constexpr std::chrono::milliseconds closePoll{3};
-
-// As the player's render thread (renderer.cpp): a busy machine can keep a thread of
-// normal priority off the CPU for longer than the unit's queue lasts (100 ms).
-void raiseThreadPriority()
-{
-#if defined(__APPLE__)
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-#elif defined(_WIN32)
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-#endif
-}
 
 std::int64_t steadyNowNs()
 {
@@ -270,7 +247,13 @@ void SidOutService::resume()
 
 void SidOutService::run()
 {
-    raiseThreadPriority();
+    // As the player's render thread: a busy machine can keep a thread of normal priority
+    // off the CPU for longer than the unit's queue lasts (100 ms). MMCSS only while the unit
+    // plays (platform/thread_priority.h says why); a first try here for the log.
+    platform::TimeCriticalThread priority;
+    priority.setMmcss(true);
+    logInfo("sid out: service thread at %s while playing", priority.describe());
+    priority.setMmcss(false);
     ProviderEvents events;
     std::int64_t budgetNs = 0;
     for (;;) {
@@ -383,6 +366,7 @@ void SidOutService::run()
             }
         }
         waitNs = std::clamp<std::int64_t>(waitNs, 0, serviceIdleWaitNs);
+        priority.setMmcss(state_ == ServiceState::Playing);
         events = provider_->wait(waitNs);
         if (const std::int64_t lateNs = now() - beforeNs - waitNs; lateNs >= hostStallNs) {
             hostStalled(lateNs);

@@ -31,6 +31,10 @@
 #include <optional>
 #include <vector>
 
+namespace flipsid::platform {
+class TimeCriticalThread;
+}
+
 namespace flipsid::player_detail {
 
 class Renderer {
@@ -192,6 +196,8 @@ private:
 
     std::size_t lastReadPosition_ = 0;
     std::chrono::microseconds backoff_{1000};
+    // run()'s, on this thread: MMCSS while there's a session, not across the long waits.
+    platform::TimeCriticalThread* priority_ = nullptr;
 };
 
 } // namespace flipsid::player_detail

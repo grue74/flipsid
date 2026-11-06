@@ -97,8 +97,10 @@ add_executable(flipsid_tests
     sidout_service_test.cpp
     sid_out_view_test.cpp
     platform_power_test.cpp
+    platform_thread_priority_test.cpp
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
+    hardsid_windows_usb_test.cpp
     hvsc_download_test.cpp
     hvsc_install_test.cpp
     hvsc_unpack_test.cpp

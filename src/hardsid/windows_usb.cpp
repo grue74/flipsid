@@ -27,6 +27,8 @@
 #include <timeapi.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cwchar>
 #include <optional>
 #include <string_view>
@@ -134,6 +136,137 @@ std::string narrow(const std::wstring& text)
     return out;
 }
 
+// What NtQuerySystemInformation(SystemProcessInformation) returns, as Process Hacker's
+// headers have it (winternl.h hides most of it, and MinGW's differs): one record per
+// process, its threads right after it.
+struct SystemThreadInformation {
+    LARGE_INTEGER kernelTime;
+    LARGE_INTEGER userTime;
+    LARGE_INTEGER createTime;
+    ULONG waitTime;
+    PVOID startAddress;
+    HANDLE uniqueProcess;
+    HANDLE uniqueThread;
+    LONG priority;
+    LONG basePriority;
+    ULONG contextSwitches;
+    ULONG threadState;
+    ULONG waitReason;
+};
+
+struct SystemProcessInformation {
+    ULONG nextEntryOffset;
+    ULONG numberOfThreads;
+    LARGE_INTEGER workingSetPrivateSize;
+    ULONG hardFaultCount;
+    ULONG numberOfThreadsHighWatermark;
+    ULONGLONG cycleTime;
+    LARGE_INTEGER createTime;
+    LARGE_INTEGER userTime;
+    LARGE_INTEGER kernelTime;
+    USHORT imageNameLength;
+    USHORT imageNameMaximumLength;
+    PWSTR imageNameBuffer;
+    LONG basePriority;
+    HANDLE uniqueProcessId;
+    HANDLE inheritedFromUniqueProcessId;
+    ULONG handleCount;
+    ULONG sessionId;
+    ULONG_PTR uniqueProcessKey;
+    SIZE_T peakVirtualSize;
+    SIZE_T virtualSize;
+    ULONG pageFaultCount;
+    SIZE_T peakWorkingSetSize;
+    SIZE_T workingSetSize;
+    SIZE_T quotaPeakPagedPoolUsage;
+    SIZE_T quotaPagedPoolUsage;
+    SIZE_T quotaPeakNonPagedPoolUsage;
+    SIZE_T quotaNonPagedPoolUsage;
+    SIZE_T pagefileUsage;
+    SIZE_T peakPagefileUsage;
+    SIZE_T privatePageCount;
+    LARGE_INTEGER ioCounters[6];
+};
+
+static_assert(sizeof(SystemThreadInformation) == (sizeof(void*) == 8 ? 0x50 : 0x40));
+static_assert(sizeof(SystemProcessInformation) == (sizeof(void*) == 8 ? 0x100 : 0xb8));
+
+constexpr ULONG systemProcessInformationClass = 5;
+constexpr LONG statusInfoLengthMismatch = static_cast<LONG>(0xC0000004);
+constexpr ULONG threadStateWaiting = 5;
+constexpr ULONG waitReasonWrQueue = 15;  // a wait on a kernel queue: an I/O completion port
+
+struct ThreadWait {
+    unsigned long id = 0;
+    bool onCompletionPort = false;
+};
+
+// The system's thread-pool workers idle on a completion port too, and one may start while
+// libusb does; they start in ntdll (TppWorkerThread), and libusb's thread starts in the C
+// runtime, as every _beginthreadex thread does. SystemProcessInformation leaves the start
+// address out, so it is asked of the thread (ThreadQuerySetWin32StartAddress).
+bool startsInNtdll(HANDLE thread)
+{
+    using Query = LONG(WINAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+    static const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    static const auto query = reinterpret_cast<Query>(
+        reinterpret_cast<void*>(GetProcAddress(ntdll, "NtQueryInformationThread")));
+    constexpr ULONG threadQuerySetWin32StartAddress = 9;
+    void* start = nullptr;
+    if (query == nullptr
+        || query(thread, threadQuerySetWin32StartAddress, &start, sizeof(start), nullptr) < 0
+        || start == nullptr) {
+        return false;
+    }
+    MEMORY_BASIC_INFORMATION info{};
+    return VirtualQuery(start, &info, sizeof(info)) != 0 && info.AllocationBase == ntdll;
+}
+
+std::vector<ThreadWait> threadsOfThisProcess()
+{
+    using Query = LONG(WINAPI*)(ULONG, PVOID, ULONG, PULONG);
+    static const auto query = reinterpret_cast<Query>(reinterpret_cast<void*>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation")));
+    std::vector<ThreadWait> threads;
+    if (query == nullptr) {
+        return threads;
+    }
+    // Every process on the system, a few hundred KB: grown until it fits.
+    std::vector<std::uint64_t> buffer(64 * 1024);
+    LONG status = 0;
+    for (int tries = 0; tries < 8; ++tries) {
+        ULONG needed = 0;
+        const auto bytes = static_cast<ULONG>(buffer.size() * sizeof(buffer[0]));
+        status = query(systemProcessInformationClass, buffer.data(), bytes, &needed);
+        if (status != statusInfoLengthMismatch) {
+            break;
+        }
+        buffer.resize(std::max<std::size_t>(buffer.size() * 2, needed / sizeof(buffer[0]) + 4096));
+    }
+    if (status < 0) {
+        return threads;
+    }
+    const auto* base = reinterpret_cast<const unsigned char*>(buffer.data());
+    const auto self = static_cast<ULONG_PTR>(GetCurrentProcessId());
+    for (std::size_t offset = 0;;) {
+        const auto* process = reinterpret_cast<const SystemProcessInformation*>(base + offset);
+        if (reinterpret_cast<ULONG_PTR>(process->uniqueProcessId) == self) {
+            const auto* thread = reinterpret_cast<const SystemThreadInformation*>(process + 1);
+            for (ULONG i = 0; i < process->numberOfThreads; ++i, ++thread) {
+                threads.push_back(
+                    {static_cast<unsigned long>(reinterpret_cast<ULONG_PTR>(thread->uniqueThread)),
+                     thread->threadState == threadStateWaiting && thread->waitReason == waitReasonWrQueue});
+            }
+            break;
+        }
+        if (process->nextEntryOffset == 0) {
+            break;
+        }
+        offset += process->nextEntryOffset;
+    }
+    return threads;
+}
+
 } // namespace
 
 void beginFineTimer() noexcept
@@ -152,6 +285,41 @@ void beginFineTimer() noexcept
     (void)kept;
 #endif
     timeBeginPeriod(1);
+}
+
+std::vector<unsigned long> processThreadIds()
+{
+    std::vector<unsigned long> ids;
+    for (const ThreadWait& thread : threadsOfThisProcess()) {
+        ids.push_back(thread.id);
+    }
+    return ids;
+}
+
+int raiseNewCompletionPortThreads(const std::vector<unsigned long>& before, int patienceMs)
+{
+    // The thread may not have reached GetQueuedCompletionStatus() yet when init returns.
+    for (int waited = 0;; waited += 5) {
+        int raised = 0;
+        for (const ThreadWait& thread : threadsOfThisProcess()) {
+            if (!thread.onCompletionPort
+                || std::find(before.begin(), before.end(), thread.id) != before.end()) {
+                continue;
+            }
+            HANDLE handle = OpenThread(THREAD_SET_INFORMATION | THREAD_QUERY_INFORMATION, FALSE, thread.id);
+            if (handle == nullptr) {
+                continue;
+            }
+            if (!startsInNtdll(handle)) {
+                raised += SetThreadPriority(handle, THREAD_PRIORITY_TIME_CRITICAL) != 0;
+            }
+            CloseHandle(handle);
+        }
+        if (raised > 0 || waited >= patienceMs) {
+            return raised;
+        }
+        Sleep(5);
+    }
 }
 
 void endFineTimer() noexcept

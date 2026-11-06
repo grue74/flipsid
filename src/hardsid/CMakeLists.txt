@@ -32,7 +32,8 @@ target_include_directories(flipsid_hardsid PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/i
 
 # protocol.h takes sidout's DeviceOp. libusb stays private: no libusb type is in a header,
 # and a user of this library that never calls createUsbHost() links none of it.
-target_link_libraries(flipsid_hardsid PUBLIC flipsid::sidout)
+# log: the priority given to libusb's completion thread on Windows.
+target_link_libraries(flipsid_hardsid PUBLIC flipsid::sidout PRIVATE flipsid::log)
 if(APPLE)
     target_link_libraries(flipsid_hardsid PRIVATE "-framework IOKit" "-framework CoreFoundation")
 else()

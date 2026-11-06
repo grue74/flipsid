@@ -263,11 +263,62 @@ raised a little.
   | `threadPriority` (context), default "highest" | `THREAD_PRIORITY_HIGHEST` | in effect nothing (`SCHED_OTHER` has one priority) | unused: the callback runs on Core Audio's real-time IO thread |
   | `threadPriority = ma_thread_priority_realtime` | `THREAD_PRIORITY_TIME_CRITICAL` | tries `SCHED_FIFO`, quietly normal on `EPERM` (`miniaudio.h:17691`) | unused |
 
-  flipSID sets neither today. Proposed: `pro_audio` and `realtime` on Windows (#426, a few
-  lines in `audio_output.cpp` that can land first) and `realtime` on Linux (#200).
-- One platform helper for thread priority, shared by the render thread and the HardSID
-  service thread (§7.3, which has a copy of the same lines today).
+  flipSID sets `pro_audio` and `realtime` on Windows since #426; `realtime` on Linux is
+  #200.
+- One platform helper for thread priority, `platform::TimeCriticalThread`, shared by the
+  render thread and the HardSID service thread since #426.
 - Each adds a few KB of platform code; none needs a new library (rtkit aside).
+- **Built for Windows (#426, #448, 2026-11-06)** **[PROPOSED]**:
+  - `platform::TimeCriticalThread` (`src/platform/thread_priority.h`) is the one helper.
+    The render thread and the SID-out service thread hold one each: `THREAD_PRIORITY_HIGHEST`
+    for their life, and MMCSS "Pro Audio" only while they play (the render thread while it
+    has a session, dropped before its long waits and while parked; the service while it
+    is `Playing`), because a registered MMCSS task acts on the whole system (Windows may
+    throttle other network traffic, `NetworkThrottlingIndex`, and raise the timer
+    resolution; from Microsoft's documentation, unmeasured). Each logs once at start
+    what it can get (`player: render thread at THREAD_PRIORITY_HIGHEST, MMCSS Pro Audio
+    while playing`); a refusal names the error and the thread keeps HIGHEST. miniaudio's
+    WASAPI thread gets `ma_wasapi_usage_pro_audio`, and both contexts
+    `ma_thread_priority_realtime`, on Windows only. macOS and Linux as before (#427, #200).
+  - **libusb's completion thread** (#448). libusb 1.0.30 completes every transfer on a
+    thread of its own (`windows_common.c`, `windows_iocp_thread`), at normal priority, and
+    our transfers wait for it. `createUsbHost()` notes the process's threads before
+    `libusb_init_context()` and raises the new ones that wait on an I/O completion port
+    (`NtQuerySystemInformation`: state Waiting, reason WrQueue, and not started in ntdll,
+    where the system's thread-pool workers start) to `TIME_CRITICAL`; MMCSS registers only
+    the calling thread. The log says `sid out: libusb's completion thread
+    at TIME_CRITICAL`, and warns when it found none or several. Snapshotting every new
+    thread instead caught 5 (app threads starting at the same moment).
+  - Adds avrt (a system DLL) and about 4 KB.
+- **What the tests showed** (2026-11-06; a Windows 11 desktop with 24 threads, a 4U,
+  `tools/test_tunes/timing_click.sid` recorded through a Scarlett 8i6 and timed with
+  `sid_record` and a beep-onset script; one take per row unless noted):
+
+  | Load | Variant | HardSID | Emulated sound |
+  |---|---|---|---|
+  | None, Prime95 (its default low priority) plus YouTube, or 24 spinners at Normal class | any | clean | – |
+  | Prime95 plus YouTube, flipSID and 4 Normal spinners pinned to 2 cores | any | clean | – |
+  | 24 spinners at High class (base 13) | our threads at HIGHEST, TIME_CRITICAL or MMCSS, libusb's thread not raised | 13-18 % slow, beeps up to 3.5 s off, underruns, `busy` in thousands, worse with the terminal that started the load in front | – |
+  | 24 spinners at High class | libusb's thread raised, MMCSS on (3 takes) or off | clean: 0 underruns, beeps on time | – |
+  | 24 spinners at High class, started after playback | MMCSS on, or off (no MMCSS on the WASAPI thread either) | – | clean, 0 underruns |
+
+  - So the HardSID's weak link was libusb's thread, and **MMCSS showed no measurable
+    benefit on this machine**: it is kept because it costs nothing measurable, acts only
+    while playing, and is the documented way for pro audio on Windows; a 4-core machine
+    has far less spare room (unverified).
+  - Under that load flipSID took 33 s to show its first frame (the UI thread is normal
+    priority); playback that had started held.
+  - The report this answers: a 4-core i5-6400 (2015) on Windows 11 glitched on a HardSID
+    while its user browsed, with flipSID at 34 % in Task Manager and the browser in front.
+    A foreground window's process gets longer time slices (about 3x on desktop Windows),
+    and libusb's thread competed at normal priority with them. Not yet verified there; if
+    it still glitches, the next suspects are driver latency (LatencyMon) and the USB
+    hub, which no thread priority beats.
+  - flipSID's own cost: the render thread runs the selected engine even when only the
+    HardSID is heard. 120 s of *Robocop 3 remake* offline, in % of one core here: reSIDfp
+    15.4 (resample) / 13.9 (interpolate), reSID 15.9 / 10.3 / 3.4 (fast), Lankila 8.5 /
+    6.6. Playing without the emulated sound is #447 (§7.3). The rest of the 34 % on the
+    i5-6400 is probably the UI's drawing (unverified).
 - Until then, a workaround for such loads: start the emulators with lower priority
   (`nice -n 10` on macOS and Linux, `start /belownormal` on Windows), or flipSID with
   higher.
@@ -1609,7 +1660,8 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
     logs or does I/O (except once when a tune jams the CPU and libsidplayfp throws), and
     locks only to sleep: 1–10 ms while the ring drains, backing off to 250 ms, and until
     woken while paused. Its priority is raised (QoS user-interactive on macOS,
-    `THREAD_PRIORITY_HIGHEST` on Windows) because a fully loaded machine starved it into
+    `THREAD_PRIORITY_HIGHEST` on Windows, and MMCSS "Pro Audio" while it has a session
+    since #426) because a fully loaded machine starved it into
     underruns; Linux keeps the default, since raising it needs privileges. **[PROPOSED]**
     Stronger options per OS and a ring-length setting: §2.1, "Underruns under full CPU
     load".
@@ -5362,6 +5414,18 @@ settings switch and no separate "SID hardware" section.
   output (§7.1). The two then run on their own clocks and drift apart.
 - **"Play through this computer"** keeps its meaning. On, the emulation is heard too,
   with the hardware 30 ms (P, below) behind it.
+- **Playing without the emulated sound** (#447, found 2026-11-06) **[PROPOSED]**: off,
+  the render thread still runs the selected SID engine and the null device throws its
+  sound away, though the unit needs only the emulated C64's writes. A silent sidbuilder
+  behind the write tee while the computer's sound is off would cut the render thread's
+  cost to the C64's (the engines cost 3-16 % of a core here, §2.1) and make the HardSID's
+  timing independent of the engine chosen. **[OPEN]** what a switch of "Play through
+  this computer" mid-tune does: recreate the session at the heard position, as an engine
+  switch does, or keep a silent session and fast-forward a real one.
+- **HardSID on Windows without libusb** (#449, p3) **[PROPOSED]**: WinUSB directly
+  (overlapped `WinUsb_WritePipe` / `WinUsb_ReadPipe` waited on by the service thread),
+  like the IOKit path on macOS: no helper thread whose priority we don't own, and a
+  smaller binary. The alternative to #448's raise; discuss before starting.
 - **Pause and seek** work on a HardSID (since #310; checklist step 17 verifies them by
   ear). The gate that turns them off is the Ultimates' alone again:
   `App::ultimateActive()` (`apps/flipsid/app_ultimate.cpp`), which gates the commands in
@@ -5845,7 +5909,7 @@ Where it differs from the text above:
 | When the service starts **[PROPOSED]** | With the first *ticked* entry, not the first entry | An entry that isn't ticked only watches for its unit, and nothing shows that before the row exists (#309) |
 | Which entry plays **[PROPOSED]** | The first ticked one, whether or not its unit is there; the others are named in the log | "The first whose unit is present" needs a find per entry; with one unit it is the same |
 | `onChange` | The app passes none | Nothing in the UI reads the status yet (#309) |
-| Priority | `QOS_CLASS_USER_INTERACTIVE` on macOS, `THREAD_PRIORITY_HIGHEST` on Windows, a copy of the render thread's few lines | No shared helper exists |
+| Priority | `QOS_CLASS_USER_INTERACTIVE` on macOS; on Windows `THREAD_PRIORITY_HIGHEST`, and MMCSS "Pro Audio" while `Playing`, through `platform::TimeCriticalThread`, which the render thread shares (#426, §2.1). libusb's own completion thread, which every transfer waits for, is raised to `TIME_CRITICAL` (#448) | Until #426 a copy of the render thread's few lines. Raising the service thread alone didn't help: under load libusb's normal-priority thread starved the unit (§2.1, "What the tests showed") |
 
 Left to their tasks: the rows, editor, Test buttons, health line, the id generator for
 both lists and the texts that name both kinds (#309); lifting the pause and seek gate
@@ -8934,13 +8998,19 @@ most worth a look. Each names the section with the details.
   start, so a switch late in a tune is heard seconds later (§3). **[PROPOSED]**
 - Forward seeks fast-forward the playing session (M2); backward seeks re-emulate from the
   subtune's start (60 s ≈ 3 s with reSIDfp) (§3). **[PROPOSED]**
-- Render thread priority raised on macOS and Windows, default on Linux (§3). **[PROPOSED]**
+- Render thread priority raised on macOS and Windows (MMCSS since #426), default on Linux
+  (§3). **[PROPOSED]**
 - Underruns under full CPU load (a user's report, 2026-10-27; §2.1): measure first (#425),
-  then MMCSS on Windows (#426), a time-constraint policy or audio workgroup on macOS
-  (#427), real-time or nice on Linux (#200), and the ring length as an advanced setting
-  (#428). Priority always on with no setting (decided); miniaudio's `wasapi.usage` and
+  then MMCSS on Windows (#426, built: only while playing, no measured benefit on a
+  24-thread machine), a time-constraint policy or audio workgroup on macOS (#427),
+  real-time or nice on Linux (#200), and the ring length as an advanced setting (#428).
+  Priority always on with no setting (decided); miniaudio's `wasapi.usage` and
   `threadPriority` for its callback thread. rtkit on Linux would need a D-Bus client.
   **[PROPOSED]**
+- HardSID under load on Windows (a second report, 2026-11-06; §2.1): libusb's
+  normal-priority completion thread starved the unit; raised to `TIME_CRITICAL` by
+  finding it after `libusb_init_context()` (#448). The sturdier alternative is WinUSB
+  directly (#449). Playing without the emulated sound to save CPU is #447. **[PROPOSED]**
 - Tune files capped at 4 MB; header strings read as Latin-1 by the player but
   Windows-1252 by the library (§3, §4.1). **[PROPOSED]**
 - ROMs go to every session, so a real KERNAL shifts ordinary PSIDs' samples; or give them

@@ -24,7 +24,7 @@ target_include_directories(flipsid_player PUBLIC
 find_package(Threads REQUIRED)
 target_link_libraries(flipsid_player
     PUBLIC flipsid::common flipsid::output flipsid::engines flipsid::sidout
-    PRIVATE flipsid::log ext::sidplayfp Threads::Threads
+    PRIVATE flipsid::log flipsid::platform ext::sidplayfp Threads::Threads
 )
 
 flipsid_configure_target(flipsid_player)

@@ -12,6 +12,7 @@
 
 #include <flipsid/hardsid/protocol.h>
 #include <flipsid/hardsid/windows_usb.h>
+#include <flipsid/log/log.h>
 
 // libusb.h includes <windows.h>, whose min and max macros would break std::max and
 // numeric_limits below (which are also written in parentheses, for a <windows.h> that got
@@ -357,11 +358,23 @@ std::unique_ptr<UsbHost> createUsbHost(std::string& error)
 {
     libusb_context* context = nullptr;
     // No options: logging is compiled out of our libusb, and device discovery stays on.
+#if defined(_WIN32)
+    const std::vector<unsigned long> before = processThreadIds();
+#endif
     const int code = libusb_init_context(&context, nullptr, 0);
     if (code != LIBUSB_SUCCESS) {
         error = std::string("libusb: ") + libusb_error_name(code);
         return nullptr;
     }
+#if defined(_WIN32)
+    // Its completion thread, which every transfer waits for (windows_usb.h says why).
+    const int raised = raiseNewCompletionPortThreads(before);
+    if (raised == 1) {
+        logInfo("sid out: libusb's completion thread at TIME_CRITICAL");
+    } else {
+        logWarn("sid out: %d threads of libusb raised to TIME_CRITICAL, where 1 was expected", raised);
+    }
+#endif
     return std::make_unique<LibusbHost>(context);
 }
 

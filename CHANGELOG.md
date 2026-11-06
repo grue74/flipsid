@@ -5,6 +5,11 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **HardSID on a busy Windows machine**: playback on a HardSID no longer slows down or
+  stutters while other programs keep the processor busy. The USB library's own thread,
+  which every transfer to the unit waits for, ran at normal priority; it now runs at the
+  highest. On Windows the player's threads also register as "Pro Audio" with the
+  system's multimedia scheduler while a tune plays.
 - **Help > Report a Bug or Idea...**, the About window and the READMEs link to the
   project's work items page on GitLab (`/-/work_items`); the old `/-/issues` address
   answers 404 to visitors who are not signed in.

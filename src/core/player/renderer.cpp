@@ -3,6 +3,7 @@
 #include "renderer.h"
 
 #include <flipsid/log/log.h>
+#include <flipsid/platform/thread_priority.h>
 
 #include <algorithm>
 #include <cassert>
@@ -10,19 +11,6 @@
 #include <numbers>
 #include <span>
 #include <utility>
-
-#if defined(__APPLE__)
-#include <pthread.h>
-#include <sys/qos.h>
-#elif defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
 namespace flipsid::player_detail {
 namespace {
@@ -42,20 +30,6 @@ constexpr double releaseMs = 25.0;
 // Every song end fades out over at least this long, the output stage's own ramp: stopping
 // mid-waveform would click.
 constexpr double endRampMs = 5.0;
-
-// The ring holds 150 ms, which is plenty while the machine is idle, but a busy one (a UI
-// frame, a library scan, a compile) can keep a normal-priority thread off the CPU longer
-// than that. The device callback runs at real-time priority; this thread gets the next
-// best that needs no privileges. On Linux raising it needs CAP_SYS_NICE or an rtprio limit,
-// so it stays at the default there.
-void raiseThreadPriority()
-{
-#if defined(__APPLE__)
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-#elif defined(_WIN32)
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-#endif
-}
 
 std::int64_t hostNowNs()
 {
@@ -78,8 +52,15 @@ Renderer::~Renderer() = default;
 
 void Renderer::run()
 {
+    // The ring holds 150 ms, which is plenty while the machine is idle, but a busy one (a
+    // UI frame, a browser, a compile) can keep a normal-priority thread off the CPU longer
+    // than that. A first try at MMCSS, logged here before the thread may no longer log.
+    platform::TimeCriticalThread priority;
+    priority.setMmcss(true);
+    logInfo("player: render thread at %s while playing", priority.describe());
+    priority.setMmcss(false);
+    priority_ = &priority;
     log::RealtimeThreadScope realtime;
-    raiseThreadPriority();
     applyAttachment();
     bool active = true;
     while (!s_.quit.load(std::memory_order_acquire)) {
@@ -88,6 +69,7 @@ void Renderer::run()
             active = true;
             continue;
         }
+        priority.setMmcss(current_ != nullptr);
         drainBacklog();
         const bool messages = processMessages();
         if (flushPending_ && ring_ != nullptr && current_) {
@@ -119,6 +101,7 @@ void Renderer::run()
             active = true;
         }
     }
+    priority_ = nullptr;
 }
 
 void Renderer::applyAttachment()
@@ -195,6 +178,7 @@ void Renderer::park()
     }
 
     s_.parked.store(true, std::memory_order_release);
+    priority_->setMmcss(false);
     while (s_.parkRequest.load(std::memory_order_acquire) &&
            !s_.quit.load(std::memory_order_acquire)) {
         s_.renderWake.waitFor(std::chrono::milliseconds(50));
@@ -771,6 +755,7 @@ void Renderer::sleep(bool afterActivity)
             s_.renderWake.waitFor(std::chrono::milliseconds(10));
         } else {
             // Nothing to render until a message, a park request or quit, which all notify.
+            priority_->setMmcss(false);
             s_.renderWake.wait();
         }
         return;
@@ -786,7 +771,9 @@ void Renderer::sleep(bool afterActivity)
         // A user pause: nothing is consumed until play() (or a command's message), and
         // both wake this thread, so sleep until then rather than wake a few times a
         // second for nothing (power, DESIGN §5.1). A transition in flight still polls: it
-        // must release its hold once the device has applied the flush.
+        // must release its hold once the device has applied the flush. MMCSS comes back
+        // with the next pass.
+        priority_->setMmcss(false);
         s_.renderWake.wait();
         backoff_ = minSleep;
         return;

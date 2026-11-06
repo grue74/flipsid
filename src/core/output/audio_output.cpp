@@ -136,6 +136,12 @@ struct AudioOutput::Impl {
         ma_context_config config = ma_context_config_init();
         config.pulse.pApplicationName = "flipSID";
         config.jack.pClientName = "flipSID";
+#if defined(_WIN32)
+        // The callback thread: TIME_CRITICAL, where miniaudio's default is HIGHEST. With
+        // the device's Pro Audio usage below, MMCSS has it in the real-time range anyway;
+        // this is what it keeps when MMCSS refuses (DESIGN §2.1). Linux is #200.
+        config.threadPriority = ma_thread_priority_realtime;
+#endif
         const ma_result result =
             ma_context_init(backends, static_cast<ma_uint32>(count), &config, &context);
         if (result != MA_SUCCESS) {
@@ -157,7 +163,11 @@ struct AudioOutput::Impl {
             return true;
         }
         const ma_backend backends[] = {ma_backend_null};
-        const ma_context_config config = ma_context_config_init();
+        ma_context_config config = ma_context_config_init();
+#if defined(_WIN32)
+        // Its thread takes the audio when the HardSID plays without an audio device.
+        config.threadPriority = ma_thread_priority_realtime;
+#endif
         const ma_result result = ma_context_init(backends, 1, &config, &nullContext);
         if (result != MA_SUCCESS) {
             error = describe("miniaudio's null device isn't available", result);
@@ -292,6 +302,9 @@ bool AudioOutput::open(const OpenParams& params)
     config.periodSizeInMilliseconds = params.periodMs;
     config.periods = devicePeriods;
     config.performanceProfile = ma_performance_profile_low_latency;
+    // MMCSS "Pro Audio" for WASAPI's callback thread, as our render thread has; the default
+    // usage registers nothing. Other backends ignore it.
+    config.wasapi.usage = ma_wasapi_usage_pro_audio;
     // The stage writes every sample and clips after applying the volume, so neither the
     // pre-silencing nor miniaudio's own clipping pass is needed.
     config.noPreSilencedOutputBuffer = MA_TRUE;
