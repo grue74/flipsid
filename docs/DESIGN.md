@@ -1655,6 +1655,16 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
       filter settle before the sound. A tune that reads the SID back (OSC3, ENV3) falls
       back to the exact seek. **[OPEN]** how to detach the SID in libsidplayfp without
       editing its clone, and whether long forward seeks use it too.
+    - **Background prerender for fast rewinding** (#445, user request 2026-11-06, not
+      built): an option in Settings that emulates the playing subtune ahead on a
+      background thread, with playback's engine and settings, and keeps the result, so a
+      seek into the prerendered range is immediate and exact (unlike #397). A change to
+      the engine, profile or sampling, a subtune change and a load throw it away.
+      Emulation only, not for a HardSID or an Ultimate. **[OPEN]** what is kept (audio is
+      about 11.5 MB a minute at 48 kHz stereo 16-bit, so long tunes need a cap; snapshots
+      need save states libsidplayfp 3.x doesn't have), how the SID state and visuals
+      follow such a seek, how far it renders (play forever, unknown lengths), the
+      default, whether it pauses on battery, and whether it replaces #397.
     - A seek past the subtune's length ends it at once, as reaching the end does (§4.3).
     - A load that fails and cuts a lent seek short brings the tune back at the seek's
       target; a tune that jams while fast-forwarding stops, as a jam while playing does
@@ -8444,6 +8454,9 @@ debug actions, screenshots read back):
   - Pack a playlist into an **EasyFlash 3 cartridge** (`.crt`) with a launcher menu.
   - Details to be defined; RSID tunes, and tunes that collide with the driver's memory,
     need special handling.
+- **A DJ interface** (user idea 2026-11-06) **[OPEN]**: BPM, beatmatching, fast rewind
+  and the like, for mixing SID tunes live. Whether it belongs in flipSID or in a separate
+  sister app built on the same core libraries is undecided. Nothing is designed yet.
 
 ## 10. Decisions and alternatives considered
 
