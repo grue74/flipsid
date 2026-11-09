@@ -197,7 +197,7 @@ TEST_CASE("mixer controller: fades the X Air's fader out and back")
 
     // The next song: back to where it was.
     controller.songStarted();
-    REQUIRE(fake.waitFor([](const auto& sets) { return sets.back().fader > 0.0f; }));
+    REQUIRE(fake.waitFor([](const auto& seen) { return seen.back().fader > 0.0f; }));
     CHECK(fake.sets().back().fader == doctest::Approx(0.5f));
 }
 
@@ -402,7 +402,7 @@ TEST_CASE("mixer controller: the user's Fade out and Fade in, turned around, kee
     std::this_thread::sleep_for(40ms);
     controller.userFade("m1", false, 200ms);
     REQUIRE(waitForState(controller, [](const MixerState& s) { return !s.userFadedOut && !s.fading; }));
-    REQUIRE(fake.waitFor([](const auto& sets) { return sets.back().fader == doctest::Approx(0.5f); }));
+    REQUIRE(fake.waitFor([](const auto& seen) { return seen.back().fader == doctest::Approx(0.5f); }));
     CHECK(neverAbove(fake.sets(), before, 0.5f));
 
     // All the way out: it stays there; the tunes' fades and the next song leave it alone.

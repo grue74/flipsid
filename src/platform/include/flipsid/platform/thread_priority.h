@@ -49,7 +49,7 @@ private:
     bool refused_ = false;
     // Both made before they're needed: formatting may take the C runtime's locale.
     char without_[80] = "default priority";
-    char withMmcss_[80] = "default priority";
+    char withMmcss_[sizeof(without_) + sizeof(", MMCSS Pro Audio")] = "default priority";
 };
 
 } // namespace flipsid::platform

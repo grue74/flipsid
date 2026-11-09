@@ -1219,8 +1219,8 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         // An active mixer's channel muted (its Mute is the user's alone, so flipSID only says
         // so): the real SIDs behind it are silent.
         for (const MixerSettings& mixer : output.mixers) {
-            const bool muted = mixer.active && std::ranges::any_of(output.mixerStates, [&](const auto& state) {
-                return state.id == mixer.id && state.muted && *state.muted;
+            const bool muted = mixer.active && std::ranges::any_of(output.mixerStates, [&](const auto& mixerState) {
+                return mixerState.id == mixer.id && mixerState.muted && *mixerState.muted;
             });
             if (!muted) {
                 continue;
@@ -1239,8 +1239,8 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         }
         // Faded out with its row's button: silent too, by the user's choice, so only dim.
         for (const MixerSettings& mixer : output.mixers) {
-            const bool fadedOut = mixer.active && std::ranges::any_of(output.mixerStates, [&](const auto& state) {
-                return state.id == mixer.id && state.userFadedOut;
+            const bool fadedOut = mixer.active && std::ranges::any_of(output.mixerStates, [&](const auto& mixerState) {
+                return mixerState.id == mixer.id && mixerState.userFadedOut;
             });
             if (!fadedOut) {
                 continue;
