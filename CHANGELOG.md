@@ -14,6 +14,10 @@ What changed in each flipSID release. The release packages carry this file as
   `audio` group, as audio setups have), the player's threads and the audio device's run
   at real-time priority, or else at a raised one. A load of programs at a higher priority
   than flipSID's no longer makes the HardSID or the emulated sound skip.
+- **Help > Playback Priority Help...** (Linux): whether your system lets flipSID's audio
+  threads run at real-time priority, and the one-time setup that allows it, command by
+  command for Arch, Debian and Ubuntu, Fedora, openSUSE and others. The log warns at
+  startup when the priority is low.
 - **Help > Report a Bug or Idea...**, the About window and the READMEs link to the
   project's work items page on GitLab (`/-/work_items`); the old `/-/issues` address
   answers 404 to visitors who are not signed in.

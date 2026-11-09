@@ -32,6 +32,7 @@
 #include <flipsid/library/user_song_lengths.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/platform/power.h>
+#include <flipsid/platform/thread_priority.h>
 #include <flipsid/player/player.h>
 #include <flipsid/playlist/liked_songs.h>
 #include <flipsid/playlist/playlist.h>
@@ -44,6 +45,7 @@
 #include <flipsid/ui/about_window.h>
 #include <flipsid/ui/frame_scheduler.h>
 #include <flipsid/ui/hardsid_setup_window.h>
+#include <flipsid/ui/priority_help_window.h>
 #include <flipsid/ui/hvsc_window.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/player_frames.h>
@@ -132,6 +134,9 @@ private:
     void reopenForTransition();
     void refreshOutputInfo();
     void pollOutputEvents();
+    // Once at startup, on Linux: a warning with the short setup when the audio threads would
+    // get less than nice -11 (#200; the long one is Help > Playback Priority Help...).
+    static void logPriorityHint();
     // The status bar's warning from dropouts_, and the frame that takes it away (#421).
     void updateDropoutWarning();
     void runLoop();
@@ -628,6 +633,8 @@ private:
     ui::ThemeEditor themeEditor_;
     ui::AboutWindow aboutWindow_; // Help > About flipSID...
     ui::HardSidSetupWindow hardsidSetupWindow_; // Help > HardSID USB Help... (#419, #421)
+    ui::PriorityHelpWindow priorityHelpWindow_; // Help > Playback Priority Help... (Linux, #200)
+    ui::PriorityDistro priorityDistro_ = ui::PriorityDistro::Other; // its tab, read as it opens
     std::vector<ui::ThemeEntry> themes_;
     std::string themeBannerPath_; // the current theme's banner (UTF-8); empty: none
     bool useThemeBanner_ = false; // shown instead of flipSID's own

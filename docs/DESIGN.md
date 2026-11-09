@@ -336,6 +336,42 @@ raised a little.
     a few system calls, no allocation, lock or I/O; user decision 2026-11-09). The log
     says `audio output: callback thread at SCHED_FIFO 11` or `nice -11`, from the UI
     thread (an `AudioOutput::Event`).
+  - **Telling the user** (user request, 2026-11-09):
+    - **Help > Playback Priority Help...**, Linux only (elsewhere nothing needs setting
+      up): what the limits allow now (`platform::priorityLimits()`, read while it's open,
+      so it agrees after a restart), first and short, so it reads as a verdict (user
+      request, 2026-11-09): "Playback priority is fine: real time." or "...: raised (nice
+      -11)." in green (the mixer meter's), "Playback priority is low (nice 0): playback may
+      skip when the computer is busy." in the warning colour (a warning, not an error),
+      then the details in the text colour, starting "flipSID just checked:". Then the
+      one-time setup command by command with Copy buttons, as in the HardSID USB Help. Tabs:
+      Arch and derivatives (`realtime-privileges`, then `usermod -aG realtime`), Debian and
+      Ubuntu, Fedora, openSUSE (pam_limits turned on first if it's off) and Other distros,
+      all with one generic recipe, each ending with the restart and a Go to Verify button;
+      Verify (`groups`, `prlimit --rtprio --nice`, and `/etc/systemd/user.conf`'s
+      `DefaultLimitRTPRIO` / `DefaultLimitNICE`, each copied by a click) and Undo changes.
+      `/etc/os-release` (`ID`, `ID_LIKE`) picks the tab in front.
+    - The generic recipe: a `realtime` group of its own (`groupadd -f -r`), a limits file
+      `/etc/security/limits.d/99-realtime.conf` with PipeWire's values (`rtprio 95`, `nice
+      -19`), and `usermod -aG`. Not the `audio` group: on systemd distributions it also
+      gives every session the sound devices, past logind's seat (Arch wiki). nice -19, not
+      our -11: pam_limits applies a group's lines in file order, and a later, weaker line
+      would lower PipeWire's own -19 for a user in both groups.
+    - **A restart, not a logout**: the desktop's programs inherit the limits of the
+      systemd user manager, which a logout doesn't always stop (another session open, a
+      leftover process, `UserStopDelaySec`). From systemd's documentation; not tried.
+    - Never `sudo flipsid` or `setcap`: only setup that gives the user's account the
+      limits.
+    - **The startup log** warns once, when the limits allow less than nice -11, with the
+      Arch commands and a pointer to the dialog.
+    - **A kernel that refuses** `SCHED_FIFO` though `RLIMIT_RTPRIO` allows it (RT group
+      scheduling, a cgroup without real-time runtime; found in review, not seen here):
+      `priorityLimits()` tries it once on a thread of its own, and the log and the dialog
+      say so instead of "nothing to set up", since the setup can't help there.
+    - Checked against sources (a research pass, 2026-11-09): the Arch package's files and
+      PAM stack on this machine, KDE's programs inheriting the limits (verified); GNOME
+      the same way, the Manjaro, EndeavourOS and CachyOS packages, and openSUSE's PAM
+      defaults **unverified**. Only the Arch tab was tried.
   - **libusb needs no counterpart of #448**: on Linux a synchronous transfer is reaped by
     the thread that waits for it (`sync.c`, `linux_usbfs.c` `reap_for_handle`), our
     SID-out thread. libusb's only thread of its own, `libusb_event`, watches netlink for
@@ -352,7 +388,7 @@ raised a little.
     the rest a share. Some setups turn throttling off (this machine:
     `sched_rt_runtime_us` = period); a runaway would then hold one core. No
     `RLIMIT_RTTIME` guard, since its SIGXCPU would kill flipSID by default.
-  - About 1 KB.
+  - About 1 KB, and the Help window's text some 4 KB.
 - **What the Linux tests showed** (2026-11-09; Arch, zen kernel 7.2, 24 threads, user in
   `realtime` (rtprio 98, nice -11), flipSID inheriting nice -4; the 4U through a Scarlett
   8i6 on Analogue 3, the emulated sound from the Razer sink's monitor; 40 s of

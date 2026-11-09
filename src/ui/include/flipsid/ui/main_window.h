@@ -241,6 +241,7 @@ struct Commands {
     // Help > HardSID USB Help..., a refused open's Fix... (#419) and the status bar's
     // dropout warning (#421), each at its page.
     std::optional<HardSidHelpTopic> openHardsidHelp;
+    bool openPriorityHelp = false; // Help > Playback Priority Help... (Linux, #200)
     bool openUserFolder = false; // Help > Open User Files Folder (the settings folder)
     bool openPlaylistsFolder = false; // Help > Open Playlists Folder
     bool openHvscFolder = false; // Help > Open HVSC Folder (Settings' HVSC folder)

@@ -471,6 +471,7 @@ int App::run(const CommandLine& commandLine)
     } else {
         logInfo("settings directory: %s", pref.c_str());
     }
+    logPriorityHint();
     // Before the window and the audio device, which they describe.
     loadSettings(pref);
     if (commandLine.scripted) {
@@ -1090,6 +1091,27 @@ void App::updateDropoutWarning()
                                       "to fix it.");
         break;
     }
+}
+
+void App::logPriorityHint()
+{
+    const platform::PriorityLimits limits = platform::priorityLimits();
+    if (limits.enough()) {
+        return;
+    }
+    if (limits.realtimeRefused) {
+        logWarn("priority: the limits allow real time, but the kernel refuses SCHED_FIFO (a cgroup "
+                "without real-time runtime?), so flipSID's audio threads run at nice %d and a busy "
+                "computer can make playback skip",
+                limits.nice);
+        return;
+    }
+    logWarn("priority: this system doesn't allow flipSID's audio threads real time, and gives them "
+            "only nice %d (-11 or lower wanted), so a busy computer can make playback skip. One-time "
+            "setup: add your user to a group allowed real time, e.g. on Arch 'sudo pacman -S --needed "
+            "realtime-privileges' and 'sudo usermod -aG %s \"$USER\"', then restart. Other "
+            "distributions: Help > Playback Priority Help...",
+            limits.nice, ui::priorityGroup);
 }
 
 void App::pollOutputEvents()
@@ -2283,6 +2305,10 @@ void App::renderFrame()
     const ui::ThemeEditorCommands themeEdits = themeEditor_.draw();
     const ui::AboutCommands aboutCommands = aboutWindow_.draw(aboutView());
     hardsidSetupWindow_.draw();
+    if (priorityHelpWindow_.isOpen()) {
+        const platform::PriorityLimits limits = platform::priorityLimits();
+        priorityHelpWindow_.draw({limits.realtime, limits.nice, limits.realtimeRefused, priorityDistro_});
+    }
     // After the others: the first start's question waits for their popups.
     const ui::HvscCommands hvscCommands = hvscWindow_.draw(hvsc);
     ImGui::Render();
@@ -2411,6 +2437,15 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     if (c.openHardsidHelp) {
         hardsidSetupWindow_.open(*c.openHardsidHelp);
+        scheduler_.requestFrame();
+    }
+    if (c.openPriorityHelp) {
+        // A few hundred bytes, once per opening: which distribution's tab to show first.
+        std::string osRelease;
+        std::string error;
+        fileio::readWholeFile("/etc/os-release", osRelease, error, 64 * 1024);
+        priorityDistro_ = ui::distroFromOsRelease(osRelease);
+        priorityHelpWindow_.open();
         scheduler_.requestFrame();
     }
     if (c.openUserFolder && !prefDir_.empty()) {

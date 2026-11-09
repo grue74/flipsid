@@ -112,6 +112,24 @@ bool inputString(const char* id, const char* hint, std::string& text);
 // Text that copies itself to the clipboard when clicked.
 void copyableText(const char* id, std::string_view text);
 
+// A paragraph wrapped `width` wide in `color` whose `copy` parts are links in the running
+// text: a click copies that part to the clipboard, and its tooltip says "Copied" for a
+// while after. Wrapped by hand, word by word, since ImGui wraps only whole text items; a
+// copyable part never breaks. `copied` and `copiedAt` as commandField()'s, which they
+// may share.
+struct TextPart {
+    std::string_view text;
+    bool copy = false;
+};
+void textWithCopies(std::span<const TextPart> parts, float width, const ImVec4& color, std::string& copied,
+                    double& copiedAt);
+
+// A terminal command for the Help windows: in a read-only field that can be selected from,
+// with Copy beside it, which says "Copied" for a while after. One command per call, as a
+// terminal takes them. The caller keeps which one was copied and when (ImGui's time),
+// across frames.
+void commandField(int id, const std::string& line, std::string& copied, double& copiedAt);
+
 // A path on disk, wrapped as wrappedText(), that offers a menu when clicked (either
 // button): for a folder openFolderLabel (format.h), for a file revealLabel (its folder,
 // with it selected), then Copy Path. Copying is done here; true when the path is to go to

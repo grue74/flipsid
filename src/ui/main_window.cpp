@@ -944,6 +944,16 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         }
         ImGui::SetItemTooltip("What the system needs before flipSID may open a HardSID, and what to "
                               "do when audio keeps dropping out beside one");
+#if defined(__linux__)
+        // Linux only (#200): Windows raises the threads with no setup (#426, #448); macOS
+        // gets QoS, and whether it needs more is #427.
+        if (ImGui::MenuItem("Playback Priority Help\xE2\x80\xA6")) {
+            commands.openPriorityHelp = true;
+        }
+        ImGui::SetItemTooltip("Whether this system lets flipSID's audio threads run at real-time priority, "
+                              "and the one-time setup that allows it, so a busy computer doesn't make "
+                              "playback skip");
+#endif
         if (ImGui::MenuItem("Open User Files Folder")) {
             commands.openUserFolder = true;
         }

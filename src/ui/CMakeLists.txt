@@ -19,6 +19,7 @@ add_library(flipsid_ui STATIC
     format.cpp
     frame_scheduler.cpp
     hardsid_setup_window.cpp
+    priority_help_window.cpp
     hvsc_window.cpp
     main_window.cpp
     player_frames.cpp

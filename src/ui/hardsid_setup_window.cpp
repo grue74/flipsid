@@ -20,9 +20,6 @@ constexpr System thisSystem = System::MacOs;
 constexpr System thisSystem = System::Linux;
 #endif
 
-// How long "Copied" stays beside a command.
-constexpr double copiedSeconds = 2.0;
-
 } // namespace
 
 void HardSidSetupWindow::open(HardSidHelpTopic topic)
@@ -65,20 +62,7 @@ void HardSidSetupWindow::draw()
     std::size_t row = 0;
     const auto step = [&](std::string_view what, const std::string& line) {
         paragraph(what, text);
-        ImGui::PushID(static_cast<int>(row++));
-        const float copyWidth = ImGui::CalcTextSize("Copied").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - copyWidth - ImGui::GetStyle().ItemSpacing.x);
-        std::string shown = line; // ReadOnly: ImGui doesn't write to it
-        ImGui::InputText("##command", shown.data(), shown.size() + 1, ImGuiInputTextFlags_ReadOnly);
-        ImGui::SameLine();
-        const bool justCopied = copied_ == line && ImGui::GetTime() - copiedAt_ < copiedSeconds;
-        if (ImGui::Button(justCopied ? "Copied###copy" : "Copy###copy", ImVec2(copyWidth, 0.0f))) {
-            ImGui::SetClipboardText(line.c_str());
-            copied_ = line;
-            copiedAt_ = ImGui::GetTime();
-        }
-        ImGui::SetItemTooltip("Copies the command, to paste into a terminal");
-        ImGui::PopID();
+        widgets::commandField(static_cast<int>(row++), line, copied_, copiedAt_);
         ImGui::Spacing();
     };
     const std::string writeRule = std::string(" | sudo tee ") + hardsidUdevRuleFile;

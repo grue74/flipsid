@@ -605,6 +605,93 @@ float coverIconWidth()
     return ImGui::GetTextLineHeight() * 0.8f;
 }
 
+// How long "Copied" stays after a click on Copy or a copyable word.
+constexpr double copiedSeconds = 2.0;
+
+void textWithCopies(std::span<const TextPart> parts, float width, const ImVec4& color, std::string& copied,
+                    double& copiedAt)
+{
+    const float left = ImGui::GetCursorPosX();
+    const float space = ImGui::CalcTextSize(" ").x;
+    float x = 0.0f; // where the line has got to, from left
+    bool lineStarted = false;
+    // One word, or one copyable part, after a space in the text or straight after the last.
+    const auto place = [&](std::string_view word, bool spaceBefore, bool copy, int id) {
+        const std::string label(word);
+        const float w = ImGui::CalcTextSize(label.c_str()).x;
+        const float gap = spaceBefore ? space : 0.0f;
+        if (lineStarted && x + gap + w > width) {
+            x = 0.0f; // a new line: the item below starts at left
+        } else if (lineStarted) {
+            ImGui::SameLine(0.0f, 0.0f);
+            if (gap > 0.0f) {
+                ImGui::SetCursorPosX(left + x + gap);
+            }
+            x += gap;
+        }
+        if (x == 0.0f) {
+            ImGui::SetCursorPosX(left);
+        }
+        if (copy) {
+            ImGui::PushID(id);
+            if (ImGui::TextLink(label.c_str())) {
+                ImGui::SetClipboardText(label.c_str());
+                copied = label;
+                copiedAt = ImGui::GetTime();
+            }
+            const bool justCopied = copied == label && ImGui::GetTime() - copiedAt < copiedSeconds;
+            ImGui::SetItemTooltip("%s", justCopied ? "Copied" : "Click to copy");
+            ImGui::PopID();
+        } else {
+            ImGui::TextColored(color, "%s", label.c_str());
+        }
+        x += w;
+        lineStarted = true;
+    };
+    bool spaceBefore = false;
+    int id = 0;
+    for (const TextPart& part : parts) {
+        if (part.copy) {
+            place(part.text, spaceBefore, true, id++);
+            spaceBefore = false;
+            continue;
+        }
+        std::size_t at = 0;
+        while (at < part.text.size()) {
+            if (part.text[at] == ' ') {
+                spaceBefore = true;
+                ++at;
+                continue;
+            }
+            std::size_t end = part.text.find(' ', at);
+            if (end == std::string_view::npos) {
+                end = part.text.size();
+            }
+            place(part.text.substr(at, end - at), spaceBefore, false, 0);
+            spaceBefore = false;
+            at = end;
+        }
+    }
+}
+
+void commandField(int id, const std::string& line, std::string& copied, double& copiedAt)
+{
+    ImGui::PushID(id);
+    const float copyWidth = ImGui::CalcTextSize("Copied").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - copyWidth - ImGui::GetStyle().ItemSpacing.x);
+    std::string shown = line; // ReadOnly: ImGui doesn't write to it
+    ImGui::InputText("##command", shown.data(), shown.size() + 1, ImGuiInputTextFlags_ReadOnly);
+    ImGui::SameLine();
+    const bool justCopied = copied == line && ImGui::GetTime() - copiedAt < copiedSeconds;
+    if (ImGui::Button(justCopied ? "Copied###copy" : "Copy###copy", ImVec2(copyWidth, 0.0f))) {
+        ImGui::SetClipboardText(line.c_str());
+        copied = line;
+        copiedAt = ImGui::GetTime();
+    }
+    ImGui::SetItemTooltip("Copies the command, to paste into a terminal");
+    ImGui::PopID();
+}
+
 void wrappedText(std::string_view text, float width, const ImVec4& color)
 {
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
