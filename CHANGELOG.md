@@ -10,6 +10,10 @@ What changed in each flipSID release. The release packages carry this file as
   which every transfer to the unit waits for, ran at normal priority; it now runs at the
   highest. On Windows the player's threads also register as "Pro Audio" with the
   system's multimedia scheduler while a tune plays.
+- **Playback on a busy Linux machine**: where the user's limits allow it (a `realtime` or
+  `audio` group, as audio setups have), the player's threads and the audio device's run
+  at real-time priority, or else at a raised one. A load of programs at a higher priority
+  than flipSID's no longer makes the HardSID or the emulated sound skip.
 - **Help > Report a Bug or Idea...**, the About window and the READMEs link to the
   project's work items page on GitLab (`/-/work_items`); the old `/-/issues` address
   answers 404 to visitors who are not signed in.

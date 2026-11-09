@@ -20,6 +20,9 @@ endif()
 if(WIN32)
     target_link_libraries(flipsid_platform PRIVATE avrt)
 endif()
+# Linux tries SCHED_FIFO once on a thread of its own (priorityLimits()).
+find_package(Threads REQUIRED)
+target_link_libraries(flipsid_platform PRIVATE Threads::Threads)
 add_library(flipsid::platform ALIAS flipsid_platform)
 
 target_include_directories(flipsid_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

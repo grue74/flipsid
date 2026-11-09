@@ -21,6 +21,8 @@ target_include_directories(flipsid_output PUBLIC
 target_link_libraries(flipsid_output
     PUBLIC flipsid::common
     PRIVATE ext::miniaudio
+    # The callback thread's raise on Linux (#200), shared with the render thread's.
+    PRIVATE flipsid::platform
 )
 
 flipsid_configure_target(flipsid_output)

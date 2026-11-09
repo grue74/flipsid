@@ -20,11 +20,48 @@
 // plays, because a registered task has effects on the whole system: Windows may throttle
 // other network traffic (NetworkThrottlingIndex) and raise the timer resolution (the
 // task's Clock Rate). macOS: QoS user-interactive (a time-constraint policy is #427).
-// Linux: the default, since raising it needs privileges (#200).
+// Linux (#200): SCHED_FIFO 10 when RLIMIT_RTPRIO allows 11, miniaudio's callback's (a
+// realtime or audio group),
+// else the lowest nice RLIMIT_NICE allows (down to -11), else the default; rtkit would
+// reach stock systems but needs a D-Bus client.
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
 namespace flipsid::platform {
+
+// What this process's limits let its audio threads take on Linux (#200): SCHED_FIFO at
+// `realtime` when it's above 0, else `nice` (the inherited one, or lower where RLIMIT_NICE
+// allows, down to -11). For the startup log's hint and Help > Playback Priority. Zeros
+// elsewhere, where there is nothing for the user to set up.
+struct PriorityLimits {
+    int realtime = 0;
+    int nice = 0;
+    // RLIMIT_RTPRIO allows it, but the kernel refuses SCHED_FIFO (RT group scheduling with
+    // no real-time runtime for this cgroup): realtime is then 0, and the setup won't help.
+    bool realtimeRefused = false;
+    // Real time, or a nice of -11 or lower: setting up a realtime group would add little.
+    // Always true off Linux.
+    bool enough() const noexcept;
+};
+PriorityLimits priorityLimits() noexcept;
+
+// What a thread runs at, read where it can't log: a fixed-size value, described later.
+struct ThreadSchedule {
+    enum class Kind : std::uint8_t { Unknown, Fifo, RoundRobin, Nice };
+    Kind kind = Kind::Unknown;
+    int value = 0; // the real-time priority, or the nice
+};
+
+// For a thread flipSID doesn't create (miniaudio's callback thread, #200): on Linux, lowers
+// the calling thread's nice as far as the limits allow (down to -11), unless it runs at real
+// time already. A few system calls and nothing else (no allocation, lock or I/O), so an
+// audio callback may call it once. Unknown and untouched elsewhere.
+ThreadSchedule raiseTimeSharingThread() noexcept;
+// "SCHED_FIFO 11", "nice -11", "default priority".
+void describe(const ThreadSchedule& schedule, char* out, std::size_t size) noexcept;
 
 // Make, use and destroy it on the thread it raises. One per thread.
 class TimeCriticalThread {
@@ -41,7 +78,8 @@ public:
     bool mmcss() const noexcept { return mmcss_ != nullptr; }
 
     // For the log: "THREAD_PRIORITY_HIGHEST, MMCSS Pro Audio", "THREAD_PRIORITY_HIGHEST
-    // (MMCSS refused, error 1552)", "QoS user-interactive", "default priority".
+    // (MMCSS refused, error 1552)", "QoS user-interactive", "SCHED_FIFO 10", "nice -11
+    // (no RLIMIT_RTPRIO)", "default priority".
     const char* describe() const noexcept { return mmcss() ? withMmcss_ : without_; }
 
 private:

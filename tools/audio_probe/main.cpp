@@ -95,6 +95,9 @@ void printEvents(AudioOutput& output)
         case AudioOutput::Event::DeviceLost:
             std::puts("event: device LOST");
             break;
+        case AudioOutput::Event::CallbackThread:
+            std::printf("event: callback thread at %s\n", output.callbackThreadPriority().c_str());
+            break;
         }
     }
 }

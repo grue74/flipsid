@@ -21,6 +21,15 @@
 namespace flipsid {
 namespace {
 
+// The device's events, without the callback thread's report (Linux, #200), which any
+// started device makes once.
+std::vector<AudioOutput::Event> deviceEvents(AudioOutput& output)
+{
+    std::vector<AudioOutput::Event> events = output.pollEvents();
+    std::erase(events, AudioOutput::Event::CallbackThread);
+    return events;
+}
+
 constexpr std::uint32_t testRate = 48000;
 constexpr std::size_t rampFrames = 240; // OutputStage::rampMs at 48 kHz
 
@@ -629,7 +638,7 @@ TEST_CASE("AudioOutput goes through its states")
     REQUIRE(output.start());
     output.close();
     CHECK(output.stats().state == AudioOutput::DeviceState::Closed);
-    CHECK(output.pollEvents().empty()); // stops we asked for aren't events
+    CHECK(deviceEvents(output).empty()); // stops we asked for aren't events
 }
 
 TEST_CASE("AudioOutput plays the ring through the null device")
@@ -653,7 +662,17 @@ TEST_CASE("AudioOutput plays the ring through the null device")
     CHECK(output.stats().underrunFrames == underrunsAtEnd); // silence after the end is intended
     CHECK(output.stats().underrunEvents == 1);
     CHECK(output.stats().framesPlayed == 7200);
+#if defined(__linux__)
+    // Its callback thread ran, and was raised as far as the limits allow, once (#200).
+    const std::vector<AudioOutput::Event> events = output.pollEvents();
+    CHECK(std::ranges::count(events, AudioOutput::Event::CallbackThread) == 1);
+    CHECK(std::ranges::count(events, AudioOutput::Event::CallbackThread) == static_cast<long>(events.size()));
+    MESSAGE("callback thread at " << output.callbackThreadPriority());
+    CHECK(output.callbackThreadPriority() != "not known yet");
     CHECK(output.pollEvents().empty());
+#else
+    CHECK(deviceEvents(output).empty());
+#endif
     output.close();
 }
 
@@ -699,7 +718,7 @@ TEST_CASE("AudioOutput falls back to the default device for an unknown id")
     params.deviceId = "null:0";
     REQUIRE(output.open(params));
     CHECK_FALSE(output.activeDevice().followsDefault);
-    CHECK(output.pollEvents().empty());
+    CHECK(deviceEvents(output).empty());
     CHECK(wakes == 0);
     output.close();
 
@@ -707,10 +726,10 @@ TEST_CASE("AudioOutput falls back to the default device for an unknown id")
     REQUIRE(output.open(params));
     CHECK(output.activeDevice().followsDefault);
     CHECK(wakes == 1);
-    const auto events = output.pollEvents();
+    const auto events = deviceEvents(output);
     REQUIRE(events.size() == 1);
     CHECK(events[0] == AudioOutput::Event::DeviceNotFound);
-    CHECK(output.pollEvents().empty());
+    CHECK(deviceEvents(output).empty());
 }
 
 TEST_CASE("AudioOutput keeps the ring across a reopen with the same geometry")
@@ -757,7 +776,7 @@ TEST_CASE("AudioOutput opens the null device on request, whatever device was ask
     CHECK(device.deviceSampleRate == 44100); // nothing converts
     CHECK(device.deviceChannels == 2);
     CHECK(device.latencyFrames == 441); // one 10 ms period, not the three of a real device
-    CHECK(output.pollEvents().empty());
+    CHECK(deviceEvents(output).empty());
     CHECK(wakes == 0);
 
     SUBCASE("a rate of 0 is the fallback: the null device has none of its own")
@@ -816,7 +835,7 @@ TEST_CASE("AudioOutput's null device takes the ring's audio in real time")
     output.ring().markEndOfStream();
     REQUIRE(output.start());
     REQUIRE(waitFor([&] { return output.stats().framesPlayed == 19680; }));
-    CHECK(output.pollEvents().empty());
+    CHECK(deviceEvents(output).empty());
     output.close();
     CHECK(output.stats().state == AudioOutput::DeviceState::Closed);
 }

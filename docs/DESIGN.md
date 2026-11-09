@@ -236,7 +236,7 @@ raised a little.
 |---|---|---|---|
 | Windows | `THREAD_PRIORITY_HIGHEST` (10; VICE runs at 8) | strict priority should already win; the report says it doesn't always (not explained yet) | MMCSS "Pro Audio" (`AvSetMmThreadCharacteristicsW`, no admin): the real-time range, with ~20 % kept for the rest of the system (#426) |
 | macOS | QoS user-interactive | favoured, not real-time | `THREAD_TIME_CONSTRAINT_POLICY` or the device's audio workgroup (macOS 11+); the kernel demotes a thread over its budget, so the budget must cover the worst tune (#427) |
-| Linux | default (nice 0) | an equal share with every VICE thread: the most exposed | `SCHED_FIFO` if `RLIMIT_RTPRIO` allows, else a negative nice if `RLIMIT_NICE` allows; rtkit over D-Bus later, a new dependency to discuss (#200) |
+| Linux | default (nice 0) | an equal share with every VICE thread: the most exposed | `SCHED_FIFO` if `RLIMIT_RTPRIO` allows, else a negative nice if `RLIMIT_NICE` allows (built, #200); rtkit over D-Bus later, a new dependency to discuss (#458) |
 
 - **Ring length as an advanced Audio setting** (#428): 150 ms stays the default; up to
   500 ms–1 s for loaded machines. Priority helps only while the scheduler honours it; a
@@ -263,8 +263,10 @@ raised a little.
   | `threadPriority` (context), default "highest" | `THREAD_PRIORITY_HIGHEST` | in effect nothing (`SCHED_OTHER` has one priority) | unused: the callback runs on Core Audio's real-time IO thread |
   | `threadPriority = ma_thread_priority_realtime` | `THREAD_PRIORITY_TIME_CRITICAL` | tries `SCHED_FIFO`, quietly normal on `EPERM` (`miniaudio.h:17691`) | unused |
 
-  flipSID sets `pro_audio` and `realtime` on Windows since #426; `realtime` on Linux is
-  #200.
+  flipSID sets `pro_audio` and `realtime` on Windows since #426, and `realtime` on Linux
+  since #200, with `MA_PTHREAD_REALTIME_THREAD_PRIORITY=11` (`lib/cmake/miniaudio`):
+  miniaudio's default, 99, is over a realtime group's limit (98 here), and it then falls
+  back to normal without a word.
 - One platform helper for thread priority, `platform::TimeCriticalThread`, shared by the
   render thread and the HardSID service thread since #426.
 - Each adds a few KB of platform code; none needs a new library (rtkit aside).
@@ -279,7 +281,7 @@ raised a little.
     what it can get (`player: render thread at THREAD_PRIORITY_HIGHEST, MMCSS Pro Audio
     while playing`); a refusal names the error and the thread keeps HIGHEST. miniaudio's
     WASAPI thread gets `ma_wasapi_usage_pro_audio`, and both contexts
-    `ma_thread_priority_realtime`, on Windows only. macOS and Linux as before (#427, #200).
+    `ma_thread_priority_realtime`, on Windows only. macOS as before (#427); Linux below.
   - **libusb's completion thread** (#448). libusb 1.0.30 completes every transfer on a
     thread of its own (`windows_common.c`, `windows_iocp_thread`), at normal priority, and
     our transfers wait for it. `createUsbHost()` notes the process's threads before
@@ -319,6 +321,53 @@ raised a little.
     15.4 (resample) / 13.9 (interpolate), reSID 15.9 / 10.3 / 3.4 (fast), Lankila 8.5 /
     6.6. Playing without the emulated sound is #447 (§7.3). The rest of the 34 % on the
     i5-6400 is probably the UI's drawing (unverified).
+- **Built for Linux (#200, 2026-11-09)** **[PROPOSED]**:
+  - `platform::TimeCriticalThread` takes `SCHED_FIFO | SCHED_RESET_ON_FORK` at 10 when
+    `RLIMIT_RTPRIO` allows 11, miniaudio's callback's (a lower limit would give real time
+    to the threads that feed the callback and not to it); else a per-thread nice
+    (`setpriority` on its tid) at the lowest `RLIMIT_NICE` allows, no lower than -11
+    (PipeWire's own fallback); else the default. The log says which: `player: render
+    thread at SCHED_FIFO 10 while playing`, `nice -11 (no RLIMIT_RTPRIO)`, `default
+    priority, nice 0 (no RLIMIT_RTPRIO or RLIMIT_NICE)`. miniaudio's threads (the
+    callback's, and the null device's, whose clock the HardSID follows) ask for
+    `SCHED_FIFO` 11: above ours, which feed them, and below PipeWire's and JACK's (88, 83).
+    Where that's refused, miniaudio falls back to the default; the callback then lowers
+    its own nice as ours do, once, on its first call (`platform::raiseTimeSharingThread()`:
+    a few system calls, no allocation, lock or I/O; user decision 2026-11-09). The log
+    says `audio output: callback thread at SCHED_FIFO 11` or `nice -11`, from the UI
+    thread (an `AudioOutput::Event`).
+  - **libusb needs no counterpart of #448**: on Linux a synchronous transfer is reaped by
+    the thread that waits for it (`sync.c`, `linux_usbfs.c` `reap_for_handle`), our
+    SID-out thread. libusb's only thread of its own, `libusb_event`, watches netlink for
+    hotplug and isn't in the transfer path.
+  - Stock systems (`RLIMIT_RTPRIO` and `RLIMIT_NICE` 0) keep the default. A load there
+    can't take a lower nice than ours either, so it competes as an equal (clean in the
+    tests below); a load of root's or another realtime program's still can win. rtkit
+    would reach them (#458) **[OPEN]**: a user can't set it up, since a program has to ask
+    it over D-Bus for each thread at every start, and set `RLIMIT_RTTIME` first; so it's
+    a D-Bus client in flipSID, a new dependency (kept as food for thought, user,
+    2026-11-09).
+  - Real-time safety: our threads block every pass (the render thread between chunks,
+    the service on its 2 ms tick), and the kernel's RT throttling (95 % by default) leaves
+    the rest a share. Some setups turn throttling off (this machine:
+    `sched_rt_runtime_us` = period); a runaway would then hold one core. No
+    `RLIMIT_RTTIME` guard, since its SIGXCPU would kill flipSID by default.
+  - About 1 KB.
+- **What the Linux tests showed** (2026-11-09; Arch, zen kernel 7.2, 24 threads, user in
+  `realtime` (rtprio 98, nice -11), flipSID inheriting nice -4; the 4U through a Scarlett
+  8i6 on Analogue 3, the emulated sound from the Razer sink's monitor; 40 s of
+  `timing_click.sid` a take, one take a row; "gaps" are the bursts' spacing against PAL):
+
+  | Load (busy loops) | flipSID's threads | HardSID | Emulated sound |
+  |---|---|---|---|
+  | none, 24 or 48 at nice 0 (same session or `setsid`) | default | clean: gaps within 1.3 ms, 0 underruns | clean (48: 0.2 ms) |
+  | 48 at nice -11 | default | 24 gaps over 5 ms (up to 392 ms), 6 bursts lost, the scheduler `held (stale clock)` again and again: the null device's thread starved | 17 gaps over 5 ms (up to 491 ms), 353 underruns |
+  | 48 at nice -11 | `SCHED_FIFO` 10 / 11 | clean: gaps within 2 ms | clean: 0.2 ms, 0 underruns |
+  | 48 at nice -11, `ulimit -r 0` | nice -11 (miniaudio's at -4) | clean | 0 underruns, one gap of 5.6 ms |
+
+  - The Scarlett's `multichannel-input` profile in PipeWire records zeros on all but its
+    first two channels (and not the inputs those are routed to); its **Pro Audio** profile
+    records all 10 (unverified why).
 - Until then, a workaround for such loads: start the emulators with lower priority
   (`nice -n 10` on macOS and Linux, `start /belownormal` on Windows), or flipSID with
   higher.
@@ -1662,7 +1711,8 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
     woken while paused. Its priority is raised (QoS user-interactive on macOS,
     `THREAD_PRIORITY_HIGHEST` on Windows, and MMCSS "Pro Audio" while it has a session
     since #426) because a fully loaded machine starved it into
-    underruns; Linux keeps the default, since raising it needs privileges. **[PROPOSED]**
+    underruns; on Linux `SCHED_FIFO` or a negative nice where the user's limits allow
+    (#200). **[PROPOSED]**
     Stronger options per OS and a ring-length setting: §2.1, "Underruns under full CPU
     load".
 
@@ -5909,7 +5959,7 @@ Where it differs from the text above:
 | When the service starts **[PROPOSED]** | With the first *ticked* entry, not the first entry | An entry that isn't ticked only watches for its unit, and nothing shows that before the row exists (#309) |
 | Which entry plays **[PROPOSED]** | The first ticked one, whether or not its unit is there; the others are named in the log | "The first whose unit is present" needs a find per entry; with one unit it is the same |
 | `onChange` | The app passes none | Nothing in the UI reads the status yet (#309) |
-| Priority | `QOS_CLASS_USER_INTERACTIVE` on macOS; on Windows `THREAD_PRIORITY_HIGHEST`, and MMCSS "Pro Audio" while `Playing`, through `platform::TimeCriticalThread`, which the render thread shares (#426, §2.1). libusb's own completion thread, which every transfer waits for, is raised to `TIME_CRITICAL` (#448) | Until #426 a copy of the render thread's few lines. Raising the service thread alone didn't help: under load libusb's normal-priority thread starved the unit (§2.1, "What the tests showed") |
+| Priority | `QOS_CLASS_USER_INTERACTIVE` on macOS; on Windows `THREAD_PRIORITY_HIGHEST`, and MMCSS "Pro Audio" while `Playing`, through `platform::TimeCriticalThread`, which the render thread shares (#426, §2.1). libusb's own completion thread, which every transfer waits for, is raised to `TIME_CRITICAL` (#448). On Linux `SCHED_FIFO` 10 or a negative nice where the limits allow (#200); libusb has no completion thread there | Until #426 a copy of the render thread's few lines. Raising the service thread alone didn't help: under load libusb's normal-priority thread starved the unit (§2.1, "What the tests showed") |
 
 Left to their tasks: the rows, editor, Test buttons, health line, the id generator for
 both lists and the texts that name both kinds (#309); lifting the pause and seek gate
@@ -8998,15 +9048,16 @@ most worth a look. Each names the section with the details.
   start, so a switch late in a tune is heard seconds later (§3). **[PROPOSED]**
 - Forward seeks fast-forward the playing session (M2); backward seeks re-emulate from the
   subtune's start (60 s ≈ 3 s with reSIDfp) (§3). **[PROPOSED]**
-- Render thread priority raised on macOS and Windows (MMCSS since #426), default on Linux
-  (§3). **[PROPOSED]**
+- Render thread priority raised on macOS and Windows (MMCSS since #426), and on Linux
+  where `RLIMIT_RTPRIO` or `RLIMIT_NICE` allows (#200) (§3). **[PROPOSED]**
 - Underruns under full CPU load (a user's report, 2026-10-27; §2.1): measure first (#425),
   then MMCSS on Windows (#426, built: only while playing, no measured benefit on a
   24-thread machine), a time-constraint policy or audio workgroup on macOS (#427),
-  real-time or nice on Linux (#200), and the ring length as an advanced setting (#428).
+  real-time or nice on Linux (#200, built: fixed a load of 48 busy loops at nice -11 that
+  starved both outputs), and the ring length as an advanced setting (#428).
   Priority always on with no setting (decided); miniaudio's `wasapi.usage` and
-  `threadPriority` for its callback thread. rtkit on Linux would need a D-Bus client.
-  **[PROPOSED]**
+  `threadPriority` for its callback thread. rtkit on Linux would need a D-Bus client
+  (#458). **[PROPOSED]**
 - HardSID under load on Windows (a second report, 2026-11-06; §2.1): libusb's
   normal-priority completion thread starved the unit; raised to `TIME_CRITICAL` by
   finding it after `libusb_init_context()` (#448). The sturdier alternative is WinUSB

@@ -4,6 +4,7 @@
 
 #include <flipsid/output/miniaudio_ids.h>
 #include <flipsid/output/output_stage.h>
+#include <flipsid/platform/thread_priority.h>
 
 #include <miniaudio.h>
 
@@ -63,10 +64,23 @@ bool validate(const AudioOutput::OpenParams& params, std::string& error)
 struct AudioOutput::Impl {
     explicit Impl(Backend kind) : backend(kind) {}
 
-    // miniaudio's data callback: the audio thread. Everything it touches is the stage.
+    // miniaudio's data callback: the audio thread. Everything it touches is the stage, and
+    // on Linux once per device its own priority.
     static void onData(ma_device* device, void* output, const void* /*input*/, ma_uint32 frames)
     {
-        static_cast<Impl*>(device->pUserData)->stage.process(static_cast<float*>(output), frames);
+        Impl& self = *static_cast<Impl*>(device->pUserData);
+#if defined(__linux__)
+        // miniaudio's SCHED_FIFO falls back to the default where RLIMIT_RTPRIO forbids it;
+        // the thread then gets the nice our own threads get (#200). Its first callback is
+        // the only place we run on that thread, and then a few system calls, once.
+        if (!self.callbackRaised.load(std::memory_order_relaxed)) {
+            self.callbackRaised.store(true, std::memory_order_relaxed);
+            self.callbackSchedule = platform::raiseTimeSharingThread();
+            self.callbackScheduled.store(true, std::memory_order_release);
+            self.post(Event::CallbackThread, false);
+        }
+#endif
+        self.stage.process(static_cast<float*>(output), frames);
     }
 
     // Device notifications arrive on miniaudio's or the OS's threads (for Core Audio a
@@ -136,10 +150,12 @@ struct AudioOutput::Impl {
         ma_context_config config = ma_context_config_init();
         config.pulse.pApplicationName = "flipSID";
         config.jack.pClientName = "flipSID";
-#if defined(_WIN32)
-        // The callback thread: TIME_CRITICAL, where miniaudio's default is HIGHEST. With
-        // the device's Pro Audio usage below, MMCSS has it in the real-time range anyway;
-        // this is what it keeps when MMCSS refuses (DESIGN §2.1). Linux is #200.
+#if defined(_WIN32) || defined(__linux__)
+        // The callback thread. Windows: TIME_CRITICAL, where miniaudio's default is HIGHEST.
+        // With the device's Pro Audio usage below, MMCSS has it in the real-time range
+        // anyway; this is what it keeps when MMCSS refuses (DESIGN §2.1). Linux: SCHED_FIFO
+        // at MA_PTHREAD_REALTIME_THREAD_PRIORITY where RLIMIT_RTPRIO allows it, quietly the
+        // default elsewhere (#200); "highest" is nothing there. JACK's thread is its own.
         config.threadPriority = ma_thread_priority_realtime;
 #endif
         const ma_result result =
@@ -164,8 +180,9 @@ struct AudioOutput::Impl {
         }
         const ma_backend backends[] = {ma_backend_null};
         ma_context_config config = ma_context_config_init();
-#if defined(_WIN32)
-        // Its thread takes the audio when the HardSID plays without an audio device.
+#if defined(_WIN32) || defined(__linux__)
+        // Its thread takes the audio when the HardSID plays without an audio device, and
+        // keeps the clock the HardSID follows: starved under load on Linux, it went stale.
         config.threadPriority = ma_thread_priority_realtime;
 #endif
         const ma_result result = ma_context_init(backends, 1, &config, &nullContext);
@@ -213,6 +230,12 @@ struct AudioOutput::Impl {
     std::atomic<DeviceState> state{DeviceState::Closed};
     std::atomic<std::uint32_t> pendingEvents{0};
     std::function<void()> wake;
+
+    // The callback thread's raise (#200): only that thread writes callbackSchedule, before
+    // callbackScheduled; both are reset while no device runs.
+    std::atomic<bool> callbackRaised{false};
+    std::atomic<bool> callbackScheduled{false};
+    platform::ThreadSchedule callbackSchedule;
 };
 
 AudioOutput::AudioOutput(Backend backend) : impl_(std::make_unique<Impl>(backend)) {}
@@ -326,6 +349,9 @@ bool AudioOutput::open(const OpenParams& params)
     config.pUserData = &d;
 
     d.stopRequested.store(true, std::memory_order_release);
+    // A new device has a new callback thread, raised again.
+    d.callbackRaised.store(false, std::memory_order_relaxed);
+    d.callbackScheduled.store(false, std::memory_order_relaxed);
     ma_result result = ma_device_init(&context, &config, &d.device);
     if (result == MA_SUCCESS && config.sampleRate == 0) {
         // The device's own rate is only known once it's open. One the producer can't
@@ -542,12 +568,22 @@ std::vector<AudioOutput::Event> AudioOutput::pollEvents()
 
     std::vector<Event> events;
     const std::uint32_t pending = d.pendingEvents.exchange(0, std::memory_order_acq_rel);
-    for (const Event event : {Event::DeviceNotFound, Event::Rerouted, Event::DeviceLost}) {
+    for (const Event event : {Event::DeviceNotFound, Event::Rerouted, Event::DeviceLost, Event::CallbackThread}) {
         if (pending & (1u << static_cast<unsigned>(event))) {
             events.push_back(event);
         }
     }
     return events;
+}
+
+std::string AudioOutput::callbackThreadPriority() const
+{
+    if (!impl_->callbackScheduled.load(std::memory_order_acquire)) {
+        return "not known yet";
+    }
+    char text[32];
+    platform::describe(impl_->callbackSchedule, text, sizeof(text));
+    return text;
 }
 
 void AudioOutput::setWakeCallback(std::function<void()> wake)

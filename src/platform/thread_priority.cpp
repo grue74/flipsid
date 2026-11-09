@@ -17,9 +17,164 @@
 #endif
 #include <windows.h>
 #include <avrt.h>
+#elif defined(__linux__)
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <thread>
 #endif
 
 namespace flipsid::platform {
+
+#if defined(__linux__)
+namespace {
+
+// Below PipeWire's and JACK's own threads (88 and 83 by default, rtkit's cap is 20) and
+// below miniaudio's callback thread (MA_PTHREAD_REALTIME_THREAD_PRIORITY, lib/cmake), whose
+// work we feed: ours only have to beat the time-sharing threads.
+constexpr int linuxRealtimePriority = 10;
+// What PipeWire's own threads get when they can't have real time (pipewire.conf).
+constexpr int linuxLowestNice = -11;
+
+// miniaudio's callback thread's, MA_PTHREAD_REALTIME_THREAD_PRIORITY in lib/cmake/miniaudio:
+// keep them the same.
+constexpr int linuxCallbackPriority = 11;
+
+// RLIMIT_RTPRIO: the highest SCHED_FIFO priority an unprivileged thread may take, 0 on a
+// stock system; realtime groups and PAM limits (audio setups) raise it. Ours only when the
+// callback's is allowed too: real time for the threads that feed it and not for the
+// callback would starve the consumer instead.
+int realtimeAllowed()
+{
+    rlimit limit{};
+    if (getrlimit(RLIMIT_RTPRIO, &limit) != 0) {
+        return 0;
+    }
+    return limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur >= linuxCallbackPriority ? linuxRealtimePriority : 0;
+}
+
+// Whether the kernel grants it as well: with RT group scheduling a cgroup without real-time
+// runtime refuses SCHED_FIFO whatever RLIMIT_RTPRIO says. Tried once, on a thread of its
+// own, since a process's limits don't change while it runs.
+bool realtimeGranted()
+{
+    static const bool granted = [] {
+        bool ok = false;
+        try {
+            std::thread probe([&ok] {
+                sched_param param{};
+                param.sched_priority = linuxRealtimePriority;
+                ok = sched_setscheduler(0, SCHED_FIFO | SCHED_RESET_ON_FORK, &param) == 0;
+            });
+            probe.join();
+        } catch (...) {
+        }
+        return ok;
+    }();
+    return granted;
+}
+
+// RLIMIT_NICE allows a nice down to 20 - its value (0 on a stock system: no lower than 20,
+// so no raise at all).
+int lowestNiceAllowed()
+{
+    rlimit limit{};
+    if (getrlimit(RLIMIT_NICE, &limit) != 0) {
+        return 20;
+    }
+    if (limit.rlim_cur == RLIM_INFINITY || limit.rlim_cur > 40) {
+        return -20;
+    }
+    return 20 - static_cast<int>(limit.rlim_cur);
+}
+
+// Below any nice there is: getpriority() failed.
+constexpr int unknownNice = 100;
+
+// The calling thread's nice, lowered first as far as the limits allow (down to
+// linuxLowestNice); unknownNice when the kernel won't say. On Linux PRIO_PROCESS with a
+// thread id sets that thread alone.
+int lowerOwnNice(bool& lowered) noexcept
+{
+    lowered = false;
+    const auto tid = static_cast<id_t>(syscall(SYS_gettid));
+    errno = 0;
+    const int current = getpriority(PRIO_PROCESS, tid);
+    if (errno != 0) {
+        return unknownNice;
+    }
+    const int target = std::max(lowestNiceAllowed(), linuxLowestNice);
+    if (target < current && setpriority(PRIO_PROCESS, tid, target) == 0) {
+        lowered = true;
+        return target;
+    }
+    return current;
+}
+
+} // namespace
+#endif
+
+PriorityLimits priorityLimits() noexcept
+{
+    PriorityLimits limits;
+#if defined(__linux__)
+    const int allowedPriority = realtimeAllowed();
+    limits.realtimeRefused = allowedPriority > 0 && !realtimeGranted();
+    limits.realtime = limits.realtimeRefused ? 0 : allowedPriority;
+    // What a thread started now inherits: this thread's nice (a session's, here -4 from
+    // the desktop) unless the limits allow lower.
+    errno = 0;
+    const int current = getpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)));
+    const int allowed = std::max(lowestNiceAllowed(), linuxLowestNice);
+    limits.nice = errno == 0 ? std::min(current, allowed) : allowed;
+#endif
+    return limits;
+}
+
+bool PriorityLimits::enough() const noexcept
+{
+#if defined(__linux__)
+    return realtime > 0 || nice <= linuxLowestNice;
+#else
+    return true;
+#endif
+}
+
+ThreadSchedule raiseTimeSharingThread() noexcept
+{
+    ThreadSchedule schedule;
+#if defined(__linux__)
+    // Real time already: miniaudio's SCHED_FIFO was granted, or it's JACK's thread.
+    sched_param param{};
+    const int policy = sched_getscheduler(0);
+    if ((policy == SCHED_FIFO || policy == SCHED_RR) && sched_getparam(0, &param) == 0) {
+        schedule.kind = policy == SCHED_FIFO ? ThreadSchedule::Kind::Fifo : ThreadSchedule::Kind::RoundRobin;
+        schedule.value = param.sched_priority;
+        return schedule;
+    }
+    bool lowered = false;
+    const int nice = lowerOwnNice(lowered);
+    if (nice != unknownNice) {
+        schedule.kind = ThreadSchedule::Kind::Nice;
+        schedule.value = nice;
+    }
+#endif
+    return schedule;
+}
+
+void describe(const ThreadSchedule& schedule, char* out, std::size_t size) noexcept
+{
+    switch (schedule.kind) {
+    case ThreadSchedule::Kind::Fifo: std::snprintf(out, size, "SCHED_FIFO %d", schedule.value); break;
+    case ThreadSchedule::Kind::RoundRobin: std::snprintf(out, size, "SCHED_RR %d", schedule.value); break;
+    case ThreadSchedule::Kind::Nice: std::snprintf(out, size, "nice %d", schedule.value); break;
+    case ThreadSchedule::Kind::Unknown: std::snprintf(out, size, "default priority"); break;
+    }
+}
 
 TimeCriticalThread::TimeCriticalThread() noexcept
 {
@@ -33,6 +188,28 @@ TimeCriticalThread::TimeCriticalThread() noexcept
     // busy with a browser glitched a HardSID at 12 % load.
     if (SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) != 0) {
         std::snprintf(without_, sizeof(without_), "THREAD_PRIORITY_HIGHEST");
+    }
+#elif defined(__linux__)
+    // Real time first: a nice only weighs the thread's share against the time-sharing
+    // threads, and a load at a lower nice than ours starved the null device's clock, the
+    // render thread and the HardSID (DESIGN §2.1). Reset on fork, so a process we start
+    // doesn't inherit it. No rtkit yet: it needs a D-Bus client (#458).
+    const int priority = realtimeAllowed();
+    sched_param param{};
+    param.sched_priority = priority;
+    if (priority > 0 && sched_setscheduler(0, SCHED_FIFO | SCHED_RESET_ON_FORK, &param) == 0) {
+        std::snprintf(without_, sizeof(without_), "SCHED_FIFO %d", priority);
+    } else {
+        bool lowered = false;
+        const int nice = lowerOwnNice(lowered);
+        // Lowered now, or already at our target (raised before on this thread).
+        // RLIMIT_RTPRIO allowed it but the kernel didn't, or the limit is under 11.
+        const char* why = priority > 0 ? "SCHED_FIFO refused" : "no RLIMIT_RTPRIO";
+        if (lowered || nice <= linuxLowestNice) {
+            std::snprintf(without_, sizeof(without_), "nice %d (%s)", nice, why);
+        } else if (nice != unknownNice) {
+            std::snprintf(without_, sizeof(without_), "default priority, nice %d (%s, no RLIMIT_NICE)", nice, why);
+        }
     }
 #endif
     std::snprintf(withMmcss_, sizeof(withMmcss_), "%s, MMCSS Pro Audio", without_);

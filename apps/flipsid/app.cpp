@@ -1127,6 +1127,9 @@ void App::pollOutputEvents()
             checkDeviceRate(true);
             break;
         }
+        case AudioOutput::Event::CallbackThread:
+            logInfo("audio output: callback thread at %s", output_->callbackThreadPriority().c_str());
+            break;
         case AudioOutput::Event::DeviceLost: {
             logWarn("audio output: %s stopped", activeDevice_.name.c_str());
             if (reopen_.deviceLost(Clock::now()) == ReopenPolicy::Action::LeaveToUser) {

@@ -52,9 +52,47 @@ TEST_CASE("TimeCriticalThread raises a thread, and MMCSS comes and goes")
 #elif defined(__APPLE__)
     CHECK_FALSE(first);
     CHECK(engaged == "QoS user-interactive");
+#elif defined(__linux__)
+    // Whichever the user's limits allow; a stock system allows neither.
+    CHECK_FALSE(first);
+    const bool fifo = engaged.rfind("SCHED_FIFO ", 0) == 0;
+    const bool nice = engaged.rfind("nice -", 0) == 0;
+    CHECK((fifo || nice || engaged.rfind("default priority", 0) == 0));
 #else
     CHECK_FALSE(first);
     CHECK(engaged == "default priority");
+#endif
+}
+
+TEST_CASE("priorityLimits and a thread raised from inside agree with TimeCriticalThread")
+{
+    const platform::PriorityLimits limits = platform::priorityLimits();
+    std::string own;
+    platform::ThreadSchedule raised;
+    std::thread thread([&] {
+        // A thread flipSID didn't make: raised from inside, as miniaudio's callback is.
+        raised = platform::raiseTimeSharingThread();
+        platform::TimeCriticalThread priority;
+        own = priority.describe();
+    });
+    thread.join();
+    char described[32];
+    platform::describe(raised, described, sizeof(described));
+    MESSAGE("limits: realtime " << limits.realtime << ", nice " << limits.nice << "; raised from inside: "
+                                << described << "; TimeCriticalThread: " << own);
+#if defined(__linux__)
+    // Time-sharing, so lowered to the nice the limits say; and TimeCriticalThread takes real
+    // time exactly when they allow it.
+    CHECK(raised.kind == platform::ThreadSchedule::Kind::Nice);
+    CHECK(raised.value == limits.nice);
+    // realtime already counts a kernel that refuses SCHED_FIFO out.
+    CHECK((own.rfind("SCHED_FIFO ", 0) == 0) == (limits.realtime > 0));
+    CHECK_FALSE((limits.realtime > 0 && limits.realtimeRefused));
+    CHECK(limits.enough() == (limits.realtime > 0 || limits.nice <= -11));
+#else
+    CHECK(raised.kind == platform::ThreadSchedule::Kind::Unknown);
+    CHECK(std::string(described) == "default priority");
+    CHECK(limits.enough());
 #endif
 }
 

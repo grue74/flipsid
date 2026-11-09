@@ -35,6 +35,12 @@ if(APPLE)
         "-framework AudioToolbox"
     )
 elseif(UNIX)
+    # A realtime callback thread asks for SCHED_FIFO at the policy's maximum, 99, which a
+    # realtime group's RLIMIT_RTPRIO (often 95 or 98) refuses, and then quietly runs at the
+    # default. 11: above our render and SID-out threads (10, platform/thread_priority.cpp),
+    # which feed it, and below PipeWire's and JACK's (88, 83). Only the implementation reads it;
+    # linuxCallbackPriority in src/platform/thread_priority.cpp has to say the same.
+    target_compile_definitions(ext_miniaudio PRIVATE MA_PTHREAD_REALTIME_THREAD_PRIORITY=11)
     # ALSA, PulseAudio and JACK stay dlopened at run time, so there are no link-time
     # audio dependencies and the binary runs on systems that lack some of them.
     find_package(Threads REQUIRED)
