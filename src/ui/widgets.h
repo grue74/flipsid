@@ -124,6 +124,17 @@ struct TextPart {
 void textWithCopies(std::span<const TextPart> parts, float width, const ImVec4& color, std::string& copied,
                     double& copiedAt);
 
+// The Help windows (About, HardSID USB Help, Playback Priority Help) are modal: the rest
+// of flipSID dims behind them and takes no input until they close (user request,
+// 2026-11-09). beginModal() opens the popup while `open` is set and says whether to draw its
+// contents; a click on its title bar's close button clears `open`. Each that returns true
+// needs its endModal(), which closes the popup once `open` was cleared (Close, Escape).
+bool beginModal(const char* name, bool& open, ImGuiWindowFlags flags);
+void endModal(bool open);
+// Escape, for a modal: only while nothing in it is being edited and no popup of its own is
+// open over it.
+bool modalEscape();
+
 // A terminal command for the Help windows: in a read-only field that can be selected from,
 // with Copy beside it, which says "Copied" for a while after. One command per call, as a
 // terminal takes them. The caller keeps which one was copied and when (ImGui's time),

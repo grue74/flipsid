@@ -68,13 +68,11 @@ void PriorityHelpWindow::draw(const PriorityHelpView& view)
         focus_ = false;
     }
     constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse;
-    if (!ImGui::Begin(priorityHelpWindowName, &open_, flags)) {
-        ImGui::End();
+    if (!widgets::beginModal(priorityHelpWindowName, open_, flags)) {
         return;
     }
     // Escape closes it, as the Settings and About windows do.
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() &&
-        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::Shortcut(ImGuiKey_Escape)) {
+    if (widgets::modalEscape()) {
         open_ = false;
     }
     const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -267,7 +265,7 @@ void PriorityHelpWindow::draw(const PriorityHelpView& view)
     if (ImGui::Button("Close")) {
         open_ = false;
     }
-    ImGui::End();
+    widgets::endModal(open_);
 }
 
 } // namespace flipsid::ui

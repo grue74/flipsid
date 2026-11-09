@@ -6,6 +6,8 @@
 
 #include "fixtures/headless_imgui.h"
 
+#include <flipsid/ui/context.h>
+#include <flipsid/ui/frame_scheduler.h>
 #include <flipsid/ui/priority_help_window.h>
 
 #include <doctest/doctest.h>
@@ -132,6 +134,41 @@ TEST_CASE("priority help: the tab in front follows /etc/os-release")
     // VERSION_ID= isn't ID=, and an unknown or missing file is Other.
     CHECK(distroFromOsRelease("VERSION_ID=arch\nID=void\n") == PriorityDistro::Other);
     CHECK(distroFromOsRelease("") == PriorityDistro::Other);
+}
+
+TEST_CASE("priority help: modal, its dim asks for frames until it has faded in, then none")
+{
+    test::HeadlessImGui imgui;
+    ImGui::GetIO().ConfigErrorRecoveryEnableAssert = false;
+    PriorityHelpWindow window;
+    const auto frame = [&] { imgui.frame([&] { window.draw({}); }); };
+    frame();
+    window.open();
+    frame();
+    frame();
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    REQUIRE(ImGui::GetTopMostPopupModal() != nullptr);
+    CHECK(std::string(ImGui::GetTopMostPopupModal()->Name) == priorityHelpWindowName);
+    // Fading in: the next frame is asked for now.
+    g.SettingsDirtyTimer = 0.0f;
+    CHECK(g.DimBgRatio > 0.0f);
+    CHECK(g.DimBgRatio < 1.0f);
+    const auto now = FrameScheduler::Clock::now();
+    FrameScheduler fading;
+    scheduleImGuiFrames(fading, now);
+    CHECK(fading.timeUntilNextFrame(now) == FrameScheduler::Duration::zero());
+
+    // Fully in: none for it.
+    for (int i = 0; i < 60; ++i) {
+        frame();
+    }
+    g.SettingsDirtyTimer = 0.0f;
+    g.HoveredId = 0;
+    g.HoverItemDelayId = 0;
+    CHECK(g.DimBgRatio == 1.0f);
+    FrameScheduler idle;
+    scheduleImGuiFrames(idle, now);
+    CHECK_FALSE(idle.timeUntilNextFrame(now).has_value());
 }
 
 } // namespace

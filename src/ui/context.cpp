@@ -62,6 +62,13 @@ void scheduleImGuiFrames(FrameScheduler& scheduler, FrameScheduler::TimePoint no
         scheduler.requestFrameAt(now + milliseconds(33));
     }
 
+    // A modal's dim fades in over about 170 ms and out over 100 (DeltaTime x 6 and x 10 a
+    // frame): the settle frames after the click that opened it stop it at a third, so the
+    // full dim waited for the next mouse move. Frames until it's all there, or all gone.
+    if (g.DimBgRatio > 0.0f && g.DimBgRatio < 1.0f) {
+        scheduler.requestFrame();
+    }
+
     if (g.SettingsDirtyTimer > 0.0f) {
         const auto delay = std::chrono::duration<float>(g.SettingsDirtyTimer);
         scheduler.requestFrameAt(

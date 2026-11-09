@@ -605,6 +605,32 @@ float coverIconWidth()
     return ImGui::GetTextLineHeight() * 0.8f;
 }
 
+bool beginModal(const char* name, bool& open, ImGuiWindowFlags flags)
+{
+    if (!open) {
+        return false;
+    }
+    if (!ImGui::IsPopupOpen(name)) {
+        ImGui::OpenPopup(name);
+    }
+    return ImGui::BeginPopupModal(name, &open, flags);
+}
+
+void endModal(bool open)
+{
+    if (!open) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+bool modalEscape()
+{
+    // AnyPopupId without AnyPopupLevel: a popup above this one, not this one itself.
+    return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() &&
+           !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && ImGui::Shortcut(ImGuiKey_Escape);
+}
+
 // How long "Copied" stays after a click on Copy or a copyable word.
 constexpr double copiedSeconds = 2.0;
 

@@ -43,13 +43,11 @@ AboutCommands AboutWindow::draw(const AboutView& view)
     }
     constexpr ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize;
-    if (!ImGui::Begin(aboutWindowName, &open_, flags)) {
-        ImGui::End();
+    if (!widgets::beginModal(aboutWindowName, open_, flags)) {
         return commands;
     }
     // Escape closes it, as the Settings and HVSC windows do.
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() &&
-        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::Shortcut(ImGuiKey_Escape)) {
+    if (widgets::modalEscape()) {
         open_ = false;
     }
     const float width = ImGui::GetFontSize() * 30.0f;
@@ -128,7 +126,7 @@ AboutCommands AboutWindow::draw(const AboutView& view)
     if (ImGui::Button("Close")) {
         open_ = false;
     }
-    ImGui::End();
+    widgets::endModal(open_);
     return commands;
 }
 

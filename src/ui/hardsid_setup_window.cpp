@@ -43,13 +43,11 @@ void HardSidSetupWindow::draw()
         focus_ = false;
     }
     constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse;
-    if (!ImGui::Begin(hardsidSetupWindowName, &open_, flags)) {
-        ImGui::End();
+    if (!widgets::beginModal(hardsidSetupWindowName, open_, flags)) {
         return;
     }
     // Escape closes it, as the Settings and About windows do.
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive() &&
-        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::Shortcut(ImGuiKey_Escape)) {
+    if (widgets::modalEscape()) {
         open_ = false;
     }
     const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -71,7 +69,7 @@ void HardSidSetupWindow::draw()
     const char* afterwards = "Then press Test on the HardSID's row. Still refused: replug the unit.";
 
     if (!ImGui::BeginTabBar("##topics")) {
-        ImGui::End();
+        widgets::endModal(open_);
         return;
     }
     const auto topicFlags = [&](HardSidHelpTopic topic) {
@@ -211,7 +209,7 @@ void HardSidSetupWindow::draw()
     if (ImGui::Button("Close")) {
         open_ = false;
     }
-    ImGui::End();
+    widgets::endModal(open_);
 }
 
 } // namespace flipsid::ui
