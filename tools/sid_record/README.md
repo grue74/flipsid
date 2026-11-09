@@ -24,6 +24,19 @@ Capture options: `--device ID` (from `devices`), `--loopback`, `--rate HZ`,
   Set the rate in the OS and in the interface's control panel (Focusrite Control) first.
 - In shared mode Windows delivers its mix as floats: record `f32`, or use `--exclusive`
   for the device's own 24 bits (`s24`). macOS and Linux: not tried yet.
+- **Linux with PipeWire: switch the interface to its Pro Audio profile first.** With a
+  Scarlett 8i6 (3rd gen), the default "Multichannel Input" profile records digital
+  silence on every channel but the first two, and those two aren't the inputs the
+  device routes there; "Pro Audio" records all 10 as the device sends them (found
+  2026-11-09 with `parecord` and `pw-record`, not with `sid_record`; why is unverified):
+
+  ```
+  pactl set-card-profile alsa_card.usb-Focusrite_Scarlett_8i6_USB_<serial>-00 pro-audio
+  ```
+
+  `pactl list short cards` names the card. The source is then `…pro-input-0`, where
+  Analogue 1 is channel 0 (a HardSID on inputs 3/4 is channels 2/3). Switch back with
+  the profile `pactl list cards` showed as active before.
 - Each take reports the frames captured and written, frames lost in its ring (the disk
   didn't keep up), peak and clipping per channel, and the device's clock against the
   system's. Over 500 ppm off fails the take: the device dropped or repeated buffers.
