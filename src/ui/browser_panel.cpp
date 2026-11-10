@@ -150,9 +150,13 @@ ListOptions listOptionsButton(const LibraryView& library, bool busy)
 {
     ListOptions picked;
     const float side = ImGui::GetFrameHeight();
-    if (widgets::iconButton("##listOptions", widgets::Icon::Gear, ImVec2(side, side),
-                            "Refresh, and what the Browser follows")) {
-        ImGui::OpenPopup("##listOptionsMenu");
+    {
+        const widgets::ScopedButtonColors colors(Color::GearBg, Color::GearBgHovered, Color::GearBgActive,
+                                                 Color::GearFg);
+        if (widgets::iconButton("##listOptions", widgets::Icon::Gear, ImVec2(side, side),
+                                "Refresh, and what the Browser follows")) {
+            ImGui::OpenPopup("##listOptionsMenu");
+        }
     }
     if (ImGui::BeginPopup("##listOptionsMenu")) {
         const bool canRefresh = !busy && library.configured;
@@ -1799,8 +1803,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
     // have it.
     const bool dim = t == nullptr;
     if (playing) {
-        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
-        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+        widgets::pushPlayingRow();
     } else if (dim) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     }
@@ -1986,7 +1989,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
     }
     yearAndSize(t);
     if (playing) {
-        ImGui::PopStyleColor(2);
+        widgets::popPlayingRow();
     }
 }
 
@@ -2045,8 +2048,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     // plays from the file it was liked from.
     const bool dim = t == nullptr;
     if (playing) {
-        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
-        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+        widgets::pushPlayingRow();
     } else if (dim) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     }
@@ -2116,7 +2118,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     }
     yearAndSize(t);
     if (playing) {
-        ImGui::PopStyleColor(2);
+        widgets::popPlayingRow();
     }
 }
 
@@ -2143,8 +2145,7 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
     const std::vector<bool> passedOver = passedOverSubtunes(*library_, t);
     const bool dim = !playing && s <= passedOver.size() && passedOver[s - 1];
     if (playing) {
-        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
-        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+        widgets::pushPlayingRow();
     } else if (dim) {
         pushPassedOver();
     }
@@ -2203,7 +2204,7 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
         }
     }
     if (playing) {
-        ImGui::PopStyleColor(2);
+        widgets::popPlayingRow();
     } else if (dim) {
         popPassedOver();
     }
@@ -2525,8 +2526,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 const bool dimName = !tune.hasHeader || isUnknownText(text.name);
                 if (playing) {
                     // The whole row, dim parts too.
-                    ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
-                    ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+                    widgets::pushPlayingRow();
                 } else if (dimName) {
                     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 }
@@ -2655,7 +2655,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     textRight(sizeText(tune.bytes));
                 }
                 if (playing) {
-                    ImGui::PopStyleColor(2);
+                    widgets::popPlayingRow();
                 }
                 // The whole title and author, when the columns cut them short.
                 if (hovered && cut && ImGui::BeginTooltip()) {

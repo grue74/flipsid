@@ -23,7 +23,10 @@
     "display.border": "#fc990a",
     "playing": "#fc990a",
     "curve.chip": "#fc990a",
-    "curve.marker": "#00ceff"
+    "curve.marker": "#00ceff",
+    "display.title": "#fc990a", "transport.fg": "#fc990a",
+    "seek.fill": "#fc990a", "seek.knob": "#f5d063", "seek.knob.active": "#00ceff",
+    "playing.row.bg": "#fc990a1e"
   },
   "fonts": {
     "text": {"file": "IBMPlexSans-Regular.ttf", "builtin": "Inter Regular", "size": 15},
@@ -34,6 +37,7 @@
   },
   "metrics": {
     "rounding.window": 0, "rounding.child": 0, "rounding.frame": 0, "rounding.popup": 0,
-    "rounding.grab": 0, "rounding.tab": 0, "rounding.scrollbar": 0, "border.frame": 1
+    "rounding.grab": 0, "rounding.tab": 0, "rounding.scrollbar": 0, "border.frame": 1,
+    "seek.knob.rounding": 0
   }
 }

@@ -4899,9 +4899,11 @@ which go down after the events (user decision 2026-10-25):
 
 **As built (2026-10-09)** (#272, #217, #273, #274; tested headless and by screenshots,
 not yet by the user)
-- `ui/theme.h`: one `Theme` struct with 7 base colours, 94 colour tokens (64 ImGui, 16
-  ImPlot, 14 flipSID's), 5 font roles and 22 style metrics (`padding.window`,
-  `rounding.frame`, `border.tab`, …). `deriveColors()` makes every token from the base
+- `ui/theme.h`: one `Theme` struct with 7 base colours, 142 colour tokens (64 ImGui, 16
+  ImPlot, 62 flipSID's: 20 of them since 2026-10-09, 42 widget tokens since 2026-11-10,
+  below), 5 font roles and 24 style metrics (22 of ImGui's, `padding.window`,
+  `rounding.frame`, `border.tab`, …, and 2 of flipSID's own, `OwnMetric`, read with
+  `themeMetric()`). `deriveColors()` makes every token from the base
   colours. Tinted backgrounds under text (buttons, headers, tabs) keep a WCAG contrast of
   4.5 with the text: all of them scale down together toward the surface, so a bright
   accent under light text (Alumni's `#20e000`) stays a tint and hovered/active stay
@@ -4957,7 +4959,41 @@ not yet by the user)
   2026-11-03): `themesLeftOut` in `apps/flipsid/CMakeLists.txt`, so releases ship
   Violet, SID Chip and Alumni beside the compiled-in flipSID theme, and drop the 596 KB
   of its fonts. Settings that name it get the built-in theme, as for any theme that's
-  gone.
+  gone. **DOTT** (`dott`, 2026-11-10, user's pick and hand tuning
+  of candidates made from a classic adventure game's night-sky title screen): deep
+  blue-black (`#0c0818`, `#181030`), the display in the sky's `#242074`, magenta
+  `#c000c8` controls and hearts, phosphor green `#48fc70` for the digits, the playing
+  row, the transport icons and the seek bar's played part on a magenta track, a magenta
+  tint behind the playing row; built-in fonts, no banner (the user's own banner is a setting, not the
+  theme's, and stays out of the repository).
+- **Widget tokens** (user request 2026-11-10): the custom-drawn controls have tokens of
+  their own, so a theme can colour them apart from ImGui's generic ones. Each *follows*
+  another token until the theme sets it (`aliasTable` in `theme.cpp`, applied by
+  `resolveColors()` after the overrides), so a theme that recolours `display.text` or
+  `button` recolours these too, as before they existed, and a theme file that lacks
+  them reads as it did. The seek bar: `seek.bg` (← `frame.bg`), `seek.fill`
+  (← `slider.grab.active`), `seek.knob` (← `text`), `seek.knob.active`; and two
+  metrics, `seek.knob.size` (the radius as a share of the bar's height, 0.3; 0 draws no
+  knob) and `seek.knob.rounding` (1 a circle, 0 a square: Alumni and ZOO 2026 use 0).
+  The heart: `liked.off` (← `text.disabled`), `liked.off.hovered` (← `text`). The
+  volume sliders, the top bar's, Output's and a mixer's fader alike: `volume.bg`,
+  `volume.bg.hovered`, `volume.bg.active` (← the frame's), `volume.grab`,
+  `volume.grab.active` (← the slider's); the Mute button (top bar and Output):
+  `mute.bg`, `.bg.hovered`, `.bg.active` (← the button's), `mute.fg` (← `text`). The
+  button groups, each with `.bg`, `.bg.hovered`, `.bg.active` and `.fg`, not by button:
+  `transport.*` (Previous, Play, Stop, Next), `modes.*` (Shuffle, Repeat, Stop after,
+  subtunes, Forever), `gear.*` (the Browser's options); the side toggles `sidebar.bg`
+  (← `tab`), `sidebar.bg.shown` (← `tab.selected`), `sidebar.bg.hovered`
+  (← `tab.hovered`), `sidebar.fg`. The lists: `playing.row.bg` (transparent until set;
+  drawn as the row's `RowBg1`, under the selection). The display, text by text:
+  `display.title`, `display.author`, `display.subtune` (the picker's "#4") ← `display.text`;
+  `display.title.subtune` (the " #4" after the title), `display.released`, `display.length`
+  ("of 3:45", "seeking to…"), `display.subtune.of` (" / 9"), `display.subtune.note`,
+  `display.hint` ("Nothing playing", "Open a tune…") ← `display.text.dim`; `display.time`
+  ← `display.digits`. The groups are pushed as ImGui's button and text colours for
+  their scope (`widgets::ScopedButtonColors`, `ScopedVolumeColors`), so disabled
+  dimming still applies. Not per button, and no shapes beyond the knob's: that's the
+  bitmap skins question (#457).
 - `tools/fonts/update_theme_fonts.sh` fetches the theme fonts from pinned sources:
   Silkscreen (13 KB) and Sixtyfour (20 KB, its variable font's default instance) are
   Latin subsets like the UI fonts. **IBM Plex has the Reserved Font Name "Plex"**, so a
@@ -9200,6 +9236,19 @@ most worth a look. Each names the section with the details.
   refuses `Commando 2.3.sid`? (§5, §10) **[PROPOSED]**
 - One file dialog at a time (#207): a retry while macOS still can't show the panel freezes
   the UI for 4–10 s inside AppKit (§5). **[PROPOSED]**
+- First outside feedback (a Windows tester, 1080p at 100 %, 2026-11-09), as tasks:
+  - Bugs: long tooltips in one line (#451); a row's tooltip drawn over an open context
+    menu and under its submenu (#456).
+  - Fonts look bad at 100 % scaling: ImGui's rasterizer without hinting. FreeType (#139,
+    deferred 2026-10-09 in §5.8) is back on, now p1. **[OPEN]** the binary cost against
+    the 5 MB budget.
+  - Volume as 0–100 % set by a click, dB only for power users, boost over 100 % with a
+    warning (#452): §5's −40..0 dB, no boost, changes. **[OPEN]**
+  - Settings and the HVSC window as modal dialogs, or floating as now (#455). **[OPEN]**
+  - The first-start dialog should say what HVSC is (#454); a few bundled tunes and
+    Songlengths/STIL/BUGlist without the whole HVSC (#453). **[OPEN]**
+  - Minimize to the tray / menu bar extra / status icon (#450). Bitmap skins in themes
+    (#457), against §5.8's "styling only". **[OPEN]**
 
 **Profiles (M4)**
 

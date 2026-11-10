@@ -122,8 +122,109 @@ constexpr ColorTokenInfo tokenTable[] = {
     {"marker.green", "Marks"},
     {"marker.blue", "Marks"},
     {"marker.purple", "Marks"},
+    {"display.title", "Top bar display"},
+    {"display.title.subtune", "Top bar display"},
+    {"display.author", "Top bar display"},
+    {"display.released", "Top bar display"},
+    {"display.time", "Top bar display"},
+    {"display.length", "Top bar display"},
+    {"display.subtune", "Top bar display"},
+    {"display.subtune.of", "Top bar display"},
+    {"display.subtune.note", "Top bar display"},
+    {"display.hint", "Top bar display"},
+    {"seek.bg", "Top bar controls"},
+    {"seek.fill", "Top bar controls"},
+    {"seek.knob", "Top bar controls"},
+    {"seek.knob.active", "Top bar controls"},
+    {"liked.off", "Marks"},
+    {"liked.off.hovered", "Marks"},
+    {"volume.bg", "Top bar controls"},
+    {"volume.bg.hovered", "Top bar controls"},
+    {"volume.bg.active", "Top bar controls"},
+    {"volume.grab", "Top bar controls"},
+    {"volume.grab.active", "Top bar controls"},
+    {"mute.bg", "Top bar controls"},
+    {"mute.bg.hovered", "Top bar controls"},
+    {"mute.bg.active", "Top bar controls"},
+    {"mute.fg", "Top bar controls"},
+    {"transport.bg", "Top bar controls"},
+    {"transport.bg.hovered", "Top bar controls"},
+    {"transport.bg.active", "Top bar controls"},
+    {"transport.fg", "Top bar controls"},
+    {"modes.bg", "Top bar controls"},
+    {"modes.bg.hovered", "Top bar controls"},
+    {"modes.bg.active", "Top bar controls"},
+    {"modes.fg", "Top bar controls"},
+    {"sidebar.bg", "Panel buttons"},
+    {"sidebar.bg.shown", "Panel buttons"},
+    {"sidebar.bg.hovered", "Panel buttons"},
+    {"sidebar.fg", "Panel buttons"},
+    {"gear.bg", "Panel buttons"},
+    {"gear.bg.hovered", "Panel buttons"},
+    {"gear.bg.active", "Panel buttons"},
+    {"gear.fg", "Panel buttons"},
+    {"playing.row.bg", "Marks"},
 };
 static_assert(std::size(tokenTable) == colorCount, "a colour token without a name");
+
+// Tokens that follow another until a theme sets them: a theme that recolours display.text
+// or the buttons recolours these too, as before they existed. Applied by resolveColors().
+struct Alias {
+    int token;
+    int follows;
+};
+constexpr Alias aliasTable[] = {
+    {colorToken(Color::DisplayTitle), colorToken(Color::DisplayText)},
+    {colorToken(Color::DisplayTitleSubtune), colorToken(Color::DisplayTextDim)},
+    {colorToken(Color::DisplayAuthor), colorToken(Color::DisplayText)},
+    {colorToken(Color::DisplayReleased), colorToken(Color::DisplayTextDim)},
+    {colorToken(Color::DisplayTime), colorToken(Color::DisplayDigits)},
+    {colorToken(Color::DisplayLength), colorToken(Color::DisplayTextDim)},
+    {colorToken(Color::DisplaySubtune), colorToken(Color::DisplayText)},
+    {colorToken(Color::DisplaySubtuneOf), colorToken(Color::DisplayTextDim)},
+    {colorToken(Color::DisplaySubtuneNote), colorToken(Color::DisplayTextDim)},
+    {colorToken(Color::DisplayHint), colorToken(Color::DisplayTextDim)},
+    {colorToken(Color::SeekBg), colorToken(ImGuiCol_FrameBg)},
+    {colorToken(Color::SeekFill), colorToken(ImGuiCol_SliderGrabActive)},
+    {colorToken(Color::SeekKnob), colorToken(ImGuiCol_Text)},
+    {colorToken(Color::SeekKnobActive), colorToken(ImGuiCol_SliderGrabActive)},
+    {colorToken(Color::LikedOff), colorToken(ImGuiCol_TextDisabled)},
+    {colorToken(Color::LikedOffHovered), colorToken(ImGuiCol_Text)},
+    {colorToken(Color::VolumeBg), colorToken(ImGuiCol_FrameBg)},
+    {colorToken(Color::VolumeBgHovered), colorToken(ImGuiCol_FrameBgHovered)},
+    {colorToken(Color::VolumeBgActive), colorToken(ImGuiCol_FrameBgActive)},
+    {colorToken(Color::VolumeGrab), colorToken(ImGuiCol_SliderGrab)},
+    {colorToken(Color::VolumeGrabActive), colorToken(ImGuiCol_SliderGrabActive)},
+    {colorToken(Color::MuteBg), colorToken(ImGuiCol_Button)},
+    {colorToken(Color::MuteBgHovered), colorToken(ImGuiCol_ButtonHovered)},
+    {colorToken(Color::MuteBgActive), colorToken(ImGuiCol_ButtonActive)},
+    {colorToken(Color::MuteFg), colorToken(ImGuiCol_Text)},
+    {colorToken(Color::TransportBg), colorToken(ImGuiCol_Button)},
+    {colorToken(Color::TransportBgHovered), colorToken(ImGuiCol_ButtonHovered)},
+    {colorToken(Color::TransportBgActive), colorToken(ImGuiCol_ButtonActive)},
+    {colorToken(Color::TransportFg), colorToken(ImGuiCol_Text)},
+    {colorToken(Color::ModesBg), colorToken(ImGuiCol_Button)},
+    {colorToken(Color::ModesBgHovered), colorToken(ImGuiCol_ButtonHovered)},
+    {colorToken(Color::ModesBgActive), colorToken(ImGuiCol_ButtonActive)},
+    {colorToken(Color::ModesFg), colorToken(ImGuiCol_Text)},
+    {colorToken(Color::SidebarBg), colorToken(ImGuiCol_Tab)},
+    {colorToken(Color::SidebarBgShown), colorToken(ImGuiCol_TabSelected)},
+    {colorToken(Color::SidebarBgHovered), colorToken(ImGuiCol_TabHovered)},
+    {colorToken(Color::SidebarFg), colorToken(ImGuiCol_Text)},
+    {colorToken(Color::GearBg), colorToken(ImGuiCol_Button)},
+    {colorToken(Color::GearBgHovered), colorToken(ImGuiCol_ButtonHovered)},
+    {colorToken(Color::GearBgActive), colorToken(ImGuiCol_ButtonActive)},
+    {colorToken(Color::GearFg), colorToken(ImGuiCol_Text)},
+};
+
+void applyAliases(ThemeColors& colors, const std::array<std::optional<ImVec4>, colorCount>* overrides)
+{
+    for (const Alias& alias : aliasTable) {
+        if (overrides == nullptr || !(*overrides)[alias.token]) {
+            colors[alias.token] = colors[alias.follows];
+        }
+    }
+}
 
 constexpr std::string_view baseNames[] = {"background", "surface", "text",  "accent",
                                           "highlight",  "warning", "error"};
@@ -136,7 +237,7 @@ constexpr std::string_view builtinFontNames[] = {"Inter Regular", "Inter SemiBol
                                                  "JetBrains Mono"};
 static_assert(std::size(builtinFontNames) == static_cast<int>(BuiltinFont::Count));
 
-using StyleMember = std::variant<float ImGuiStyle::*, ImVec2 ImGuiStyle::*>;
+using StyleMember = std::variant<float ImGuiStyle::*, ImVec2 ImGuiStyle::*, OwnMetric>;
 struct Metric {
     MetricInfo info;
     StyleMember member;
@@ -164,14 +265,24 @@ const Metric metricTable[] = {
     {{"size.scrollbar", false}, &ImGuiStyle::ScrollbarSize},
     {{"size.grab", false}, &ImGuiStyle::GrabMinSize},
     {{"size.docking.separator", false}, &ImGuiStyle::DockingSeparatorSize},
+    {{"seek.knob.size", false}, OwnMetric::SeekKnobSize},
+    {{"seek.knob.rounding", false}, OwnMetric::SeekKnobRounding},
 };
 static_assert(std::size(metricTable) == metricCount);
 
+// The own metrics' defaults: the seek bar as it was drawn before they existed.
+constexpr float ownMetricDefaults[] = {0.3f, 1.0f};
+static_assert(std::size(ownMetricDefaults) == static_cast<int>(OwnMetric::Count));
+auto currentOwnMetrics = std::to_array(ownMetricDefaults);
 
+// A metric's value: ImGui's from the style, flipSID's own its default (for the template).
 ImVec2 readMetric(const ImGuiStyle& style, const StyleMember& member)
 {
     if (const auto* f = std::get_if<float ImGuiStyle::*>(&member)) {
         return ImVec2(style.**f, 0.0f);
+    }
+    if (const auto* own = std::get_if<OwnMetric>(&member)) {
+        return ImVec2(ownMetricDefaults[static_cast<int>(*own)], 0.0f);
     }
     return style.*std::get<ImVec2 ImGuiStyle::*>(member);
 }
@@ -180,6 +291,8 @@ void writeMetric(ImGuiStyle& style, const StyleMember& member, ImVec2 value)
 {
     if (const auto* f = std::get_if<float ImGuiStyle::*>(&member)) {
         style.**f = value.x;
+    } else if (const auto* own = std::get_if<OwnMetric>(&member)) {
+        currentOwnMetrics[static_cast<int>(*own)] = value.x;
     } else {
         style.*std::get<ImVec2 ImGuiStyle::*>(member) = value;
     }
@@ -534,6 +647,9 @@ ThemeColors deriveColors(const BaseColors& base)
     setOwn(Color::MarkerGreen, marker(0.25f, 0.75f, 0.35f));
     setOwn(Color::MarkerBlue, marker(0.25f, 0.52f, 0.96f));
     setOwn(Color::MarkerPurple, marker(0.66f, 0.38f, 0.95f));
+    // The playing row's text is coloured already; a background is a theme's choice.
+    setOwn(Color::PlayingRowBg, none);
+    applyAliases(c, nullptr);
     return c;
 }
 
@@ -545,7 +661,14 @@ ThemeColors resolveColors(const Theme& theme)
             colors[i] = *theme.overrides[i];
         }
     }
+    // An alias follows what its token became, overridden or not.
+    applyAliases(colors, &theme.overrides);
     return colors;
+}
+
+float themeMetric(OwnMetric metric)
+{
+    return currentOwnMetrics[static_cast<int>(metric)];
 }
 
 const Theme& themeTemplate()

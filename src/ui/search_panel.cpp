@@ -959,8 +959,7 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
     const bool rowHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
     ImGui::SameLine(0.0f, 0.0f);
     if (playing) {
-        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
-        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+        widgets::pushPlayingRow();
     } else if (dim) {
         pushPassedOver();
     }
@@ -1011,7 +1010,7 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
         textRight(formatTime(*ms) + (users ? "*" : ""));
     }
     if (playing) {
-        ImGui::PopStyleColor(2);
+        widgets::popPlayingRow();
     } else if (dim) {
         popPassedOver();
     }
@@ -1230,8 +1229,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             // subtune's row has it.
             const auto color = libraryMarkerColor(*library_, tune.md5);
             if (playing) {
-                ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
-                ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+                widgets::pushPlayingRow();
             }
             if (playing && !opens) {
                 const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -1292,7 +1290,7 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             ImGui::TableNextColumn();
             textRight(sizeText(tune.bytes));
             if (playing) {
-                ImGui::PopStyleColor(2);
+                widgets::popPlayingRow();
             }
             ImGui::PopID();
         }

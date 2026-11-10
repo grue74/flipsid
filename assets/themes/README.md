@@ -8,6 +8,7 @@ The default theme, "flipSID", is compiled in and has no folder here.
 | Folder | Theme | Fonts |
 |---|---|---|
 | `violet`, `sid-chip` | Dark | built-in |
+| `dott` | DOTT: night blue, magenta and phosphor green | built-in |
 | `alumni` | Alumni (green phosphor), with its logo `alumni-logo.png` (964×242, 130 KB) | Silkscreen, JetBrains Mono (built-in) |
 | `zoo-2026` | ZOO 2026 (Hard Day's Ware); **not shipped**: `themesLeftOut` in `apps/flipsid/CMakeLists.txt` | IBM Plex Sans and Mono, Sixtyfour |
 

@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "name": "DOTT",
+  "author": "flipSID",
+  "base": {
+    "background": "#0c0818",
+    "surface": "#181030",
+    "text": "#d4d2ee",
+    "accent": "#3c48b8",
+    "highlight": "#48fc70",
+    "warning": "#ffaf3f",
+    "error": "#ff5a78"
+  },
+  "colors": {
+    "text.disabled": "#8494cc",
+    "scrollbar.bg": "#242074b4",
+    "scrollbar.grab": "#c100c8c8",
+    "scrollbar.grab.hovered": "#c214c8e1",
+    "scrollbar.grab.active": "#c227c8",
+    "checkmark": "#48fc70",
+    "slider.grab": "#c000c8",
+    "slider.grab.active": "#e440ec",
+    "input.cursor": "#d4d2ee",
+    "tab.selected.overline": "#c000c8",
+    "table.row.bg.alt": "#d4d2ee0c",
+    "text.link": "#8494cc",
+    "nav.cursor": "#48fc70",
+    "display.bg": "#242074",
+    "display.border": "#28489c",
+    "playing": "#48fc70",
+    "liked": "#c000c8",
+    "curve.chip": "#e440ec",
+    "curve.marker": "#48fc70",
+    "seek.bg": "#e440ec",
+    "seek.fill": "#48fc70",
+    "seek.knob": "#48fc70",
+    "seek.knob.active": "#48fc70",
+    "liked.off": "#c000c880",
+    "mute.fg": "#48fc70",
+    "transport.fg": "#48fc70",
+    "playing.row.bg": "#c000c82e"
+  },
+  "fonts": {
+    "text": {
+      "builtin": "Inter Regular",
+      "size": 15.0
+    },
+    "heading": {
+      "builtin": "Inter SemiBold",
+      "size": 17.0
+    },
+    "mono": {
+      "builtin": "JetBrains Mono",
+      "size": 14.0
+    },
+    "display": {
+      "builtin": "JetBrains Mono",
+      "size": 30.45
+    },
+    "effect": {
+      "builtin": "Inter SemiBold",
+      "size": 21.0
+    }
+  },
+  "metrics": {
+    "rounding.window": 8.0,
+    "rounding.frame": 6.0,
+    "rounding.popup": 8.0,
+    "rounding.grab": 6.0,
+    "rounding.tab": 6.0
+  }
+}

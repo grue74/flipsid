@@ -44,6 +44,57 @@ enum class Color : std::uint8_t {
     MarkerGreen,
     MarkerBlue,
     MarkerPurple,
+    // The display's texts one by one (user request 2026-11-10): each follows display.text
+    // or display.text.dim until a theme sets it. The aliases below work the same way; the
+    // token each follows is in aliasTable (theme.cpp).
+    DisplayTitle,
+    DisplayTitleSubtune, // the " #4" after the title
+    DisplayAuthor,
+    DisplayReleased,
+    DisplayTime,
+    DisplayLength,       // under the time: "of 3:45", "seeking to…", "loading…"
+    DisplaySubtune,      // the "#4" of the subtune picker
+    DisplaySubtuneOf,    // its " / 9"
+    DisplaySubtuneNote,
+    DisplayHint,         // "Nothing playing", "Open a tune…"
+    // The seek bar: its track, the played part, and the knob.
+    SeekBg,
+    SeekFill,
+    SeekKnob,
+    SeekKnobActive,
+    // The heart when not liked, and under the mouse.
+    LikedOff,
+    LikedOffHovered,
+    // The volume sliders (the top bar's, Output's, a mixer's fader) and the Mute button.
+    VolumeBg,
+    VolumeBgHovered,
+    VolumeBgActive,
+    VolumeGrab,
+    VolumeGrabActive,
+    MuteBg,
+    MuteBgHovered,
+    MuteBgActive,
+    MuteFg,
+    // The transport (Previous, Play, Stop, Next) and the play mode buttons, as groups.
+    TransportBg,
+    TransportBgHovered,
+    TransportBgActive,
+    TransportFg,
+    ModesBg,
+    ModesBgHovered,
+    ModesBgActive,
+    ModesFg,
+    // The buttons that hide and show the sides, and the Browser's gear.
+    SidebarBg,
+    SidebarBgShown,
+    SidebarBgHovered,
+    SidebarFg,
+    GearBg,
+    GearBgHovered,
+    GearBgActive,
+    GearFg,
+    // Behind the playing row in the lists; transparent until a theme sets it.
+    PlayingRowBg,
     Count
 };
 
@@ -122,14 +173,23 @@ struct FontSpec {
     bool operator==(const FontSpec&) const = default;
 };
 
-// Style metrics: rounding, borders, padding. A float metric keeps its value in x.
+// Style metrics: rounding, borders, padding. A float metric keeps its value in x. Most are
+// ImGui's style's; flipSID's own (OwnMetric) shape its custom widgets.
 struct MetricInfo {
     std::string_view name;
     bool pair; // an ImVec2 (x and y), not a float
 };
 std::span<const MetricInfo> metricInfos();
 std::optional<int> findMetric(std::string_view name);
-inline constexpr int metricCount = 22; // checked in theme.cpp
+inline constexpr int metricCount = 24; // checked in theme.cpp
+
+// flipSID's own metrics: fractions, not pixels, so they fit any font size.
+enum class OwnMetric : std::uint8_t {
+    SeekKnobSize,     // the knob's radius as a share of the bar's height; 0: no knob
+    SeekKnobRounding, // the knob's corners: 1 a circle, 0 a square
+    Count
+};
+float themeMetric(OwnMetric metric);
 
 struct Theme {
     std::string name;

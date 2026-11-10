@@ -5,6 +5,13 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **DOTT theme**: a fourth built-in theme, night blue with magenta controls and phosphor
+  green digits, after a classic adventure game's title screen.
+- **Themes colour the custom controls**: new tokens for the seek bar (its track, the
+  played part and the knob, whose size and shape are metrics: round or square, or none),
+  the unfilled heart, the volume sliders and Mute, the transport and play mode buttons as
+  two groups, the side toggles, the Browser's gear, the playing row's background, and
+  each text of the display on its own. A theme that doesn't set them looks as before.
 - **HardSID on a busy Windows machine**: playback on a HardSID no longer slows down or
   stutters while other programs keep the processor busy. The USB library's own thread,
   which every transfer to the unit waits for, ran at normal priority; it now runs at the

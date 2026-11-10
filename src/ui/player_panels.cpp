@@ -1491,24 +1491,32 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 4.0f,
                                          ImGui::GetContentRegionAvail().x - muteWidth -
                                              ImGui::GetStyle().ItemSpacing.x));
-        // Volume is cheap to change, so it applies while dragging.
-        if (ImGui::SliderFloat("##volume", &db, minVolumeDb, maxVolumeDb, "%.1f dB",
-                               ImGuiSliderFlags_AlwaysClamp)) {
-            commands.volume = gainFromDb(db);
+        // Volume is cheap to change, so it applies while dragging. The theme's volume and
+        // Mute colours, as in the top bar.
+        {
+            const widgets::ScopedVolumeColors volumeColors;
+            if (ImGui::SliderFloat("##volume", &db, minVolumeDb, maxVolumeDb, "%.1f dB",
+                                   ImGuiSliderFlags_AlwaysClamp)) {
+                commands.volume = gainFromDb(db);
+            }
         }
         ImGui::SetItemTooltip("%s+click to type a value", widgets::commandKeyName());
         ImGui::SameLine();
-        if (player.muted) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_ButtonActive]);
-        }
-        if (ImGui::Button(player.muted ? "Unmute" : "Mute", ImVec2(muteWidth, 0.0f))) {
-            commands.muted = !player.muted;
+        {
+            const widgets::ScopedButtonColors muteColors(Color::MuteBg, Color::MuteBgHovered,
+                                                         Color::MuteBgActive, Color::MuteFg);
+            if (player.muted) {
+                ImGui::PushStyleColor(ImGuiCol_Button, themeColor(Color::MuteBgActive));
+            }
+            if (ImGui::Button(player.muted ? "Unmute" : "Mute", ImVec2(muteWidth, 0.0f))) {
+                commands.muted = !player.muted;
+            }
+            if (player.muted) {
+                ImGui::PopStyleColor();
+            }
         }
         itemTooltip(player.muted ? "Sound on again, at the volume it had."
                                  : "Silence flipSID's audio; the tune plays on.");
-        if (player.muted) {
-            ImGui::PopStyleColor();
-        }
 
         rowLabel("Stereo", true);
         bool stereo = output.stereo;
@@ -3300,7 +3308,12 @@ void MainWindow::drawMixerRow(const OutputView& output, std::size_t index, Comma
     if (aboveZero) {
         ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
     }
-    if (ImGui::SliderFloat("##fader", &fader, 0.0f, 1.0f, faderText, ImGuiSliderFlags_NoRoundToFormat)) {
+    bool moved = false;
+    {
+        const widgets::ScopedVolumeColors volumeColors; // the theme's, as the volume sliders
+        moved = ImGui::SliderFloat("##fader", &fader, 0.0f, 1.0f, faderText, ImGuiSliderFlags_NoRoundToFormat);
+    }
+    if (moved) {
         commands.mixerFader = Commands::MixerFader{settings.id, mixer::xairFaderToDb(fader)};
     }
     if (aboveZero) {

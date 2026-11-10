@@ -104,6 +104,33 @@ bool segmented(const char* id, int& selected, std::span<const char* const> label
     return changed;
 }
 
+ScopedButtonColors::ScopedButtonColors(Color bg, Color bgHovered, Color bgActive, Color fg)
+{
+    ImGui::PushStyleColor(ImGuiCol_Button, themeColor(bg));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, themeColor(bgHovered));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, themeColor(bgActive));
+    ImGui::PushStyleColor(ImGuiCol_Text, themeColor(fg));
+}
+
+ScopedButtonColors::~ScopedButtonColors()
+{
+    ImGui::PopStyleColor(4);
+}
+
+ScopedVolumeColors::ScopedVolumeColors()
+{
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, themeColor(Color::VolumeBg));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, themeColor(Color::VolumeBgHovered));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, themeColor(Color::VolumeBgActive));
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, themeColor(Color::VolumeGrab));
+    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, themeColor(Color::VolumeGrabActive));
+}
+
+ScopedVolumeColors::~ScopedVolumeColors()
+{
+    ImGui::PopStyleColor(5);
+}
+
 bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, bool on)
 {
     if (on) {
@@ -315,8 +342,11 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, s
 
     const ImVec2 min = ImGui::GetItemRectMin();
     const ImVec2 max = ImGui::GetItemRectMax();
-    // The knob's radius keeps it inside the item at both ends.
-    const float radius = std::round(height * 0.3f);
+    // The knob's radius (the theme's share of the height; 0 draws none) keeps it inside the
+    // item at both ends; the track stays clear of the ends as if there was one.
+    const float knobSize = std::clamp(themeMetric(OwnMetric::SeekKnobSize), 0.0f, 0.5f);
+    const float radius = std::round(height * std::max(knobSize, 0.3f));
+    const float knobRadius = std::round(height * knobSize);
     const float left = min.x + radius;
     const float right = std::max(left + 1.0f, max.x - radius);
     const float mouseX = ImGui::GetIO().MousePos.x;
@@ -339,14 +369,23 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, s
     const ImGuiStyle& style = ImGui::GetStyle();
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const float alpha = enabled && lengthMs > 0 ? 1.0f : style.DisabledAlpha;
+    // Through ImGui's colour conversion, so a disabled scope's alpha applies as to any item.
+    const auto color = [&](Color c, float alphaMul) {
+        ImVec4 v = themeColor(c);
+        v.w *= alphaMul;
+        return ImGui::GetColorU32(v);
+    };
     draw->AddRectFilled(ImVec2(left, y - track * 0.5f), ImVec2(right, y + track * 0.5f),
-                        ImGui::GetColorU32(ImGuiCol_FrameBg, alpha), track * 0.5f);
+                        color(Color::SeekBg, alpha), track * 0.5f);
     const float x = xAt(shown);
     draw->AddRectFilled(ImVec2(left, y - track * 0.5f), ImVec2(x, y + track * 0.5f),
-                        ImGui::GetColorU32(ImGuiCol_SliderGrabActive, alpha), track * 0.5f);
-    if (enabled && lengthMs > 0) {
-        const ImU32 knob = ImGui::GetColorU32(active ? ImGuiCol_SliderGrabActive : ImGuiCol_Text);
-        draw->AddCircleFilled(ImVec2(x, y), active || hovered ? radius : radius * 0.7f, knob);
+                        color(Color::SeekFill, alpha), track * 0.5f);
+    if (enabled && lengthMs > 0 && knobRadius > 0.0f) {
+        const ImU32 knob = color(active ? Color::SeekKnobActive : Color::SeekKnob, 1.0f);
+        // The theme's shape: rounded from a square (0) to a circle (1). Smaller at rest.
+        const float r = active || hovered ? knobRadius : std::round(knobRadius * 0.7f);
+        const float rounding = r * std::clamp(themeMetric(OwnMetric::SeekKnobRounding), 0.0f, 1.0f);
+        draw->AddRectFilled(ImVec2(x - r, y - r), ImVec2(x + r, y + r), knob, rounding);
     }
 
     std::optional<std::uint64_t> seek;
@@ -851,12 +890,16 @@ bool heartToggle(const char* id, bool liked, const char* tooltip)
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
     const bool hovered = ImGui::IsItemHovered();
     if (tooltip != nullptr) {
+        // In the UI font: Tune Info draws the heart after its title, in the title's font,
+        // which the tooltip would inherit.
+        ScopedFont font(fonts().text, fonts().textSize);
         ImGui::SetItemTooltip("%s", tooltip);
     }
     const ImVec2 min = ImGui::GetItemRectMin();
     const ImVec2 c(min.x + size * 0.5f, min.y + size * 0.5f);
     const ImU32 color = liked ? likedColor()
-                              : ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+                              : ImGui::GetColorU32(themeColor(hovered ? Color::LikedOffHovered
+                                                                      : Color::LikedOff));
     drawHeart(ImGui::GetWindowDrawList(), c, size * 0.8f, color, liked);
     return clicked;
 }
@@ -864,6 +907,21 @@ bool heartToggle(const char* id, bool liked, const char* tooltip)
 ImVec4 playingColor()
 {
     return themeColor(Color::Playing);
+}
+
+void pushPlayingRow()
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, playingColor());
+    ImGui::PushStyleColor(ImGuiCol_TextDisabled, playingColor());
+    // Over the alternating row colour, under the selection and hover.
+    if (const ImVec4 bg = themeColor(Color::PlayingRowBg); bg.w > 0.0f) {
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(bg));
+    }
+}
+
+void popPlayingRow()
+{
+    ImGui::PopStyleColor(2);
 }
 
 void drawPlayMark(float left, float width, float y, std::optional<ImU32> color)

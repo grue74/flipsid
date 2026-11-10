@@ -13,7 +13,18 @@
   },
   "colors": {
     "display.bg": "#050505",
-    "playing": "#e8c565"
+    "playing": "#e8c565",
+    "display.title": "#e8c565",
+    "seek.fill": "#c9a23f",
+    "seek.knob": "#e8c565",
+    "transport.fg": "#e8c565",
+    "playing.row.bg": "#c9a23f1a"
   },
-  "metrics": {"rounding.window": 2, "rounding.frame": 2, "rounding.tab": 2, "rounding.popup": 2, "rounding.grab": 2}
+  "metrics": {
+    "rounding.window": 2,
+    "rounding.frame": 2,
+    "rounding.tab": 2,
+    "rounding.popup": 2,
+    "rounding.grab": 2
+  }
 }

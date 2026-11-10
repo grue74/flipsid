@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <flipsid/ui/theme.h> // Color
+
 #include <imgui.h>
 
 #include <cstdint>
@@ -40,6 +42,27 @@ enum class Icon {
 // A button with a drawn icon (the UI fonts have no media symbols) and a tooltip. `on`
 // shows it pressed, for a toggle.
 bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, bool on = false);
+
+// The theme's colours for a group of buttons (the transport, the play modes, Mute, the
+// side toggles, the gear), pushed as ImGui's button and text colours for the scope, so
+// ImGui's disabled dimming still applies. The four tokens: at rest, hovered, active (or
+// pressed), and the icon or text. Themes recolour the groups through these (DESIGN §5.8).
+class ScopedButtonColors {
+public:
+    ScopedButtonColors(Color bg, Color bgHovered, Color bgActive, Color fg);
+    ~ScopedButtonColors();
+    ScopedButtonColors(const ScopedButtonColors&) = delete;
+    ScopedButtonColors& operator=(const ScopedButtonColors&) = delete;
+};
+// Likewise for the volume sliders (the top bar's, Output's, a mixer's fader): the frame at
+// rest, hovered and active, and the grab at rest and active, from the volume.* tokens.
+class ScopedVolumeColors {
+public:
+    ScopedVolumeColors();
+    ~ScopedVolumeColors();
+    ScopedVolumeColors(const ScopedVolumeColors&) = delete;
+    ScopedVolumeColors& operator=(const ScopedVolumeColors&) = delete;
+};
 // The icon alone, centred in [min, max].
 void drawIcon(Icon icon, ImVec2 min, ImVec2 max, ImU32 color);
 
@@ -168,6 +191,11 @@ ImVec4 errorColor();
 void drawHeart(ImDrawList* draw, ImVec2 center, float size, ImU32 color, bool filled);
 // The playing row's colour in the lists, every column: the theme's accent, lighter.
 ImVec4 playingColor();
+// Colours the current table row as the playing one: its text (dim parts too) in
+// playingColor(), and the row's background in the theme's playing.row.bg when it has one.
+// After TableNextRow(); popPlayingRow() after the row's items.
+void pushPlayingRow();
+void popPlayingRow();
 // The playing row's mark, ▶, centred in the gap a list leaves before its name (a tree
 // row's arrow space, Search's gutter), so the name doesn't move. `y` is the line's top.
 // A marked row's mark takes its marker's colour (#368), the marker sharing the place.

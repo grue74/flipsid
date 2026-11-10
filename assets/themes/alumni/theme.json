@@ -30,7 +30,9 @@
     "display.text": "#d0ffd0",
     "display.text.dim": "#5fa862",
     "playing": "#d0ffd0",
-    "curve.chip": "#3fd8ff"
+    "curve.chip": "#3fd8ff",
+    "seek.fill": "#20e000", "seek.knob": "#d0ffd0",
+    "playing.row.bg": "#20e00018"
   },
   "fonts": {
     "text": {"builtin": "JetBrains Mono", "size": 14},
@@ -41,6 +43,7 @@
   },
   "metrics": {
     "rounding.window": 0, "rounding.child": 0, "rounding.frame": 0, "rounding.popup": 0,
-    "rounding.grab": 0, "rounding.tab": 0, "rounding.scrollbar": 0, "border.frame": 1
+    "rounding.grab": 0, "rounding.tab": 0, "rounding.scrollbar": 0, "border.frame": 1,
+    "seek.knob.rounding": 0, "seek.knob.size": 0.25
   }
 }

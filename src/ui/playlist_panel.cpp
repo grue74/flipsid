@@ -697,16 +697,15 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
     const ImVec2 size(std::round(height * 1.3f), height);
     const float right = start.x + ImGui::GetContentRegionAvail().x;
 
-    // A side's button, coloured as a tab: the selected one's colour while the side shows.
+    // A side's button, coloured as a tab unless the theme says otherwise (the sidebar.*
+    // tokens): the selected one's colour while the side shows.
     const auto sideButton = [&](const char* id, ImVec2 at, widgets::Icon icon, bool shown,
                                 const char* tip) {
         ImGui::SetCursorScreenPos(at);
-        ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[shown ? ImGuiCol_TabSelected : ImGuiCol_Tab]);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_TabHovered]);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_TabHovered]);
-        const bool clicked = widgets::iconButton(id, icon, size, tip);
-        ImGui::PopStyleColor(3);
-        return clicked;
+        const widgets::ScopedButtonColors colors(shown ? Color::SidebarBgShown : Color::SidebarBg,
+                                                 Color::SidebarBgHovered, Color::SidebarBgHovered,
+                                                 Color::SidebarFg);
+        return widgets::iconButton(id, icon, size, tip);
     };
     // The library side's before the tabs, the info side's at the far right, where the
     // other panels have their close buttons.
@@ -1721,8 +1720,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     ImGui::TableNextColumn();
                     ImGui::PushID(i);
                     if (playing) {
-                        ImGui::PushStyleColor(ImGuiCol_Text, widgets::playingColor());
-                        ImGui::PushStyleColor(ImGuiCol_TextDisabled, widgets::playingColor());
+                        widgets::pushPlayingRow();
                     }
                     constexpr ImGuiSelectableFlags rowFlags =
                         ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick;
@@ -1870,7 +1868,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                         textRight(sizeText(t->bytes));
                     }
                     if (playing) {
-                        ImGui::PopStyleColor(2);
+                        widgets::popPlayingRow();
                     }
                     ImGui::PopID();
                 }

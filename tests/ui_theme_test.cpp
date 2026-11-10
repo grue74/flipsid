@@ -176,14 +176,41 @@ TEST_CASE("theme: overrides win over derived colours")
     theme.overrides[colorToken(Color::DisplayDigits)] = pink;
     const ThemeColors derived = deriveColors(theme.base);
     const ThemeColors resolved = resolveColors(theme);
+    // The tokens that follow these two until set (aliases) take the override too.
+    const std::array followers{colorToken(Color::DisplayTime), colorToken(Color::MuteBg),
+                               colorToken(Color::TransportBg), colorToken(Color::ModesBg),
+                               colorToken(Color::GearBg)};
     for (int i = 0; i < colorCount; ++i) {
         CAPTURE(colorTokens()[i].name);
-        if (i == colorToken(ImGuiCol_Button) || i == colorToken(Color::DisplayDigits)) {
+        if (i == colorToken(ImGuiCol_Button) || i == colorToken(Color::DisplayDigits) ||
+            std::find(followers.begin(), followers.end(), i) != followers.end()) {
             CHECK(sameColor(resolved[i], pink));
         } else {
             CHECK(sameColor(resolved[i], derived[i]));
         }
     }
+}
+
+TEST_CASE("theme: a token that follows another is its own once set")
+{
+    Theme theme = builtinTheme();
+    theme.base = darkBase();
+    theme.overrides = {};
+    const ThemeColors derived = deriveColors(theme.base);
+    // Unset, the followers are what they follow.
+    CHECK(sameColor(derived[colorToken(Color::SeekKnob)], derived[colorToken(ImGuiCol_Text)]));
+    CHECK(sameColor(derived[colorToken(Color::LikedOff)], derived[colorToken(ImGuiCol_TextDisabled)]));
+    CHECK(sameColor(derived[colorToken(Color::DisplayTitle)], derived[colorToken(Color::DisplayText)]));
+    CHECK(derived[colorToken(Color::PlayingRowBg)].w == 0.0f);
+    // Set, a follower keeps its own colour whatever the followed one becomes.
+    const ImVec4 green(0.0f, 1.0f, 0.0f, 1.0f);
+    const ImVec4 pink(1.0f, 0.0f, 0.5f, 1.0f);
+    theme.overrides[colorToken(Color::SeekKnob)] = green;
+    theme.overrides[colorToken(ImGuiCol_Text)] = pink;
+    const ThemeColors resolved = resolveColors(theme);
+    CHECK(sameColor(resolved[colorToken(Color::SeekKnob)], green));
+    CHECK(sameColor(resolved[colorToken(Color::TransportFg)], pink));
+    CHECK(sameColor(resolved[colorToken(Color::SeekKnobActive)], derived[colorToken(ImGuiCol_SliderGrabActive)]));
 }
 
 TEST_CASE("theme: the template theme files are read on top of is the M1 look")

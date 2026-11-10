@@ -162,55 +162,61 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         x += itemSize.x;
     };
 
-    ImGui::BeginDisabled(!loaded);
-    // Playing the playlist, they step through it; the subtunes stay Left and Right's.
-    const bool inPlaylist = library.playingList == PlayList::Playlist;
-    place(transportSize, 0.0f, buttonRow);
-    if (widgets::iconButton("##previous", Icon::Previous, transportSize,
-                            inPlaylist ? "Previous in the playlist" : "Previous subtune (Left)")) {
-        (inPlaylist ? commands.previousEntry : commands.previousSubtune) = true;
-    }
-    const bool playing = player.state == PlayState::Playing;
-    place(transportSize, tight, buttonRow);
-    // Ultimate devices can't pause (DESIGN §7.1): Stop is the way to end what they play.
-    const bool noPause = playing && externalPlayback_;
-    // Nothing loaded or stopped: Play goes on from where listening stopped in the tab in
-    // front (#371), which the app offers only then.
-    const bool resume = library.resume.has_value();
-    if (resume && !loaded) {
+    {
+        ImGui::BeginDisabled(!loaded);
+        const widgets::ScopedButtonColors transportColors(Color::TransportBg, Color::TransportBgHovered,
+                                                          Color::TransportBgActive, Color::TransportFg);
+        // Playing the playlist, they step through it; the subtunes stay Left and Right's.
+        const bool inPlaylist = library.playingList == PlayList::Playlist;
+        place(transportSize, 0.0f, buttonRow);
+        if (widgets::iconButton("##previous", Icon::Previous, transportSize,
+                                inPlaylist ? "Previous in the playlist" : "Previous subtune (Left)")) {
+            (inPlaylist ? commands.previousEntry : commands.previousSubtune) = true;
+        }
+        const bool playing = player.state == PlayState::Playing;
+        place(transportSize, tight, buttonRow);
+        // Ultimate devices can't pause (DESIGN §7.1): Stop is the way to end what they play.
+        const bool noPause = playing && externalPlayback_;
+        // Nothing loaded or stopped: Play goes on from where listening stopped in the tab in
+        // front (#371), which the app offers only then.
+        const bool resume = library.resume.has_value();
+        if (resume && !loaded) {
+            ImGui::EndDisabled();
+        }
+        ImGui::BeginDisabled(noPause);
+        if (widgets::iconButton("##playpause", playing ? Icon::Pause : Icon::Play, transportSize,
+                                noPause ? "Pausing is off while an Ultimate device plays: Stop "
+                                          "ends it on the device too"
+                                : resume  ? "Play from where you stopped in this playlist (Space)"
+                                : playing ? "Pause (Space)"
+                                          : "Play (Space)")) {
+            if (resume) {
+                commands.playEntry = Commands::EntryRef{library.resume->playlist, library.resume->row};
+            } else {
+                commands.playPause = true;
+            }
+        }
+        ImGui::EndDisabled();
+        if (resume && !loaded) {
+            ImGui::BeginDisabled(true);
+        }
+        place(transportSize, tight, buttonRow);
+        if (widgets::iconButton("##stop", Icon::Stop, transportSize, "Stop (Esc)") &&
+            player.state != PlayState::Stopped) {
+            commands.stop = true;
+        }
+        place(transportSize, tight, buttonRow);
+        if (widgets::iconButton("##next", Icon::Next, transportSize,
+                                inPlaylist ? "Next in the playlist" : "Next subtune (Right)")) {
+            (inPlaylist ? commands.nextEntry : commands.nextSubtune) = true;
+        }
         ImGui::EndDisabled();
     }
-    ImGui::BeginDisabled(noPause);
-    if (widgets::iconButton("##playpause", playing ? Icon::Pause : Icon::Play, transportSize,
-                            noPause ? "Pausing is off while an Ultimate device plays: Stop "
-                                      "ends it on the device too"
-                            : resume  ? "Play from where you stopped in this playlist (Space)"
-                            : playing ? "Pause (Space)"
-                                      : "Play (Space)")) {
-        if (resume) {
-            commands.playEntry = Commands::EntryRef{library.resume->playlist, library.resume->row};
-        } else {
-            commands.playPause = true;
-        }
-    }
-    ImGui::EndDisabled();
-    if (resume && !loaded) {
-        ImGui::BeginDisabled(true);
-    }
-    place(transportSize, tight, buttonRow);
-    if (widgets::iconButton("##stop", Icon::Stop, transportSize, "Stop (Esc)") &&
-        player.state != PlayState::Stopped) {
-        commands.stop = true;
-    }
-    place(transportSize, tight, buttonRow);
-    if (widgets::iconButton("##next", Icon::Next, transportSize,
-                            inPlaylist ? "Next in the playlist" : "Next subtune (Right)")) {
-        (inPlaylist ? commands.nextEntry : commands.nextSubtune) = true;
-    }
-    ImGui::EndDisabled();
 
     // How tunes and the playlist play: modes, so they work without a tune too.
     if (showModes) {
+        const widgets::ScopedButtonColors modeColors(Color::ModesBg, Color::ModesBgHovered,
+                                                     Color::ModesBgActive, Color::ModesFg);
         PlayModes modes = library.playModes;
         place(modeSize, group, buttonRow);
         if (widgets::iconButton("##shuffle", Icon::Shuffle, modeSize,
@@ -308,14 +314,19 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
     const float middle = origin.y + height * 0.5f;
     if (showVolume) {
         place(modeSize, group, middle);
-        if (widgets::iconButton("##mute", player.muted ? Icon::SpeakerMuted : Icon::Speaker, modeSize,
-                                player.muted ? "Unmute" : "Mute", player.muted)) {
-            commands.muted = !player.muted;
+        {
+            const widgets::ScopedButtonColors muteColors(Color::MuteBg, Color::MuteBgHovered,
+                                                         Color::MuteBgActive, Color::MuteFg);
+            if (widgets::iconButton("##mute", player.muted ? Icon::SpeakerMuted : Icon::Speaker, modeSize,
+                                    player.muted ? "Unmute" : "Mute", player.muted)) {
+                commands.muted = !player.muted;
+            }
         }
         place(ImVec2(sliderWidth, ImGui::GetFrameHeight()), tight, middle);
         float db = dbFromGain(player.volume);
         ImGui::SetNextItemWidth(sliderWidth);
         // Volume is cheap to change, so it applies while dragging.
+        const widgets::ScopedVolumeColors volumeColors;
         if (ImGui::SliderFloat("##volume", &db, minVolumeDb, maxVolumeDb, "%.0f dB",
                                ImGuiSliderFlags_AlwaysClamp)) {
             commands.volume = gainFromDb(db);
@@ -407,8 +418,15 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
 
     const TuneInfo* tune = player.tune.get();
     const bool loaded = tune != nullptr;
-    const ImU32 textColor = themeColorU32(Color::DisplayText);
+    // Each text has its own token, following display.text or display.text.dim until a
+    // theme sets it.
     const ImU32 dimColor = themeColorU32(Color::DisplayTextDim);
+    const ImU32 titleColor = themeColorU32(Color::DisplayTitle);
+    const ImU32 titleSubtuneColor = themeColorU32(Color::DisplayTitleSubtune);
+    const ImU32 authorColor = themeColorU32(Color::DisplayAuthor);
+    const ImU32 releasedColor = themeColorU32(Color::DisplayReleased);
+    const ImU32 lengthColor = themeColorU32(Color::DisplayLength);
+    const ImU32 hintColor = themeColorU32(Color::DisplayHint);
     const float height = max.y - min.y;
 
     // Right: the time, big, and under it the length or what's going on.
@@ -457,9 +475,9 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         ImGui::EndDisabled();
         ScopedFont font(fonts().display, fonts().displaySize);
         draw->AddText(ImVec2(timeRight - ImGui::CalcTextSize(time.c_str()).x, timeTop),
-                      loaded ? themeColorU32(Color::DisplayDigits) : dimColor, time.c_str());
+                      loaded ? themeColorU32(Color::DisplayTime) : dimColor, time.c_str());
     }
-    draw->AddText(ImVec2(timeRight - underWidth, timeTop + metrics.time), dimColor, under.c_str());
+    draw->AddText(ImVec2(timeRight - underWidth, timeTop + metrics.time), lengthColor, under.c_str());
 
     // The title has the whole top row up to the time (#401, user request 2026-10-25);
     // author and release share theirs with the subtune.
@@ -532,17 +550,20 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                                   count > 1 ? ". Click to pick another" : "", noteTip.c_str());
             {
                 ScopedFont font(fonts().heading, fonts().headingSize);
-                draw->AddText(at, textColor, number);
+                draw->AddText(at, themeColorU32(Color::DisplaySubtune), number);
             }
             const float numberShown = [&] {
                 ScopedFont font(fonts().heading, fonts().headingSize);
                 return ImGui::CalcTextSize(number).x;
             }();
             // On the number's baseline: the fonts' line heights differ.
-            draw->AddText(ImVec2(at.x + numberShown, at.y + numberHeight - metrics.body), dimColor, of);
+            draw->AddText(ImVec2(at.x + numberShown, at.y + numberHeight - metrics.body),
+                          themeColorU32(Color::DisplaySubtuneOf), of);
             if (!note.empty()) {
                 draw->AddText(ImVec2(blockLeft, at.y + numberHeight - metrics.body),
-                              stepNote ? themeColorU32(Color::DisplayDigits) : dimColor, note.c_str());
+                              stepNote ? themeColorU32(Color::DisplayDigits)
+                                       : themeColorU32(Color::DisplaySubtuneNote),
+                              note.c_str());
             }
             infoRight = blockLeft - pad.x * 2.0f;
         }
@@ -595,16 +616,16 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                                                            : 1.0 - (t - 2.0 * rest - travel) / travel;
             const float x = std::round(left - overflow * static_cast<float>(along));
             draw->PushClipRect(ImVec2(left, min.y), ImVec2(textRight, max.y), true);
-            draw->AddText(ImVec2(x, top), textColor, title.c_str());
-            draw->AddText(ImVec2(x + titleWidth, top), dimColor, number.c_str());
+            draw->AddText(ImVec2(x, top), titleColor, title.c_str());
+            draw->AddText(ImVec2(x + titleWidth, top), titleSubtuneColor, number.c_str());
             draw->PopClipRect();
             title = line;
         } else {
             scrollingTitle_.clear();
             const bool numberFits = overflow <= 0.0f;
-            cut = displayLine(ImVec2(left, top), textRight, title, loaded ? textColor : dimColor) || cut;
+            cut = displayLine(ImVec2(left, top), textRight, title, loaded ? titleColor : hintColor) || cut;
             if (numberFits && !number.empty()) {
-                draw->AddText(ImVec2(left + titleWidth, top), dimColor, number.c_str());
+                draw->AddText(ImVec2(left + titleWidth, top), titleSubtuneColor, number.c_str());
             } else if (!number.empty()) {
                 cut = true;
                 title += number;
@@ -612,9 +633,9 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         }
     }
     if (loaded) {
-        cut = displayLine(ImVec2(left, top + metrics.heading), infoRight, author, textColor) || cut;
+        cut = displayLine(ImVec2(left, top + metrics.heading), infoRight, author, authorColor) || cut;
         cut = displayLine(ImVec2(left, top + metrics.heading + metrics.body), infoRight,
-                          tune->released, dimColor) || cut;
+                          tune->released, releasedColor) || cut;
         // The song that plays can be dragged to a playlist from here (#380): its tune and
         // the subtune heard, as a Browser row's would be. A click does nothing.
         // Not over the subtune's button.
@@ -632,7 +653,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         displayLine(ImVec2(left, top + metrics.heading), textRight,
                     std::string("Open a tune (") + widgets::shortcutLabel('O') +
                         "), or pick one in the Browser or the Playlist",
-                    dimColor);
+                    hintColor);
     }
     draw->PopClipRect();
 
