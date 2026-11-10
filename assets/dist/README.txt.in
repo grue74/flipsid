@@ -219,8 +219,7 @@ Real SID chips
   Windows   The unit needs the WinUSB driver: uninstall the vendor
             driver in Device Manager ("Delete the driver software"
             ticked) and restart, then bind WinUSB to the HardSID with
-            Zadig (https://zadig.akeo.ie), once for each model. Not
-            tested with flipSID yet.
+            Zadig (https://zadig.akeo.ie), once for each model.
 
   A mixer that fades real SIDs: real chips don't hear flipSID's
   fade-outs, so a Behringer X Air (XR12, XR16, XR18, MR18; tried on an

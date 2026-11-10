@@ -199,8 +199,7 @@ with a Copy button.
   no sound card is used.
 - **Windows**: the unit needs the WinUSB driver. Uninstall the vendor driver in Device
   Manager ("Delete the driver software" ticked) and restart, then bind WinUSB to the
-  HardSID with [Zadig](https://zadig.akeo.ie), once for each model. Not tested with flipSID
-  yet.
+  HardSID with [Zadig](https://zadig.akeo.ie), once for each model.
 
 ## Building a release
 

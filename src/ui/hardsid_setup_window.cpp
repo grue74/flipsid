@@ -119,7 +119,7 @@ void HardSidSetupWindow::draw()
     }
     if (access && thisSystem == System::Windows) {
         paragraph("Windows needs the WinUSB driver on the unit, in place of the vendor's, once "
-                  "per model. Not tested with flipSID yet.",
+                  "per model.",
                   text);
         ImGui::Spacing();
         paragraph("1. If the official HardSID driver is installed: in Device Manager, uninstall the "
