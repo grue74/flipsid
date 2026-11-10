@@ -15,6 +15,7 @@ add_library(flipsid_ui STATIC
     device_list.cpp
     engine_controls.cpp
     filter_curves_panel.cpp
+    floating_windows.cpp
     fonts.cpp
     format.cpp
     frame_scheduler.cpp

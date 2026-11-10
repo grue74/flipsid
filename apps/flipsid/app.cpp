@@ -15,6 +15,7 @@
 #include <flipsid/log/log.h>
 #include <flipsid/player/file_name_subtune.h>
 #include <flipsid/ui/context.h>
+#include <flipsid/ui/floating_windows.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/tune_details.h>
@@ -2311,6 +2312,7 @@ void App::renderFrame()
     }
     // After the others: the first start's question waits for their popups.
     const ui::HvscCommands hvscCommands = hvscWindow_.draw(hvsc);
+    ui::drawFloatingWindowFrames();
     ImGui::Render();
 
     int width = 0;

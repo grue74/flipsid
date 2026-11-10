@@ -26,7 +26,8 @@
     "curve.marker": "#00ceff",
     "display.title": "#fc990a", "transport.fg": "#fc990a",
     "seek.fill": "#fc990a", "seek.knob": "#f5d063", "seek.knob.active": "#00ceff",
-    "playing.row.bg": "#fc990a1e"
+    "playing.row.bg": "#fc990a1e",
+    "window.floating.border.front": "#fc990a", "window.floating.border": "#fc990a80"
   },
   "fonts": {
     "text": {"file": "IBMPlexSans-Regular.ttf", "builtin": "Inter Regular", "size": 15},

@@ -95,6 +95,11 @@ enum class Color : std::uint8_t {
     GearFg,
     // Behind the playing row in the lists; transparent until a theme sets it.
     PlayingRowBg,
+    // Floating windows (Settings, the theme editor, undocked panels): their border, the
+    // front one's, and its shadow (alpha 0: none). Drawn by drawFloatingWindowFrames().
+    FloatingBorder,
+    FloatingBorderFront,
+    FloatingShadow,
     Count
 };
 
@@ -181,14 +186,18 @@ struct MetricInfo {
 };
 std::span<const MetricInfo> metricInfos();
 std::optional<int> findMetric(std::string_view name);
-inline constexpr int metricCount = 24; // checked in theme.cpp
+inline constexpr int metricCount = 26; // checked in theme.cpp
 
-// flipSID's own metrics: fractions, not pixels, so they fit any font size.
+// flipSID's own metrics. The seek knob's are fractions, so they fit any font size; the
+// floating windows' are pixels, scaled by the content scale as ImGui's are.
 enum class OwnMetric : std::uint8_t {
     SeekKnobSize,     // the knob's radius as a share of the bar's height; 0: no knob
     SeekKnobRounding, // the knob's corners: 1 a circle, 0 a square
+    FloatingBorder,   // a floating window's border, px; 0: none
+    FloatingShadow,   // how far the front floating window's shadow reaches, px; 0: none
     Count
 };
+// The current theme's value, pixel metrics at the content scale.
 float themeMetric(OwnMetric metric);
 
 struct Theme {

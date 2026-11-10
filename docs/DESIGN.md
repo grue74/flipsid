@@ -4899,11 +4899,11 @@ which go down after the events (user decision 2026-10-25):
 
 **As built (2026-10-09)** (#272, #217, #273, #274; tested headless and by screenshots,
 not yet by the user)
-- `ui/theme.h`: one `Theme` struct with 7 base colours, 142 colour tokens (64 ImGui, 16
-  ImPlot, 62 flipSID's: 20 of them since 2026-10-09, 42 widget tokens since 2026-11-10,
-  below), 5 font roles and 24 style metrics (22 of ImGui's, `padding.window`,
-  `rounding.frame`, `border.tab`, …, and 2 of flipSID's own, `OwnMetric`, read with
-  `themeMetric()`). `deriveColors()` makes every token from the base
+- `ui/theme.h`: one `Theme` struct with 7 base colours, 145 colour tokens (64 ImGui, 16
+  ImPlot, 65 flipSID's: 20 of them since 2026-10-09, 42 widget tokens and 3 floating
+  window tokens since 2026-11-10, below), 5 font roles and 26 style metrics (22 of
+  ImGui's, `padding.window`, `rounding.frame`, `border.tab`, …, and 4 of flipSID's own,
+  `OwnMetric`, read with `themeMetric()`). `deriveColors()` makes every token from the base
   colours. Tinted backgrounds under text (buttons, headers, tabs) keep a WCAG contrast of
   4.5 with the text: all of them scale down together toward the surface, so a bright
   accent under light text (Alumni's `#20e000`) stays a tint and hovered/active stay
@@ -4994,6 +4994,23 @@ not yet by the user)
   their scope (`widgets::ScopedButtonColors`, `ScopedVolumeColors`), so disabled
   dimming still applies. Not per button, and no shapes beyond the knob's: that's the
   bitmap skins question (#457).
+- **Floating windows stand out** (user request 2026-11-10): Settings, the theme editor,
+  the HVSC window, a panel dragged out of the dock and the modals had ImGui's one
+  `border` (which frames every input field too) and no shadow, so they blended into the
+  panels under them. `ui/floating_windows.cpp`, once a frame before `ImGui::Render()`,
+  walks ImGui's window list for the floating root windows (a title bar, or a floating
+  dock node's host; not menus, tooltips, the dockspace or the bars) and draws each a
+  border in `window.floating.border` (← accent mixed 30 % to the surface), the front one
+  in `window.floating.border.front` (← accent) with a shadow in `window.floating.shadow`
+  (← black at 65 %, 30 % on a light theme), as one-pixel rings fading out on the
+  foreground draw list, outside the window's edge. The front window is above every
+  other, so the shadow never paints over one. Metrics `border.window.floating` (2 px)
+  and `shadow.window.floating` (16 px), 0 turns either off; scaled by the content scale
+  like ImGui's. Rejected: dimming the rest (option 3: the editor and Settings are
+  non-modal, you work behind them) and a stronger `border` token (it frames the input
+  fields too). The title bar colours already apply to floating windows alone in
+  ImGui's own windows, but a dock node's tab bar uses them too, so they weren't changed.
+  DOTT and ZOO 2026 set magenta and orange borders; the others derive theirs.
 - `tools/fonts/update_theme_fonts.sh` fetches the theme fonts from pinned sources:
   Silkscreen (13 KB) and Sixtyfour (20 KB, its variable font's default instance) are
   Latin subsets like the UI fonts. **IBM Plex has the Reserved Font Name "Plex"**, so a

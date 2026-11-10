@@ -12,6 +12,10 @@ What changed in each flipSID release. The release packages carry this file as
   the unfilled heart, the volume sliders and Mute, the transport and play mode buttons as
   two groups, the side toggles, the Browser's gear, the playing row's background, and
   each text of the display on its own. A theme that doesn't set them looks as before.
+- **Floating windows stand out**: Settings, the theme editor, the HVSC window and a panel
+  dragged out of the dock get a border in the theme's accent, the front one brighter and
+  with a drop shadow, so they no longer blend into the panels under them. Themes can
+  colour the border and the shadow, or turn them off.
 - **HardSID on a busy Windows machine**: playback on a HardSID no longer slows down or
   stutters while other programs keep the processor busy. The USB library's own thread,
   which every transfer to the unit waits for, ran at normal priority; it now runs at the

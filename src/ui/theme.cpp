@@ -164,6 +164,9 @@ constexpr ColorTokenInfo tokenTable[] = {
     {"gear.bg.active", "Panel buttons"},
     {"gear.fg", "Panel buttons"},
     {"playing.row.bg", "Marks"},
+    {"window.floating.border", "Windows"},
+    {"window.floating.border.front", "Windows"},
+    {"window.floating.shadow", "Windows"},
 };
 static_assert(std::size(tokenTable) == colorCount, "a colour token without a name");
 
@@ -267,11 +270,17 @@ const Metric metricTable[] = {
     {{"size.docking.separator", false}, &ImGuiStyle::DockingSeparatorSize},
     {{"seek.knob.size", false}, OwnMetric::SeekKnobSize},
     {{"seek.knob.rounding", false}, OwnMetric::SeekKnobRounding},
+    {{"border.window.floating", false}, OwnMetric::FloatingBorder},
+    {{"shadow.window.floating", false}, OwnMetric::FloatingShadow},
 };
 static_assert(std::size(metricTable) == metricCount);
 
-// The own metrics' defaults: the seek bar as it was drawn before they existed.
-constexpr float ownMetricDefaults[] = {0.3f, 1.0f};
+// The own metrics' defaults: the seek bar as it was drawn before they existed; a 2 px
+// border and a 16 px shadow on floating windows, so they stand out from the panels
+// (user request 2026-11-10).
+constexpr float ownMetricDefaults[] = {0.3f, 1.0f, 2.0f, 16.0f};
+constexpr bool ownMetricInPixels[] = {false, false, true, true};
+static_assert(std::size(ownMetricInPixels) == static_cast<int>(OwnMetric::Count));
 static_assert(std::size(ownMetricDefaults) == static_cast<int>(OwnMetric::Count));
 auto currentOwnMetrics = std::to_array(ownMetricDefaults);
 
@@ -287,12 +296,14 @@ ImVec2 readMetric(const ImGuiStyle& style, const StyleMember& member)
     return style.*std::get<ImVec2 ImGuiStyle::*>(member);
 }
 
-void writeMetric(ImGuiStyle& style, const StyleMember& member, ImVec2 value)
+// Into the style, or into the current own metrics at the content scale.
+void writeMetric(ImGuiStyle& style, const StyleMember& member, ImVec2 value, float contentScale)
 {
     if (const auto* f = std::get_if<float ImGuiStyle::*>(&member)) {
         style.**f = value.x;
     } else if (const auto* own = std::get_if<OwnMetric>(&member)) {
-        currentOwnMetrics[static_cast<int>(*own)] = value.x;
+        const int i = static_cast<int>(*own);
+        currentOwnMetrics[i] = value.x * (ownMetricInPixels[i] ? contentScale : 1.0f);
     } else {
         style.*std::get<ImVec2 ImGuiStyle::*>(member) = value;
     }
@@ -649,6 +660,11 @@ ThemeColors deriveColors(const BaseColors& base)
     setOwn(Color::MarkerPurple, marker(0.66f, 0.38f, 0.95f));
     // The playing row's text is coloured already; a background is a theme's choice.
     setOwn(Color::PlayingRowBg, none);
+    // Floating windows: an accent edge, the front one's full, and a shadow on any
+    // surface (a light theme's too).
+    setOwn(Color::FloatingBorder, mix(accent, surface, 0.3f));
+    setOwn(Color::FloatingBorderFront, accent);
+    setOwn(Color::FloatingShadow, withAlpha(black, light ? 0.3f : 0.65f));
     applyAliases(c, nullptr);
     return c;
 }
@@ -717,7 +733,7 @@ void applyTheme(const Theme& theme, float contentScale)
 
     ImGuiStyle style;
     for (int i = 0; i < metricCount; ++i) {
-        writeMetric(style, metricTable[i].member, current.metrics[i]);
+        writeMetric(style, metricTable[i].member, current.metrics[i], contentScale);
     }
     style.WindowMenuButtonPosition = ImGuiDir_None;
     for (int i = 0; i < imguiColorCount; ++i) {

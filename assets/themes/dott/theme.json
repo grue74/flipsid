@@ -38,7 +38,9 @@
     "liked.off": "#c000c880",
     "mute.fg": "#48fc70",
     "transport.fg": "#48fc70",
-    "playing.row.bg": "#c000c82e"
+    "playing.row.bg": "#c000c82e",
+    "window.floating.border.front": "#c000c8",
+    "window.floating.border": "#c000c880"
   },
   "fonts": {
     "text": {
