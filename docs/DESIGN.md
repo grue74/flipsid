@@ -7340,7 +7340,7 @@ what the runs of 2026-10-10 settled; the rest is open:
 |---|---|---|---|
 | macOS (no libusb: `transport_iokit.cpp`) | The wrapper still compiles `os/darwin_usb.c os/events_posix.c os/threads_posix.c`, unused | IOKit, CoreFoundation | None: a vendor-class device and an unsandboxed app (verified on macOS 26.6.2). Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
 | Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (#419: in the app's setup help and the package; unverified on a distro) |
-| Windows (compiles with MSVC and starts, #350; no unit opened yet) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
+| Windows (compiles with MSVC and starts, #350; the 4U opens and plays with WinUSB, Windows 11, from 2026-10-27) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
 
 Read in libusb 1.0.30's source, not run. The Darwin rows no longer describe flipSID on
 macOS; they stay as the record of what libusb would do there:
@@ -7411,9 +7411,11 @@ do.
   `ui_hardsid_setup_test.cpp` checks that both READMEs and the file carry the window's
   rule and command.
 - **What the READMEs claim** (user decision, 2026-10-26): the 4U "supported, tested" on
-  Windows, macOS and Linux, and the UPlay and the Uno "supported, untested". That's the
-  aim for the release: Windows (#314, #361) isn't tested yet, so it must be before one.
-  The Linux udev steps are (Garuda, above).
+  Windows, macOS and Linux, and the UPlay and the Uno "supported, untested". Windows
+  (#314, #361) wasn't tested then and has been since: the 4U with WinUSB bound by Zadig,
+  on Windows 11 (2026-10-27 below; confirmed by the user, 2026-11-10). The Linux udev
+  steps are (Garuda, above). Only the UPlay and the Uno are untested: the user knows no
+  one with a unit to try.
 - Windows: the Zadig steps of #314, in the window and the READMEs. Zadig's URL is a link
   (ImGui's `TextLinkOpenURL`, opened by SDL_OpenURL).
 - **Windows without WinUSB** (found by the user, 2026-10-27, Windows 11, a 4U with no
@@ -7426,8 +7428,9 @@ do.
   goes Failed with `openRefused` and looks again every 2 s like an absent unit, so it
   opens once Zadig is done. The row says **Failed**, **Fix...**, "The unit has no
   WinUSB driver." `driverless()` is empty on Linux and macOS. Verified: the
-  lookup found the user's 4U (8580) while libusb listed none; the open after Zadig isn't
-  tried yet.
+  lookup found the user's 4U (8580) while libusb listed none. After Zadig the 4U opens
+  and plays (confirmed by the user, 2026-11-10); whether the row opened by itself,
+  without a restart of flipSID, wasn't noted.
 
 #### The dropout warning as built (#421, user request 2026-10-26)
 
@@ -9176,8 +9179,9 @@ most worth a look. Each names the section with the details.
   macOS runners need Premium (the group is on Free). **[OPEN]**
 - MinGW as a shipping Windows toolchain: runtime DLLs next to the exe, or `-static`
   (+1.06 MB, over budget) (§2.2). **[OPEN]**
-- Windows: built with MSVC and run on Windows 11 (#350, §2.2). Still to try by hand: the
-  dialogs and panels, a HardSID 4U (#314), Windows 10, a machine without Visual Studio.
+- Windows: built with MSVC and run on Windows 11 (#350, §2.2), with a HardSID 4U too
+  (#314). Still to try by hand: the dialogs and panels, Windows 10, a machine without
+  Visual Studio.
 - The MSVC exe is 6.07 MB (5.71 MB before the HVSC UI linked libarchive), over the 5 MB
   target (§2.5). **[OPEN]**
 - MSVC runtime linked statically (`/MT`) (§2.2, §10). **[PROPOSED]**
