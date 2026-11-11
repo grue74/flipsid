@@ -5,6 +5,14 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **HardSID on a busy Mac, and when a display is plugged in**: playback on a HardSID no
+  longer skips while other programs keep the processor busy, or when a display or a
+  USB-C adapter is connected or disconnected. The wait between the player's writes to the
+  unit could end over a quarter of a second late under load; now it ends on time. A load
+  of many real-time threads, which ordinary programs don't make, can still win. The
+  player's threads run with a real-time scheduling policy on macOS, which needs no
+  administrator rights, and so does the clock that the HardSID follows when the computer
+  plays no sound itself.
 - **DOTT theme**: a fourth built-in theme, night blue with magenta controls and phosphor
   green digits, after a classic adventure game's title screen.
 - **Themes colour the custom controls**: new tokens for the seek bar (its track, the

@@ -636,6 +636,10 @@ public:
     IokitHost() = default;
     ~IokitHost() override
     {
+        if (tick_) {
+            CFRunLoopTimerInvalidate(tick_);
+            CFRelease(tick_);
+        }
         if (port_) {
             if (runLoop_) {
                 CFRunLoopRemoveSource(runLoop_, IONotificationPortGetRunLoopSource(port_), runLoopMode);
@@ -690,7 +694,20 @@ public:
             startNotifications();
         }
         if (port_) {
+            // The run loop's own timeout is a dispatch timer, whose handler wakes this thread
+            // from a time-sharing worker of libdispatch's: 32 busy threads, as they started,
+            // kept that one waiting 170 ms while this thread was real time and its 2 ms tick
+            // had long passed (DESIGN §2.1). A run loop timer in our mode is a kernel timer
+            // port, which wakes this thread itself. The timeout stays, for a timer that
+            // couldn't be made.
+            if (tick_ && timeoutMs > 0) {
+                CFRunLoopTimerSetNextFireDate(tick_, CFAbsoluteTimeGetCurrent() + timeoutMs / 1000.0);
+            }
             CFRunLoopRunInMode(runLoopMode, timeoutMs / 1000.0, true);
+            if (tick_) {
+                // Not in a transfer's wait, which runs the same mode.
+                CFRunLoopTimerSetNextFireDate(tick_, neverFires);
+            }
         }
         HotplugEvents events;
         events.arrived = arrived_;
@@ -723,6 +740,7 @@ private:
             static_cast<IokitHost*>(context)->left_ = true;
         }
     }
+    static void onTick(CFRunLoopTimerRef, void*) { CFRunLoopStop(CFRunLoopGetCurrent()); }
     static bool drain(io_iterator_t iterator)
     {
         bool any = false;
@@ -747,6 +765,11 @@ private:
         CFRetain(loop);
         runLoop_.store(loop);
         CFRunLoopAddSource(loop, IONotificationPortGetRunLoopSource(port_), runLoopMode);
+        // Repeating, so a firing doesn't invalidate it: pollHotplug() sets each date.
+        tick_ = CFRunLoopTimerCreate(kCFAllocatorDefault, neverFires, neverFires, 0, 0, onTick, nullptr);
+        if (tick_) {
+            CFRunLoopAddTimer(loop, tick_, runLoopMode);
+        }
         // Each call consumes its dictionary. Emptying the iterators arms them; what is
         // there already is not news.
         if (IOServiceAddMatchingNotification(port_, kIOFirstMatchNotification, vendorMatch(), onArrived, this,
@@ -761,7 +784,11 @@ private:
         }
     }
 
+    // A date and an interval far enough out to mean never (about 3000 years).
+    static constexpr CFTimeInterval neverFires = 1e11;
+
     IONotificationPortRef port_ = nullptr;
+    CFRunLoopTimerRef tick_ = nullptr;
     io_iterator_t arrivals_ = IO_OBJECT_NULL;
     io_iterator_t departures_ = IO_OBJECT_NULL;
     std::atomic<CFRunLoopRef> runLoop_{nullptr};

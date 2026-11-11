@@ -1365,6 +1365,9 @@ void Scheduler::updateStatus() noexcept
     status_.running = wantPlay();
     status_.staleClock = deviceUp_ && live_ && !needBegin_ && clock_.epoch == epoch_
                          && clock_.running && nowNs_ - clock_.hostNs > staleClockNs;
+    status_.clockAgeNs = live_ && clock_.epoch == epoch_ && clock_.running
+                             ? nowNs_ - clock_.hostNs
+                             : 0;
     status_.epoch = live_ ? epoch_ : 0;
     status_.format = format_;
     status_.plan = plan_;

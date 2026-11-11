@@ -6,6 +6,9 @@
 #include <cstdio>
 
 #if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
 #include <pthread.h>
 #include <sys/qos.h>
 #elif defined(_WIN32)
@@ -144,6 +147,35 @@ bool PriorityLimits::enough() const noexcept
 #endif
 }
 
+#if defined(__APPLE__)
+namespace {
+
+std::uint32_t machTicks(std::uint32_t us, const mach_timebase_info_data_t& timebase)
+{
+    // 1/1 on Intel, 125/3 on Apple silicon.
+    return static_cast<std::uint32_t>(static_cast<std::uint64_t>(us) * 1000 * timebase.denom /
+                                      timebase.numer);
+}
+
+// A time-constraint policy for the calling thread, with its constraint at the period.
+kern_return_t setTimeConstraint(Deadline deadline) noexcept
+{
+    mach_timebase_info_data_t timebase{};
+    mach_timebase_info(&timebase);
+    thread_time_constraint_policy_data_t policy{};
+    policy.period = machTicks(deadline.periodUs, timebase);
+    policy.computation = machTicks(deadline.computationUs, timebase);
+    policy.constraint = policy.period;
+    policy.preemptible = TRUE;
+    // pthread_mach_thread_np() takes no port reference, unlike mach_thread_self().
+    return thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+                             reinterpret_cast<thread_policy_t>(&policy),
+                             THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+}
+
+} // namespace
+#endif
+
 ThreadSchedule raiseTimeSharingThread() noexcept
 {
     ThreadSchedule schedule;
@@ -166,23 +198,60 @@ ThreadSchedule raiseTimeSharingThread() noexcept
     return schedule;
 }
 
+ThreadSchedule raiseDeadlineThread(Deadline deadline) noexcept
+{
+#if defined(__APPLE__)
+    ThreadSchedule schedule;
+    if (setTimeConstraint(deadline) == KERN_SUCCESS) {
+        schedule.kind = ThreadSchedule::Kind::TimeConstraint;
+        schedule.value = static_cast<int>(deadline.periodUs);
+        schedule.computationUs = static_cast<int>(deadline.computationUs);
+    }
+    return schedule;
+#else
+    (void)deadline;
+    return raiseTimeSharingThread();
+#endif
+}
+
 void describe(const ThreadSchedule& schedule, char* out, std::size_t size) noexcept
 {
     switch (schedule.kind) {
     case ThreadSchedule::Kind::Fifo: std::snprintf(out, size, "SCHED_FIFO %d", schedule.value); break;
     case ThreadSchedule::Kind::RoundRobin: std::snprintf(out, size, "SCHED_RR %d", schedule.value); break;
     case ThreadSchedule::Kind::Nice: std::snprintf(out, size, "nice %d", schedule.value); break;
+    case ThreadSchedule::Kind::TimeConstraint:
+        std::snprintf(out, size, "time-constraint %g/%g ms", schedule.value / 1000.0,
+                      schedule.computationUs / 1000.0);
+        break;
     case ThreadSchedule::Kind::Unknown: std::snprintf(out, size, "default priority"); break;
     }
 }
 
-TimeCriticalThread::TimeCriticalThread() noexcept
+
+TimeCriticalThread::TimeCriticalThread(Deadline deadline) noexcept
 {
 #if defined(__APPLE__)
+    // QoS first: what the thread keeps if the kernel refuses the policy. The policy is for
+    // the thread's life, since a thread that had one can't take a QoS again
+    // (pthread_set_qos_class_self_np() says EPERM): set back to the standard policy it would
+    // drop below user-interactive between tunes. Unlike MMCSS it acts on this thread
+    // alone, and ours block while idle.
     if (pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) == 0) {
         std::snprintf(without_, sizeof(without_), "QoS user-interactive");
     }
+    const kern_return_t result = setTimeConstraint(deadline);
+    if (result == KERN_SUCCESS) {
+        std::snprintf(without_, sizeof(without_), "time-constraint %g/%g ms",
+                      deadline.periodUs / 1000.0, deadline.computationUs / 1000.0);
+    } else {
+        char base[sizeof(without_)];
+        std::snprintf(base, sizeof(base), "%s", without_);
+        std::snprintf(without_, sizeof(without_), "%s (time-constraint refused, error %d)", base,
+                      result);
+    }
 #elif defined(_WIN32)
+    (void)deadline;
     // What the thread has between MMCSS registrations, and when MMCSS refuses (its service
     // stopped, or the task missing from the registry). Alone it wasn't enough: a laptop
     // busy with a browser glitched a HardSID at 12 % load.
@@ -190,6 +259,7 @@ TimeCriticalThread::TimeCriticalThread() noexcept
         std::snprintf(without_, sizeof(without_), "THREAD_PRIORITY_HIGHEST");
     }
 #elif defined(__linux__)
+    (void)deadline;
     // Real time first: a nice only weighs the thread's share against the time-sharing
     // threads, and a load at a lower nice than ours starved the null device's clock, the
     // render thread and the HardSID (DESIGN §2.1). Reset on fork, so a process we start

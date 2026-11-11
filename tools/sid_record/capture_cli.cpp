@@ -102,8 +102,21 @@ void printProgress(const recording::CaptureStats& stats, const recording::Captur
 {
     std::printf("\r  %7.1f s  %10llu frames  peak", seconds,
                 static_cast<unsigned long long>(stats.framesWritten));
-    for (const float peak : stats.peak) {
-        std::printf(" %6.1f", dbfs(peak));
+    // One line, rewritten in place: beyond a few channels (Core Audio's one device for a
+    // whole interface) only the loudest, or it wraps. The report at the end has them all.
+    if (stats.peak.size() <= 4) {
+        for (const float peak : stats.peak) {
+            std::printf(" %6.1f", dbfs(peak));
+        }
+    } else {
+        std::size_t loudest = 0;
+        for (std::size_t c = 1; c < stats.peak.size(); ++c) {
+            if (stats.peak[c] > stats.peak[loudest]) {
+                loudest = c;
+            }
+        }
+        std::printf(" %6.1f (channel %zu of %zu)", dbfs(stats.peak[loudest]), loudest + 1,
+                    stats.peak.size());
     }
     std::printf(" dBFS");
     if (stats.overflowFrames > 0) {

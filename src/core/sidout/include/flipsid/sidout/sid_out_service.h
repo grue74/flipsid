@@ -469,6 +469,9 @@ private:
     std::uint64_t loggedStuck_ = 0; // SchedulerStatus::stuckRestarts as last logged
     std::int64_t troubleLogNs_ = 0;
     std::int64_t healthLogNs_ = 0;
+    // The worst of each health interval: how late this thread woke, how old the clock got.
+    std::int64_t worstWakeLateNs_ = 0;
+    std::int64_t worstClockAgeNs_ = 0;
 };
 
 } // namespace flipsid::sidout

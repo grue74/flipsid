@@ -23,7 +23,13 @@ Capture options: `--device ID` (from `devices`), `--loopback`, `--rate HZ`,
   count or sample format isn't the one asked for, and turns off WASAPI's own resampling.
   Set the rate in the OS and in the interface's control panel (Focusrite Control) first.
 - In shared mode Windows delivers its mix as floats: record `f32`, or use `--exclusive`
-  for the device's own 24 bits (`s24`). macOS and Linux: not tried yet.
+  for the device's own 24 bits (`s24`). Core Audio delivers `f32` too.
+- **macOS**: Core Audio shows a multichannel interface as one device with all its
+  inputs, so record them all (a Scarlett 8i6: `--channels 10 --format f32`; a HardSID
+  on inputs 3/4 is channels 3 and 4). Up to 16 channels; beyond 4 the progress line
+  shows only the loudest. The Scarlett's loopback inputs 9/10 record what the Mac plays
+  on it, so flipSID's emulated sound needs no cable (tried 2026-11-11). BlackHole 2ch
+  recorded digital silence here, even of `validate`'s own sine (unverified why).
 - **Linux with PipeWire: switch the interface to its Pro Audio profile first.** With a
   Scarlett 8i6 (3rd gen), the default "Multichannel Input" profile records digital
   silence on every channel but the first two, and those two aren't the inputs the

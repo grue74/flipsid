@@ -10,7 +10,29 @@
 #include <string>
 #include <thread>
 
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/thread_policy.h>
+#include <pthread.h>
+#endif
+
 namespace flipsid {
+
+#if defined(__APPLE__)
+namespace {
+
+bool timeConstrained()
+{
+    thread_time_constraint_policy_data_t policy{};
+    mach_msg_type_number_t count = THREAD_TIME_CONSTRAINT_POLICY_COUNT;
+    boolean_t isDefault = FALSE;
+    thread_policy_get(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+                      reinterpret_cast<thread_policy_t>(&policy), &count, &isDefault);
+    return !isDefault;
+}
+
+} // namespace
+#endif
 
 TEST_CASE("TimeCriticalThread raises a thread, and MMCSS comes and goes")
 {
@@ -20,8 +42,14 @@ TEST_CASE("TimeCriticalThread raises a thread, and MMCSS comes and goes")
     bool first = false;
     bool released = true;
     bool second = false;
+#if defined(__APPLE__)
+    bool constrained = false;
+#endif
     std::thread thread([&] {
-        platform::TimeCriticalThread priority;
+        platform::TimeCriticalThread priority({.periodUs = 2'000, .computationUs = 500});
+#if defined(__APPLE__)
+        constrained = timeConstrained();
+#endif
         base = priority.describe();
         priority.setMmcss(true);
         first = priority.mmcss();
@@ -50,8 +78,11 @@ TEST_CASE("TimeCriticalThread raises a thread, and MMCSS comes and goes")
         CHECK(engaged.rfind("THREAD_PRIORITY_HIGHEST (MMCSS refused, error ", 0) == 0);
     }
 #elif defined(__APPLE__)
+    // For the thread's life, MMCSS or not.
     CHECK_FALSE(first);
-    CHECK(engaged == "QoS user-interactive");
+    CHECK(constrained);
+    CHECK(base == "time-constraint 2/0.5 ms");
+    CHECK(engaged == base);
 #elif defined(__linux__)
     // Whichever the user's limits allow; a stock system allows neither.
     CHECK_FALSE(first);
@@ -72,7 +103,7 @@ TEST_CASE("priorityLimits and a thread raised from inside agree with TimeCritica
     std::thread thread([&] {
         // A thread flipSID didn't make: raised from inside, as miniaudio's callback is.
         raised = platform::raiseTimeSharingThread();
-        platform::TimeCriticalThread priority;
+        platform::TimeCriticalThread priority({.periodUs = 2'000, .computationUs = 500});
         own = priority.describe();
     });
     thread.join();

@@ -224,7 +224,8 @@ recording feature (§8) will need.
 #### Underruns under full CPU load (user report 2026-10-27; #425–#428, #200) **[PROPOSED]**
 
 A user on Windows started 48 VICE instances at once on a 48-thread machine, and the
-output began to underrun. Not yet reproduced here. The problem is generic: any OS
+output began to underrun. Reproduced since with comparable loads on Windows, Linux and
+macOS (the test tables below). The problem is generic: any OS
 starves a thread when more runnable threads than cores compete at its priority.
 
 Two threads matter. The device callback (miniaudio's thread) copies from the ring; the
@@ -235,7 +236,7 @@ raised a little.
 | OS | Render thread today | Under full load | Proposed |
 |---|---|---|---|
 | Windows | `THREAD_PRIORITY_HIGHEST` (10; VICE runs at 8) | strict priority should already win; the report says it doesn't always (not explained yet) | MMCSS "Pro Audio" (`AvSetMmThreadCharacteristicsW`, no admin): the real-time range, with ~20 % kept for the rest of the system (#426) |
-| macOS | QoS user-interactive | favoured, not real-time | `THREAD_TIME_CONSTRAINT_POLICY` or the device's audio workgroup (macOS 11+); the kernel demotes a thread over its budget, so the budget must cover the worst tune (#427) |
+| macOS | time-constraint 10/5 ms since #427 (QoS user-interactive before, and if the kernel refuses it) | real time, ahead of every time-sharing thread; real-time hogs still win | `THREAD_TIME_CONSTRAINT_POLICY` (built, #427, below) or the device's audio workgroup (macOS 11+, untried, for Apple silicon, #465); the kernel demotes a thread over its budget, so the budget must cover the worst tune |
 | Linux | default (nice 0) | an equal share with every VICE thread: the most exposed | `SCHED_FIFO` if `RLIMIT_RTPRIO` allows, else a negative nice if `RLIMIT_NICE` allows (built, #200); rtkit over D-Bus later, a new dependency to discuss (#458) |
 
 - **Ring length as an advanced Audio setting** (#428): 150 ms stays the default; up to
@@ -260,7 +261,7 @@ raised a little.
   | Setting | Windows (WASAPI) | Linux (PulseAudio, ALSA) | macOS |
   |---|---|---|---|
   | `wasapi.usage` (device) | default does nothing; `ma_wasapi_usage_pro_audio` calls `AvSetMmThreadCharacteristicsA("Pro Audio")` on its thread at start (`miniaudio.h:24538`) | – | – |
-  | `threadPriority` (context), default "highest" | `THREAD_PRIORITY_HIGHEST` | in effect nothing (`SCHED_OTHER` has one priority) | unused: the callback runs on Core Audio's real-time IO thread |
+  | `threadPriority` (context), default "highest" | `THREAD_PRIORITY_HIGHEST` | in effect nothing (`SCHED_OTHER` has one priority) | unused: Core Audio's callback runs on its real-time IO thread; the null device's thread is miniaudio's, at the default QoS, which flipSID raises itself (#427, below) |
   | `threadPriority = ma_thread_priority_realtime` | `THREAD_PRIORITY_TIME_CRITICAL` | tries `SCHED_FIFO`, quietly normal on `EPERM` (`miniaudio.h:17691`) | unused |
 
   flipSID sets `pro_audio` and `realtime` on Windows since #426, and `realtime` on Linux
@@ -281,7 +282,7 @@ raised a little.
     what it can get (`player: render thread at THREAD_PRIORITY_HIGHEST, MMCSS Pro Audio
     while playing`); a refusal names the error and the thread keeps HIGHEST. miniaudio's
     WASAPI thread gets `ma_wasapi_usage_pro_audio`, and both contexts
-    `ma_thread_priority_realtime`, on Windows only. macOS as before (#427); Linux below.
+    `ma_thread_priority_realtime`, on Windows only. macOS and Linux below.
   - **libusb's completion thread** (#448). libusb 1.0.30 completes every transfer on a
     thread of its own (`windows_common.c`, `windows_iocp_thread`), at normal priority, and
     our transfers wait for it. `createUsbHost()` notes the process's threads before
@@ -404,9 +405,103 @@ raised a little.
   - The Scarlett's `multichannel-input` profile in PipeWire records zeros on all but its
     first two channels (and not the inputs those are routed to); its **Pro Audio** profile
     records all 10 (unverified why).
-- Until then, a workaround for such loads: start the emulators with lower priority
-  (`nice -n 10` on macOS and Linux, `start /belownormal` on Windows), or flipSID with
-  higher.
+- **Built for macOS (#427, #463, 2026-11-11)** **[PROPOSED]**:
+  - **The SID-out thread's tick** (#463, the main fix). Its 2 ms wait was
+    `CFRunLoopRunInMode(mode, 0.002)` (`IokitHost::pollHotplug()`). CoreFoundation delivers
+    that timeout from a libdispatch timer, whose handler runs on a time-sharing worker
+    thread and wakes ours from there (from CF's source, consistent with the probe below).
+    Busy threads held that worker off for 170–270 ms, whatever our thread's own priority,
+    and the 4U's ~100 ms queue ran dry. Now a `CFRunLoopTimer` in our own run loop mode
+    ends the wait. A run loop timer is a kernel timer port in the mode's port set, so the
+    kernel wakes the thread itself. It's armed for each poll and disarmed after, so it
+    never fires in a transfer's wait, which runs the same mode. Transfer completions and
+    `wake()` were already Mach messages, which wake the thread directly.
+  - **`platform::TimeCriticalThread`** takes `THREAD_TIME_CONSTRAINT_POLICY` for the
+    thread's life, with a budget per thread (`platform::Deadline`): render 10/5 ms (it
+    wakes every 1–10 ms; 3-16 % of a core, so half the period covers 3SID tunes), SID-out
+    2/0.5 ms (the tick, which mostly waits for USB). Constraint = period, preemptible. If
+    the kernel refuses it, QoS user-interactive, as before; the log says which (`player:
+    render thread at time-constraint 10/5 ms while playing`).
+    - **For life, not only while playing** as MMCSS on Windows: a thread that had the
+      policy can't take a QoS again (`pthread_set_qos_class_self_np()` says `EPERM`,
+      tried), so set back to the standard policy it would drop below user-interactive,
+      to the default, between tunes. The policy acts on this thread alone, unlike MMCSS, and our threads
+      block while idle.
+    - Fast-forwards run on the worker (normal priority), not the render thread. A render
+      pass is at most the ring's 150 ms of audio, about 25 ms of CPU after a flush.
+  - **miniaudio's null device thread**, the HardSID's clock while "Play through this
+    computer" is off, stayed at the default QoS: miniaudio's `threadPriority` isn't set on
+    macOS. It now takes a time-constraint policy, 10/2 ms (it sleeps 10 ms between
+    periods), on its first callback, through `platform::raiseDeadlineThread()`; the log
+    says `audio output: callback thread at time-constraint 10/2 ms`. Never Core Audio's IO
+    thread, which is real time already and Core Audio's.
+  - **The service's 5 s log line** (`sid out: playing: …; worst wake 1.1 ms late, clock
+    11.7 ms old`) gives the worst service wake and the worst clock age (sampled each tick)
+    since the last such line. The trouble line gives the same figures (`…; since the last
+    playing line, worst wake … ms late, clock … ms old`), which it doesn't reset. Both
+    reset when the scheduler goes to or from no device, idle or ended, so what came while
+    nothing played isn't counted. The host-stall warning starts at 2 s, so a 200 ms stall
+    had left no trace.
+  - About 2 KB.
+- **What the macOS tests showed** (2026-11-11; a MacBook Pro 16" with an i9-9880H, 8
+  cores / 16 threads, macOS 26.3; the 4U through a Scarlett 8i6 on inputs 3/4, recorded
+  with `sid_record` at 48 kHz; `timing_click.sid` unless noted, 20–40 s a take; an -O2
+  build without `NDEBUG`, since the debug build was much slower and its first takes
+  misleading). The HardSID takes had local output off, so the null device kept the
+  clock, and the emulated sound column is its underrun count. The emulation's own takes
+  played into BlackHole 2ch and were judged by flipSID's underrun count: BlackHole
+  recorded digital silence here (unverified why). The Scarlett's loopback inputs 9/10
+  record what flipSID plays on it (tried after, #466).
+
+  Variants: *old* = QoS user-interactive and the run loop's own timeout; *timer* = the
+  `CFRunLoopTimer` tick (#463); *time-constraint* = the policy on the render and SID-out
+  threads; *new* = timer + time-constraint + the null device's policy. Plugs are counted
+  from a log of the display and USB device counts.
+
+  | Load | Variant | HardSID | Emulated sound |
+  |---|---|---|---|
+  | none | any | clean: all bursts, jitter 0.3 ms (sd; 1.5 ms peak to peak) | clean |
+  | 32 busy loops at default QoS, started mid-tune | old | one underrun as they started, a 13 ms gap | 0 underruns |
+  | 32 at user-interactive QoS (ours), started mid-tune | old (3 takes) | the service woke 46–272 ms late as they started; one 185 ms gap and one underrun | 0 underruns |
+  | the same | old wait + time-constraint (3 takes) | the same: 166–248 ms late, one underrun a take | – |
+  | the same | timer, QoS threads | clean: worst wake 1.4 ms | 0 underruns |
+  | the same | timer + time-constraint (3 takes) | clean: worst wake 1.1–1.3 ms | 0 underruns |
+  | 4 or 8 real-time (time-constraint 10/5 ms) loops | new (8 also without time-constraint) | clean (worst wake 34 ms once, not heard) | 0 underruns |
+  | 12 real-time loops | timer + null device's policy, QoS threads | one stale clock a take (about 1 s old), gaps to 67 ms | one underrun a take |
+  | the same | new | the service woke 0.7–1.0 s late as they started, one burst lost | – |
+  | 16 real-time loops (one per logical CPU) | before the null device's policy | 1–2 stale clocks (up to 263 ms old) | one underrun |
+  | the same | new | the service woke 0.9–1.0 s late as they started, one burst lost | 0 underruns |
+  | a USB-C monitor, 27 plugs in 3 min | new | clean: worst wake 12 ms | – |
+  | the same, 8 plugs in 60 s | timer + null device's policy, QoS threads | 3 stale clocks (93 ms old) | – |
+  | the same, 10 plugs in 60 s | old | clean | – |
+  | the USB-C AV Multiport Adapter (HDMI, a mouse on it), plugged 3 times in 60 s, *Robocop 3 remake* | old | 8 stale clocks, 455 late writes, an underrun: heard as skips | 3 underruns |
+  | the same, 3 plugs (8 display attaches) | new | clean: worst wake 10.6 ms, and by ear | 0 underruns |
+
+  - The cause was the run loop's timeout, not the thread's priority: with the policy and
+    the old wait the stalls were the same, and a probe in the wait found
+    `CFRunLoopRunInMode(…, 0.002)` returning after 172 ms.
+  - The time-constraint policy's case is weaker. A monitor's plugs gave 3 stale clocks
+    with the timer and QoS threads, but none with the old code, so a monitor alone is a
+    noisy test. The adapter (a USB hub, so devices re-enumerate) failed with the old code
+    and was clean with the new; no take separates the timer from the policy there. Kept
+    because the stale clocks without it were the render thread's, it costs nothing
+    measured, and it is what Core Audio's own threads use (unverified which fix the
+    adapter needed).
+  - Real-time hogs beat any policy. Probably because XNU runs real-time threads only on
+    the first logical CPU of each core on Intel (`sched_allow_rt_smt`, unverified here),
+    12 real-time loops hold our real-time threads off longer than our QoS ones. Such
+    loads are rare: audio programs' real-time threads block. A load of every core at real
+    time starves the kernel's own threads too, which no priority beats.
+  - Under the debug build plus an HVSC scan, the emulated sound underran 244 times under
+    32 default-QoS loops; built with -O2 and without HVSC, 0. Test with an optimised
+    build.
+  - Not tried: these tests on Apple silicon (the M2 Mac mini of the 4U's bring-up; an
+    audio workgroup would matter more there, for its P-cores; #465), the emulated sound
+    under load recorded through the Scarlett's loopback (#466), a battery's power cost,
+    and an old 4-core Mac.
+- Where the raised priority isn't enough (real-time loads, or Linux without the limits
+  set up), a workaround: start the emulators with lower priority (`nice -n 10` on macOS
+  and Linux, `start /belownormal` on Windows), or flipSID with higher.
 - Priority: p2, not urgent (user decision, 2026-10-27).
 
 ### 2.2 Build
@@ -1744,8 +1839,8 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
   - the **render thread** plays the current session into the ring. It never allocates,
     logs or does I/O (except once when a tune jams the CPU and libsidplayfp throws), and
     locks only to sleep: 1–10 ms while the ring drains, backing off to 250 ms, and until
-    woken while paused. Its priority is raised (QoS user-interactive on macOS,
-    `THREAD_PRIORITY_HIGHEST` on Windows, and MMCSS "Pro Audio" while it has a session
+    woken while paused. Its priority is raised (a time-constraint policy on macOS since
+    #427, `THREAD_PRIORITY_HIGHEST` on Windows, and MMCSS "Pro Audio" while it has a session
     since #426) because a fully loaded machine starved it into
     underruns; on Linux `SCHED_FIFO` or a negative nice where the user's limits allow
     (#200). **[PROPOSED]**
@@ -5563,8 +5658,8 @@ settings switch and no separate "SID hardware" section.
   switch does, or keep a silent session and fast-forward a real one.
 - **HardSID on Windows without libusb** (#449, p3) **[PROPOSED]**: WinUSB directly
   (overlapped `WinUsb_WritePipe` / `WinUsb_ReadPipe` waited on by the service thread),
-  like the IOKit path on macOS: no helper thread whose priority we don't own, and a
-  smaller binary. The alternative to #448's raise; discuss before starting.
+  like the IOKit path on macOS since #463 (its tick had leaned on a libdispatch worker's
+  timer until then): no helper thread whose priority we don't own, and a smaller binary. The alternative to #448's raise; discuss before starting.
 - **Pause and seek** work on a HardSID (since #310; checklist step 17 verifies them by
   ear). The gate that turns them off is the Ultimates' alone again:
   `App::ultimateActive()` (`apps/flipsid/app_ultimate.cpp`), which gates the commands in
@@ -6048,7 +6143,7 @@ Where it differs from the text above:
 | When the service starts **[PROPOSED]** | With the first *ticked* entry, not the first entry | An entry that isn't ticked only watches for its unit, and nothing shows that before the row exists (#309) |
 | Which entry plays **[PROPOSED]** | The first ticked one, whether or not its unit is there; the others are named in the log | "The first whose unit is present" needs a find per entry; with one unit it is the same |
 | `onChange` | The app passes none | Nothing in the UI reads the status yet (#309) |
-| Priority | `QOS_CLASS_USER_INTERACTIVE` on macOS; on Windows `THREAD_PRIORITY_HIGHEST`, and MMCSS "Pro Audio" while `Playing`, through `platform::TimeCriticalThread`, which the render thread shares (#426, §2.1). libusb's own completion thread, which every transfer waits for, is raised to `TIME_CRITICAL` (#448). On Linux `SCHED_FIFO` 10 or a negative nice where the limits allow (#200); libusb has no completion thread there | Until #426 a copy of the render thread's few lines. Raising the service thread alone didn't help: under load libusb's normal-priority thread starved the unit (§2.1, "What the tests showed") |
+| Priority | On macOS a time-constraint policy, 2/0.5 ms, for the thread's life (#427, §2.1), and its 2 ms tick ends on a run loop timer, not the run loop's own timeout, which a busy machine held off 170–270 ms (#463); on Windows `THREAD_PRIORITY_HIGHEST`, and MMCSS "Pro Audio" while `Playing`, through `platform::TimeCriticalThread`, which the render thread shares (#426, §2.1). libusb's own completion thread, which every transfer waits for, is raised to `TIME_CRITICAL` (#448). On Linux `SCHED_FIFO` 10 or a negative nice where the limits allow (#200); libusb has no completion thread there | Until #426 a copy of the render thread's few lines. Raising the service thread alone didn't help: under load libusb's normal-priority thread starved the unit (§2.1, "What the tests showed") |
 
 Left to their tasks: the rows, editor, Test buttons, health line, the id generator for
 both lists and the texts that name both kinds (#309); lifting the pause and seek gate
@@ -7608,7 +7703,8 @@ another program taking it; never for a close that was asked for). `SidOutLossPol
   "Playing on SID hardware"` for the app while held, and nothing after.
 - **Not measured**: that macOS throttles the 2 ms tick of a hidden app without the
   hold; underruns with the window hidden for 5 minutes, with and without it (step 20).
-  The thread's QoS stays as it was.
+  The thread's priority stays as it was (a time-constraint policy for its life since
+  #427).
 
 **Debug actions** (Debug builds): `usbsid:sleep` and `usbsid:wake` do what the
 system's notices do, without a sleep; `usbsid:awake` toggles the hold.
@@ -7892,6 +7988,10 @@ is validated. The details are **[PROPOSED]** unless marked as built.
     24-in-32 device). WASAPI's own resampling (`AUTOCONVERTPCM`) is turned off, since it
     would otherwise hide a rate mismatch. Shared mode delivers the system mix's floats,
     so it records f32 by default; `--exclusive` records s24.
+  - Up to 16 channels: Core Audio shows an interface as one device of all its inputs (a
+    Scarlett 8i6: 10, recorded with `--channels 10 --format f32` on macOS, 2026-11-11),
+    where WASAPI splits it into pairs. The progress line shows only the loudest channel
+    beyond 4; the report at the end has them all.
   - Reports the device, its rate, format and period, frames captured and written,
     frames lost in the ring, peak and clipping per channel, and the device's clock
     against the system's (from 2 s on: WASAPI delivers one extra period in a burst at
@@ -9063,6 +9163,14 @@ to be a running count. The rest is **[PROPOSED]**. Rejected:
 - **App Nap** (#312) **[PROPOSED]**: an `NSProcessInfo` activity while the unit plays.
   Rejected: `NSAppSleepDisabled` in the Info.plist (off for the whole app, always); an
   IOKit power assertion alone (it stops idle sleep, not App Nap).
+- **macOS thread priority and the SID-out tick** (#427, #463, 2026-11-11) **[PROPOSED]**:
+  a time-constraint policy for each audio thread's life (render 10/5 ms, SID-out
+  2/0.5 ms, the null device 10/2 ms), and the 2 ms tick ending on a `CFRunLoopTimer`.
+  Rejected: switching the policy with playback as MMCSS does, since a thread that had it
+  can't take a QoS again (`EPERM`); `CFRunLoopRunInMode`'s own timeout, which fires from
+  a time-sharing libdispatch worker that busy threads held off 170–270 ms. Deferred: the
+  audio device's workgroup (`os_workgroup`), for Apple silicon's P-cores (#465). §2.1 has
+  the tests.
 
 ## Open questions
 
@@ -9140,11 +9248,13 @@ most worth a look. Each names the section with the details.
   start, so a switch late in a tune is heard seconds later (§3). **[PROPOSED]**
 - Forward seeks fast-forward the playing session (M2); backward seeks re-emulate from the
   subtune's start (60 s ≈ 3 s with reSIDfp) (§3). **[PROPOSED]**
-- Render thread priority raised on macOS and Windows (MMCSS since #426), and on Linux
-  where `RLIMIT_RTPRIO` or `RLIMIT_NICE` allows (#200) (§3). **[PROPOSED]**
+- Render thread priority raised on macOS (a time-constraint policy since #427) and
+  Windows (MMCSS since #426), and on Linux where `RLIMIT_RTPRIO` or `RLIMIT_NICE` allows
+  (#200) (§3). **[PROPOSED]**
 - Underruns under full CPU load (a user's report, 2026-10-27; §2.1): measure first (#425),
   then MMCSS on Windows (#426, built: only while playing, no measured benefit on a
-  24-thread machine), a time-constraint policy or audio workgroup on macOS (#427),
+  24-thread machine), a time-constraint policy or audio workgroup on macOS (#427, built:
+  the policy, for the threads' life; the audio workgroup is untried, for Apple silicon),
   real-time or nice on Linux (#200, built: fixed a load of 48 busy loops at nice -11 that
   starved both outputs), and the ring length as an advanced setting (#428).
   Priority always on with no setting (decided); miniaudio's `wasapi.usage` and
@@ -9154,6 +9264,10 @@ most worth a look. Each names the section with the details.
   normal-priority completion thread starved the unit; raised to `TIME_CRITICAL` by
   finding it after `libusb_init_context()` (#448). The sturdier alternative is WinUSB
   directly (#449). Playing without the emulated sound to save CPU is #447. **[PROPOSED]**
+- HardSID under load and on a display or USB hub's plug on macOS (the user, 2026-11-10;
+  §2.1): the SID-out tick waited on the run loop's own timeout, a libdispatch timer that
+  busy threads held off 170–270 ms; now a run loop timer (#463). The null device's thread
+  takes a time-constraint policy too. **[PROPOSED]**
 - Tune files capped at 4 MB; header strings read as Latin-1 by the player but
   Windows-1252 by the library (§3, §4.1). **[PROPOSED]**
 - ROMs go to every session, so a real KERNAL shifts ordinary PSIDs' samples; or give them

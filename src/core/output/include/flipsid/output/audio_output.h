@@ -65,8 +65,8 @@ public:
         DeviceNotFound, // open() didn't find OpenParams::deviceId and used the system default
         Rerouted,       // the stream moved on: the default changed while we followed it
         DeviceLost,     // see DeviceState::Lost
-        // Linux: the device's callback thread has run and been raised (#200);
-        // callbackThreadPriority() says to what, for the log.
+        // Linux, and the null device on macOS: the device's callback thread has run and
+        // been raised (#200, #427); callbackThreadPriority() says to what, for the log.
         CallbackThread,
     };
 
@@ -162,7 +162,8 @@ public:
 
     // Events since the last call, each at most once, in enum order.
     std::vector<Event> pollEvents();
-    // After Event::CallbackThread: "SCHED_FIFO 11", "nice -11", "default priority".
+    // After Event::CallbackThread: "SCHED_FIFO 11", "nice -11", "time-constraint 10/2 ms",
+    // "default priority".
     std::string callbackThreadPriority() const;
 
     // Called whenever an event is queued, possibly on one of miniaudio's threads (for

@@ -21,8 +21,8 @@
 namespace flipsid {
 namespace {
 
-// The device's events, without the callback thread's report (Linux, #200), which any
-// started device makes once.
+// The device's events, without the callback thread's report (Linux, #200; the null device
+// on macOS, #427), which a started device makes once.
 std::vector<AudioOutput::Event> deviceEvents(AudioOutput& output)
 {
     std::vector<AudioOutput::Event> events = output.pollEvents();
@@ -662,13 +662,16 @@ TEST_CASE("AudioOutput plays the ring through the null device")
     CHECK(output.stats().underrunFrames == underrunsAtEnd); // silence after the end is intended
     CHECK(output.stats().underrunEvents == 1);
     CHECK(output.stats().framesPlayed == 7200);
-#if defined(__linux__)
-    // Its callback thread ran, and was raised as far as the limits allow, once (#200).
+#if defined(__linux__) || defined(__APPLE__)
+    // Its callback thread ran, and was raised as far as the limits allow, once (#200, #427).
     const std::vector<AudioOutput::Event> events = output.pollEvents();
     CHECK(std::ranges::count(events, AudioOutput::Event::CallbackThread) == 1);
     CHECK(std::ranges::count(events, AudioOutput::Event::CallbackThread) == static_cast<long>(events.size()));
     MESSAGE("callback thread at " << output.callbackThreadPriority());
     CHECK(output.callbackThreadPriority() != "not known yet");
+#if defined(__APPLE__)
+    CHECK(output.callbackThreadPriority() == "time-constraint 10/2 ms");
+#endif
     CHECK(output.pollEvents().empty());
 #else
     CHECK(deviceEvents(output).empty());

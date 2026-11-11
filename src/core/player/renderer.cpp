@@ -55,7 +55,10 @@ void Renderer::run()
     // The ring holds 150 ms, which is plenty while the machine is idle, but a busy one (a
     // UI frame, a browser, a compile) can keep a normal-priority thread off the CPU longer
     // than that. A first try at MMCSS, logged here before the thread may no longer log.
-    platform::TimeCriticalThread priority;
+    // It wakes every 1-10 ms (maxActiveSleep) and emulates what the ring has room for, 3-16 %
+    // of a core on a desktop (DESIGN §2.1): half the period leaves room for 3SID tunes and
+    // slower machines.
+    platform::TimeCriticalThread priority({.periodUs = 10'000, .computationUs = 5'000});
     priority.setMmcss(true);
     logInfo("player: render thread at %s while playing", priority.describe());
     priority.setMmcss(false);

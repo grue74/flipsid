@@ -167,6 +167,9 @@ struct SchedulerStatus {
     // ahead (writes land early). Good to one package.
     std::int64_t driftCycles = 0;
     std::int64_t trimCycles = 0;       // what the drift trim has added since the last prime
+    // How old the audible clock's last stamp is, while it runs for this epoch: past
+    // staleClockNs the gate shuts. The health line logs the worst of each interval.
+    std::int64_t clockAgeNs = 0;
     // The hardware trails the audible clock by this much (P), for sidstate (#167).
     std::int64_t latencyNs = presentationDelayNs;
 };

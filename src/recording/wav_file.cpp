@@ -37,7 +37,8 @@ void put32(std::string& out, std::uint32_t value)
 std::uint32_t get16(const unsigned char* p) { return p[0] | (p[1] << 8); }
 std::uint32_t get32(const unsigned char* p) { return get16(p) | (get16(p + 2) << 16); }
 
-// Speaker masks for 1-8 channels (front left/right first), as Windows names them.
+// Speaker masks for 1-8 channels (front left/right first), as Windows names them; more
+// channels have none.
 std::uint32_t channelMask(std::uint32_t channels)
 {
     constexpr std::array<std::uint32_t, 9> masks = {0,     0x4,   0x3,   0x7,  0x33,
@@ -103,7 +104,7 @@ bool WavWriter::open(const std::filesystem::path& path, std::uint32_t sampleRate
     error_.clear();
     frames_ = 0;
     framesAtPatch_ = 0;
-    if (channels == 0 || channels > 8 || sampleRate == 0) {
+    if (channels == 0 || channels > 16 || sampleRate == 0) {
         error_ = "unsupported channel count or rate";
         return false;
     }

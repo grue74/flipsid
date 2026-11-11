@@ -12,8 +12,8 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   second, and the first notes, heard from sockets 1 and 2. The table at the end has the
   figures. Steps 7 and 9–14 are still to run.
 - **macOS talks to the unit through IOKit directly**, not libusb: libusb's interface
-  claim panicked the kernel (below). libusb 1.0.30 stays for Linux and Windows, where
-  nothing was run yet.
+  claim panicked the kernel (below). libusb 1.0.30 stays for Linux and Windows, where the
+  4U has run since (DESIGN §2.1's test tables).
 - **Evidence for the protocol**: a single vendor lineage (every implementation found
   descends from the vendor's client library) plus one third-party USB capture of ACID64
   driving a real 4U, which agrees with it, and now our own runs. What the status words
@@ -50,7 +50,10 @@ tool, and what the hardware did. The run-by-run record is `docs/hardsid-bringup-
   the simulated unit and a mocked transport. The unit was in use by another flipSID for
   the whole task, and no real sleep was tried. "What to try for #312" below is the
   list.
-- **No audio device (#297, 2026-10-11): built, not tried with the unit.** When no audio
+- **No audio device (#297, 2026-10-11): built; tried with the unit under load on Linux
+  (2026-11-09) and macOS (2026-11-11), "Play through this computer" off (DESIGN §2.1).**
+  On macOS the null device's thread takes a time-constraint policy (10/2 ms, #427): at
+  the default QoS it went stale under load. When no audio
   device opens (or it is lost twice in a row) while a HardSID entry is ticked, flipSID
   opens a null audio device: the computer is silent, the player keeps its time and the
   unit plays on. The status bar says "No audio device" and the Output panel has Try
@@ -241,8 +244,8 @@ What happens, with the log's lines (all start with `sid out:`):
 | A socket's Test | Lets go of an open unit, opens it with that socket, the note, the silence, close; a ticked entry's unit is opened again | `test of ...: a tone on socket N`, `test passed (...)` |
 | No unit plugged in | Waits for it; opens it when it arrives | `not connected` |
 | A tune starts | The chips are reset while it loads; it plays 30 ms behind the emulation, with 100 ms queued | `tune N: 985248.611 Hz, SID 1 (6581) on socket 1`, `playing`, `scheduler ... -> playing` |
-| While it plays | A line every 5 s | `playing: 999718.4 device cycles/s over 25 s; queue 98 ms, drift ..., trim ...; writes ..., late 0, underruns 0, ...` |
-| Late writes, underruns, overflows, timeouts | A warning, once a second at most | `since the last such line: late writes +N (total), underruns +N (total), ...` |
+| While it plays | A line every 5 s | `playing: 999718.4 device cycles/s over 25 s; queue 98 ms, drift ..., trim ...; writes ..., late 0, underruns 0, ...; worst wake 1.1 ms late, clock 11.7 ms old` (the service thread's latest wake and the oldest the clock got: over 50 ms holds the unit) |
+| Late writes, underruns, overflows, timeouts | A warning, once a second at most | `since the last such line: late writes +N (total), underruns +N (total), ...; since the last playing line, worst wake N ms late, clock N ms old` |
 | Stop, a song end, the next tune | Silence (the gate bits, 40 ms, then the registers); a reset before the next start | `ready`, `scheduler playing -> held` (or `-> ended`) |
 | Pause | Abort and silence within about 15 ms; `$18` is left as it is | `ready`, `scheduler playing -> held` |
 | Resume | The registers are written back (control registers last) and the tune goes on. Sounding notes restart from their attack: the chip can't be put back into the middle of an envelope. A few late writes are normal here | `playing`, `scheduler held -> playing` |
@@ -497,8 +500,9 @@ too, past the point where it used to stop for good (16:22, #423); pause and play
 messages for a unit with no driver, with no USB bandwidth, or held by another program.
 
 **Not tried yet**: two units at once (#315, part 2: tests only); a playlist of many tunes in
-a row for an hour or more; unplugging or switching a unit off mid-tune on Windows; anything
-on macOS since #423 (the fix is in the shared code).
+a row for an hour or more; unplugging or switching a unit off mid-tune on Windows. macOS
+was tried again on 2026-11-11, under load and with a display's and a USB-C adapter's
+plugs (#427, #463; DESIGN §2.1), on an Intel MacBook Pro only (Apple silicon: #465).
 
 ### The run before the event
 

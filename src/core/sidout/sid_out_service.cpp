@@ -249,8 +249,10 @@ void SidOutService::run()
 {
     // As the player's render thread: a busy machine can keep a thread of normal priority
     // off the CPU for longer than the unit's queue lasts (100 ms). MMCSS only while the unit
-    // plays (platform/thread_priority.h says why); a first try here for the log.
-    platform::TimeCriticalThread priority;
+    // plays on Windows; macOS's time-constraint policy and Linux's real time are for the
+    // thread's life (platform/thread_priority.h says why). A first try here for the log.
+    // The deadline: a tick every 2 ms, which mostly waits for the USB transfers.
+    platform::TimeCriticalThread priority({.periodUs = 2'000, .computationUs = 500});
     priority.setMmcss(true);
     logInfo("sid out: service thread at %s while playing", priority.describe());
     priority.setMmcss(false);
@@ -368,7 +370,9 @@ void SidOutService::run()
         waitNs = std::clamp<std::int64_t>(waitNs, 0, serviceIdleWaitNs);
         priority.setMmcss(state_ == ServiceState::Playing);
         events = provider_->wait(waitNs);
-        if (const std::int64_t lateNs = now() - beforeNs - waitNs; lateNs >= hostStallNs) {
+        const std::int64_t lateNs = now() - beforeNs - waitNs;
+        worstWakeLateNs_ = std::max(worstWakeLateNs_, lateNs);
+        if (lateNs >= hostStallNs) {
             hostStalled(lateNs);
         }
     }
@@ -1251,6 +1255,7 @@ SidOutService::Trouble SidOutService::trouble() const
 void SidOutService::logHealth(std::int64_t nowNs)
 {
     const SchedulerStatus& status = scheduler_->status();
+    worstClockAgeNs_ = std::max(worstClockAgeNs_, status.clockAgeNs);
     if (status.epoch != 0 && status.epoch != loggedEpoch_) {
         loggedEpoch_ = status.epoch;
         logInfo("sid out: tune %u: %.3f Hz, %s", status.epoch,
@@ -1268,6 +1273,16 @@ void SidOutService::logHealth(std::int64_t nowNs)
     if (status.state != loggedScheduler_) {
         logInfo("sid out: scheduler %s -> %s%s", schedulerStateName(loggedScheduler_),
                 schedulerStateName(status.state), status.staleClock ? " (stale clock)" : "");
+        // What came while nothing played isn't the tune's; a stall that made a re-prime or a
+        // hold (a stale clock) still shows on the next line.
+        const auto idle = [](SchedulerState state) {
+            return state == SchedulerState::NoDevice || state == SchedulerState::Idle
+                   || state == SchedulerState::Ended;
+        };
+        if (idle(status.state) || idle(loggedScheduler_)) {
+            worstWakeLateNs_ = 0;
+            worstClockAgeNs_ = 0;
+        }
         loggedScheduler_ = status.state;
         healthLogNs_ = nowNs;
     }
@@ -1286,14 +1301,17 @@ void SidOutService::logHealth(std::int64_t nowNs)
             return static_cast<unsigned long long>(now - before);
         };
         logWarn("sid out: since the last such line: late writes +%llu (%llu), underruns +%llu "
-                "(%llu), backlog overflows +%llu, timeouts +%llu, stream records lost +%llu",
+                "(%llu), backlog overflows +%llu, timeouts +%llu, stream records lost +%llu; "
+                "since the last playing line, worst wake %.1f ms late, clock %.1f ms old",
                 delta(current.lateWrites, loggedTrouble_.lateWrites),
                 static_cast<unsigned long long>(current.lateWrites),
                 delta(current.underruns, loggedTrouble_.underruns),
                 static_cast<unsigned long long>(current.underruns),
                 delta(current.backlogOverflows, loggedTrouble_.backlogOverflows),
                 delta(current.timeouts, loggedTrouble_.timeouts),
-                delta(current.lostRecords, loggedTrouble_.lostRecords));
+                delta(current.lostRecords, loggedTrouble_.lostRecords),
+                static_cast<double>(worstWakeLateNs_) / 1e6,
+                static_cast<double>(worstClockAgeNs_) / 1e6);
         loggedTrouble_ = current;
         troubleLogNs_ = nowNs;
     }
@@ -1308,7 +1326,7 @@ void SidOutService::logHealth(std::int64_t nowNs)
         }
         logInfo("sid out: playing: %s; queue %.0f ms, drift %lld cycles, trim %lld; writes "
                 "%llu, late %llu, underruns %llu, busy %llu, timeouts %llu, aborts %llu, dropped "
-                "%llu, lost %llu",
+                "%llu, lost %llu; worst wake %.1f ms late, clock %.1f ms old",
                 rate, static_cast<double>(status.queuedCycles) * 1000.0 / scheduler_->config().deviceHz,
                 static_cast<long long>(status.driftCycles), static_cast<long long>(status.trimCycles),
                 static_cast<unsigned long long>(status.writesSent),
@@ -1318,7 +1336,11 @@ void SidOutService::logHealth(std::int64_t nowNs)
                 static_cast<unsigned long long>(status.timeouts),
                 static_cast<unsigned long long>(status.aborts),
                 static_cast<unsigned long long>(status.droppedRecords),
-                static_cast<unsigned long long>(stream_->lostRecords()));
+                static_cast<unsigned long long>(stream_->lostRecords()),
+                static_cast<double>(worstWakeLateNs_) / 1e6,
+                static_cast<double>(worstClockAgeNs_) / 1e6);
+        worstWakeLateNs_ = 0;
+        worstClockAgeNs_ = 0;
     }
 }
 

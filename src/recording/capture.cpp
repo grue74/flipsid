@@ -19,7 +19,9 @@
 namespace flipsid::recording {
 namespace {
 
-constexpr std::uint32_t maxChannels = 8;
+// Core Audio shows a multichannel interface as one device of all its inputs (a Scarlett
+// 8i6: 10), where WASAPI splits it into pairs.
+constexpr std::uint32_t maxChannels = 16;
 // The callback converts into this many frames at a time; a longer period goes in parts.
 constexpr std::uint32_t scratchFrames = 4096;
 // WASAPI delivers what it buffered before the start in a burst of callbacks (one period's
@@ -380,7 +382,7 @@ bool Capture::open(const CaptureParams& params)
     Impl& d = *impl_;
     d.error.clear();
     if (params.channels == 0 || params.channels > maxChannels) {
-        d.error = "1 to 8 channels";
+        d.error = "1 to 16 channels";
         return false;
     }
     if (params.sampleRate < 8000 || params.sampleRate > 384000) {

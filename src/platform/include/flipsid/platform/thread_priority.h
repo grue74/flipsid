@@ -7,7 +7,7 @@
 //
 //     void run()
 //     {
-//         platform::TimeCriticalThread priority;
+//         platform::TimeCriticalThread priority({.periodUs = 2000, .computationUs = 500});
 //         priority.setMmcss(true);   // a first try, to log what the thread can get
 //         logInfo("render thread at %s", priority.describe());
 //         priority.setMmcss(false);
@@ -19,7 +19,13 @@
 // rest of the system its share (SystemResponsiveness, 20 % by default). Only while it
 // plays, because a registered task has effects on the whole system: Windows may throttle
 // other network traffic (NetworkThrottlingIndex) and raise the timer resolution (the
-// task's Clock Rate). macOS: QoS user-interactive (a time-constraint policy is #427).
+// task's Clock Rate).
+// macOS (#427): a time-constraint policy with the thread's Deadline, for its life, no
+// privileges needed; QoS user-interactive if the kernel refuses it. QoS alone is still time
+// sharing: a display's plugs held the render thread off long enough for the HardSID's clock
+// to go stale (DESIGN §2.1). A thread that had the policy can't take a QoS again, so it
+// can't come and go with playback as MMCSS does; it acts on this thread alone, and ours
+// block while idle.
 // Linux (#200): SCHED_FIFO 10 when RLIMIT_RTPRIO allows 11, miniaudio's callback's (a
 // realtime or audio group),
 // else the lowest nice RLIMIT_NICE allows (down to -11), else the default; rtkit would
@@ -48,11 +54,19 @@ struct PriorityLimits {
 };
 PriorityLimits priorityLimits() noexcept;
 
+// How a thread uses the processor, for macOS's time-constraint policy: it wakes about every
+// period and computes for about computation of it. Ignored elsewhere.
+struct Deadline {
+    std::uint32_t periodUs = 0;
+    std::uint32_t computationUs = 0;
+};
+
 // What a thread runs at, read where it can't log: a fixed-size value, described later.
 struct ThreadSchedule {
-    enum class Kind : std::uint8_t { Unknown, Fifo, RoundRobin, Nice };
+    enum class Kind : std::uint8_t { Unknown, Fifo, RoundRobin, Nice, TimeConstraint };
     Kind kind = Kind::Unknown;
-    int value = 0; // the real-time priority, or the nice
+    int value = 0;         // the real-time priority, the nice, or the period in µs
+    int computationUs = 0; // TimeConstraint's
 };
 
 // For a thread flipSID doesn't create (miniaudio's callback thread, #200): on Linux, lowers
@@ -60,13 +74,19 @@ struct ThreadSchedule {
 // time already. A few system calls and nothing else (no allocation, lock or I/O), so an
 // audio callback may call it once. Unknown and untouched elsewhere.
 ThreadSchedule raiseTimeSharingThread() noexcept;
-// "SCHED_FIFO 11", "nice -11", "default priority".
+// The same for a thread flipSID doesn't create that has deadlines of its own (miniaudio's
+// null device's, the HardSID's clock when no audio device plays, #427): on macOS a
+// time-constraint policy, as TimeCriticalThread gives; raiseTimeSharingThread() elsewhere.
+// Never on Core Audio's IO thread, which is real time already, and Core Audio's.
+ThreadSchedule raiseDeadlineThread(Deadline deadline) noexcept;
+// "SCHED_FIFO 11", "nice -11", "time-constraint 10/2 ms", "default priority".
 void describe(const ThreadSchedule& schedule, char* out, std::size_t size) noexcept;
+
 
 // Make, use and destroy it on the thread it raises. One per thread.
 class TimeCriticalThread {
 public:
-    TimeCriticalThread() noexcept;
+    explicit TimeCriticalThread(Deadline deadline) noexcept;
     ~TimeCriticalThread();
     TimeCriticalThread(const TimeCriticalThread&) = delete;
     TimeCriticalThread& operator=(const TimeCriticalThread&) = delete;
@@ -78,7 +98,7 @@ public:
     bool mmcss() const noexcept { return mmcss_ != nullptr; }
 
     // For the log: "THREAD_PRIORITY_HIGHEST, MMCSS Pro Audio", "THREAD_PRIORITY_HIGHEST
-    // (MMCSS refused, error 1552)", "QoS user-interactive", "SCHED_FIFO 10", "nice -11
+    // (MMCSS refused, error 1552)", "time-constraint 2/0.5 ms", "SCHED_FIFO 10", "nice -11
     // (no RLIMIT_RTPRIO)", "default priority".
     const char* describe() const noexcept { return mmcss() ? withMmcss_ : without_; }
 

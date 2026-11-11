@@ -65,19 +65,30 @@ struct AudioOutput::Impl {
     explicit Impl(Backend kind) : backend(kind) {}
 
     // miniaudio's data callback: the audio thread. Everything it touches is the stage, and
-    // on Linux once per device its own priority.
+    // on Linux, and for the null device on macOS, once per device its own priority.
     static void onData(ma_device* device, void* output, const void* /*input*/, ma_uint32 frames)
     {
         Impl& self = *static_cast<Impl*>(device->pUserData);
-#if defined(__linux__)
-        // miniaudio's SCHED_FIFO falls back to the default where RLIMIT_RTPRIO forbids it;
-        // the thread then gets the nice our own threads get (#200). Its first callback is
-        // the only place we run on that thread, and then a few system calls, once.
+#if defined(__linux__) || defined(__APPLE__)
+        // Linux: miniaudio's SCHED_FIFO falls back to the default where RLIMIT_RTPRIO forbids
+        // it; the thread then gets the nice our own threads get (#200). macOS: the null
+        // device's thread is miniaudio's, at the default QoS, and keeps the clock the HardSID
+        // follows; under real-time load it went stale (#427). It sleeps 10 ms between
+        // periods. Core Audio's IO thread is real time already. Its first callback is the
+        // only place we run on that thread, and then a few system calls, once.
         if (!self.callbackRaised.load(std::memory_order_relaxed)) {
             self.callbackRaised.store(true, std::memory_order_relaxed);
+#if defined(__APPLE__)
+            if (device->pContext->backend == ma_backend_null) {
+                self.callbackSchedule = platform::raiseDeadlineThread({.periodUs = 10'000, .computationUs = 2'000});
+                self.callbackScheduled.store(true, std::memory_order_release);
+                self.post(Event::CallbackThread, false);
+            }
+#else
             self.callbackSchedule = platform::raiseTimeSharingThread();
             self.callbackScheduled.store(true, std::memory_order_release);
             self.post(Event::CallbackThread, false);
+#endif
         }
 #endif
         self.stage.process(static_cast<float*>(output), frames);
@@ -231,8 +242,8 @@ struct AudioOutput::Impl {
     std::atomic<std::uint32_t> pendingEvents{0};
     std::function<void()> wake;
 
-    // The callback thread's raise (#200): only that thread writes callbackSchedule, before
-    // callbackScheduled; both are reset while no device runs.
+    // The callback thread's raise (#200; the null device on macOS, #427): only that thread
+    // writes callbackSchedule, before callbackScheduled; both are reset while no device runs.
     std::atomic<bool> callbackRaised{false};
     std::atomic<bool> callbackScheduled{false};
     platform::ThreadSchedule callbackSchedule;
