@@ -467,16 +467,26 @@ raised a little.
   | the same | timer, QoS threads | clean: worst wake 1.4 ms | 0 underruns |
   | the same | timer + time-constraint (3 takes) | clean: worst wake 1.1–1.3 ms | 0 underruns |
   | 4 or 8 real-time (time-constraint 10/5 ms) loops | new (8 also without time-constraint) | clean (worst wake 34 ms once, not heard) | 0 underruns |
-  | 12 real-time loops | timer + null device's policy, QoS threads | one stale clock a take (about 1 s old), gaps to 67 ms | one underrun a take |
-  | the same | new | the service woke 0.7–1.0 s late as they started, one burst lost | – |
-  | 16 real-time loops (one per logical CPU) | before the null device's policy | 1–2 stale clocks (up to 263 ms old) | one underrun |
-  | the same | new | the service woke 0.9–1.0 s late as they started, one burst lost | 0 underruns |
+  | 12 real-time loops | timer + null device's policy, QoS threads | one stale clock a take (about 1 s old)\* | one underrun a take |
+  | the same | new | the service woke 0.7–1.0 s late as they started\* | – |
+  | 16 real-time loops (one per logical CPU) | before the null device's policy | 1–2 stale clocks (up to 263 ms old)\* | one underrun |
+  | the same | new | the service woke 0.9–1.0 s late as they started\* | 0 underruns |
   | a USB-C monitor, 27 plugs in 3 min | new | clean: worst wake 12 ms | – |
   | the same, 8 plugs in 60 s | timer + null device's policy, QoS threads | 3 stale clocks (93 ms old) | – |
   | the same, 10 plugs in 60 s | old | clean | – |
   | the USB-C AV Multiport Adapter (HDMI, a mouse on it), plugged 3 times in 60 s, *Robocop 3 remake* | old | 8 stale clocks, 455 late writes, an underrun: heard as skips | 3 underruns |
   | the same, 3 plugs (8 display attaches) | new | clean: worst wake 10.6 ms, and by ear | 0 underruns |
 
+  - \* From the log only: under 12 or more real-time loops the recording itself lost
+    2.5–3.8 % of its frames (`sid_record`: -25,000 to -38,000 ppm, `FAILED`), since the
+    Scarlett's input on Core Audio starved too. Gaps and lost bursts read from those takes
+    meant nothing and are left out. Up to 8 the captures passed.
+  - **The emulated sound recorded** (#466, 2026-11-11, no display plugs yet): flipSID on
+    the Scarlett at volume 0.1, recorded from its loopback inputs 9/10, `timing_click.sid`,
+    20 s a take, the load started 3 s in, with `tools/load_test`. 32 busy loops at default
+    or user-interactive QoS, 64 at user-interactive, and 4 or 8 real-time loops: clean, 0
+    underruns, every burst on time. 12 real-time loops: one underrun (70 ms of silence);
+    16: 0 underruns. The recordings of those two failed as above.
   - The cause was the run loop's timeout, not the thread's priority: with the policy and
     the old wait the stalls were the same, and a probe in the wait found
     `CFRunLoopRunInMode(…, 0.002)` returning after 172 ms.
@@ -499,7 +509,7 @@ raised a little.
     `sid_analysis.py gaps`; the takes above used early copies of them.
   - Not tried: these tests on Apple silicon (the M2 Mac mini of the 4U's bring-up; an
     audio workgroup would matter more there, for its P-cores; #465), the emulated sound
-    under load recorded through the Scarlett's loopback (#466), a battery's power cost,
+    under load with a display's plugs (#466, the rest), a battery's power cost,
     and an old 4-core Mac.
 - Where the raised priority isn't enough (real-time loads, or Linux without the limits
   set up), a workaround: start the emulators with lower priority (`nice -n 10` on macOS

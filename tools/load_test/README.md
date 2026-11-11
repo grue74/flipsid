@@ -25,7 +25,9 @@ load did little (#463).
 | `realtime` | time-constraint 10/5 ms, never blocking | SCHED_FIFO 10 (needs `RLIMIT_RTPRIO`) | REALTIME class (admin; else Windows gives HIGH) |
 
 It prints what its threads got. Real-time loads on every core starve the kernel's own
-threads, which no priority beats; half the cores is the useful test.
+threads, which no priority beats; half the cores is the useful test. On the Intel
+MacBook Pro 12 or more real-time threads (of 16) starved the recording too: `sid_record`
+said `FAILED` (frames lost, tens of thousands of ppm off), and only the log counted.
 
 ## take.sh (macOS, Linux)
 

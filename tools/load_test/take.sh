@@ -78,12 +78,20 @@ if [ $# -gt 0 ]; then
 fi
 wait "$player"
 status=$?
-[ -n "$load" ] && kill "$load" 2> /dev/null
+if [ -n "$load" ] && ! kill "$load" 2> /dev/null; then
+    # It should still be running: one that ended early (a bad argument) wasn't a load.
+    echo "WARNING: the load ended before the take did:"
+    sed 's/^/  /' "$out/load.txt"
+fi
 wait "$capture"
 cp "$prefs/logs/flipsid.log" "$out/flipsid.log" 2> /dev/null
 
 echo "== $out: $output, $(basename "$tune"), started $started, load: ${*:-none}; flipSID exit $status"
 grep -E "^Captured|frames/s|^Result" "$out/capture.txt"
+if grep -q "^Result: FAILED" "$out/capture.txt"; then
+    # The load starved the capture too: what the gaps say isn't the player's.
+    echo "WARNING: the recording failed (see capture.txt): only the log below counts"
+fi
 "$python" "$root/tools/sid_analysis/sid_analysis.py" gaps "$out/take.wav" --channel "$channel" \
     > "$out/gaps.json" 2>&1 && "$python" - "$out/gaps.json" <<'EOF'
 import json, sys
