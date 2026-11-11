@@ -486,7 +486,12 @@ raised a little.
     20 s a take, the load started 3 s in, with `tools/load_test`. 32 busy loops at default
     or user-interactive QoS, 64 at user-interactive, and 4 or 8 real-time loops: clean, 0
     underruns, every burst on time. 12 real-time loops: one underrun (70 ms of silence);
-    16: 0 underruns. The recordings of those two failed as above.
+    16: 0 underruns. The recordings of those two failed as above. With the USB-C AV
+    Multiport Adapter (HDMI, a mouse) plugged in and out during 60 s of *Robocop 3 remake*:
+    clean by ear and log (0 underruns, the recording passed), with the Scarlett chosen by
+    name (9 display attaches) and following the system default (11): the default stayed on
+    the Scarlett, so nothing rerouted (whether this monitor offers HDMI audio at all is
+    unverified).
   - The cause was the run loop's timeout, not the thread's priority: with the policy and
     the old wait the stalls were the same, and a probe in the wait found
     `CFRunLoopRunInMode(…, 0.002)` returning after 172 ms.
@@ -509,7 +514,7 @@ raised a little.
     `sid_analysis.py gaps`; the takes above used early copies of them.
   - Not tried: these tests on Apple silicon (the M2 Mac mini of the 4U's bring-up; an
     audio workgroup would matter more there, for its P-cores; #465), the emulated sound
-    under load with a display's plugs (#466, the rest), a battery's power cost,
+    under load on the M2 (#465), a battery's power cost,
     and an old 4-core Mac.
 - Where the raised priority isn't enough (real-time loads, or Linux without the limits
   set up), a workaround: start the emulators with lower priority (`nice -n 10` on macOS
