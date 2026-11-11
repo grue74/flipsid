@@ -491,7 +491,9 @@ raised a little.
     clean by ear and log (0 underruns, the recording passed), with the Scarlett chosen by
     name (9 display attaches) and following the system default (11): the default stayed on
     the Scarlett, so nothing rerouted (whether this monitor offers HDMI audio at all is
-    unverified).
+    unverified). "System default" keeps following macOS, even if it picks a display's
+    audio (user decision, 2026-11-11: macOS's choice works well enough). Who wants the
+    interface picks it by name, which stays put.
   - The cause was the run loop's timeout, not the thread's priority: with the policy and
     the old wait the stalls were the same, and a probe in the wait found
     `CFRunLoopRunInMode(…, 0.002)` returning after 172 ms.
