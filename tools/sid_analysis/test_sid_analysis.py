@@ -111,6 +111,32 @@ class ClickTest(unittest.TestCase):
         self.assertEqual(sa.analyse_click(x, RATE)["missing"], 1)
 
 
+class GapsTest(unittest.TestCase):
+    def test_a_steady_take_has_no_irregular_gap(self):
+        r = sa.analyse_gaps(click_signal(20.0), RATE)
+        self.assertEqual(r["irregular"], [])
+        self.assertLess(r["maxGapErrorMs"], 0.1)
+
+    def test_a_stall_shows_as_one_late_gap(self):
+        period = sa.CLICK_PERIOD_FRAMES / sa.PAL_FRAME_HZ
+        x = click_signal(20.0)
+        # Everything from the 6th burst on comes 40 ms late, as after a stall.
+        i = int((0.4 + 5.5 * period) * RATE)
+        shift = int(0.040 * RATE)
+        x = np.concatenate([x[:i], np.zeros(shift), x[i:-shift]])
+        r = sa.analyse_gaps(x, RATE)
+        self.assertEqual(len(r["irregular"]), 1)
+        self.assertAlmostEqual(r["irregular"][0]["errorMs"], 40.0, delta=0.5)
+
+    def test_a_lost_burst_is_a_gap_of_two_periods(self):
+        period = sa.CLICK_PERIOD_FRAMES / sa.PAL_FRAME_HZ
+        x = click_signal(20.0)
+        i = int((0.4 + 5 * period) * RATE)
+        x[i - 100:i + int(0.03 * RATE)] = 0.0
+        r = sa.analyse_gaps(x, RATE)
+        self.assertEqual([g["periods"] for g in r["irregular"]], [2])
+
+
 class PairTest(unittest.TestCase):
     def test_offset_drift_and_level(self):
         a = np.concatenate([np.zeros(RATE), music_signal(60.0)])

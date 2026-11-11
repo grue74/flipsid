@@ -9,6 +9,7 @@ python tools/sid_analysis/sid_analysis.py session RECORDINGS_DIR [--reference c6
 python tools/sid_analysis/sid_analysis.py pair A.wav B.wav [--png diff.png]
 python tools/sid_analysis/sid_analysis.py scale TAKE.wav
 python tools/sid_analysis/sid_analysis.py click TAKE.wav
+python tools/sid_analysis/sid_analysis.py gaps TAKE.wav [--tolerance-ms 5]
 python -m unittest discover tools/sid_analysis
 ```
 
@@ -25,6 +26,9 @@ python -m unittest discover tools/sid_analysis
   register asks for at PAL, in cents, and the 440 Hz marker's.
 - **click** (`tools/test_tunes/timing_click.sid`): the player's frame clock against the
   recording's, in ppm, from the bursts' onsets, with their jitter and any missing burst.
+- **gaps** (the same tune, for takes under load, `tools/load_test`): every burst spacing
+  more than the tolerance off its period. A stall is one late gap, which the clock fit of
+  `click` would spread over the take.
 
 How exact (2026-10-29, `flipsid-render`, 48 kHz): reSID and Lankila read +0.002 cents
 and within 1 ppm of PAL, with 0.7 µs jitter between bursts; on synthetic signals, a

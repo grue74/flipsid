@@ -285,6 +285,37 @@ def analyse_click(x, rate):
     }
 
 
+def analyse_gaps(x, rate, tolerance_ms=5.0):
+    """Each burst's spacing against the period (timing_click.sid), for takes under load: a
+    stall shows as one gap off by its length, which the clock fit spreads out. The init's
+    click before the first burst is left out, as in analyse_click; a click at the end (the
+    player's silence when it quits) shows as a short last gap."""
+    times = burst_onsets(x, rate)
+    period = CLICK_PERIOD_FRAMES / PAL_FRAME_HZ
+    gaps = np.diff(times)
+    regular = np.abs(gaps / period - np.round(gaps / period)) < 0.05
+    first = int(np.argmax(regular)) if np.any(regular) else len(times)
+    times = times[first:]
+    if len(times) < 2:
+        raise ValueError("fewer than 2 bursts")
+    gaps = np.diff(times)
+    periods = np.maximum(1, np.round(gaps / period))
+    errors = gaps - periods * period
+    irregular = [
+        {"at": float(times[i]), "gapSeconds": float(gaps[i]), "periods": int(periods[i]),
+         "errorMs": float(errors[i] * 1000.0)}
+        for i in range(len(gaps))
+        if abs(errors[i]) * 1000.0 > tolerance_ms or periods[i] != 1
+    ]
+    return {
+        "bursts": int(len(times)),
+        "spanSeconds": float(times[-1] - times[0]),
+        "maxGapErrorMs": float(np.max(np.abs(errors)) * 1000.0),
+        "toleranceMs": tolerance_ms,
+        "irregular": irregular,
+    }
+
+
 def level(x):
     return {"peakDbfs": dbfs(float(np.max(np.abs(x)))), "rmsDbfs": dbfs(float(np.sqrt(np.mean(x ** 2))))}
 
@@ -550,10 +581,12 @@ def main(argv=None):
     p.add_argument("b")
     p.add_argument("--channel", type=int)
     p.add_argument("--png")
-    for name in ("scale", "click"):
+    for name in ("scale", "click", "gaps"):
         p = sub.add_parser(name)
         p.add_argument("file")
         p.add_argument("--channel", type=int)
+        if name == "gaps":
+            p.add_argument("--tolerance-ms", type=float, default=5.0)
     args = parser.parse_args(argv)
 
     if args.command == "session":
@@ -576,7 +609,10 @@ def main(argv=None):
         return 0
     rate, x = read_wav(args.file)
     mono = pick_channel(x, args.channel)
-    result = analyse_scale(mono, rate) if args.command == "scale" else analyse_click(mono, rate)
+    if args.command == "gaps":
+        result = analyse_gaps(mono, rate, args.tolerance_ms)
+    else:
+        result = analyse_scale(mono, rate) if args.command == "scale" else analyse_click(mono, rate)
     print(json.dumps(result, indent=2))
     return 0
 

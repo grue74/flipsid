@@ -495,6 +495,8 @@ raised a little.
   - Under the debug build plus an HVSC scan, the emulated sound underran 244 times under
     32 default-QoS loops; built with -O2 and without HVSC, 0. Test with an optimised
     build.
+  - The tools are in `tools/load_test` since (`load_spin`, `take.sh`, its README) and
+    `sid_analysis.py gaps`; the takes above used early copies of them.
   - Not tried: these tests on Apple silicon (the M2 Mac mini of the 4U's bring-up; an
     audio workgroup would matter more there, for its P-cores; #465), the emulated sound
     under load recorded through the Scarlett's loopback (#466), a battery's power cost,
