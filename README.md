@@ -89,7 +89,8 @@ Thank you.
 
 **Testing and ideas**
 
-- **Grue** and **Zamdee**, for testing flipSID and for their feedback and suggestions.
+- **Grue**, **Zamdee** and **Ziili**, for testing flipSID and for their feedback and
+  suggestions.
 
 **The music**
 
