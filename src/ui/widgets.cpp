@@ -844,6 +844,40 @@ const char* commandKeyName()
     return ImGui::GetIO().ConfigMacOSXBehaviors ? "Cmd" : "Ctrl";
 }
 
+void claimListKeys(bool altToo)
+{
+    constexpr ImGuiKey keys[] = {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_PageUp,
+                                 ImGuiKey_PageDown, ImGuiKey_Home,    ImGuiKey_End};
+    constexpr ImGuiKeyChord mods[] = {ImGuiMod_Ctrl, ImGuiMod_Super, ImGuiMod_Ctrl | ImGuiMod_Shift,
+                                      ImGuiMod_Super | ImGuiMod_Shift, ImGuiMod_Alt};
+    for (const ImGuiKeyChord mod : mods) {
+        if (mod == ImGuiMod_Alt && !altToo) {
+            continue;
+        }
+        for (const ImGuiKey key : keys) {
+            ImGui::Shortcut(mod | key, ImGuiInputFlags_Repeat); // a route and an owner: nothing to do
+        }
+    }
+    // Left and Right with the modifiers the player doesn't use (ImGuiMod_Ctrl is Cmd on
+    // macOS, Super the Ctrl key there; Shift+Left/Right seeks and Cmd/Ctrl+Left/Right
+    // steps, both global routes a focused no-op would take).
+    constexpr ImGuiKey sideKeys[] = {ImGuiKey_LeftArrow, ImGuiKey_RightArrow};
+    constexpr ImGuiKeyChord sideMods[] = {ImGuiMod_Super, ImGuiMod_Super | ImGuiMod_Shift, ImGuiMod_Ctrl | ImGuiMod_Shift};
+    for (const ImGuiKey key : sideKeys) {
+        for (const ImGuiKeyChord mod : sideMods) {
+            ImGui::Shortcut(mod | key, ImGuiInputFlags_Repeat);
+        }
+        if (altToo) {
+            ImGui::Shortcut(ImGuiMod_Alt | key, ImGuiInputFlags_Repeat);
+        }
+    }
+    // And whatever else got through (Ctrl+Alt+…): the list draws its own selection, so
+    // ImGui's navigation rectangle is never shown while the list has the keyboard.
+    if (ImGui::GetCurrentContext()->NavCursorVisible) {
+        ImGui::SetNavCursorVisible(false);
+    }
+}
+
 const char* shortcutLabel(char key)
 {
     static char label[16];

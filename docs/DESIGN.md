@@ -4352,7 +4352,14 @@ Keys **[PROPOSED]**:
   keep Tab for their fields. The app owns
   the Tab key for it, since ImGui's navigation reads Shift+Tab from the key alone.
 - The single keys take over from ImGui's keyboard navigation (Up/Down still navigate)
-  and are ignored while text is typed. Without a tune only F and L work; Esc does nothing while a popup or drag is active, or when already stopped.
+  and are ignored while text is typed. The lists (Browser, Search, the playlist) claim
+  Up/Down, Page Up/Down, Home and End with Cmd/Ctrl, the other Ctrl and Shift with those
+  too (and Alt where they don't use it), and Left and Right with the modifiers the
+  player's shortcuts don't take, with nothing to do (`widgets::claimListKeys()`): ImGui's
+  navigation reads the arrows whatever the modifiers and moved its own cursor rectangle
+  among the rows on Ctrl+arrows (user report 2026-11-12; on macOS the Ctrl key is
+  ImGuiMod_Super, Cmd being ImGuiMod_Ctrl). Any combination still unclaimed only moves
+  that cursor unseen: it's hidden (`SetNavCursorVisible(false)`) while a list has the keys. Without a tune only F and L work; Esc does nothing while a popup or drag is active, or when already stopped.
 - **Browser keys**: arrows, Page Up/Down and Home/End move; Left and Right close and open
   folders instead of changing subtunes (elsewhere they still change subtunes;
   Shift+arrows and Space are unchanged); Enter plays; Down or Enter in the filter box

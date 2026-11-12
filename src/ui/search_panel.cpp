@@ -817,6 +817,7 @@ void SearchPanel::handleTableKeys(SelectionModel& selection, SearchCommands& com
     // Routed to this panel while it or its table has the focus; owning the keys keeps
     // ImGui's own keyboard navigation from moving between the rows as well.
     constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
+    widgets::claimListKeys(true);
     const auto page = static_cast<std::ptrdiff_t>(pageRows_);
     const auto all = static_cast<std::ptrdiff_t>(shown_ ? shown_->hits.size() : 0);
     if (ImGui::Shortcut(ImGuiKey_DownArrow, repeat)) {

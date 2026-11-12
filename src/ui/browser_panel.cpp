@@ -1446,6 +1446,7 @@ void BrowserPanel::handleKeys(SelectionModel& selection, Commands& commands)
     // ImGui's navigation and the player's Left/Right (main_window.cpp), and nobody's
     // otherwise.
     constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
+    widgets::claimListKeys(true);
     const bool up = ImGui::Shortcut(ImGuiKey_UpArrow, repeat);
     const bool down = ImGui::Shortcut(ImGuiKey_DownArrow, repeat);
     const bool left = ImGui::Shortcut(ImGuiKey_LeftArrow, repeat);

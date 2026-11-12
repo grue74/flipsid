@@ -14,6 +14,7 @@ What changed in each flipSID release. The release packages carry this file as
   moves along with the music. Settings ▸ Playback ▸ Playlists turns it off.
 - **Cmd/Ctrl+Left and Right** do what the top bar's Previous and Next do: the previous
   or next song of the playlist while it plays, else the subtune.
+- Ctrl+arrows in a list no longer move a second cursor of their own.
 - **HardSID on a busy Mac, and when a display is plugged in**: playback on a HardSID no
   longer skips while other programs keep the processor busy, or when a display or a
   USB-C adapter is connected or disconnected. The wait between the player's writes to the

@@ -614,6 +614,7 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
         {ImGuiKey_PageDown, page}, {ImGuiKey_Home, -size}, {ImGuiKey_End, size},
     };
     constexpr ImGuiInputFlags repeat = ImGuiInputFlags_Repeat;
+    widgets::claimListKeys(false); // Alt moves the rows
     std::ptrdiff_t step = 0;
     bool extend = false; // Shift: the selection grows (or shrinks) from where it started
     bool move = false;   // Alt (Option): the selected rows move

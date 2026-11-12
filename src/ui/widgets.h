@@ -183,6 +183,15 @@ const char* shortcutLabel(char key);
 // "Cmd" on macOS, "Ctrl" elsewhere: the modifier ImGui's Ctrl shortcuts and Ctrl+click use.
 const char* commandKeyName();
 
+// A list that moves its own cursor with the arrows, Page Up/Down, Home and End calls this
+// where it reads them: it claims them with Cmd/Ctrl, the other Ctrl, Shift with those, and
+// Alt too unless the list uses Alt itself, so that ImGui's keyboard navigation doesn't
+// move its own cursor among the rows on a modifier the list doesn't use (user report
+// 2026-11-12: "a strange different kind of cursor" on Ctrl+arrows); Left and Right with
+// the modifiers the player's own shortcuts don't take. Any other combination that gets
+// through only moves navigation's cursor unseen: it's hidden while a list has the keys.
+void claimListKeys(bool altToo);
+
 // The theme's colour for errors.
 ImVec4 errorColor();
 
