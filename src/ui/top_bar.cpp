@@ -169,8 +169,10 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
         // Playing the playlist, they step through it; the subtunes stay Left and Right's.
         const bool inPlaylist = library.playingList == PlayList::Playlist;
         place(transportSize, 0.0f, buttonRow);
-        if (widgets::iconButton("##previous", Icon::Previous, transportSize,
-                                inPlaylist ? "Previous in the playlist" : "Previous subtune (Left)")) {
+        char tip[48];
+        std::snprintf(tip, sizeof(tip), inPlaylist ? "Previous in the playlist (%s+Left)" : "Previous subtune (Left, %s+Left)",
+                      widgets::commandKeyName());
+        if (widgets::iconButton("##previous", Icon::Previous, transportSize, tip)) {
             (inPlaylist ? commands.previousEntry : commands.previousSubtune) = true;
         }
         const bool playing = player.state == PlayState::Playing;
@@ -206,8 +208,9 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
             commands.stop = true;
         }
         place(transportSize, tight, buttonRow);
-        if (widgets::iconButton("##next", Icon::Next, transportSize,
-                                inPlaylist ? "Next in the playlist" : "Next subtune (Right)")) {
+        std::snprintf(tip, sizeof(tip), inPlaylist ? "Next in the playlist (%s+Right)" : "Next subtune (Right, %s+Right)",
+                      widgets::commandKeyName());
+        if (widgets::iconButton("##next", Icon::Next, transportSize, tip)) {
             (inPlaylist ? commands.nextEntry : commands.nextSubtune) = true;
         }
         ImGui::EndDisabled();

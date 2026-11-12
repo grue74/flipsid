@@ -415,6 +415,13 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         }
         ImGui::SetItemTooltip("Files and folders dropped on the window go to the end of the "
                               "playlist; this plays the first of them too.");
+        if (ImGui::Checkbox("Playlist follows playback", &changed.playlistFollowsPlayback)) {
+            any |= changed.playlistFollowsPlayback != settings.playlistFollowsPlayback;
+        }
+        ImGui::SetItemTooltip("When the playlist goes on to another song (on its own, or with Next or "
+                              "Previous), it scrolls so the song is in the middle of the list. Not "
+                              "while you're using the list; a few seconds after. Another playlist's "
+                              "tab stays in front, and that one scrolls when you come back to it.");
         if (ImGui::Button("Restore Stock Playlists")) {
             edits.restorePlaylists = true;
         }

@@ -572,6 +572,7 @@ void PlaylistPanel::selectEntry(std::size_t row, SelectionModel& selection)
 
 void PlaylistPanel::clickRow(std::size_t row, SelectionModel& selection)
 {
+    noteInput();
     const ImGuiIO& io = ImGui::GetIO();
     if (io.KeyShift && anchor_) {
         // A range from the anchor, in place of the selection (Cmd/Ctrl too: added to it);
@@ -629,6 +630,7 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     }
 
     if (step != 0 && move) {
+        noteInput();
         // Filtered, a move would pass rows that aren't shown, unseen.
         if (selected_.empty() || filtering()) {
             return;
@@ -670,18 +672,23 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
         }
         selectRow(row, selection);
         scrollToCursor_ = true;
+        noteInput();
         return;
     }
     // Cmd/Ctrl+A: every row shown.
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_A)) {
         selectAllEntries();
+        noteInput();
         return;
     }
     const bool enter = ImGui::Shortcut(ImGuiKey_Enter) || ImGui::Shortcut(ImGuiKey_KeypadEnter);
     const bool remove = ImGui::Shortcut(ImGuiKey_Delete) || ImGui::Shortcut(ImGuiKey_Backspace);
     if (enter && cursor_) {
+        noteInput();
+        playedByUser_ = EntryRef{active_, *cursor_};
         commands.playEntry = Commands::EntryRef{active_, *cursor_};
     } else if (remove && !selected_.empty()) {
+        noteInput();
         removeRows(selectedRows(), commands);
     }
 }
@@ -845,6 +852,72 @@ void PlaylistPanel::closePlaylist(std::string_view id)
     }
 }
 
+namespace {
+// Used this recently, the list isn't scrolled by Playlist Follows Playback when a tune
+// ends on its own (#467, user decision 2026-11-12: a few seconds): someone scrolling or
+// arrowing through it isn't yanked back to the playing row. Next and Previous scroll
+// anyway: the user asked for the entry.
+constexpr double followDelay = 3.0;
+} // namespace
+
+void PlaylistPanel::noteInput()
+{
+    lastInput_ = ImGui::GetTime();
+}
+
+void PlaylistPanel::followPlaying(const LibraryView& library, SelectionModel& selection)
+{
+    std::optional<EntryRef> playing;
+    if (library.playingList == PlayList::Playlist && library.playingEntry && marksPlaying(*player_)) {
+        playing = EntryRef{library.playingPlaylist, *library.playingEntry};
+    }
+    const bool stepped = library.entrySteps != lastEntrySteps_; // Next or Previous
+    lastEntrySteps_ = library.entrySteps;
+    if (playing != lastPlaying_) {
+        const std::optional<EntryRef> was = lastPlaying_;
+        lastPlaying_ = playing;
+        const bool busy = playing && playing->playlist == active_ && ImGui::GetTime() - lastInput_ < followDelay;
+        if (!playing) {
+            follow_.reset(); // stopped
+        } else if (playedByUser_ == playing) {
+            // Double-clicked, Enter or Play here: the user sees it already (and a centring
+            // would move the list under the mouse).
+            follow_.reset();
+        } else if (library.playlistFollowsPlayback && (stepped || !busy)) {
+            follow_ = playing;
+        }
+        playedByUser_.reset();
+        // The cursor moves along only when it sat on the entry that played, alone: right
+        // after a double-click it keeps up with the music; one put elsewhere stays.
+        if (library.playlistFollowsPlayback && was && playing && was->playlist == playing->playlist) {
+            if (was->playlist == active_) {
+                if (cursor_ == was->row && selected_ == std::set<std::size_t>{was->row} && playlist_ &&
+                    playing->row < playlist_->entries.size()) {
+                    selected_ = {playing->row};
+                    anchor_ = playing->row;
+                    selectRow(playing->row, selection);
+                }
+            } else if (const auto it = stash_.find(was->playlist); it != stash_.end()) {
+                TabState& state = it->second;
+                if (state.cursor == was->row && state.selected == std::set<std::size_t>{was->row}) {
+                    state.selected = {playing->row};
+                    state.anchor = state.cursor = playing->row;
+                }
+            }
+        }
+    }
+    if (!follow_ || follow_->playlist != active_) {
+        return; // nothing to do, or its tab isn't in front: it scrolls when it comes
+    }
+    if (!playlist_ || follow_->row >= playlist_->entries.size() ||
+        !std::ranges::binary_search(shown_, follow_->row)) {
+        follow_.reset(); // gone, or the filter hides it: the user's filter stays
+        return;
+    }
+    scrollToRow_ = follow_->row;
+    follow_.reset();
+}
+
 void PlaylistPanel::showTab(const std::string& id)
 {
     if (id == shownId_) {
@@ -862,6 +935,7 @@ void PlaylistPanel::showTab(const std::string& id)
     selectAfterChange_.reset();
     shownFor_.reset(); // the shown rows are made again for it
     shownId_ = id;
+    ownScrollFrames_ = 2; // its table's own scroll, not a scroll of the user's
 }
 
 // The asks only note what's asked: they come between frames too (from the Browser, a
@@ -1055,6 +1129,7 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
         ImGui::Separator();
     }
     if (ImGui::MenuItem("Play", "Enter", false, !file.empty())) {
+        playedByUser_ = EntryRef{active_, row};
         commands.playEntry = Commands::EntryRef{active_, row};
     }
     if (many) {
@@ -1618,6 +1693,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::GetIO().WantTextInput) {
         handleKeys(selection, commands);
     }
+    followPlaying(library, selection);
 
     const auto& entries = playlist_->entries;
     const LibraryIndex* index = library.index.get();
@@ -1657,6 +1733,22 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         // table under its own id keeps its own scroll.
         ImGui::PushID(active_.c_str());
         if (ImGui::BeginTable("entries", 6, flags, size)) {
+            {
+                // The list in use (#467): a scroll that isn't ours (the wheel, the
+                // scrollbar, a touchpad), the wheel at an end, a button held over it.
+                const float scrollY = ImGui::GetScrollY();
+                if (ownScrollFrames_ > 0) {
+                    --ownScrollFrames_;
+                } else if (scrollY != lastScrollY_) {
+                    noteInput();
+                }
+                lastScrollY_ = scrollY;
+                const ImGuiIO& io = ImGui::GetIO();
+                if (ImGui::IsWindowHovered() && (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f ||
+                                                 ImGui::IsAnyMouseDown())) {
+                    noteInput();
+                }
+            }
             if (focusList_) {
                 // The table's own scrolling window, where the keys are handled.
                 ImGui::SetWindowFocus();
@@ -1699,6 +1791,9 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
             if (scrollToCursor_ && cursor_) {
                 clipper.IncludeItemByIndex(static_cast<int>(shownPosition(*cursor_)));
             }
+            if (scrollToRow_) {
+                clipper.IncludeItemByIndex(static_cast<int>(shownPosition(*scrollToRow_)));
+            }
             while (clipper.Step()) {
                 for (int position = clipper.DisplayStart; position < clipper.DisplayEnd; ++position) {
                     const std::size_t row = shown_[static_cast<std::size_t>(position)];
@@ -1728,6 +1823,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     if (ImGui::Selectable("##row", selected_.contains(row), rowFlags)) {
                         clickRow(row, selection);
                         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                            playedByUser_ = EntryRef{active_, row};
                             commands.playEntry = Commands::EntryRef{active_, row};
                         }
                     }
@@ -1774,6 +1870,17 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
                     if (scrollToCursor_ && cursor_ == row) {
                         ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
                         scrollToCursor_ = false;
+                        ownScrollFrames_ = 2;
+                    }
+                    if (scrollToRow_ == row) {
+                        // The playing entry, centred (#467), also one at an edge. On the
+                        // frame its tab comes to the front the table's size is last
+                        // time's: once more on the next.
+                        ImGui::ScrollToItem(ImGuiScrollFlags_AlwaysCenterY);
+                        if (!ImGui::IsWindowAppearing()) {
+                            scrollToRow_.reset();
+                        }
+                        ownScrollFrames_ = 2;
                     }
                     ImGui::SameLine(0.0f, 0.0f);
                     // The colour marker (#368) shares the play mark's gutter: a dot, or

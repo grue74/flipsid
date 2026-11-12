@@ -768,6 +768,15 @@ void MainWindow::handleShortcuts(const PlayerSnapshot& player, const LibraryView
     if (ImGui::Shortcut(ImGuiKey_RightArrow, arrows) && loaded) {
         commands.nextSubtune = true;
     }
+    // Cmd/Ctrl+Left and Right: what the top bar's Previous and Next do (user request
+    // 2026-11-12): the playlist's entries while it plays, else the subtunes.
+    const bool inPlaylist = library.playingList == PlayList::Playlist;
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_LeftArrow, keys) && loaded) {
+        (inPlaylist ? commands.previousEntry : commands.previousSubtune) = true;
+    }
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_RightArrow, keys) && loaded) {
+        (inPlaylist ? commands.nextEntry : commands.nextSubtune) = true;
+    }
     // Held down, these repeat: the player drops the seeks it hasn't started yet.
     // Nor seek.
     const bool canSeek = loaded && !externalPlayback_;

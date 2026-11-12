@@ -638,6 +638,9 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.boolean("browserFollowsPlayback")) {
         s.browserFollowsPlayback = *value;
     }
+    if (const auto value = ui.boolean("playlistFollowsPlayback")) {
+        s.playlistFollowsPlayback = *value;
+    }
     if (const auto value = ui.boolean("showBanner")) {
         s.showBanner = *value;
     }
@@ -816,6 +819,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     ui.boolean("markCovers", s.markCovers);
     ui.boolean("browserFollowsSearch", s.browserFollowsSearch);
     ui.boolean("browserFollowsPlayback", s.browserFollowsPlayback);
+    ui.boolean("playlistFollowsPlayback", s.playlistFollowsPlayback);
     ui.boolean("showBanner", s.showBanner);
     ui.stringOrNull("banner", s.bannerPath);
     if (s.openPlaylists) {

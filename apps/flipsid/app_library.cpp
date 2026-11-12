@@ -161,6 +161,7 @@ ui::LibraryView App::libraryView()
     view.markCovers = settings_.markCovers;
     view.browserFollowsSearch = settings_.browserFollowsSearch;
     view.browserFollowsPlayback = settings_.browserFollowsPlayback;
+    view.playlistFollowsPlayback = settings_.playlistFollowsPlayback;
     view.liked = liked_;
     view.playingList = playingList_;
     // Liked Songs first, then the user's by name.
@@ -207,6 +208,7 @@ ui::LibraryView App::libraryView()
     view.tuneMarkers = tuneMarkers_;
     view.userLengths = userLengths_;
     view.playingEntry = playingEntry_;
+    view.entrySteps = entrySteps_;
     view.playModes = settings_.playModes;
     if (library_) {
         view.index = library_->index();

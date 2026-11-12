@@ -1377,6 +1377,7 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         const int step = c.nextEntry ? 1 : -1;
         if (const auto to = playingEntry_ ? playOrder_.skip(*playingEntry_, step, settings_.playModes.repeat)
                                           : playOrder_.fromGap(step, settings_.playModes.repeat)) {
+            ++entrySteps_;
             playEntry(playingPlaylist_, *to, false);
         }
     }

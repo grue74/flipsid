@@ -434,6 +434,10 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         logInfo("settings: playlists %s duplicates", changed.noDuplicates ? "take no" : "take");
     }
     settings_.noDuplicates = changed.noDuplicates;
+    if (changed.playlistFollowsPlayback != settings_.playlistFollowsPlayback) {
+        logInfo("settings: the playlist %s playback", changed.playlistFollowsPlayback ? "follows" : "doesn't follow");
+    }
+    settings_.playlistFollowsPlayback = changed.playlistFollowsPlayback;
     settings_.markCovers = changed.markCovers;
     if (changed.playingFps != settings_.playingFps) {
         logInfo("settings: %u frames a second while playing", changed.playingFps);

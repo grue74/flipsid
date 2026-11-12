@@ -5,6 +5,15 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **The playlist follows playback**: when the playlist goes on to another song (on its
+  own, or with Next or Previous), it scrolls so the song is in the middle of the list,
+  also when its tab isn't in front (that tab scrolls when you come back to it). Not
+  if you've just been using the list (the next song scrolls), except after Next or
+  Previous, which always show the song. A song you double-click is left where it is.
+  The selection stays where you put it, unless it was on the song that played: then it
+  moves along with the music. Settings ▸ Playback ▸ Playlists turns it off.
+- **Cmd/Ctrl+Left and Right** do what the top bar's Previous and Next do: the previous
+  or next song of the playlist while it plays, else the subtune.
 - **HardSID on a busy Mac, and when a display is plugged in**: playback on a HardSID no
   longer skips while other programs keep the processor busy, or when a display or a
   USB-C adapter is connected or disconnected. The wait between the player's writes to the

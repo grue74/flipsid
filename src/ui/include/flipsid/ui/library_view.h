@@ -232,6 +232,10 @@ struct LibraryView {
     };
     std::optional<Resume> resume;
     std::optional<std::size_t> playingEntry;
+    // How many times Next or Previous stepped the playlist (the top bar's buttons, their
+    // keys): the user asked for the entry that plays, so the playlist shows it however
+    // recently its list was used (#467).
+    std::uint32_t entrySteps = 0;
     // Whether what plays was started from the playlist `id`, and from its entry `row`.
     // playingEntry is a row of playingPlaylist only: another playlist has a row with that
     // number too, even the same tune in it (a copy, an imported one), and doesn't play.
@@ -284,6 +288,7 @@ struct LibraryView {
     bool markCovers = true;
     bool browserFollowsSearch = true;    // #407
     bool browserFollowsPlayback = false;
+    bool playlistFollowsPlayback = true; // #467
 };
 
 } // namespace flipsid::ui

@@ -3248,6 +3248,25 @@ Asked for by the user; the details below are **[PROPOSED]**.
   - **Scrolling while dragging** (#390, user request 2026-10-25, not built): a list
     (Browser, Search, playlists) scrolls when a drag is held near its top or bottom edge,
     faster nearer the edge, so a target out of view can be reached.
+  - **Playlist follows playback** (#467, user decisions 2026-11-12): when the playlist
+    goes on to another entry that the user didn't pick there (on its own, Next or
+    Previous, the keys), the playing playlist centres its list on it, as the Browser
+    does with Browser Follows Playback (not the least scroll that shows it, which some
+    players do: the rows after it are what's coming). A scroll only: the front tab
+    doesn't change, and a playlist behind its tab scrolls when it comes to the front. Not
+    when the list was used in the last 3 s (`followDelay`: a scroll of the user's, a
+    click, a key, a drag over it) and the tune ended on its own: they're busy with the
+    list, and the next change scrolls. Next and Previous (the top bar's, Cmd/Ctrl+Left
+    and Right) scroll however recently the list was used: the user asked for the entry
+    (`LibraryView::entrySteps` counts them). Default on; a setting
+    (`ui.playlistFollowsPlayback`, Settings ▸ Playback ▸ Playlists) turns it off. One the
+    user double-clicked, pressed Enter on or picked Play for isn't followed: they see
+    it. The cursor stays where the user put it (Delete, markers, drag and Tune
+    Info act on it, and the playing row is marked already), except when it sits on the
+    entry that played with nothing else selected, the state right after a double-click:
+    then it moves along, so Tune Info keeps up with the music. A first guess at the UX,
+    to be judged in use. An entry the filter hides isn't followed.
+    `PlaylistPanel::followPlaying()`.
   - **Sortable columns everywhere** (#392, user request 2026-10-25, not built): the
     playlists and Liked Songs sort by a header click like Search and the Browser. **[OPEN]**
     whether that's a view only (play and saved order stay) or reorders the playlist, and
@@ -4308,6 +4327,7 @@ Keys **[PROPOSED]**:
 | Space | Play / pause |
 | Left / Right | Previous / next subtune (in the Browser: close / open a folder) |
 | Shift+Left / Shift+Right | Seek −10 s / +10 s; they repeat when held and add up |
+| Cmd+Left / Cmd+Right (Ctrl elsewhere) | What the top bar's Previous and Next do: the playlist's previous / next entry while it plays, else the subtunes (user request 2026-11-12, with #467) |
 | F | Play forever on / off (M2) |
 | Esc | Stop |
 | Cmd+O / Ctrl+O | Open |

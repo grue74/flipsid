@@ -342,6 +342,8 @@ struct Settings {
     // starts playing, without coming to the front (#407).
     bool browserFollowsSearch = true;
     bool browserFollowsPlayback = false;
+    // The playing playlist scrolls to each entry that starts playing (#467).
+    bool playlistFollowsPlayback = true;
     std::string bannerPath;  // the user's PNG or BMP for it, UTF-8; empty: flipSID's own
     // The user's banner fills the bar's whole height and reaches its right edge, without
     // the bar's margins. flipSID's own keeps them.

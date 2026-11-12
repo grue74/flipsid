@@ -220,6 +220,27 @@ private:
     std::optional<std::pair<std::string, std::size_t>> reveal_; // revealEntry()
     std::optional<std::size_t> cursor_; // the row the keys move from
     bool scrollToCursor_ = false;
+    // Playlist Follows Playback (#467): when the playlist goes on to another entry on its
+    // own, the list centres on it, unless the user has used the list in the last
+    // followDelay seconds (they're busy with it); with Next or Previous it always does
+    // (they asked for it). Not one the user picked here. A playlist behind its tab
+    // centres when it comes to the front. The cursor moves along only when it sat on the
+    // entry that played, alone.
+    void followPlaying(const LibraryView& library, SelectionModel& selection);
+    void noteInput(); // the list was used just now
+    struct EntryRef {
+        std::string playlist;
+        std::size_t row = 0;
+        bool operator==(const EntryRef&) const = default;
+    };
+    std::optional<EntryRef> lastPlaying_;  // last frame's playing entry
+    std::optional<EntryRef> follow_;       // the entry to centre on, when the list is left alone
+    std::optional<EntryRef> playedByUser_; // picked here: no follow when it starts
+    std::optional<std::size_t> scrollToRow_; // centred, by followPlaying()
+    std::uint32_t lastEntrySteps_ = 0;       // the view's, last frame
+    double lastInput_ = -1.0e9;    // ImGui time of the last use of the list in front
+    float lastScrollY_ = 0.0f;     // the list's scroll last frame: a change is the user's…
+    int ownScrollFrames_ = 0;      // …unless it was ours, these frames
     std::size_t pageRows_ = 10; // rows in view last frame
     std::uint64_t selectionGeneration_ = 0; // the SelectionModel's, when we selected
     std::optional<library::Md5> playingMd5_;

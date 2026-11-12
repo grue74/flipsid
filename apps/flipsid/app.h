@@ -802,6 +802,7 @@ private:
     std::filesystem::path playlistsFolder_; // empty without a settings directory
     std::string playingPlaylist_;             // the id of the one playingEntry_ is in
     std::optional<std::size_t> playingEntry_; // when playingList_ is Playlist
+    std::uint32_t entrySteps_ = 0;            // Next and Previous in the playlist (LibraryView::entrySteps)
     PlayOrder playOrder_;                     // of the playing playlist
     std::shared_ptr<const Playlist> likedPlaylist_;
     std::shared_ptr<const LikedSongs> likedPlaylistFor_;
