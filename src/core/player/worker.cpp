@@ -397,6 +397,24 @@ void Worker::handle(Command& command)
         addSidTee();
         return;
     }
+    // A step while a subtune change waits for its fade counts from where that lands
+    // (user request 2026-11-12: Next twice during the fade went one ahead, not two as in
+    // the playlist), whether it joins the wait or, the fade just over and the change not
+    // heard yet, runs at once in its place; at the end that way it's dropped, so the
+    // waiting change stays.
+    if (command.kind == Kind::StepSubtune && deferred_ && files_ &&
+        (deferred_->kind == Kind::StepSubtune || deferred_->kind == Kind::SelectSubtune)) {
+        const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
+        const std::uint32_t to = flipsid::stepSubtune(
+            deferredSubtune(), command.step,
+            skippedSubtunesOf(subtunes, endOptions_.skipShorterThanMs, lengths_.get()));
+        if (to == 0) {
+            releaseHold(command.hold);
+            return;
+        }
+        command.kind = Kind::SelectSubtune;
+        command.subtune = to;
+    }
     if (command.fadeMs > 0 && fadeFirst(command)) {
         return;
     }
@@ -1275,6 +1293,22 @@ std::uint32_t Worker::stepSubtune(int step) const
     const std::uint32_t to = flipsid::stepSubtune(
         subtune_, step, skippedSubtunesOf(subtunes, endOptions_.skipShorterThanMs, lengths_.get()));
     return to != 0 ? to : subtune_;
+}
+
+std::uint32_t Worker::deferredSubtune() const
+{
+    using Kind = Command::Kind;
+    if (!deferred_) {
+        return subtune_;
+    }
+    const std::uint32_t subtunes = std::max<std::uint32_t>(tune_->subtunes, 1);
+    if (deferred_->kind == Kind::SelectSubtune) {
+        return std::clamp<std::uint32_t>(deferred_->subtune, 1, subtunes);
+    }
+    if (deferred_->kind == Kind::StepSubtune) {
+        return stepSubtune(deferred_->step);
+    }
+    return subtune_; // a stop, a restart, a seek: the same subtune again
 }
 
 std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const EngineSettings& settings,

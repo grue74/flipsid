@@ -136,6 +136,9 @@ private:
     OutputFormat format() const;
     std::uint32_t newSerial();
     std::uint32_t stepSubtune(int step) const;
+    // The subtune a waiting change (deferred_) lands on: a step counted from there goes
+    // on from it, so two Nexts during a fade-out go two ahead, as in the playlist.
+    std::uint32_t deferredSubtune() const;
     // Whether the playing session's settings lag behind settings_ with nothing else to do.
     bool needsSwitch() const;
     std::uint64_t framesFor(std::uint64_t ms, std::uint32_t sampleRate) const;

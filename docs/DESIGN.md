@@ -2843,8 +2843,14 @@ it plays, from the right-click menus.
     subtune is heard playing: it fades out over `changeFadeMs` and the change comes once
     the fade has been heard, so nothing is cut off. Seek and Pause stay as they were (a 5
     ms ramp). Not a song end: `songsEnded` doesn't count it, so a playlist doesn't move
-    on. A second change during the fade takes the first's place; a seek or a change that
-    can't fade (paused, loading) drops it. Play during a fading Stop starts the subtune
+    on. A second change during the fade takes the first's place, a Next or Previous
+    counting from the subtune the first was going to (user report 2026-11-12: two Nexts
+    went one ahead, where the playlist's go two; `Worker::deferredSubtune()`; at the end
+    that way the first stays). That holds in the moment the fade is over and the change
+    not heard yet, when a change can't join the wait and runs at once: a step then goes
+    from the waiting one's subtune too, not from the one heard (fast clicking always has a
+    click in that window, which left the whole burst one subtune on); a seek or a change that can't fade (paused, loading) drops
+    it. Play during a fading Stop starts the subtune
     again, where the stop would have left it.
   - **How**: the Player sends the change with `Command::fadeMs` instead of taking a hold;
     the worker keeps it (`deferred_`) and sends a `SetEnd` with `changeFadeMs`. The render
