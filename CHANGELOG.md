@@ -17,6 +17,9 @@ What changed in each flipSID release. The release packages carry this file as
 - Ctrl+arrows in a list no longer move a second cursor of their own.
 - Next or Previous pressed again while a tune fades out before the change goes one
   subtune further each time, as in a playlist; it went to the same one.
+- The Browser marks the song playing from a playlist or Liked Songs with a plain ▶ on
+  its row (a subtune's under its tune), without the playing colour, which stays for what
+  plays from the Browser itself. Before, an opened tune gave no hint which subtune played.
 - **HardSID on a busy Mac, and when a display is plugged in**: playback on a HardSID no
   longer skips while other programs keep the processor busy, or when a display or a
   USB-C adapter is connected or disconnected. The wait between the player's writes to the

@@ -1321,6 +1321,17 @@ void BrowserPanel::syncSelection(const SelectionModel& selection)
     }
 }
 
+// The song heard now, playing from somewhere else (a playlist, Liked Songs; the Browser's
+// own rows get the playing colour): the play mark in the text's colour, or its marker's,
+// so a tune the Browser follows (#407) shows which of its subtunes plays without looking
+// as if it played from here (user request 2026-11-12).
+namespace {
+void drawHeardElsewhereMark(float left, float width, float y, std::optional<ImU32> markerColor)
+{
+    widgets::drawPlayMark(left, width, y, markerColor.value_or(ImGui::GetColorU32(ImGuiCol_Text)));
+}
+} // namespace
+
 void BrowserPanel::follow(std::uint32_t tune)
 {
     const LibraryIndex* index = tree_.index().get();
@@ -2037,8 +2048,8 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     const auto tune = tree_.likedTune(song);
     const LibraryTune* t = tune ? &index.tune(*tune) : nullptr;
     const std::string name = t != nullptr ? tuneTitle(*t) : fileNameOf(s);
-    const bool playing = marking_ && playingList_ == PlayList::LikedSongs && playingMd5_ &&
-                         s.md5 == *playingMd5_ && playingSubtune_ == s.subtune;
+    const bool heard = marking_ && playingMd5_ && s.md5 == *playingMd5_ && playingSubtune_ == s.subtune;
+    const bool playing = heard && playingList_ == PlayList::LikedSongs;
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
                                ImGuiTreeNodeFlags_Leaf;
@@ -2063,6 +2074,8 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
     const auto color = widgets::markerColor(s.marker);
     if (playing) {
         widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, color);
+    } else if (heard) {
+        drawHeardElsewhereMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, color);
     } else if (color) {
         widgets::drawMarkerDot(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, *color);
     }
@@ -2135,8 +2148,8 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
     const char* const startNote = s == t.startSong ? "  (start)" : "";
     const std::string label = name.by.empty() ? name.text + startNote : name.text;
     const std::string after = name.by.empty() ? std::string() : name.by + startNote;
-    const bool playing = marking_ && playingList_ == PlayList::Library && playingMd5_ && t.md5 == *playingMd5_ &&
-                         playingSubtune_ == s;
+    const bool heard = marking_ && playingMd5_ && t.md5 == *playingMd5_ && playingSubtune_ == s;
+    const bool playing = heard && playingList_ == PlayList::Library;
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_NoTreePushOnOpen |
                                ImGuiTreeNodeFlags_Leaf;
     if (selected) {
@@ -2173,6 +2186,8 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
     const auto color = libraryMarkerColor(*library_, t.md5, s);
     if (playing) {
         widgets::drawPlayMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, color);
+    } else if (heard) {
+        drawHeardElsewhereMark(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, color);
     } else if (color) {
         widgets::drawMarkerDot(start.x, ImGui::GetTreeNodeToLabelSpacing(), start.y, *color);
     }
@@ -2520,9 +2535,8 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 const TuneRowText& text = rowText(row.item);
                 // Only when it was played from the library: one from Liked Songs (or a
                 // playlist) is marked there.
-                const bool playing =
-                    marking_ && playingList_ == PlayList::Library && playingMd5_ &&
-                    tune.md5 == *playingMd5_;
+                const bool heard = marking_ && playingMd5_ && tune.md5 == *playingMd5_;
+                const bool playing = heard && playingList_ == PlayList::Library;
                 // A name made from the file name, or HVSC's "<?>", is dimmed, as in Search.
                 const bool dimName = !tune.hasHeader || isUnknownText(text.name);
                 if (playing) {
@@ -2559,6 +2573,8 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 const auto color = libraryMarkerColor(*library_, tune.md5);
                 if (playing && !opens) {
                     widgets::drawPlayMark(markLeft, markWidth, nameStart.y, color);
+                } else if (heard && !opens) {
+                    drawHeardElsewhereMark(markLeft, markWidth, nameStart.y, color);
                 } else if (color) {
                     widgets::drawMarkerDot(markLeft, markWidth, nameStart.y, *color);
                 }

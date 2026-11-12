@@ -4072,7 +4072,13 @@ Layout: a **dense, dockable workspace** (foobar2000/IDE-like). Panels:
     rescan keeps them. With the arrow, a tune's marker dot sits in the indent in front
     of it. A tune with subtunes has no play mark of its own, in the Browser or Search:
     the playing colour shows it plays, and the playing subtune's row has the mark (user
-    decision 2026-10-25: a ▶ beside the arrow looked like a second arrow). In Search the arrow is after the play mark's gutter, and a
+    decision 2026-10-25: a ▶ beside the arrow looked like a second arrow). The playing
+    colour and the mark are for what plays *from the Browser*; a song heard from a
+    playlist or Liked Songs gets the ▶ in the text's colour (its marker's when it has
+    one) on its subtune row, a single-subtune tune's row or its Liked Songs row, without
+    the colour: with Browser Follows Playback the tune is shown, and opened, its subtunes
+    said nothing about which one plays (user request 2026-11-12;
+    `drawHeardElsewhereMark()`). In Search the arrow is after the play mark's gutter, and a
     click in the Title column toggles; Search's keys still step over its results only
     (Up, Down and the field's Left and Right are the text's) **[PROPOSED]**. Debug
     actions `browsersubtunes:<path>`, `searchsubtunes:<row>`.
