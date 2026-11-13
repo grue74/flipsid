@@ -5,6 +5,16 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **The Playlists panel can be hidden and moved** like the other panels, as a tester
+  asked (he plays from the Browser alone, where the playlists are too). Its tab bar now
+  starts with a ⋮⋮ grip that drags the window, onto another panel as a tab, to a side,
+  or out to float, and ends with an X that hides it; View ▸ Playlists brings it back.
+  Dropped on another panel, or another panel dropped on it, the two share a tab row and
+  the playlist tabs sit under it. The two side buttons that were at the tab bar's ends
+  are gone: hiding a column is in the View menu now, which lists the layout's tab groups
+  ("Browser, Search", "Tune Info, Engine, Output", …), each with All and its tabs, so any
+  column, also a rearranged one, hides and shows as a whole. The theme token names for
+  those buttons (sidebar.*) now colour the grip and the X.
 - **The playlist follows playback**: when the playlist goes on to another song (on its
   own, or with Next or Previous), it scrolls so the song is in the middle of the list,
   also when its tab isn't in front (that tab scrolls when you come back to it). Not

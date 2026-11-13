@@ -67,15 +67,6 @@ struct TabExtent {
 // strip order, `visible` is how much of the strip shows. Not clamped at the right end.
 float tabStripStep(std::span<const TabExtent> tabs, float scroll, float visible, int dir);
 
-// The side buttons in the Playlist's tab bar: whether each side shows (in), and which
-// one the user toggled (out).
-struct PlaylistSides {
-    bool libraryShown = true;
-    bool infoShown = true;
-    bool toggleLibrary = false;
-    bool toggleInfo = false;
-};
-
 class PlaylistPanel {
 public:
     // Tabs (DESIGN §4.4): the open playlists by id, in tab order, and the one in front.
@@ -116,9 +107,10 @@ public:
     // The same for one entry's length in its playlist, starting with startMs.
     void askEntryLength(const std::string& playlist, std::size_t row, std::uint32_t startMs);
 
-    // It can't be closed: it's what the sides are around.
-    void draw(const LibraryView& library, const PlayerSnapshot& player,
-              SelectionModel& selection, PlaylistSides& sides, Commands& commands);
+    // A panel like the others (#471): closed by `open`. Alone in a dock node it shows no
+    // dock tab row; its own tab bar has a grip that drags the window and an X then.
+    void draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
+              SelectionModel& selection, Commands& commands);
 
     // Tab's stops (MainWindow): the keys go to the filter box (when there is one: the
     // playlist isn't empty), or to the list, next frame, which selects the row it had last
@@ -157,7 +149,7 @@ private:
     void clickRow(std::size_t row, SelectionModel& selection);
     void selectRow(std::size_t row, SelectionModel& selection);
     void handleKeys(SelectionModel& selection, Commands& commands);
-    void drawTabBar(PlaylistSides& sides, Commands& commands);
+    void drawTabBar(bool* open, Commands& commands);
     void drawTabMenu(const PlaylistItem& item, Commands& commands);
     void drawRenameAndDelete(Commands& commands);
     // Its file changed outside flipSID with changes here too (#367): which to keep.
@@ -325,6 +317,9 @@ private:
     std::optional<std::pair<float, float>> externalDrag_;
 };
 
-inline constexpr const char* playlistPanelName = "Playlist";
+// Shown as "Playlists" (#471); the id stays "Playlist", or every saved layout would lose
+// the panel's place (the ini file keys windows by the id's hash).
+inline constexpr const char* playlistPanelName = "Playlists###Playlist";
+inline constexpr const char* playlistPanelTitle = "Playlists"; // its label, the settings' key
 
 } // namespace flipsid::ui

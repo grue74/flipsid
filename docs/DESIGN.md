@@ -4144,21 +4144,44 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 - **Left, 35 %**: Browser, with Search as a tab behind it (Cmd/Ctrl+F brings Search
   forward).
 - **Middle, 35 %**: the Playlist, the whole height. Its node is the dockspace's central
-  node, which stays as an empty hole when its panels close, so it's the panel the side
-  buttons never hide.
+  node to begin with; the flag moves when the node empties (below).
 - **Right, 30 %**: the whole height, with Tune Info, Engine and Output as tabs in that
   order, Tune Info in front (2026-10-09; before, Tune Info took 2/3 over Engine and
   Output as tabs, which left Engine scrolling).
-- **Sides** (#219, moved in #223): two buttons at the ends of the Playlist's tab bar (the
-  library side's before the tabs, the info side's where the close X was), and View >
-  Library Side / Info Side, hide and show the Browser and Search, or Tune Info, Engine
-  and Output, at once; the Playlist takes the room. Shown again, a side brings back the
-  panels that were open when it was hidden (all of them after a restart). A HardSID
-  Debug window docked in the info column goes and comes with that side (§7.3 "The Debug
-  window"). The Playlist
-  itself can't be closed or undocked, and nothing docks over it: its node has no dock
-  tab bar, and the panel draws its own (ready for several playlists as tabs).
-  **[PROPOSED]**
+- **The Playlist panel is a panel like the others** (#471, decided with the user
+  2026-11-13; a tester asked why the playlists couldn't be hidden, playing from the
+  Browser alone). Until then it was the exception in the middle: no close, no dock tab,
+  nothing docked over it, and two side buttons at the ends of its tab bar hid the
+  Browser and Search, or Tune Info, Engine and Output (#219, #223). Now:
+  - **Alone in a dock node**, it still shows no dock tab row: its own tab bar is at the
+    top, with a ⋮⋮ grip at its left end that drags the window as a dock tab would (onto
+    another panel as a tab, to a side, or out to float), and an X for the window at its
+    right end, a button apart from the playlist tabs' own X. **Tabbed with other
+    panels** (dropped on them, or they on it), the node's tab row is a normal one and
+    the playlist tabs sit under it. **Floating alone**, ImGui's title bar has the grip's
+    and the X's jobs. View > Playlists shows it again, and its state is saved with the
+    other panels'.
+  - **No hole**: ImGui keeps a dockspace's central node as an empty hole when its
+    windows close, where every other node gives its room to its neighbours. Whenever
+    the central node would show nothing this frame (its panel hidden, or dragged away),
+    the `CentralNode` flag moves to a leaf node that does, the last focused one when it
+    does (`MainWindow::fillCentralNode()`; ImGui itself moves the flag so when a node
+    tree is dropped on the central node). The empty node stays, invisible, with the
+    window's DockId still on it, so a hidden panel comes back where it was. Which
+    neighbour grows is the split tree's: in the default layout the info column takes
+    the Playlist's room. No node is preferred, so a rearranged layout has no "middle".
+  - **View menu by tab group**: the dock nodes the panels (and a HardSID Debug window)
+    are in, left to right and top to bottom, then floating ones; each a submenu named
+    by its tabs ("Browser, Search"; "Tune Info, Engine, Output") with **All** and one
+    item per tab, a group of one tab as a plain item. A group hidden whole stays listed,
+    by the node its tabs remember (live, or from the ini file), so it can be shown
+    again; All brings back the tabs that were shown when it was hidden (all of them when
+    none was, after a restart, or when some show already). Not named Left/Centre/Right:
+    those break on retuned layouts. Filter curves and SID Chips are tabs of their groups
+    too once docked (closed, they're listed by the node they remember like the panels);
+    without a place (never opened, or closed while floating) each is a plain item, after
+    a line at the end, in that order. The side buttons are gone with the Library Side /
+    Info Side items; keyboard shortcuts for groups only if the menu turns out not enough.
 - A saved layout without the new panels is replaced by this one once, and so is one that
   still has the Transport panel (its node would stay as an empty hole). Other saved
   layouts stay; View > Reset Layout gives this one.
@@ -5135,8 +5158,9 @@ not yet by the user)
   `mute.bg`, `.bg.hovered`, `.bg.active` (← the button's), `mute.fg` (← `text`). The
   button groups, each with `.bg`, `.bg.hovered`, `.bg.active` and `.fg`, not by button:
   `transport.*` (Previous, Play, Stop, Next), `modes.*` (Shuffle, Repeat, Stop after,
-  subtunes, Forever), `gear.*` (the Browser's options); the side toggles `sidebar.bg`
-  (← `tab`), `sidebar.bg.shown` (← `tab.selected`), `sidebar.bg.hovered`
+  subtunes, Forever), `gear.*` (the Browser's options); the Playlist tab bar's grip and X
+  (the side toggles until #471) `sidebar.bg` (← `tab`), `sidebar.bg.shown`
+  (← `tab.selected`; unused since #471, kept for themes that set it), `sidebar.bg.hovered`
   (← `tab.hovered`), `sidebar.fg`. The lists: `playing.row.bg` (transparent until set;
   drawn as the row's `RowBg1`, under the selection). The display, text by text:
   `display.title`, `display.author`, `display.subtune` (the picker's "#4") ← `display.text`;
@@ -6827,22 +6851,21 @@ two-column table, one value a line.
     before `Begin`, which ImGui ignores once the window has saved settings. It is not in
     `panelNames[]`: `layoutKnowsAllPanels()` would then rebuild every saved layout once.
   - The node is the one the Output panel is a tab of. With Output closed (alone, or
-    with the info side hidden), floating, or its node gone, the window floats, 24 x 46
+    with its group hidden), floating, or its node gone, the window floats, 24 x 46
     em: a tab would bring a hidden column back (review, 2026-10-12; it docked into
     Output's remembered node before).
   - View > Reset Layout puts a window that has a place (open, or closed with one in the
     ini file) back after Output **[PROPOSED]**; one never opened gets it at its first
     open anyway.
-- **With the info side** (review, 2026-10-12) **[PROPOSED]**: while the window is a tab
-  of the info column (a node that Tune Info, Engine or Output is docked in), it is part
-  of that side. The side button and View > Info Side hide it with the panels, so the
-  column closes, and bring it back with them, its tab in front or not as it was; hidden,
-  it asks the app for no values. Before, it stayed as the column's only tab while the
-  button showed the side as hidden.
-  - Opened by `usbsid:debug` while the side is hidden, with a saved place in the column:
-    the column comes back with that tab alone and the side counts as shown, so the
-    button hides it. Shown again, the side brings back the panels remembered from
-    before; all three when none was open.
+- **In the View menu** (review, 2026-10-12; by tab group since #471, 2026-11-13): the
+  window is a tab of whatever group its node is, listed by its title ("Hardsidi
+  (debug)"), and goes and comes with that group's All like the panels: hidden, it asks
+  the app for no values; shown again, its tab is where it was, in front or not. The
+  info-side special case (it was part of the side while a tab of the info column) is
+  gone with the sides.
+  - Opened by `usbsid:debug` while its group is hidden, with a saved place in the column:
+    the column comes back with that tab alone. All hides it again, and then brings back
+    the panels remembered from before together with it; all of them when none was open.
   - Floating, or docked anywhere else, it is not the side's and stays.
   - Hidden with the side, it isn't kept across a restart (as the window itself isn't),
     and it stays away when its entry was removed meanwhile.

@@ -15,12 +15,17 @@
 #include <imgui_internal.h> // DockBuilder: the default layout; the status bar
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <numeric>
 #include <string>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace flipsid::ui {
 namespace {
@@ -196,7 +201,8 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         }
         resetLayout_ = false;
         showEngine_ = showOutput_ = true;
-        showBrowser_ = showSearch_ = showTuneInfo_ = true;
+        showBrowser_ = showSearch_ = showTuneInfo_ = showPlaylists_ = true;
+        hiddenGroups_.clear();
     }
     if (ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace)) {
         // The first time, the size the layout was saved (or built) at.
@@ -226,6 +232,9 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         ImGui::PopStyleVar(3);
         ImGui::DockSpace(dockspace, ImVec2(0.0f, 0.0f));
         ImGui::End();
+    }
+    if (fillCentralNode(dockspace)) {
+        redrawWithin(commands, 0.0);
     }
 
     if (openAdvanced_) {
@@ -308,22 +317,15 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
         playlist_.askNewPlaylist(std::move(*commands.askNewPlaylist));
         commands.askNewPlaylist.reset();
     }
-    {
-        PlaylistSides sides{sideShown(Side::Library), sideShown(Side::Info)};
-        playlist_.draw(library, player, selection_, sides, commands);
+    if (showPlaylists_) {
+        playlist_.draw(&showPlaylists_, library, player, selection_, commands);
         // Its own rows' "Enter…" for a length everywhere, asked after the hand-over above.
         if (commands.tunes.askLength) {
             playlist_.askTuneLength(*std::exchange(commands.tunes.askLength, std::nullopt));
         }
-        // The Show menus, the Browser's and Search's too.
-        applyShow(std::exchange(commands.show, {}));
-        if (sides.toggleLibrary) {
-            toggleSide(Side::Library);
-        }
-        if (sides.toggleInfo) {
-            toggleSide(Side::Info);
-        }
     }
+    // The Show menus, the Browser's and Search's too.
+    applyShow(std::exchange(commands.show, {}));
     if (showTuneInfo_) {
         tuneInfo_.draw(&showTuneInfo_, library, player, selection_, commands);
         // Its values' Search items (#378).
@@ -532,81 +534,242 @@ void MainWindow::drawTrashQuestion(Commands& commands)
 
 namespace {
 
-// A side's panels, in a fixed order.
-std::vector<bool*> sidePanels(MainWindow::Side side, bool& browser, bool& search, bool& tuneInfo,
-                              bool& engine, bool& output)
+// A window's place among its node's tabs, live or saved; -1 when unknown.
+short dockOrderOf(const char* name)
 {
-    if (side == MainWindow::Side::Library) {
-        return {&browser, &search};
+    if (const ImGuiWindow* window = ImGui::FindWindowByName(name)) {
+        return window->DockOrder;
     }
-    return {&tuneInfo, &engine, &output};
+    if (const ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(name))) {
+        return settings->DockOrder;
+    }
+    return -1;
 }
 
 } // namespace
 
-bool MainWindow::usbSidDebugInInfoSide() const
+bool MainWindow::TabGroup::allShown() const
 {
-    if (usbSidDebug_.empty()) {
-        return false;
-    }
-    const ImGuiWindow* debug = ImGui::FindWindowByID(ImHashStr(usbSidDebugWindowId));
-    if (debug == nullptr || debug->DockId == 0) {
-        return false;
-    }
-    for (const char* name : {tuneInfoPanelName, enginePanelName, outputPanelName}) {
-        if (widgets::dockNodeOf(name) == debug->DockId) {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::count(shown, false) == 0;
 }
 
-bool MainWindow::sideShown(Side side) const
+bool MainWindow::TabGroup::anyShown() const
 {
-    auto* self = const_cast<MainWindow*>(this);
-    for (const bool* shown : sidePanels(side, self->showBrowser_, self->showSearch_,
-                                        self->showTuneInfo_, self->showEngine_, self->showOutput_)) {
-        if (*shown) {
-            return true;
-        }
-    }
-    // The Debug window as a tab there keeps the column open like a panel.
-    return side == Side::Info && usbSidDebugInInfoSide();
+    return std::ranges::count(shown, true) != 0;
 }
 
-void MainWindow::toggleSide(Side side)
+bool MainWindow::willDraw(const char* window) const
 {
-    const std::vector<bool*> panels =
-        sidePanels(side, showBrowser_, showSearch_, showTuneInfo_, showEngine_, showOutput_);
-    if (sideShown(side)) {
-        // The Debug window isn't one of the side's panels, but as a tab of its column it
-        // would keep the column open, alone: it goes and comes back with the side.
-        if (side == Side::Info && usbSidDebugInInfoSide()) {
+    const std::pair<const char*, bool> known[] = {{browserPanelName, showBrowser_},
+                                                  {searchPanelName, showSearch_},
+                                                  {playlistPanelName, showPlaylists_},
+                                                  {tuneInfoPanelName, showTuneInfo_},
+                                                  {enginePanelName, showEngine_},
+                                                  {outputPanelName, showOutput_},
+                                                  {filterCurvesPanelName, showFilterCurves_},
+                                                  {sidChipsWindowName, showSidChips_}};
+    for (const auto& [name, shown] : known) {
+        if (std::strcmp(window, name) == 0) {
+            return shown;
+        }
+    }
+    if (std::string_view(window).ends_with(usbSidDebugWindowId)) {
+        return !usbSidDebug_.empty();
+    }
+    return true; // not ours to hide
+}
+
+bool MainWindow::fillCentralNode(ImGuiID dockspace)
+{
+    // The dockspace's central node stays as an empty hole when its windows close, where
+    // every other node gives its room to its neighbours: ImGui keeps it so a dockspace
+    // always has a node to dock into. With the Playlist (the default layout's central
+    // node) hideable and movable, the flag goes to a node that shows windows instead,
+    // the last focused one when it does, as ImGui itself moves it when a node tree is
+    // dropped onto the central node. The empty node stays, invisible, with the windows'
+    // DockId still pointing at it, so a hidden window comes back where it was.
+    ImGuiDockNode* root = ImGui::DockBuilderGetNode(dockspace);
+    if (root == nullptr || root->IsLeafNode()) {
+        return false;
+    }
+    // A node's windows are what it had last frame: one hidden this frame leaves it a
+    // frame later. Going by what this frame draws, the flag moves in the frame the
+    // panel goes, and the frame asked for shows the layout without it.
+    const auto drawn = [this](const ImGuiDockNode* node) {
+        for (const ImGuiWindow* window : node->Windows) {
+            if (willDraw(window->Name)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto leafWithWindows = [&](auto& self, ImGuiDockNode* node) -> ImGuiDockNode* {
+        if (node == nullptr) {
+            return nullptr;
+        }
+        if (node->IsLeafNode()) {
+            return drawn(node) ? node : nullptr;
+        }
+        if (ImGuiDockNode* found = self(self, node->ChildNodes[0])) {
+            return found;
+        }
+        return self(self, node->ChildNodes[1]);
+    };
+    ImGuiDockNode* central = root->CentralNode;
+    if (central != nullptr && (!central->IsLeafNode() || drawn(central))) {
+        return false;
+    }
+    ImGuiDockNode* to = ImGui::DockContextFindNodeByID(ImGui::GetCurrentContext(), root->LastFocusedNodeId);
+    if (to == nullptr || !to->IsLeafNode() || !drawn(to) || ImGui::DockNodeGetRootNode(to) != root) {
+        to = leafWithWindows(leafWithWindows, root);
+    }
+    if (to == nullptr || to == central) {
+        return false; // every node empty: the hole is the whole dockspace anyway
+    }
+    if (central != nullptr) {
+        central->SetLocalFlags(central->LocalFlags & ~ImGuiDockNodeFlags_CentralNode);
+    }
+    to->SetLocalFlags(to->LocalFlags | ImGuiDockNodeFlags_CentralNode);
+    root->CentralNode = to;
+    ImGui::MarkIniSettingsDirty();
+    return true;
+}
+
+std::vector<MainWindow::TabGroup> MainWindow::tabGroups() const
+{
+    struct Tab {
+        const char* name;
+        std::string label;
+        bool shown;
+    };
+    std::vector<Tab> tabs = {
+        {browserPanelName, browserPanelName, showBrowser_},
+        {searchPanelName, searchPanelName, showSearch_},
+        {playlistPanelName, playlistPanelTitle, showPlaylists_},
+        {tuneInfoPanelName, tuneInfoPanelName, showTuneInfo_},
+        {enginePanelName, enginePanelName, showEngine_},
+        {outputPanelName, outputPanelName, showOutput_},
+        {filterCurvesPanelName, filterCurvesPanelName, showFilterCurves_},
+        {sidChipsWindowName, sidChipsWindowName, showSidChips_},
+    };
+    // The HardSID Debug window (#342) while there is one, open or hidden from here.
+    if (!usbSidDebug_.empty() || !usbSidDebugHidden_.empty()) {
+        std::string label = "Debug";
+        if (const ImGuiWindow* window = ImGui::FindWindowByName(usbSidDebugWindowId)) {
+            label.assign(window->Name, static_cast<std::size_t>(ImGui::FindRenderedTextEnd(window->Name) - window->Name));
+        }
+        tabs.push_back({usbSidDebugWindowId, label, !usbSidDebug_.empty()});
+    }
+    std::vector<TabGroup> groups;
+    for (const Tab& tab : tabs) {
+        const ImGuiID nodeId = widgets::dockNodeOf(tab.name);
+        // The placeless each on their own: nothing says they'd open together.
+        auto group = nodeId == 0 ? groups.end()
+                                 : std::ranges::find_if(groups, [&](const TabGroup& g) { return g.node == nodeId; });
+        if (group == groups.end()) {
+            TabGroup made;
+            made.node = nodeId;
+            if (const ImGuiDockNode* node = nodeId != 0 ? ImGui::DockBuilderGetNode(nodeId) : nullptr) {
+                made.floating = ImGui::DockNodeGetRootNode(const_cast<ImGuiDockNode*>(node))->IsFloatingNode();
+            }
+            groups.push_back(std::move(made));
+            group = std::prev(groups.end());
+        }
+        group->tabs.emplace_back(tab.name);
+        group->labels.push_back(tab.label);
+        group->shown.push_back(tab.shown);
+    }
+    // Each group's tabs in their tab order, when it's known (hidden tabs keep theirs).
+    for (TabGroup& group : groups) {
+        std::vector<std::size_t> order(group.tabs.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) {
+            const short oa = dockOrderOf(group.tabs[a].c_str());
+            const short ob = dockOrderOf(group.tabs[b].c_str());
+            return (oa < 0 ? SHRT_MAX : oa) < (ob < 0 ? SHRT_MAX : ob);
+        });
+        TabGroup sorted = group;
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            sorted.tabs[i] = group.tabs[order[i]];
+            sorted.labels[i] = group.labels[order[i]];
+            sorted.shown[i] = group.shown[order[i]];
+        }
+        group = std::move(sorted);
+    }
+    // Docked groups left to right, then top to bottom; floating ones after them; the
+    // placeless last.
+    const auto key = [](const TabGroup& group) {
+        const ImGuiDockNode* node = group.node != 0 ? ImGui::DockBuilderGetNode(group.node) : nullptr;
+        const int kind = group.node == 0 ? 2 : group.floating ? 1 : 0;
+        return std::tuple(kind, node != nullptr ? std::round(node->Pos.x) : 0.0f,
+                          node != nullptr ? std::round(node->Pos.y) : 0.0f);
+    };
+    std::ranges::stable_sort(groups, [&](const TabGroup& a, const TabGroup& b) { return key(a) < key(b); });
+    return groups;
+}
+
+void MainWindow::showTab(std::string_view name, bool show)
+{
+    const std::pair<const char*, bool*> known[] = {{browserPanelName, &showBrowser_},
+                                                   {searchPanelName, &showSearch_},
+                                                   {playlistPanelName, &showPlaylists_},
+                                                   {tuneInfoPanelName, &showTuneInfo_},
+                                                   {enginePanelName, &showEngine_},
+                                                   {outputPanelName, &showOutput_},
+                                                   {filterCurvesPanelName, &showFilterCurves_},
+                                                   {sidChipsWindowName, &showSidChips_}};
+    for (const auto& [panel, shown] : known) {
+        if (name == panel) {
+            *shown = show;
+            return;
+        }
+    }
+    if (name == usbSidDebugWindowId) {
+        // Hidden, the app is asked for no values; shown again, its tab is where it was, in
+        // front or not (no focus asked for).
+        if (!show && !usbSidDebug_.empty()) {
             usbSidDebugHidden_ = std::exchange(usbSidDebug_, {});
+        } else if (show && usbSidDebug_.empty()) {
+            usbSidDebug_ = std::exchange(usbSidDebugHidden_, {});
         }
-        std::vector<bool> was;
-        for (bool* shown : panels) {
-            was.push_back(*shown);
-            *shown = false;
+    }
+}
+
+void MainWindow::showGroup(ImGuiID node, bool show)
+{
+    for (const TabGroup& group : tabGroups()) {
+        if (group.node != node) {
+            continue;
         }
-        // The Debug window alone (opened while the side was hidden) leaves the panels
-        // remembered from before.
-        if (std::ranges::count(was, true) != 0 || !hiddenSides_.contains(side)) {
-            hiddenSides_[side] = std::move(was);
+        if (!show) {
+            std::vector<std::string> was;
+            for (std::size_t i = 0; i < group.tabs.size(); ++i) {
+                if (group.shown[i]) {
+                    was.push_back(group.tabs[i]);
+                }
+                showTab(group.tabs[i], false);
+            }
+            // Hidden already (a tab opened into it meanwhile, the Debug window by its
+            // button): the ones remembered then come back too.
+            std::vector<std::string>& remembered = hiddenGroups_[node];
+            for (std::string& tab : was) {
+                if (std::ranges::find(remembered, tab) == remembered.end()) {
+                    remembered.push_back(std::move(tab));
+                }
+            }
+            return;
         }
+        // Back as they were; all of them when none is remembered (closed one by one, or
+        // hidden in an earlier run), or when some show already.
+        const auto found = hiddenGroups_.find(node);
+        const bool all = found == hiddenGroups_.end() || found->second.empty() || group.anyShown();
+        for (const std::string& tab : group.tabs) {
+            if (all || std::ranges::find(found->second, tab) != found->second.end()) {
+                showTab(tab, true);
+            }
+        }
+        hiddenGroups_.erase(node);
         return;
-    }
-    // Back as they were; all of them when nothing was hidden here (closed one by one, or
-    // hidden in an earlier run) or none of them was open (the Debug window alone).
-    const auto found = hiddenSides_.find(side);
-    const bool all = found == hiddenSides_.end() || std::ranges::count(found->second, true) == 0;
-    for (std::size_t i = 0; i < panels.size(); ++i) {
-        *panels[i] = all || found->second[i];
-    }
-    hiddenSides_.erase(side);
-    if (side == Side::Info && usbSidDebug_.empty()) {
-        // No focus asked for: its tab is where it was, in front or not.
-        usbSidDebug_ = std::exchange(usbSidDebugHidden_, {});
     }
 }
 
@@ -619,6 +782,7 @@ void MainWindow::toggleBrowserSearch(const LibraryView& library)
     const bool inBrowser = nav != nullptr && std::strcmp(nav->RootWindow->Name, browserPanelName) == 0;
     const auto tune = selection_.selected() ? findSelectedTune(*library.index, *selection_.selected()) : std::nullopt;
     if (inBrowser && backToPlaylist_) {
+        showPlaylists_ = true;
         ImGui::SetWindowFocus(playlistPanelName);
         playlist_.focusList();
     } else if (inBrowser) {
@@ -647,6 +811,7 @@ std::map<std::string, bool> MainWindow::panelVisibility() const
             {browserPanelName, showBrowser_},
             {searchPanelName, showSearch_},
             {tuneInfoPanelName, showTuneInfo_},
+            {playlistPanelTitle, showPlaylists_},
             {filterCurvesPanelName, showFilterCurves_}};
 }
 
@@ -657,6 +822,7 @@ void MainWindow::setPanelVisibility(const std::map<std::string, bool>& panels)
                                                    {browserPanelName, &showBrowser_},
                                                    {searchPanelName, &showSearch_},
                                                    {tuneInfoPanelName, &showTuneInfo_},
+                                                   {playlistPanelTitle, &showPlaylists_},
                                                    {filterCurvesPanelName, &showFilterCurves_}};
     for (const auto& [name, show] : known) {
         if (const auto found = panels.find(name); found != panels.end()) {
@@ -800,7 +966,7 @@ void MainWindow::cycleFocus(int step)
     // 0 the Browser's filter, 1 its list, 2 the Playlist's filter, 3 its list.
     constexpr int stops = 4;
     const auto shown = [this](int stop) {
-        return stop < 2 ? showBrowser_ : stop == 3 || playlist_.hasFilter();
+        return stop < 2 ? showBrowser_ : showPlaylists_ && (stop == 3 || playlist_.hasFilter());
     };
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     int current = -1;
@@ -915,20 +1081,54 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         }
         ImGui::EndMenu();
     }
+    if (openViewMenu_) {
+        openViewMenu_ = false;
+        ImGui::OpenPopup("View");
+    }
     if (ImGui::BeginMenu("View")) {
-        ImGui::MenuItem(enginePanelName, nullptr, &showEngine_);
-        ImGui::MenuItem(outputPanelName, nullptr, &showOutput_);
-        ImGui::MenuItem(browserPanelName, nullptr, &showBrowser_);
-        ImGui::MenuItem(searchPanelName, nullptr, &showSearch_);
-        ImGui::MenuItem(tuneInfoPanelName, nullptr, &showTuneInfo_);
-        ImGui::MenuItem(filterCurvesPanelName, nullptr, &showFilterCurves_);
-        ImGui::MenuItem("SID Chips", nullptr, &showSidChips_);
-        ImGui::Separator();
-        if (ImGui::MenuItem("Library Side", nullptr, sideShown(Side::Library))) {
-            toggleSide(Side::Library);
-        }
-        if (ImGui::MenuItem("Info Side", nullptr, sideShown(Side::Info))) {
-            toggleSide(Side::Info);
+        // The layout's tab groups (#471), each with All and its tabs; a group of one tab
+        // is that tab's item; the windows without a place (Filter curves and SID Chips
+        // until they're docked) last, after a line.
+        bool placed = true;
+        for (const TabGroup& group : tabGroups()) {
+            if (placed && group.node == 0) {
+                placed = false;
+                ImGui::Separator();
+            }
+            if (group.tabs.size() == 1) {
+                bool shown = group.shown.front();
+                if (ImGui::MenuItem(group.labels.front().c_str(), nullptr, &shown)) {
+                    showTab(group.tabs.front(), shown);
+                }
+                continue;
+            }
+            std::string title;
+            for (const std::string& label : group.labels) {
+                title += (title.empty() ? "" : ", ") + label;
+            }
+            if (group.floating) {
+                title += " (floating)";
+            }
+            ImGui::PushID(static_cast<int>(group.node));
+            if (!openViewGroup_.empty() && std::ranges::find(group.tabs, openViewGroup_) != group.tabs.end()) {
+                openViewGroup_.clear();
+                ImGui::OpenPopup(title.c_str());
+            }
+            if (ImGui::BeginMenu(title.c_str())) {
+                bool all = group.allShown();
+                if (ImGui::MenuItem("All", nullptr, &all)) {
+                    showGroup(group.node, all);
+                }
+                ImGui::Separator();
+                for (std::size_t i = 0; i < group.tabs.size(); ++i) {
+                    bool shown = group.shown[i];
+                    if (ImGui::MenuItem(group.labels[i].c_str(), nullptr, &shown)) {
+                        showTab(group.tabs[i], shown);
+                    }
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::PopID();
         }
         ImGui::Separator();
         drawThemeMenu(commands);

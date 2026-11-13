@@ -873,8 +873,9 @@ TEST_CASE("library panels: Tab goes round the Browser's and the Playlist's filte
     tab(true);
     CHECK(at() == "playlist filter");
 
-    // The library side hidden: only the Playlist's two.
-    f.window.toggleSide(MainWindow::Side::Library);
+    // The library column hidden: only the Playlist's two.
+    f.window.showTab(browserPanelName, false);
+    f.window.showTab(searchPanelName, false);
     for (int i = 0; i < 2; ++i) {
         f.imgui.frame(f.window, {}, {}, view);
     }

@@ -1723,6 +1723,31 @@ void App::runDebugAction()
     } else if (action == "filtercurves") {
         mainWindow_.openFilterCurves();
         scheduler_.requestFrame();
+    } else if (action.starts_with("showtab:") || action.starts_with("showgroup:")) {
+        // View > <group> > <tab> or All (#471), by the tab's label: "showtab:Playlists:off",
+        // "showgroup:Browser:on" (the group that tab is in).
+        const bool group = action.starts_with("showgroup:");
+        const std::string rest = action.substr(group ? 10 : 8);
+        const std::size_t colon = rest.rfind(':');
+        const std::string label = rest.substr(0, colon);
+        const bool show = colon == std::string::npos || rest.substr(colon + 1) != "off";
+        for (const ui::MainWindow::TabGroup& item : mainWindow_.tabGroups()) {
+            const auto found = std::ranges::find(item.labels, label);
+            if (found == item.labels.end()) {
+                continue;
+            }
+            if (group) {
+                mainWindow_.showGroup(item.node, show);
+            } else {
+                mainWindow_.showTab(item.tabs[static_cast<std::size_t>(found - item.labels.begin())], show);
+            }
+        }
+        scheduler_.requestFrame();
+    } else if (action == "viewmenu" || action.starts_with("viewmenu:")) {
+        // The View menu open, and a group's submenu in it, by a tab of it ("viewmenu:Browser").
+        // By the window name: "Tune Info", "Playlists###Playlist".
+        mainWindow_.openViewMenu(action.size() > 9 ? action.substr(9) : std::string());
+        scheduler_.requestFrame();
     } else if (action == "stereo") {
         commands.stereo = !settings_.stereo;
     } else if (action == "clock") {

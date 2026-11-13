@@ -2083,7 +2083,7 @@ void MainWindow::drawOutputDevices(const OutputView& output, Commands& commands)
         ImGui::SameLine();
         if (ImGui::Button("SID Chips...")) {
             showSidChips_ = true;
-            ImGui::SetWindowFocus("SID Chips");
+            ImGui::SetWindowFocus(sidChipsWindowName);
         }
         itemTooltip("Every named SID: where it is fitted, its notes, and the songs set to play on it.");
     }
@@ -2565,7 +2565,7 @@ void MainWindow::drawSidChips(const OutputView& output, Commands& commands)
     const float font = ImGui::GetFontSize();
     // Room for a unit's four SIDs, a few spares and the Defaults table under them.
     ImGui::SetNextWindowSize(ImVec2(font * 52.0f, font * 38.0f), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("SID Chips", &showSidChips_)) {
+    if (!ImGui::Begin(sidChipsWindowName, &showSidChips_)) {
         ImGui::End();
         return;
     }

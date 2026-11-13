@@ -272,6 +272,23 @@ void drawIcon(Icon icon, ImVec2 min, ImVec2 max, ImU32 color)
         }
         break;
     }
+    case Icon::Grip: {
+        // Two columns of three dots: the drag handle of reorderable lists, here the one
+        // that moves the Playlists window (#471).
+        const float r = std::max(1.0f, std::round(s * 0.3f));
+        for (int col = -1; col <= 1; col += 2) {
+            for (int row = -1; row <= 1; ++row) {
+                draw->AddCircleFilled(ImVec2(c.x + col * s * 0.6f, c.y + row * s * 0.9f), r, color);
+            }
+        }
+        break;
+    }
+    case Icon::Close: {
+        const float line = std::max(1.0f, std::round(s * 0.3f));
+        draw->AddLine(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), color, line);
+        draw->AddLine(ImVec2(c.x - s, c.y + s), ImVec2(c.x + s, c.y - s), color, line);
+        break;
+    }
     case Icon::Gear: {
         // The usual options symbol, filled and simple (user decisions): a thick ring with
         // six teeth, the hole left open.

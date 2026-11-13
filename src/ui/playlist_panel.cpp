@@ -694,7 +694,7 @@ void PlaylistPanel::handleKeys(SelectionModel& selection, Commands& commands)
     }
 }
 
-void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
+void PlaylistPanel::drawTabBar(bool* open, Commands& commands)
 {
     // At the panel's top edge, where the other panels have their dock tab bars, rather
     // than under the window padding.
@@ -702,36 +702,51 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
     ImGui::SetCursorPosY(std::max(0.0f, ImGui::GetCursorPosY() - style.WindowPadding.y));
     const ImVec2 start = ImGui::GetCursorScreenPos();
     const float height = ImGui::GetFrameHeight();
-    const ImVec2 size(std::round(height * 1.3f), height);
-    const float right = start.x + ImGui::GetContentRegionAvail().x;
+    float right = start.x + ImGui::GetContentRegionAvail().x;
+    float tabsLeft = start.x;
 
-    // A side's button, coloured as a tab unless the theme says otherwise (the sidebar.*
-    // tokens): the selected one's colour while the side shows.
-    const auto sideButton = [&](const char* id, ImVec2 at, widgets::Icon icon, bool shown,
-                                const char* tip) {
-        ImGui::SetCursorScreenPos(at);
-        const widgets::ScopedButtonColors colors(shown ? Color::SidebarBgShown : Color::SidebarBg,
-                                                 Color::SidebarBgHovered, Color::SidebarBgHovered,
-                                                 Color::SidebarFg);
-        return widgets::iconButton(id, icon, size, tip);
-    };
-    // The library side's before the tabs, the info side's at the far right, where the
-    // other panels have their close buttons.
-    if (sideButton("##library", start, widgets::Icon::LeftSide, sides.libraryShown,
-                   sides.libraryShown ? "Hide the library side (Browser, Search)"
-                                      : "Show the library side (Browser, Search)")) {
-        sides.toggleLibrary = true;
-    }
-    if (sideButton("##info", ImVec2(right - size.x, start.y), widgets::Icon::RightSide, sides.infoShown,
-                   sides.infoShown ? "Hide the info side (Tune Info, Engine, Output)"
-                                   : "Show the info side (Tune Info, Engine, Output)")) {
-        sides.toggleInfo = true;
+    // Alone in a dock node (no dock tab row, see draw()): the window's grip at the left
+    // end and its X at the right, where the other panels have theirs. Coloured as a tab
+    // unless the theme says otherwise (the sidebar.* tokens). Tabbed with other panels, or
+    // floating alone, the dock tab or the title bar has both.
+    ImGuiWindow* self = ImGui::GetCurrentWindow();
+    ImGuiDockNode* node = self->DockNode;
+    if (self->DockIsActive && node != nullptr && node->Windows.Size == 1) {
+        const ImVec2 size(std::round(height * 1.3f), height);
+        const widgets::ScopedButtonColors colors(Color::SidebarBg, Color::SidebarBgHovered,
+                                                 Color::SidebarBgHovered, Color::SidebarFg);
+        ImGui::SetCursorScreenPos(start);
+        widgets::iconButton("##grip", widgets::Icon::Grip, size,
+                            "Drag to move the Playlists window: onto another panel as a tab, "
+                            "to a side, or out to float");
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) {
+            // As a dock tab dragged out of its bar (imgui_widgets.cpp, TabItemEx): the
+            // window leaves the node under the mouse and ImGui's docking preview takes
+            // over. The node stays empty until something is dropped there.
+            ImGuiContext& g = *ImGui::GetCurrentContext();
+            ImGui::DockContextQueueUndockWindow(&g, self);
+            g.MovingWindow = self;
+            ImGui::SetActiveID(self->MoveId, self);
+            const ImVec2 grip = ImGui::GetItemRectMin();
+            g.ActiveIdClickOffset.x -= self->Pos.x - grip.x;
+            g.ActiveIdClickOffset.y -= self->Pos.y - grip.y;
+            g.ActiveIdNoClearOnFocusLoss = true;
+            ImGui::SetActiveIdUsingAllKeyboardKeys();
+        }
+        tabsLeft = start.x + size.x + style.ItemInnerSpacing.x;
+        if (open != nullptr) {
+            ImGui::SetCursorScreenPos(ImVec2(right - size.x, start.y));
+            if (widgets::iconButton("##close", widgets::Icon::Close, size,
+                                    "Hide the Playlists window (View > Playlists shows it)")) {
+                *open = false;
+            }
+            right -= size.x + style.ItemInnerSpacing.x;
+        }
     }
 
     // The tabs between them: the open playlists, each with its close button and its menu,
     // and each a drop target for tunes and for another playlist's rows.
-    const ImRect whole(start.x + size.x + style.ItemInnerSpacing.x, start.y,
-                       right - size.x - style.ItemInnerSpacing.x, start.y + height);
+    const ImRect whole(tabsLeft, start.y, right, start.y + height);
     const ImGuiID barId = ImGui::GetID("##playlists");
     ImGuiTabBar* bar = ImGui::GetCurrentContext()->TabBars.GetOrAddByKey(barId);
     // Tabs that didn't fit last frame get scroll arrows at both ends.
@@ -744,7 +759,7 @@ void PlaylistPanel::drawTabBar(PlaylistSides& sides, Commands& commands)
     ImGui::SetCursorScreenPos(strip.Min);
     ImGui::PushClipRect(ImVec2(overflow ? strip.Min.x : start.x, start.y), strip.Max, true);
     // BeginTabBar() with our own rectangle: it would reach the window's right edge, under
-    // the info side's button.
+    // the X.
     bar->ID = barId;
     bar->SeparatorMinX = strip.Min.x;
     bar->SeparatorMaxX = strip.Max.x;
@@ -1554,8 +1569,8 @@ void PlaylistPanel::drawLengthQuestion(Commands& commands)
     ImGui::EndPopup();
 }
 
-void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& player,
-                         SelectionModel& selection, PlaylistSides& sides, Commands& commands)
+void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSnapshot& player,
+                         SelectionModel& selection, Commands& commands)
 {
     library_ = &library;
     player_ = &player;
@@ -1620,14 +1635,19 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
     playState_ = player.state;
 
     rowSpans_.clear();
-    // Its node shows no dock tab bar: the panel draws its own, with the side buttons at
-    // its ends. Without a tab to drag, it stays docked, and nothing docks over it.
+    // Alone in its dock node, the panel shows no dock tab row: its own tab bar is at the
+    // top, with a grip to drag the window by and an X (#471). Tabbed with other panels
+    // (dropped on, or dragged onto them), the node's tab row is theirs and the playlist
+    // tabs sit under it, as for any window. Last frame's node says which it was.
+    bool alone = true;
+    if (const ImGuiWindow* self = ImGui::FindWindowByName(playlistPanelName);
+        self != nullptr && self->DockNode != nullptr) {
+        alone = self->DockNode->Windows.Size <= 1;
+    }
     ImGuiWindowClass windowClass;
-    windowClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar |
-                                           ImGuiDockNodeFlags_NoDockingOverMe |
-                                           ImGuiDockNodeFlags_NoUndocking;
+    windowClass.DockNodeFlagsOverrideSet = alone ? static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_NoTabBar) : ImGuiDockNodeFlags_None;
     ImGui::SetNextWindowClass(&windowClass);
-    if (!ImGui::Begin(playlistPanelName, nullptr)) {
+    if (!ImGui::Begin(playlistPanelName, open)) {
         right_ = left_;
         ImGui::End();
         return;
@@ -1640,7 +1660,7 @@ void PlaylistPanel::draw(const LibraryView& library, const PlayerSnapshot& playe
         right_ = min.x + size.x;
         bottom_ = min.y + size.y;
     }
-    drawTabBar(sides, commands);
+    drawTabBar(open, commands);
     // A tab clicked to the front: its playlist and its state from now on.
     if (activeItem == nullptr || activeItem->id != active_) {
         showTab(active_);

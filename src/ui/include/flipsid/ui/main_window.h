@@ -537,6 +537,9 @@ public:
     void showOutputPanel() { showOutput_ = true; focusOutput_ = true; }
     // The default layout on the next frame, as View > Reset Layout asks for it.
     void resetLayout() { resetLayout_ = true; }
+    // The View menu opened on the next frame (a debug action), and the submenu of the
+    // group the tab `group` (a window name) is in; empty: just the menu.
+    void openViewMenu(std::string group) { openViewMenu_ = true; openViewGroup_ = std::move(group); }
     // The HardSID editor, as "Add device..." and a row's Edit open it (debug actions).
     // `port` empty: the first unit of that model found, else the unit at that USB location.
     void addUsbSidDevice(UsbSidKind kind = UsbSidKind::HardSid4U, std::string port = {});
@@ -570,12 +573,28 @@ public:
     std::map<std::string, bool> panelVisibility() const;
     void setPanelVisibility(const std::map<std::string, bool>& panels);
 
-    // The two sides around the playlist, hidden and shown together (the top bar's
-    // buttons): the library's panels on the left, the info panels on the right. A HardSID
-    // Debug window docked in the info column is part of that side while it is there.
-    enum class Side { Library, Info };
-    bool sideShown(Side side) const;
-    void toggleSide(Side side);
+    // The layout's tab groups (#471), as the View menu lists them: the dock nodes the
+    // panels (a HardSID Debug window, Filter curves and SID Chips too) are in, left to
+    // right and top to bottom, then the floating nodes; last, each a group of its own
+    // with node 0, the windows without a place (never opened, or closed while floating:
+    // they'd open floating). A group hidden whole is still listed, by the node its tabs
+    // remember, so it can be shown again.
+    struct TabGroup {
+        ImGuiID node = 0;
+        bool floating = false;
+        std::vector<std::string> tabs;   // the windows' names, in tab order
+        std::vector<std::string> labels; // as the menu shows them
+        std::vector<bool> shown;
+        bool allShown() const;
+        bool anyShown() const;
+    };
+    std::vector<TabGroup> tabGroups() const;
+    // One tab (a window name as TabGroup::tabs has it) shown or hidden; unknown names
+    // are ignored.
+    void showTab(std::string_view name, bool show);
+    // A whole group: hidden, it remembers which tabs were shown, and shown again it brings
+    // those back (all of them when none was, or after a restart).
+    void showGroup(ImGuiID node, bool show);
 
     // The banner the top bar shows after the volume (Settings::bannerPath): a texture of
     // width x height pixels; ImTextureID_Invalid for none. Edge to edge, it fills the
@@ -656,6 +675,7 @@ private:
     bool showBrowser_ = true;
     bool showTuneInfo_ = true;
     bool showSearch_ = true;
+    bool showPlaylists_ = true; // #471
     bool playingFromPlaylist_ = false; // this frame's: the tune plays from a playlist entry
     // The panel Cmd/Ctrl+B goes back to from the Browser (#411): the last of the two that
     // had the keys.
@@ -676,8 +696,15 @@ private:
     std::string sidChipRemove_; // the id whose Remove asks first
     bool sidChipDefaultsOpen_ = false;
     bool resetLayout_ = false;
-    // Which of a side's panels were open when it was hidden, to bring back the same ones.
-    std::map<Side, std::vector<bool>> hiddenSides_;
+    bool openViewMenu_ = false;
+    std::string openViewGroup_;
+    // Which tabs of a group were shown when it was hidden, to bring back the same ones.
+    std::map<ImGuiID, std::vector<std::string>> hiddenGroups_;
+    // The CentralNode flag moved to a node that has windows when the central one empties
+    // (#471), so no empty hole stays; a frame is asked for after a move.
+    bool fillCentralNode(ImGuiID dockspace);
+    // Whether this frame draws the window (a panel's show flag; the Debug window's entry).
+    bool willDraw(const char* window) const;
     // The dockspace's size last frame, to keep the panels' proportions when it changes.
     float dockWidth_ = 0.0f;
     float dockHeight_ = 0.0f;
@@ -782,12 +809,9 @@ private:
     // and where the user put it after that.
     std::string usbSidDebug_;
     bool usbSidDebugFocus_ = false; // bring it to the front (or select its tab) once
-    // The entry whose window was hidden with the info side, as a tab of that column, to
-    // bring it back with the side.
+    // The entry whose window was hidden from the View menu (its tab, or its whole
+    // group), to bring it back from there.
     std::string usbSidDebugHidden_;
-    // Whether the open window is a tab of the info side's column (of a node that Tune
-    // Info, Engine or Output is docked in): it is hidden and shown with the side then.
-    bool usbSidDebugInInfoSide() const;
     std::array<char, 128> usbSidName_{};
     std::array<std::array<char, 64>, usbSidSockets> usbSidSocketNames_{}; // each SID's own
     // The Ultimate device editor: the device being added or edited.
@@ -841,6 +865,7 @@ inline constexpr const char* outputPanelName = "Output";
 // build of #342 (2026-10-12, never released) saved the window's floating place under that
 // id, and a saved place keeps the window from its default tab after Output.
 inline constexpr const char* usbSidDebugWindowId = "###usbSidDebugTab";
+inline constexpr const char* sidChipsWindowName = "SID Chips"; // #315
 // The top bar's window, which isn't a panel: it's always there.
 inline constexpr const char* topBarName = "##TopBar";
 

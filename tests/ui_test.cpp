@@ -957,6 +957,23 @@ ImGuiWindow* usbSidDebugWindow()
     return nullptr;
 }
 
+// The View menu's tab group (#471) a window is a tab of; an empty one when none.
+MainWindow::TabGroup groupOf(const MainWindow& window, const char* name)
+{
+    for (const MainWindow::TabGroup& group : window.tabGroups()) {
+        if (std::ranges::find(group.tabs, name) != group.tabs.end()) {
+            return group;
+        }
+    }
+    return {};
+}
+
+// Hides or shows the group `name` is a tab of, as View > <group> > All does.
+void showGroupOf(MainWindow& window, const char* name, bool show)
+{
+    window.showGroup(groupOf(window, name).node, show);
+}
+
 // The ini file of a run in which the Debug window was dragged out of its tab and left
 // floating at 40,60.
 std::string iniWithFloatingUsbSidDebug()
@@ -1417,11 +1434,13 @@ TEST_CASE("ui: the HardSID Debug window floats at first while the Output panel i
     CHECK(debug->DockId == 0);
     CHECK_FALSE(debug->DockIsActive);
     CHECK(tuneInfo->DockIsActive);
-    CHECK(window.sideShown(MainWindow::Side::Info));
-
+    CHECK(groupOf(window, tuneInfoPanelName).anyShown());
+    // Floating, it's a group of its own in the View menu.
+    CHECK(groupOf(window, usbSidDebugWindowId).tabs.size() == 1);
+    CHECK(groupOf(window, usbSidDebugWindowId).node != groupOf(window, tuneInfoPanelName).node);
 }
 
-TEST_CASE("ui: the HardSID Debug window floats at first while the info side is hidden")
+TEST_CASE("ui: the HardSID Debug window floats at first while the info column is hidden")
 {
     HeadlessImGui imgui;
     MainWindow window;
@@ -1442,9 +1461,9 @@ TEST_CASE("ui: the HardSID Debug window floats at first while the info side is h
     ImGuiWindow* playlist = ImGui::FindWindowByName(playlistPanelName);
     REQUIRE(tuneInfo != nullptr);
     REQUIRE(playlist != nullptr);
-    window.toggleSide(MainWindow::Side::Info);
+    showGroupOf(window, tuneInfoPanelName, false);
     frames(3);
-    REQUIRE_FALSE(window.sideShown(MainWindow::Side::Info));
+    REQUIRE_FALSE(groupOf(window, tuneInfoPanelName).anyShown());
     const float wide = playlist->Size.x;
     // The debug action's way in (the row's button is hidden with Output): no tab that
     // would bring the hidden column back.
@@ -1454,12 +1473,12 @@ TEST_CASE("ui: the HardSID Debug window floats at first while the info side is h
     REQUIRE(debug != nullptr);
     CHECK(debug->Active);
     CHECK(debug->DockId == 0);
-    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK_FALSE(groupOf(window, tuneInfoPanelName).anyShown());
     CHECK_FALSE(tuneInfo->Active);
     CHECK(playlist->Size.x == doctest::Approx(wide));
 }
 
-TEST_CASE("ui: the HardSID Debug window as a tab of the info side is hidden and shown with it")
+TEST_CASE("ui: the HardSID Debug window as a tab of the info column is hidden and shown with its group")
 {
     HeadlessImGui imgui;
     MainWindow window;
@@ -1494,22 +1513,37 @@ TEST_CASE("ui: the HardSID Debug window as a tab of the info side is hidden and 
     REQUIRE(debug->DockId == output->DockId);
     REQUIRE(selectedTabOf(*debug) == debug->TabId);
     const float narrow = playlist->Size.x;
+    // The View menu's group of the column: Tune Info, Engine (hidden), Output and the
+    // Debug tab, in tab order.
+    {
+        const MainWindow::TabGroup group = groupOf(window, usbSidDebugWindowId);
+        REQUIRE(group.tabs.size() == 4);
+        CHECK(group.tabs[0] == tuneInfoPanelName);
+        CHECK(group.tabs[1] == enginePanelName);
+        CHECK(group.tabs[2] == outputPanelName);
+        CHECK(group.tabs[3] == usbSidDebugWindowId);
+        CHECK(group.shown == std::vector<bool>{true, false, true, true});
+        CHECK_FALSE(group.allShown());
+        CHECK(group.anyShown());
+        CHECK_FALSE(group.floating);
+    }
 
-    // The info side hidden: the Debug tab goes with the panels, the column closes, and
-    // the app is asked for no values meanwhile.
-    CHECK(window.sideShown(MainWindow::Side::Info));
-    window.toggleSide(MainWindow::Side::Info);
-    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    // The group hidden: the Debug tab goes with the panels, the column closes, and the
+    // app is asked for no values meanwhile.
+    showGroupOf(window, tuneInfoPanelName, false);
+    CHECK_FALSE(groupOf(window, tuneInfoPanelName).anyShown());
     CHECK(window.usbSidDebugDevice().empty());
     frames(3);
     CHECK_FALSE(debug->Active);
     CHECK_FALSE(output->Active);
     CHECK(playlist->Size.x > narrow * 1.2f);
-    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    // Still listed, by the node its tabs remember.
+    CHECK(groupOf(window, tuneInfoPanelName).tabs.size() == 4);
+    CHECK_FALSE(groupOf(window, tuneInfoPanelName).anyShown());
     // Shown again: the panels that were open, and the tab, where and as it was.
-    window.toggleSide(MainWindow::Side::Info);
+    showGroupOf(window, tuneInfoPanelName, true);
     frames(3);
-    CHECK(window.sideShown(MainWindow::Side::Info));
+    CHECK(groupOf(window, tuneInfoPanelName).anyShown());
     CHECK(window.usbSidDebugDevice() == "c");
     CHECK(debug->Active);
     CHECK(debug->DockId == output->DockId);
@@ -1518,9 +1552,9 @@ TEST_CASE("ui: the HardSID Debug window as a tab of the info side is hidden and 
     CHECK_FALSE(window.panelVisibility().at(enginePanelName));
     CHECK(playlist->Size.x == doctest::Approx(narrow));
 
-    // Opened while the side is hidden, by the debug action: its saved place is in the
-    // column, so the column is back with that tab alone, and the side counts as shown.
-    window.toggleSide(MainWindow::Side::Info);
+    // Opened while the group is hidden, by the debug action: its saved place is in the
+    // column, so the column is back with that tab alone.
+    showGroupOf(window, tuneInfoPanelName, false);
     frames(3);
     REQUIRE(window.usbSidDebugDevice().empty());
     window.openUsbSidDebug("d");
@@ -1528,15 +1562,14 @@ TEST_CASE("ui: the HardSID Debug window as a tab of the info side is hidden and 
     CHECK(debug->Active);
     CHECK(debug->DockId == output->DockId);
     CHECK_FALSE(output->Active);
-    CHECK(window.sideShown(MainWindow::Side::Info));
-    // The side button hides it, and then brings back the panels hidden before it and the
-    // window.
-    window.toggleSide(MainWindow::Side::Info);
+    CHECK(groupOf(window, tuneInfoPanelName).anyShown());
+    // All hides it, and then brings back the panels hidden before it and the window.
+    showGroupOf(window, tuneInfoPanelName, false);
     frames(3);
-    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK_FALSE(groupOf(window, tuneInfoPanelName).anyShown());
     CHECK_FALSE(debug->Active);
     CHECK(playlist->Size.x > narrow * 1.2f);
-    window.toggleSide(MainWindow::Side::Info);
+    showGroupOf(window, tuneInfoPanelName, true);
     frames(3);
     CHECK(output->Active);
     CHECK(tuneInfo->Active);
@@ -1544,36 +1577,51 @@ TEST_CASE("ui: the HardSID Debug window as a tab of the info side is hidden and 
     CHECK(debug->Active);
     CHECK(window.usbSidDebugDevice() == "d");
 
-    // Hidden with the side, its entry removed meanwhile: it doesn't come back.
-    window.toggleSide(MainWindow::Side::Info);
+    // Its own item in the group's submenu hides and shows just it.
+    window.showTab(usbSidDebugWindowId, false);
+    frames(3);
+    CHECK_FALSE(debug->Active);
+    CHECK(output->Active);
+    CHECK(window.usbSidDebugDevice().empty());
+    CHECK(groupOf(window, tuneInfoPanelName).tabs.size() == 4); // still listed
+    window.showTab(usbSidDebugWindowId, true);
+    frames(3);
+    CHECK(debug->Active);
+    CHECK(window.usbSidDebugDevice() == "d");
+
+    // Hidden with the group, its entry removed meanwhile: it doesn't come back.
+    showGroupOf(window, tuneInfoPanelName, false);
     rows.usbSids.pop_back();
     rows.refresh();
     frames(2);
-    window.toggleSide(MainWindow::Side::Info);
+    showGroupOf(window, tuneInfoPanelName, true);
     frames(3);
     CHECK(output->Active);
     CHECK_FALSE(debug->Active);
     CHECK(window.usbSidDebugDevice().empty());
 
-    // Elsewhere (the Browser's node, or floating), it isn't the info side's: it stays.
+    // Elsewhere (the Browser's node, or floating), it's a tab of that group, not the
+    // column's: the column's All leaves it.
     window.openUsbSidDebug("c");
     frames(2);
     ImGui::DockBuilderDockWindow(usbSidDebugWindowId, browser->DockId);
     frames(3);
     REQUIRE(debug->DockId == browser->DockId);
-    window.toggleSide(MainWindow::Side::Info);
+    CHECK(groupOf(window, usbSidDebugWindowId).node == groupOf(window, browserPanelName).node);
+    CHECK(groupOf(window, tuneInfoPanelName).tabs.size() == 3);
+    showGroupOf(window, tuneInfoPanelName, false);
     frames(3);
-    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK_FALSE(groupOf(window, tuneInfoPanelName).anyShown());
     CHECK(debug->Active);
     CHECK(window.usbSidDebugDevice() == "c");
-    window.toggleSide(MainWindow::Side::Info);
+    showGroupOf(window, tuneInfoPanelName, true);
     frames(2);
     ImGui::DockBuilderDockWindow(usbSidDebugWindowId, 0);
     frames(3);
     REQUIRE(debug->DockId == 0);
-    window.toggleSide(MainWindow::Side::Info);
+    showGroupOf(window, tuneInfoPanelName, false);
     frames(3);
-    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    CHECK_FALSE(groupOf(window, tuneInfoPanelName).anyShown());
     CHECK(debug->Active);
     CHECK(window.usbSidDebugDevice() == "c");
 }
@@ -2915,7 +2963,7 @@ TEST_CASE("ui: closing panels gives their room to the others, not a hole")
     REQUIRE(tuneInfo != nullptr);
     REQUIRE(playlist != nullptr);
     REQUIRE(playlist->DockNode != nullptr);
-    // The one panel no side button hides.
+    // The default layout's central node (fillCentralNode() moves the flag when it empties).
     CHECK(playlist->DockNode->IsCentralNode());
     const float tall = tuneInfo->Size.y;
     window.setPanelVisibility({{enginePanelName, false}, {outputPanelName, false}});
@@ -2926,17 +2974,33 @@ TEST_CASE("ui: closing panels gives their room to the others, not a hole")
     CHECK(tuneInfo->DockIsActive);
     CHECK(tuneInfo->Size.y == doctest::Approx(tall));
 
-    // The sides hidden: the playlist gets the window's width; shown, they come back.
+    // The View menu's groups (#471): the three columns, left to right.
+    {
+        const std::vector<MainWindow::TabGroup> groups = window.tabGroups();
+        REQUIRE(groups.size() == 5);
+        CHECK(groups[0].tabs == std::vector<std::string>{browserPanelName, searchPanelName});
+        CHECK(groups[1].tabs == std::vector<std::string>{playlistPanelName});
+        CHECK(groups[1].labels == std::vector<std::string>{"Playlists"});
+        CHECK(groups[2].tabs == std::vector<std::string>{tuneInfoPanelName, enginePanelName, outputPanelName});
+        CHECK(groups[2].shown == std::vector<bool>{true, false, false});
+        // Filter curves and SID Chips, never opened: without a place, each its own item, last.
+        CHECK(groups[3].tabs == std::vector<std::string>{filterCurvesPanelName});
+        CHECK(groups[3].node == 0);
+        CHECK(groups[4].tabs == std::vector<std::string>{sidChipsWindowName});
+        CHECK(groups[4].node == 0);
+        CHECK(groups[4].shown == std::vector<bool>{false});
+    }
+    // The side columns hidden: the playlist gets the window's width; shown, they come back.
     const float narrow = playlist->Size.x;
-    window.toggleSide(MainWindow::Side::Library);
-    window.toggleSide(MainWindow::Side::Info);
-    CHECK_FALSE(window.sideShown(MainWindow::Side::Library));
-    CHECK_FALSE(window.sideShown(MainWindow::Side::Info));
+    showGroupOf(window, browserPanelName, false);
+    showGroupOf(window, tuneInfoPanelName, false);
+    CHECK_FALSE(groupOf(window, browserPanelName).anyShown());
+    CHECK_FALSE(groupOf(window, tuneInfoPanelName).anyShown());
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playingSnapshot(), openOutput());
     }
     CHECK(playlist->Size.x > ImGui::GetIO().DisplaySize.x * 0.95f);
-    window.toggleSide(MainWindow::Side::Info);
+    showGroupOf(window, tuneInfoPanelName, true);
     for (int i = 0; i < 3; ++i) {
         imgui.frame(window, playingSnapshot(), openOutput());
     }
@@ -2947,6 +3011,148 @@ TEST_CASE("ui: closing panels gives their room to the others, not a hole")
     CHECK_FALSE(shown.at(browserPanelName));
     CHECK(playlist->Size.x < ImGui::GetIO().DisplaySize.x * 0.8f);
     CHECK(playlist->Size.x > narrow);
+}
+
+TEST_CASE("ui: the Playlists panel hides like the others, and its empty node gives its room away (#471)")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 800.0f);
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            imgui.frame(window, playingSnapshot(), openOutput());
+        }
+    };
+    frames(3);
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    ImGuiWindow* playlist = ImGui::FindWindowByName(playlistPanelName);
+    ImGuiWindow* tuneInfo = ImGui::FindWindowByName(tuneInfoPanelName);
+    REQUIRE(browser != nullptr);
+    REQUIRE(playlist != nullptr);
+    REQUIRE(tuneInfo != nullptr);
+    REQUIRE(playlist->DockNode != nullptr);
+    const ImGuiID playlistNode = playlist->DockId;
+    REQUIRE(playlist->DockNode->IsCentralNode());
+    // Alone in its node: no dock tab row (its own tab bar has the grip and the X).
+    CHECK(playlist->DockNode->IsNoTabBar());
+    CHECK((playlist->Flags & ImGuiWindowFlags_NoTitleBar) != 0);
+    const float browserWidth = browser->Size.x;
+    const float playlistWidth = playlist->Size.x;
+    const float infoWidth = tuneInfo->Size.x;
+    CHECK(window.panelVisibility().at(playlistPanelTitle));
+
+    // Hidden: the flag leaves its node for one that has windows, and its neighbour in
+    // the split (the info column) takes its room, as when any other panel closes.
+    window.showTab(playlistPanelName, false);
+    frames(4);
+    CHECK_FALSE(playlist->Active);
+    CHECK_FALSE(window.panelVisibility().at(playlistPanelTitle));
+    CHECK(playlist->DockId == playlistNode); // it remembers its place
+    const ImGuiDockNode* empty = ImGui::DockBuilderGetNode(playlistNode);
+    REQUIRE(empty != nullptr);
+    CHECK_FALSE(empty->IsCentralNode());
+    CHECK(browser->Size.x + tuneInfo->Size.x == doctest::Approx(1280.0f).epsilon(0.02));
+    CHECK(browser->Size.x == doctest::Approx(browserWidth).epsilon(0.02));
+    CHECK(tuneInfo->Size.x > infoWidth * 1.5f);
+    // The View menu lists it still, as a group of its own.
+    const MainWindow::TabGroup group = groupOf(window, playlistPanelName);
+    CHECK(group.node == playlistNode);
+    CHECK(group.shown == std::vector<bool>{false});
+
+    // Shown again: back in its node, the columns as they were.
+    window.showTab(playlistPanelName, true);
+    frames(4);
+    CHECK(playlist->Active);
+    CHECK(playlist->DockId == playlistNode);
+    CHECK(playlist->DockIsActive);
+    CHECK(playlist->Size.x == doctest::Approx(playlistWidth).epsilon(0.02));
+    CHECK(browser->Size.x == doctest::Approx(browserWidth).epsilon(0.02));
+    CHECK(tuneInfo->Size.x == doctest::Approx(infoWidth).epsilon(0.02));
+
+    // Another panel docked over it: a dock tab row for both, as for any window, and the
+    // View menu has them as one group.
+    ImGui::DockBuilderDockWindow(tuneInfoPanelName, playlistNode);
+    frames(4);
+    REQUIRE(tuneInfo->DockId == playlistNode);
+    REQUIRE(playlist->DockNode != nullptr);
+    CHECK(playlist->DockNode->Windows.Size == 2);
+    CHECK_FALSE(playlist->DockNode->IsNoTabBar());
+    CHECK(playlist->DockNode->TabBar != nullptr);
+    CHECK(groupOf(window, playlistPanelName).tabs.size() == 2);
+    CHECK(groupOf(window, tuneInfoPanelName).node == playlistNode);
+    // Every panel of a column hidden: the group is still listed, by the node remembered.
+    window.showGroup(playlistNode, false);
+    frames(4);
+    CHECK_FALSE(playlist->Active);
+    CHECK_FALSE(tuneInfo->Active);
+    CHECK(groupOf(window, playlistPanelName).tabs.size() == 2);
+    CHECK_FALSE(groupOf(window, playlistPanelName).anyShown());
+    window.showGroup(playlistNode, true);
+    frames(4);
+    CHECK(playlist->Active);
+    CHECK(tuneInfo->Active);
+    CHECK(playlist->DockId == playlistNode);
+}
+
+TEST_CASE("ui: the grip in the Playlists tab bar drags the window out, to a tab of another column (#471)")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280.0f, 800.0f);
+    io.ConfigErrorRecoveryEnableAssert = false;
+    const auto frame = [&] {
+        imgui.frame(window, playingSnapshot(), openOutput());
+        CHECK(ImGui::GetCurrentContext()->ErrorCountCurrentFrame == 0);
+    };
+    for (int i = 0; i < 3; ++i) {
+        frame();
+    }
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    ImGuiWindow* playlist = ImGui::FindWindowByName(playlistPanelName);
+    REQUIRE(browser != nullptr);
+    REQUIRE(playlist != nullptr);
+    REQUIRE(playlist->DockIsActive);
+    const ImGuiID playlistNode = playlist->DockId;
+    const ImGuiID browserNode = browser->DockId;
+    const ImGuiID grip = playlist->GetID("##grip");
+    // The grip is at the window's top left corner.
+    const ImVec2 at(playlist->Pos.x + ImGui::GetStyle().WindowPadding.x + 6.0f,
+                    playlist->Pos.y + ImGui::GetFrameHeight() * 0.5f);
+    io.AddMousePosEvent(at.x, at.y);
+    frame();
+    frame();
+    REQUIRE(ImGui::GetCurrentContext()->HoveredId == grip);
+    // Pressed and dragged well away: the window leaves its node and follows the mouse.
+    io.AddMouseButtonEvent(0, true);
+    frame();
+    for (int i = 1; i <= 10; ++i) {
+        io.AddMousePosEvent(at.x - 30.0f * i, at.y + 30.0f * i);
+        frame();
+    }
+    CHECK_FALSE(playlist->DockIsActive);
+    CHECK(ImGui::GetCurrentContext()->MovingWindow == playlist);
+    // Let go over the middle of the Browser's column: docked there, as its tab.
+    const ImVec2 middle(browser->Pos.x + browser->Size.x * 0.5f, browser->Pos.y + browser->Size.y * 0.5f);
+    for (int i = 1; i <= 10; ++i) {
+        io.AddMousePosEvent(at.x + (middle.x - at.x) * i / 10.0f, at.y + (middle.y - at.y) * i / 10.0f);
+        frame();
+    }
+    frame();
+    io.AddMouseButtonEvent(0, false);
+    for (int i = 0; i < 4; ++i) {
+        frame();
+    }
+    CHECK(playlist->DockIsActive);
+    CHECK(playlist->DockId == browserNode);
+    REQUIRE(playlist->DockNode != nullptr);
+    CHECK(playlist->DockNode->Windows.Size == 3);
+    CHECK_FALSE(playlist->DockNode->IsNoTabBar()); // the column's tab row has it now
+    CHECK(groupOf(window, playlistPanelName).node == browserNode);
+    // Its old node, now empty, isn't the central one any more (no hole).
+    if (const ImGuiDockNode* old = ImGui::DockBuilderGetNode(playlistNode)) {
+        CHECK_FALSE(old->IsCentralNode());
+    }
 }
 
 TEST_CASE("ui: the panels keep their proportions when the window is resized")
