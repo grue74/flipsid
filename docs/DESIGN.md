@@ -9542,9 +9542,12 @@ most worth a look. Each names the section with the details.
     the 5 MB budget.
   - Volume as 0–100 % set by a click, dB only for power users, boost over 100 % with a
     warning (#452): §5's −40..0 dB, no boost, changes. **[OPEN]**
-  - Settings and the HVSC window as modal dialogs, or floating as now (#455). **[OPEN]**
-  - The first-start dialog should say what HVSC is (#454); a few bundled tunes and
-    Songlengths/STIL/BUGlist without the whole HVSC (#453). **[OPEN]**
+  - Settings and the HVSC window as modal dialogs, or floating as now (#455): closed
+    2026-11-14, the user's decision; modal where a question needs an answer, floating
+    where the window is used beside the player, and #461's window frames make the
+    floating ones visible without a dimmed background.
+  - The first-start dialog should say what HVSC is (#454, done) and the documents
+    without the whole HVSC (#472, done); a few bundled tunes (#453). **[OPEN]**
   - Minimize to the tray / menu bar extra / status icon (#450). Bitmap skins in themes
     (#457), against §5.8's "styling only". **[OPEN]**
 
@@ -9639,8 +9642,8 @@ didn't decide, all **[PROPOSED]**:
 **Library, settings and song ends (M2)**
 
 - libsidplayfp reads past its buffer on a PSID whose data offset is past the file's end:
-  check headers with `library::parseTuneHeader` before the player loads a file (§2.4, §3)?
-  **[OPEN]**
+  check headers with `library::parseTuneHeader` before the player loads a file (§2.4, §3;
+  #474).
 - Standalone Songlengths.md5 / STIL.txt override the HVSC folder's own, with no mode
   switch (§3). **[PROPOSED]**
 - Index cache in the per-user cache folder, moved once from the settings folder; only the
@@ -9654,8 +9657,8 @@ didn't decide, all **[PROPOSED]**:
 - Settings file: unknown members and values kept, comments lost on save, saving off when
   the file can't be read, per-setting merge on save with the last save winning (§4.5).
   **[PROPOSED]**
-- A second flipSID launch: hand its file to the running one (single-instance forwarding)?
-  (§4.5). **[OPEN]**
+- A second flipSID launch: hand its file to the running one (single-instance forwarding)
+  (§4.5; #475, once file associations #163 land).
 - Song ends: fade-out inside the length (default off); silence ends only tunes without a
   known length (−60 dBFS, after 250 ms of sound); the player stops after the last subtune
   until playlists (§4.3). **[PROPOSED]**
@@ -9739,7 +9742,7 @@ the user was away; each line is the assistant's choice.
   `asked`), schema still 1 (§4.5). **[PROPOSED]**
 - The arm64 Release app is now 5.05 MB, over the 5 MB target (+266 KB for all of
   #181 in the app). **[OPEN]** with the size budget (§2.5).
-- Two flipSIDs updating the same collection at once: no lock. **[OPEN]**
+- Two flipSIDs updating the same collection at once: no lock (#476).
 - The Linux and Windows builds and the UI there are untested (#337). **[OPEN]**
 
 **Hardware output (§7.3, planned 2026-10-10; on the hardware since then, see its "Scope and status")**
