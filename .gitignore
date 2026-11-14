@@ -11,6 +11,9 @@
 # User banners
 /gfx/
 
+# temporary files
+temp/
+
 # External libraries: clones fetched by lib/fetch_externals.sh are ignored; the scripts and
 # our CMake wrappers (lib/cmake/<lib>/) are tracked
 /lib/*
