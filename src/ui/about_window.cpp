@@ -80,7 +80,7 @@ AboutCommands AboutWindow::draw(const AboutView& view)
         ImGui::TextLinkOpenURL("flipsid.thealumni.fi", "https://flipsid.thealumni.fi/");
         row("Bugs, ideas");
         ImGui::TextLinkOpenURL("GitLab issues", issuesUrl);
-        ImGui::SetItemTooltip("%s", issuesUrl);
+        widgets::setItemTooltip("%s", issuesUrl);
         row("Built with");
         ImGui::TextUnformatted(view.libraries.c_str());
         row("Platform");
@@ -116,12 +116,12 @@ AboutCommands AboutWindow::draw(const AboutView& view)
         commands.openFolder = fileio::utf8FromPath(fileio::pathFromUtf8(view.logFile).parent_path());
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("The log of this run (flipsid.log) and of the one before (flipsid.log.1)");
+    widgets::setItemTooltip("The log of this run (flipsid.log) and of the one before (flipsid.log.1)");
     ImGui::SameLine();
     if (ImGui::Button("Copy Version")) {
         ImGui::SetClipboardText(versionLine(view).c_str());
     }
-    ImGui::SetItemTooltip("%s", versionLine(view).c_str());
+    widgets::setItemTooltip("%s", versionLine(view).c_str());
     ImGui::SameLine();
     if (ImGui::Button("Close")) {
         open_ = false;

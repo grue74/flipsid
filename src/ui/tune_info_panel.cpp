@@ -79,7 +79,7 @@ void clickToCopy(const std::string& value)
         lastCopied() = {value, ImGui::GetTime()};
     }
     const bool copied = lastCopied().value == value && ImGui::GetTime() - lastCopied().at < 1.5;
-    ImGui::SetTooltip("%s", copied ? "Copied" : "Click to copy");
+    widgets::setTooltip("%s", copied ? "Copied" : "Click to copy");
 }
 
 // "Copy "<value>"" for a menu, cut short when it's long.
@@ -96,7 +96,7 @@ void valueMenu(const char* id, const std::string& value, bool open, const std::f
 {
     if (ImGui::IsItemHovered()) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::SetTooltip("Click to search for it or copy it");
+        widgets::setTooltip("Click to search for it or copy it");
     }
     if (ImGui::IsItemClicked() || open) {
         ImGui::OpenPopup(id);
@@ -171,7 +171,7 @@ void drawStil(const char* id, const std::vector<StilSection>& sections, float la
                 const ImVec2 at = ImGui::GetCursorScreenPos();
                 widgets::drawCoverIcon(at, ImGui::GetColorU32(ImGuiCol_TextDisabled));
                 ImGui::Dummy(ImVec2(widgets::coverIconWidth(), ImGui::GetTextLineHeight()));
-                ImGui::SetItemTooltip("A cover");
+                widgets::setItemTooltip("A cover");
             }
         }
         ImGui::PushID(static_cast<int>(i));
@@ -258,7 +258,7 @@ void drawLengths(const TuneDetails& details, std::uint32_t shorterMs)
                     clickToCopy(length.length);
                 } else {
                     ImGui::TextDisabled("%s", length.length.c_str());
-                    ImGui::SetItemTooltip("Not in Songlengths.md5: the default length");
+                    widgets::setItemTooltip("Not in Songlengths.md5: the default length");
                 }
                 if (mixedSpeeds) {
                     ImGui::SameLine();
@@ -458,7 +458,7 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         if (ImGui::Checkbox(label, &followPlayback_)) {
             followingPlayback_ = followPlayback_ && player.tune != nullptr;
         }
-        ImGui::SetItemTooltip("Show each tune that starts playing, until something else is "
+        widgets::setItemTooltip("Show each tune that starts playing, until something else is "
                               "selected");
     }
 
@@ -503,7 +503,7 @@ void TuneInfoPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         ImGui::PushStyleColor(ImGuiCol_Text, widgets::errorColor());
         wrappedText("Needs the C64's BASIC and KERNAL ROMs: choose their folder in File > Settings");
         ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("A BASIC program, which libsidplayfp can't run without the real ROMs. "
+        widgets::setItemTooltip("A BASIC program, which libsidplayfp can't run without the real ROMs. "
                               "They're copyrighted, so flipSID can't include them; VICE comes with "
                               "them.");
     }

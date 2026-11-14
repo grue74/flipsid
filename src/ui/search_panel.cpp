@@ -121,7 +121,7 @@ bool bitToggles(const char* id, std::uint8_t& set, std::span<const Toggle> toggl
             ImGui::PopStyleColor(2);
         }
         if (toggle.tooltip != nullptr) {
-            ImGui::SetItemTooltip("%s", toggle.tooltip);
+            widgets::setItemTooltip("%s", toggle.tooltip);
         }
     }
     ImGui::PopStyleVar();
@@ -458,7 +458,7 @@ void SearchPanel::drawSearchRow(SelectionModel& selection, SearchCommands& comma
         ImGui::OpenPopup(filtersPopupName);
         filtersRequested_ = false;
     }
-    ImGui::SetItemTooltip("Chip, clock, SIDs, format, speed, subtunes, length, year, category, "
+    widgets::setItemTooltip("Chip, clock, SIDs, format, speed, subtunes, length, year, category, "
                           "STIL and BUGlist");
     // Under the button, lined up with its right edge, so it doesn't cover the field.
     const ImVec2 button = ImGui::GetItemRectMax();
@@ -504,7 +504,7 @@ void SearchPanel::drawFilterTags()
                 remove = tags[i].kind;
             }
         }
-        ImGui::SetItemTooltip(last ? "Remove every filter" : "Remove this filter");
+        widgets::setItemTooltip(last ? "Remove every filter" : "Remove this filter");
         ImGui::PopID();
     }
     if (clearAll) {
@@ -556,7 +556,7 @@ void SearchPanel::drawStatusLine(const LibraryView& library, SearchCommands& com
         if (!queryIsEmpty(query_)) {
             ImGui::SameLine();
             ImGui::Checkbox("Show duplicates", &query_.duplicates);
-            ImGui::SetItemTooltip("Every copy of a tune (the same MD5, such as your own copies of HVSC "
+            widgets::setItemTooltip("Every copy of a tune (the same MD5, such as your own copies of HVSC "
                                   "tunes); without, one per tune, HVSC's own first");
         }
         if (index.mode() == IndexMode::SongLengthsOnly) {
@@ -572,11 +572,11 @@ void SearchPanel::drawStatusLine(const LibraryView& library, SearchCommands& com
         ImGui::SameLine();
         ImGui::TextColored(widgets::errorColor(), "%zu problem%s", status->problems.size(),
                            status->problems.size() == 1 ? "" : "s");
-        if (ImGui::BeginItemTooltip()) {
+        if (widgets::beginItemTooltip()) {
             for (const std::string& problem : status->problems) {
                 ImGui::BulletText("%s", problem.c_str());
             }
-            ImGui::EndTooltip();
+            widgets::endTooltip();
         }
     }
     if (queryIsEmpty(query_) && index.mode() != IndexMode::Empty) {
@@ -697,7 +697,7 @@ void SearchPanel::drawFiltersPopup()
         rangeEditing_[which] = ImGui::IsItemActive();
         if (invalid) {
             ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("Not a range: %s", hint);
+            widgets::setItemTooltip("Not a range: %s", hint);
         }
         if (edited) {
             const auto range = parse(std::string_view(field.data()));
@@ -733,7 +733,7 @@ void SearchPanel::drawFiltersPopup()
         f.author = authorText_.data();
     }
     authorEditing_ = ImGui::IsItemActive();
-    ImGui::SetItemTooltip("Tunes whose author has this text in it, so collaborations too");
+    widgets::setItemTooltip("Tunes whose author has this text in it, so collaborations too");
 
     rowLabel("Released", true);
     ImGui::SetNextItemWidth(-FLT_MIN);
@@ -742,7 +742,7 @@ void SearchPanel::drawFiltersPopup()
         f.released = releasedText_.data();
     }
     releasedEditing_ = ImGui::IsItemActive();
-    ImGui::SetItemTooltip("Tunes whose released field has this text in it: a publisher, a group, "
+    widgets::setItemTooltip("Tunes whose released field has this text in it: a publisher, a group, "
                           "or a year with it (\"1988 System 3\")");
 
     rowLabel("Category", true);
@@ -998,7 +998,7 @@ void SearchPanel::drawSubtuneRow(const DisplayRow& row, SelectionModel& selectio
         tip += (tip.empty() ? "" : "\n") + passedOverTip(*library_);
     }
     if (rowHovered && !tip.empty()) {
-        ImGui::SetTooltip("%s", tip.c_str());
+        widgets::setTooltip("%s", tip.c_str());
     }
     ImGui::TableNextColumn(); // Author: the subtune's own STIL AUTHOR, else the tune's
     text(authorOf(&index, tune.md5, tune.path, s, tune.author));
@@ -1271,11 +1271,11 @@ void SearchPanel::drawTable(SelectionModel& selection, SearchCommands& commands)
             ImGui::TableNextColumn();
             textRight(tuneLengthText(index, tune));
             if (tune.songs > 1 || index.lengthsMs(tune).size() > 1) {
-                if (ImGui::BeginItemTooltip()) {
+                if (widgets::beginItemTooltip()) {
                     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
                     ImGui::TextUnformatted(tuneLengthsText(index, tune).c_str());
                     ImGui::PopTextWrapPos();
-                    ImGui::EndTooltip();
+                    widgets::endTooltip();
                 }
             }
             ImGui::TableNextColumn();

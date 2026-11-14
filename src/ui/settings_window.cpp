@@ -171,7 +171,7 @@ bool SettingsWindow::pathRow(const char* label, SettingsPath which, const std::s
         draft = value; // follows the settings (a picker's choice) unless being typed in
     }
     if (!value.empty()) {
-        ImGui::SetItemTooltip("%s", value.c_str());
+        widgets::setItemTooltip("%s", value.c_str());
     }
     ImGui::SameLine();
     if (ImGui::Button(choose, ImVec2(chooseWidth, 0.0f))) {
@@ -184,7 +184,7 @@ bool SettingsWindow::pathRow(const char* label, SettingsPath which, const std::s
         changed = true;
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Clear");
+    widgets::setItemTooltip("Clear");
     if (!status.text.empty()) {
         wrappedText(status.text, fieldWidth(),
                     status.problem   ? widgets::errorColor()
@@ -290,12 +290,12 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                               : "Update\xE2\x80\xA6###hvscUpdate")) {
             edits.openHvsc = true;
         }
-        ImGui::SetItemTooltip("The HVSC window: download the collection, check for a new release "
+        widgets::setItemTooltip("The HVSC window: download the collection, check for a new release "
                               "and update to it");
         if (ImGui::Checkbox("Check for new HVSC releases", &changed.hvsc.checkReleases)) {
             any |= changed.hvsc.checkReleases != settings.hvsc.checkReleases;
         }
-        ImGui::SetItemTooltip("%s", checkReleasesTooltip);
+        widgets::setItemTooltip("%s", checkReleasesTooltip);
 
         ImGui::SeparatorText("C64 ROMs");
         if (beginTable("roms")) {
@@ -336,7 +336,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                     any |= changed.defaultSongLengthMs != settings.defaultSongLengthMs;
                 }
             }
-            ImGui::SetItemTooltip("m:ss, or seconds");
+            widgets::setItemTooltip("m:ss, or seconds");
             ImGui::SameLine();
             widgets::textDim(lengthInvalid_ ? "type a time like 3:00"
                                             : "for tunes whose length isn't known");
@@ -349,7 +349,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                     std::clamp(silence, 0, static_cast<int>(maxSilenceSeconds)));
                 any |= changed.silenceSeconds != settings.silenceSeconds;
             }
-            ImGui::SetItemTooltip("0 turns it off. A tune whose length is known plays to it.");
+            widgets::setItemTooltip("0 turns it off. A tune whose length is known plays to it.");
             ImGui::SameLine();
             widgets::textDim(changed.silenceSeconds == 0 ? "off: silence doesn't end tunes"
                                                          : "seconds of silence end such a tune too");
@@ -363,7 +363,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                 changed.fadeOutMs = static_cast<std::uint32_t>(std::lround(seconds * 1000.0f));
                 any |= changed.fadeOutMs != settings.fadeOutMs;
             }
-            ImGui::SetItemTooltip("Over the end of a tune that ends by its length, at most a quarter of it "
+            widgets::setItemTooltip("Over the end of a tune that ends by its length, at most a quarter of it "
                                   "(a 16 s jingle fades over 4 s). 0 ends tunes at full volume. On while the "
                                   "Output panel's \"Fade out\" is.");
             ImGui::SameLine();
@@ -379,7 +379,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                 changed.changeFadeMs = static_cast<std::uint32_t>(std::lround(seconds * 1000.0f));
                 any |= changed.changeFadeMs != settings.changeFadeMs;
             }
-            ImGui::SetItemTooltip("When you pick another tune or subtune, or press Next, Previous or Stop "
+            widgets::setItemTooltip("When you pick another tune or subtune, or press Next, Previous or Stop "
                                   "while one plays: it fades out over this long first, and the change "
                                   "comes after. 0 changes at once.");
             ImGui::SameLine();
@@ -394,7 +394,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                     static_cast<std::uint32_t>(std::clamp(skip, 0, static_cast<int>(maxSkipShorterSeconds)));
                 any |= changed.skipShorterSeconds != settings.skipShorterSeconds;
             }
-            ImGui::SetItemTooltip("Sound effects and jingles: subtunes known to be shorter aren't played when a "
+            widgets::setItemTooltip("Sound effects and jingles: subtunes known to be shorter aren't played when a "
                                   "tune goes through its subtunes, and \"Add\" leaves them out unless you ask "
                                   "for all. One you pick yourself always plays. 0 turns it off.");
             ImGui::SameLine();
@@ -407,25 +407,25 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         if (ImGui::Checkbox("No duplicates in a playlist", &changed.noDuplicates)) {
             any |= changed.noDuplicates != settings.noDuplicates;
         }
-        ImGui::SetItemTooltip("A song (a tune's subtune) that's already in a playlist isn't added "
+        widgets::setItemTooltip("A song (a tune's subtune) that's already in a playlist isn't added "
                               "to it again, and the status bar says so. Liked Songs never has one "
                               "twice anyway.");
         if (ImGui::Checkbox("Play dropped files at once", &changed.playDropped)) {
             any |= changed.playDropped != settings.playDropped;
         }
-        ImGui::SetItemTooltip("Files and folders dropped on the window go to the end of the "
+        widgets::setItemTooltip("Files and folders dropped on the window go to the end of the "
                               "playlist; this plays the first of them too.");
         if (ImGui::Checkbox("Playlist follows playback", &changed.playlistFollowsPlayback)) {
             any |= changed.playlistFollowsPlayback != settings.playlistFollowsPlayback;
         }
-        ImGui::SetItemTooltip("When the playlist goes on to another song (on its own, or with Next or "
+        widgets::setItemTooltip("When the playlist goes on to another song (on its own, or with Next or "
                               "Previous), it scrolls so the song is in the middle of the list. Not "
                               "while you're using the list; a few seconds after. Another playlist's "
                               "tab stays in front, and that one scrolls when you come back to it.");
         if (ImGui::Button("Restore Stock Playlists")) {
             edits.restorePlaylists = true;
         }
-        ImGui::SetItemTooltip("The playlists that come with flipSID (Epic C64 SID Collection, "
+        widgets::setItemTooltip("The playlists that come with flipSID (Epic C64 SID Collection, "
                               "Sound Test SIDs, the ZOO 2026 ones and 10 Years HVSC): one that's "
                               "gone is made again, and songs taken out of one go back at its end. "
                               "Songs you added stay, and none are there twice.");
@@ -443,7 +443,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                     std::clamp(fps, static_cast<int>(minPlayingFps), static_cast<int>(maxPlayingFps)));
                 any |= changed.playingFps != settings.playingFps;
             }
-            ImGui::SetItemTooltip("How many times a second the window redraws while a tune plays: "
+            widgets::setItemTooltip("How many times a second the window redraws while a tune plays: "
                                   "the seek bar, the time, the visuals and a long title scrolling "
                                   "on the display. Fewer use less power, on battery too; moving "
                                   "the mouse or typing draws more anyway, and nothing redraws "
@@ -456,7 +456,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         if (ImGui::Checkbox("Show a banner in the top bar", &changed.showBanner)) {
             any |= changed.showBanner != settings.showBanner;
         }
-        ImGui::SetItemTooltip("After the volume: flipSID's own, or an image of yours");
+        widgets::setItemTooltip("After the volume: flipSID's own, or an image of yours");
         ImGui::BeginDisabled(!changed.showBanner);
         if (beginTable("display")) {
             any |= pathRow("Banner", SettingsPath::Banner, settings.bannerPath,
@@ -469,7 +469,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         if (ImGui::Checkbox("Edge to edge", &changed.bannerEdgeToEdge)) {
             any |= changed.bannerEdgeToEdge != settings.bannerEdgeToEdge;
         }
-        ImGui::SetItemTooltip("Your banner fills the top bar's whole height and reaches its right "
+        widgets::setItemTooltip("Your banner fills the top bar's whole height and reaches its right "
                               "edge, without its margins");
         ImGui::EndDisabled();
         ImGui::EndDisabled();
@@ -491,7 +491,7 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                     out = static_cast<std::uint32_t>(std::lround(seconds * 1000.0f));
                     any |= out != valueMs;
                 }
-                ImGui::SetItemTooltip("%s", tooltip);
+                widgets::setItemTooltip("%s", tooltip);
             };
             secondsRow("Connect timeout", "##ultimateConnect", settings.ultimateConnectTimeoutMs,
                        minUltimateConnectTimeoutMs, maxUltimateConnectTimeoutMs,

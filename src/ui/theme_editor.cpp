@@ -269,7 +269,7 @@ void ThemeEditor::drawHeader(ThemeEditorCommands& commands)
     }
     ImGui::EndDisabled();
     if (!inPlace) {
-        ImGui::SetItemTooltip("This theme is one of flipSID's: your changes go into a copy in "
+        widgets::setItemTooltip("This theme is one of flipSID's: your changes go into a copy in "
                               "your themes folder");
     }
     ImGui::SameLine();
@@ -278,7 +278,7 @@ void ThemeEditor::drawHeader(ThemeEditorCommands& commands)
         commands.revert = true;
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Back to the theme as it was saved");
+    widgets::setItemTooltip("Back to the theme as it was saved");
     if (dirty_) {
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
@@ -295,12 +295,12 @@ void ThemeEditor::drawHeader(ThemeEditorCommands& commands)
         askNameFresh_ = true;
         std::snprintf(nameText_.data(), nameText_.size(), "New theme");
     }
-    ImGui::SetItemTooltip("A new theme from flipSID's built-in one");
+    widgets::setItemTooltip("A new theme from flipSID's built-in one");
     ImGui::SameLine();
     if (ImGui::Button("Open Folder")) {
         commands.openFolder = true;
     }
-    ImGui::SetItemTooltip(edited_.folder.empty() ? "Your themes folder (the built-in theme has no folder)"
+    widgets::setItemTooltip(edited_.folder.empty() ? "Your themes folder (the built-in theme has no folder)"
                                                  : "The theme's folder, with its theme.json and files");
     ImGui::Spacing();
 }
@@ -400,7 +400,7 @@ void ThemeEditor::drawAdvanced()
                 if (ImGui::SmallButton("Use default")) {
                     setToken(i, std::nullopt);
                 }
-                ImGui::SetItemTooltip("Back to the colour the base colours make");
+                widgets::setItemTooltip("Back to the colour the base colours make");
             } else {
                 widgets::textDim("derived");
             }
@@ -451,7 +451,7 @@ void ThemeEditor::drawFonts()
             ImGui::EndCombo();
         }
         if (!font.file.empty()) {
-            ImGui::SetItemTooltip("From the theme's folder; %s stands in for what it lacks",
+            widgets::setItemTooltip("From the theme's folder; %s stands in for what it lacks",
                                   builtinFontName(font.builtin).data());
         }
         ImGui::TableNextColumn();
@@ -497,7 +497,7 @@ void ThemeEditor::drawBanner()
     if (ImGui::Checkbox("Edge to edge", &edgeToEdge)) {
         setBannerEdgeToEdge(edgeToEdge);
     }
-    ImGui::SetItemTooltip("The banner fills the top bar's whole height and reaches its right "
+    widgets::setItemTooltip("The banner fills the top bar's whole height and reaches its right "
                           "edge, without its margins");
     ImGui::EndDisabled();
 }
@@ -583,7 +583,7 @@ void ThemeEditor::drawPopups(ThemeEditorCommands& commands)
             open_ = false;
             ImGui::CloseCurrentPopup();
         }
-        ImGui::SetItemTooltip("Back to the theme as it was saved");
+        widgets::setItemTooltip("Back to the theme as it was saved");
         ImGui::SameLine();
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();

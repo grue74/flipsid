@@ -9535,8 +9535,14 @@ most worth a look. Each names the section with the details.
 - One file dialog at a time (#207): a retry while macOS still can't show the panel freezes
   the UI for 4–10 s inside AppKit (§5). **[PROPOSED]**
 - First outside feedback (a Windows tester, 1080p at 100 %, 2026-11-09), as tasks:
-  - Bugs: long tooltips in one line (#451); a row's tooltip drawn over an open context
-    menu and under its submenu (#456).
+  - Bugs, fixed 2026-11-14: long tooltips in one line (#451: every tooltip goes
+    through `widgets::setTooltip()` / `setItemTooltip()` / `beginTooltip()`, which wrap
+    at `tooltipWrapEm` = 35 font sizes; `ImGui::SetTooltip()` and its kin aren't called
+    outside widgets.cpp); a row's tooltip drawn over an open context menu and under its
+    submenu (#456: the Browser's playlist and Liked Songs rows showed their
+    "<title> #N <STIL name>" tooltip on `ImGui::IsMouseHoveringRect()` alone, which knows
+    nothing of a menu over the row; `IsWindowHovered()` is tested too now, as the cover
+    mark's and the display's tooltips always did).
   - Fonts look bad at 100 % scaling: ImGui's rasterizer without hinting. FreeType (#139,
     deferred 2026-10-09 in §5.8) is back on, now p1. **[OPEN]** the binary cost against
     the 5 MB budget.

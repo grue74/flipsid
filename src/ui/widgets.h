@@ -25,8 +25,22 @@ bool segmented(const char* id, int& selected, std::span<const char* const> label
                float height = 0.0f, std::span<const char* const> tooltips = {},
                std::span<const char* const> technical = {});
 
+// Every tooltip wraps at this many font sizes (#451: a long one was a single line across
+// most of a 1080p window). The ImGui calls below are the only way the UI opens a tooltip:
+// ImGui::SetTooltip() and its kin aren't called outside widgets.cpp.
+inline constexpr float tooltipWrapEm = 35.0f;
+// ImGui::SetTooltip() / SetItemTooltip(), wrapped.
+void setTooltip(const char* fmt, ...) IM_FMTARGS(1);
+void setItemTooltip(const char* fmt, ...) IM_FMTARGS(1);
+// ImGui::BeginTooltip() / BeginItemTooltip() with the wrap pushed; endTooltip() pops it.
+// Everything drawn between them wraps, so a caller that lays out columns or graphs
+// should pop and push around them (ImGui::PopTextWrapPos / PushTextWrapPos).
+bool beginTooltip();
+bool beginItemTooltip();
+void endTooltip();
+
 // A tooltip's text, in a tooltip already begun: `text`, then `technical` (if not empty) in
-// the theme's secondary colour after a gap, both wrapped at about 30 font sizes. The
+// the theme's secondary colour after a gap, both wrapped at tooltipWrapEm. The
 // Engine panel's tooltips say what a control does to the sound first, and leave the names
 // other players and the libraries use (VICE's settings, sidplay2.ini's keys, setters) to
 // the dim part, for those who know them.

@@ -350,7 +350,7 @@ bool HvscWindow::folderField(const char* id, const char* browseId, HvscFolder wh
         changed = true;
     }
     if (!text.empty()) {
-        ImGui::SetItemTooltip("%s", text.c_str());
+        widgets::setItemTooltip("%s", text.c_str());
     }
     ImGui::SameLine();
     if (ImGui::Button(browse.c_str(), ImVec2(browseWidth, 0.0f))) {
@@ -444,7 +444,7 @@ void HvscWindow::drawWindow(const HvscView& view, HvscCommands& commands)
             commands.chooseCollection = true;
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Picks another folder as the collection, as Settings' HVSC folder "
+        widgets::setItemTooltip("Picks another folder as the collection, as Settings' HVSC folder "
                               "does. Nothing is moved or deleted.");
     }
 
@@ -456,7 +456,7 @@ void HvscWindow::drawWindow(const HvscView& view, HvscCommands& commands)
             commands.check = true;
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Asks the HVSC server which release is the latest. Nothing is "
+        widgets::setItemTooltip("Asks the HVSC server which release is the latest. Nothing is "
                               "downloaded.");
         if (!view.lastCheckText.empty()) {
             ImGui::SameLine();
@@ -469,7 +469,7 @@ void HvscWindow::drawWindow(const HvscView& view, HvscCommands& commands)
         if (ImGui::Checkbox("Check for new HVSC releases about weekly", &checkReleases)) {
             commands.setCheckReleases = checkReleases;
         }
-        ImGui::SetItemTooltip("%s", checkReleasesTooltip);
+        widgets::setItemTooltip("%s", checkReleasesTooltip);
     };
     const auto separator = [] {
         ImGui::Spacing();
@@ -500,9 +500,9 @@ void HvscWindow::drawWindow(const HvscView& view, HvscCommands& commands)
         }
         ImGui::EndDisabled();
         if (view.state == HvscView::State::Installing) {
-            ImGui::SetItemTooltip("The new release is being put in place, which can't be stopped half-way");
+            widgets::setItemTooltip("The new release is being put in place, which can't be stopped half-way");
         } else {
-            ImGui::SetItemTooltip("What is downloaded stays, and the next try goes on from there");
+            widgets::setItemTooltip("What is downloaded stays, and the next try goes on from there");
         }
         widgets::wrappedText("Playing goes on meanwhile, and this window can be closed: the "
                              "status bar shows how far it is.",
@@ -723,7 +723,7 @@ void HvscWindow::drawFirstStart(const HvscView& view, HvscCommands& commands)
     const Chosen chosen = drawChoices(view, commands, width);
     ImGui::Spacing();
     ImGui::Checkbox("Check for new HVSC releases", &firstStartCheck_);
-    ImGui::SetItemTooltip("%s", checkReleasesTooltip);
+    widgets::setItemTooltip("%s", checkReleasesTooltip);
     ImGui::Spacing();
     widgets::wrappedText("You can use flipSID without a SID collection too: just open tunes, or "
                          "drag and drop them on this window.",
@@ -742,7 +742,7 @@ void HvscWindow::drawFirstStart(const HvscView& view, HvscCommands& commands)
         commands.skipFirstStart = true;
         ImGui::CloseCurrentPopup();
     }
-    ImGui::SetItemTooltip("Decide later");
+    widgets::setItemTooltip("Decide later");
     ImGui::EndPopup();
 }
 

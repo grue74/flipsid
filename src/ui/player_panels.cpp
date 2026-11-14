@@ -95,10 +95,10 @@ bool previewCombo(const char* id, std::string_view preview, const std::function<
         picked = items();
         ImGui::EndCombo();
     }
-    if (ImGui::BeginItemTooltip()) {
+    if (widgets::beginItemTooltip()) {
         const TooltipText t = tooltip();
         widgets::tooltipText(t.text, t.technical);
-        ImGui::EndTooltip();
+        widgets::endTooltip();
     }
     return picked;
 }
@@ -221,14 +221,14 @@ bool lankilaPresetCombo(const char* id, LankilaSettings& settings, ChipModel mod
             if (preset == current) {
                 ImGui::SetItemDefaultFocus();
             }
-            if (ImGui::BeginItemTooltip()) {
+            if (widgets::beginItemTooltip()) {
                 LankilaSettings values = settings;
                 applyLankilaPreset(values, model, preset);
                 widgets::tooltipText(std::string(p.about) + "\n" + valuesText(values),
                                      p.section.empty()
                                          ? std::string("The builder's own values.")
                                          : "sidplay2.ini: [" + std::string(p.section) + "]");
-                ImGui::EndTooltip();
+                widgets::endTooltip();
             }
             ImGui::PopID();
         }
@@ -291,7 +291,7 @@ bool lankilaValueRow(const LankilaField<Values>& field, LankilaSettings& setting
     if (ImGui::IsItemActive()) {
         editingFrame = ImGui::GetFrameCount();
     }
-    if (ImGui::BeginItemTooltip()) {
+    if (widgets::beginItemTooltip()) {
         const std::string unit = field.unit.empty() ? "" : " " + std::string(field.unit);
         const std::string text =
             std::string(field.help) + "\n" + compactNumber(field.range.min) + " to " +
@@ -300,7 +300,7 @@ bool lankilaValueRow(const LankilaField<Values>& field, LankilaSettings& setting
             (filterOnly ? " Only with the filter on." : "") +
             "\nType a value (3.3e6 works too); Enter or leaving the field applies it.";
         widgets::tooltipText(text, "sidplay2.ini: " + std::string(field.iniName));
-        ImGui::EndTooltip();
+        widgets::endTooltip();
     }
     if (!field.unit.empty()) {
         ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
@@ -586,7 +586,7 @@ std::optional<std::string> MainWindow::profilePicker(const char* id, const Profi
             if (i == state.cursor && state.scrollToCursor) {
                 ImGui::SetScrollHereY();
             }
-            ImGui::SetItemTooltip("%s %s profile%s%s", engineName(row.engine).data(),
+            widgets::setItemTooltip("%s %s profile%s%s", engineName(row.engine).data(),
                                   modelKey(row.model).data(),
                                   row.modified ? ", changed and not saved" : "",
                                   row.playing ? ", playing" : "");
@@ -701,7 +701,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             }
             ImGui::EndDisabled();
             if (last) {
-                ImGui::SetItemTooltip("The last %s profile: tunes need one. Make another first "
+                widgets::setItemTooltip("The last %s profile: tunes need one. Make another first "
                                       "(Save as new\xE2\x80\xA6).",
                                       modelKey(saved != nullptr ? saved->model : profile.model).data());
             } else {
@@ -1315,7 +1315,7 @@ void MainWindow::drawProfilePopups(const ProfileSet& set, const Profile& profile
                 // Saving what plays mustn't change what's heard: the new one takes its
                 // place [PROPOSED].
                 ImGui::Checkbox(("Use it for " + defaults).c_str(), &saveAsTakeDefaults_);
-                ImGui::SetItemTooltip("\"%s\" is the default for %s. Without this it plays as "
+                widgets::setItemTooltip("\"%s\" is the default for %s. Without this it plays as "
                                       "it was saved again.",
                                       source->name.c_str(), defaults.c_str());
             }
@@ -1468,7 +1468,7 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                 !output.selectedDevice.empty()) {
                 commands.device = std::string();
             }
-            ImGui::SetItemTooltip("Follows the system's choice, also when it changes");
+            widgets::setItemTooltip("Follows the system's choice, also when it changes");
             ImGui::Separator();
             for (std::size_t i = 0; i < output.devices.size(); ++i) {
                 const AudioDeviceInfo& device = output.devices[i];
@@ -1500,7 +1500,7 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                 commands.volume = gainFromDb(db);
             }
         }
-        ImGui::SetItemTooltip("%s+click to type a value", widgets::commandKeyName());
+        widgets::setItemTooltip("%s+click to type a value", widgets::commandKeyName());
         ImGui::SameLine();
         {
             const widgets::ScopedButtonColors muteColors(Color::MuteBg, Color::MuteBgHovered,
@@ -2490,7 +2490,7 @@ void MainWindow::drawSidChipDefaults(const OutputView& output, Commands& command
                         spare == output.usbSidSpares.end() ? std::string("The chosen SID")
                         : spare->sid.name.empty()         ? std::string("The chosen ") + chipNames[static_cast<int>(spare->chip)]
                                                           : spare->sid.name;
-                    ImGui::SetItemTooltip("%s isn't fitted, so the automatic choice plays. It plays here again "
+                    widgets::setItemTooltip("%s isn't fitted, so the automatic choice plays. It plays here again "
                                           "once it's fitted.",
                                           chosenName.c_str());
                 }
@@ -2676,7 +2676,7 @@ void MainWindow::drawSidChips(const OutputView& output, Commands& commands)
                 ImGui::OpenPopup("##uses");
             }
             if (uses != nullptr) {
-                ImGui::SetItemTooltip("The songs and playlist entries set to play on it: click for the list");
+                widgets::setItemTooltip("The songs and playlist entries set to play on it: click for the list");
             }
             if (uses != nullptr && ImGui::BeginPopup("##uses")) {
                 ImGui::TextDisabled("Set to play on %s", label(row).c_str());
@@ -2893,7 +2893,7 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
                 if (ImGui::Selectable("Empty", chip == 0) && chip != 0) {
                     edit.sockets[socket] = UsbSidChip::None;
                 }
-                ImGui::SetItemTooltip("Empty, or its output isn't cabled: never written to. A SID "
+                widgets::setItemTooltip("Empty, or its output isn't cabled: never written to. A SID "
                                       "taken out stays in SID Chips, not fitted.");
                 for (const UsbSidChip model : {UsbSidChip::Mos6581, UsbSidChip::Mos8580}) {
                     const std::string item = std::string("New ") + chipNames[static_cast<int>(model)];
@@ -2974,9 +2974,9 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
                             "silence.");
             } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip |
                                             ImGuiHoveredFlags_AllowWhenDisabled) &&
-                       ImGui::BeginTooltip()) {
+                       widgets::beginTooltip()) {
                 widgets::tooltipText(off);
-                ImGui::EndTooltip();
+                widgets::endTooltip();
             }
             ImGui::PopID();
         }
@@ -3035,9 +3035,9 @@ void MainWindow::drawUsbSidEditor(const OutputView& output, Commands& commands)
                             "press Save.");
             } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip |
                                             ImGuiHoveredFlags_AllowWhenDisabled) &&
-                       ImGui::BeginTooltip()) {
+                       widgets::beginTooltip()) {
                 widgets::tooltipText(off);
-                ImGui::EndTooltip();
+                widgets::endTooltip();
             }
         }
         ImGui::EndTable();

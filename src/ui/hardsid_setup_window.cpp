@@ -130,7 +130,7 @@ void HardSidSetupWindow::draw()
         ImGui::TextUnformatted("2. Download Zadig from");
         ImGui::SameLine();
         ImGui::TextLinkOpenURL("zadig.akeo.ie", "https://zadig.akeo.ie/");
-        ImGui::SetItemTooltip("Opens https://zadig.akeo.ie/ in your browser");
+        widgets::setItemTooltip("Opens https://zadig.akeo.ie/ in your browser");
         ImGui::Spacing();
         paragraph("3. In Zadig, with the unit on, pick \"HardSID 4U\" (USB ID 6581 8580; UPlay "
                   "8581, Uno 8582), choose WinUSB and press Install Driver.",

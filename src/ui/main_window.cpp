@@ -391,7 +391,7 @@ void MainWindow::drawThemeMenu(Commands& commands)
             commands.theme = theme.id;
         }
         if (themesLocked_ && !current) {
-            ImGui::SetItemTooltip("Save or revert the theme being edited first");
+            widgets::setItemTooltip("Save or revert the theme being edited first");
             ImGui::PopID();
             continue;
         }
@@ -400,7 +400,7 @@ void MainWindow::drawThemeMenu(Commands& commands)
             if (theme.userTheme) {
                 tip += tip.empty() ? "In your themes folder" : ", in your themes folder";
             }
-            ImGui::SetItemTooltip("%s", tip.c_str());
+            widgets::setItemTooltip("%s", tip.c_str());
         }
         ImGui::PopID();
     }
@@ -411,7 +411,7 @@ void MainWindow::drawThemeMenu(Commands& commands)
     if (ImGui::MenuItem("Open Themes Folder")) {
         commands.openThemesFolder = true;
     }
-    ImGui::SetItemTooltip("Where your own themes go: a folder each, with its theme.json");
+    widgets::setItemTooltip("Where your own themes go: a folder each, with its theme.json");
     ImGui::EndMenu();
 }
 
@@ -472,7 +472,7 @@ void MainWindow::drawThemeBannerQuestion(Commands& commands)
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     ImGui::Checkbox("Remember this choice", &themeBannerRemember_);
-    ImGui::SetItemTooltip("For every theme with a banner. A banner of your own, set in "
+    widgets::setItemTooltip("For every theme with a banner. A banner of your own, set in "
                           "Settings, always wins over a theme's.");
     ImGui::Spacing();
     if (ImGui::Button("Use the theme's")) {
@@ -1049,12 +1049,12 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         if (ImGui::MenuItem("Import Playlist\xE2\x80\xA6")) {
             commands.importPlaylist = true;
         }
-        ImGui::SetItemTooltip("Make playlists from .m3u files; they can be dropped on the window too");
+        widgets::setItemTooltip("Make playlists from .m3u files; they can be dropped on the window too");
         exportPlaylistMenu({}, true, commands);
         if (ImGui::MenuItem("Reload Playlists from Disk")) {
             commands.reloadPlaylists = true;
         }
-        ImGui::SetItemTooltip("Read the playlists folder again: files added, changed or removed outside "
+        widgets::setItemTooltip("Read the playlists folder again: files added, changed or removed outside "
                               "flipSID");
         if (ImGui::MenuItem("Close Playlist Tab", widgets::shortcutLabel('W'), false,
                             !playlist_.activePlaylist().empty())) {
@@ -1067,11 +1067,11 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         if (ImGui::MenuItem("Refresh Library")) {
             commands.refreshLibrary = true;
         }
-        ImGui::SetItemTooltip("Look through the collection again for new and changed tunes");
+        widgets::setItemTooltip("Look through the collection again for new and changed tunes");
         if (ImGui::MenuItem("High Voltage SID Collection (HVSC)\xE2\x80\xA6")) {
             commands.openHvsc = true;
         }
-        ImGui::SetItemTooltip("Download the High Voltage SID Collection, or update it to a new release");
+        widgets::setItemTooltip("Download the High Voltage SID Collection, or update it to a new release");
         if (ImGui::MenuItem("Settings\xE2\x80\xA6", widgets::shortcutLabel(','))) {
             commands.openSettings = true;
         }
@@ -1140,7 +1140,7 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         if (ImGui::MenuItem("Mark Covers", nullptr, library.markCovers)) {
             commands.markCovers = !library.markCovers;
         }
-        ImGui::SetItemTooltip("A small star in the lists after a subtune that STIL says covers another "
+        widgets::setItemTooltip("A small star in the lists after a subtune that STIL says covers another "
                               "tune, and after a tune whose only subtune does");
         ImGui::EndMenu();
     }
@@ -1151,7 +1151,7 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         if (ImGui::MenuItem("HardSID USB Help\xE2\x80\xA6")) {
             commands.openHardsidHelp = HardSidHelpTopic::Access;
         }
-        ImGui::SetItemTooltip("What the system needs before flipSID may open a HardSID, and what to "
+        widgets::setItemTooltip("What the system needs before flipSID may open a HardSID, and what to "
                               "do when audio keeps dropping out beside one");
 #if defined(__linux__)
         // Linux only (#200): Windows raises the threads with no setup (#426, #448); macOS
@@ -1159,29 +1159,29 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         if (ImGui::MenuItem("Playback Priority Help\xE2\x80\xA6")) {
             commands.openPriorityHelp = true;
         }
-        ImGui::SetItemTooltip("Whether this system lets flipSID's audio threads run at real-time priority, "
+        widgets::setItemTooltip("Whether this system lets flipSID's audio threads run at real-time priority, "
                               "and the one-time setup that allows it, so a busy computer doesn't make "
                               "playback skip");
 #endif
         if (ImGui::MenuItem("Open User Files Folder")) {
             commands.openUserFolder = true;
         }
-        ImGui::SetItemTooltip("Settings, playlists, Liked Songs, profiles and overrides");
+        widgets::setItemTooltip("Settings, playlists, Liked Songs, profiles and overrides");
         if (ImGui::MenuItem("Open Playlists Folder")) {
             commands.openPlaylistsFolder = true;
         }
-        ImGui::SetItemTooltip("A playlist file is read when flipSID starts, and with File > Reload Playlists from Disk");
+        widgets::setItemTooltip("A playlist file is read when flipSID starts, and with File > Reload Playlists from Disk");
         const bool hvscFolder = !hvsc.collection.empty() && !hvsc.collectionMissing;
         if (ImGui::MenuItem("Open HVSC Folder", nullptr, false, hvscFolder)) {
             commands.openHvscFolder = true;
         }
-        ImGui::SetItemTooltip("%s", hvscFolder ? "The SID collection set in Settings > HVSC"
+        widgets::setItemTooltip("%s", hvscFolder ? "The SID collection set in Settings > HVSC"
                               : hvsc.collection.empty() ? "No HVSC folder is set (Settings > HVSC)"
                                                         : "The HVSC folder isn't there: moved or deleted?");
         if (ImGui::MenuItem("Open Log Folder")) {
             commands.openLogFolder = true;
         }
-        ImGui::SetItemTooltip("For a problem report: the log of this run and of the one before");
+        widgets::setItemTooltip("For a problem report: the log of this run and of the one before");
         ImGui::Separator();
         if (ImGui::MenuItem("Report a Bug or Idea\xE2\x80\xA6")) {
             // As TextLinkOpenURL() does: the SDL3 backend opens it with SDL_OpenURL.
@@ -1189,7 +1189,7 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
                 platform.Platform_OpenInShellFn(ImGui::GetCurrentContext(), issuesUrl);
             }
         }
-        ImGui::SetItemTooltip("Opens flipSID's GitLab issues in the browser: %s", issuesUrl);
+        widgets::setItemTooltip("Opens flipSID's GitLab issues in the browser: %s", issuesUrl);
         ImGui::EndMenu();
     }
 #ifndef NDEBUG
@@ -1256,7 +1256,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
                                                      : ")");
             }
         }
-        ImGui::SetItemTooltip("%s", details.c_str());
+        widgets::setItemTooltip("%s", details.c_str());
     }
 
     for (std::size_t i = 0; i < output.ultimateDevices.size(); ++i) {
@@ -1278,7 +1278,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
             deviceScroll_ = true;
         }
         ImGui::PopID();
-        ImGui::SetItemTooltip("%s", text.tooltip.c_str());
+        widgets::setItemTooltip("%s", text.tooltip.c_str());
     }
 
     for (const OutputView::UsbSidDevice& device : output.usbSidDevices) {
@@ -1300,7 +1300,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
         // Above the item: the bar is the window's last line.
         const ImVec2 corner = ImGui::GetItemRectMin();
         if (!ImGui::IsPopupOpen(menu)) {
-            ImGui::SetItemTooltip("%.*s", static_cast<int>(device.statusTooltip.size()),
+            widgets::setItemTooltip("%.*s", static_cast<int>(device.statusTooltip.size()),
                                   device.statusTooltip.data());
         }
         ImGui::SetNextWindowPos(corner, ImGuiCond_Appearing, ImVec2(0.0f, 1.0f));
@@ -1343,7 +1343,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
                 if (ImGui::MenuItem("This Tune Everywhere")) {
                     commands.saveSidChoice = Commands::SidChoiceScope::Tune;
                 }
-                ImGui::SetItemTooltip("Every subtune of it, wherever it plays");
+                widgets::setItemTooltip("Every subtune of it, wherever it plays");
                 if (ImGui::MenuItem("This Subtune Everywhere", nullptr, false, player.tune->subtunes > 1)) {
                     commands.saveSidChoice = Commands::SidChoiceScope::Subtune;
                 }
@@ -1353,7 +1353,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
                 ImGui::EndMenu();
             }
             if (!switched) {
-                ImGui::SetItemTooltip("After a switch above: keeps it for the tune");
+                widgets::setItemTooltip("After a switch above: keeps it for the tune");
             }
             ImGui::EndPopup();
         }
@@ -1367,7 +1367,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
         if (item("No output active", &warning)) {
             showOutputPanel();
         }
-        ImGui::SetItemTooltip("Nothing plays the tune: this computer's sound is off and no "
+        widgets::setItemTooltip("Nothing plays the tune: this computer's sound is off and no "
                               "ticked device is playing it. Click for the Output panel.");
     }
 
@@ -1377,7 +1377,7 @@ void MainWindow::drawStatusOutputs(const PlayerSnapshot& player, const OutputVie
         if (item("No audio device", &warning)) {
             showOutputPanel();
         }
-        ImGui::SetItemTooltip("This computer is silent: no audio device could be opened, and "
+        widgets::setItemTooltip("This computer is silent: no audio device could be opened, and "
                               "the tune plays on the SID hardware only. Click for the "
                               "Output panel, which has Try again.");
     } else if (!output.open) {
@@ -1426,13 +1426,13 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                 commands.muted = false;
             }
             ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("Click to unmute");
+            widgets::setItemTooltip("Click to unmute");
         } else if (const float db = dbFromGain(player.volume); db < -0.05f) {
             statusSeparator();
             char text[32];
             std::snprintf(text, sizeof(text), "%.1f dB", static_cast<double>(db));
             widgets::textDim(text);
-            ImGui::SetItemTooltip("The volume, set in the Output panel");
+            widgets::setItemTooltip("The volume, set in the Output panel");
         }
 
         // An active mixer's channel muted (its Mute is the user's alone, so flipSID only says
@@ -1452,7 +1452,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                 focusOutput_ = true;
             }
             ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("Channel %u is muted on the mixer, so what comes in on it is silent. Click "
+            widgets::setItemTooltip("Channel %u is muted on the mixer, so what comes in on it is silent. Click "
                                   "for the Output panel, where its Mute button unmutes it.",
                                   mixer.channel);
         }
@@ -1472,7 +1472,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                 focusOutput_ = true;
             }
             ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("Channel %u is faded out with its Fade out button. Click for the Output "
+            widgets::setItemTooltip("Channel %u is faded out with its Fade out button. Click for the Output "
                                   "panel, where Fade in brings it back.",
                                   mixer.channel);
         }
@@ -1490,7 +1490,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                                   ImGui::CalcTextSize(item.text.c_str()))) {
                 commands.openHvsc = true;
             }
-            ImGui::SetItemTooltip("%s", item.tooltip.c_str());
+            widgets::setItemTooltip("%s", item.tooltip.c_str());
         }
 
         // A sound card that keeps dropping out, or a HardSID running dry (#421): the
@@ -1503,7 +1503,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                 commands.openHardsidHelp = HardSidHelpTopic::Dropouts;
             }
             ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("%s", dropoutWarningTooltip_.c_str());
+            widgets::setItemTooltip("%s", dropoutWarningTooltip_.c_str());
         }
 
         // Settings from another computer may name an image that isn't here (#417): said
@@ -1516,7 +1516,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
                 commands.openSettingsAt = SettingsPath::Banner;
             }
             ImGui::PopStyleColor();
-            ImGui::SetItemTooltip("%s", bannerWarningTooltip_.c_str());
+            widgets::setItemTooltip("%s", bannerWarningTooltip_.c_str());
         }
 
         // Only while it renders: paused or stopped, the last values would just stay up,
@@ -1524,11 +1524,11 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
         if (player.state == PlayState::Playing || player.busy) {
             statusSeparator();
             ImGui::Text("Underruns %u", player.underrunEvents);
-            ImGui::SetItemTooltip("Times the audio device ran dry; %llu frames of silence in all",
+            widgets::setItemTooltip("Times the audio device ran dry; %llu frames of silence in all",
                                   static_cast<unsigned long long>(player.underrunFrames));
             statusSeparator();
             ImGui::Text("Load %.0f %%", static_cast<double>(player.renderLoad) * 100.0);
-            ImGui::SetItemTooltip("Emulation time per audio time: 100 %% is as much as the "
+            widgets::setItemTooltip("Emulation time per audio time: 100 %% is as much as the "
                                   "machine can keep up with");
         }
 
@@ -1546,7 +1546,7 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
             }
             ImGui::PopStyleColor();
             if (showError) {
-                ImGui::SetItemTooltip("Click to dismiss");
+                widgets::setItemTooltip("Click to dismiss");
             } else {
                 widgets::itemTooltip(text); // the status bar may cut it off
             }

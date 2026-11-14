@@ -97,7 +97,7 @@ void scrollTabStrip(ImGuiTabBar& bar, const ImRect& tabs, const ImRect& whole, f
         }
         ImGui::PopStyleColor(3);
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip(sign < 0 ? "Scroll the tabs left" : "Scroll the tabs right");
+        widgets::setItemTooltip(sign < 0 ? "Scroll the tabs left" : "Scroll the tabs right");
     };
     arrow("##tabsLeft", whole.Min.x, ImGuiDir_Left, before > 0.0f);
     arrow("##tabsRight", whole.Max.x - arrowWidth, ImGuiDir_Right, before < maxScroll);
@@ -352,19 +352,19 @@ void PlaylistPanel::drawOutsideBar(const PlaylistItem& item, Commands& commands)
     if (ImGui::Button(removed ? "Keep It" : "Save Anyway")) {
         choose(Choice::SaveAnyway);
     }
-    ImGui::SetItemTooltip(removed ? "Save this playlist again, as it is here"
+    widgets::setItemTooltip(removed ? "Save this playlist again, as it is here"
                                   : "Write this playlist as it is here over the file's changes");
     ImGui::SameLine();
     if (ImGui::Button(removed ? "Remove It" : "Use the File")) {
         choose(Choice::UseFile);
     }
-    ImGui::SetItemTooltip(removed ? "Remove it here too" : "Read the file, leaving out the changes made here");
+    widgets::setItemTooltip(removed ? "Remove it here too" : "Read the file, leaving out the changes made here");
     if (!removed) {
         ImGui::SameLine();
         if (ImGui::Button("Merge")) {
             choose(Choice::Merge);
         }
-        ImGui::SetItemTooltip("Keep the changes made in both: the file's order, without what was removed "
+        widgets::setItemTooltip("Keep the changes made in both: the file's order, without what was removed "
                               "here, with what was added here at the end");
     }
     ImGui::Separator();
@@ -988,7 +988,7 @@ void PlaylistPanel::drawTabMenu(const PlaylistItem& item, Commands& commands)
         askDelete(item.id);
     }
     if (liked) {
-        ImGui::SetItemTooltip("Liked Songs can't be renamed or deleted");
+        widgets::setItemTooltip("Liked Songs can't be renamed or deleted");
     }
     ImGui::Separator();
     playlistMenuItems(*library_, item, commands);
@@ -1149,7 +1149,7 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
         commands.playEntry = Commands::EntryRef{active_, row};
     }
     if (many) {
-        ImGui::SetItemTooltip("This one, the one right-clicked");
+        widgets::setItemTooltip("This one, the one right-clicked");
     }
     // In Liked Songs removing is unliking, and says so.
     char remove[64];
@@ -1262,7 +1262,7 @@ void PlaylistPanel::drawMenu(std::size_t row, Commands& commands)
         commands.reveal = file;
     }
     if (many) {
-        ImGui::SetItemTooltip("The right-clicked entry's file");
+        widgets::setItemTooltip("The right-clicked entry's file");
     }
     // The copies in a submenu (user request 2026-10-25): the menu is long enough.
     if (ImGui::BeginMenu("Copy")) {
@@ -1432,7 +1432,7 @@ void PlaylistPanel::drawOverrideMenus(std::size_t row, const std::vector<std::si
                 commands.setEntryLength = Commands::EntryLength{active_, {row}, position};
             }
             if (!now) {
-                ImGui::SetItemTooltip("While this entry plays or is paused");
+                widgets::setItemTooltip("While this entry plays or is paused");
             }
             if (ImGui::MenuItem("Enter\xE2\x80\xA6")) {
                 // The position while it plays, else what it plays now.
@@ -1705,7 +1705,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         ImGui::SetNextItemAllowOverlap();
         ImGui::InputTextWithHint("##filter", "Filter by title, author or path", filterText_.data(),
                                  filterText_.size(), ImGuiInputTextFlags_EscapeClearsAll);
-        ImGui::SetItemTooltip("Shows only the matching entries; what plays next stays the "
+        widgets::setItemTooltip("Shows only the matching entries; what plays next stays the "
                               "playlist's order");
         widgets::clearButton("##clearFilter", filterText_.data());
     }
@@ -1919,7 +1919,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                     const float titleRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
                     if (t == nullptr) {
                         widgets::textDim(title);
-                        ImGui::SetItemTooltip("Not in the collection%s%s",
+                        widgets::setItemTooltip("Not in the collection%s%s",
                                               entry.file.empty() ? "" : ": plays from ",
                                               entry.file.c_str());
                     } else {
@@ -1947,7 +1947,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                         }
                         ImGui::Dummy(ImVec2(std::max(end - at.x, 0.0f), ImGui::GetTextLineHeight()));
                         if (!label.tip(cut).empty()) {
-                            ImGui::SetItemTooltip("%s %s", title.c_str(), label.full.c_str());
+                            widgets::setItemTooltip("%s %s", title.c_str(), label.full.c_str());
                         }
                     } else if (library.markCovers && t != nullptr && t->songs <= 1 && coverCount(*index, *t) != 0) {
                         // A whole tune of one song, as Search marks it.
@@ -1968,7 +1968,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                         if (mine || everywhere) {
                             // The user's, here or everywhere: marked, with what it replaces.
                             textRight(formatTime(mine ? *mine : *everywhere) + "*");
-                            ImGui::SetItemTooltip("%s", lengthOverrideNote(mine, everywhere, hvsc,
+                            widgets::setItemTooltip("%s", lengthOverrideNote(mine, everywhere, hvsc,
                                                                            library.defaultSongLengthMs).c_str());
                         } else if (hvsc) {
                             textRight(formatTime(*hvsc));
@@ -1984,7 +1984,7 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
                                                   library.profiles.get(), chip)) {
                             // Chosen by the user: marked, with what the tune itself says.
                             ImGui::TextUnformatted((override->chip + "*").c_str());
-                            ImGui::SetItemTooltip("%s", override->note.c_str());
+                            widgets::setItemTooltip("%s", override->note.c_str());
                         } else {
                             widgets::chipCell(chip);
                         }
@@ -2036,20 +2036,20 @@ void PlaylistPanel::draw(bool* open, const LibraryView& library, const PlayerSna
         }
         const char* dot = " \xC2\xB7 ";
         widgets::textDim(std::string(status) + dot + formatDuration(length_.ms));
-        ImGui::SetItemTooltip("How long playing %s takes, by each one's song length: its own, the "
+        widgets::setItemTooltip("How long playing %s takes, by each one's song length: its own, the "
                               "collection's, or Songlengths.md5's. A month counts as 30 days and a "
                               "year as 365.",
                               filtering() ? "the entries shown" : "the playlist");
         if (length_.unknown > 0) {
             ImGui::SameLine(0.0f, 0.0f);
             ImGui::TextColored(themeColor(Color::Warning), "%s%zu without a length", dot, length_.unknown);
-            ImGui::SetItemTooltip("Entries whose song length isn't known: they aren't in the total. "
+            widgets::setItemTooltip("Entries whose song length isn't known: they aren't in the total. "
                                   "The default length (Settings) would play for them.");
         }
         if (duplicates_ > 0) {
             ImGui::SameLine(0.0f, 0.0f);
             widgets::textDim(dot + std::to_string(duplicates_) + (duplicates_ == 1 ? " duplicate" : " duplicates"));
-            ImGui::SetItemTooltip("Entries for a song that's in the playlist already. The tab's menu "
+            widgets::setItemTooltip("Entries for a song that's in the playlist already. The tab's menu "
                                   "removes them (Remove Duplicates).");
         }
         widgets::statusLineEnd();

@@ -334,7 +334,7 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
                                ImGuiSliderFlags_AlwaysClamp)) {
             commands.volume = gainFromDb(db);
         }
-        ImGui::SetItemTooltip("Volume (%s+click to type a value)", widgets::commandKeyName());
+        widgets::setItemTooltip("Volume (%s+click to type a value)", widgets::commandKeyName());
     }
 
     // The user's banner after the volume, as high as the display, its aspect kept: at the
@@ -472,7 +472,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                                    ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight)) {
             ImGui::OpenPopup("##goto");
         }
-        ImGui::SetItemTooltip(externalPlayback_ ? "Going to a time is off while an Ultimate "
+        widgets::setItemTooltip(externalPlayback_ ? "Going to a time is off while an Ultimate "
                                                   "device plays"
                                                 : "Click to go to a time");
         ImGui::EndDisabled();
@@ -549,7 +549,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
                 draw->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
                               themeColorU32(Color::DisplayDigits), style.FrameRounding);
             }
-            ImGui::SetItemTooltip("Subtune %u of %u%s%s", player.subtune, count,
+            widgets::setItemTooltip("Subtune %u of %u%s%s", player.subtune, count,
                                   count > 1 ? ". Click to pick another" : "", noteTip.c_str());
             {
                 ScopedFont font(fonts().heading, fonts().headingSize);
@@ -649,7 +649,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         }
         if (cut && !subtuneHovered && ImGui::IsMouseHoveringRect(ImVec2(left, min.y), ImVec2(textRight, max.y)) &&
             ImGui::IsWindowHovered()) {
-            ImGui::SetTooltip("%s\n%s\n%s", title.c_str(), author.c_str(),
+            widgets::setTooltip("%s\n%s\n%s", title.c_str(), author.c_str(),
                               tune->released.c_str());
         }
     } else {
@@ -700,7 +700,7 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
             ImGui::PopID();
             if (dim) {
                 popPassedOver();
-                ImGui::SetItemTooltip("%s", passedOverTip(library).c_str());
+                widgets::setItemTooltip("%s", passedOverTip(library).c_str());
             }
             if (clicked && !selected) {
                 commands.subtune = i;
@@ -742,12 +742,12 @@ void MainWindow::drawDisplay(const PlayerSnapshot& player, const LibraryView& li
         if (ImGui::Button("\xE2\x88\x92" "10 s")) { // minus sign
             seekBy(player, -10'000, commands);
         }
-        ImGui::SetItemTooltip("Back 10 seconds (Shift+Left)");
+        widgets::setItemTooltip("Back 10 seconds (Shift+Left)");
         ImGui::SameLine();
         if (ImGui::Button("+10 s")) {
             seekBy(player, 10'000, commands);
         }
-        ImGui::SetItemTooltip("Forward 10 seconds (Shift+Right)");
+        widgets::setItemTooltip("Forward 10 seconds (Shift+Right)");
         ImGui::EndPopup();
     }
 }

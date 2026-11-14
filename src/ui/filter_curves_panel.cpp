@@ -175,14 +175,14 @@ struct ReadOut {
 
 void cutoffTooltip(double fc, const std::vector<ReadOut>& lines)
 {
-    if (!ImGui::BeginTooltip()) {
+    if (!widgets::beginTooltip()) {
         return;
     }
     ImGui::Text("FC %.0f", fc);
     for (const ReadOut& line : lines) {
         ImGui::TextUnformatted((line.name + ": " + cutoffText(line.hz)).c_str());
     }
-    ImGui::EndTooltip();
+    widgets::endTooltip();
 }
 
 // Whether a plotted item is shown (its legend entry not clicked off).
@@ -511,12 +511,12 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
                      cutoffText(cutoff).c_str());
         if (ImPlot::IsPlotHovered()) {
             const double mouseHz = std::clamp(ImPlot::GetPlotMousePos().x, 1.0, 100000.0);
-            if (ImGui::BeginTooltip()) {
+            if (widgets::beginTooltip()) {
                 ImGui::TextUnformatted(cutoffText(mouseHz).c_str());
                 if (state.mode != 0) {
                     ImGui::Text("%+.1f dB", lankilaFilterGainDb(state, mouseHz));
                 }
-                ImGui::EndTooltip();
+                widgets::endTooltip();
             }
         }
         ImPlot::EndPlot();

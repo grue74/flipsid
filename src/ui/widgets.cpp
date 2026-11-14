@@ -13,15 +13,75 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdarg>
 #include <cmath>
 #include <cstring>
 #include <string>
 
 namespace flipsid::ui::widgets {
 
+namespace {
+
+void tooltipFormatted(const char* fmt, va_list args)
+{
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * tooltipWrapEm);
+    ImGui::TextV(fmt, args);
+    ImGui::PopTextWrapPos();
+}
+
+} // namespace
+
+void setTooltip(const char* fmt, ...)
+{
+    if (!ImGui::BeginTooltip()) {
+        return;
+    }
+    va_list args;
+    va_start(args, fmt);
+    tooltipFormatted(fmt, args);
+    va_end(args);
+    ImGui::EndTooltip();
+}
+
+void setItemTooltip(const char* fmt, ...)
+{
+    if (!ImGui::BeginItemTooltip()) {
+        return;
+    }
+    va_list args;
+    va_start(args, fmt);
+    tooltipFormatted(fmt, args);
+    va_end(args);
+    ImGui::EndTooltip();
+}
+
+bool beginTooltip()
+{
+    if (!ImGui::BeginTooltip()) {
+        return false;
+    }
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * tooltipWrapEm);
+    return true;
+}
+
+bool beginItemTooltip()
+{
+    if (!ImGui::BeginItemTooltip()) {
+        return false;
+    }
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * tooltipWrapEm);
+    return true;
+}
+
+void endTooltip()
+{
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
 void tooltipText(std::string_view text, std::string_view technical)
 {
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * tooltipWrapEm);
     ImGui::TextUnformatted(text.data(), text.data() + text.size());
     if (!technical.empty()) {
         ImGui::Spacing();
@@ -143,7 +203,7 @@ bool iconButton(const char* id, Icon icon, ImVec2 size, const char* tooltip, boo
         ImGui::PopStyleColor(2);
     }
     if (tooltip != nullptr) {
-        ImGui::SetItemTooltip("%s", tooltip);
+        setItemTooltip("%s", tooltip);
     }
     drawIcon(icon, ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetColorU32(ImGuiCol_Text));
     return pressed;
@@ -409,7 +469,7 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, s
     if (enabled && lengthMs > 0) {
         if (active || hovered) {
             // Where a release would go, at the mouse.
-            ImGui::SetTooltip("%s", formatTime(msAt(mouseX)).c_str());
+            setTooltip("%s", formatTime(msAt(mouseX)).c_str());
         }
         if (released) {
             seek = msAt(mouseX);
@@ -441,7 +501,7 @@ bool clearButton(const char* id, char* text)
     ImGui::SetCursorScreenPos(ImVec2(max.x - size, min.y));
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
     const bool hovered = ImGui::IsItemHovered();
-    ImGui::SetItemTooltip("Clear");
+    setItemTooltip("Clear");
     const ImVec2 c(std::round(max.x - size * 0.5f), std::round(min.y + size * 0.5f));
     const float r = std::round(size * 0.18f);
     const ImU32 color = ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
@@ -507,7 +567,7 @@ void chipCell(std::string_view chip)
         ImGui::TextUnformatted(shown.c_str());
     }
     if (shown != chip) {
-        ImGui::SetItemTooltip("%.*s", static_cast<int>(chip.size()), chip.data());
+        setItemTooltip("%.*s", static_cast<int>(chip.size()), chip.data());
     }
 }
 
@@ -722,7 +782,7 @@ void textWithCopies(std::span<const TextPart> parts, float width, const ImVec4& 
                 copiedAt = ImGui::GetTime();
             }
             const bool justCopied = copied == label && ImGui::GetTime() - copiedAt < copiedSeconds;
-            ImGui::SetItemTooltip("%s", justCopied ? "Copied" : "Click to copy");
+            setItemTooltip("%s", justCopied ? "Copied" : "Click to copy");
             ImGui::PopID();
         } else {
             ImGui::TextColored(color, "%s", label.c_str());
@@ -770,7 +830,7 @@ void commandField(int id, const std::string& line, std::string& copied, double& 
         copied = line;
         copiedAt = ImGui::GetTime();
     }
-    ImGui::SetItemTooltip("Copies the command, to paste into a terminal");
+    setItemTooltip("Copies the command, to paste into a terminal");
     ImGui::PopID();
 }
 
@@ -812,7 +872,7 @@ void copyableText(const char* id, std::string_view text)
                           ImGui::CalcTextSize(label.c_str()))) {
         ImGui::SetClipboardText(label.c_str());
     }
-    ImGui::SetItemTooltip("Click to copy");
+    setItemTooltip("Click to copy");
     ImGui::PopID();
 }
 
@@ -824,7 +884,7 @@ bool pathText(const char* id, std::string_view path, PathKind kind, float width,
     // Text has no id of its own, but its rectangle is the last item's.
     if (ImGui::IsItemHovered()) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::SetItemTooltip(folder ? "Click to open the folder in the file manager or copy its path"
+        setItemTooltip(folder ? "Click to open the folder in the file manager or copy its path"
                                      : "Click to show the file in its folder or copy its path");
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
             ImGui::OpenPopup("path");
@@ -944,7 +1004,7 @@ bool heartToggle(const char* id, bool liked, const char* tooltip)
         // In the UI font: Tune Info draws the heart after its title, in the title's font,
         // which the tooltip would inherit.
         ScopedFont font(fonts().text, fonts().textSize);
-        ImGui::SetItemTooltip("%s", tooltip);
+        setItemTooltip("%s", tooltip);
     }
     const ImVec2 min = ImGui::GetItemRectMin();
     const ImVec2 c(min.x + size * 0.5f, min.y + size * 0.5f);

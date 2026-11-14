@@ -30,6 +30,10 @@ What changed in each flipSID release. The release packages carry this file as
   is refused with the update offered; #68–#84 get a note that flipSID is tested with #85.
 - **settings.json says which flipSID wrote it** (`"app": "0.3.1"`); a file without it
   is 0.3.0's.
+- **Tooltips wrap** at about 35 characters' worth of width instead of running in one line
+  across the window (a tester's 1080p screenshot of the Just songs button's).
+- **No row tooltip over an open menu**: a playlist or Liked Songs row's "title #N"
+  tooltip came up over the row's context menu, under its submenu.
 - **A playlist entry whose file isn't known is passed over** when the playlist moves on,
   by itself after a song or with Next/Previous, instead of stopping the playlist there
   (it only wrote a warning in the log). Double-clicking such an entry still says why it

@@ -1006,4 +1006,108 @@ TEST_CASE("withoutBrackets: the short form of STIL's covers (#376)")
     CHECK(withoutBrackets("[only brackets]") == "[only brackets]");
 }
 
+TEST_CASE("library panels: no row tooltip while a row's context menu and its submenu are open (#456)")
+{
+    // A Windows tester's screenshot (2026-11-09): a Liked Songs row's "<title> #2" tooltip
+    // came up over the row's open menu, under its submenu. The row's tooltip was keyed off
+    // the mouse's position alone, which a menu over the row doesn't change.
+    Fixture f;
+    // Wizball: its STIL title gives the row the "<title> #1 <STIL name>" tooltip.
+    const std::uint32_t wizball = test::tuneAt(*f.index, "/MUSICIANS/G/Galway_Martin/Wizball.sid");
+    LikedSongs liked;
+    LikedSong song;
+    song.md5 = f.index->tune(wizball).md5;
+    song.subtune = 1;
+    song.hvscPath = "/MUSICIANS/G/Galway_Martin/Wizball.sid";
+    liked.like(song);
+    LibraryView view = f.view();
+    view.liked = std::make_shared<const LikedSongs>(liked);
+    ImGuiIO& io = ImGui::GetIO();
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    const auto frame = [&] { f.imgui.frame(f.window, {}, {}, view); };
+    for (int i = 0; i < 3; ++i) {
+        frame();
+    }
+    // Playlists > Liked Songs > the song, so its row is on screen.
+    f.press(ImGuiKey_DownArrow, view);
+    f.press(ImGuiKey_DownArrow, view);
+    f.press(ImGuiKey_RightArrow, view);
+    f.press(ImGuiKey_RightArrow, view);
+    REQUIRE(f.window.selection().selected().has_value());
+    REQUIRE(f.window.selection().selected()->subtune == 1);
+
+    ImGuiWindow* browser = ImGui::FindWindowByName(browserPanelName);
+    REQUIRE(browser != nullptr);
+    const auto tooltipShown = [] {
+        const ImGuiWindow* tip = ImGui::FindWindowByName("##Tooltip_00");
+        return tip != nullptr && tip->Active && tip->Size.x > 0.0f;
+    };
+    const auto rest = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            frame();
+        }
+    };
+
+    // Right-click each row from the top until a context menu opens, and rest on each of
+    // its items until one opens a submenu (a tune's row has several).
+    bool submenuOpen = false;
+    const float x = browser->InnerRect.Min.x + 60.0f;
+    for (float y = browser->InnerRect.Min.y + 2.0f; y < browser->InnerRect.Max.y && !submenuOpen; y += 4.0f) {
+        io.AddMousePosEvent(x, y);
+        frame();
+        if (g.HoveredId == 0 || g.HoveredWindow == nullptr || g.HoveredWindow->RootWindow != browser->RootWindow) {
+            continue;
+        }
+        io.AddMouseButtonEvent(1, true);
+        frame();
+        io.AddMouseButtonEvent(1, false);
+        frame();
+        frame(); // the popup's window exists from the frame after it opened, sized the next
+        frame();
+        if (g.OpenPopupStack.Size == 0 || g.OpenPopupStack[0].Window == nullptr) {
+            continue;
+        }
+        ImGuiWindow* menu = g.OpenPopupStack[0].Window;
+        ImGuiID last = 0;
+        for (float my = menu->InnerRect.Min.y + 2.0f; my < menu->InnerRect.Max.y && !submenuOpen; my += 3.0f) {
+            io.AddMousePosEvent(menu->InnerRect.Min.x + 10.0f, my);
+            frame();
+            if (g.HoveredId != 0 && g.HoveredId != last) {
+                last = g.HoveredId;
+                rest(30); // a submenu opens after ImGui's delay
+                submenuOpen = g.OpenPopupStack.Size >= 2;
+            }
+        }
+        if (!submenuOpen) {
+            io.AddKeyEvent(ImGuiKey_Escape, true);
+            frame();
+            io.AddKeyEvent(ImGuiKey_Escape, false);
+            frame();
+        }
+    }
+    REQUIRE(submenuOpen);
+    // Resting on the menu item: no row tooltip.
+    rest(90);
+    CHECK_FALSE(tooltipShown());
+    // Over the submenu's items, resting on each: none either.
+    ImGuiWindow* submenu = g.OpenPopupStack[1].Window;
+    REQUIRE(submenu != nullptr);
+    for (float sy = submenu->InnerRect.Min.y + 2.0f; sy < submenu->InnerRect.Max.y; sy += 6.0f) {
+        io.AddMousePosEvent(submenu->InnerRect.Min.x + 10.0f, sy);
+        rest(70);
+        CHECK_FALSE(tooltipShown());
+    }
+    // And over the Browser's rows beside the menu (the mouse left the menu but the menu
+    // stays open): still none.
+    for (float y = browser->InnerRect.Min.y + 2.0f; y < browser->InnerRect.Max.y; y += 12.0f) {
+        io.AddMousePosEvent(x, y);
+        if (g.OpenPopupStack.Size == 0) {
+            break;
+        }
+        rest(70);
+        CHECK_FALSE(tooltipShown());
+    }
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+}
+
 } // namespace flipsid::ui

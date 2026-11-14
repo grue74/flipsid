@@ -93,13 +93,13 @@ void drawFirstRun(Commands& commands)
     if (ImGui::Button("Choose or download\xE2\x80\xA6")) {
         commands.openFirstStart = true;
     }
-    ImGui::SetItemTooltip("Use a folder you have, or download HVSC");
+    widgets::setItemTooltip("Use a folder you have, or download HVSC");
     char label[64];
     std::snprintf(label, sizeof(label), "Open Settings\xE2\x80\xA6");
     if (ImGui::Button(label)) {
         commands.openSettings = true;
     }
-    ImGui::SetItemTooltip("File > Settings (%s)", widgets::shortcutLabel(','));
+    widgets::setItemTooltip("File > Settings (%s)", widgets::shortcutLabel(','));
 }
 
 // A subtune's label after an entry's name, dim, in the name's column (columnRight), cut
@@ -142,7 +142,7 @@ void coverMark(float x, float y, float maxX, const std::string& tip)
     widgets::drawCoverIcon(at, ImGui::GetColorU32(ImGuiCol_TextDisabled));
     if (!tip.empty() && ImGui::IsMouseHoveringRect(at, ImVec2(at.x + width, at.y + ImGui::GetTextLineHeight())) &&
         ImGui::IsWindowHovered()) {
-        ImGui::SetTooltip("A cover: %s", tip.c_str());
+        widgets::setTooltip("A cover: %s", tip.c_str());
     }
 }
 
@@ -163,7 +163,7 @@ ListOptions listOptionsButton(const LibraryView& library, bool busy)
         if (ImGui::MenuItem("Refresh", nullptr, false, canRefresh)) {
             picked.refresh = true;
         }
-        ImGui::SetItemTooltip("Look for new and changed tunes in the collection, and read "
+        widgets::setItemTooltip("Look for new and changed tunes in the collection, and read "
                               "Songlengths.md5, STIL.txt and BUGlist.txt again");
         if (ImGui::MenuItem("Read Every Tune Again", nullptr, false, canRefresh)) {
             picked.reread = true;
@@ -172,13 +172,13 @@ ListOptions listOptionsButton(const LibraryView& library, bool busy)
         if (ImGui::MenuItem("Browser Follows Search", nullptr, library.browserFollowsSearch)) {
             picked.browserFollowsSearch = !library.browserFollowsSearch;
         }
-        ImGui::SetItemTooltip("The tune selected in Search is shown in the Browser too, its folder "
+        widgets::setItemTooltip("The tune selected in Search is shown in the Browser too, its folder "
                               "opened, without bringing the Browser to the front (%s does that)",
                               widgets::shortcutLabel('B'));
         if (ImGui::MenuItem("Browser Follows Playback", nullptr, library.browserFollowsPlayback)) {
             picked.browserFollowsPlayback = !library.browserFollowsPlayback;
         }
-        ImGui::SetItemTooltip("Each tune that starts playing is shown in the Browser, its folder opened");
+        widgets::setItemTooltip("Each tune that starts playing is shown in the Browser, its folder opened");
         ImGui::EndPopup();
     }
     return picked;
@@ -644,7 +644,7 @@ bool namedSidItem(const NamedSid& sid, bool selected)
     ImGui::PushID(sid.id.c_str());
     const bool picked = ImGui::MenuItem(sid.label.c_str(), what.c_str(), selected);
     if (!sid.notes.empty()) {
-        ImGui::SetItemTooltip("%s", sid.notes.c_str());
+        widgets::setItemTooltip("%s", sid.notes.c_str());
     }
     ImGui::PopID();
     return picked;
@@ -660,14 +660,14 @@ std::optional<std::vector<std::string>> sidChoiceMenu(const LibraryView& library
         return picked;
     }
     if (!ImGui::BeginMenu("SID")) {
-        ImGui::SetItemTooltip("The SID chip it plays on: one of your named SIDs on the HardSID devices");
+        widgets::setItemTooltip("The SID chip it plays on: one of your named SIDs on the HardSID devices");
         return picked;
     }
     chips = std::clamp(chips, 1u, 3u);
     if (ImGui::MenuItem("Automatic", nullptr, current.empty()) && !current.empty()) {
         picked = std::vector<std::string>{};
     }
-    ImGui::SetItemTooltip("By the defaults for its kind of tune, or the first SIDs of its model");
+    widgets::setItemTooltip("By the defaults for its kind of tune, or the first SIDs of its model");
     ImGui::Separator();
     const auto at = [&](std::size_t chip) { return chip < current.size() ? current[chip] : std::string(); };
     const auto unitOf = [&](const std::string& id) {
@@ -733,12 +733,12 @@ std::optional<SoundPick> soundMenus(const LibraryView& library, std::uint16_t ch
                 pick = SoundPick{model, std::string()};
             }
             if (same) {
-                ImGui::SetItemTooltip("It plays as a %s already", std::string(chipOverrideName(model)).c_str());
+                widgets::setItemTooltip("It plays as a %s already", std::string(chipOverrideName(model)).c_str());
             }
         }
         ImGui::EndMenu();
     }
-    ImGui::SetItemTooltip("Plays it as a tune for that chip: with your default profile for it");
+    widgets::setItemTooltip("Plays it as a tune for that chip: with your default profile for it");
     if (ImGui::BeginMenu("Profile", library.profiles != nullptr)) {
         if (ImGui::MenuItem("None", nullptr, profile.empty()) && !profile.empty()) {
             pick = SoundPick{std::nullopt, std::string()};
@@ -801,7 +801,7 @@ void lengthEverywhereItems(const LibraryView& library, const PlayerSnapshot* pla
         changes.lengths.push_back(TuneLength{tune.md5, tune.hvscPath, subtune, position});
     }
     if (!position) {
-        ImGui::SetItemTooltip("While this subtune plays or is paused");
+        widgets::setItemTooltip("While this subtune plays or is paused");
     }
     if (ImGui::MenuItem("Enter\xE2\x80\xA6")) {
         // The position while it plays, else what it plays now.
@@ -991,7 +991,7 @@ void showMenu(const LibraryView& library, const library::Md5& md5, std::string_v
     const auto tunes = index != nullptr ? index->findMd5(md5) : std::span<const std::uint32_t>();
     if (!ImGui::BeginMenu("Show", !tunes.empty())) {
         if (tunes.empty()) {
-            ImGui::SetItemTooltip("It isn't in the collection");
+            widgets::setItemTooltip("It isn't in the collection");
         }
         return;
     }
@@ -1036,19 +1036,19 @@ void exportPlaylistMenu(std::string_view id, bool enabled, Commands& commands)
     if (ImGui::MenuItem("With Collection Paths\xE2\x80\xA6")) {
         commands.exportPlaylist = Commands::ExportPlaylist{std::string(id), false};
     }
-    ImGui::SetItemTooltip("An .m3u file with paths like MUSICIANS/H/Hubbard_Rob/Delta.sid:\n"
+    widgets::setItemTooltip("An .m3u file with paths like MUSICIANS/H/Hubbard_Rob/Delta.sid:\n"
                           "for Phosphor, for another computer with HVSC, and for any player\n"
                           "when the file is saved in the collection's folder");
     if (ImGui::MenuItem("With Full Paths\xE2\x80\xA6")) {
         commands.exportPlaylist = Commands::ExportPlaylist{std::string(id), true};
     }
-    ImGui::SetItemTooltip("An .m3u file with each tune's whole path:\n"
+    widgets::setItemTooltip("An .m3u file with each tune's whole path:\n"
                           "for any player on this computer");
     ImGui::Separator();
     if (ImGui::MenuItem("As flipSID Playlist (.json)\xE2\x80\xA6")) {
         commands.exportPlaylist = Commands::ExportPlaylist{std::string(id), false, true};
     }
-    ImGui::SetItemTooltip("flipSID's own file, with everything the playlist has (lengths, chips,\n"
+    widgets::setItemTooltip("flipSID's own file, with everything the playlist has (lengths, chips,\n"
                           "profiles): for another flipSID, which imports it as it is");
     ImGui::EndMenu();
 }
@@ -1075,7 +1075,7 @@ void playlistMenuItems(const LibraryView& library, const PlaylistItem& item, Com
     if (ImGui::MenuItem(label, nullptr, false, !duplicates.empty())) {
         commands.removeFromPlaylist = Commands::PlaylistRows{item.id, duplicates};
     }
-    ImGui::SetItemTooltip("Takes out the entries for a song that's in the playlist already, the first "
+    widgets::setItemTooltip("Takes out the entries for a song that's in the playlist already, the first "
                           "of each staying");
 }
 
@@ -1151,7 +1151,7 @@ std::optional<PlaylistAdd> addToPlaylistMenu(const LibraryView& library, std::ui
         if (auto add = addToPlaylistsMenu(library, [&] { return songs; }, {}, label)) {
             picked = std::move(add);
         }
-        ImGui::SetItemTooltip("%s", hint.c_str());
+        widgets::setItemTooltip("%s", hint.c_str());
     }
     std::snprintf(label, sizeof(label), "Add All %u Subtunes to", t.songs);
     if (auto add = addToPlaylistsMenu(library, [&] { return allSubtunes(whole, t.songs); }, {}, label)) {
@@ -1188,10 +1188,10 @@ void trashMenuItem(const char* label, std::vector<TrashFile> files, std::vector<
         }
     }
     if (!any) {
-        ImGui::SetItemTooltip("Only your own tunes, outside HVSC's MUSICIANS, GAMES and DEMOS, "
+        widgets::setItemTooltip("Only your own tunes, outside HVSC's MUSICIANS, GAMES and DEMOS, "
                               "can be moved to the %s here", trashName);
     } else {
-        ImGui::SetItemTooltip("Deletes the file from the disk, into the %s, after asking. "
+        widgets::setItemTooltip("Deletes the file from the disk, into the %s, after asking. "
                               "Shift-click: without asking", trashName);
     }
 }
@@ -1559,7 +1559,7 @@ void BrowserPanel::drawTuneMenu(std::uint32_t tune, Commands& commands)
         ImGui::EndMenu();
     }
     if (!playable) {
-        ImGui::SetItemTooltip("Only Songlengths.md5 is loaded: choose HVSC's folder in "
+        widgets::setItemTooltip("Only Songlengths.md5 is loaded: choose HVSC's folder in "
                               "Settings to play its tunes");
     }
     if (auto add = addToPlaylistMenu(*library_, tune)) {
@@ -1692,7 +1692,7 @@ void BrowserPanel::drawPlaylistsFolderRow(std::size_t r, const BrowserRow& row, 
         ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         clicked = r;
     }
-    ImGui::SetItemTooltip("Liked Songs and your playlists. Click one to show it in a tab.");
+    widgets::setItemTooltip("Liked Songs and your playlists. Click one to show it in a tab.");
     if (ImGui::BeginPopupContextItem("menu")) {
         if (ImGui::MenuItem("New Playlist")) {
             commands.askNewPlaylist = std::vector<PlaylistEntry>{};
@@ -1745,7 +1745,7 @@ void BrowserPanel::drawPlaylistRow(std::size_t r, const BrowserRow& row, bool se
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
         commands.openPlaylist = id;
     }
-    ImGui::SetItemTooltip("Click to show it in a tab, the arrow to list it here; drop tunes on it to add them");
+    widgets::setItemTooltip("Click to show it in a tab, the arrow to list it here; drop tunes on it to add them");
     if (ImGui::BeginDragDropTarget()) {
         acceptPlaylistDrop(id, *library_, commands);
         ImGui::EndDragDropTarget();
@@ -1839,8 +1839,11 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
                         std::min(ImGui::CalcTextSize(name.c_str()).x, nameRoom) + ImGui::GetStyle().ItemSpacing.x;
         if (subtuneAfterName(x, start.y, columnRight, label.line(), library_->markCovers && label.cover) ||
             !label.tip(false).empty()) {
-            if (ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()))) {
-                ImGui::SetTooltip("%s %s", name.c_str(), label.full.c_str());
+            // IsWindowHovered(): a rect test alone knows nothing of the context menu open
+            // over the row, and the tooltip came up over the menu, under its submenu (#456).
+            if (ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight())) &&
+                ImGui::IsWindowHovered()) {
+                widgets::setTooltip("%s %s", name.c_str(), label.full.c_str());
             }
         }
     } else if (library_->markCovers && t != nullptr && t->songs <= 1 && coverCount(index, *t) != 0) {
@@ -1856,7 +1859,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
         activated = r;
     }
     if (dim) {
-        ImGui::SetItemTooltip("Not in the collection%s%s", e.file.empty() ? "" : ": plays from ", e.file.c_str());
+        widgets::setItemTooltip("Not in the collection%s%s", e.file.empty() ? "" : ": plays from ", e.file.c_str());
     }
     dragTunes([&] { return std::vector<PlaylistEntry>{e}; }, name.c_str());
     if (ImGui::BeginPopupContextItem("menu")) {
@@ -1907,7 +1910,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
                         commands.setEntryLength = Commands::EntryLength{id, {row.item}, position};
                     }
                     if (!now) {
-                        ImGui::SetItemTooltip("While this entry plays or is paused");
+                        widgets::setItemTooltip("While this entry plays or is paused");
                     }
                     if (ImGui::MenuItem("Enter\xE2\x80\xA6")) {
                         const std::uint32_t from =
@@ -1983,7 +1986,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
         const auto own = e.subtune != 0 ? e.lengthMs : std::nullopt;
         if (own || everywhere) {
             textRight(formatTime(own ? *own : *everywhere) + "*");
-            ImGui::SetItemTooltip(
+            widgets::setItemTooltip(
                 "%s", lengthOverrideNote(own, everywhere, hvsc, library_->defaultSongLengthMs).c_str());
         } else if (hvsc) {
             textRight(formatTime(*hvsc));
@@ -1994,7 +1997,7 @@ void BrowserPanel::drawPlaylistEntryRow(std::size_t r, const BrowserRow& row, bo
         const TuneOverride* chosen = library_->tuneOverrides ? library_->tuneOverrides->find(t->md5) : nullptr;
         if (const auto override = soundOverrideText(&e, chosen, library_->profiles.get(), chip)) {
             ImGui::TextUnformatted((override->chip + "*").c_str());
-            ImGui::SetItemTooltip("%s", override->note.c_str());
+            widgets::setItemTooltip("%s", override->note.c_str());
         } else {
             widgets::chipCell(chip);
         }
@@ -2087,8 +2090,11 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
                         ImGui::GetStyle().ItemSpacing.x;
         if (subtuneAfterName(x, start.y, columnRight, label.line(), library_->markCovers && label.cover) ||
             !label.tip(false).empty()) {
-            if (ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight()))) {
-                ImGui::SetTooltip("%s %s", name.c_str(), label.full.c_str());
+            // IsWindowHovered(): a rect test alone knows nothing of the context menu open
+            // over the row, and the tooltip came up over the menu, under its submenu (#456).
+            if (ImGui::IsMouseHoveringRect(start, ImVec2(columnRight, start.y + ImGui::GetTextLineHeight())) &&
+                ImGui::IsWindowHovered()) {
+                widgets::setTooltip("%s %s", name.c_str(), label.full.c_str());
             }
         }
     }
@@ -2099,7 +2105,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
         activated = r;
     }
     if (dim) {
-        ImGui::SetItemTooltip("Not in the collection%s%s", s.file.empty() ? "" : ": plays from ",
+        widgets::setItemTooltip("Not in the collection%s%s", s.file.empty() ? "" : ": plays from ",
                               s.file.c_str());
     }
     dragTunes([&] { return std::vector<PlaylistEntry>{playlistEntry(s, &index)}; }, name.c_str());
@@ -2125,7 +2131,7 @@ void BrowserPanel::drawLikedRow(std::size_t r, std::uint32_t song, bool selected
                                       ? soundOverrideText(nullptr, chosen, library_->profiles.get(), chip)
                                       : std::nullopt) {
             ImGui::TextUnformatted((override->chip + "*").c_str());
-            ImGui::SetItemTooltip("%s", override->note.c_str());
+            widgets::setItemTooltip("%s", override->note.c_str());
         } else {
             widgets::chipCell(chip);
         }
@@ -2181,7 +2187,7 @@ void BrowserPanel::drawSubtuneRow(std::size_t r, const BrowserRow& row, bool sel
         tip += (tip.empty() ? "" : "\n") + passedOverTip(*library_);
     }
     if (!tip.empty()) {
-        ImGui::SetItemTooltip("%s", tip.c_str());
+        widgets::setItemTooltip("%s", tip.c_str());
     }
     const auto color = libraryMarkerColor(*library_, t.md5, s);
     if (playing) {
@@ -2300,7 +2306,7 @@ void BrowserPanel::drawFolderMenu(std::uint32_t folder, Commands& commands)
                 *library_, [&] { return folderEntries(folder, FolderAdd::Songs); }, {}, "Add Subtunes to")) {
             commands.addToPlaylist = std::move(pick);
         }
-        ImGui::SetItemTooltip("%s", hint.c_str());
+        widgets::setItemTooltip("%s", hint.c_str());
     }
     if (any) {
         if (auto pick = addToPlaylistsMenu(
@@ -2455,7 +2461,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
                     commands.openPlaylist = std::string(likedPlaylistId);
                 }
-                ImGui::SetItemTooltip("The songs you've liked, newest first (drag them into another "
+                widgets::setItemTooltip("The songs you've liked, newest first (drag them into another "
                                       "order in their tab). Click to show them in a tab; like the "
                                       "playing one with L, or others from their menus.");
                 dragTunes([this] { return likedEntries(); }, "Liked Songs");
@@ -2643,7 +2649,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                                           : std::nullopt;
                     if (mine) {
                         textRight(formatTime(*mine) + "*");
-                        ImGui::SetItemTooltip("%s", lengthOverrideNote(std::nullopt, mine,
+                        widgets::setItemTooltip("%s", lengthOverrideNote(std::nullopt, mine,
                                                                        index.lengthMs(tune, tune.startSong),
                                                                        library_->defaultSongLengthMs)
                                                         .c_str());
@@ -2660,7 +2666,7 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     if (override) {
                         // Chosen by the user: marked, with what the tune itself says.
                         ImGui::TextUnformatted((override->chip + "*").c_str());
-                        ImGui::SetItemTooltip("%s", override->note.c_str());
+                        widgets::setItemTooltip("%s", override->note.c_str());
                     } else {
                         widgets::chipCell(text.chip);
                     }
@@ -2675,11 +2681,11 @@ void BrowserPanel::drawRows(SelectionModel& selection, Commands& commands)
                     widgets::popPlayingRow();
                 }
                 // The whole title and author, when the columns cut them short.
-                if (hovered && cut && ImGui::BeginTooltip()) {
+                if (hovered && cut && widgets::beginTooltip()) {
                     ImGui::TextUnformatted(text.name.c_str());
                     ImGui::TextUnformatted(text.author.c_str());
                     widgets::textDim(tune.released);
-                    ImGui::EndTooltip();
+                    widgets::endTooltip();
                 }
             }
             ImGui::PopID();
@@ -2783,7 +2789,7 @@ void BrowserPanel::drawStatus(const LibraryView& library, Commands& commands)
     if (index->mode() == library::IndexMode::SongLengthsOnly) {
         ImGui::SameLine();
         widgets::textDim("\xC2\xB7 from Songlengths.md5 only");
-        ImGui::SetItemTooltip("Without the collection, tunes can be browsed but not played: "
+        widgets::setItemTooltip("Without the collection, tunes can be browsed but not played: "
                               "choose HVSC's C64Music folder in Settings to play them");
     }
     if (status != nullptr && !status->problems.empty()) {
@@ -2800,14 +2806,14 @@ void BrowserPanel::drawStatus(const LibraryView& library, Commands& commands)
                 (library.hvscFolderSet ? commands.openHvsc : commands.openSettings) = true;
             }
         }
-        if (ImGui::BeginItemTooltip()) {
+        if (widgets::beginItemTooltip()) {
             ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
             for (const std::string& problem : status->problems) {
                 ImGui::BulletText("%s", problem.c_str());
             }
             widgets::textDim(library.hvscFolderSet ? "Click to open the HVSC window" : "Click to open Settings");
             ImGui::PopTextWrapPos();
-            ImGui::EndTooltip();
+            widgets::endTooltip();
         }
     }
 }

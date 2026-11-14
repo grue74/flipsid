@@ -14,6 +14,8 @@
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/theme.h>
 
+#include "../src/ui/widgets.h"
+
 #include <doctest/doctest.h>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -3411,6 +3413,51 @@ TEST_CASE("ui: the top bar draws in every state, and drawing it asks for nothing
     const ImGuiWindow* bar = ImGui::FindWindowByName(topBarName);
     REQUIRE(bar != nullptr);
     CHECK(bar->Active);
+}
+
+TEST_CASE("ui: a long tooltip wraps (#451: the Just songs button's spanned a 1080p window)")
+{
+    HeadlessImGui imgui;
+    MainWindow window;
+    const PlayerSnapshot playing = playingSnapshot();
+    LibraryView library;
+    library.playModes.allSubtunes = true;
+    library.playModes.justSongs = true;
+    library.skipShorterMs = 15000;
+    const auto frame = [&] {
+        ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        window.draw(playing, openOutput(), {}, library);
+        ImGui::Render();
+    };
+    for (int i = 0; i < 3; ++i) {
+        frame();
+    }
+    ImGuiWindow* bar = ImGui::FindWindowByName(topBarName);
+    REQUIRE(bar != nullptr);
+    const ImGuiID button = ImHashStr("##allsubtunes", 0, bar->ID);
+    ImGuiIO& io = ImGui::GetIO();
+    std::optional<ImVec2> over;
+    for (float y = bar->InnerRect.Min.y + 2.0f; y < bar->InnerRect.Max.y && !over; y += 6.0f) {
+        for (float x = bar->InnerRect.Min.x; x < bar->InnerRect.Max.x && !over; x += 4.0f) {
+            io.AddMousePosEvent(x, y);
+            frame();
+            if (ImGui::GetCurrentContext()->HoveredId == button) {
+                over = ImVec2(x, y);
+            }
+        }
+    }
+    REQUIRE(over);
+    for (int i = 0; i < 90; ++i) {
+        frame();
+    }
+    ImGuiWindow* tooltip = ImGui::FindWindowByName("##Tooltip_00");
+    REQUIRE(tooltip != nullptr);
+    CHECK(tooltip->Active);
+    // The text is about 150 characters: one line would be some 900 px at this size.
+    const float limit = ImGui::GetFontSize() * widgets::tooltipWrapEm + 2.0f * ImGui::GetStyle().WindowPadding.x;
+    CHECK(tooltip->Size.x <= limit);
+    CHECK(tooltip->Size.y > 2.5f * ImGui::GetFontSize()); // more than one line of it
 }
 
 TEST_CASE("ui: the top bar's buttons are hovered where they're drawn")
