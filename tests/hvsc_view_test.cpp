@@ -250,6 +250,109 @@ TEST_CASE("hvsc view: Settings' HVSC folder says which release it is")
     CHECK(check.release.empty());
 }
 
+TEST_CASE("hvsc view: a release before #68 is refused, in Settings and in the question")
+{
+    test::TempDir dir("flipsid-hvsc-view");
+    const fs::path old = dir / "old";
+    writeFile(old / "DOCUMENTS" / "hv_sids.txt", "Release 60\n");
+    writeFile(old / "DOCUMENTS" / "Songlengths.txt", "; the old hash\n");
+    SettingsHvscCheck check = settingsHvscCheck(utf8(old));
+    CHECK(check.status.problem);
+    CHECK(check.status.text == ui::hvscTooOldText(60, hvsc::minSupportedRelease));
+    CHECK(check.release == "HVSC #60, too old");
+    const ui::PathStatus existing = existingFolderStatus(utf8(old));
+    CHECK(existing.problem);
+    CHECK(existing.text == check.status.text);
+    // The facts still say what it is: the window shows the release and the update.
+    const HvscFacts facts = hvscFactsAt(utf8(old));
+    CHECK(facts.isHvsc);
+    CHECK(facts.installed == 60);
+    // #68 itself is taken (its Songlengths.md5 is what is read).
+    const fs::path ok = dir / "ok";
+    writeFile(ok / "DOCUMENTS" / "hv_sids.txt", "Release 68\n");
+    writeFile(ok / "DOCUMENTS" / "Songlengths.md5", "[Database]\n");
+    CHECK_FALSE(settingsHvscCheck(utf8(ok)).status.problem);
+    CHECK(settingsHvscCheck(utf8(ok)).release == "HVSC #68");
+    // The view carries the floor and the tested release for the window's age line.
+    Settings settings;
+    settings.hvscPath = utf8(old);
+    HvscViewInput input;
+    input.settings = &settings;
+    input.facts = facts;
+    const ui::HvscView view = hvscView(input);
+    CHECK(view.minRelease == hvsc::minSupportedRelease);
+    CHECK(view.testedRelease == hvsc::testedRelease);
+    CHECK(ui::hvscAgeText(view).problem);
+}
+
+TEST_CASE("hvsc view: the documents alone: where they go, their folder of SIDs, and their result")
+{
+    test::TempDir dir("flipsid-hvsc-view");
+    const std::string folder = hvscDocumentsFolder(utf8(dir.path()) + "/");
+    CHECK(folder == utf8(dir / "hvsc-documents"));
+    CHECK(hvscDocumentsFolder({}).empty());
+    CHECK(hvscDocumentsSonglengths(folder) == utf8(dir / "hvsc-documents" / "Songlengths.md5"));
+    CHECK(hvscDocumentsStil(folder) == utf8(dir / "hvsc-documents" / "STIL.txt"));
+    Settings settings;
+    CHECK_FALSE(usesHvscDocuments(settings, folder));
+    settings.songlengthsPath = hvscDocumentsSonglengths(folder);
+    CHECK(usesHvscDocuments(settings, folder));
+    CHECK_FALSE(usesHvscDocuments(settings, {}));
+
+    // The optional folder of SIDs: empty is fine, a folder is fine, the rest isn't.
+    CHECK(sidFolderStatus({}).text.empty());
+    CHECK_FALSE(sidFolderStatus({}).problem);
+    CHECK(sidFolderStatus("sids").problem); // not a whole path
+    CHECK(sidFolderStatus(utf8(dir / "nowhere")).problem);
+    writeFile(dir / "sids" / "tune.sid", "PSID");
+    const ui::PathStatus sids = sidFolderStatus(utf8(dir / "sids"));
+    CHECK_FALSE(sids.problem);
+    CHECK_FALSE(sids.warning);
+    CHECK(sids.text.empty());
+    writeFile(dir / "hvsc" / "DOCUMENTS" / "Songlengths.md5", "[Database]\n");
+    CHECK(sidFolderStatus(utf8(dir / "hvsc")).text ==
+          "An HVSC: the downloaded song lengths and tune info are read instead of its own.");
+
+    // The result's texts, and the view's note; a later documents job's result is the one
+    // shown, over an update's.
+    hvsc::DocumentsResult result;
+    result.release = 85;
+    result.bytes = 8'962'918;
+    CHECK(hvscDocumentsResultText(result) == "HVSC #85's song lengths and tune info are installed (9.0 MB).");
+    result.error = hvsc::DownloadError::Network;
+    result.message = "no route to host";
+    CHECK(hvscDocumentsResultText(result) ==
+          "The download of the song lengths and tune info failed: no route to host.");
+    result.error = hvsc::DownloadError::Cancelled;
+    CHECK(hvscDocumentsResultText(result).starts_with("Cancelled."));
+    result = {};
+    result.release = 85;
+    result.bytes = 8'962'918;
+    HvscViewInput input;
+    input.settings = &settings;
+    input.documentsFolder = folder;
+    input.documentsRelease = 85;
+    input.updater.lastUpdate = hvsc::UpdateResult{};
+    input.updater.lastUpdateRelease = 84;
+    input.updater.lastDocuments = result;
+    input.updater.lastDocumentsFolder = fileio::pathFromUtf8(folder);
+    input.updater.lastResult = hvsc::Updater::Job::Documents;
+    ui::HvscView view = hvscView(input);
+    CHECK(view.documentsFolder == folder);
+    CHECK(view.documentsRelease == 85);
+    CHECK(view.resultOk == true);
+    CHECK(view.resultText == "HVSC #85's song lengths and tune info are installed (9.0 MB).");
+    CHECK(view.noteText == "They are in " + folder + ", as Settings' Song lengths and STIL.");
+    CHECK(ui::hvscInstalledText(view) == "HVSC #85's song lengths and tune info, no collection");
+    // While the documents download runs, the job is theirs.
+    input.updater.state = hvsc::Updater::State::Updating;
+    input.updater.job = hvsc::Updater::Job::Documents;
+    view = hvscView(input);
+    CHECK(view.state == ui::HvscView::State::Downloading);
+    CHECK(view.documentsJob);
+    CHECK_FALSE(view.resultOk); // not beside the try that runs
+}
+
 TEST_CASE("hvsc view: the download folder is told its free space, and what can't be one")
 {
     test::TempDir dir("flipsid-hvsc-view");
@@ -482,8 +585,8 @@ TEST_CASE("hvsc view: facts about another folder than the settings' aren't shown
     const HvscView empty = hvscView(input);
     CHECK(empty.collection.empty());
     CHECK_FALSE(empty.factsPending); // nothing to look at
-    CHECK(ui::hvscInstalledText(empty) == "No HVSC installed");
-    CHECK(ui::hvscUpdateLabel(empty) == "Download HVSC");
+    CHECK(ui::hvscInstalledText(empty) == "Not installed yet");
+    CHECK(ui::hvscUpdateLabel(empty) == "Download HVSC (about 85 MB)");
     // Without settings (the self-test) there is nothing to show.
     CHECK(hvscView({}).collection.empty());
 }

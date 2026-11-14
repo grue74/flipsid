@@ -172,9 +172,9 @@ private:
     // (picker: which one). One at a time (FileDialogGate); a request while one shows is
     // logged and dropped. start: where it opens (UTF-8; for a save dialog the file's name
     // too), empty for the system's choice.
-    // HvscExisting and HvscDownload: the folder pickers of the first start's question and
-    // the HVSC window (app_hvsc.cpp), which fill a field and set nothing.
-    enum class DialogUse { Open, ImportPlaylists, ExportPlaylist, HvscExisting, HvscDownload };
+    // HvscExisting, HvscDownload and HvscSid: the folder pickers of the first start's
+    // question and the HVSC window (app_hvsc.cpp), which fill a field and set nothing.
+    enum class DialogUse { Open, ImportPlaylists, ExportPlaylist, HvscExisting, HvscDownload, HvscSid };
     void showOpenDialog();
     void showImportDialog();
     void showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
@@ -355,8 +355,11 @@ private:
     void setMarker(const ui::Commands::SetMarker& marker);
     // Where an entry plays from: the collection's file, else the one it was added from.
     std::string entryFile(const PlaylistEntry& entry) const;
-    // byHand: picked by the user, which starts a shuffled order again from it.
-    void playEntry(const std::string& id, std::size_t row, bool byHand = true);
+    // byHand: picked by the user, which starts a shuffled order again from it. Not by hand,
+    // the playlist is moving `onward` (+1/-1): an entry whose file isn't known is passed
+    // over for the next one along the order that has one, so a missing tune doesn't stop
+    // the playlist (seen 2026-11-14).
+    void playEntry(const std::string& id, std::size_t row, bool byHand = true, int onward = 1);
     void playNextEntry(); // after playingEntry_, by the play order
     // Whole-tune entries (an older version's) into their subtunes, once the index can say
     // how many each has (DESIGN §4.4: playlists hold subtunes only).
@@ -506,8 +509,15 @@ private:
     // folder it was in before move there.
     void rebaseCollectionFiles(const std::string& root);
     void takeHvscJob(const hvsc::Updater::Snapshot& job); // a job is through
+    void takeHvscDocuments(const hvsc::DocumentsResult& result, const std::string& folder);
     // `folder` empty: over the settings' collection. release 0: the latest.
     void startHvscUpdate(int release, const std::string& folder);
+    // HVSC's documents alone into hvscDocumentsFolder_ (hvsc/documents.h); `sidFolder`
+    // (may be empty) becomes the collection when they are in.
+    void startHvscDocuments(const std::string& sidFolder);
+    // Which release the documents in hvscDocumentsFolder_ are, when Settings' song lengths
+    // are those (hvscDocumentsRelease_); read on this thread: a small file of the app's own.
+    void readHvscDocuments();
     void checkHvscFolder(const ui::HvscFolderPath& folder);
     void showHvscFolderPicker(ui::HvscFolder which);
     void onHvscFolderPicked(ui::HvscFolder which, const std::string& path);
@@ -538,10 +548,14 @@ private:
     std::string hvscPathAtUpdate_;       // the settings' HVSC folder when the update started
     std::string hvscCheckMessage_;       // why that one failed
     std::string hvscDefaultFolder_;      // where a download goes unless told otherwise
+    std::string hvscDocumentsFolder_;    // where the documents alone go ("hvsc-documents")
+    std::optional<int> hvscDocumentsRelease_; // the release of the ones there, when in use
+    std::string hvscSidFolderAtDocuments_; // the folder of SIDs the running documents job was given
     bool hvscAskFirstStart_ = false;     // "Where are your SID files?" is up
     ui::PathStatus hvscFolderCheck_;     // what its fields were told
     ui::PathStatus hvscDownloadCheck_;
-    std::string hvscDrafts_[2];          // what is in the fields, by ui::HvscFolder
+    ui::PathStatus hvscSidCheck_;
+    std::string hvscDrafts_[ui::hvscFolderCount]; // what is in the fields, by ui::HvscFolder
     std::optional<ui::HvscFolderPath> hvscPicked_; // a picker's answer, for one frame
     // How the settings file was read (nullopt without a settings directory), for
     // firstStartDue().
@@ -897,13 +911,15 @@ private:
     // now"), hvsc:update (its update or download button, into the folder in its field;
     // nothing before the collection's folder was looked at), hvsc:cancel,
     // hvsc:folder:<folder> (as if picked for the Download field, and looked at at once, so
-    // hvsc:update takes it with the window closed too),
+    // hvsc:update takes it with the window closed too), hvsc:documents[:<folder of SIDs>]
+    // (the window's "fetch only HVSC's song lengths and tune info"), hvsc:choice:download|hvsc|documents
+    // (picks that radio button, in the window and the question alike),
     // hvsc:status (logs the updater's state and what is known of the collection),
     // firststart (the question "Where are your SID files?", as the empty Browser's
     // button), firststart:folder:<folder> (as if picked for "Use a folder I have"),
     // firststart:use:<folder>, firststart:download[:<folder>] (the default folder without
-    // one) and firststart:skip (its answers, as Continue and Skip give them, with the
-    // tick as the question starts with it).
+    // one), firststart:documents[:<folder of SIDs>] and firststart:skip (its answers, as
+    // Continue and Skip give them, with the tick as the question starts with it).
     void runDebugAction();
     // The hvsc and firststart actions (app_hvsc.cpp); false for another one.
     bool runHvscDebugAction(const std::string& action, ui::Commands& commands);

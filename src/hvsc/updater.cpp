@@ -177,8 +177,42 @@ struct Updater::Shared {
             now.lastUpdate = std::move(result);
             now.lastUpdateCollection = options.collection;
             now.lastUpdateRelease = options.release;
+            now.lastResult = Job::Update;
         }
         finish(Job::Update, checked);
+    }
+
+    void runDocuments(const DocumentsOptions& options)
+    {
+        DocumentsResult result;
+        try {
+            result = downloadDocuments(
+                options,
+                [&](const UpdateProgress& p) {
+                    std::lock_guard lock(mutex);
+                    now.done = p.done;
+                    now.total = p.total;
+                    now.files = p.files;
+                },
+                &cancel);
+        } catch (const std::exception& e) {
+            result = {};
+            result.error = DownloadError::Write;
+            result.message = e.what();
+        }
+        const bool checked = result.release.has_value() && !cancel.cancelled();
+        {
+            std::lock_guard lock(mutex);
+            // The release the documents say they are counts as the source's answer too:
+            // a check is what it is, 37 bytes of the same file.
+            if (checked) {
+                now.lastCheck = ReleaseCheck{result.release, {}};
+            }
+            now.lastDocuments = std::move(result);
+            now.lastDocumentsFolder = options.folder;
+            now.lastResult = Job::Documents;
+        }
+        finish(Job::Documents, checked);
     }
 };
 
@@ -222,6 +256,17 @@ bool Updater::update(UpdateOptions options)
     const int release = options.release;
     return shared->start(state, Job::Update, release, [shared, options = std::move(options)]() mutable {
         shared->runUpdate(std::move(options));
+    });
+}
+
+bool Updater::documents(DocumentsOptions options)
+{
+    if (options.source.empty()) {
+        options.source = defaultHvscSource;
+    }
+    Shared* shared = shared_.get();
+    return shared->start(State::Updating, Job::Documents, 0, [shared, options = std::move(options)] {
+        shared->runDocuments(options);
     });
 }
 

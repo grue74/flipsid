@@ -3924,6 +3924,12 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
     single-instance forwarding **[OPEN]**.
   - The schema number goes up only when a member changes meaning; a new member name is
     preferred.
+  - **`"app"`** (2026-11-13, user decision): the flipSID version that last wrote the
+    file, "0.3.1" on, for an upgrade path when a format changes: a reader can migrate by
+    the version as well as by the schema. **A file without it is 0.3.0's** (or older):
+    0.3.0 was the last release that didn't write one, and 0.3.1 the first that does
+    (`appBeforeVersions`). Always this process's version on a save, like the schema;
+    `SettingsRead::app` has what was read.
   - Saves run on the UI thread 1 s after the last change, timed by the event loop's
     timeout so an idle app still sleeps, and again on quit. A save took 0.8–8.4 ms (5 ms
     with the macOS barrier below), a load about 1 ms.
@@ -3981,7 +3987,12 @@ future download's) are still found and used when Settings has no folder:
   silence). The status bar shows the error until a new tune loads. **In the playlist**, an
   entry that doesn't play (this, a missing file, an emulation error) leaves its error up
   for 5 s, then the next entry plays (`playlistErrorPause`), unless Stop after this
-  entry is on.
+  entry is on. An entry **with no file at all** (not in the collection, and the file it
+  was added from is gone or unknown) is passed over at once when the playlist moves on,
+  by itself or with Next/Previous: `playEntry()` walks the play order the same way to
+  the next entry that has a file, a lap at most, and logs how many it passed (fixed
+  2026-11-14: it stopped the playlist with only a log warning). Picked by hand, such an
+  entry still says why it doesn't play.
 - Hand test (2026-10-06): with no ROM folder the log says "C64 ROMs: none", so nothing was
   bundled. The tunes in `custom/tests/sids-require-system-roms/` are RSIDs without the
   BASIC flag, which run on libsidplayfp's stub KERNAL (a jump table, not a ROM image);
@@ -8492,12 +8503,15 @@ a broken download, not a forged one.
        resumed with a 206 to its full 3,461,265 bytes.
 4. **The source**: hvsc.brona.dk, the address in the settings file so it can change
    without a new build.
-5. **A first-start dialog**: "Where are your SID files?" with two ways on.
-   - **Use a folder I have**: pick an HVSC or any folder of SIDs. A folder without
-     HVSC's metadata (`DOCUMENTS/Songlengths.md5`, `STIL.txt`) gets a warning that says
-     what will be missing (song lengths, STIL texts, HVSC paths), and can be used anyway.
-   - **Download HVSC**: flipSID's own folder in the user data directory is suggested,
-     and the user can pick another.
+5. **A first-start dialog**: "Where are your SID files?" with two ways on; since
+   2026-11-14 three, in two levels (user decisions 2026-11-13 and -14, below):
+   - **Download HVSC (recommended)**: flipSID's own folder in the user data directory is
+     suggested, and the user can pick another.
+   - **I have SID files already**, which opens two ways: **An HVSC folder** (a folder
+     without HVSC's metadata, `DOCUMENTS/Songlengths.md5` and `STIL.txt`, gets a
+     warning that says what will be missing, song lengths, STIL texts, HVSC paths, and
+     can be used anyway), or **Other SID files: fetch only HVSC's song lengths and tune info**
+     (the documents alone, below, with an optional folder of SIDs).
    - It also asks whether to **check for new HVSC releases** (ticked by default), and can
      be skipped: the app works without a collection.
 6. **Replacing safely, and what is kept.** Before an update the window says, in these
@@ -8604,9 +8618,24 @@ above don't say is the assistant's choice and **[PROPOSED]**; the list for revie
   damaged or unreadable settings file, without a settings directory, or in the
   self-test. Continue and Skip both set `asked`; quitting without an answer doesn't.
   **[PROPOSED]**
-- **"Use a folder I have" is the selected choice**, so Continue is off until a folder is
-  given and one click never starts an 85 MB download. **[PROPOSED]**
-- Both choices have a typed path field beside Browse…, because the macOS folder sheet
+- **The recommendation first** (user decision 2026-11-13): the dialog and the HVSC window
+  open with one sentence, "flipSID works best with the latest High Voltage SID
+  Collection (HVSC): the free archive of C64 music, 60,000+ tunes with their song lengths
+  and tune info. Let flipSID download it: it unpacks the collection, keeps it up to date
+  and lists every tune in the Browser and Search." **"Download HVSC (recommended)" is the selected
+  choice**, into the app's folder, so Continue works at once; the download's button in
+  the window carries the size ("Download HVSC #85 (84.8 MB)", "about 85 MB" before the
+  server said). Before 2026-11-14 "Use a folder I have" was selected so one click never
+  started an 85 MB download; the recommendation won.
+- **Two levels, only the chosen branch open** (user decision 2026-11-14: "diverge the
+  choices earlier on and then show more", not a long list of every option): the first
+  choice is Download HVSC or "I have SID files already"; under the second, "An HVSC
+  folder" or "Other SID files: fetch only HVSC's song lengths and tune info". A branch that
+  isn't chosen is one line; the chosen one shows its field and lines. The window's
+  no-collection state shows the same block (`HvscWindow::drawChoices()`), with its own
+  button instead of Continue; the branch last chosen under "I have SID files" is
+  remembered within the session (`haveChoice_`). **[PROPOSED]**
+- All three ways have a typed path field beside Browse…, because the macOS folder sheet
   can fail to appear (#207). **[PROPOSED]**
 - A folder without `DOCUMENTS/Songlengths.md5` gets the warning of decision 5 in the
   warning colour and can be used. Settings' HVSC folder says the same, where it was an
@@ -8636,11 +8665,64 @@ above don't say is the assistant's choice and **[PROPOSED]**; the list for revie
   user's under HVSC's names, a `.download` or `.new` folder in the way, a disk of its
   own.
 
-*The HVSC window* (File ▸ HVSC…, after Refresh Library, no shortcut; floating, sized to
-its content, Escape closes it)
+*The HVSC window* (titled "High Voltage SID Collection (HVSC)" and File ▸ High Voltage
+SID Collection (HVSC)…, after Refresh Library, no shortcut; floating, sized to its
+content, Escape closes it; the window id stays `HVSC`, so its saved place holds)
 
+- **For a new user** (user request 2026-11-13): the recommendation sentence above, dim,
+  at the top in every state. Without an HVSC the order is status ("Not installed yet";
+  "HVSC #85's song lengths and tune info, no collection" or "A folder of SIDs, with HVSC
+  #85's song lengths and tune info" with the documents alone), the two-level choices with
+  the chosen way's button, then a line and the release check last; with one, the check
+  comes before the update, since new releases are the point then. Texts short: people
+  don't read long ones; the update's explanation is one sentence.
+- **Old releases** (user decision 2026-11-13; built 2026-11-14 **[PROPOSED]** in its
+  details): flipSID is tested with **#85** only (`hvsc::testedRelease`); the formats of
+  the releases between have not been tried. **Before #68 is refused**
+  (`hvsc::minSupportedRelease`): #68 brought `Songlengths.md5`, keyed by the whole
+  file's MD5, which is the identity tunes have here (§4.1); #67 and before had only
+  `Songlengths.txt` with another hash, so their song lengths can't be read. (That #68 is
+  the first release with the file is from memory of HVSC's release notes, not verified
+  against them.) Refused means: the folder is a *problem* in the first-start dialog's
+  HVSC field (Continue stays off), in Settings' HVSC line ("HVSC #60, too old") and in
+  the window, in red: "HVSC #60 is too old for flipSID, which needs #68 or later: its
+  song lengths (Songlengths.md5) came with #68. Update it; the update keeps your own
+  files." An already configured old collection still opens (its tunes play, without
+  lengths), and at startup the HVSC window opens on it as it does for a missing folder,
+  with the update as the way out (decision 6 replaces HVSC's folders and keeps the rest).
+  **#68–#84 get a warning** under the status line, in the warning colour: "HVSC #80 is
+  older than #85, which flipSID is tested with. Update it for the latest tunes, song
+  lengths and tune info." `ui::hvscAgeText()`; the numbers travel in `HvscView::minRelease`
+  and `testedRelease`, so the ui module doesn't link hvsc.
+- **HVSC's documents alone** (user decision 2026-11-13; `hvsc/documents.h`): for a user
+  with SID files who doesn't want 85 MB, "fetch only HVSC's song lengths and tune info"
+  fetches `hv_sids.txt`, `Songlengths.md5`, `STIL.txt` and `BUGlist.txt` (about 9 MB:
+  5.2 + 3.75 MB + 7.5 KB + 37 bytes for #85) from the source's **unpacked**
+  `C64Music/DOCUMENTS/` (hvsc.brona.dk serves the whole collection unpacked beside the
+  archives; checked 2026-11-13 with HEADs: 200 with the sizes above) into the settings
+  directory's **`hvsc-documents/`** (user decision: under the settings folder; 9 MB may
+  roam on Windows), through the updater (`Updater::documents()`, `Job::Documents`,
+  cancel and the status bar item as an update's: "HVSC documents: 42 %"). The sizes are
+  asked with HEADs first for the bar; each file is downloaded as `<name>.new` (resumable
+  as any download) and all take their names only when all are there, so the folder never
+  mixes releases; a `Songlengths.md5` without the `[Database]` header (an error page) is
+  refused; a missing BUGlist.txt is tolerated. Then Settings' Song lengths and STIL are
+  set to those files (§4.5: they go before any collection's own), the optional **folder
+  of SIDs** becomes the HVSC folder (a plain folder: its tunes are listed, lengths and
+  STIL come from the documents; an HVSC there is told its own documents are read over),
+  and `BUGlist.txt` beside a standalone `Songlengths.md5` is read without a setting of
+  its own (`applyLibrarySources()`). The documents' release (`hvsc::documentsRelease()`,
+  `hv_sids.txt` beside a `Songlengths.md5`) is what the weekly check and the status bar
+  compare against when no collection is installed, and the button becomes "Update the
+  song lengths and tune info to #86". No new settings member: the folder is derived from the
+  settings directory and the release read from the file. Shipping the documents in the
+  package was rejected: they would double the 5 MB budget and go stale twice a year.
+- **A finished download closes the window** (user decision 2026-11-14), the documents'
+  and the collection's alike: its job is done, the status bar's 30 s notice says what
+  was installed, and the Browser has the tunes. A failed one leaves the window open with
+  the error (the notice only when the window isn't open).
 - **What is there**: "HVSC #85 installed" with the folder, "HVSC, release unknown"
-  (documents but no `hv_sids.txt`), "Not an HVSC collection" or "No HVSC installed".
+  (documents but no `hv_sids.txt`), "Not an HVSC collection" or "Not installed yet".
   The release is `hvsc::installedRelease()`, read on a thread of its own at startup,
   when the folder changes, when the window opens or the app comes to the front with it
   open, at "Check now" and after an update. So the HVSC window's facts and the status

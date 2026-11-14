@@ -6,6 +6,7 @@
 #include <flipsid/log/log.h>
 #include <flipsid/settings/json.h>
 #include <flipsid/settings/json_file.h>
+#include <flipsid/version.h>
 
 #include <algorithm>
 #include <array>
@@ -516,6 +517,7 @@ bool parseSettings(std::string_view text, SettingsRead& read)
         read.notes.push_back("schema: missing; reading it as schema " +
                              std::to_string(Settings::schemaVersion));
     }
+    read.app = top.string("app").value_or(appBeforeVersions);
 
     const json::Reader paths = top.object("paths");
     if (const auto value = paths.string("hvsc")) {
@@ -751,8 +753,8 @@ void takeUnchanged(yyjson_mut_doc* doc, yyjson_mut_val* ours, yyjson_mut_val* ba
     while (yyjson_mut_val* key = yyjson_mut_obj_iter_next(&iter)) {
         const char* name = yyjson_mut_get_str(key);
         const std::size_t length = yyjson_mut_get_len(key);
-        if (top && std::string_view(name, length) == "schema") {
-            continue;
+        if (top && (std::string_view(name, length) == "schema" || std::string_view(name, length) == "app")) {
+            continue; // ours to say: the file is this version's once it writes it
         }
         yyjson_mut_val* value = yyjson_mut_obj_iter_get_val(key);
         yyjson_mut_val* before = yyjson_mut_obj_getn(base, name, length);
@@ -772,6 +774,7 @@ void takeUnchanged(yyjson_mut_doc* doc, yyjson_mut_val* ours, yyjson_mut_val* ba
 void writeSettings(json::Writer& top, const Settings& s, int schema)
 {
     top.integer("schema", schema);
+    top.string("app", versionString);
 
     json::Writer paths = top.object("paths");
     paths.stringOrNull("hvsc", s.hvscPath);

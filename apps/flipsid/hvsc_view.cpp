@@ -109,6 +109,27 @@ std::string defaultHvscFolder(const std::string& prefDir, const std::string& loc
     return base.empty() ? std::string() : fileio::utf8FromPath((base / "C64Music").lexically_normal());
 }
 
+std::string hvscDocumentsFolder(const std::string& prefDir)
+{
+    const fs::path base = pathOf(prefDir);
+    return base.empty() ? std::string() : fileio::utf8FromPath((base / "hvsc-documents").lexically_normal());
+}
+
+std::string hvscDocumentsSonglengths(const std::string& folder)
+{
+    return folder.empty() ? std::string() : fileio::utf8FromPath(pathOf(folder) / "Songlengths.md5");
+}
+
+std::string hvscDocumentsStil(const std::string& folder)
+{
+    return folder.empty() ? std::string() : fileio::utf8FromPath(pathOf(folder) / "STIL.txt");
+}
+
+bool usesHvscDocuments(const Settings& settings, const std::string& folder)
+{
+    return !folder.empty() && settings.songlengthsPath == hvscDocumentsSonglengths(folder);
+}
+
 HvscFacts hvscFactsAt(const std::string& collection)
 {
     HvscFacts facts;
@@ -138,6 +159,12 @@ ui::PathStatus folderStatus(const fs::path& path)
     if (path.empty() || !isFolder(path)) {
         return {"Not found", true};
     }
+    // Too old for its song lengths to be read: refused (DESIGN §8.1), with the update as
+    // the way out.
+    if (const std::optional<int> release = hvsc::installedRelease(path);
+        release && *release < hvsc::minSupportedRelease) {
+        return {ui::hvscTooOldText(*release, hvsc::minSupportedRelease), true};
+    }
     if (!hasSonglengths(path)) {
         return {ui::plainSidFolderWarning, false, true};
     }
@@ -162,6 +189,25 @@ ui::PathStatus existingFolderStatus(const std::string& folder)
     return status;
 }
 
+ui::PathStatus sidFolderStatus(const std::string& folder)
+{
+    if (folder.empty()) {
+        return {};
+    }
+    const fs::path path = hvscCollectionPath(folder);
+    if (path.empty()) {
+        return {wholePathProblem, true};
+    }
+    if (!isFolder(path)) {
+        return {"Not found", true};
+    }
+    return {joined(homeNote(folder, path),
+                   hasSonglengths(path) ? "An HVSC: the downloaded song lengths and tune info are read "
+                                          "instead of its own."
+                                        : std::string()),
+            false};
+}
+
 SettingsHvscCheck settingsHvscCheck(const std::string& folder)
 {
     SettingsHvscCheck check;
@@ -171,6 +217,9 @@ SettingsHvscCheck settingsHvscCheck(const std::string& folder)
     const fs::path path = hvscSettingsFolder(folder);
     check.status = folderStatus(path);
     if (check.status.problem) {
+        if (const std::optional<int> release = hvsc::installedRelease(path)) {
+            check.release = "HVSC #" + std::to_string(*release) + ", too old";
+        }
         return check;
     }
     if (check.status.warning) {
@@ -282,6 +331,25 @@ std::string hvscResultText(const hvsc::UpdateResult& result, int release)
     return sentence(result.message);
 }
 
+std::string hvscDocumentsResultText(const hvsc::DocumentsResult& result)
+{
+    const std::string name = result.release ? "HVSC #" + std::to_string(*result.release) : std::string("HVSC");
+    switch (result.error) {
+    case hvsc::DownloadError::None:
+        return name + "'s song lengths and tune info are installed (" + ui::byteText(result.bytes) + ").";
+    case hvsc::DownloadError::Cancelled:
+        return "Cancelled. What was downloaded is kept, and the next try goes on from there.";
+    case hvsc::DownloadError::Write:
+        return sentence("The song lengths and tune info couldn't be written: " + result.message);
+    case hvsc::DownloadError::Url:
+    case hvsc::DownloadError::Https:
+    case hvsc::DownloadError::Network:
+    case hvsc::DownloadError::Status:
+        break;
+    }
+    return sentence("The download of the song lengths and tune info failed: " + result.message);
+}
+
 bool stampHvscCheck(Settings& settings, const hvsc::Updater::Snapshot& job, std::int64_t now)
 {
     if (!job.checked || !job.lastCheck || !job.lastCheck->release) {
@@ -310,6 +378,10 @@ ui::HvscView hvscView(const HvscViewInput& input)
 {
     ui::HvscView view;
     view.defaultDownloadFolder = input.defaultDownloadFolder;
+    view.documentsFolder = input.documentsFolder;
+    view.documentsRelease = input.documentsRelease;
+    view.minRelease = hvsc::minSupportedRelease;
+    view.testedRelease = hvsc::testedRelease;
     if (input.settings == nullptr) {
         return view;
     }
@@ -368,6 +440,7 @@ ui::HvscView hvscView(const HvscViewInput& input)
                                                                      : ui::HvscView::State::Installing;
         break;
     }
+    view.documentsJob = updater.state != State::Idle && updater.job == hvsc::Updater::Job::Documents;
     if (updater.state == State::Updating || updater.state == State::Cancelling) {
         view.done = updater.done;
         view.total = updater.total;
@@ -375,9 +448,24 @@ ui::HvscView hvscView(const HvscViewInput& input)
     }
     view.jobRelease = updater.release;
 
+    // The last documents download's end, the same way.
+    if (updater.lastResult == hvsc::Updater::Job::Documents && updater.lastDocuments &&
+        updater.job != hvsc::Updater::Job::Documents) {
+        const hvsc::DocumentsResult& result = *updater.lastDocuments;
+        view.resultOk = result.ok();
+        view.resultCancelled = result.error == hvsc::DownloadError::Cancelled;
+        view.resultText = hvscDocumentsResultText(result);
+        view.httpsNote = result.https;
+        if (result.ok()) {
+            view.noteText = "They are in " + fileio::utf8FromPath(updater.lastDocumentsFolder) +
+                            ", as Settings' Song lengths and STIL.";
+        }
+    }
     // The last update's end, until the next one starts: beside a try that runs, the
-    // failure before it would read as this one's.
-    if (updater.lastUpdate && updater.job != hvsc::Updater::Job::Update) {
+    // failure before it would read as this one's. A later documents download's end is
+    // shown instead (above).
+    if (updater.lastResult != hvsc::Updater::Job::Documents && updater.lastUpdate &&
+        updater.job != hvsc::Updater::Job::Update) {
         const hvsc::UpdateResult& result = *updater.lastUpdate;
         view.resultOk = result.ok();
         view.resultCancelled = result.error == hvsc::UpdateError::Cancelled;

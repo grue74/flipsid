@@ -78,6 +78,17 @@ std::vector<std::string> hvscTopEntries(const std::filesystem::path& collection)
 // folder that isn't an HVSC or has no such file.
 std::optional<int> installedRelease(const std::filesystem::path& collection);
 
+// The oldest release flipSID takes (DESIGN §8.1): #68 brought Songlengths.md5, keyed by
+// the MD5 of the whole file, which is the identity tunes have here (§4.1); #67 and before
+// had only Songlengths.txt with another hash, so their song lengths can't be read. An
+// older collection is refused as the HVSC folder and offered the update, which replaces
+// HVSC's folders and leaves the user's own. (That #68 is the first with the file is from
+// memory of HVSC's release notes, not verified against them.)
+inline constexpr int minSupportedRelease = 68;
+// The release flipSID was built and tested against; an older one in use gets a warning
+// that says so, since nothing has tried the releases between.
+inline constexpr int testedRelease = 85;
+
 // Free disk space an update needs before it starts: the archive, and the release unpacked
 // beside the old collection (4.4 times the archive for #85; 6 times is asked for, plus
 // 32 MiB: 542.5 MB for #85, which the window shows as "543 MB"). The old collection's

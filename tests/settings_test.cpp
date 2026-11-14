@@ -9,6 +9,7 @@
 #include <flipsid/common/file_io.h>
 #include <flipsid/settings/json.h>
 #include <flipsid/settings/settings.h>
+#include <flipsid/version.h>
 
 #include <doctest/doctest.h>
 
@@ -132,8 +133,14 @@ TEST_CASE("settings: the defaults and every field survive a round trip")
         const std::string text = serializeSettings(settings);
         REQUIRE(!text.empty());
         CHECK(contains(text, "\"schema\": 1"));
+        // The flipSID that wrote it, for an upgrade path (0.3.1 on); a file without it is
+        // 0.3.0's (user decision 2026-11-13).
+        CHECK(contains(text, std::string("\"app\": \"") + versionString + "\""));
         const SettingsRead read = parse(text);
         CHECK(read.schema == Settings::schemaVersion);
+        CHECK(read.app == versionString);
+        CHECK(parse(R"({"schema": 1})").app == appBeforeVersions);
+        CHECK(parse(R"({"schema": 1, "app": "0.9.0"})").app == "0.9.0");
         CHECK(read.notes.empty());
         CHECK(read.settings == settings);
     }

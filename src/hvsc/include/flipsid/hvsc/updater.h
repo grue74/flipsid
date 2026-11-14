@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <flipsid/hvsc/documents.h>
 #include <flipsid/hvsc/update.h>
 
 #include <cstdint>
@@ -41,11 +42,13 @@ public:
         Idle,
         Checking,   // asking the source which release it has (also an update's first step
                     // when it wasn't told which)
-        Updating,   // updateCollection() runs: see `phase`
+        Updating,   // updateCollection() runs: see `phase`; or downloadDocuments(), always
+                    // in the Downloading phase
         Cancelling, // cancel() was called and the job hasn't returned yet (an unpacked
                     // release of 376 MB is deleted first, which takes a while)
     };
-    enum class Job : std::uint8_t { None, Check, Update };
+    // Documents is downloadDocuments(): HVSC's song lengths and tune info without the collection.
+    enum class Job : std::uint8_t { None, Check, Update, Documents };
 
     struct Snapshot {
         State state = State::Idle;
@@ -68,6 +71,11 @@ public:
         std::optional<UpdateResult> lastUpdate;
         std::filesystem::path lastUpdateCollection; // where it went (or would have)
         int lastUpdateRelease = 0;                  // which release; 0 when the check failed
+        std::optional<DocumentsResult> lastDocuments;
+        std::filesystem::path lastDocumentsFolder;
+        // Which of lastUpdate and lastDocuments is the later one (None before either): the
+        // result a window shows.
+        Job lastResult = Job::None;
 
         // Counts the jobs that are through, so a result can be told from one already
         // handled. `lastJob` is the one that made it go up, and `checked` whether that job
@@ -95,6 +103,8 @@ public:
     // the update is to the release it has; when that fails the result is
     // UpdateError::Download with the check's message.
     bool update(UpdateOptions options);
+    // downloadDocuments(options): the documents into options.folder.
+    bool documents(DocumentsOptions options);
 
     // Stops the running job; a no-op when none runs or the release is being put in place.
     // The job's result is UpdateError::Cancelled. Returns at once: the job is through

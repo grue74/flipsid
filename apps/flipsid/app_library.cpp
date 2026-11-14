@@ -124,6 +124,15 @@ void App::applyLibrarySources()
     sources.hvscRoot = pathOf(settings_.hvscPath);
     sources.songLengths = pathOf(settings_.songlengthsPath);
     sources.stil = pathOf(settings_.stilPath);
+    // A BUGlist.txt beside a Songlengths.md5 of its own is HVSC's documents downloaded
+    // alone (app_hvsc.cpp): there is no setting for it, the folder's layout says enough.
+    if (!sources.songLengths.empty()) {
+        std::error_code ec;
+        const std::filesystem::path bugList = sources.songLengths.parent_path() / "BUGlist.txt";
+        if (std::filesystem::is_regular_file(bugList, ec)) {
+            sources.bugList = bugList;
+        }
+    }
     sources.cacheFile = libraryCache_;
     // The same sources again do nothing (a Settings edit of another field).
     library_->setSources(std::move(sources));

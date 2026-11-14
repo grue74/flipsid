@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <flipsid/hvsc/documents.h>
 #include <flipsid/hvsc/install.h>
 #include <flipsid/hvsc/updater.h>
 #include <flipsid/settings/settings.h>
@@ -52,6 +53,16 @@ std::filesystem::path hvscSettingsFolder(const std::string& hvscPath);
 // with the profile and 376 MB shouldn't, so `localData` (%LOCALAPPDATA%\flipSID, as the
 // index cache has it) goes first when it is given. Empty without either.
 std::string defaultHvscFolder(const std::string& prefDir, const std::string& localData = {});
+// Where HVSC's documents alone go: "hvsc-documents" in the settings directory (user
+// decision, 2026-11-13; 9 MB may roam). Empty without one.
+std::string hvscDocumentsFolder(const std::string& prefDir);
+// The paths Settings gets when the documents are in `folder`: its Songlengths.md5 and
+// STIL.txt.
+std::string hvscDocumentsSonglengths(const std::string& folder);
+std::string hvscDocumentsStil(const std::string& folder);
+// Whether Settings' song lengths are the documents in `folder` (then their release is
+// the one the window shows, and the weekly check compares against).
+bool usesHvscDocuments(const Settings& settings, const std::string& folder);
 
 // What is at the collection's folder. hvscFactsAt() reads the disk (a folder on a network
 // drive that has gone away takes seconds to say so): the app runs it on a thread of its
@@ -70,12 +81,16 @@ struct HvscFacts {
 };
 HvscFacts hvscFactsAt(const std::string& collection);
 
-// What the first start's "Use a folder I have" field is told about its folder: nothing
-// for an HVSC, a warning for a folder without HVSC's documents (ui::plainSidFolderWarning:
-// it can be used), a problem for what isn't a folder or isn't a whole path
-// (wholePathProblem). A path that started with "~" is told where that is. Reads the
-// disk.
+// What the "Use an HVSC I have" field is told about its folder: nothing for an HVSC, a
+// warning for a folder without HVSC's documents (ui::plainSidFolderWarning: it can be
+// used), a problem for what isn't a folder or isn't a whole path (wholePathProblem), and
+// for an HVSC before hvsc::minSupportedRelease (ui::hvscTooOldText(): refused, DESIGN
+// §8.1). A path that started with "~" is told where that is. Reads the disk.
 ui::PathStatus existingFolderStatus(const std::string& folder);
+// And the documents' optional folder of SIDs: nothing for an empty one or a folder, a
+// problem for what isn't one or isn't a whole path. An HVSC there is noted: the downloaded
+// documents are read over its own (DESIGN §4.5).
+ui::PathStatus sidFolderStatus(const std::string& folder);
 // The same test for Settings' HVSC folder (ui::SettingsStatus::hvsc and hvscRelease),
 // which also says what an HVSC has: "HVSC #85", "HVSC, release unknown", "Not an HVSC
 // collection"; an empty release for no folder, where Settings offers the download.
@@ -100,6 +115,8 @@ std::string hvscLastCheckText(std::int64_t when);
 // How an update ended, for the window: "HVSC #85 is installed: 61,324 files." or what
 // failed.
 std::string hvscResultText(const hvsc::UpdateResult& result, int release);
+// And a documents download: "HVSC #85's song lengths and tune info are installed (9.0 MB)."
+std::string hvscDocumentsResultText(const hvsc::DocumentsResult& result);
 
 // What a job that is through leaves in the settings; the app does the rest (the library,
 // the notices), and at a quit only this.
@@ -122,6 +139,8 @@ struct HvscViewInput {
     hvsc::Updater::Snapshot updater; // default: no updater yet
     std::string checkMessage;        // why the last check the user asked for failed
     std::string defaultDownloadFolder;
+    std::string documentsFolder;             // hvscDocumentsFolder()
+    std::optional<int> documentsRelease;     // of the documents there, when Settings uses them
 };
 // What is told for a folder that isn't a whole path.
 inline constexpr const char* wholePathProblem = "Give the whole path, from the disk's root";

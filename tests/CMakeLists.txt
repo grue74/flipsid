@@ -102,6 +102,7 @@ add_executable(flipsid_tests
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
     hardsid_windows_usb_test.cpp
+    hvsc_documents_test.cpp
     hvsc_download_test.cpp
     hvsc_install_test.cpp
     hvsc_unpack_test.cpp

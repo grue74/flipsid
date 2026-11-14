@@ -866,22 +866,44 @@ std::string App::entryFile(const PlaylistEntry& entry) const
     return entry.file;
 }
 
-void App::playEntry(const std::string& id, std::size_t row, bool byHand)
+void App::playEntry(const std::string& id, std::size_t row, bool byHand, int onward)
 {
     skipAt_.reset(); // whatever plays now, it isn't the skip's business any more
     const auto playlist = playlistOf(id);
     if (!playlist || row >= playlist->entries.size()) {
         return;
     }
-    const PlaylistEntry& entry = playlist->entries[row];
-    const std::string file = entryFile(entry);
+    std::string file = entryFile(playlist->entries[row]);
     if (file.empty()) {
-        notice_ = "That playlist entry isn't in the collection, and its file isn't known.";
         logWarn("playlists: %s entry %zu (%s) has no file to play", id.c_str(), row + 1,
-                entry.md5.hex().c_str());
-        scheduler_.requestFrame();
-        return;
+                playlist->entries[row].md5.hex().c_str());
+        // Moving on: past it, along the order, to one that has a file; a lap at most. The
+        // order is the playing playlist's, which is where the playlist moves on in.
+        std::size_t passed = 1;
+        if (!byHand && id == playingPlaylist_) {
+            std::optional<std::size_t> to = row;
+            for (std::size_t n = 0; n < playlist->entries.size() && file.empty(); ++n) {
+                to = playOrder_.skip(*to, onward, settings_.playModes.repeat);
+                if (!to) {
+                    break; // the end of the playlist, without Repeat All
+                }
+                file = entryFile(playlist->entries[*to]);
+                if (!file.empty()) {
+                    row = *to;
+                } else {
+                    ++passed;
+                }
+            }
+        }
+        if (file.empty()) {
+            notice_ = byHand ? "That playlist entry isn't in the collection, and its file isn't known."
+                             : "No playlist entry that way has a file to play.";
+            scheduler_.requestFrame();
+            return;
+        }
+        logInfo("playlists: passed %zu entr%s without a file", passed, passed == 1 ? "y" : "ies");
     }
+    const PlaylistEntry& entry = playlist->entries[row];
     logInfo("playlists: playing \"%s\" entry %zu of %zu", playlist->name.c_str(), row + 1,
             playlist->entries.size());
     nextEntryOverrides_ = entryOverridesOf(entry);
@@ -1378,7 +1400,7 @@ void App::applyPlaylistCommands(const ui::Commands& c)
         if (const auto to = playingEntry_ ? playOrder_.skip(*playingEntry_, step, settings_.playModes.repeat)
                                           : playOrder_.fromGap(step, settings_.playModes.repeat)) {
             ++entrySteps_;
-            playEntry(playingPlaylist_, *to, false);
+            playEntry(playingPlaylist_, *to, false, step);
         }
     }
 }

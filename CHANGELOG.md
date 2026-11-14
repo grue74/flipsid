@@ -15,6 +15,25 @@ What changed in each flipSID release. The release packages carry this file as
   ("Browser, Search", "Tune Info, Engine, Output", …), each with All and its tabs, so any
   column, also a rearranged one, hides and shows as a whole. The theme token names for
   those buttons (sidebar.*) now colour the grip and the X.
+- **Getting HVSC, three ways.** The first-start question and the HVSC window (titled
+  "High Voltage SID Collection (HVSC)" now, as its File menu item) open with one
+  sentence that recommends the latest HVSC, and then ask: *Download HVSC
+  (recommended)*, or *I have SID files already*, which opens into *An HVSC folder* or
+  *Other SID files: fetch only HVSC's song lengths and tune info*. The last one is new: about
+  9 MB (Songlengths.md5, STIL.txt, BUGlist.txt) into flipSID's settings folder, with an
+  optional folder of your own SID files, so tunes you have get their HVSC lengths and
+  tune info without the 85 MB collection; it updates like the collection does. Only the
+  chosen way shows its fields, so the dialog stays short. The release check comes last
+  for a newcomer, and the update's explanation is one sentence. When a download
+  finishes, the window closes and the status bar says so.
+- **Old HVSC releases**: a collection before #68 (whose Songlengths.md5 flipSID needs)
+  is refused with the update offered; #68–#84 get a note that flipSID is tested with #85.
+- **settings.json says which flipSID wrote it** (`"app": "0.3.1"`); a file without it
+  is 0.3.0's.
+- **A playlist entry whose file isn't known is passed over** when the playlist moves on,
+  by itself after a song or with Next/Previous, instead of stopping the playlist there
+  (it only wrote a warning in the log). Double-clicking such an entry still says why it
+  doesn't play.
 - **The playlist follows playback**: when the playlist goes on to another song (on its
   own, or with Next or Previous), it scrolls so the song is in the middle of the list,
   also when its tab isn't in front (that tab scrolls when you come back to it). Not

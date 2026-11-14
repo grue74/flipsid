@@ -165,6 +165,12 @@ constexpr std::uint8_t exportDialogPurpose = 254;
 // filled, no setting is.
 constexpr std::uint8_t hvscExistingPurpose = 252;
 constexpr std::uint8_t hvscDownloadPurpose = 253;
+constexpr std::uint8_t hvscSidPurpose = 251;
+
+bool hvscPurpose(std::uint8_t purpose)
+{
+    return purpose == hvscExistingPurpose || purpose == hvscDownloadPurpose || purpose == hvscSidPurpose;
+}
 // For the status bar when macOS doesn't show a dialog.
 constexpr const char* openDialogFailed =
     "The open dialog didn't appear. Try again, or drop a tune on the window.";
@@ -265,10 +271,8 @@ void SDLCALL onFileDialogResult(void* userdata, const char* const* files, int)
                  dialogPurpose(userdata) == openDialogPurpose     ? "open dialog"
                  : dialogPurpose(userdata) == importDialogPurpose ? "import dialog"
                  : dialogPurpose(userdata) == exportDialogPurpose ? "export dialog"
-                 : dialogPurpose(userdata) == hvscExistingPurpose ||
-                           dialogPurpose(userdata) == hvscDownloadPurpose
-                     ? "hvsc: folder dialog"
-                     : "settings: file dialog",
+                 : hvscPurpose(dialogPurpose(userdata))         ? "hvsc: folder dialog"
+                                                                  : "settings: file dialog",
                  SDL_GetError());
     }
     // An event for every result, a cancel too: the UI thread raises the window again. On
@@ -1363,14 +1367,15 @@ void App::handleEvent(const SDL_Event& event)
                 }
                 return;
             }
-            if (event.user.code == hvscExistingPurpose || event.user.code == hvscDownloadPurpose) {
+            if (hvscPurpose(static_cast<std::uint8_t>(event.user.code))) {
                 if (window_) {
                     SDL_RaiseWindow(window_);
                 }
                 scheduler_.noteInput();
                 if (files) {
-                    onHvscFolderPicked(event.user.code == hvscExistingPurpose ? ui::HvscFolder::Existing
-                                                                             : ui::HvscFolder::Download,
+                    onHvscFolderPicked(event.user.code == hvscExistingPurpose   ? ui::HvscFolder::Existing
+                                       : event.user.code == hvscDownloadPurpose ? ui::HvscFolder::Download
+                                                                                : ui::HvscFolder::Sid,
                                        files->front());
                 } else {
                     logInfo("hvsc: folder dialog closed without a folder");
@@ -1856,6 +1861,9 @@ void App::runDebugAction()
         commands.openSettings = true;
     } else if (action == "about") {
         commands.openAbout = true;
+    } else if (action == "hvsc") {
+        openHvscWindow(); // File > HVSC…
+        scheduler_.requestFrame();
     } else if (action == "hvscfolder") {
         commands.openHvscFolder = true; // Help > Open HVSC Folder
     } else if (action == "mixertest") {
@@ -2766,7 +2774,8 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
                          const SDL_DialogFileFilter* filters, int filterCount,
                          const std::string& start, DialogUse use)
 {
-    const bool hvscFolder = use == DialogUse::HvscExisting || use == DialogUse::HvscDownload;
+    const bool hvscFolder = use == DialogUse::HvscExisting || use == DialogUse::HvscDownload ||
+                            use == DialogUse::HvscSid;
     const char* what = picker                             ? "settings: file dialog"
                        : hvscFolder                        ? "hvsc: folder dialog"
                        : use == DialogUse::ImportPlaylists ? "import dialog"
@@ -2796,6 +2805,7 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
         : use == DialogUse::ExportPlaylist  ? exportDialogPurpose
         : use == DialogUse::HvscExisting    ? hvscExistingPurpose
         : use == DialogUse::HvscDownload    ? hvscDownloadPurpose
+        : use == DialogUse::HvscSid         ? hvscSidPurpose
                                             : openDialogPurpose;
     void* userdata = packDialogUserdata(ticket, purpose);
     const char* location = start.empty() ? nullptr : start.c_str();

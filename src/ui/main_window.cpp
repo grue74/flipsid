@@ -1068,7 +1068,7 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
             commands.refreshLibrary = true;
         }
         ImGui::SetItemTooltip("Look through the collection again for new and changed tunes");
-        if (ImGui::MenuItem("HVSC\xE2\x80\xA6")) {
+        if (ImGui::MenuItem("High Voltage SID Collection (HVSC)\xE2\x80\xA6")) {
             commands.openHvsc = true;
         }
         ImGui::SetItemTooltip("Download the High Voltage SID Collection, or update it to a new release");

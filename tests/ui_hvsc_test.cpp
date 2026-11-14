@@ -65,6 +65,7 @@ struct Fixture {
             take(got.browse, hvsc.browse);
             take(got.useFolder, hvsc.useFolder);
             take(got.download, hvsc.download);
+            take(got.documents, hvsc.documents);
             take(got.openFolder, hvsc.openFolder);
             for (HvscFolderPath& folder : hvsc.checkFolders) {
                 got.checkFolders.push_back(std::move(folder));
@@ -154,17 +155,17 @@ TEST_CASE("ui hvsc: sizes as text")
 TEST_CASE("ui hvsc: what is installed, and what the check found")
 {
     HvscView view;
-    CHECK(hvscInstalledText(view) == "No HVSC installed");
+    CHECK(hvscInstalledText(view) == "Not installed yet");
     CHECK(hvscCheckText(view).text.empty());
-    CHECK(hvscUpdateLabel(view) == "Download HVSC");
+    CHECK(hvscUpdateLabel(view) == "Download HVSC (about 85 MB)");
     view.latest = 86;
     CHECK(hvscCheckText(view).text == "HVSC #86 is the latest release");
-    CHECK(hvscUpdateLabel(view) == "Download HVSC #86");
+    CHECK(hvscUpdateLabel(view) == "Download HVSC #86 (about 85 MB)");
 
     // A folder of SIDs.
     view.collection = "/music/sids";
     CHECK(hvscInstalledText(view) == "Not an HVSC collection");
-    CHECK(hvscUpdateLabel(view) == "Download HVSC #86");
+    CHECK(hvscUpdateLabel(view) == "Download HVSC #86 (about 85 MB)");
 
     // An HVSC without its hv_sids.txt.
     view.isHvsc = true;
@@ -203,10 +204,10 @@ TEST_CASE("ui hvsc: the download's size and the space it needs")
 {
     HvscView view = installed85();
     // Before the server said the archive's size: HVSC #85's, with "about".
-    CHECK(hvscSpaceText(view) == "Download: about 85 MB. Free space needed: about 540 MB.");
+    CHECK(hvscSpaceText(view) == "Download: about 85 MB. Free space needed: about 543 MB.");
     view.freeBytes = 12'300'000'000;
     CHECK(hvscSpaceText(view) ==
-          "Download: about 85 MB. Free space needed: about 540 MB (12.3 GB available).");
+          "Download: about 85 MB. Free space needed: about 543 MB (12.3 GB available).");
     view.archiveBytes = 84'827'547;
     view.neededBytes = 542'519'714;
     CHECK(hvscSpaceText(view) ==
@@ -353,10 +354,9 @@ TEST_CASE("ui hvsc: a new release: what the update does, and its button")
     CHECK(has(f.text, "HVSC #86 is available"));
     CHECK(has(f.text, "Last checked 2026-10-12 14:03"));
     // Decision 6's words: what is replaced, what is kept, and the file inside a folder.
-    CHECK(has(f.text, "DEMOS, GAMES, MUSICIANS, DOCUMENTS and update"));
-    CHECK(has(f.text, "replaces what the collection has under the same name"));
-    CHECK(has(f.text, "A file of yours inside one of those folders goes with the folder"));
-    CHECK(has(f.text, "is kept as it is"));
+    CHECK(has(f.text, "DEMOS, GAMES, MUSICIANS, DOCUMENTS, update"));
+    CHECK(has(f.text, "files of yours inside them included"));
+    CHECK(has(f.text, "keeps everything else in the folder"));
     CHECK(has(f.text, "Yours, kept (2): custom/, Liked Songs1.m3u"));
     CHECK(has(f.text, "Download: 84.8 MB. Free space needed: 543 MB (12.3 GB available)."));
     CHECK(has(f.text, "Update to #86"));
@@ -505,7 +505,7 @@ TEST_CASE("ui hvsc: the download's folder follows the collection's")
 
     // A folder typed stays while the collection does.
     f.clear();
-    f.typeInto(hvscWindowName, "##folder", "/big/disk/HVSC");
+    f.typeInto(hvscWindowName, "##download", "/big/disk/HVSC");
     f.frames(2);
     f.press(hvscWindowName, "###update");
     REQUIRE(f.got.update);
@@ -526,10 +526,17 @@ TEST_CASE("ui hvsc: with no HVSC, a folder to download it into")
     f.view.defaultDownloadFolder = "/home/me/flipSID/C64Music";
     f.window.open();
     f.frames(3);
-    CHECK(has(f.text, "No HVSC installed"));
+    CHECK(has(f.text, "Not installed yet"));
     CHECK(has(f.text, "Download HVSC"));
-    CHECK(has(f.text, "Download: about 85 MB. Free space needed: about 540 MB."));
-    CHECK_FALSE(has(f.text, "replaces what the collection has"));
+    CHECK(has(f.text, "About 85 MB to download, 543 MB of free space needed."));
+    CHECK_FALSE(has(f.text, "keeps everything else in the folder"));
+    // What it is, for a new user; the release check last, under the download (#471's
+    // follow-up, user request 2026-11-13).
+    CHECK(has(f.text, "flipSID works best with the latest High Voltage SID Collection"));
+    CHECK(f.text.find("Download HVSC (recommended)") < f.text.find("Check for new HVSC releases"));
+    // The other ways are one line until chosen (user decision 2026-11-14).
+    CHECK(has(f.text, "I have SID files already"));
+    CHECK_FALSE(has(f.text, "An HVSC folder"));
     // The field starts with the app's folder, and the app is asked to look at it.
     REQUIRE_FALSE(f.got.checkFolders.empty());
     CHECK(f.got.checkFolders.front() == HvscFolderPath{HvscFolder::Download, "/home/me/flipSID/C64Music"});
@@ -546,7 +553,7 @@ TEST_CASE("ui hvsc: with no HVSC, a folder to download it into")
 
     // Another folder typed (with the quotes Windows' "Copy as path" adds).
     f.clear();
-    f.typeInto(hvscWindowName, "##folder", "\"/big/disk/HVSC\"");
+    f.typeInto(hvscWindowName, "##download", "\"/big/disk/HVSC\"");
     REQUIRE(f.got.checkFolders.size() == 1);
     CHECK(f.got.checkFolders.front() == HvscFolderPath{HvscFolder::Download, "/big/disk/HVSC"});
     f.view.latest = 86;
@@ -560,7 +567,7 @@ TEST_CASE("ui hvsc: with no HVSC, a folder to download it into")
 
     // Browse, and the picker's answer.
     f.clear();
-    f.press(hvscWindowName, "###browse");
+    f.press(hvscWindowName, "###browseDownload");
     REQUIRE(f.got.browse);
     CHECK(*f.got.browse == HvscFolder::Download);
     f.clear();
@@ -732,15 +739,32 @@ TEST_CASE("ui hvsc: the first start's question appears when asked, and Skip and 
     f.frames(3);
     REQUIRE(Fixture::shown(firstStartName) != nullptr);
     CHECK_FALSE(f.window.isOpen()); // the question isn't the window
-    CHECK(has(f.text, "Use a folder I have"));
-    CHECK(has(f.text, "Download HVSC"));
-    CHECK(has(f.text, "About 85 MB to download, 540 MB of free space needed."));
+    // The recommendation first, then two ways; the second opens only when chosen (user
+    // decisions 2026-11-13 and -14).
+    CHECK(has(f.text, "flipSID works best with the latest High Voltage SID Collection"));
+    CHECK(has(f.text, "Download HVSC (recommended)"));
+    CHECK(has(f.text, "About 85 MB to download, 543 MB of free space needed."));
+    CHECK(has(f.text, "I have SID files already"));
+    CHECK_FALSE(has(f.text, "An HVSC folder"));
+    CHECK_FALSE(has(f.text, "song lengths and tune info, for every tune"));
     CHECK(has(f.text, "Check for new HVSC releases"));
-    CHECK(has(f.text, "works without a collection"));
-    CHECK(has(f.text, "File > HVSC"));
+    CHECK(has(f.text, "without a SID collection too"));
     CHECK_FALSE(f.got.skipFirstStart);
 
-    // Nothing chosen yet: no folder, no Continue.
+    // The download is chosen from the start, into the app's folder: Continue works at once;
+    // with no folder known it doesn't.
+    f.press(firstStartName, "Continue");
+    CHECK_FALSE(f.got.useFolder);
+    REQUIRE(f.got.download);
+    CHECK(*f.got.download == "/home/me/flipSID/C64Music");
+    f.view.askFirstStart = false;
+    f.frames(3);
+    f.clear();
+    f.view.askFirstStart = true;
+    f.frames(3);
+    REQUIRE(Fixture::shown(firstStartName) != nullptr);
+    f.window.choose(HvscChoice::Existing); // no folder typed there: no Continue
+    f.frames(2);
     f.press(firstStartName, "Continue");
     CHECK_FALSE(f.got.useFolder);
     CHECK_FALSE(f.got.download);
@@ -786,7 +810,7 @@ TEST_CASE("ui hvsc: the question asked again starts its tick as the setting is")
     f.view.askFirstStart = true;
     f.frames(3);
     REQUIRE(Fixture::shown(firstStartName) != nullptr);
-    f.press(firstStartName, "Download HVSC");
+    f.press(firstStartName, "Download HVSC (recommended)");
     f.press(firstStartName, "Continue");
     REQUIRE(f.got.download);
     REQUIRE(f.got.setCheckReleases);
@@ -813,6 +837,11 @@ TEST_CASE("ui hvsc: the first start: a folder I have, with its warning")
     f.frames(3);
     REQUIRE(Fixture::shown(firstStartName) != nullptr);
 
+    // Under "I have SID files already", the HVSC folder is the first way, and opens.
+    f.press(firstStartName, "I have SID files already");
+    f.frames(2);
+    CHECK(has(f.text, "An HVSC folder"));
+    CHECK(has(f.text, "Other SID files: fetch only HVSC's song lengths and tune info"));
     f.typeInto(firstStartName, "##existing", " /music/sids ");
     const auto asked = std::ranges::find(f.got.checkFolders,
                                          HvscFolderPath{HvscFolder::Existing, "/music/sids"});
@@ -878,7 +907,7 @@ TEST_CASE("ui hvsc: the first start: download HVSC")
     CHECK(asked != f.got.checkFolders.end());
     f.view.downloadFolderCheck = {"12.3 GB free", false, false};
 
-    f.press(firstStartName, "Download HVSC");
+    f.press(firstStartName, "Download HVSC (recommended)");
     f.press(firstStartName, "Continue");
     REQUIRE(f.got.download);
     CHECK(*f.got.download == "/home/me/flipSID/C64Music");
@@ -902,6 +931,116 @@ TEST_CASE("ui hvsc: the first start: download HVSC")
     f.press(firstStartName, "Continue");
     REQUIRE(f.got.download);
     CHECK(*f.got.download == "/small/disk");
+}
+
+TEST_CASE("ui hvsc: the first start: only HVSC's song lengths and tune info, for SID files I have")
+{
+    Fixture f;
+    f.view.defaultDownloadFolder = "/home/me/flipSID/C64Music";
+    f.view.documentsFolder = "/home/me/flipSID/hvsc-documents";
+    f.view.askFirstStart = true;
+    f.frames(3);
+    REQUIRE(Fixture::shown(firstStartName) != nullptr);
+    f.press(firstStartName, "I have SID files already");
+    f.frames(2);
+    f.press(firstStartName, "Other SID files: fetch only HVSC's song lengths and tune info");
+    f.frames(2);
+    CHECK(has(f.text, "About 9 MB, into flipSID's settings folder"));
+    CHECK(has(f.text, "Your SID files (optional):"));
+
+    // No folder is needed: Continue asks for the documents alone.
+    f.clear();
+    f.press(firstStartName, "Continue");
+    REQUIRE(f.got.documents);
+    CHECK(f.got.documents->sidFolder.empty());
+    CHECK_FALSE(f.got.download);
+    CHECK_FALSE(f.got.useFolder);
+    REQUIRE(f.got.setCheckReleases);
+
+    // With a folder of SIDs, which the app looks at; one that isn't there holds Continue.
+    f.view.askFirstStart = false;
+    f.frames(3);
+    f.clear();
+    f.view.askFirstStart = true;
+    f.frames(3);
+    f.typeInto(firstStartName, "##sid", "/music/sids");
+    CHECK(std::ranges::find(f.got.checkFolders, HvscFolderPath{HvscFolder::Sid, "/music/sids"}) !=
+          f.got.checkFolders.end());
+    f.view.sidFolderCheck = {"Not found", true, false};
+    f.clear();
+    f.frames(2);
+    CHECK(has(f.text, "Not found"));
+    f.press(firstStartName, "Continue");
+    CHECK_FALSE(f.got.documents);
+    f.view.sidFolderCheck = {};
+    f.frames(2);
+    f.press(firstStartName, "###browseSid");
+    REQUIRE(f.got.browse);
+    CHECK(*f.got.browse == HvscFolder::Sid);
+    f.press(firstStartName, "Continue");
+    REQUIRE(f.got.documents);
+    CHECK(f.got.documents->sidFolder == "/music/sids");
+
+    // The window offers the same, with its own button; and says what is there after.
+    f.view.askFirstStart = false;
+    f.frames(3);
+    f.clear();
+    f.window.open();
+    f.window.choose(HvscChoice::Documents);
+    f.frames(3);
+    CHECK(has(f.text, "Download the song lengths and tune info (about 9 MB)"));
+    f.press(hvscWindowName, "###update");
+    REQUIRE(f.got.documents);
+    f.view.documentsRelease = 85;
+    f.view.latest = 86;
+    f.clear();
+    f.frames(2);
+    CHECK(has(f.text, "HVSC #85's song lengths and tune info, no collection"));
+    CHECK(has(f.text, "HVSC #86 is available"));
+    CHECK(has(f.text, "Update the song lengths and tune info to #86"));
+    CHECK(hvscStatusItem(f.view).text == "HVSC #86 is available");
+}
+
+TEST_CASE("ui hvsc: a release too old to use, and one older than the tested one")
+{
+    HvscView view;
+    view.collection = "/music/C64Music";
+    view.isHvsc = true;
+    view.minRelease = 68;
+    view.testedRelease = 85;
+    view.installed = 60;
+    PathStatus age = hvscAgeText(view);
+    CHECK(age.problem);
+    CHECK(age.text == hvscTooOldText(60, 68));
+    CHECK(has(age.text, "HVSC #60 is too old for flipSID, which needs #68 or later"));
+    view.installed = 80;
+    age = hvscAgeText(view);
+    CHECK_FALSE(age.problem);
+    CHECK(age.warning);
+    CHECK(has(age.text, "older than #85, which flipSID is tested with"));
+    view.installed = 85;
+    CHECK(hvscAgeText(view).text.empty());
+    view.installed = 86;
+    CHECK(hvscAgeText(view).text.empty());
+    // Nothing is said before the folder was looked at, or without a release.
+    view.installed = 60;
+    view.factsPending = true;
+    CHECK(hvscAgeText(view).text.empty());
+    view.factsPending = false;
+    view.installed.reset();
+    CHECK(hvscAgeText(view).text.empty());
+
+    // In the window: the problem in red, with the update under it.
+    Fixture f;
+    f.view = installed85();
+    f.view.installed = 60;
+    f.view.minRelease = 68;
+    f.view.testedRelease = 85;
+    f.window.open();
+    f.frames(3);
+    CHECK(has(f.text, "HVSC #60 installed"));
+    CHECK(has(f.text, "too old for flipSID"));
+    CHECK(has(f.text, "Install the latest release"));
 }
 
 TEST_CASE("ui hvsc: the first start's question waits for another question's answer")

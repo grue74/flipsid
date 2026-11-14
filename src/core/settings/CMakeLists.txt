@@ -17,6 +17,6 @@ target_include_directories(flipsid_settings PUBLIC include)
 # json.h exposes yyjson's types; settings.h the engine settings and, in its comments,
 # fileio's writes, which the app uses for its pickers too.
 target_link_libraries(flipsid_settings PUBLIC ext::yyjson flipsid::engines flipsid::common)
-target_link_libraries(flipsid_settings PRIVATE flipsid::log)
+target_link_libraries(flipsid_settings PRIVATE flipsid::log flipsid::version)
 
 flipsid_configure_target(flipsid_settings)

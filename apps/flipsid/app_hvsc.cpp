@@ -82,6 +82,8 @@ const char* stateName(const hvsc::Updater::Snapshot& job)
 void App::loadHvsc(const std::string& prefDir)
 {
     hvscDefaultFolder_ = defaultHvscFolder(prefDir, localDataDir());
+    hvscDocumentsFolder_ = hvscDocumentsFolder(prefDir);
+    readHvscDocuments();
     const bool configured = !settings_.hvscPath.empty() || !settings_.songlengthsPath.empty() ||
                             !settings_.stilPath.empty();
     hvscAskFirstStart_ = firstStartDue(settings_.hvsc.asked, configured, interactive_, settingsLoaded_);
@@ -220,25 +222,35 @@ void App::takeHvscFacts(HvscFacts facts)
         hvscRebasedTo_ = hvscFacts_.collection;
         rebaseCollectionFiles(hvscFacts_.collection);
     }
-    if (std::exchange(hvscStartupFacts_, false) && hvscFacts_.missing) {
+    const bool tooOld = hvscFacts_.installed && *hvscFacts_.installed < hvsc::minSupportedRelease;
+    if (std::exchange(hvscStartupFacts_, false) && (hvscFacts_.missing || tooOld)) {
         // At startup only: the Browser would say "0 tunes" and a problem, and this window
-        // is where it's mended (another folder, or the download into this one).
-        logWarn("hvsc: the collection's folder %s isn't there; showing the HVSC window",
-                hvscFacts_.collection.c_str());
+        // is where it's mended (another folder, or the download into this one). A release
+        // too old to read is refused the same way, with the update as the way out.
+        if (tooOld) {
+            logWarn("hvsc: %s is HVSC #%d, before #%d, which flipSID needs; showing the HVSC window",
+                    hvscFacts_.collection.c_str(), *hvscFacts_.installed, hvsc::minSupportedRelease);
+        } else {
+            logWarn("hvsc: the collection's folder %s isn't there; showing the HVSC window",
+                    hvscFacts_.collection.c_str());
+        }
         openHvscWindow();
     }
     if (!hvscStartupCheck_) {
         return;
     }
     hvscStartupCheck_ = false;
-    if (!hvscFacts_.installed || !hvscUpdater_) {
+    // The documents alone have a release to be newer than too.
+    const std::optional<int> have = hvscFacts_.installed ? hvscFacts_.installed : hvscDocumentsRelease_;
+    if (!have || !hvscUpdater_) {
         return;
     }
     // Decision 8: at startup, at most weekly, 37 bytes. A failure is only logged
     // (hvscUserCheck_ is off whenever this one can start: every job's end clears it). A
     // check the user asked for meanwhile is the one that runs, and keeps its flag.
     if (hvscUpdater_->check(settings_.hvsc.source)) {
-        logInfo("hvsc: checking for a new release (the weekly check; #%d is installed)", *hvscFacts_.installed);
+        logInfo("hvsc: checking for a new release (the weekly check; #%d is %s)", *have,
+                hvscFacts_.installed ? "installed" : "the documents'");
     }
 }
 
@@ -320,6 +332,10 @@ void App::takeHvscJob(const hvsc::Updater::Snapshot& job)
     if (const std::string& draft = hvscDrafts_[fieldOf(ui::HvscFolder::Download)]; !draft.empty()) {
         checkHvscFolder({ui::HvscFolder::Download, draft});
     }
+    if (job.lastJob == hvsc::Updater::Job::Documents && job.lastDocuments) {
+        takeHvscDocuments(*job.lastDocuments, fileio::utf8FromPath(job.lastDocumentsFolder));
+        return;
+    }
     if (job.lastJob != hvsc::Updater::Job::Update || !job.lastUpdate) {
         return;
     }
@@ -365,8 +381,55 @@ void App::takeHvscJob(const hvsc::Updater::Snapshot& job)
             checkSettingsPaths();
         }
     }
-    if (!hvscWindow_.isOpen()) {
-        showTimedNotice(notice);
+    // Done: the window's job is over, and the status bar says so (user decision 2026-11-14).
+    hvscWindow_.close();
+    showTimedNotice(notice);
+}
+
+void App::takeHvscDocuments(const hvsc::DocumentsResult& result, const std::string& folder)
+{
+    const std::string text = hvscDocumentsResultText(result);
+    const std::string sidFolder = std::exchange(hvscSidFolderAtDocuments_, {});
+    if (!result.ok()) {
+        if (result.error == hvsc::DownloadError::Cancelled) {
+            logInfo("hvsc: the documents' download into %s was cancelled", folder.c_str());
+        } else {
+            logError("hvsc: the documents' download into %s failed: %s", folder.c_str(), text.c_str());
+            if (!hvscWindow_.isOpen()) {
+                showTimedNotice(text);
+            }
+        }
+        return;
+    }
+    logInfo("hvsc: #%d's documents are in %s: %llu files, %llu bytes%s%s", result.release.value_or(0),
+            folder.c_str(), static_cast<unsigned long long>(result.files),
+            static_cast<unsigned long long>(result.bytes), sidFolder.empty() ? "" : "; the collection is ",
+            sidFolder.c_str());
+    // Settings' own files go before the collection's (DESIGN §4.5): these are read from
+    // now on, over any folder's. One edit for all three paths: one library refresh.
+    ui::SettingsEdits edits;
+    edits.settings = settings_;
+    edits.settings->songlengthsPath = hvscDocumentsSonglengths(folder);
+    edits.settings->stilPath = hvscDocumentsStil(folder);
+    if (!sidFolder.empty()) {
+        edits.settings->hvscPath = sidFolder;
+    }
+    applySettingsEdits(edits, player_ ? player_->snapshot() : snapshotBeforePlayer());
+    readHvscDocuments();
+    probeHvsc();
+    hvscWindow_.close();
+    showTimedNotice(text);
+}
+
+void App::readHvscDocuments()
+{
+    hvscDocumentsRelease_.reset();
+    if (usesHvscDocuments(settings_, hvscDocumentsFolder_)) {
+        try {
+            hvscDocumentsRelease_ = hvsc::documentsRelease(fileio::pathFromUtf8(hvscDocumentsFolder_));
+        } catch (const std::exception& e) {
+            logWarn("hvsc: couldn't look at the documents in %s: %s", hvscDocumentsFolder_.c_str(), e.what());
+        }
     }
 }
 
@@ -380,10 +443,13 @@ ui::HvscView App::hvscView()
     }
     input.checkMessage = hvscCheckMessage_;
     input.defaultDownloadFolder = hvscDefaultFolder_;
+    input.documentsFolder = hvscDocumentsFolder_;
+    input.documentsRelease = hvscDocumentsRelease_;
     ui::HvscView view = flipsid::hvscView(input);
     view.askFirstStart = hvscAskFirstStart_;
     view.folderCheck = hvscFolderCheck_;
     view.downloadFolderCheck = hvscDownloadCheck_;
+    view.sidFolderCheck = hvscSidCheck_;
     view.pickedFolder = std::exchange(hvscPicked_, std::nullopt);
     return view;
 }
@@ -405,6 +471,8 @@ void App::checkHvscFolder(const ui::HvscFolderPath& folder)
     hvscDrafts_[fieldOf(folder.which)] = folder.path;
     if (folder.which == ui::HvscFolder::Existing) {
         hvscFolderCheck_ = existingFolderStatus(folder.path);
+    } else if (folder.which == ui::HvscFolder::Sid) {
+        hvscSidCheck_ = sidFolderStatus(folder.path);
     } else {
         hvscDownloadCheck_ = downloadFolderStatus(
             folder.path, hvscUpdater_ ? hvscUpdater_->snapshot().archiveBytes : std::nullopt);
@@ -419,13 +487,17 @@ void App::showHvscFolderPicker(ui::HvscFolder which)
     const std::string& draft = hvscDrafts_[fieldOf(which)];
     showFileDialog(std::nullopt, true, nullptr, 0,
                    draft.empty() ? std::string() : hvscCollectionText(draft),
-                   which == ui::HvscFolder::Existing ? DialogUse::HvscExisting : DialogUse::HvscDownload);
+                   which == ui::HvscFolder::Existing   ? DialogUse::HvscExisting
+                   : which == ui::HvscFolder::Download ? DialogUse::HvscDownload
+                                                       : DialogUse::HvscSid);
 }
 
 void App::onHvscFolderPicked(ui::HvscFolder which, const std::string& path)
 {
     logInfo("hvsc: picked %s for %s", path.c_str(),
-            which == ui::HvscFolder::Existing ? "the folder to use" : "the download");
+            which == ui::HvscFolder::Existing   ? "the folder to use"
+            : which == ui::HvscFolder::Download ? "the download"
+                                                : "the folder of SIDs");
     // Into the field, which asks for its check; nothing is set until Continue or the button.
     hvscPicked_ = ui::HvscFolderPath{which, path};
     scheduler_.requestFrame();
@@ -456,6 +528,33 @@ void App::startHvscUpdate(int release, const std::string& folder)
     hvscPathAtUpdate_ = settings_.hvscPath;
     logInfo("hvsc: updating %s to %s", collection.c_str(),
             release > 0 ? ("#" + std::to_string(release)).c_str() : "the latest release");
+    scheduler_.requestFrame();
+}
+
+void App::startHvscDocuments(const std::string& sidFolder)
+{
+    startHvsc();
+    updateHvsc();
+    if (hvscDocumentsFolder_.empty()) {
+        logWarn("hvsc: no settings directory for the documents; nothing started");
+        return;
+    }
+    // The folder of SIDs has to be a whole path, as the others; an empty one is none.
+    const std::string collection = sidFolder.empty() ? std::string() : hvscCollectionText(sidFolder);
+    if (!sidFolder.empty() && collection.empty()) {
+        logWarn("hvsc: the folder of SIDs \"%s\" isn't a whole path; nothing started", sidFolder.c_str());
+        return;
+    }
+    hvsc::DocumentsOptions options;
+    options.source = settings_.hvsc.source;
+    options.folder = fileio::pathFromUtf8(hvscDocumentsFolder_);
+    if (!hvscUpdater_->documents(std::move(options))) {
+        logInfo("hvsc: a job is running already; the documents' download wasn't started");
+        return;
+    }
+    hvscSidFolderAtDocuments_ = collection;
+    logInfo("hvsc: downloading HVSC's documents into %s%s%s", hvscDocumentsFolder_.c_str(),
+            collection.empty() ? "" : "; the collection will be ", collection.c_str());
     scheduler_.requestFrame();
 }
 
@@ -491,7 +590,7 @@ void App::applyHvscCommands(const ui::HvscCommands& c)
     if (c.browse) {
         showHvscFolderPicker(*c.browse);
     }
-    if (c.skipFirstStart || c.useFolder || c.download) {
+    if (c.skipFirstStart || c.useFolder || c.download || c.documents) {
         // Answered: not asked again by itself. The empty Browser still offers it.
         hvscAskFirstStart_ = false;
         if (!settings_.hvsc.asked) {
@@ -514,9 +613,15 @@ void App::applyHvscCommands(const ui::HvscCommands& c)
         }
     }
     if (c.download && !c.download->empty()) {
-        logInfo("hvsc: the first start's answer: download HVSC into %s", c.download->c_str());
+        logInfo("hvsc: the answer: download HVSC into %s", c.download->c_str());
         openHvscWindow(); // the progress, and Cancel
         startHvscUpdate(0, *c.download);
+    }
+    if (c.documents) {
+        logInfo("hvsc: the answer: download HVSC's documents only%s%s",
+                c.documents->sidFolder.empty() ? "" : ", with the SIDs in ", c.documents->sidFolder.c_str());
+        openHvscWindow();
+        startHvscDocuments(c.documents->sidFolder);
     }
     if (c.check) {
         startHvsc();
@@ -567,6 +672,18 @@ bool App::runHvscDebugAction(const std::string& action, ui::Commands& commands)
             settings_.hvsc.latestSeen, inPlace ? std::string() : draft.empty() ? hvscDefaultFolder_ : draft};
     } else if (action == "hvsc:cancel") {
         hvscCommands.cancel = true;
+    } else if (action.starts_with("hvsc:choice:")) {
+        const std::string which = action.substr(12);
+        hvscWindow_.choose(which == "download"  ? ui::HvscChoice::Download
+                           : which == "hvsc"    ? ui::HvscChoice::Existing
+                                                : ui::HvscChoice::Documents);
+        scheduler_.requestFrame();
+        return true;
+    } else if (action == "hvsc:documents" || action.starts_with("hvsc:documents:")) {
+        hvscCommands.documents = ui::HvscCommands::Documents{action.size() > 15 ? action.substr(15) : std::string()};
+    } else if (action == "firststart:documents" || action.starts_with("firststart:documents:")) {
+        hvscCommands.documents = ui::HvscCommands::Documents{action.size() > 21 ? action.substr(21) : std::string()};
+        hvscCommands.setCheckReleases = settings_.hvsc.asked ? settings_.hvsc.checkReleases : true;
     } else if (action.starts_with("hvsc:folder:")) {
         // Into the field for the next frame, and looked at now: hvsc:update reads the
         // app's copy, which a window that isn't drawn wouldn't fill.
@@ -589,7 +706,7 @@ bool App::runHvscDebugAction(const std::string& action, ui::Commands& commands)
         const hvsc::Updater::Snapshot job = hvscUpdater_ ? hvscUpdater_->snapshot() : hvsc::Updater::Snapshot();
         logInfo("hvsc status: %s, release %d, %llu of %llu bytes, %llu files, %llu jobs through; "
                 "collection \"%s\" %s, installed %d, %zu own entries; latest seen %d, last check %lld, "
-                "check %s, asked %s, question %s, window %s",
+                "check %s, asked %s, question %s, window %s; documents #%d in %s",
                 stateName(job), job.release, static_cast<unsigned long long>(job.done),
                 static_cast<unsigned long long>(job.total), static_cast<unsigned long long>(job.files),
                 static_cast<unsigned long long>(job.finished), settings_.hvscPath.c_str(),
@@ -597,7 +714,8 @@ bool App::runHvscDebugAction(const std::string& action, ui::Commands& commands)
                 hvscFacts_.ownEntries.size(), settings_.hvsc.latestSeen,
                 static_cast<long long>(settings_.hvsc.lastCheck), settings_.hvsc.checkReleases ? "on" : "off",
                 settings_.hvsc.asked ? "yes" : "no", hvscAskFirstStart_ ? "up" : "down",
-                hvscWindow_.isOpen() ? "open" : "closed");
+                hvscWindow_.isOpen() ? "open" : "closed", hvscDocumentsRelease_.value_or(0),
+                hvscDocumentsFolder_.c_str());
         if (job.lastUpdate) {
             logInfo("hvsc status: the last update: %s",
                     hvscResultText(*job.lastUpdate, job.lastUpdateRelease).c_str());
