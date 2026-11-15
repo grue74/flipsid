@@ -4339,8 +4339,9 @@ search field. Left to right:
 - **Volume**, right after the display: a mute button and a 0–100 % bar (also in Output;
   #452, user design 2026-11-15, from a Windows tester's feedback). The bar is drawn like
   the seek bar, filled, with no knob and no text: a click sets it there, a drag follows the
-  mouse, the wheel steps 5 %, and the tooltip says "72 % (-6.0 dB)", which is where the
-  decibels live for those who think in them. The law is square (gain = (p/100)², 50 % ≈
+  mouse, the wheel steps 5 %, and the tooltip says the percent under the mouse. No decibels
+  anywhere (the user dropped them from the tooltip too, 2026-11-15: one thing too many for
+  users). The law is square (gain = (p/100)², 50 % ≈
   −12 dB, about half as loud); the setting stays a linear gain (`output.volume`). No boost
   over 100 %. **Mute** empties the bar and keeps the level; setting the bar while muted
   unmutes at that level, and Unmute brings the kept level back. 0 % set by hand is 0 %,
@@ -9584,8 +9585,8 @@ most worth a look. Each names the section with the details.
   - Fonts look bad at 100 % scaling: ImGui's rasterizer without hinting. Done 2026-11-15
     (#139, §5.5): FreeType with light hinting, Sharp/Smooth in Settings, pixel fonts
     monochrome. Binary cost: see §2.2's size notes. The tester's screen is the check.
-  - Volume as 0–100 % (#452): decided 2026-11-15, a bar with no knob or text, the dB in
-    the tooltip, no boost, Mute empties the bar (§5). Not tied to the mixer faders (§7.4);
+  - Volume as 0–100 % (#452): decided 2026-11-15, a bar with no knob, text or decibels,
+    no boost, Mute empties the bar (§5). Not tied to the mixer faders (§7.4);
     an opt-in per mixer entry is a separate task if ever wanted.
   - Settings and the HVSC window as modal dialogs, or floating as now (#455): closed
     2026-11-14, the user's decision; modal where a question needs an answer, floating

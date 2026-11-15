@@ -80,13 +80,15 @@ ui::AboutView aboutViewFor(const std::string& pref)
     // The package's licenses/ (cmake/package_release.cmake), beside the app: next to the
     // executable on Windows and Linux, next to the .app on macOS (the base path is its
     // Contents/Resources/). Gone once the app is copied out of the download.
+    // The base path ends in a separator, so it's "../" steps, not parent_path() (which
+    // would first only drop the empty last element).
     if (const char* base = SDL_GetBasePath(); base != nullptr) {
         const std::filesystem::path folder = fileio::pathFromUtf8(base);
-        for (const std::filesystem::path& candidate :
-             {folder / "licenses", folder.parent_path().parent_path().parent_path() / "licenses"}) {
+        for (const char* relative : {"licenses", "../../../licenses"}) {
+            const std::filesystem::path candidate = (folder / relative).lexically_normal();
             std::error_code ec;
             if (std::filesystem::is_regular_file(candidate / "README.txt", ec)) {
-                view.licensesFolder = fileio::utf8FromPath(candidate.lexically_normal());
+                view.licensesFolder = fileio::utf8FromPath(candidate);
                 break;
             }
         }

@@ -548,14 +548,9 @@ std::optional<int> volumeBar(const char* id, int percent, bool muted, float widt
     }
 
     if (active || tooltipHovered) {
-        // Where a click would put it, or where it's being dragged to; the decibels for
-        // those who think in them.
-        const int at = active ? shown : percentAt(ImGui::GetIO().MousePos.x);
-        if (at == 0) {
-            setTooltip("0 %% (silent)");
-        } else {
-            setTooltip("%d %% (%.1f dB)", at, static_cast<double>(dbFromGain(gainFromPercent(at))));
-        }
+        // Where a click would put it, or where it's being dragged to. No decibels: the
+        // user found them one thing too many (2026-11-15).
+        setTooltip("%d %%", active ? shown : percentAt(ImGui::GetIO().MousePos.x));
     }
     ImGui::PopID();
     return set;

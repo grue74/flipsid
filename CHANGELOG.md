@@ -7,7 +7,7 @@ What changed in each flipSID release. The release packages carry this file as
 
 - **Volume as a bar, 0–100 %.** The top bar's and the Output tab's volume is a bar like
   the seek bar: click where you want it, drag, or roll the wheel in 5 % steps; no knob to
-  catch and no decibels on it (the tooltip still says them, "72 % (-6.0 dB)"). A tester
+  catch and no decibels anywhere (the tooltip says the percent). A tester
   asked. Mute empties the bar; setting it while muted unmutes at that level, and Unmute
   brings back the level it had. The status bar shows the percent when it's under 100.
 - **About lists the licences and the source**: the download's `licenses/` folder (opened

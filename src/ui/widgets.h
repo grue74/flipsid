@@ -93,7 +93,7 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs,
 // The volume as a bar, 0–100 % (#452): filled like the seek bar, no knob, no text. Shows
 // `percent`, or empty while `muted`. A click sets it there, a drag follows the mouse, the
 // wheel steps 5 %; returns the new percent when it changes (which unmutes: the caller's
-// job). Hovered, a tooltip says the percent and the decibels.
+// job). Hovered, a tooltip says the percent under the mouse.
 std::optional<int> volumeBar(const char* id, int percent, bool muted, float width = 0.0f,
                              float height = 0.0f);
 
