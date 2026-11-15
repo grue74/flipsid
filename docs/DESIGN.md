@@ -868,8 +868,23 @@ raised a little.
     zip 4,872,347. `--version` ran in bare Ubuntu 20.04, Debian 11 and Ubuntu 24.04
     containers, and `--self-test` passed in Ubuntu 20.04 under Xvfb (X11, Mesa 21.2
     llvmpipe, OpenGL 4.5). 20.04's wayland-scanner (1.18) prints "validity error" lines for
-    SDL's newer protocol files; they don't stop the build. aarch64: the image would take
-    Kitware's aarch64 CMake, not tried.
+    SDL's newer protocol files; they don't stop the build.
+  - **Linux aarch64, 2026-11-15** (`68631a2`, #337): `release-linux.sh` under Docker
+    Desktop on the M2 (the image takes Kitware's aarch64 CMake as it is): the build with
+    the tests took 754 s; the zip is 4,719,289 bytes, the binary 9,577,536, `-symbols`
+    56,170,648, `-source` 48,179,777. All 1162 test cases passed in the container
+    (libarchive, liblzma and the hvsc unpack/download/install tests among them; the HVSC
+    suite skipped, no C64Music there). The package ran in a bare `ubuntu:24.04` container
+    under Xvfb (Mesa 25.2 llvmpipe, OpenGL 4.5): `--version`, `--self-test`, and a full
+    first run: the HVSC question, Continue (xdotool), the 85 MB download in 100 s,
+    unpacking in 20 s, 61,157 tunes indexed; FreeType text at 1×. Links libc, libm, libdl
+    and libpthread only. Two things the script now handles: the copied `lib/` brought the
+    host's LF `fetch_externals.cmd`, which 20.04's git 2.25 counted as a change against
+    its `eol=crlf` attribute and failed `release.sh`'s clean-tree check (`git checkout --
+    lib/` after the copy); and the compiler was killed building `tests/ui_test.cpp` with
+    eight jobs in Docker Desktop's 4 GB VM (`build.sh` now takes one job per 1.2 GB, or
+    `CMAKE_BUILD_PARALLEL_LEVEL` from the caller). Linux x86_64 with these libraries:
+    not rebuilt since they came (MSVC is #350's).
   - Not yet: Developer ID signing and notarising,
     an installer, a DMG or AppImage, and the CI using the script (its `dist/` lacks
     `roms/` and `themes/`).
@@ -8440,8 +8455,10 @@ against hvsc.brona.dk and HVSC #85. **The UI was built on 2026-10-12** (decision
 and 9): the first-start dialog, the HVSC window, the release check at startup with its
 setting, the status bar item and the Settings line. See "The UI as built" below; what it
 decides beyond the user's decisions is **[PROPOSED]**. Tested on macOS. The two new
-libraries build with MSVC and the hvsc tests pass there (#350); Linux and MinGW builds
-are unverified (#337), and the UI hasn't been tried on Windows or Linux.
+libraries build with MSVC and the hvsc tests pass there (#350), and on Linux aarch64
+(GCC 13 in the release container, #337, 2026-11-15), where the whole first run, download
+and unpacking included, was done in an Ubuntu 24.04 container under Xvfb (§2.2, "Release
+packages"). Linux x86_64 and MinGW are unverified, and the UI hasn't been tried on Windows.
 Findings are from hvsc.brona.dk and HVSC #85 on those days.
 
 **What HVSC publishes**
@@ -9790,7 +9807,8 @@ the user was away; each line is the assistant's choice.
 - The arm64 Release app is now 5.05 MB, over the 5 MB target (+266 KB for all of
   #181 in the app). **[OPEN]** with the size budget (§2.5).
 - Two flipSIDs updating the same collection at once: no lock (#476).
-- The Linux and Windows builds and the UI there are untested (#337). **[OPEN]**
+- The Linux x86_64 and MinGW builds, and the UI on Windows, are untested (#337: Linux
+  aarch64 and MSVC done). **[OPEN]**
 
 **Hardware output (§7.3, planned 2026-10-10; on the hardware since then, see its "Scope and status")**
 

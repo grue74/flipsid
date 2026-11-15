@@ -28,7 +28,10 @@ fi
 image=flipsid-linux-build:20.04
 "$engine" build -t "$image" -f scripts/linux-build/Containerfile scripts/linux-build
 mkdir -p build/dist-linux
+# CMAKE_BUILD_PARALLEL_LEVEL, when set, caps the container's build jobs (build.sh picks
+# one per 1.2 GB of the container's memory otherwise).
 "$engine" run --rm \
+    ${CMAKE_BUILD_PARALLEL_LEVEL:+-e CMAKE_BUILD_PARALLEL_LEVEL="$CMAKE_BUILD_PARALLEL_LEVEL"} \
     -v "$PWD:/src:ro,Z" \
     -v "$PWD/build/dist-linux:/out:Z" \
     -v "$PWD/scripts/linux-build/build.sh:/build.sh:ro,Z" \
