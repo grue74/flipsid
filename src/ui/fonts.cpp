@@ -7,6 +7,8 @@
 
 #include <flipsid/common/file_io.h>
 
+#include <misc/freetype/imgui_freetype.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -28,6 +30,19 @@ constexpr std::uintmax_t maxFontBytes = 32 * 1024 * 1024;
 Fonts loaded;
 // What loadFonts() added, to remove on the next call.
 std::vector<ImFont*> added;
+TextRendering rendering = TextRendering::Sharp;
+
+// FreeType's flags for a font (ImFontConfig::FontLoaderFlags). An outline font follows the
+// rendering setting. A pixel font is drawn monochrome and unhinted: anti-aliasing would
+// blur its pixels and the auto-hinter would move them.
+unsigned loaderFlags(bool pixel)
+{
+    if (pixel) {
+        return ImGuiFreeTypeLoaderFlags_Monochrome | ImGuiFreeTypeLoaderFlags_NoHinting;
+    }
+    return rendering == TextRendering::Sharp ? ImGuiFreeTypeLoaderFlags_LightHinting
+                                             : ImGuiFreeTypeLoaderFlags_NoHinting;
+}
 
 std::span<const unsigned char> builtinData(BuiltinFont font)
 {
@@ -57,7 +72,7 @@ bool looksLikeFont(std::string_view data)
 
 // A font file of the theme's: the atlas keeps a copy of its data, which ImGui 1.92 reads
 // again to rasterize new sizes on demand.
-ImFont* addFile(ImFontAtlas& atlas, const std::filesystem::path& path, float size,
+ImFont* addFile(ImFontAtlas& atlas, const std::filesystem::path& path, float size, bool pixel,
                 BuiltinFont fallback, std::vector<std::string>* notes)
 {
     std::string data;
@@ -80,6 +95,10 @@ ImFont* addFile(ImFontAtlas& atlas, const std::filesystem::path& path, float siz
     std::memcpy(copy, data.data(), data.size());
     ImFontConfig config;
     config.FontDataOwnedByAtlas = true;
+    config.FontLoaderFlags = loaderFlags(pixel);
+    // A pixel font's glyphs advance whole pixels, or a monochrome glyph lands between two
+    // columns and the texture filter smears it over both.
+    config.PixelSnapH = pixel;
     std::snprintf(config.Name, sizeof(config.Name), "%s",
                   fileio::utf8FromPath(path.filename()).c_str());
     ImFont* font = atlas.AddFontFromMemoryTTF(copy, static_cast<int>(data.size()), size, &config);
@@ -97,6 +116,7 @@ ImFont* addFile(ImFontAtlas& atlas, const std::filesystem::path& path, float siz
     merge.MergeMode = true;
     merge.DstFont = font;
     merge.FontDataOwnedByAtlas = false;
+    merge.FontLoaderFlags = loaderFlags(false);
     std::snprintf(merge.Name, sizeof(merge.Name), "%s", builtinFontName(fallback).data());
     atlas.AddFontFromMemoryTTF(const_cast<unsigned char*>(builtin.data()),
                                static_cast<int>(builtin.size()), size, &merge);
@@ -110,6 +130,7 @@ ImFont* addBuiltin(ImFontAtlas& atlas, BuiltinFont font, float size)
     // The data lives in the binary for the whole run, and ImGui 1.92 keeps reading it to
     // rasterize new sizes on demand.
     config.FontDataOwnedByAtlas = false;
+    config.FontLoaderFlags = loaderFlags(false);
     std::snprintf(config.Name, sizeof(config.Name), "%s", builtinFontName(font).data());
     // ImGui takes void* but only reads the data when it doesn't own it.
     return atlas.AddFontFromMemoryTTF(const_cast<unsigned char*>(data.data()),
@@ -117,6 +138,16 @@ ImFont* addBuiltin(ImFontAtlas& atlas, BuiltinFont font, float size)
 }
 
 } // namespace
+
+void setTextRendering(TextRendering value)
+{
+    rendering = value;
+}
+
+TextRendering textRendering()
+{
+    return rendering;
+}
 
 bool loadFonts(ImFontAtlas& atlas, const Theme& theme, std::vector<std::string>* notes)
 {
@@ -147,7 +178,7 @@ bool loadFonts(ImFontAtlas& atlas, const Theme& theme, std::vector<std::string>*
                 font = found->second;
             } else {
                 font = addFile(atlas, theme.folder / fileio::pathFromUtf8(spec.file), spec.size,
-                               spec.builtin, notes);
+                               spec.pixel, spec.builtin, notes);
                 ok = ok && font != nullptr;
                 files.emplace(spec.file, font);
             }

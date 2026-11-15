@@ -139,6 +139,8 @@ Thank you.
 - **YaoYuan**, for yyjson; **Jan Kokemüller**, for libebur128; the **libusb** project.
 - **Tim Kientzle** and the libarchive contributors, for libarchive; **Lasse Collin**, for
   XZ Utils' liblzma.
+- **David Turner**, **Robert Wilhelm**, **Werner Lemberg** and the FreeType contributors,
+  for FreeType.
 - **Viktor Kirilov**, for doctest, and **Björn Fahller**, for trompeloeil.
 - **Rasmus Andersson**, for the Inter typeface, and **JetBrains**, for JetBrains Mono.
 
@@ -147,7 +149,8 @@ Thank you.
 - **C++20**, CMake with presets, Ninja. Runs on Windows 10, macOS 11 (universal binary)
   and Linux distributions from about 2020 on.
 - **SDL3** for the window, input and dialogs; **Dear ImGui** (docking) and **ImPlot** on
-  OpenGL 3.3.
+  OpenGL 3.3, with **FreeType** rasterizing the fonts (hinted, so text is crisp on 100 %
+  displays too).
 - **libsidplayfp 3.x** for the C64 and reSIDfp, with classic reSID and the original
   resid-fp through flipSID's own SID builders.
 - **miniaudio** for audio output.

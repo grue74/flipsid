@@ -22,12 +22,20 @@ namespace flipsid::ui::widgets {
 
 namespace {
 
+// The format string is a caller's literal, checked at the caller (IM_FMTARGS).
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
 void tooltipFormatted(const char* fmt, va_list args)
 {
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * tooltipWrapEm);
     ImGui::TextV(fmt, args);
     ImGui::PopTextWrapPos();
 }
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 } // namespace
 

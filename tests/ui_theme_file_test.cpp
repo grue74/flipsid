@@ -12,6 +12,7 @@
 
 #include <doctest/doctest.h>
 #include <imgui.h>
+#include <misc/freetype/imgui_freetype.h>
 
 #include <algorithm>
 #include <array>
@@ -103,7 +104,7 @@ TEST_CASE("theme file: tokens, fonts, banner and metrics")
         "fonts": {
             "text": {"file": "fonts/Mono.ttf", "builtin": "JetBrains Mono", "size": 15},
             "heading": {"builtin": "Inter Regular", "size": 18.5},
-            "effect": {"file": "Pixel.ttf", "size": 24}
+            "effect": {"file": "Pixel.ttf", "size": 24, "pixel": true}
         },
         "banner": "banner.png", "bannerEdgeToEdge": true,
         "metrics": {"rounding.frame": 0, "padding.window": [6, 4], "border.frame": 1}
@@ -119,6 +120,8 @@ TEST_CASE("theme file: tokens, fonts, banner and metrics")
     CHECK(theme->fonts[static_cast<int>(FontRole::Heading)].builtin == BuiltinFont::InterRegular);
     CHECK(theme->fonts[static_cast<int>(FontRole::Heading)].size == 18.5f);
     CHECK(theme->fonts[static_cast<int>(FontRole::Effect)].file == "Pixel.ttf");
+    CHECK(theme->fonts[static_cast<int>(FontRole::Effect)].pixel);
+    CHECK_FALSE(text.pixel);
     CHECK(theme->banner == "banner.png");
     CHECK(theme->bannerEdgeToEdge);
     CHECK(theme->metrics[*findMetric("rounding.frame")].x == 0.0f);
@@ -209,6 +212,7 @@ TEST_CASE("theme file: written and read back, the same theme")
     theme.overrides[colorToken(ImGuiCol_Button)] = *parseHexColor("#00ceff");
     theme.overrides[colorToken(Color::Playing)] = *parseHexColor("#f5d06380");
     theme.fonts[static_cast<int>(FontRole::Text)] = FontSpec{"IBMPlexSans.ttf", BuiltinFont::InterRegular, 16.0f};
+    theme.fonts[static_cast<int>(FontRole::Effect)] = FontSpec{"Sixtyfour.ttf", BuiltinFont::JetBrainsMono, 22.0f, true};
     theme.metrics[*findMetric("rounding.frame")] = ImVec2(0.0f, 0.0f);
     theme.metrics[*findMetric("padding.frame")] = ImVec2(5.0f, 3.0f);
     theme.banner = "strip.png";
@@ -220,6 +224,9 @@ TEST_CASE("theme file: written and read back, the same theme")
     CHECK(json.find("\"button\"") != std::string::npos);
     CHECK(json.find("\"button.hovered\"") == std::string::npos);
     CHECK(json.find("\"rounding.window\"") == std::string::npos);
+    // "pixel" only where it's set.
+    CHECK(json.find("\"pixel\": true") != std::string::npos);
+    CHECK(json.find("\"pixel\": false") == std::string::npos);
 
     std::vector<std::string> notes;
     const auto back = parseTheme(json, notes);
@@ -328,6 +335,58 @@ TEST_CASE("theme file: a font file that isn't there falls back to the built-in f
     REQUIRE(fonts().effect != nullptr);
     CHECK(fonts().effect != fonts().mono);
     CHECK(fonts().effect->IsGlyphInFont(ImWchar{0x00e4}));
+
+    destroyContext();
+}
+
+TEST_CASE("theme file: FreeType rasterizes the fonts, hinted, and a pixel font monochrome (#139)")
+{
+    test::TempDir dir;
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    setTextRendering(TextRendering::Sharp);
+    REQUIRE(setupContext(nullptr, 1.0f));
+    CHECK(std::string_view(io.Fonts->FontLoaderName).starts_with("FreeType"));
+
+    // Sharp: light hinting on every source, the built-in fonts included.
+    REQUIRE(fonts().text != nullptr);
+    REQUIRE_FALSE(fonts().text->Sources.empty());
+    CHECK((fonts().text->Sources[0]->FontLoaderFlags & ImGuiFreeTypeLoaderFlags_LightHinting) != 0);
+    CHECK((fonts().text->Sources[0]->FontLoaderFlags & ImGuiFreeTypeLoaderFlags_Monochrome) == 0);
+    CHECK_FALSE(fonts().text->Sources[0]->PixelSnapH);
+
+    // A pixel font of the theme's (the built-in font's bytes stand in for one): monochrome,
+    // unhinted, whole-pixel advances; the built-in font merged behind it stays hinted.
+    {
+        const ImFontConfig* config = fonts().text->Sources[0];
+        writeFile(dir / "Pixel.ttf",
+                  std::string_view(static_cast<const char*>(config->FontData),
+                                   static_cast<std::size_t>(config->FontDataSize)));
+    }
+    Theme theme = builtinTheme();
+    theme.folder = dir.path();
+    theme.fonts[static_cast<int>(FontRole::Effect)] = FontSpec{"Pixel.ttf", BuiltinFont::JetBrainsMono, 24.0f, true};
+    std::vector<std::string> notes;
+    REQUIRE(loadFonts(*io.Fonts, theme, &notes));
+    CHECK(notes.empty());
+    REQUIRE(fonts().effect != nullptr);
+    REQUIRE(fonts().effect->Sources.size() == 2);
+    const ImFontConfig& pixel = *fonts().effect->Sources[0];
+    CHECK((pixel.FontLoaderFlags & ImGuiFreeTypeLoaderFlags_Monochrome) != 0);
+    CHECK((pixel.FontLoaderFlags & ImGuiFreeTypeLoaderFlags_NoHinting) != 0);
+    CHECK(pixel.PixelSnapH);
+    const ImFontConfig& behind = *fonts().effect->Sources[1];
+    CHECK(behind.MergeMode);
+    CHECK((behind.FontLoaderFlags & ImGuiFreeTypeLoaderFlags_LightHinting) != 0);
+    CHECK_FALSE(behind.PixelSnapH);
+
+    // Smooth: loaded again, no hinting on the outline fonts.
+    setTextRendering(TextRendering::Smooth);
+    REQUIRE(loadFonts(*io.Fonts, theme, &notes));
+    CHECK((fonts().text->Sources[0]->FontLoaderFlags & ImGuiFreeTypeLoaderFlags_NoHinting) != 0);
+    CHECK((fonts().text->Sources[0]->FontLoaderFlags & ImGuiFreeTypeLoaderFlags_LightHinting) == 0);
+    setTextRendering(TextRendering::Sharp);
 
     destroyContext();
 }

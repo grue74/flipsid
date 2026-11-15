@@ -16,6 +16,7 @@
 #include <flipsid/player/file_name_subtune.h>
 #include <flipsid/ui/context.h>
 #include <flipsid/ui/floating_windows.h>
+#include <flipsid/ui/fonts.h>
 #include <flipsid/ui/engine_controls.h>
 #include <flipsid/ui/format.h>
 #include <flipsid/ui/tune_details.h>
@@ -638,6 +639,15 @@ bool App::initVideo(bool visible, const char* iniPath)
     }
     SDL_WindowFlags windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
                                   SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+#ifndef NDEBUG
+    // FLIPSID_LOW_DENSITY=1: a 1× framebuffer on a Retina display (macOS scales it up), so
+    // the fonts rasterize at 1× as on a 1080p screen at 100 %, where their hinting shows
+    // (#139). FLIPSID_SCREENSHOT then captures those pixels.
+    if (const char* low = SDL_getenv("FLIPSID_LOW_DENSITY"); low != nullptr && *low == '1') {
+        windowFlags &= ~SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        logInfo("debug: a low-density framebuffer");
+    }
+#endif
     if (interactive_) {
         savedWindowSize(width, height, display);
         if (savedWindowMaximized()) {
@@ -697,6 +707,7 @@ bool App::initVideo(bool visible, const char* iniPath)
     if (contentScale_ <= 0.0f) {
         contentScale_ = scale;
     }
+    ui::setTextRendering(settings_.textRendering);
     if (!ui::setupContext(iniPath, contentScale_)) {
         logWarn("an embedded font failed to load; using ImGui's own");
     }

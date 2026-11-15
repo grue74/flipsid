@@ -452,6 +452,24 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
             widgets::textDim("FPS");
             ImGui::EndTable();
         }
+        ImGui::SeparatorText("Text");
+        if (beginTable("text")) {
+            widgets::rowLabel("Rendering", true);
+            if (ImGui::RadioButton("Sharp", changed.textRendering == TextRendering::Sharp)) {
+                changed.textRendering = TextRendering::Sharp;
+                any |= changed.textRendering != settings.textRendering;
+            }
+            widgets::setItemTooltip("Letters snap to the pixel grid, so stems and baselines are "
+                                  "crisp on a 100 %% display. The default.");
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Smooth", changed.textRendering == TextRendering::Smooth)) {
+                changed.textRendering = TextRendering::Smooth;
+                any |= changed.textRendering != settings.textRendering;
+            }
+            widgets::setItemTooltip("Letters keep their drawn shapes, softer on a 100 %% display. "
+                                  "On a Retina or 200 %% display the two look much the same.");
+            ImGui::EndTable();
+        }
         ImGui::SeparatorText("Banner");
         if (ImGui::Checkbox("Show a banner in the top bar", &changed.showBanner)) {
             any |= changed.showBanner != settings.showBanner;

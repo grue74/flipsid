@@ -2322,7 +2322,9 @@ std::vector<std::size_t> heldDown(const ImGuiWindow& list, const std::vector<Hov
             }
         }
         // Buttons side by side: the one held down is the one whose point is inside.
-        bool inside = left < at.x && at.x < right;
+        // Inclusive: the sweep's point can sit on a button's very edge (it did, at x =
+        // 1152.5, once FreeType's advances changed the labels' widths).
+        bool inside = left <= at.x && at.x <= right;
         for (std::size_t other = 0; other < points.size() && inside; ++other) {
             // (The shape is one button's: no other button's point is under it too.)
             inside = other == i || std::fabs(points[other].at.y - at.y) > 1.0f

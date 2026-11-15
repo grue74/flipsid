@@ -68,7 +68,8 @@ TEST_CASE("priority help: says what the limits allow, and copies the setup one c
     CHECK(text.find("Playback priority is fine: real time.") != std::string::npos);
     // SCHED_FIFO is a link of its own in the sentence, the priorities after it.
     CHECK(text.find("SCHED_FIFO") != std::string::npos);
-    CHECK(text.find("sound device's 11)") != std::string::npos);
+    // In pieces: the wrap falls somewhere in the sentence, where depends on the font.
+    CHECK(text.find("device's 11), so other programs") != std::string::npos);
     CHECK(text.find("Nothing to set up") != std::string::npos);
 
     // The first Copy of the first tab: the distributions' tab bar, its first tab, row 0.

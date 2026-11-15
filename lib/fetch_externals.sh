@@ -58,9 +58,12 @@ REPOS=(
 	# from xz for its LZMA.
 	"libarchive|https://gitlab.com/dahliazone/pc/extlib/libarchive.git|v3.8.9"
 	"xz|https://gitlab.com/dahliazone/pc/extlib/tukaani-project-xz.git|v5.8.4"
+	# Font rasterizing with hinting, through ImGui's misc/freetype loader (DESIGN §5.5).
+	# The mirror is of gitlab.freedesktop.org/freetype/freetype (GitHub's is a mirror too).
+	"freetype|https://gitlab.com/dahliazone/pc/extlib/freetype.git|VER-2-15-0"
 )
 
-EXPECTED_DIRS=(SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil libarchive xz)
+EXPECTED_DIRS=(SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil libarchive xz freetype)
 
 usage() { sed -n '/^#!/d; /^set /q; s/^# \{0,1\}//p' "$SELF"; }
 

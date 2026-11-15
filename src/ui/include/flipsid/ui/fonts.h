@@ -10,8 +10,15 @@
 // pixels; ImGui multiplies them by style.FontScaleDpi (the display's content scale, see
 // theme.h) and rasterizes at the framebuffer density, so Retina and 150 % displays get
 // crisp text without separate atlases.
+//
+// FreeType rasterizes them (#139): hinted, so stems and baselines sit on the pixel grid
+// at 1× density, where ImGui's own rasterizer left 15 px text smudged. A theme's pixel
+// font (FontSpec::pixel) is drawn without anti-aliasing and hinting instead, so its
+// pixels stay square.
 
 #pragma once
+
+#include <flipsid/settings/settings.h>
 
 #include <imgui.h>
 
@@ -36,6 +43,12 @@ struct Fonts {
     float displaySize = 30.45f;
     float effectSize = 21.0f;
 };
+
+// How the outline fonts are rasterized (Settings > Display > Text; the enum is in
+// settings.h). For the next loadFonts(): a change takes effect when the fonts are loaded
+// again.
+void setTextRendering(TextRendering rendering);
+TextRendering textRendering();
 
 // Puts the theme's fonts in the atlas, replacing those an earlier call added, the text
 // font first so it becomes the default. A font used by several roles is loaded once.

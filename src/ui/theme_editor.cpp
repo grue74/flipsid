@@ -148,8 +148,9 @@ void ThemeEditor::setFont(FontRole role, FontSpec font)
     if (spec == font) {
         return;
     }
-    // A new size needs no new font: ImGui 1.92 renders any size of a loaded one.
-    const bool source = spec.file != font.file || spec.builtin != font.builtin;
+    // A new size needs no new font: ImGui 1.92 renders any size of a loaded one. The pixel
+    // flag does: it's baked into the loaded font.
+    const bool source = spec.file != font.file || spec.builtin != font.builtin || spec.pixel != font.pixel;
     spec = std::move(font);
     markEdited(source);
 }
@@ -413,12 +414,13 @@ void ThemeEditor::drawAdvanced()
 
 void ThemeEditor::drawFonts()
 {
-    if (!ImGui::BeginTable("##fonts", 3, ImGuiTableFlags_SizingStretchProp)) {
+    if (!ImGui::BeginTable("##fonts", 4, ImGuiTableFlags_SizingStretchProp)) {
         return;
     }
     ImGui::TableSetupColumn("role", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("font", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("size", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.5f);
+    ImGui::TableSetupColumn("pixel", ImGuiTableColumnFlags_WidthFixed);
     for (int i = 0; i < fontRoleCount; ++i) {
         const auto role = static_cast<FontRole>(i);
         const FontSpec font = edited_.fonts[i];
@@ -445,7 +447,7 @@ void ThemeEditor::drawFonts()
             for (const std::string& file : fontFiles_) {
                 if (ImGui::Selectable(file.c_str(), font.file == file)) {
                     // The built-in font stays behind it, for the glyphs it lacks.
-                    setFont(role, FontSpec{file, font.builtin, font.size});
+                    setFont(role, FontSpec{file, font.builtin, font.size, font.pixel});
                 }
             }
             ImGui::EndCombo();
@@ -458,8 +460,19 @@ void ThemeEditor::drawFonts()
         float size = font.size;
         ImGui::SetNextItemWidth(-FLT_MIN);
         if (ImGui::DragFloat("##size", &size, 0.1f, 6.0f, 96.0f, "%.1f px", ImGuiSliderFlags_AlwaysClamp)) {
-            setFont(role, FontSpec{font.file, font.builtin, size});
+            setFont(role, FontSpec{font.file, font.builtin, size, font.pixel});
         }
+        ImGui::TableNextColumn();
+        // The built-in fonts are outlines: only a file can be a pixel font.
+        ImGui::BeginDisabled(font.file.empty());
+        bool pixel = font.pixel && !font.file.empty();
+        if (ImGui::Checkbox("Pixel", &pixel)) {
+            setFont(role, FontSpec{font.file, font.builtin, font.size, pixel});
+        }
+        ImGui::EndDisabled();
+        widgets::setItemTooltip("A pixel font (Silkscreen, Sixtyfour): drawn without anti-aliasing "
+                              "or hinting, so its pixels stay square. Best at its own pixel size "
+                              "or a multiple of it.");
         ImGui::PopID();
     }
     ImGui::EndTable();

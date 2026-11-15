@@ -5,6 +5,13 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **Crisper text on 100 % displays.** Fonts are rasterized by FreeType now, with light
+  hinting, so letters sit on the pixel grid instead of smearing across it: a tester's
+  1080p screen at 100 % scaling was the case. Retina and 200 % displays look as before.
+  Settings ▸ Display ▸ Text offers *Sharp* (the default) or *Smooth* (unhinted, the
+  shapes as drawn). A theme's pixel font (`"pixel": true` on a font in theme.json, or the
+  theme editor's Pixel checkbox) is drawn without anti-aliasing, so its pixels stay
+  square; Alumni's Silkscreen and ZOO 2026's Sixtyfour are marked.
 - **The Playlists panel can be hidden and moved** like the other panels, as a tester
   asked (he plays from the Browser alone, where the playlists are too). Its tab bar now
   starts with a ⋮⋮ grip that drags the window, onto another panel as a tab, to a side,

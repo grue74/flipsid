@@ -29,5 +29,7 @@ permission.
 | `zoo-2026/IBMPlexMono-Regular.ttf` | [IBM Plex Mono](https://github.com/IBM/plex) | 2.5.0 | SIL OFL 1.1 (`IBMPlex-OFL.txt`) |
 
 Silkscreen and Sixtyfour are Latin subsets, like the UI fonts (Sixtyfour's variable font
-made static at its default instance first). IBM Plex has the Reserved Font Name "Plex", so
+made static at its default instance first). Both are pixel fonts, marked `"pixel": true`
+in their theme.json: drawn without anti-aliasing or hinting, with whole-pixel advances,
+so their pixels stay square. IBM Plex has the Reserved Font Name "Plex", so
 a subset couldn't keep its name: IBM's files ship unmodified.

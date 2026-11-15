@@ -34,7 +34,7 @@
     "heading": {"file": "IBMPlexSans-SemiBold.ttf", "builtin": "Inter SemiBold", "size": 17},
     "mono": {"file": "IBMPlexMono-Regular.ttf", "builtin": "JetBrains Mono", "size": 14},
     "display": {"file": "IBMPlexMono-Regular.ttf", "builtin": "JetBrains Mono", "size": 30},
-    "effect": {"file": "Sixtyfour-Regular.ttf", "builtin": "JetBrains Mono", "size": 22}
+    "effect": {"file": "Sixtyfour-Regular.ttf", "builtin": "JetBrains Mono", "size": 22, "pixel": true}
   },
   "metrics": {
     "rounding.window": 0, "rounding.child": 0, "rounding.frame": 0, "rounding.popup": 0,

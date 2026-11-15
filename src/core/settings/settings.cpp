@@ -27,6 +27,7 @@ constexpr std::uintmax_t maxFileBytes = 1024 * 1024;
 constexpr std::array<std::string_view, 3> clockNames{"auto", "pal", "ntsc"};
 constexpr std::array<std::string_view, 3> repeatNames{"off", "all", "one"};
 constexpr std::array<std::string_view, 3> themeBannerNames{"ask", "always", "never"};
+constexpr std::array<std::string_view, 2> textRenderingNames{"sharp", "smooth"};
 constexpr std::array<std::string_view, 3> ultimateQuitNames{"reset", "keepPlaying", "ask"};
 constexpr std::array<std::string_view, usbSidKinds> usbSidKindNames{"hardsid4u", "hardsiduplay", "hardsiduno"};
 constexpr std::array<std::string_view, 3> usbSidChipNames{"none", "6581", "8580"};
@@ -625,6 +626,7 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = ui.integer("playingFps", minPlayingFps, maxPlayingFps)) {
         s.playingFps = static_cast<std::uint32_t>(*value);
     }
+    readEnum(ui, "textRendering", textRenderingNames, s.textRendering);
     if (const auto value = ui.boolean("tuneInfoFollowsPlayback")) {
         s.tuneInfoFollowsPlayback = *value;
     }
@@ -817,6 +819,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     json::Writer ui = top.object("ui");
     ui.stringOrNull("lastDirectory", s.lastDirectory);
     ui.integer("playingFps", std::clamp(s.playingFps, minPlayingFps, maxPlayingFps));
+    ui.string("textRendering", nameOf(textRenderingNames, s.textRendering));
     ui.boolean("tuneInfoFollowsPlayback", s.tuneInfoFollowsPlayback);
     ui.boolean("searchDuplicates", s.searchDuplicates);
     ui.boolean("markCovers", s.markCovers);

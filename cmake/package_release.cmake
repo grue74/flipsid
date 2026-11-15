@@ -217,6 +217,10 @@ set(components
     "reSID 1.0 (VICE)|resid|GPL-2.0-or-later||"
     "libarchive|libarchive|BSD-2-Clause|COPYING|libarchive.txt"
     "liblzma (XZ Utils)|xz|0BSD|COPYING.0BSD|xz-liblzma.txt"
+    # FreeType is FTL or GPL-2.0-or-later, the user's choice; the FTL's advertising clause
+    # is incompatible with GPL-2, so a GPL-2.0-or-later program takes it under the GPL.
+    # LICENSE.TXT says so and names both files.
+    "FreeType|freetype|GPL-2.0-or-later (or FTL)|LICENSE.TXT|freetype.txt"
     "Inter (font)||OFL-1.1|assets/fonts/Inter-LICENSE.txt|Inter.txt"
     "JetBrains Mono (font)||OFL-1.1|assets/fonts/JetBrainsMono-LICENSE.txt|JetBrainsMono.txt")
 if(NOT PLATFORM MATCHES "^macos")

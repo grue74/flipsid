@@ -91,6 +91,7 @@ flipsid_require_externals(${flipsidExternals})
 
 # Third-party libraries (ext::* targets)
 add_subdirectory(lib/cmake/SDL3)
+add_subdirectory(lib/cmake/freetype)
 add_subdirectory(lib/cmake/imgui)
 add_subdirectory(lib/cmake/implot)
 add_subdirectory(lib/cmake/miniaudio)

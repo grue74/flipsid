@@ -60,6 +60,12 @@ struct WindowPlacement {
 // the device (turned off, another address, removed) (DESIGN §7.1). Reset stops it.
 enum class UltimateQuit : std::uint8_t { Reset, KeepPlaying, Ask };
 
+// How text is rasterized (DESIGN §5.5). Sharp: FreeType's light hinting, which snaps
+// glyphs to the pixel grid vertically only, so spacing stays as designed; the default,
+// and what makes 15 px text readable on a 1× display. Smooth: no hinting, the shapes as
+// drawn, softer at 1× and much the same at 2×.
+enum class TextRendering : std::uint8_t { Sharp, Smooth };
+
 // Whether a theme's banner replaces flipSID's own (DESIGN §5.8). The user's own banner
 // always wins.
 enum class ThemeBanner : std::uint8_t { Ask, Always, Never };
@@ -320,6 +326,7 @@ struct Settings {
     // Frames a second while a tune plays: the seek bar, the time and a long title scrolling
     // on the display (DESIGN §5.1). Input draws more, as it always does.
     std::uint32_t playingFps = 15;
+    TextRendering textRendering = TextRendering::Sharp;
     bool tuneInfoFollowsPlayback = false; // Tune Info shows each tune that starts playing
     bool searchDuplicates = false; // Search shows every copy of a tune, not one per MD5 (#370)
     // The playlists open in tabs, by id (their file's name), in tab order (empty is none

@@ -11,6 +11,7 @@
 #include <flipsid/common/file_io.h>
 #include <flipsid/default_banner.h>
 #include <flipsid/log/log.h>
+#include <flipsid/ui/fonts.h>
 
 #include <SDL3/SDL.h>
 
@@ -443,6 +444,13 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         logInfo("settings: %u frames a second while playing", changed.playingFps);
     }
     settings_.playingFps = changed.playingFps;
+    if (changed.textRendering != settings_.textRendering) {
+        settings_.textRendering = changed.textRendering;
+        logInfo("settings: %s text", changed.textRendering == TextRendering::Sharp ? "sharp" : "smooth");
+        // The hinting is baked into each loaded font: load them again.
+        ui::setTextRendering(settings_.textRendering);
+        switchTheme(settings_.theme, false);
+    }
     if (changed.ultimateConnectTimeoutMs != settings_.ultimateConnectTimeoutMs) {
         logInfo("settings: Ultimate connect timeout %u ms", changed.ultimateConnectTimeoutMs);
         settings_.ultimateConnectTimeoutMs = changed.ultimateConnectTimeoutMs;

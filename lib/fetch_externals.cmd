@@ -58,6 +58,8 @@ call :clone trompeloeil   !GLURL!dahliazone/pc/extlib/trompeloeil.git          v
 REM Unpacking HVSC's 7z releases (DESIGN 8.1).
 call :clone libarchive    !GLURL!dahliazone/pc/extlib/libarchive.git           v3.8.9
 call :clone xz            !GLURL!dahliazone/pc/extlib/tukaani-project-xz.git   v5.8.4
+REM Font rasterizing with hinting, through ImGui's misc/freetype loader (DESIGN 5.5).
+call :clone freetype      !GLURL!dahliazone/pc/extlib/freetype.git             VER-2-15-0
 
 IF !failed! GTR 0 (
 	echo flipSID: !failed! fetch^(es^) FAILED 1>&2
@@ -140,7 +142,7 @@ exit /b 0
 
 :check
 set missing=0
-for %%D in (SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil libarchive xz) do (
+for %%D in (SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil libarchive xz freetype) do (
 	IF NOT EXIST "%%D\.git" (
 		echo missing: lib/%%D 1>&2
 		set /a missing+=1

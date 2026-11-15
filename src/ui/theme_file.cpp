@@ -115,6 +115,9 @@ void readFonts(const json::Reader& fonts, Theme& theme)
         if (const auto size = font.number("size", minFontSize, maxFontSize)) {
             spec.size = static_cast<float>(*size);
         }
+        if (const auto pixel = font.boolean("pixel")) {
+            spec.pixel = *pixel;
+        }
     }
 }
 
@@ -293,6 +296,9 @@ std::string serializeTheme(const Theme& theme)
             font.string("builtin", builtinFontName(spec.builtin));
         }
         font.floatNumber("size", spec.size);
+        if (spec.pixel) {
+            font.boolean("pixel", true);
+        }
     }
     if (!theme.banner.empty()) {
         root.string("banner", theme.banner);

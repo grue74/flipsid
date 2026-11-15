@@ -13,7 +13,8 @@
 //     "base": {"background": "#000100", "surface": "#051107", "text": "#90ff90", ...},
 //     "colors": {"button.hovered": "#5cff3d", "display.digits": "#20e000cc", ...},
 //     "fonts": {"text": {"file": "JetBrainsMono-Regular.ttf", "size": 15},
-//               "heading": {"builtin": "Inter SemiBold", "size": 17}, ...},
+//               "heading": {"builtin": "Inter SemiBold", "size": 17},
+//               "effect": {"file": "Silkscreen-Regular.ttf", "size": 24, "pixel": true}, ...},
 //     "banner": "banner.png", "bannerEdgeToEdge": true,
 //     "metrics": {"rounding.frame": 0, "padding.window": [10, 10], ...}
 //   }

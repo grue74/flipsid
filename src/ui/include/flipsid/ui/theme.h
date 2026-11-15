@@ -175,6 +175,9 @@ struct FontSpec {
     std::string file;    // in the theme's folder; empty for the built-in font
     BuiltinFont builtin = BuiltinFont::InterRegular;
     float size = 15.0f;  // unscaled pixels
+    // A pixel font (Silkscreen, Sixtyfour): drawn without anti-aliasing or hinting, so its
+    // pixels stay square. Only for a file: the built-in fonts are outlines.
+    bool pixel = false;
     bool operator==(const FontSpec&) const = default;
 };
 

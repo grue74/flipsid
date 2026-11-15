@@ -38,7 +38,7 @@ worth a look are listed in [Open questions](#open-questions).
 | Window, input | SDL3 | Also file dialogs, tray, clipboard |
 | Audio output | **miniaudio** (not SDL audio, after bad past experience) | See §2.1 |
 | Rendering | **OpenGL 3.3** core (ImGui `opengl3` backend) | Runs on nearly any GPU since ~2010. It's deprecated on macOS; the renderer stays behind a thin seam so Metal/SDL GPU can replace it later |
-| UI | Dear ImGui (docking branch), custom theme, FreeType fonts | Redraw only on events or while playing visuals. FreeType is postponed: M1 draws fonts with ImGui's built-in rasterizer (§5.5) |
+| UI | Dear ImGui (docking branch), custom theme, **FreeType** 2.15.0 fonts | Redraw only on events or while playing visuals. FreeType rasterizes the fonts with light hinting since 2026-11-15 (#139, §5.5); M1 used ImGui's built-in rasterizer |
 | Fonts | **Inter** 4.1 (UI text; SemiBold for headings) + **JetBrains Mono** 2.304 (addresses, MD5s, registers), both SIL OFL 1.1 | Latin subsets, ~110 KB in total, embedded in the binary (§5.5) |
 | Emulation | libsidplayfp **3.x** + **libresidfp** (reSIDfp, a separate library since libsidplayfp 3.0) + **classic reSID 1.0** via our own builder | See §2.4. GPL-2.0-or-later ⇒ the app is GPL |
 | License | **GPL-2.0-or-later** | Same as libsidplayfp; "or later" lets anyone use it under GPL-3 as well |
@@ -63,7 +63,8 @@ licence index, the About window and the macOS Info.plist (Finder's Get Info). A 
 libebur128: MIT; miniaudio: MIT-0; the fonts: OFL; the measured filter curves' credits,
 §5.7; libusb: LGPL-2.1-or-later, for the Linux and Windows builds once USB SID output
 is built, §7.3: the macOS build doesn't link it; libarchive: BSD-2-Clause and liblzma:
-0BSD, §8.1) comes with
+0BSD, §8.1; FreeType: GPL-2.0-or-later, its alternative to the FTL whose advertising
+clause is incompatible with GPL-2) comes with
 packaging (M6, #243).
 
 ### 2.1 Audio output library
@@ -832,7 +833,7 @@ raised a little.
     (identified by its hash) doesn't. Which to get is the user's. **[OPEN]**
   - **`licenses/`**: each shipped library's own license file (SDL3, Dear ImGui, ImPlot,
     miniaudio, yyjson, libebur128, libsidplayfp, libresidfp, resid-fp 0.1.1,
-    libarchive, liblzma, libusb except on macOS) and the two embedded fonts, with an
+    libarchive, liblzma, FreeType, libusb except on macOS) and the two embedded fonts, with an
     index of names, versions (`git describe` of each clone) and SPDX ids, and the data
     credits (the filter curves, the presets, the ROMs). reSID has no file of its own; it's
     GPL like COPYING. Packaging fails when a `lib/` clone that isn't test-only has no
@@ -1776,6 +1777,10 @@ Release, stripped, in bytes:
 - The universal macOS file carries two architectures and is now over 5 MB. Whether the
   budget counts per architecture or per shipped file is **[OPEN]**. Ways out: count per
   architecture, turn off the SDL table, or ship separate macOS downloads per architecture.
+- FreeType (#139, 2026-11-15): the macOS arm64 Release binary went from 6,087,936 to
+  6,450,528 bytes, **+354 KB** with the trimmed module set of `lib/cmake/freetype/` and
+  stb_truetype no longer compiled. Not measured per module; the TrueType bytecode
+  interpreter and the auto-hinter are the big parts, and the UI needs both.
 - Smaller savings not taken yet: `IMGUI_DISABLE_DEFAULT_FONT` (ImGui's built-in font,
   ~26 KB), and `MA_ENABLE_ONLY_SPECIFIC_BACKENDS` for unused miniaudio backends (not
   measured).
@@ -4936,10 +4941,30 @@ routine, "has a user song length" and "has a profile assignment" (#209, blocked 
   | Titles | Inter SemiBold | 21 px |
   | Tabular data | JetBrains Mono | 14 px |
 
-- M1 draws them with ImGui's built-in rasterizer and 1.92's dynamic font sizes; FreeType
-  (§2) is postponed **[PROPOSED]**. They're crisp at 2× pixel density and legible at 1×
-  (checked on macOS). ImGui top-aligns text, so different sizes on one row don't share a
-  baseline.
+- **FreeType** rasterizes them (#139, 2026-11-15), through ImGui's `misc/freetype` loader
+  and 1.92's dynamic font sizes. M1 used ImGui's own stb_truetype rasterizer, which has no
+  hinting: crisp at 2× pixel density, but a Windows tester found 15 px text on a 1080p
+  screen at 100 % "terrible" (2026-11-09), and so it was. The same code runs on all three
+  platforms; only FreeType's build differs, and it's ours (`lib/cmake/freetype/`: the
+  TrueType and CFF drivers, sfnt, psnames, psaux, pshinter, the auto-hinter and the smooth
+  and monochrome renderers; no streams, zlib, variable fonts, colour or bitmap glyphs, and
+  the auto-hinter's CJK and Indic scripts off, see `flipsid_ftoption.h`). ImGui's atlas is
+  grayscale alpha, so this is grayscale anti-aliasing with hinting, not subpixel
+  (ClearType) rendering, and not gamma-corrected blending.
+  - **Settings > Display > Text**: *Sharp* (default; FreeType's light hinting, which snaps
+    glyphs to the pixel grid vertically only, so spacing stays as designed) or *Smooth*
+    (no hinting, the shapes as drawn). The one preference people differ on; at 2× the two
+    look much the same. Settings `ui.textRendering`: `sharp`, `smooth`. A change loads the
+    fonts again (the hinting is baked into each `ImFont`).
+  - A theme's **pixel font** (`"pixel": true` on a font role, §5.8; the editor's Pixel
+    checkbox, files only): monochrome, unhinted and with whole-pixel advances
+    (`PixelSnapH`), so its pixels stay square. Anti-aliased, a fractional advance smeared a
+    stem over two columns. Alumni's Silkscreen and ZOO 2026's Sixtyfour are marked.
+  - Checked on macOS at 1× (debug builds: `FLIPSID_LOW_DENSITY=1` drops
+    `SDL_WINDOW_HIGH_PIXEL_DENSITY`, so a Retina Mac renders a true 1× framebuffer and
+    `FLIPSID_SCREENSHOT` captures it) and at 2×. Windows at 100 %, 125 % and 150 % is the
+    tester's to confirm.
+  - ImGui top-aligns text, so different sizes on one row don't share a baseline.
 - **C64 Pro Mono** (Style) stays out of the repo. It's the right font for **PETSCII
   content** (e.g. a future PETSCII view of tune data or STIL art), loaded from the user's
   VICE/ROM directory when present. Its licence (in the font and at style64.org) allows
@@ -5052,9 +5077,9 @@ should be able to dress it as the party's own.
 - New, duplicate, rename, save, revert, and open the theme's folder.
 
 **Decided with the user (2026-10-09)**
-- FreeType (#139) is deferred: themes load their TTF/OTF files with ImGui's built-in
-  rasterizer, and pixel fonts are drawn at integer sizes. FreeType comes back if pixel
-  fonts look soft.
+- FreeType (#139) was deferred then, with themes' TTF/OTF files on ImGui's built-in
+  rasterizer and pixel fonts at integer sizes; it came in 2026-11-15 for the 1× displays
+  (§5.5), and pixel fonts are drawn monochrome.
 - The theme picker is a **View > Theme** submenu, with "Edit Theme…" at its bottom to
   open the editor. Settings has no theme section.
 - **Styling only**: themes set ImGui's colours, fonts and style metrics. No custom
@@ -5106,7 +5131,8 @@ not yet by the user)
   other themes and the user's own keep their fonts and metrics (M1's roundings 4/3/3/4,
   not Graphite's 6/4/4/6).
 - `ui/theme_file.h`: `theme.json` as in the header's example: `base`, `colors` (token
-  overrides, `#rrggbb` or `#rrggbbaa`), `fonts` (`file` and/or `builtin`, `size` 6–96),
+  overrides, `#rrggbb` or `#rrggbbaa`), `fonts` (`file` and/or `builtin`, `size` 6–96,
+  `pixel` for a monochrome pixel font, saved only when set),
   `banner` (and `bannerEdgeToEdge`, saved only with a banner), `metrics` (0–64; pairs as `[x, y]`). Paths must stay inside the folder (no
   absolute paths, drive letters, backslashes or `..`). Bad values are notes in the log;
   a newer `schema` or a file that isn't JSON leaves the theme out.
@@ -9513,8 +9539,8 @@ most worth a look. Each names the section with the details.
 - The display may sleep while flipSID is open (§5.1). **[PROPOSED]**
 - The macOS display-link pause reads a private SDL field: keep it, drop it, or get a fix
   into SDL (§5.1). **[PROPOSED]**
-- Font sizes, and FreeType postponed while M1 uses ImGui's built-in rasterizer (§2,
-  §5.5). **[PROPOSED]**
+- Font sizes (§5.5). **[PROPOSED]** FreeType came 2026-11-15: Sharp/Smooth and the pixel
+  flag are the user's to confirm.
 - Fallback font for non-Latin text, e.g. Cyrillic or Japanese in STIL (§5.5). **[OPEN]**
 - M2 layout: Browser|Search left 36 %, Now Playing over Transport middle 28 %, Tune Info
   over Engine|Output right 36 %, window 1280×800 (a saved 1100×720 isn't bumped) (§5).
@@ -9543,9 +9569,9 @@ most worth a look. Each names the section with the details.
     "<title> #N <STIL name>" tooltip on `ImGui::IsMouseHoveringRect()` alone, which knows
     nothing of a menu over the row; `IsWindowHovered()` is tested too now, as the cover
     mark's and the display's tooltips always did).
-  - Fonts look bad at 100 % scaling: ImGui's rasterizer without hinting. FreeType (#139,
-    deferred 2026-10-09 in §5.8) is back on, now p1. **[OPEN]** the binary cost against
-    the 5 MB budget.
+  - Fonts look bad at 100 % scaling: ImGui's rasterizer without hinting. Done 2026-11-15
+    (#139, §5.5): FreeType with light hinting, Sharp/Smooth in Settings, pixel fonts
+    monochrome. Binary cost: see §2.2's size notes. The tester's screen is the check.
   - Volume as 0–100 % set by a click, dB only for power users, boost over 100 % with a
     warning (#452): §5's −40..0 dB, no boost, changes. **[OPEN]**
   - Settings and the HVSC window as modal dialogs, or floating as now (#455): closed

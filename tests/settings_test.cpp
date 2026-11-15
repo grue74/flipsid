@@ -920,6 +920,21 @@ TEST_CASE("settings: the theme and its banner choice")
     CHECK(parse(R"({"schema": 1, "ui": {"theme": "basic-blue"}})").settings.theme == "violet");
 }
 
+TEST_CASE("settings: text rendering (#139)")
+{
+    // Sharp (hinted) unless the file says otherwise: a 0.3.0 file has no say.
+    CHECK(parse(R"({"schema": 1})").settings.textRendering == TextRendering::Sharp);
+    const SettingsRead read = parse(R"({"schema": 1, "ui": {"textRendering": "smooth"}})");
+    CHECK(read.settings.textRendering == TextRendering::Smooth);
+    CHECK(read.notes.empty());
+    const std::string json = serializeSettings(read.settings, "");
+    CHECK(json.find("\"textRendering\": \"smooth\"") != std::string::npos);
+    CHECK(parse(json).settings.textRendering == TextRendering::Smooth);
+    const SettingsRead bad = parse(R"({"schema": 1, "ui": {"textRendering": "subpixel"}})");
+    CHECK(bad.settings.textRendering == TextRendering::Sharp);
+    CHECK_FALSE(bad.notes.empty());
+}
+
 TEST_CASE("settings: members this version doesn't know are kept when saving")
 {
     const std::string file = R"({
