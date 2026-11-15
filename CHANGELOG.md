@@ -10,6 +10,11 @@ What changed in each flipSID release. The release packages carry this file as
   catch and no decibels anywhere (the tooltip says the percent). A tester
   asked. Mute empties the bar; setting it while muted unmutes at that level, and Unmute
   brings back the level it had. The status bar shows the percent when it's under 100.
+- **The first tune after a pause starts sooner.** The audio device, stopped while
+  nothing plays, took up to 0.7 s to come back on a Mac's built-in speakers, and the
+  tune waited behind it with the window frozen. Now the device starts in the background
+  while the tune loads, and on mains power the device stays up for 60 s of silence
+  instead of 5 (still 5 s on battery), so a short pause costs nothing.
 - **A broken .sid file can't crash the player.** A PSID or RSID whose header points its
   data past the end of the file is refused with a notice before libsidplayfp reads it
   (which read past its buffer); a playlist moves on to the next entry.

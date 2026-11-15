@@ -18,43 +18,59 @@ using Action = DeviceIdlePolicy::Action;
 
 const Clock::time_point t0 = Clock::time_point() + 1000s;
 
-TEST_CASE("DeviceIdlePolicy stops a running device after 5 s without playing")
+TEST_CASE("DeviceIdlePolicy stops a running device after 5 s without playing, on battery")
 {
     DeviceIdlePolicy policy;
-    CHECK(policy.update(t0, true, true, false) == Action::None); // playing
+    CHECK(policy.update(t0, true, true, false, true) == Action::None); // playing
     CHECK_FALSE(policy.stopDue());
 
     // Paused: the stop is due 5 s later, not before.
-    CHECK(policy.update(t0 + 1s, true, false, false) == Action::None);
+    CHECK(policy.update(t0 + 1s, true, false, false, true) == Action::None);
     REQUIRE(policy.stopDue());
     CHECK(*policy.stopDue() == t0 + 6s);
-    CHECK(policy.update(t0 + 5s, true, false, false) == Action::None);
-    CHECK(policy.update(t0 + 6s, true, false, false) == Action::Stop);
+    CHECK(policy.update(t0 + 5s, true, false, false, true) == Action::None);
+    CHECK(policy.update(t0 + 6s, true, false, false, true) == Action::Stop);
     CHECK(policy.stoppedIdle());
     CHECK_FALSE(policy.stopDue());
 
     SUBCASE("playing again in time cancels the stop")
     {
         DeviceIdlePolicy other;
-        other.update(t0, true, false, false);
-        other.update(t0 + 4s, true, true, false);
+        other.update(t0, true, false, false, true);
+        other.update(t0 + 4s, true, true, false, true);
         CHECK_FALSE(other.stopDue());
         CHECK(other.update(t0 + 10s, true, true, false) == Action::None);
     }
     SUBCASE("a busy player keeps it running")
     {
         DeviceIdlePolicy other;
-        other.update(t0, true, false, false);
-        CHECK(other.update(t0 + 10s, true, false, true) == Action::None);
+        other.update(t0, true, false, false, true);
+        CHECK(other.update(t0 + 10s, true, false, true, true) == Action::None);
         CHECK_FALSE(other.stopDue());
     }
+}
+
+TEST_CASE("DeviceIdlePolicy waits 60 s on mains power, and the grace is set when the player falls silent (#357)")
+{
+    DeviceIdlePolicy policy;
+    CHECK(policy.update(t0, true, false, false, false) == Action::None);
+    REQUIRE(policy.stopDue());
+    CHECK(*policy.stopDue() == t0 + 60s);
+    CHECK(policy.update(t0 + 30s, true, false, false, false) == Action::None);
+    // Unplugged meanwhile: this pause keeps its grace; the next one gets the short one.
+    CHECK(policy.update(t0 + 59s, true, false, false, true) == Action::None);
+    CHECK(policy.update(t0 + 60s, true, false, false, true) == Action::Stop);
+    // Unknown power counts as mains: the default argument.
+    DeviceIdlePolicy other;
+    other.update(t0, true, false, false);
+    CHECK(*other.stopDue() == t0 + 60s);
 }
 
 TEST_CASE("DeviceIdlePolicy starts the device it stopped for commands and transitions")
 {
     DeviceIdlePolicy policy;
-    policy.update(t0, true, false, false);
-    REQUIRE(policy.update(t0 + 5s, true, false, false) == Action::Stop);
+    policy.update(t0, true, false, false, true);
+    REQUIRE(policy.update(t0 + 5s, true, false, false, true) == Action::Stop);
 
     SUBCASE("before a command that plays or makes a transition")
     {
@@ -79,8 +95,8 @@ TEST_CASE("DeviceIdlePolicy leaves a device it didn't stop alone")
     CHECK_FALSE(policy.startBeforeCommand());
 
     // A fresh open forgets an idle stop.
-    policy.update(t0, true, false, false);
-    REQUIRE(policy.update(t0 + 5s, true, false, false) == Action::Stop);
+    policy.update(t0, true, false, false, true);
+    REQUIRE(policy.update(t0 + 5s, true, false, false, true) == Action::Stop);
     policy.deviceOpened();
     CHECK_FALSE(policy.startBeforeCommand());
 }

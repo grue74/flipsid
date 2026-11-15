@@ -9,7 +9,7 @@
 namespace flipsid {
 
 DeviceIdlePolicy::Action DeviceIdlePolicy::update(Clock::time_point now, bool deviceRunning,
-                                                  bool playing, bool busy)
+                                                  bool playing, bool busy, bool onBattery)
 {
     if (!deviceRunning) {
         stopAt_.reset();
@@ -27,7 +27,7 @@ DeviceIdlePolicy::Action DeviceIdlePolicy::update(Clock::time_point now, bool de
         return Action::None;
     }
     if (!stopAt_) {
-        stopAt_ = now + idleStop;
+        stopAt_ = now + (onBattery ? idleStopOnBattery : idleStopOnMains);
         return Action::None;
     }
     if (now < *stopAt_) {

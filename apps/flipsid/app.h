@@ -151,7 +151,14 @@ private:
     // anything plays or while a transition needs it (DeviceIdlePolicy).
     void updateDeviceIdle(const PlayerSnapshot& snapshot);
     void wakeDevice();
+    // Starts the device on its own thread (#357): Core Audio takes 0.2-0.7 s to power a Mac
+    // mini's speakers up, which the main thread shouldn't wait for, and the player loads
+    // the tune meanwhile; the audio ring paces it once the device runs. finishDeviceStart()
+    // joins it and applies the result; everything that stops, closes or reopens the output
+    // calls it first, and the wake event does once the start is over.
     void startDevice();
+    void finishDeviceStart();
+    bool onBattery();
     void logPlayerChanges(const PlayerSnapshot& snapshot);
     void renderFrame();
     void applyCommands(const ui::Commands& commands, const PlayerSnapshot& snapshot);
@@ -610,6 +617,14 @@ private:
     // Nothing loaded, or stopped at the start of a subtune: the rate can change for free.
     bool rateChangeFree_ = true;
     DeviceIdlePolicy deviceIdle_;
+    std::thread deviceStartThread_;
+    std::atomic<bool> deviceStartDone_{false};
+    bool deviceStartOk_ = false; // written by the thread before deviceStartDone_
+    std::chrono::steady_clock::time_point deviceStartBegan_;
+    // SDL_GetPowerInfo asks the system (IOKit on macOS); once a minute is plenty for the
+    // idle policy's grace.
+    std::optional<std::chrono::steady_clock::time_point> powerChecked_;
+    bool onBattery_ = false;
     std::string notice_; // for the status bar
     struct PendingOpen {
         std::string path;

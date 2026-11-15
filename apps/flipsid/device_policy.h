@@ -18,20 +18,27 @@ namespace flipsid {
 
 // The audio device runs only while something plays or is about to (DESIGN §5.1). A
 // running output keeps the machine from idle sleep (macOS: coreaudiod's
-// PreventUserIdleSystemSleep) and wakes its audio thread every period, so after idleStop
-// without playing it's stopped. It must run again before anything plays, and also while a
-// transition is in flight: the device callback applies the flush a seek, stop, subtune
-// change or engine switch makes, and until it does the player stays busy.
+// PreventUserIdleSystemSleep) and wakes its audio thread every period, so after a while
+// without playing it's stopped: idleStopOnBattery, or idleStopOnMains where the power
+// doesn't matter, since starting it again is slow (#357: Core Audio takes 0.2-0.7 s to
+// power a Mac mini's speakers up, and the first tune after a pause waits for it). It must
+// run again before anything plays, and also while a transition is in flight: the device
+// callback applies the flush a seek, stop, subtune change or engine switch makes, and
+// until it does the player stays busy.
 class DeviceIdlePolicy {
 public:
     using Clock = std::chrono::steady_clock;
-    static constexpr auto idleStop = std::chrono::seconds(5);
+    static constexpr auto idleStopOnBattery = std::chrono::seconds(5);
+    static constexpr auto idleStopOnMains = std::chrono::seconds(60);
 
     enum class Action { None, Stop, Start };
 
     // deviceRunning: the output's state is Running. playing: the player's state is
-    // Playing. busy: PlayerSnapshot::busy.
-    Action update(Clock::time_point now, bool deviceRunning, bool playing, bool busy);
+    // Playing. busy: PlayerSnapshot::busy. onBattery: no mains power (unknown counts as
+    // mains). The grace is set when the player falls silent, so a later change of power
+    // takes effect from the next pause.
+    Action update(Clock::time_point now, bool deviceRunning, bool playing, bool busy,
+                  bool onBattery = false);
 
     // The app is about to give the player a command that plays or makes a transition:
     // whether to start the device first (it was stopped by this policy).

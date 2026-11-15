@@ -906,6 +906,7 @@ void App::stopAudio()
     logInfo("audio: %llu frames played, %u underruns (%llu frames of silence)",
             static_cast<unsigned long long>(stats.framesPlayed), stats.underrunEvents,
             static_cast<unsigned long long>(stats.underrunFrames));
+    finishDeviceStart();
     // The player first: it fades out and stops its threads, which use the output.
     player_.reset();
     output_.reset();
@@ -913,6 +914,11 @@ void App::stopAudio()
 
 bool App::openOutput(std::string deviceId, bool nullFallback)
 {
+    if (deviceStartThread_.joinable()) {
+        // Not through finishDeviceStart(): a failed start would open the output again
+        // from inside this open.
+        deviceStartThread_.join();
+    }
     outputParams_.deviceId = std::move(deviceId);
     AudioOutput::OpenParams params = outputParams_;
     params.sampleRate = RatePolicy::openRate(output_->sampleRate(), rateChangeFree_);
@@ -965,6 +971,9 @@ std::vector<std::string> deviceKeys(const std::vector<AudioDeviceInfo>& devices)
 
 bool App::openNullOutput(std::string reason, bool chosen)
 {
+    if (deviceStartThread_.joinable()) {
+        deviceStartThread_.join(); // as in openOutput()
+    }
     AudioOutput::OpenParams params = outputParams_;
     params.nullDevice = true;
     // The rate the stream has: the null device runs at any, and another one would make
@@ -1371,6 +1380,9 @@ void App::handleEvent(const SDL_Event& event)
     default:
         if (event.type == wakeEvent_) {
             wakePending_ = false;
+            if (deviceStartDone_.load(std::memory_order_acquire)) {
+                finishDeviceStart();
+            }
             pollOutputEvents();
             scheduler_.requestFrame();
             return;
@@ -2184,9 +2196,13 @@ void App::updatePlayer()
 
 void App::updateDeviceIdle(const PlayerSnapshot& s)
 {
-    const bool running = output_->stats().state == AudioOutput::DeviceState::Running;
-    switch (deviceIdle_.update(Clock::now(), running, s.state == PlayState::Playing, s.busy)) {
+    // A start under way counts as running: the policy mustn't ask again, nor stop it.
+    const bool running = deviceStartThread_.joinable() ||
+                         output_->stats().state == AudioOutput::DeviceState::Running;
+    switch (deviceIdle_.update(Clock::now(), running, s.state == PlayState::Playing, s.busy,
+                               onBattery())) {
     case DeviceIdlePolicy::Action::Stop:
+        finishDeviceStart();
         output_->stop();
         logInfo("audio output: stopped while nothing plays");
         break;
@@ -2199,6 +2215,17 @@ void App::updateDeviceIdle(const PlayerSnapshot& s)
     }
 }
 
+bool App::onBattery()
+{
+    const auto now = Clock::now();
+    if (!powerChecked_ || now - *powerChecked_ > std::chrono::seconds(60)) {
+        powerChecked_ = now;
+        const SDL_PowerState state = SDL_GetPowerInfo(nullptr, nullptr);
+        onBattery_ = state == SDL_POWERSTATE_ON_BATTERY;
+    }
+    return onBattery_;
+}
+
 void App::wakeDevice()
 {
     if (output_ && deviceIdle_.startBeforeCommand()) {
@@ -2208,9 +2235,32 @@ void App::wakeDevice()
 
 void App::startDevice()
 {
-    const auto start = Clock::now();
-    if (output_->start()) {
-        logInfo("audio output: started again in %lld ms", elapsedMs(start, Clock::now()));
+    if (deviceStartThread_.joinable()) {
+        if (!deviceStartDone_.load(std::memory_order_acquire)) {
+            return; // on its way
+        }
+        finishDeviceStart();
+        if (output_->stats().state == AudioOutput::DeviceState::Running) {
+            return;
+        }
+    }
+    deviceStartBegan_ = Clock::now();
+    deviceStartDone_.store(false, std::memory_order_relaxed);
+    deviceStartThread_ = std::thread([this] {
+        deviceStartOk_ = output_->start();
+        deviceStartDone_.store(true, std::memory_order_release);
+        wake(); // the main loop finishes the start, and shows whatever changed
+    });
+}
+
+void App::finishDeviceStart()
+{
+    if (!deviceStartThread_.joinable()) {
+        return;
+    }
+    deviceStartThread_.join();
+    if (deviceStartOk_) {
+        logInfo("audio output: started again in %lld ms", elapsedMs(deviceStartBegan_, Clock::now()));
     } else {
         // Most likely gone while stopped: open it afresh, as after a lost device.
         logWarn("audio output: %s; opening it again", output_->lastError().c_str());

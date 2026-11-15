@@ -151,13 +151,22 @@ recording feature (§8) will need.
   wake callback may run on miniaudio's threads, never inside the data callback. The app
   reopens a lost device once (the same one, then the system default); lost again within
   2 s, it's left to the user ("Try again"). **[PROPOSED]**
-- **Idle stop**: the app stops the device after **5 s** without playing (paused, stopped
-  or empty, and no transition in flight), and starts it again before any command that
-  plays or makes a transition (25 ms on Core Audio). A running device keeps a Mac from
-  idle sleep (coreaudiod's `PreventUserIdleSystemSleep`) and wakes every period (0.45 % of
-  a core while paused, Debug, §5.1). **[PROPOSED]** The start isn't always that quick: 122
-  restarts in a user's macOS logs took 2–721 ms (median 28 ms), so the first tune after a
-  pause sometimes starts 0.5 s late (#357, not yet investigated).
+- **Idle stop**: the app stops the device after **5 s on battery, 60 s on mains**
+  without playing (paused, stopped or empty, and no transition in flight; the grace is
+  picked when the player falls silent, `SDL_GetPowerInfo` asked at most once a minute,
+  unknown counts as mains), and starts it again before any command that plays or makes
+  a transition. A running device keeps a Mac from idle sleep (coreaudiod's
+  `PreventUserIdleSystemSleep`) and wakes every period (0.45 % of a core while paused,
+  Debug, §5.1). **[PROPOSED]** The start is slow where it matters least (#357,
+  2026-11-15): 82 restarts in the user's logs on a Mac mini's **built-in speakers** took
+  0–696 ms, median 222 ms, p90 613 ms: Core Audio powering the amplifier up, nothing of
+  ours. So since #357 the start runs on its own thread (`App::startDevice()`,
+  `finishDeviceStart()` joins it before anything stops, closes or reopens the output)
+  while the player's worker loads the tune; the audio ring paces the player once the
+  device runs, so the tune starts the moment the device does, not after it, and the UI
+  doesn't freeze meanwhile. Measured on the development Mac (a USB headset): "Playing"
+  54 ms after the open while the device took 151 ms beside it. The 60 s on mains means
+  the common pause between tunes doesn't pay it at all.
 - miniaudio settings **[PROPOSED]**: f32, shared mode, 10 ms period × 3, low-latency
   profile, callbacks of any size, resampler low-pass at order 8 (against aliased SID
   treble), stream and client name "flipSID". miniaudio never changes a device's own
@@ -4687,7 +4696,7 @@ In M1 (measured 2026-09, Mac mini M2, macOS 26, Release unless noted):
 | State | CPU | Notes |
 |---|---|---|
 | Nothing loaded | 0 % | 3–10 context switches a second (Debug; measured before the review fixes, not re-measured) |
-| Paused | 0.45 % until the device stops, then 0.1 % (both Debug); 0.0 % in Release after the stop | The audio device stops after 5 s (§2.1); 0.5–1.5 context switches a second |
+| Paused | 0.45 % until the device stops, then 0.1 % (both Debug); 0.0 % in Release after the stop | The audio device stops after 5 s on battery, 60 s on mains (§2.1); 0.5–1.5 context switches a second |
 | Playing (reSIDfp resample, 48 kHz) | 15–16 % of one core in two runs, 5–6 % in another | Almost all on the render thread; the UI thread 0.3 %, at 1 frame a second |
 | Playing, minimised | render thread only | 0 frames drawn |
 
@@ -6998,7 +7007,7 @@ All of it is **[PROPOSED]** unless marked otherwise.
     hadn't at the last look (`NullDevicePolicy`, unit-tested with the time passed in).
     Not on a timer: an open that fails again parks the render thread, which the
     hardware hears as a silence and a restart of its notes. Not while paused: the null
-    device is idle-stopped after 5 s like any device, and a stopped one isn't looked
+    device is idle-stopped after the grace (§2.1) like any device, and a stopped one isn't looked
     for, so a paused app doesn't wake every 2 s.
   - The last HardSID entry is unticked: the real device is tried, and if it still
     fails the output is closed with its error, as before this task. A tune that "plays"
@@ -7057,7 +7066,7 @@ All of it is **[PROPOSED]** unless marked otherwise.
   position in 30,313 ms of the steady clock (31 samples a second apart; position minus
   clock within 23 ms, the position moving in 10 ms steps). The switch to the null
   device mid-tune took 43–55 ms and the one back 30–46 ms, with the ring kept and 0
-  underruns. Pause, the idle stop after 5 s, the start for Play (0 ms) and a seek to
+  underruns. Pause, the idle stop (then 5 s), the start for Play (0 ms) and a seek to
   1:00 all ran on it. With `nulldevice:once` the real device was back 2.0 s later.
 - **Debug actions** (`FLIPSID_DEBUG_ACTIONS`, Debug builds): `nulldevice:on` (every
   open of a real device "fails", and the null device opens whether or not a HardSID
