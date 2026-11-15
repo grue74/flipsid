@@ -915,7 +915,9 @@ raised a little.
     `org.sidmusic.sidtune`, the UTI SIDPLAY uses for `.sid`/`.psid`/`.rsid` (MIME
     `audio/prs.sid`, OSType PSID), so Launch Services sees one type, and
     `com.dahliazone.flipsid.mus` for `.mus`/`.str` as an alternate (the extension is
-    shared). `platform::claimSidFiles()` registers the bundle (`LSRegisterURL`, so a build
+    shared). A file Finder hands over at launch arrives before the first frame, when
+    there's no player yet: `openFile()` keeps it as the pending open, like the command
+    line's file (found 2026-11-16: it was dropped). `platform::claimSidFiles()` registers the bundle (`LSRegisterURL`, so a build
     tree counts) and sets the default role handler for the SID type, which prompts no one
     (the browser and mail defaults do; checked on macOS 26: SIDPLAY lost `.sid` to the test
     bundle silently; handing it back from a script didn't work, and the `NSWorkspace` way
@@ -4019,7 +4021,8 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 One binary file for the configured collection root **[PROPOSED]**:
 
 - Little-endian, `schema` 2, an MD5 of the payload, and `tuneParserVersion` (the header
-  parser's version, §3). It holds the scan's catalog (folders with their times; files with
+  parser's version, §3; 2 since 2026-11-16, when the header strings lost their padding
+  spaces: a few files pad the title to the field's end, or start it with a space). It holds the scan's catalog (folders with their times; files with
   size, time, MD5, status and header fields), not the index. 9.7 MB for HVSC #85.
 - On load every reference is checked, and the folders must form a proper tree (unique
   paths, each its parent's plus one name, files in folder order). A cache for another

@@ -2930,12 +2930,17 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
         rememberFolderOf(fullPath);
     }
     // A missing or bad file shows up as the player's error, and what plays keeps playing.
-    if (player_) {
-        wakeDevice();
-        // No reopenForTransition(): a load fades first; see applyCommands().
-        player_->load(fullPath, request, requestSource);
-        holdForUltimate();
+    if (!player_) {
+        // Before the first frame (the player comes after it): a file Finder or `open`
+        // handed over at launch arrives this early (#163). Played once the player is up,
+        // as the command line's file is.
+        pendingOpen_ = PendingOpen{fullPath, subtune};
+        return;
     }
+    wakeDevice();
+    // No reopenForTransition(): a load fades first; see applyCommands().
+    player_->load(fullPath, request, requestSource);
+    holdForUltimate();
 }
 
 void App::rememberFolderOf(const std::string& file)

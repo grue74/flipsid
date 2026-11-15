@@ -43,7 +43,16 @@ std::string headerString(std::span<const std::uint8_t> file, std::size_t offset)
     const auto* begin = reinterpret_cast<const char*>(file.data() + offset);
     // All 32 bytes are text when there's no terminator (the format allows that).
     const auto* end = std::find(begin, begin + stringSize, '\0');
-    return windows1252ToUtf8(std::string_view(begin, static_cast<std::size_t>(end - begin)));
+    std::string_view text(begin, static_cast<std::size_t>(end - begin));
+    // A few files pad the field with spaces, or start with one (" YOU HAVE MY ARP      ",
+    // 2026-11-16): not part of the name.
+    while (!text.empty() && text.front() == ' ') {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && text.back() == ' ') {
+        text.remove_suffix(1);
+    }
+    return windows1252ToUtf8(text);
 }
 
 // Extra SIDs: even middle bytes in $42-$7F ($D420-$D7F0) or $E0-$FE ($DE00-$DFE0).

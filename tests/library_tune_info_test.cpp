@@ -394,12 +394,18 @@ TEST_CASE("tune header: strings")
         CHECK(info.author == std::string(32, 'A'));
         CHECK(info.released == std::string(32, 'R'));
     }
-    SUBCASE("stops at the first zero; spaces are kept")
+    SUBCASE("stops at the first zero; padding spaces are trimmed, inner ones kept")
     {
+        // " YOU HAVE MY ARP" padded to the field's end with spaces (seen 2026-11-16).
         header.name = std::string("Two  \0junk", 10);
-        header.author = "";
-        CHECK(parse(header).title == "Two  ");
-        CHECK(parse(header).author.empty());
+        header.author = " Deetsay ";
+        header.released = std::string(32, ' ');
+        const TuneInfo info = parse(header);
+        CHECK(info.title == "Two");
+        CHECK(info.author == "Deetsay");
+        CHECK(info.released.empty());
+        header.name = "Rob  Hubbard";
+        CHECK(parse(header).title == "Rob  Hubbard");
     }
 }
 

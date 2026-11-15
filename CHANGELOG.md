@@ -10,6 +10,8 @@ What changed in each flipSID release. The release packages carry this file as
   catch and no decibels anywhere (the tooltip says the percent). A tester
   asked. Mute empties the bar; setting it while muted unmutes at that level, and Unmute
   brings back the level it had. The status bar shows the percent when it's under 100.
+- **Padded header strings are trimmed.** A title or author padded with spaces, or
+  starting with one, shows without them (the library's index is rebuilt once for it).
 - **flipSID opens .sid files.** The first time it runs (and the first time from a new
   place), flipSID makes itself the program that opens .sid, .psid and .rsid files, and
   says so in the status bar; Settings ▸ Library ▸ "Open SID Files with flipSID" does it
