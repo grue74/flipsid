@@ -16,8 +16,9 @@ What changed in each flipSID release. The release packages carry this file as
   hardware. A launch without a file just brings the window to the front. To run
   several anyway: `flipsid --new-instance`, or Settings ▸ Playback ▸ "Allow several
   flipSIDs at once".
-- **Fixed: Stop after switching audio devices mid-tune.** When the new device ran at
-  another sample rate, Stop didn't fade and left the player confused about the position.
+- **Fixed: Stop and Next after switching audio devices mid-tune.** When the new device
+  ran at another sample rate, the next Stop, Next or subtune change skipped its fade-out,
+  and Stop left the player confused about the position.
 - **The first tune after a pause starts sooner.** The audio device, stopped while
   nothing plays, took up to 0.7 s to come back on a Mac's built-in speakers, and the
   tune waited behind it with the window frozen. Now the device starts in the background

@@ -202,14 +202,18 @@ recording feature (§8) will need.
     the subtune from its start (§3), heard as a gap of about 1/20 of the position. So
     while a tune plays or is paused in it, the stream keeps its rate (the ring and the
     sessions stay, so a device switch is still seamless) and miniaudio converts; the
-    stream moves to the device's rate just before the next load, subtune change or
-    seek, which start over anyway. With nothing loaded, or stopped (also by an emulation
-    failure, which sends no transition), it moves at once; so a **stop** is a plain stop,
-    with its fade, and the rate moves once it's through: Stopped is reported at once while
-    the fade still plays, so "through" is Stopped with no `changeFade` and not `busy`. Until 2026-11-15 the stop
-    reopened first too, and the stop that followed found a session half recreated and
-    nothing heard to fade: no fade-out, and the positions after it wrong (the user,
-    speakers picked while paused on a headset at another rate, then Stop). A load that fails after such a
+    stream moves to the device's rate just before the next **seek** (no fade, and a
+    reopen after it would replay up to the seek point), and otherwise **once the next
+    change is through**: a stop once it's stopped, a load or subtune change as soon as
+    the new subtune is heard within its first second (the recreate replays next to
+    nothing). With nothing loaded, or stopped (also by an emulation failure, which sends
+    no transition), it moves at once. Not before those changes: they fade the tune out
+    first, and a reopen before recreates the session, so the change found nothing heard
+    to fade (and a stop landed on a session half made). Through: no `changeFade` and not
+    `busy` (a stop reports Stopped at once while its fade plays). Until 2026-11-15 every
+    transition reopened first: no fade-out on Next after a device switch, and a Stop
+    that left the positions wrong (the user, speakers picked while on a headset at
+    another rate). A load that fails after a seek's
     reopen brings the tune back where it was (§3). (`RatePolicy` in
     `apps/flipsid/device_policy.h`.)
   - A reroute moves the rate only where miniaudio updates the device's rate before it
