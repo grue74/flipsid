@@ -1091,7 +1091,7 @@ void App::checkDeviceRate(bool mayReopen)
         break;
     case RatePolicy::Action::AtNextTransition:
         logInfo("audio output: %s runs at %u Hz; staying at %u Hz (miniaudio converts) until "
-                "the next tune, subtune or seek, or a stop is through, so the tune plays on",
+                "the next seek, or the next tune or subtune has started, or a stop is through, so the tune plays on",
                 activeDevice_.name.c_str(), device, stream);
         break;
     }
@@ -2218,15 +2218,22 @@ void App::updatePlayer()
 {
     const PlayerSnapshot& snapshot = player_->snapshot();
     playing_ = snapshot.state == PlayState::Playing;
-    // Stopped counts once the stop is through: a stop reports Stopped at once while its
-    // fade-out still plays (changeFade) and the worker finishes it (busy); reopening then
-    // cut the fade and left the session half made (2026-11-15).
-    rateChangeFree_ = !snapshot.tune || (snapshot.state == PlayState::Stopped &&
-                                         !snapshot.changeFade && !snapshot.busy);
+    // Free: nothing loaded; stopped, once the stop is through (a stop reports Stopped at
+    // once while its fade-out still plays, changeFade, and the worker finishes it, busy;
+    // reopening then cut the fade and left the session half made, 2026-11-15); or a
+    // subtune heard within its first second, where the recreate replays next to nothing
+    // (how a load or subtune change that fades moves the rate, see applyCommands()).
+    const bool settled = !snapshot.changeFade && !snapshot.busy;
+    const bool nearStart = snapshot.tuneHeard && snapshot.state == PlayState::Playing &&
+                           snapshot.positionMs < 1000;
+    rateChangeFree_ = !snapshot.tune ||
+                      (settled && (snapshot.state == PlayState::Stopped || nearStart));
     if (ratePolicy_.reopenOnceFree(rateChangeFree_)) {
         // Stopped by an emulation failure, which sends no transition to move the rate with
-        // (and Play restarts the subtune without one either); or a stop that's through.
-        logInfo("audio output: moving to the device's own rate while stopped");
+        // (and Play restarts the subtune without one either); a stop that's through; or a
+        // tune just started.
+        logInfo("audio output: moving to the device's own rate %s",
+                snapshot.state == PlayState::Stopped || !snapshot.tune ? "while stopped" : "at the tune's start");
         openOutput(outputParams_.deviceId);
     }
     pollOutputEvents();
@@ -2716,11 +2723,14 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     const bool stepsSubtune = (c.nextSubtune && player_->canStepSubtune(1)) ||
                               (c.previousSubtune && player_->canStepSubtune(-1));
-    // Not before a stop: the reopen recreates the session, so the stop that follows finds
-    // nothing heard to fade and lands on a session half made (seen 2026-11-15: no fade,
-    // and the positions after it wrong). A stop is free to change the rate once it's
-    // through, which updatePlayer() does.
-    if (stepsSubtune || c.subtune || c.seekMs) {
+    // Only before a seek. A stop, a subtune change or a load fades the tune out first,
+    // and a reopen before it recreates the session, so the change that follows finds
+    // nothing heard to fade (and a stop landed on a session half made; 2026-11-15). They
+    // go at the old rate, and updatePlayer() moves it once the change is through: a stop
+    // once it's stopped, the others as soon as the new subtune is heard near its start,
+    // where replaying it from the start costs a few tens of milliseconds. A seek has no
+    // fade, and a reopen after it would replay up to the seek point.
+    if (c.seekMs) {
         reopenForTransition();
     }
     // Ultimate devices can neither pause nor seek (DESIGN §7.1); the UI doesn't offer it,
@@ -2906,7 +2916,7 @@ void App::openFile(const std::string& path, std::string_view source, int subtune
     // A missing or bad file shows up as the player's error, and what plays keeps playing.
     if (player_) {
         wakeDevice();
-        reopenForTransition();
+        // No reopenForTransition(): a load fades first; see applyCommands().
         player_->load(fullPath, request, requestSource);
         holdForUltimate();
     }
