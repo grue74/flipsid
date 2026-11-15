@@ -2218,10 +2218,14 @@ void App::updatePlayer()
 {
     const PlayerSnapshot& snapshot = player_->snapshot();
     playing_ = snapshot.state == PlayState::Playing;
-    rateChangeFree_ = !snapshot.tune || snapshot.state == PlayState::Stopped;
+    // Stopped counts once the stop is through: a stop reports Stopped at once while its
+    // fade-out still plays (changeFade) and the worker finishes it (busy); reopening then
+    // cut the fade and left the session half made (2026-11-15).
+    rateChangeFree_ = !snapshot.tune || (snapshot.state == PlayState::Stopped &&
+                                         !snapshot.changeFade && !snapshot.busy);
     if (ratePolicy_.reopenOnceFree(rateChangeFree_)) {
         // Stopped by an emulation failure, which sends no transition to move the rate with
-        // (and Play restarts the subtune without one either).
+        // (and Play restarts the subtune without one either); or a stop that's through.
         logInfo("audio output: moving to the device's own rate while stopped");
         openOutput(outputParams_.deviceId);
     }

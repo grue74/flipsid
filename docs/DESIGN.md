@@ -205,7 +205,8 @@ recording feature (§8) will need.
     stream moves to the device's rate just before the next load, subtune change or
     seek, which start over anyway. With nothing loaded, or stopped (also by an emulation
     failure, which sends no transition), it moves at once; so a **stop** is a plain stop,
-    with its fade, and the rate moves once it's through. Until 2026-11-15 the stop
+    with its fade, and the rate moves once it's through: Stopped is reported at once while
+    the fade still plays, so "through" is Stopped with no `changeFade` and not `busy`. Until 2026-11-15 the stop
     reopened first too, and the stop that followed found a session half recreated and
     nothing heard to fade: no fade-out, and the positions after it wrong (the user,
     speakers picked while paused on a headset at another rate, then Stop). A load that fails after such a
