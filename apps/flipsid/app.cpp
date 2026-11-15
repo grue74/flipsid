@@ -84,12 +84,15 @@ ui::AboutView aboutViewFor(const std::string& pref)
     // would first only drop the empty last element).
     if (const char* base = SDL_GetBasePath(); base != nullptr) {
         const std::filesystem::path folder = fileio::pathFromUtf8(base);
-        for (const char* relative : {"licenses", "../../../licenses"}) {
-            const std::filesystem::path candidate = (folder / relative).lexically_normal();
+        for (const char* relative : {"", "../../../"}) {
+            const std::filesystem::path beside = (folder / relative).lexically_normal();
             std::error_code ec;
-            if (std::filesystem::is_regular_file(candidate / "README.txt", ec)) {
-                view.licensesFolder = fileio::utf8FromPath(candidate);
-                break;
+            if (view.copyingFile.empty() && std::filesystem::is_regular_file(beside / "COPYING.txt", ec)) {
+                view.copyingFile = fileio::utf8FromPath(beside / "COPYING.txt");
+            }
+            if (view.licensesFolder.empty() &&
+                std::filesystem::is_regular_file(beside / "licenses" / "README.txt", ec)) {
+                view.licensesFolder = fileio::utf8FromPath(beside / "licenses");
             }
         }
     }

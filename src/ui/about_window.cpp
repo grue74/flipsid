@@ -101,12 +101,24 @@ AboutCommands AboutWindow::draw(const AboutView& view)
         // licences come in the download, beside the app. A copied-out app no longer has
         // them beside it, so the source is named too.
         row("Licenses");
-        if (!view.licensesFolder.empty()) {
-            if (widgets::pathText("licenses", view.licensesFolder, widgets::PathKind::Folder, width, dim)) {
+        {
+            // The names are links while the files are there (the user's design, 2026-11-15).
+            const float gap = ImGui::CalcTextSize(" ").x;
+            if (view.copyingFile.empty()) {
+                ImGui::TextUnformatted("COPYING.txt");
+            } else if (ImGui::TextLink("COPYING.txt")) {
+                commands.reveal = view.copyingFile;
+            }
+            ImGui::SameLine(0.0f, gap);
+            ImGui::TextUnformatted("and");
+            ImGui::SameLine(0.0f, gap);
+            if (view.licensesFolder.empty()) {
+                ImGui::TextUnformatted("licenses/");
+            } else if (ImGui::TextLink("licenses/")) {
                 commands.openFolder = view.licensesFolder;
             }
-        } else {
-            widgets::wrappedText("COPYING.txt and licenses/ in the download", width, dim);
+            ImGui::SameLine(0.0f, gap);
+            ImGui::TextUnformatted("in the download");
         }
         row("Source");
         ImGui::TextLinkOpenURL("gitlab.com/dahliazone/c64/flipsid", sourceUrl);

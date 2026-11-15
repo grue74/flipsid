@@ -20,7 +20,9 @@ struct AboutView {
     std::string platform;       // "macOS"
     std::string logFile;        // UTF-8; empty without a settings folder
     std::string settingsFolder; // UTF-8; empty without one
-    std::string licensesFolder; // the package's licenses/, UTF-8; empty when it isn't beside the app
+    // The package's COPYING.txt and licenses/ (UTF-8), empty when they aren't beside the app.
+    std::string copyingFile;
+    std::string licensesFolder;
 };
 
 // The one line a report needs: "flipSID 0.1.0 (release build), SDL 3.4.16, ..., macOS".

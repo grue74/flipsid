@@ -10,8 +10,8 @@ What changed in each flipSID release. The release packages carry this file as
   catch and no decibels anywhere (the tooltip says the percent). A tester
   asked. Mute empties the bar; setting it while muted unmutes at that level, and Unmute
   brings back the level it had. The status bar shows the percent when it's under 100.
-- **About lists the licences and the source**: the download's `licenses/` folder (opened
-  from there while the app is still beside it) and the repository.
+- **About names the licences and the source**: `COPYING.txt` and the `licenses/` folder,
+  as links while the app is still in the download beside them, and the repository.
 - **Crisper text on 100 % displays.** Fonts are rasterized by FreeType now, with light
   hinting, so letters sit on the pixel grid instead of smearing across it: a tester's
   1080p screen at 100 % scaling was the case. Retina and 200 % displays look as before.

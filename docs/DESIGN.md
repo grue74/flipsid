@@ -66,8 +66,9 @@ is built, §7.3: the macOS build doesn't link it; libarchive: BSD-2-Clause and l
 0BSD, §8.1; FreeType: GPL-2.0-or-later, its alternative to the FTL whose advertising
 clause is incompatible with GPL-2) comes with
 packaging as the `licenses/` folder (M6, #243, done 2026-11-15). The About window has a
-Licenses row (the download's `licenses/`, opened from there while the app is still
-beside it; "COPYING.txt and licenses/ in the download" otherwise) and a Source row with
+Licenses row, "COPYING.txt and licenses/ in the download", the two names links (the file
+shown in its folder, the folder opened) while they're beside the app (next to the
+executable, or next to the .app on macOS) and a Source row with
 the repository, the corresponding source.
 
 ### 2.1 Audio output library
