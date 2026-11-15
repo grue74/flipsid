@@ -21,14 +21,12 @@ namespace flipsid::player_detail {
 namespace {
 
 // PSID strings are ISO-8859-1 in practice (HVSC has names like "Søren"); the UI is UTF-8.
+// Trailing padding only; a leading space may be the author's (library's headerString()).
 std::string trimSpaces(std::string text)
 {
-    const std::size_t first = text.find_first_not_of(' ');
-    if (first == std::string::npos) {
-        return std::string();
-    }
     const std::size_t last = text.find_last_not_of(' ');
-    return text.substr(first, last - first + 1);
+    text.resize(last == std::string::npos ? 0 : last + 1);
+    return text;
 }
 
 std::string latin1ToUtf8(const char* text)
@@ -97,7 +95,7 @@ std::shared_ptr<const TuneInfo> makeTuneInfo(const SidTune& tune, const TuneFile
     auto info = std::make_shared<TuneInfo>();
     info->path = path;
     const unsigned strings = header.numberOfInfoStrings();
-    // Trimmed of padding spaces, as the library's parseTuneHeader() has them.
+    // Trimmed of trailing padding, as the library's parseTuneHeader() has them.
     info->title = strings > 0 ? trimSpaces(latin1ToUtf8(header.infoString(0))) : std::string();
     info->author = strings > 1 ? trimSpaces(latin1ToUtf8(header.infoString(1))) : std::string();
     info->released = strings > 2 ? trimSpaces(latin1ToUtf8(header.infoString(2))) : std::string();

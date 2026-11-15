@@ -44,11 +44,9 @@ std::string headerString(std::span<const std::uint8_t> file, std::size_t offset)
     // All 32 bytes are text when there's no terminator (the format allows that).
     const auto* end = std::find(begin, begin + stringSize, '\0');
     std::string_view text(begin, static_cast<std::size_t>(end - begin));
-    // A few files pad the field with spaces, or start with one (" YOU HAVE MY ARP      ",
-    // 2026-11-16): not part of the name.
-    while (!text.empty() && text.front() == ' ') {
-        text.remove_prefix(1);
-    }
+    // A few files pad the field to its end with spaces ("YOU HAVE MY ARP      ",
+    // 2026-11-16): not part of the name. Leading spaces stay (user decision): an author
+    // may have centred the title for a 40-column screen.
     while (!text.empty() && text.back() == ' ') {
         text.remove_suffix(1);
     }

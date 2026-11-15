@@ -4021,8 +4021,9 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 One binary file for the configured collection root **[PROPOSED]**:
 
 - Little-endian, `schema` 2, an MD5 of the payload, and `tuneParserVersion` (the header
-  parser's version, §3; 2 since 2026-11-16, when the header strings lost their padding
-  spaces: a few files pad the title to the field's end, or start it with a space). It holds the scan's catalog (folders with their times; files with
+  parser's version, §3; 2 since 2026-11-16, when the header strings lost their trailing
+  padding: a few files pad the title to the field's end. A leading space stays, user
+  decision: an author may have centred the title for a 40-column screen). It holds the scan's catalog (folders with their times; files with
   size, time, MD5, status and header fields), not the index. 9.7 MB for HVSC #85.
 - On load every reference is checked, and the folders must form a proper tree (unique
   paths, each its parent's plus one name, files in folder order). A cache for another
