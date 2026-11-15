@@ -32,6 +32,86 @@
 	<true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<!-- SID files (#163): the type SIDPLAY uses for .sid, org.sidmusic.sidtune, imported so
+	     Launch Services sees one type whichever app declared it; Compute!'s Sidplayer files
+	     under a type of our own. App::claimSidFiles() makes flipSID the default handler. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>SID tune</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.sidmusic.sidtune</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Compute!'s Sidplayer tune</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.dahliazone.flipsid.mus</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.sidmusic.sidtune</string>
+			<key>UTTypeDescription</key>
+			<string>SID tune</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.audio</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>sid</string>
+					<string>psid</string>
+					<string>rsid</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>audio/prs.sid</string>
+				</array>
+				<key>com.apple.ostype</key>
+				<array>
+					<string>PSID</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.dahliazone.flipsid.mus</string>
+			<key>UTTypeDescription</key>
+			<string>Compute!'s Sidplayer tune</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.audio</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>mus</string>
+					<string>str</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright (C) 2026 Max A. Vilkki a.k.a. codise. Free software under the GNU GPL, version 2 or later.</string>
 </dict>

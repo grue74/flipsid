@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=flipSID
+GenericName=SID Player
+Comment=A small, fast player for Commodore 64 SID music
+Exec=flipsid %f
+Icon=flipsid
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;
+MimeType=audio/prs.sid;
+Keywords=C64;SID;HVSC;chiptune;
+StartupNotify=false

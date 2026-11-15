@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+//
+// Windows: the per-user registration (HKCU\Software\Classes, no elevation):
+//   Classes\flipSID.sid                      a ProgID: "SID tune", DefaultIcon, shell\open\command
+//   Classes\.sid, .psid, .rsid               OpenWithProgids\flipSID.sid (and the ProgID as
+//                                            the default value when the extension had none)
+//   Classes\Applications\flipsid.exe         SupportedTypes, so "Open with" lists it
+//   Software\flipSID\Capabilities            FileAssociations, and
+//   Software\RegisteredApplications\flipSID  so Default apps knows the name
+// Windows 10 and 11 keep the user's choice in UserChoice, hashed, which no app may set:
+// an extension another app owns stays with it until the user picks flipSID in
+// Settings > Default apps (openDefaultAppsForSid() takes them there).
+//
+// Not compiled on the development Mac: check it on Windows (#163).
+
+#include <flipsid/platform/file_associations.h>
+
+#include <string>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <shellapi.h>
+#include <shlobj.h>
+
+namespace flipsid::platform {
+
+namespace {
+
+constexpr const wchar_t* progId = L"flipSID.sid";
+
+bool setString(HKEY root, const wchar_t* key, const wchar_t* name, const std::wstring& value)
+{
+    HKEY handle = nullptr;
+    if (RegCreateKeyExW(root, key, 0, nullptr, 0, KEY_SET_VALUE | KEY_QUERY_VALUE, nullptr, &handle,
+                        nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    const LSTATUS status =
+        RegSetValueExW(handle, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+                       static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(handle);
+    return status == ERROR_SUCCESS;
+}
+
+bool hasDefault(HKEY root, const wchar_t* key)
+{
+    HKEY handle = nullptr;
+    if (RegOpenKeyExW(root, key, 0, KEY_QUERY_VALUE, &handle) != ERROR_SUCCESS) {
+        return false;
+    }
+    DWORD size = 0;
+    const LSTATUS status = RegQueryValueExW(handle, nullptr, nullptr, nullptr, nullptr, &size);
+    RegCloseKey(handle);
+    return status == ERROR_SUCCESS && size > sizeof(wchar_t);
+}
+
+} // namespace
+
+FileAssociation claimSidFiles()
+{
+    FileAssociation result;
+    wchar_t exe[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) {
+        result.error = "couldn't get the executable's path";
+        return result;
+    }
+    const std::wstring path(exe, length);
+    const std::wstring command = L"\"" + path + L"\" \"%1\"";
+    const std::wstring icon = path + L",0";
+    bool ok = true;
+    // The ProgID.
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid", nullptr, L"SID tune");
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\DefaultIcon", nullptr, icon);
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\shell\\open\\command", nullptr, command);
+    // The extensions: in "Open with" always; the default where none was set.
+    bool anyNew = false;
+    for (const wchar_t* ext : {L".sid", L".psid", L".rsid"}) {
+        const std::wstring key = std::wstring(L"Software\\Classes\\") + ext;
+        ok &= setString(HKEY_CURRENT_USER, (key + L"\\OpenWithProgids").c_str(), progId, L"");
+        if (!hasDefault(HKEY_CURRENT_USER, key.c_str()) && !hasDefault(HKEY_CLASSES_ROOT, ext)) {
+            ok &= setString(HKEY_CURRENT_USER, key.c_str(), nullptr, progId);
+            anyNew = true;
+        }
+    }
+    // The application, for "Open with" and Default apps.
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe\\shell\\open\\command",
+                    nullptr, command);
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe\\SupportedTypes", L".sid", L"");
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe\\SupportedTypes", L".psid", L"");
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe\\SupportedTypes", L".rsid", L"");
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\flipSID\\Capabilities", L"ApplicationName", L"flipSID");
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\flipSID\\Capabilities", L"ApplicationDescription",
+                    L"A small, fast player for Commodore 64 SID music");
+    for (const wchar_t* ext : {L".sid", L".psid", L".rsid"}) {
+        ok &= setString(HKEY_CURRENT_USER, L"Software\\flipSID\\Capabilities\\FileAssociations", ext, progId);
+    }
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", L"flipSID",
+                    L"Software\\flipSID\\Capabilities");
+    if (!ok) {
+        result.error = "couldn't write the registration under HKEY_CURRENT_USER";
+        return result;
+    }
+    // The shell picks the change up.
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    result.claimed = anyNew;
+    result.userMustChoose = !anyNew;
+    return result;
+}
+
+bool openDefaultAppsForSid()
+{
+    // Windows 10 and 11 open the Default apps page; the ".sid" entry is found there.
+    const HINSTANCE r = ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(r) > 32;
+}
+
+} // namespace flipsid::platform

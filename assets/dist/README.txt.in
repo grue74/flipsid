@@ -164,6 +164,34 @@ settings folder elsewhere. Removing flipSID: delete this folder (or the
 app) and the folders above.
 
 
+SID files
+---------
+
+flipSID makes itself the program that opens .sid files the first time
+it runs (Settings > Library has a button to do it again):
+
+  macOS     Done by itself. Another player can take them back in
+            Finder: Get Info on a .sid, Open with, Change All.
+  Windows   flipSID registers itself, so it's in a file's "Open with"
+            menu and opens .sid files when no other program does.
+            Windows leaves the default to you: Settings > Apps > Default
+            apps, type .sid, choose flipSID (Settings > Library has a
+            button that opens the page).
+  Linux     Needs the files in this package installed first, as your
+            user (the paths are the freedesktop ones; no root needed):
+
+    mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/mime/packages ~/.local/share/icons/hicolor/64x64/apps
+    cp flipsid ~/.local/bin/
+    cp flipsid.desktop ~/.local/share/applications/
+    cp flipsid.xml ~/.local/share/mime/packages/
+    cp flipsid.png ~/.local/share/icons/hicolor/64x64/apps/
+    update-mime-database ~/.local/share/mime
+    update-desktop-database ~/.local/share/applications
+
+            Then start flipSID once (it runs xdg-mime for you), or:
+            xdg-mime default flipsid.desktop audio/prs.sid
+
+
 Requirements
 ------------
 

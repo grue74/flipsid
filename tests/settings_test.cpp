@@ -92,6 +92,7 @@ Settings unusualSettings()
                    .allSubtunes = false, .justSongs = false};
     s.playDropped = false;
     s.multipleInstances = true;
+    s.sidFilesClaimedBy = "/Applications/flipSID.app/Contents/MacOS/flipSID";
     s.noDuplicates = false;
     s.stereo = false;
     s.clock = ClockMode::Ntsc;
@@ -204,7 +205,7 @@ TEST_CASE("settings: mixers (#432)")
         CHECK(contains(text, member));
     }
     const SettingsRead read = parse(text);
-    CHECK(read.notes.empty());
+    CHECK_MESSAGE(read.notes.empty(), (read.notes.empty() ? std::string() : read.notes.front()));
     CHECK(read.settings.mixers == s.mixers);
 
     // An unknown kind or a duplicate id is skipped, noted; the rest is read.

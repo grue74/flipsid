@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SID tunes for the freedesktop MIME database (#163). audio/prs.sid is the IANA type;
+     shared-mime-info declares it too, with the PSID/RSID magic, so this adds the extensions
+     where that database is older and is harmless where it isn't. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="audio/prs.sid">
+    <comment>SID tune</comment>
+    <glob pattern="*.sid"/>
+    <glob pattern="*.psid"/>
+    <glob pattern="*.rsid"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="PSID"/>
+      <match type="string" offset="0" value="RSID"/>
+    </magic>
+  </mime-type>
+</mime-info>

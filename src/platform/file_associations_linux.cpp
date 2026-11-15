@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
+//
+// Linux: xdg-mime, with the flipsid.desktop and the MIME definition the package carries
+// (assets/dist/linux; README.txt says where they go). Without xdg-mime, or when the
+// .desktop file isn't installed, the default can't be set from here.
+
+#include <flipsid/platform/file_associations.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace flipsid::platform {
+
+namespace {
+
+// Runs the program with execvp in a child, no shell; its exit status, or -1.
+int run(const char* const argv[])
+{
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        return -1;
+    }
+    if (pid == 0) {
+        // Quiet: xdg-mime chats on stdout.
+        if (const int null = ::open("/dev/null", O_WRONLY); null >= 0) {
+            ::dup2(null, STDOUT_FILENO);
+            ::dup2(null, STDERR_FILENO);
+        }
+        ::execvp(argv[0], const_cast<char* const*>(argv));
+        ::_exit(127);
+    }
+    int status = 0;
+    if (::waitpid(pid, &status, 0) < 0) {
+        return -1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+} // namespace
+
+FileAssociation claimSidFiles()
+{
+    FileAssociation result;
+    // The .desktop file has to be installed for xdg-mime to accept it: it checks.
+    const char* const query[] = {"xdg-mime", "query", "default", "audio/prs.sid", nullptr};
+    const int probe = run(query);
+    if (probe == 127 || probe < 0) {
+        result.error = "xdg-mime isn't installed";
+        return result;
+    }
+    const char* const set[] = {"xdg-mime", "default", "flipsid.desktop", "audio/prs.sid", nullptr};
+    const int status = run(set);
+    if (status != 0) {
+        result.error = "xdg-mime default flipsid.desktop audio/prs.sid failed (" +
+                       std::to_string(status) + "): is flipsid.desktop installed (README.txt)?";
+        return result;
+    }
+    result.claimed = true;
+    return result;
+}
+
+bool openDefaultAppsForSid()
+{
+    return false;
+}
+
+} // namespace flipsid::platform

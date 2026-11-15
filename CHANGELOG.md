@@ -10,6 +10,12 @@ What changed in each flipSID release. The release packages carry this file as
   catch and no decibels anywhere (the tooltip says the percent). A tester
   asked. Mute empties the bar; setting it while muted unmutes at that level, and Unmute
   brings back the level it had. The status bar shows the percent when it's under 100.
+- **flipSID opens .sid files.** The first time it runs (and the first time from a new
+  place), flipSID makes itself the program that opens .sid, .psid and .rsid files, and
+  says so in the status bar; Settings ▸ Library ▸ "Open SID Files with flipSID" does it
+  again. On Windows it registers itself and leaves the default to you, as Windows wants
+  (Settings ▸ Default apps; the button opens the page). Linux needs the package's
+  flipsid.desktop, flipsid.xml and flipsid.png installed first (README.txt).
 - **One flipSID at a time.** Launching flipSID again (from a shell, or on macOS by
   opening a .sid with it) hands the file to the running one, which plays it and comes
   to the front, instead of starting a second player with its own audio device and SID

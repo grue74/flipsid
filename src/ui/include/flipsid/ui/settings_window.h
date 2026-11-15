@@ -52,6 +52,8 @@ struct SettingsEdits {
     std::optional<SettingsPath> browse;  // show the picker for this path
     bool openHvsc = false;               // show the HVSC window (the HVSC line's button)
     bool restorePlaylists = false;       // add the stock playlists' songs back
+    bool claimSidFiles = false;          // make flipSID the opener of .sid files (#163)
+    bool openDefaultApps = false;        // Windows: Settings > Default apps
 };
 
 class SettingsWindow {

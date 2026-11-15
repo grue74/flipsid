@@ -59,6 +59,14 @@ namespace {
 
 // What Help > About shows, and the log's first line: the version, the build, the
 // libraries it says, and the log beside the settings in `pref` (empty without them).
+// Where this flipSID runs from (SDL's base path: the bundle's Resources on macOS, the
+// executable's folder elsewhere), to tell one install from another (#163).
+std::string executablePath()
+{
+    const char* base = SDL_GetBasePath();
+    return base != nullptr ? base : std::string();
+}
+
 ui::AboutView aboutViewFor(const std::string& pref)
 {
     ui::AboutView view;
@@ -568,6 +576,14 @@ int App::run(const CommandLine& commandLine)
         return 1;
     }
     SDL_AddEventWatch(watchEvent, this);
+
+    // flipSID becomes the opener of .sid files (#163, the user's decision: without asking)
+    // the first time this executable runs: at the first start, and again from a new place
+    // (an install after a build, a new version elsewhere), never twice from the same, so
+    // another player the user picked since stays. Not for a scripted run, which is a test.
+    if (!pref.empty() && !commandLine.scripted && settings_.sidFilesClaimedBy != executablePath()) {
+        claimSidFiles(false);
+    }
 
     // The audio device and the tune come after the first frame (runLoop()): opening the
     // device takes 80-200 ms on macOS, which the window shouldn't wait for.

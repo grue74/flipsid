@@ -297,6 +297,26 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         }
         widgets::setItemTooltip("%s", checkReleasesTooltip);
 
+        ImGui::SeparatorText("SID files");
+        if (ImGui::Button("Open SID Files with flipSID")) {
+            edits.claimSidFiles = true;
+        }
+#ifdef _WIN32
+        widgets::setItemTooltip("Registers flipSID for .sid, .psid and .rsid files, so it's in a "
+                              "file's Open with menu and opens them when no other program does. "
+                              "Windows leaves the choice of the default program to you: Default "
+                              "Apps opens the page.");
+        ImGui::SameLine();
+        if (ImGui::Button("Default Apps...")) {
+            edits.openDefaultApps = true;
+        }
+        widgets::setItemTooltip("Windows Settings > Default apps, where .sid can be given to flipSID.");
+#else
+        widgets::setItemTooltip("Makes flipSID the program that opens .sid, .psid and .rsid files "
+                              "(a double-click in the file manager). flipSID did this at its first "
+                              "start; here it can be done again after another player took them.");
+#endif
+
         ImGui::SeparatorText("C64 ROMs");
         if (beginTable("roms")) {
             const bool read = status.roms != nullptr && status.roms->directory == settings.romDirectory;

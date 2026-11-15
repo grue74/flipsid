@@ -321,6 +321,11 @@ struct Settings {
     // one (#475). On: every launch is a player of its own, all sharing this folder's
     // settings, playlists and layout (the last save wins). --new-instance does it once.
     bool multipleInstances = false;
+    // The flipSID (its executable's path) that last made itself the opener of .sid files
+    // (#163): done at the first start, and again when flipSID runs from somewhere else (a
+    // new install, a build in another folder), not at every start, so a user who then
+    // chose another player isn't overruled. Settings > Library does it by hand.
+    std::string sidFilesClaimedBy;
     // A playlist takes no song (tune and subtune) twice: adding one that's there does
     // nothing for it, and says so (#402).
     bool noDuplicates = true;

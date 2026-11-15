@@ -31,6 +31,7 @@
 #include <flipsid/library/tree_filter.h>
 #include <flipsid/library/user_song_lengths.h>
 #include <flipsid/output/audio_output.h>
+#include <flipsid/platform/file_associations.h>
 #include <flipsid/platform/power.h>
 #include <flipsid/platform/single_instance.h>
 #include <flipsid/platform/thread_priority.h>
@@ -309,6 +310,9 @@ private:
     // Returns how many songs went in.
     std::size_t restoreBundledPlaylists(std::size_t* made = nullptr);
     void restoreBundledPlaylistsByHand(); // and says what it did
+    // Makes flipSID the opener of .sid files (#163): once at the first start, and from
+    // Settings (byHand: the status bar says how it went either way).
+    void claimSidFiles(bool byHand);
     // A playlist's file, read; what couldn't be used is logged.
     static Playlist readPlaylistFile(PlaylistStore& store);
     // Reload Playlists from Disk (#366): files added to the folder become playlists, ones

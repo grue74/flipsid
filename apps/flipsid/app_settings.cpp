@@ -264,6 +264,27 @@ std::optional<Clock::duration> App::untilSettingsSave(Clock::time_point now) con
     return std::max(*settingsSaveAt_ - now, Clock::duration::zero());
 }
 
+void App::claimSidFiles(bool byHand)
+{
+    const platform::FileAssociation result = platform::claimSidFiles();
+    settings_.sidFilesClaimedBy = SDL_GetBasePath() != nullptr ? SDL_GetBasePath() : "";
+    settingsChanged();
+    if (result.claimed) {
+        logInfo("SID files: flipSID opens them now (%s)", byHand ? "Settings" : "the first start");
+        showTimedNotice("flipSID now opens .sid files.");
+    } else if (result.userMustChoose) {
+        logInfo("SID files: flipSID is registered for them; the default program is the user's to pick");
+        if (byHand) {
+            showTimedNotice("flipSID is registered for .sid files; pick it as the default in Default Apps.");
+        }
+    } else {
+        logWarn("SID files: couldn't make flipSID open them: %s", result.error.c_str());
+        if (byHand) {
+            showTimedNotice("Couldn't make flipSID open .sid files: " + result.error, timedNoticeTime, true);
+        }
+    }
+}
+
 void App::saveSettingsIfDue(Clock::time_point now)
 {
     if (settingsSaveAt_ && now >= *settingsSaveAt_) {
@@ -390,6 +411,12 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     }
     if (edits.restorePlaylists) {
         restoreBundledPlaylistsByHand();
+    }
+    if (edits.claimSidFiles) {
+        claimSidFiles(true);
+    }
+    if (edits.openDefaultApps && !platform::openDefaultAppsForSid()) {
+        showTimedNotice("Couldn't open Windows Settings; look for Default apps there.", timedNoticeTime, true);
     }
     if (!edits.settings) {
         return;

@@ -8,23 +8,27 @@
 # elsewhere both are stubs that do nothing. And the raised priority of the render and
 # SID-out threads (DESIGN §2.1): MMCSS on Windows (avrt), QoS on macOS. No UI and no SDL
 # type is here. SingleInstance (#475): one flipSID per settings directory, a Unix socket
-# on macOS and Linux, a named pipe on Windows.
+# on macOS and Linux, a named pipe on Windows. claimSidFiles() (#163): the SID file
+# association, Launch Services / xdg-mime / the registry.
 
 add_library(flipsid_platform STATIC thread_priority.cpp)
 if(WIN32)
-    target_sources(flipsid_platform PRIVATE single_instance_windows.cpp)
+    target_sources(flipsid_platform PRIVATE single_instance_windows.cpp file_associations_windows.cpp)
 else()
     target_sources(flipsid_platform PRIVATE single_instance_posix.cpp)
 endif()
 if(APPLE)
-    target_sources(flipsid_platform PRIVATE power_macos.cpp)
+    target_sources(flipsid_platform PRIVATE power_macos.cpp file_associations_macos.cpp)
     target_link_libraries(flipsid_platform PRIVATE
-        "-framework IOKit" "-framework CoreFoundation" "-framework Foundation")
-else()
+        "-framework IOKit" "-framework CoreFoundation" "-framework CoreServices" "-framework Foundation")
+elseif(WIN32)
     target_sources(flipsid_platform PRIVATE power_stub.cpp)
+else()
+    target_sources(flipsid_platform PRIVATE power_stub.cpp file_associations_linux.cpp)
 endif()
 if(WIN32)
-    target_link_libraries(flipsid_platform PRIVATE avrt)
+    # avrt: MMCSS; shell32: the file associations' SHChangeNotify and ShellExecute.
+    target_link_libraries(flipsid_platform PRIVATE avrt shell32)
 endif()
 # Linux tries SCHED_FIFO once on a thread of its own (priorityLimits()).
 find_package(Threads REQUIRED)

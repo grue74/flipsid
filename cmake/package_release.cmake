@@ -168,6 +168,14 @@ else()
         file(COPY "${SOURCE_DIR}/assets/dist/linux/70-hardsid.rules" DESTINATION "${stage}")
         contents_line(rulesLine "70-hardsid.rules" "lets your user open a HardSID (Real SID chips)")
         string(APPEND contents "${rulesLine}")
+        # The desktop entry, MIME type and icon that make .sid files open with flipSID
+        # (#163, README's "SID files").
+        file(COPY "${SOURCE_DIR}/assets/dist/linux/flipsid.desktop"
+                  "${SOURCE_DIR}/assets/dist/linux/flipsid.xml" DESTINATION "${stage}")
+        file(COPY "${SOURCE_DIR}/assets/icon/flipsid-linux-64.png" DESTINATION "${stage}")
+        file(RENAME "${stage}/flipsid-linux-64.png" "${stage}/flipsid.png")
+        contents_line(desktopLine "flipsid.desktop" "the menu entry; with flipsid.xml and flipsid.png, .sid files open with flipSID")
+        string(APPEND contents "${desktopLine}")
     endif()
 endif()
 string(APPEND contents
