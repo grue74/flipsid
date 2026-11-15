@@ -7,9 +7,15 @@
 # implementation (IOKit, and NSProcessInfo through the Objective-C runtime's C API);
 # elsewhere both are stubs that do nothing. And the raised priority of the render and
 # SID-out threads (DESIGN §2.1): MMCSS on Windows (avrt), QoS on macOS. No UI and no SDL
-# type is here.
+# type is here. SingleInstance (#475): one flipSID per settings directory, a Unix socket
+# on macOS and Linux, a named pipe on Windows.
 
 add_library(flipsid_platform STATIC thread_priority.cpp)
+if(WIN32)
+    target_sources(flipsid_platform PRIVATE single_instance_windows.cpp)
+else()
+    target_sources(flipsid_platform PRIVATE single_instance_posix.cpp)
+endif()
 if(APPLE)
     target_sources(flipsid_platform PRIVATE power_macos.cpp)
     target_link_libraries(flipsid_platform PRIVATE

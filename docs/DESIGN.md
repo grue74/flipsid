@@ -4585,6 +4585,23 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   (`PlayerSnapshot::tuneHeard`). **[PROPOSED]**
 - Tunes open from the command line (one file, `--subtune N`), by drag and drop, with
   File > Open (SID tunes: sid, psid, rsid, mus, str), or from the Browser and Search.
+  **One flipSID per settings directory** (#475, user decision 2026-11-15): a second
+  launch hands its file (made absolute first) and subtune to the running one, which
+  plays it as a command-line open would (not added to the playlist: that's the drop
+  gesture's, and the playlist panel has it) and comes to the front; a launch without a
+  file only brings it to the front. The second process logs that and exits 0.
+  `platform::SingleInstance`: a Unix socket `$TMPDIR/flipsid-<FNV-1a of the directory>.sock`
+  on macOS and Linux (a socket path has 104 bytes at most, a settings path can be
+  longer), a named pipe `\\.\pipe\flipsid-<hash>` on Windows (`FILE_FLAG_FIRST_PIPE_INSTANCE`
+  decides who's first); one line over, one byte back as the acknowledgement, so a stale
+  socket file (a crash) is told from a listener and taken over. A scripted run
+  (`--play-seconds`) is a test and neither claims nor forwards; a debug build with
+  `FLIPSID_PREF_DIR` is its own instance by its directory. On macOS, Finder and `open`
+  reach the running app through the Apple event anyway (SDL's drop events): a drop that
+  never hovered (no `SDL_EVENT_DROP_POSITION`) and brings one file is such an open, and
+  plays it the same way; a mouse drop still goes to the playlist. Checked on macOS (a
+  second launch with a relative file, one without, `open -a` with a file); the Windows
+  pipe is unverified (#475).
   The open dialog starts in the last folder it used, saved across restarts since M2;
   playing from the library doesn't change it. Import Playlist and Export Playlist share
   that folder and set it too (#319, the user's decision 2026-10-10: until then they
@@ -5880,7 +5897,7 @@ IOKit (macOS) or `ext::libusb` (Linux, Windows). No libsidplayfp or USB type ent
 | `src/core/player` (touched) | Stream attach and detach, markers, the published SID clock | + `flipsid::sidout` |
 | `src/core/output` (touched) | A null-device open path in `AudioOutput` | |
 | `apps/flipsid/app_sid_out.cpp` (new) | Lifecycle and view glue, shaped like `app_ultimate.cpp` | |
-| `src/platform` (new with #312, `flipsid::platform`) | `SystemPower` (sleep and wake notices) and `ActivityHold` (against App Nap and idle sleep): macOS, stubs elsewhere | privately IOKit, CoreFoundation and Foundation on macOS |
+| `src/platform` (new with #312, `flipsid::platform`) | `SystemPower` (sleep and wake notices) and `ActivityHold` (against App Nap and idle sleep): macOS, stubs elsewhere; `SingleInstance` (#475, §5): a Unix socket or a named pipe | privately IOKit, CoreFoundation and Foundation on macOS |
 | `tools/hardsid_probe/` (new) | The bring-up CLI over `flipsid::hardsid`, built with the tests | hardsid |
 
 The USB transport stays inside `hardsid`: it has no second user.
@@ -9730,8 +9747,6 @@ didn't decide, all **[PROPOSED]**:
 - Settings file: unknown members and values kept, comments lost on save, saving off when
   the file can't be read, per-setting merge on save with the last save winning (§4.5).
   **[PROPOSED]**
-- A second flipSID launch: hand its file to the running one (single-instance forwarding)
-  (§4.5; #475, once file associations #163 land).
 - Song ends: fade-out inside the length (default off); silence ends only tunes without a
   known length (−60 dBFS, after 250 ms of sound); the player stops after the last subtune
   until playlists (§4.3). **[PROPOSED]**

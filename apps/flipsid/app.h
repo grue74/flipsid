@@ -32,6 +32,7 @@
 #include <flipsid/library/user_song_lengths.h>
 #include <flipsid/output/audio_output.h>
 #include <flipsid/platform/power.h>
+#include <flipsid/platform/single_instance.h>
 #include <flipsid/platform/thread_priority.h>
 #include <flipsid/player/player.h>
 #include <flipsid/playlist/liked_songs.h>
@@ -844,6 +845,14 @@ private:
     // SongEndOptions::advanceSubtunes: off while a playlist plays one subtune of a tune.
     bool advanceSubtunes_ = true;
     std::vector<std::string> droppedFiles_; // a drop's files, until it's complete
+    // A drop the mouse made hovers first (SDL_EVENT_DROP_POSITION); files the system hands
+    // over (macOS: Finder, `open`, a second launch) come without. Those are opened and
+    // played, as a launch with the file would (#475), not added to the playlist.
+    bool dropHovered_ = false;
+    // One flipSID per settings directory (#475): later launches reach this one.
+    std::unique_ptr<platform::SingleInstance> instance_;
+    void handleInstanceMessages();
+    void raiseWindow();
     LikedSongs savedLiked_; // what the file has
     std::optional<FileStamp> likedStamp_;       // of its file, as last read or written
     std::optional<LikedSongs> likedTheirs_;     // changed outside with changes here (#367)

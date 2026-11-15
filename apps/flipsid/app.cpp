@@ -509,6 +509,36 @@ int App::run(const CommandLine& commandLine)
         }
     }
 
+    // One flipSID per settings directory (#475): a later launch hands its file to the
+    // running one and quits, so a double-click doesn't open a second audio device and
+    // claim the SID hardware again. A scripted run is a test and stays apart from both.
+    if (!pref.empty() && !commandLine.scripted) {
+        std::string message;
+        if (!commandLine.file.empty()) {
+            // Relative to this launch's working directory, which the other process
+            // doesn't have.
+            std::error_code ec;
+            std::filesystem::path file = pathFromUtf8(commandLine.file);
+            if (file.is_relative()) {
+                if (auto absolute = std::filesystem::absolute(file, ec); !ec) {
+                    file = std::move(absolute);
+                }
+            }
+            message = "open\t" + utf8FromPath(file) + "\t" + std::to_string(commandLine.subtune);
+        }
+        instance_ = platform::SingleInstance::claim(pathFromUtf8(pref), message, [this] { wake(); });
+        if (instance_->role() == platform::SingleInstance::Role::Forwarded) {
+            logInfo("another flipSID runs with these settings: handed it %s and quitting",
+                    commandLine.file.empty() ? "a hello" : "the file");
+            log::shutdown();
+            return 0;
+        }
+        if (instance_->role() == platform::SingleInstance::Role::Alone) {
+            logWarn("single instance: couldn't make or reach %s; running as if alone",
+                    platform::SingleInstance::endpointName(pathFromUtf8(pref)).c_str());
+        }
+    }
+
     SDL_SetAppMetadata("flipSID", versionString, bundleId);
     // SDL keeps the display awake by default (a game's choice); a music player shouldn't.
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
@@ -553,6 +583,7 @@ int App::run(const CommandLine& commandLine)
         delete static_cast<std::vector<std::string>*>(event.user.data1); // onFileDialogResult()'s
     }
     // Before SDL goes: their threads wake the loop through SDL's event queue.
+    instance_.reset();
     stopUltimate();
     // SID hardware is silenced at once; its service goes after the player, whose render
     // thread writes the service's stream until then (DESIGN §7.3).
@@ -1325,6 +1356,7 @@ void App::handleEvent(const SDL_Event& event)
         return;
     case SDL_EVENT_DROP_POSITION: // many per second while dragging over the window
         // The playlist shows where they'd go.
+        dropHovered_ = true;
         mainWindow_.playlistPanel().setExternalDrag(std::pair{event.drop.x, event.drop.y});
         scheduler_.requestFrame();
         return;
@@ -1336,12 +1368,22 @@ void App::handleEvent(const SDL_Event& event)
         scheduler_.noteInput();
         if (!droppedFiles_.empty()) {
             const std::vector<std::string> files = std::exchange(droppedFiles_, {});
-            addFilesToPlaylist(files, settings_.playDropped,
-                               mainWindow_.playlistPanel().dropPlace(event.drop.x, event.drop.y),
-                               std::pair{event.drop.x, event.drop.y});
+            if (!dropHovered_ && files.size() == 1) {
+                // Handed over by the system, not dragged: Finder's double-click, `open`,
+                // or a second launch on macOS (#475). As a launch with the file.
+                raiseWindow();
+                openFile(files.front(), "open", 0);
+            } else {
+                addFilesToPlaylist(files, settings_.playDropped,
+                                   mainWindow_.playlistPanel().dropPlace(event.drop.x, event.drop.y),
+                                   std::pair{event.drop.x, event.drop.y});
+            }
         }
+        dropHovered_ = false;
         return;
     case SDL_EVENT_DROP_BEGIN:
+        dropHovered_ = false;
+        return;
     case SDL_EVENT_DROP_TEXT:
         return;
 
@@ -1383,6 +1425,7 @@ void App::handleEvent(const SDL_Event& event)
             if (deviceStartDone_.load(std::memory_order_acquire)) {
                 finishDeviceStart();
             }
+            handleInstanceMessages();
             pollOutputEvents();
             scheduler_.requestFrame();
             return;
@@ -2756,6 +2799,45 @@ void App::updateContentScale()
         contentScale_ = scale;
         ui::applyTheme(contentScale_);
     }
+}
+
+void App::handleInstanceMessages()
+{
+    if (!instance_) {
+        return;
+    }
+    for (const std::string& message : instance_->takeMessages()) {
+        // "open\t<path>\t<subtune>", or nothing: a launch without a file.
+        raiseWindow();
+        if (message.rfind("open\t", 0) == 0) {
+            const std::size_t tab = message.find('\t', 5);
+            const std::string path = message.substr(5, tab == std::string::npos ? std::string::npos : tab - 5);
+            int subtune = 0;
+            if (tab != std::string::npos) {
+                subtune = std::clamp(std::atoi(message.c_str() + tab + 1), 0, maxSubtune);
+            }
+            logInfo("another launch handed over %s (subtune %d)", path.c_str(), subtune);
+            if (!path.empty()) {
+                openFile(path, "another launch", subtune);
+            }
+        } else if (message.empty()) {
+            logInfo("another launch without a file: the window to the front");
+        } else {
+            logWarn("another launch sent something unexpected (%zu bytes); ignored", message.size());
+        }
+    }
+}
+
+void App::raiseWindow()
+{
+    if (window_ == nullptr) {
+        return;
+    }
+    if ((SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) != 0) {
+        SDL_RestoreWindow(window_);
+    }
+    SDL_RaiseWindow(window_);
+    scheduler_.noteInput();
 }
 
 void App::openFile(const std::string& path, std::string_view source, int subtune,
