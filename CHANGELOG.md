@@ -5,6 +5,13 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **Volume as a bar, 0–100 %.** The top bar's and the Output tab's volume is a bar like
+  the seek bar: click where you want it, drag, or roll the wheel in 5 % steps; no knob to
+  catch and no decibels on it (the tooltip still says them, "72 % (-6.0 dB)"). A tester
+  asked. Mute empties the bar; setting it while muted unmutes at that level, and Unmute
+  brings back the level it had. The status bar shows the percent when it's under 100.
+- **About lists the licences and the source**: the download's `licenses/` folder (opened
+  from there while the app is still beside it) and the repository.
 - **Crisper text on 100 % displays.** Fonts are rasterized by FreeType now, with light
   hinting, so letters sit on the pixel grid instead of smearing across it: a tester's
   1080p screen at 100 % scaling was the case. Retina and 200 % displays look as before.

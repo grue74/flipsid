@@ -90,6 +90,13 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs,
                                      std::optional<std::uint64_t> shownTargetMs, bool enabled,
                                      float height = 0.0f, float width = 0.0f);
 
+// The volume as a bar, 0–100 % (#452): filled like the seek bar, no knob, no text. Shows
+// `percent`, or empty while `muted`. A click sets it there, a drag follows the mouse, the
+// wheel steps 5 %; returns the new percent when it changes (which unmutes: the caller's
+// job). Hovered, a tooltip says the percent and the decibels.
+std::optional<int> volumeBar(const char* id, int percent, bool muted, float width = 0.0f,
+                             float height = 0.0f);
+
 // An X at the right end of the text field just drawn, while it has text; a click empties
 // `text` and returns true. Call it right after the field, which needs
 // ImGui::SetNextItemAllowOverlap() before it so the X gets the mouse. The field stays the

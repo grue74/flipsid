@@ -1486,21 +1486,18 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
         itemTooltip("The audio device flipSID plays through.");
 
         rowLabel("Volume", true);
-        float db = dbFromGain(player.volume);
         const float muteWidth = ImGui::CalcTextSize("Unmute").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 4.0f,
-                                         ImGui::GetContentRegionAvail().x - muteWidth -
-                                             ImGui::GetStyle().ItemSpacing.x));
-        // Volume is cheap to change, so it applies while dragging. The theme's volume and
-        // Mute colours, as in the top bar.
-        {
-            const widgets::ScopedVolumeColors volumeColors;
-            if (ImGui::SliderFloat("##volume", &db, minVolumeDb, maxVolumeDb, "%.1f dB",
-                                   ImGuiSliderFlags_AlwaysClamp)) {
-                commands.volume = gainFromDb(db);
+        const float barWidth = std::max(ImGui::GetFontSize() * 4.0f,
+                                        ImGui::GetContentRegionAvail().x - muteWidth -
+                                            ImGui::GetStyle().ItemSpacing.x);
+        // The same bar as the top bar's; setting it while muted unmutes (#452).
+        if (const auto percent = widgets::volumeBar("##volume", percentFromGain(player.volume),
+                                                    player.muted, barWidth)) {
+            commands.volume = gainFromPercent(*percent);
+            if (player.muted) {
+                commands.muted = false;
             }
         }
-        widgets::setItemTooltip("%s+click to type a value", widgets::commandKeyName());
         ImGui::SameLine();
         {
             const widgets::ScopedButtonColors muteColors(Color::MuteBg, Color::MuteBgHovered,

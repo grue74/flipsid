@@ -200,7 +200,11 @@ SubtuneNote fileNameSubtuneNote(const TuneInfo& tune, std::uint32_t subtune);
 // display changes (DESIGN §5.1: it updates once a second). 1..1000 ms.
 std::uint64_t msUntilNextSecond(std::uint64_t positionMs);
 
-// The volume slider works in decibels; the output takes linear gain.
+// The volume is shown as 0–100 % (#452); the output takes linear gain. 100 % is 0 dB and
+// the law is square (gain = (p/100)²), so 50 % is about -12 dB: about half as loud.
+int percentFromGain(float gain);  // 0..100
+float gainFromPercent(int percent); // 0 at 0 %, 1 at 100 %
+// Decibels, for the tooltip and the mixer faders.
 inline constexpr float minVolumeDb = -40.0f;
 inline constexpr float maxVolumeDb = 0.0f;
 float gainFromDb(float db);

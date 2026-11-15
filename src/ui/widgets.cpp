@@ -487,6 +487,80 @@ std::optional<std::uint64_t> seekBar(const char* id, std::uint64_t positionMs, s
     return seek;
 }
 
+std::optional<int> volumeBar(const char* id, int percent, bool muted, float width, float height)
+{
+    ImGui::PushID(id);
+    if (width <= 0.0f) {
+        width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    }
+    if (height <= 0.0f) {
+        height = ImGui::GetFrameHeight();
+    }
+    ImGui::InvisibleButton("##bar", ImVec2(width, height));
+    const bool active = ImGui::IsItemActive();
+    const bool hovered = ImGui::IsItemHovered();
+    // The tooltip's hover has the usual delay; the wheel and the colours don't wait.
+    const bool tooltipHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip);
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+
+    // The same track as the seek bar's, with the ends it would have under a knob.
+    const float track = std::max(2.0f, std::round(height * 0.3f));
+    const float inset = std::round(height * 0.3f);
+    const float left = min.x + inset;
+    const float right = std::max(left + 1.0f, max.x - inset);
+    const auto percentAt = [&](float x) {
+        const float t = std::clamp((x - left) / (right - left), 0.0f, 1.0f);
+        return static_cast<int>(std::lround(t * 100.0f));
+    };
+
+    std::optional<int> set;
+    if (active) {
+        // While the mouse is down, the bar follows it; the volume is cheap to change, so
+        // it applies at once.
+        set = percentAt(ImGui::GetIO().MousePos.x);
+    } else if (hovered) {
+        // The wheel is ours, not the window's scroll.
+        ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+        if (const float wheel = ImGui::GetIO().MouseWheel; wheel != 0.0f) {
+            const int shown = muted ? 0 : percent;
+            set = std::clamp(shown + (wheel > 0.0f ? 5 : -5), 0, 100);
+        }
+    }
+    if (set && !muted && *set == percent) {
+        set.reset();
+    }
+
+    const int shown = set ? *set : muted ? 0 : percent;
+    const float y = std::round((min.y + max.y) * 0.5f);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const auto color = [&](Color c) { return ImGui::GetColorU32(themeColor(c)); };
+    draw->AddRectFilled(ImVec2(left, y - track * 0.5f), ImVec2(right, y + track * 0.5f),
+                        color(active ? Color::VolumeBgActive
+                              : hovered ? Color::VolumeBgHovered
+                                        : Color::VolumeBg),
+                        track * 0.5f);
+    if (shown > 0) {
+        const float x = left + (right - left) * static_cast<float>(shown) / 100.0f;
+        draw->AddRectFilled(ImVec2(left, y - track * 0.5f), ImVec2(x, y + track * 0.5f),
+                            color(active ? Color::VolumeGrabActive : Color::VolumeGrab),
+                            track * 0.5f);
+    }
+
+    if (active || tooltipHovered) {
+        // Where a click would put it, or where it's being dragged to; the decibels for
+        // those who think in them.
+        const int at = active ? shown : percentAt(ImGui::GetIO().MousePos.x);
+        if (at == 0) {
+            setTooltip("0 %% (silent)");
+        } else {
+            setTooltip("%d %% (%.1f dB)", at, static_cast<double>(dbFromGain(gainFromPercent(at))));
+        }
+    }
+    ImGui::PopID();
+    return set;
+}
+
 bool clearButton(const char* id, char* text)
 {
     if (text == nullptr || text[0] == '\0') {

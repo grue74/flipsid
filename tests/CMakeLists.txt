@@ -71,6 +71,7 @@ add_executable(flipsid_tests
     c64_roms_test.cpp
     ui_search_test.cpp
     ui_settings_test.cpp
+    ui_volume_bar_test.cpp
     ui_browser_tree_test.cpp
     ui_about_test.cpp
     ui_hardsid_setup_test.cpp

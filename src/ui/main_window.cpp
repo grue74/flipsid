@@ -1427,12 +1427,12 @@ void MainWindow::drawStatusBar(const PlayerSnapshot& player, const OutputView& o
             }
             ImGui::PopStyleColor();
             widgets::setItemTooltip("Click to unmute");
-        } else if (const float db = dbFromGain(player.volume); db < -0.05f) {
+        } else if (const int percent = percentFromGain(player.volume); percent < 100) {
             statusSeparator();
             char text[32];
-            std::snprintf(text, sizeof(text), "%.1f dB", static_cast<double>(db));
+            std::snprintf(text, sizeof(text), "%d %%", percent);
             widgets::textDim(text);
-            widgets::setItemTooltip("The volume, set in the Output panel");
+            widgets::setItemTooltip("The volume, set in the top bar or the Output panel");
         }
 
         // An active mixer's channel muted (its Mute is the user's alone, so flipSID only says

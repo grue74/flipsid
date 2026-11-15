@@ -326,15 +326,14 @@ void MainWindow::drawTopBar(const PlayerSnapshot& player, const LibraryView& lib
             }
         }
         place(ImVec2(sliderWidth, ImGui::GetFrameHeight()), tight, middle);
-        float db = dbFromGain(player.volume);
-        ImGui::SetNextItemWidth(sliderWidth);
-        // Volume is cheap to change, so it applies while dragging.
-        const widgets::ScopedVolumeColors volumeColors;
-        if (ImGui::SliderFloat("##volume", &db, minVolumeDb, maxVolumeDb, "%.0f dB",
-                               ImGuiSliderFlags_AlwaysClamp)) {
-            commands.volume = gainFromDb(db);
+        // Setting the volume while muted unmutes, at that level (#452).
+        if (const auto percent = widgets::volumeBar("##volume", percentFromGain(player.volume),
+                                                    player.muted, sliderWidth)) {
+            commands.volume = gainFromPercent(*percent);
+            if (player.muted) {
+                commands.muted = false;
+            }
         }
-        widgets::setItemTooltip("Volume (%s+click to type a value)", widgets::commandKeyName());
     }
 
     // The user's banner after the volume, as high as the display, its aspect kept: at the

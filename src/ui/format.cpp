@@ -761,6 +761,20 @@ std::uint64_t msUntilNextSecond(std::uint64_t positionMs)
     return 1000 - positionMs % 1000;
 }
 
+int percentFromGain(float gain)
+{
+    if (!(gain > 0.0f)) {
+        return 0;
+    }
+    return std::clamp(static_cast<int>(std::lround(std::sqrt(gain) * 100.0f)), 0, 100);
+}
+
+float gainFromPercent(int percent)
+{
+    const float p = static_cast<float>(std::clamp(percent, 0, 100)) / 100.0f;
+    return p * p;
+}
+
 float gainFromDb(float db)
 {
     return std::pow(10.0f, db / 20.0f);

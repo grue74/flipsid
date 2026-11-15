@@ -97,6 +97,20 @@ AboutCommands AboutWindow::draw(const AboutView& view)
                 commands.openFolder = view.settingsFolder;
             }
         }
+        // The notices distribution needs (#243): the GPL and the libraries' and fonts'
+        // licences come in the download, beside the app. A copied-out app no longer has
+        // them beside it, so the source is named too.
+        row("Licenses");
+        if (!view.licensesFolder.empty()) {
+            if (widgets::pathText("licenses", view.licensesFolder, widgets::PathKind::Folder, width, dim)) {
+                commands.openFolder = view.licensesFolder;
+            }
+        } else {
+            widgets::wrappedText("COPYING.txt and licenses/ in the download", width, dim);
+        }
+        row("Source");
+        ImGui::TextLinkOpenURL("gitlab.com/dahliazone/c64/flipsid", sourceUrl);
+        widgets::setItemTooltip("%s", sourceUrl);
         ImGui::EndTable();
     }
     ImGui::Spacing();

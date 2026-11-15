@@ -20,6 +20,7 @@ struct AboutView {
     std::string platform;       // "macOS"
     std::string logFile;        // UTF-8; empty without a settings folder
     std::string settingsFolder; // UTF-8; empty without one
+    std::string licensesFolder; // the package's licenses/, UTF-8; empty when it isn't beside the app
 };
 
 // The one line a report needs: "flipSID 0.1.0 (release build), SDL 3.4.16, ..., macOS".
@@ -45,6 +46,8 @@ private:
 inline constexpr const char* aboutWindowName = "About flipSID";
 // Where bugs and ideas go, as the READMEs say: About and Help link to it.
 inline constexpr const char* issuesUrl = "https://gitlab.com/dahliazone/c64/flipsid/-/work_items";
+// The corresponding source: the repository, tagged per release, with the pinned libraries.
+inline constexpr const char* sourceUrl = "https://gitlab.com/dahliazone/c64/flipsid";
 // flipSID's own copyright, as README.md, README.txt and the macOS Info.plist say it.
 inline constexpr const char* copyrightNotice = "Copyright (C) 2026 Max A. Vilkki a.k.a. codise";
 

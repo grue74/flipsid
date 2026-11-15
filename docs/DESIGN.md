@@ -65,7 +65,10 @@ libebur128: MIT; miniaudio: MIT-0; the fonts: OFL; the measured filter curves' c
 is built, §7.3: the macOS build doesn't link it; libarchive: BSD-2-Clause and liblzma:
 0BSD, §8.1; FreeType: GPL-2.0-or-later, its alternative to the FTL whose advertising
 clause is incompatible with GPL-2) comes with
-packaging (M6, #243).
+packaging as the `licenses/` folder (M6, #243, done 2026-11-15). The About window has a
+Licenses row (the download's `licenses/`, opened from there while the app is still
+beside it; "COPYING.txt and licenses/ in the download" otherwise) and a Source row with
+the repository, the corresponding source.
 
 ### 2.1 Audio output library
 
@@ -4214,8 +4217,8 @@ Default layout (decided with the user, 2026-10-06; M2's was Browser | Tune Info 
 | Top bar (fixed, #190) | See "Top bar" below. Replaced the Transport panel on 2026-10-05 |
 | Tune Info (right, top) | §5.3; the selection (Browser, Search, the Playlist), and nothing without one. A folder shows its summary (tune counts, its STIL entry); the Liked Songs folder too (decided with the user, 2026-10-06): songs, tunes, their total length, how many the collection doesn't have, and when the first and last were liked. A **Follow playback** toggle (saved as `ui.tuneInfoFollowsPlayback`) shows each tune that starts playing, until the next selection (decided with the user, 2026-10-06). No caption row or Play / Show Playing / Show in Browser buttons since #222; Show in Browser is in the lists' menus. The heart after the title likes what plays, or the selected subtune (#225); a whole tune with several subtunes has it filled when any is liked, and a click lists them. For the tune that plays, "PLAYING" after the title and heart, small, in the lists' playing colour, and a red line under the title when a BASIC tune has no BASIC ROM (§4.6). It had a "Playing" section from 2026-10-03 (when it took Now Playing's place over Transport) until 2026-10-30, with the subtune and time, which the top bar shows (user request: removed); Engine and Output have the right column |
 | Engine (right, bottom) | Since #150 the profile editor (§4.2); since #241 every profile is editable. First, "Defaults", open (the user, 2026-10-07: which profile a tune gets is the first thing to set): the profile for 6581 tunes and for 8580 tunes, the chip for unknown chips, the **Clock** (Auto / PAL / NTSC, forced on every tune, a global setting since #241 [PROPOSED placement]), the clock for unknown clocks (while Clock is Auto), and **Restore default profiles** (asks about name clashes); then "Profiles", closed at first (the user: Defaults open, Profiles closed), a collapsible section holding the profile editor, with "Advanced" indented inside it (the user, 2026-10-07): the profile picker (6581s, then 8580s, a header each; a filter, the list keys; drafts marked "(modified)", the playing one ▶; the playing one is shown until another is picked) and Delete (asks first; disabled for the last profile of a model). Its name. While it has a draft: "Modified" with **Save**, **Save as new…** and **Revert**; without one, Save as new… alone. Then the reSIDfp / reSID / Lankila control (three segments, each with a tooltip): it edits the profile (a SOASC preset carries over between reSIDfp and reSID, §4.2). "Switching…" while a new engine catches up; "Compare with" and a profile picker play the tune with another profile without changing anything; while comparing, "Comparing: playing "X"." with Back, Edit and Other… (§4.2). Then only the profile's engine's rows: sampling (with fast sampling and dither for reSID), filter, chip (6581 / 8580: the profile's), that chip's preset (§2.4; Default, the SOASC chips, Custom once edited; with Lankila its community presets, below), digi boost (8580). A collapsed "Advanced" holds what the preset is made of: reSIDfp's filter curve and combined waveforms, reSID's bias, or Lankila's typed values (below); changing one makes the preset Custom. After it, for reSIDfp and reSID, a collapsed **"Experimental"**, indented like Advanced (the user, 2026-10-07: every engine's power-user values in one section of their own, so most won't bother with them), which no preset sets: a dim note that these are for experimenting and most people won't need them; reSIDfp's adds that fitting the presets found no chip-specific difference in them (DAC leakage 0.06 dB at most, the 6581 offset 0.02–0.09 dB; the DC blocker wasn't tried) and has DAC leakage, the 6581 offset (6581 profiles; the DAC code beside the value) and the DC blocker (its kΩ and cutoff beside it); reSID's has the resampler's **Passband** (Hz) and **Gain** (%), greyed out unless the sound resamples (#247, under Advanced until then), and **External filter** ("The C64's output stage", on by default, §2.4). Lankila has none yet (#245). Sliders like Advanced's (Cmd/Ctrl+click types) [PROPOSED]. **Tooltips** on every control (the user, 2026-10-07; below). Every change is a draft at once, sliders on release. "Duplicate", the read-only built-ins and "Reset to defaults" are gone with #241 (Save as new and Revert do their jobs) [PROPOSED] |
-| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume −40..0 dB (no boost), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1). Since #151 also "Play through this computer" and the list of Ultimate devices (§7.1). Since #309 that list is "Output devices" and holds USB SID devices too (§7.3). Since #334 a HardSID row has a **Play on** line of toggle buttons (`Auto`, `6581 (Socket 1)`, ... one per fitted socket, the current one held down; the labels' form since #342), and its editor a folded **Defaults** section: the SIDs that 6581, 8580, 2SID and 3SID tunes play on while Play on is Auto (§7.3, "Play on in the row and the defaults as built") |
-| Status bar | State; one item per active output, in this order (since #333, see below): the emulation's profile, each active Ultimate, each ticked HardSID entry; "No audio device" (#297); underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume in dB when it's below 0 dB. Until #333 the emulation's item read profile · chips · clock · engine and a sample rate item followed it |
+| Output (right, tab behind Engine) | Device list with "System default" (refreshed when opened), volume as a 0–100 % bar (−40..0 dB slider until #452), mute, and "Mix multi-SID tunes in stereo" (a profile's until #241; always shown [PROPOSED]; its tooltip says what the mix is: SID 1 leans left and the last SID right, each at half level on the other side, and with three SIDs SID 2 in the middle; until 2026-10-07 it wrongly said SID 2 and 3 went left and right). Switching devices keeps playing. Backend, rate and channels, and when the device runs at another rate, that miniaudio converts (and until when, §2.1). Since #151 also "Play through this computer" and the list of Ultimate devices (§7.1). Since #309 that list is "Output devices" and holds USB SID devices too (§7.3). Since #334 a HardSID row has a **Play on** line of toggle buttons (`Auto`, `6581 (Socket 1)`, ... one per fitted socket, the current one held down; the labels' form since #342), and its editor a folded **Defaults** section: the SIDs that 6581, 8580, 2SID and 3SID tunes play on while Play on is Auto (§7.3, "Play on in the row and the defaults as built") |
+| Status bar | State; one item per active output, in this order (since #333, see below): the emulation's profile, each active Ultimate, each ticked HardSID entry; "No audio device" (#297); underruns, render load (only while playing or busy), last error (until clicked or a new tune loads); since M2 "Muted" (click to unmute), or the volume when it's below 100 % (in dB, below 0 dB, until #452). Until #333 the emulation's item read profile · chips · clock · engine and a sample rate item followed it |
 | Settings window (M2) | File > Settings… (Cmd/Ctrl+,): the HVSC folder, a standalone Songlengths.md5 and STIL.txt, the ROM folder, default song length, silence and fade-out. Paths can be typed, pasted or picked with SDL's dialogs, and it says what it found at each, checked when the window opens (not at startup). While it has focus the player's keys leave it alone, and Esc closes it. Since 2026-10-25 (user request) it's resizable, on four tabs that scroll by themselves: **Library** (HVSC, C64 ROMs), **Playback** (song ends, dropped files), **Display** (redrawing, banner) and **Devices** (Ultimate); at least as wide as its fields, about 34 lines tall at first |
 | About window (2026-10-15) | Help > About flipSID… (Help also has Open Log Folder): "by Alumni" under the title (a link to https://thealumni.fi/), the website (https://flipsid.thealumni.fi/, where the builds are; user request 2026-11-03), "Bugs, ideas" (a link to the GitLab issues, which Help > Report a Bug or Idea… opens too and the READMEs name; 2026-11-03), the version and build (release or debug), what it's built with (SDL, Dear ImGui), the platform, and the log file and settings folder as paths that open in the file manager; a **Support** part (2026-11-03, user wording, the same as README.md's and README.txt's: development supported by Finer Things Software, with a link to http://finerthings.software/); **Open Log Folder** (this run's flipsid.log and the one before's .1), **Copy Version** (the log's first line, for a report) and Close. Modal since 2026-11-09, as the HardSID USB and Playback Priority Help windows (user request): the rest of flipSID dims behind them and takes no input until they close (`widgets::beginModal()`; ImGui fades the dim in over about 170 ms, and `scheduleImGuiFrames()` asks for frames until it's done, since the settle frames after a click stopped it at a third). Sized to its content, Esc closes it. For testers' reports until the crash handler (#360) [PROPOSED] |
 
@@ -4333,8 +4336,16 @@ search field. Left to right:
     sits under its end, right-aligned with it and centred on the author and release
     rows, which end before it. Its note (the file name's, or #399's "last") is on the
     same line in front of it, on the "/ 9"'s baseline.
-- **Volume**, right after the display: a mute button and a −40..0 dB slider (also in
-  Output).
+- **Volume**, right after the display: a mute button and a 0–100 % bar (also in Output;
+  #452, user design 2026-11-15, from a Windows tester's feedback). The bar is drawn like
+  the seek bar, filled, with no knob and no text: a click sets it there, a drag follows the
+  mouse, the wheel steps 5 %, and the tooltip says "72 % (-6.0 dB)", which is where the
+  decibels live for those who think in them. The law is square (gain = (p/100)², 50 % ≈
+  −12 dB, about half as loud); the setting stays a linear gain (`output.volume`). No boost
+  over 100 %. **Mute** empties the bar and keeps the level; setting the bar while muted
+  unmutes at that level, and Unmute brings the kept level back. 0 % set by hand is 0 %,
+  not a mute. Until #452 it was a −40..0 dB slider with the value on it. Not tied to the
+  mixer faders (§7.4): those are the desk's, and carry another signal.
 - **A banner** (#230, the user's idea, 2026-10-06) **[PROPOSED]**: flipSID's own
   (`assets/banner/flipsid-128.png`, 168×128, about 11 KB compiled into the binary) unless
   the user picks an image in Settings > Display (`ui.banner`) or turns it off
@@ -5190,9 +5201,9 @@ not yet by the user)
   metrics, `seek.knob.size` (the radius as a share of the bar's height, 0.3; 0 draws no
   knob) and `seek.knob.rounding` (1 a circle, 0 a square: Alumni and ZOO 2026 use 0).
   The heart: `liked.off` (← `text.disabled`), `liked.off.hovered` (← `text`). The
-  volume sliders, the top bar's, Output's and a mixer's fader alike: `volume.bg`,
-  `volume.bg.hovered`, `volume.bg.active` (← the frame's), `volume.grab`,
-  `volume.grab.active` (← the slider's); the Mute button (top bar and Output):
+  volume bars (the track, and the fill, at rest and dragged), the top bar's, Output's and
+  a mixer's fader alike: `volume.bg`, `volume.bg.hovered`, `volume.bg.active` (← the
+  frame's), `volume.grab`, `volume.grab.active` (← the slider's); the Mute button (top bar and Output):
   `mute.bg`, `.bg.hovered`, `.bg.active` (← the button's), `mute.fg` (← `text`). The
   button groups, each with `.bg`, `.bg.hovered`, `.bg.active` and `.fg`, not by button:
   `transport.*` (Previous, Play, Stop, Next), `modes.*` (Shuffle, Repeat, Stop after,
@@ -9529,7 +9540,7 @@ most worth a look. Each names the section with the details.
 - Settings directory named `flipSID`, and the log's format and launch-time rotation
   (§4.5). **[PROPOSED]**
 - The M1 window: ImGui's dark style with neutral greys, the default panel layout, and
-  volume −40..0 dB with no boost (§5). **[PROPOSED]**
+  volume −40..0 dB with no boost (§5; a 0–100 % bar since #452, 2026-11-15). **[PROPOSED]**
 - Stop means paused at the subtune's start with the ring filled; next/previous at the
   first or last subtune do nothing but say why (§3, #399). **[PROPOSED]**
 - With no audio device the player stays busy and shows "Playing 0:00"; show "no output"
@@ -9554,7 +9565,7 @@ most worth a look. Each names the section with the details.
   another panel selects (§5, §5.3). **[PROPOSED]**
 - Search: ranking weights and every-word matching ("galway" ranks titles named Galway above
   Martin Galway's tunes), the 100 ms throttle, hidden columns (§5.4). **[PROPOSED]**
-- Status bar shows "Muted", or the volume below 0 dB (§5). **[PROPOSED]**
+- Status bar shows "Muted", or the volume below 100 % (§5; below 0 dB until #452). **[PROPOSED]**
 - Subtune from the file name (#208): 1–3 digits after the last dot, `.sid` only, and an N
   the tune hasn't got plays the start subtune. A version reads as a subtune
   (`Tune v1.2.sid` plays 2): keep that, or refuse a number after a digit, which also
@@ -9573,8 +9584,9 @@ most worth a look. Each names the section with the details.
   - Fonts look bad at 100 % scaling: ImGui's rasterizer without hinting. Done 2026-11-15
     (#139, §5.5): FreeType with light hinting, Sharp/Smooth in Settings, pixel fonts
     monochrome. Binary cost: see §2.2's size notes. The tester's screen is the check.
-  - Volume as 0–100 % set by a click, dB only for power users, boost over 100 % with a
-    warning (#452): §5's −40..0 dB, no boost, changes. **[OPEN]**
+  - Volume as 0–100 % (#452): decided 2026-11-15, a bar with no knob or text, the dB in
+    the tooltip, no boost, Mute empties the bar (§5). Not tied to the mixer faders (§7.4);
+    an opt-in per mixer entry is a separate task if ever wanted.
   - Settings and the HVSC window as modal dialogs, or floating as now (#455): closed
     2026-11-14, the user's decision; modal where a question needs an answer, floating
     where the window is used beside the player, and #461's window frames make the

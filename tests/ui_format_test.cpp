@@ -471,6 +471,26 @@ TEST_CASE("ui format: the next whole second")
     CHECK(msUntilNextSecond(83'999) == 1u);
 }
 
+TEST_CASE("ui format: volume as 0-100 % by the square law (#452)")
+{
+    CHECK(percentFromGain(1.0f) == 100);
+    CHECK(percentFromGain(0.0f) == 0);
+    CHECK(percentFromGain(-1.0f) == 0);
+    CHECK(percentFromGain(std::nanf("")) == 0);
+    CHECK(percentFromGain(4.0f) == 100); // no boost
+    CHECK(percentFromGain(0.25f) == 50);
+    CHECK(gainFromPercent(100) == doctest::Approx(1.0f));
+    CHECK(gainFromPercent(0) == doctest::Approx(0.0f));
+    CHECK(gainFromPercent(50) == doctest::Approx(0.25f));
+    CHECK(gainFromPercent(150) == doctest::Approx(1.0f));
+    // 50 % is about -12 dB, about half as loud; 70 % about -6 dB.
+    CHECK(dbFromGain(gainFromPercent(50)) == doctest::Approx(-12.04f).epsilon(0.001));
+    CHECK(dbFromGain(gainFromPercent(71)) == doctest::Approx(-5.95f).epsilon(0.01));
+    for (int p = 0; p <= 100; ++p) {
+        CHECK(percentFromGain(gainFromPercent(p)) == p);
+    }
+}
+
 TEST_CASE("ui format: volume in decibels")
 {
     CHECK(gainFromDb(0.0f) == doctest::Approx(1.0f));
