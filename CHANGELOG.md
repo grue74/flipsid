@@ -10,6 +10,9 @@ What changed in each flipSID release. The release packages carry this file as
   catch and no decibels anywhere (the tooltip says the percent). A tester
   asked. Mute empties the bar; setting it while muted unmutes at that level, and Unmute
   brings back the level it had. The status bar shows the percent when it's under 100.
+- **A broken .sid file can't crash the player.** A PSID or RSID whose header points its
+  data past the end of the file is refused with a notice before libsidplayfp reads it
+  (which read past its buffer); a playlist moves on to the next entry.
 - **About names the licences and the source**: `COPYING.txt` and the `licenses/` folder,
   as links while the app is still in the download beside them, and the repository.
 - **Crisper text on 100 % displays.** Fonts are rasterized by FreeType now, with light

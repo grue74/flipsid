@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace flipsid {
@@ -67,6 +68,27 @@ bool readFile(std::string_view path, std::vector<std::uint8_t>& data, std::strin
     return true;
 }
 
+// A PSID/RSID whose data offset points at or past the file's end (#474): libsidplayfp
+// 3.1.1 takes the header's offset unchecked (PSID.cpp: m_fileOffset = pHeader.data), so
+// buf.size() - m_fileOffset wraps and resolveAddrs() reads past the buffer. It needs at
+// least the two load-address bytes there. MUS and PRG files have other magic and aren't
+// looked at; everything else about the header is libsidplayfp's to judge.
+bool dataOffsetPastEnd(const std::vector<std::uint8_t>& data)
+{
+    constexpr std::size_t magicSize = 4;
+    constexpr std::size_t dataOffsetField = 6;
+    if (data.size() < dataOffsetField + 2) {
+        return false;
+    }
+    const std::string_view magic(reinterpret_cast<const char*>(data.data()), magicSize);
+    if (magic != "PSID" && magic != "RSID") {
+        return false;
+    }
+    const std::size_t offset = (static_cast<std::size_t>(data[dataOffsetField]) << 8) |
+                               data[dataOffsetField + 1];
+    return offset + 2 > data.size();
+}
+
 // SidTune's loader callback is a plain function pointer, so the files it should serve are
 // passed through a thread-local: only the thread parsing sees them.
 struct LoaderContext {
@@ -110,6 +132,10 @@ void loadFromContext(const char* fileName, std::vector<std::uint8_t>& buffer)
 
 std::unique_ptr<SidTune> parse(const LoaderContext& context, std::string& error)
 {
+    if (dataOffsetPastEnd(context.files->data)) {
+        error = "not a valid SID file: its data offset is past the end of the file";
+        return nullptr;
+    }
     const LoaderContext* previous = loaderContext;
     loaderContext = &context;
     std::unique_ptr<SidTune> tune;

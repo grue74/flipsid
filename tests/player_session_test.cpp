@@ -218,6 +218,38 @@ TEST_CASE("Tune files report what's wrong")
         CHECK(parseTune(files, error) == nullptr);
         CHECK_FALSE(error.empty());
     }
+    SUBCASE("a PSID whose data offset is past the end: refused before libsidplayfp (#474)")
+    {
+        // libsidplayfp 3.1.1 takes the header's data offset unchecked and reads past the
+        // buffer (ASan caught it); the refusal here is what keeps that out.
+        files.name = "offset.sid";
+        files.data = makePsid();
+        const std::size_t size = files.data.size();
+        for (const std::size_t offset : {size + 1, size, size - 1, std::size_t{0xffff}}) {
+            files.data[6] = static_cast<std::uint8_t>(offset >> 8);
+            files.data[7] = static_cast<std::uint8_t>(offset & 0xff);
+            CAPTURE(offset);
+            CHECK(parseTune(files, error) == nullptr);
+            CHECK(error.find("data offset") != std::string::npos);
+        }
+        // Two bytes of data (a load address alone) is libsidplayfp's to judge, not a read
+        // past the end.
+        files.data[6] = static_cast<std::uint8_t>((size - 2) >> 8);
+        files.data[7] = static_cast<std::uint8_t>((size - 2) & 0xff);
+        parseTune(files, error);
+        CHECK(error.find("data offset") == std::string::npos);
+    }
+    SUBCASE("a PSID with odd but legal addresses still loads")
+    {
+        // Load 0 (the address from the data's first two bytes, as the fixture has it) and
+        // play 0 (the init routine installs its own interrupt): legal, and nothing the
+        // offset check should mind.
+        files.name = "odd.sid";
+        files.data = makePsid();
+        files.data[0x0c] = 0;
+        files.data[0x0d] = 0;
+        CHECK_MESSAGE(parseTune(files, error) != nullptr, error);
+    }
     SUBCASE("a MUS tune whose name has no dot: an error, not an exception")
     {
         files.name = "MUSTUNE";

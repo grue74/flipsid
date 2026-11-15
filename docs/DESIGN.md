@@ -1967,11 +1967,14 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
   - **Failures**: a CPU jam stops playback with the error in the snapshot, and play
     restarts the subtune. The worker catches libsidplayfp's exceptions per job. Tune files
     are capped at 4 MB, and header strings are read as Latin-1 and converted to UTF-8
-    (core/library reads them as Windows-1252, §4.1). **[PROPOSED]** The player doesn't
-    check a file's header before libsidplayfp reads it, so a PSID whose data offset lies
-    past its end still makes libsidplayfp read past its buffer (§2.4). Suggested fix: run
-    `library::parseTuneHeader()` first and refuse `BadDataOffset`, which makes
-    core/player depend on core/library. **[OPEN]**
+    (core/library reads them as Windows-1252, §4.1). **[PROPOSED]** Before libsidplayfp
+    sees a PSID/RSID, `tune_files.cpp` checks that its data offset leaves at least the two
+    load-address bytes inside the file (#474, 2026-11-15); otherwise libsidplayfp 3.1.1
+    reads past its buffer (§2.4). Refused as "not a valid SID file: its data offset is
+    past the end of the file", the same path as any unreadable tune, so a playlist moves
+    on. A local 15-line check, not `library::parseTuneHeader()`: that would make
+    core/player depend on core/library, and would also refuse headers libsidplayfp
+    accepts (a data offset inside the header, no data after the load address).
   - **SID hardware** (planned, §7.3) **[PROPOSED]**: once a USB SID device is
     configured, every session gets the write tee. The render thread pushes the current
     session's SID writes and its markers (begin, sync, end, stop) into core/sidout's
@@ -9688,9 +9691,6 @@ didn't decide, all **[PROPOSED]**:
 
 **Library, settings and song ends (M2)**
 
-- libsidplayfp reads past its buffer on a PSID whose data offset is past the file's end:
-  check headers with `library::parseTuneHeader` before the player loads a file (§2.4, §3;
-  #474).
 - Standalone Songlengths.md5 / STIL.txt override the HVSC folder's own, with no mode
   switch (§3). **[PROPOSED]**
 - Index cache in the per-user cache folder, moved once from the settings folder; only the
