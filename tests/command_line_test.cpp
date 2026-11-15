@@ -29,6 +29,18 @@ TEST_CASE("command line: no arguments runs the app with nothing opened")
     CHECK(result.error.empty());
 }
 
+TEST_CASE("command line: --new-instance runs a player of its own (#475)")
+{
+    CHECK_FALSE(parse({"tune.sid"}).newInstance);
+    const CommandLine result = parse({"--new-instance", "tune.sid"});
+    CHECK(result.newInstance);
+    CHECK(result.action == CommandLine::Action::Run);
+    CHECK(result.file == "tune.sid");
+    CHECK(result.error.empty());
+    CHECK(parse({"tune.sid", "--new-instance"}).newInstance);
+    CHECK(parse({"--new-instance"}).error.empty());
+}
+
 TEST_CASE("command line: a file and a subtune, in any order")
 {
     CommandLine result = parse({"Commando.sid"});

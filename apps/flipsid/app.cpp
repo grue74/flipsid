@@ -511,8 +511,10 @@ int App::run(const CommandLine& commandLine)
 
     // One flipSID per settings directory (#475): a later launch hands its file to the
     // running one and quits, so a double-click doesn't open a second audio device and
-    // claim the SID hardware again. A scripted run is a test and stays apart from both.
-    if (!pref.empty() && !commandLine.scripted) {
+    // claim the SID hardware again. A scripted run is a test and stays apart from both;
+    // --new-instance and the setting make a player of its own (a test, or by choice).
+    if (!pref.empty() && !commandLine.scripted && !commandLine.newInstance &&
+        !settings_.multipleInstances) {
         std::string message;
         if (!commandLine.file.empty()) {
             // Relative to this launch's working directory, which the other process

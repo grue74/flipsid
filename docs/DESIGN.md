@@ -4596,7 +4596,12 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   decides who's first); one line over, one byte back as the acknowledgement, so a stale
   socket file (a crash) is told from a listener and taken over. A scripted run
   (`--play-seconds`) is a test and neither claims nor forwards; a debug build with
-  `FLIPSID_PREF_DIR` is its own instance by its directory. On macOS, Finder and `open`
+  `FLIPSID_PREF_DIR` is its own instance by its directory. **Opting out** (user request
+  2026-11-15): `--new-instance` makes this launch a player of its own, release builds
+  too (testing, development); Settings > Playback > "Allow several flipSIDs at once"
+  (`playback.multipleInstances`, off) does it for every launch, with the tooltip saying
+  the instances share the settings, playlists and layout and the last save wins; it
+  takes effect at the next launch. On macOS, Finder and `open`
   reach the running app through the Apple event anyway (SDL's drop events): a drop that
   never hovered (no `SDL_EVENT_DROP_POSITION`) and brings one file is such an open, and
   plays it the same way; a mouse drop still goes to the playlist. Checked on macOS (a

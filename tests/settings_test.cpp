@@ -91,6 +91,7 @@ Settings unusualSettings()
     s.playModes = {.shuffle = true, .repeat = RepeatMode::One, .stopAfterCurrent = true,
                    .allSubtunes = false, .justSongs = false};
     s.playDropped = false;
+    s.multipleInstances = true;
     s.noDuplicates = false;
     s.stereo = false;
     s.clock = ClockMode::Ntsc;

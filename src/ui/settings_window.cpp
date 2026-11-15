@@ -422,6 +422,15 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                               "Previous), it scrolls so the song is in the middle of the list. Not "
                               "while you're using the list; a few seconds after. Another playlist's "
                               "tab stays in front, and that one scrolls when you come back to it.");
+        if (ImGui::Checkbox("Allow several flipSIDs at once", &changed.multipleInstances)) {
+            any |= changed.multipleInstances != settings.multipleInstances;
+        }
+        widgets::setItemTooltip("Normally a second flipSID launch hands its file to the one "
+                              "already running, which plays it. With this on, every launch is a "
+                              "player of its own, with its own audio device and SID hardware; they "
+                              "all share these settings, playlists and window layout, and the last "
+                              "one to save wins. Takes effect at the next launch. The command line's "
+                              "--new-instance does it for one launch.");
         if (ImGui::Button("Restore Stock Playlists")) {
             edits.restorePlaylists = true;
         }

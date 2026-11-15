@@ -86,6 +86,8 @@ CommandLine parseCommandLine(int argc, const char* const* argv)
             } else if (arg == "--self-test") {
                 result.action = CommandLine::Action::SelfTest;
                 return result;
+            } else if (arg == "--new-instance") {
+                result.newInstance = true;
             } else if (arg == "--subtune" || arg.starts_with("--subtune=")) {
                 std::string_view value;
                 if (arg == "--subtune") {
@@ -179,13 +181,16 @@ CommandLine parseCommandLine(int argc, const char* const* argv)
 
 std::string_view usageText()
 {
-    return "Usage: flipsid [--subtune N] [file.sid]\n"
+    return "Usage: flipsid [--subtune N] [--new-instance] [file.sid]\n"
            "       flipsid --play-seconds S [--output NAME] [--socket N] [--pitch P]\n"
            "               [--subtune N] file.sid\n"
            "       flipsid --version | --help | --self-test\n"
            "\n"
            "  --subtune N   play subtune N (1-256) instead of the tune's start song, or\n"
            "                the one its file name gives (Tune.3.sid plays subtune 3)\n"
+           "  --new-instance\n"
+           "                a player of its own, even when one already runs with these\n"
+           "                settings (otherwise the file goes to the running one)\n"
            "  --version     print the version and exit\n"
            "  --self-test   draw the UI in a hidden window, list audio devices, and exit\n"
            "  -h, --help    show this help\n"

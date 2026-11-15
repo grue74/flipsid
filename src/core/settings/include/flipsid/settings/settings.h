@@ -317,6 +317,10 @@ struct Settings {
     ClockMode clock = ClockMode::Auto;
     // Files dropped on the window go to the end of the playlist; this plays the first.
     bool playDropped = true;
+    // Off: one flipSID per settings folder; a second launch hands its file to the running
+    // one (#475). On: every launch is a player of its own, all sharing this folder's
+    // settings, playlists and layout (the last save wins). --new-instance does it once.
+    bool multipleInstances = false;
     // A playlist takes no song (tune and subtune) twice: adding one that's there does
     // nothing for it, and says so (#402).
     bool noDuplicates = true;

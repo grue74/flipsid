@@ -13,7 +13,9 @@ What changed in each flipSID release. The release packages carry this file as
 - **One flipSID at a time.** Launching flipSID again (from a shell, or on macOS by
   opening a .sid with it) hands the file to the running one, which plays it and comes
   to the front, instead of starting a second player with its own audio device and SID
-  hardware. A launch without a file just brings the window to the front.
+  hardware. A launch without a file just brings the window to the front. To run
+  several anyway: `flipsid --new-instance`, or Settings ▸ Playback ▸ "Allow several
+  flipSIDs at once".
 - **The first tune after a pause starts sooner.** The audio device, stopped while
   nothing plays, took up to 0.7 s to come back on a Mac's built-in speakers, and the
   tune waited behind it with the window frozen. Now the device starts in the background
