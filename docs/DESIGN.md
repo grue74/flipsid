@@ -202,9 +202,13 @@ recording feature (§8) will need.
     the subtune from its start (§3), heard as a gap of about 1/20 of the position. So
     while a tune plays or is paused in it, the stream keeps its rate (the ring and the
     sessions stay, so a device switch is still seamless) and miniaudio converts; the
-    stream moves to the device's rate just before the next load, subtune change, stop or
+    stream moves to the device's rate just before the next load, subtune change or
     seek, which start over anyway. With nothing loaded, or stopped (also by an emulation
-    failure, which sends no transition), it moves at once. A load that fails after such a
+    failure, which sends no transition), it moves at once; so a **stop** is a plain stop,
+    with its fade, and the rate moves once it's through. Until 2026-11-15 the stop
+    reopened first too, and the stop that followed found a session half recreated and
+    nothing heard to fade: no fade-out, and the positions after it wrong (the user,
+    speakers picked while paused on a headset at another rate, then Stop). A load that fails after such a
     reopen brings the tune back where it was (§3). (`RatePolicy` in
     `apps/flipsid/device_policy.h`.)
   - A reroute moves the rate only where miniaudio updates the device's rate before it

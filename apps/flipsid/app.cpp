@@ -1091,7 +1091,7 @@ void App::checkDeviceRate(bool mayReopen)
         break;
     case RatePolicy::Action::AtNextTransition:
         logInfo("audio output: %s runs at %u Hz; staying at %u Hz (miniaudio converts) until "
-                "the next tune, subtune, stop or seek, so the tune plays on",
+                "the next tune, subtune or seek, or a stop is through, so the tune plays on",
                 activeDevice_.name.c_str(), device, stream);
         break;
     }
@@ -2712,7 +2712,11 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     const bool stepsSubtune = (c.nextSubtune && player_->canStepSubtune(1)) ||
                               (c.previousSubtune && player_->canStepSubtune(-1));
-    if (c.stop || stepsSubtune || c.subtune || c.seekMs) {
+    // Not before a stop: the reopen recreates the session, so the stop that follows finds
+    // nothing heard to fade and lands on a session half made (seen 2026-11-15: no fade,
+    // and the positions after it wrong). A stop is free to change the rate once it's
+    // through, which updatePlayer() does.
+    if (stepsSubtune || c.subtune || c.seekMs) {
         reopenForTransition();
     }
     // Ultimate devices can neither pause nor seek (DESIGN §7.1); the UI doesn't offer it,
