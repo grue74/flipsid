@@ -8,10 +8,14 @@
 #include <flipsid/common/file_io.h>
 
 #include <misc/freetype/imgui_freetype.h>
+#ifdef IMGUI_ENABLE_STB_TRUETYPE
+#include <imgui_internal.h> // ImFontAtlasGetFontLoaderForStbTruetype
+#endif
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -151,6 +155,14 @@ TextRendering textRendering()
 
 bool loadFonts(ImFontAtlas& atlas, const Theme& theme, std::vector<std::string>* notes)
 {
+#ifdef IMGUI_ENABLE_STB_TRUETYPE
+    // Debug builds only: FLIPSID_STB_FONTS=1 rasterizes with ImGui's stb_truetype, the
+    // loader before FreeType (#139), to compare the two (with FLIPSID_LOW_DENSITY=1 for a
+    // 1× screen). stb_truetype ignores the FreeType flags, so Sharp and Smooth look alike.
+    if (const char* stb = std::getenv("FLIPSID_STB_FONTS"); stb != nullptr && *stb == '1') {
+        atlas.SetFontLoader(ImFontAtlasGetFontLoaderForStbTruetype());
+    }
+#endif
     for (ImFont* font : added) {
         // Only if it's this atlas's: a new ImGui context (the tests make one per case)
         // comes with a new atlas.

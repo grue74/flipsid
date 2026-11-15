@@ -4962,8 +4962,9 @@ routine, "has a user song length" and "has a profile assignment" (#209, blocked 
     stem over two columns. Alumni's Silkscreen and ZOO 2026's Sixtyfour are marked.
   - Checked on macOS at 1× (debug builds: `FLIPSID_LOW_DENSITY=1` drops
     `SDL_WINDOW_HIGH_PIXEL_DENSITY`, so a Retina Mac renders a true 1× framebuffer and
-    `FLIPSID_SCREENSHOT` captures it) and at 2×. Windows at 100 %, 125 % and 150 % is the
-    tester's to confirm.
+    `FLIPSID_SCREENSHOT` captures it) and at 2×. Debug builds also keep stb_truetype:
+    `FLIPSID_STB_FONTS=1` renders with it, for a before/after. Windows at 100 %, 125 % and
+    150 % is the tester's to confirm.
   - ImGui top-aligns text, so different sizes on one row don't share a baseline.
 - **C64 Pro Mono** (Style) stays out of the repo. It's the right font for **PETSCII
   content** (e.g. a future PETSCII view of tune data or STIL art), loaded from the user's

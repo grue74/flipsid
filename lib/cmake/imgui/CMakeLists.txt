@@ -11,7 +11,8 @@
 #
 # Fonts are rasterized by FreeType (misc/freetype, #139): IMGUI_ENABLE_FREETYPE makes it
 # the atlas's default loader, and without IMGUI_ENABLE_STB_TRUETYPE the stb_truetype
-# rasterizer isn't compiled at all.
+# rasterizer isn't compiled at all. Debug builds keep it, so FLIPSID_STB_FONTS=1 can show
+# the old rendering next to FreeType's (src/ui/fonts.cpp); a release has only FreeType.
 
 set(imguiDir "${FLIPSID_LIB_DIR}/ocornut-imgui")
 
@@ -33,7 +34,8 @@ target_include_directories(ext_imgui SYSTEM PUBLIC
 )
 
 # PUBLIC: every user of imgui.h has to see the same configuration.
-target_compile_definitions(ext_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_ENABLE_FREETYPE)
+target_compile_definitions(ext_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_ENABLE_FREETYPE
+    $<$<CONFIG:Debug>:IMGUI_ENABLE_STB_TRUETYPE>)
 
 target_compile_features(ext_imgui PUBLIC cxx_std_11)
 
