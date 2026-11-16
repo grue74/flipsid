@@ -3372,9 +3372,18 @@ Asked for by the user; the details below are **[PROPOSED]**.
     to be judged in use. An entry the filter hides isn't followed.
     `PlaylistPanel::followPlaying()`.
   - **Sortable columns everywhere** (#392, user request 2026-10-25, not built): the
-    playlists and Liked Songs sort by a header click like Search and the Browser. **[OPEN]**
-    whether that's a view only (play and saved order stay) or reorders the playlist, and
-    how drag reordering works while sorted.
+    playlists and Liked Songs sort by a header click like Search and the Browser. Tester
+    feedback (2026-11-16) asks for a real sort: three states (ascending, descending, back
+    to the hand order), also in the right-click menu; the shown order is the play order
+    and the sort is saved with the playlist and exported; the hand order is kept
+    underneath so the third click restores it; entries added while sorted go to the end
+    of the hand order. **[OPEN]** drag reordering while sorted (refuse, or drop the sort).
+  - **Multi-select in the Browser and Search** (#477, tester feedback 2026-11-16, not
+    built): the playlists' selection model (Shift range, Cmd/Ctrl add) in the Browser tree
+    and the Search table, so a selection can be dragged, added or liked together.
+  - **Dragging a playlist row** from the Browser's Playlists folder into another playlist
+    (#478, tester feedback 2026-11-16, not built) adds all its entries (Shift moves);
+    today only entries can be dragged.
 - **Playing** follows the playlist an entry was started from, whatever tab is in front;
   its play order is that playlist's. Deleting it lets what plays go on, with nothing after.
   Removing the playing entry lets the playlist go on after it (#373).
@@ -9076,6 +9085,13 @@ debug actions, screenshots read back):
   - Emulated path: embed a full C64 emulator core (candidates to evaluate later, with
     licence and size in mind), capture its SID output, and ideally show its screen.
   - Other music formats (e.g. MUS, or tracker/module formats) would be decided case by case.
+  - Asked for by a tester (2026-11-16, #185).
+- **Release metadata from CSDb / Assembly64** (#479, tester feedback 2026-11-16): the
+  release a tune was in, its party and placing, group and sceners, as Browser views
+  (by year, party, group, author) and Search filters. Sources to evaluate, with the
+  people behind them asked first: the CSDb web service, the Assembly64 API or its
+  database. A cache keyed by HVSC MD5 beside the index, fetched on request; startup and
+  binary size untouched; licence and attribution to check. Not designed yet.
 - **Export a playlist to a directory**: copy the tunes (SID/PRG files) into a folder
   with a sensible layout and names, plus the playlist itself (JSON + `.m3u`) and a
   `Songlengths.md5` subset, so the folder is self-contained.
