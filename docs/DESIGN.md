@@ -910,33 +910,38 @@ raised a little.
   - macOS builds the bundle `flipSID.app` (executable `flipSID.app/Contents/MacOS/flipSID`),
     bundle id `com.dahliazone.flipsid` **[PROPOSED]**. Its Info.plist sets Retina support,
     automatic GPU switching (the integrated GPU on dual-GPU Macs), minimum macOS 11 and the
-    music category. **SID files open with flipSID** (#163, user decision 2026-11-16: the
-    default taken without asking): Info.plist declares the document types, importing
-    `org.sidmusic.sidtune`, the UTI SIDPLAY uses for `.sid`/`.psid`/`.rsid` (MIME
-    `audio/prs.sid`, OSType PSID), so Launch Services sees one type, and
-    `com.dahliazone.flipsid.mus` for `.mus`/`.str` as an alternate (the extension is
-    shared). A file Finder hands over at launch arrives before the first frame, when
-    there's no player yet: `openFile()` keeps it as the pending open, like the command
-    line's file (found 2026-11-16: it was dropped). `platform::claimSidFiles()` registers the bundle (`LSRegisterURL`, so a build
-    tree counts) and sets the default role handler for the SID type, which prompts no one
-    (the browser and mail defaults do; checked on macOS 26: SIDPLAY lost `.sid` to the test
-    bundle silently; handing it back from a script didn't work, and the `NSWorkspace` way
-    wants a GUI process). Linux: `flipsid.desktop`, `flipsid.xml` (the MIME type with its
-    globs and magic) and `flipsid.png` ship in the package with install lines in
-    README.txt; `claimSidFiles()` runs `xdg-mime default flipsid.desktop audio/prs.sid`
-    (fork/exec, no shell) and reports when xdg-mime or the .desktop file is missing.
-    Windows: per-user registration under HKCU (a ProgID `flipSID.sid` with the open
-    command and icon, `OpenWithProgids` on the three extensions, the extension's default
-    where none was set, `Applications\flipsid.exe` for "Open with", `Capabilities` and
-    `RegisteredApplications` for Default apps); Windows 10/11 keep the user's choice
-    hashed, so an extension another program owns stays with it until the user picks
-    flipSID, and Settings has a "Default Apps..." button (`ms-settings:defaultapps`);
-    unverified from the Mac. **When**: at start, when `playback.sidFilesClaimedBy` isn't
-    this executable's base path: the first start, and a start from a new place (an
-    install after a build, a new version elsewhere), never twice from the same, so
-    another player the user chose since isn't overruled at every start; the status bar
-    says "flipSID now opens .sid files." Settings > Library > "Open SID Files with
-    flipSID" does it by hand. Not for a scripted run.
+    music category. **SID files and flipSID** (#163, user decision 2026-11-16: flipSID
+    offers itself as an opener and leaves the default to the user; the same day's first
+    decision, the default taken without asking, was reversed): Info.plist declares the
+    document types, importing `org.sidmusic.sidtune`, the UTI SIDPLAY uses for
+    `.sid`/`.psid`/`.rsid` (MIME `audio/prs.sid`, OSType PSID), so Launch Services sees
+    one type, and `com.dahliazone.flipsid.mus` for `.mus`/`.str` as an alternate (the
+    extension is shared). A file Finder hands over at launch arrives before the first
+    frame, when there's no player yet: `openFile()` keeps it as the pending open, like
+    the command line's file (found 2026-11-16: it was dropped).
+    `platform::registerSidFiles()` registers the bundle (`LSRegisterURL`, so a build tree
+    counts), which lists flipSID in Finder's Open With without touching the default
+    (checked on macOS 26; Launch Services keeps the default per bundle id, so two copies
+    of flipSID resolve to the last registered). `platform::claimSidFiles()`, the Settings
+    button, sets the default role handler for the SID type, which prompts no one (the
+    browser and mail defaults do; checked: SIDPLAY lost `.sid` to the test bundle
+    silently; handing it back from a script didn't take, and the `NSWorkspace` way wants
+    a GUI process). Linux: `flipsid.desktop`, `flipsid.xml` (the MIME type with its globs
+    and magic) and `flipsid.png` ship in the package with install lines in README.txt,
+    which is the registration; `claimSidFiles()` runs `xdg-mime default flipsid.desktop
+    audio/prs.sid` (fork/exec, no shell) and reports when xdg-mime or the .desktop file
+    is missing. Windows: per-user registration under HKCU (a ProgID `flipSID.sid` with
+    the open command and icon, `OpenWithProgids` on the three extensions, the extension's
+    default where no program had it, `Applications\flipsid.exe` for "Open with",
+    `Capabilities` and `RegisteredApplications` for Default apps); Windows 10/11 keep the
+    user's choice hashed, so an extension another program owns stays with it until the
+    user picks flipSID, and Settings has a "Default Apps..." button
+    (`ms-settings:defaultapps`); unverified from the Mac. **When**: the registration at
+    start, when `playback.sidFilesRegisteredBy` isn't this executable's base path: the
+    first start, and a start from a new place (an install after a build, a new version
+    elsewhere); silent. The default only from Settings > Library > "Open SID Files with
+    flipSID", with the status bar saying "flipSID now opens .sid files." Not for a
+    scripted run.
   - Windows builds a GUI-subsystem exe with no console. It borrows the parent console only
     for `--help`, `--version`, `--self-test` and command-line errors. **[PROPOSED]**
 

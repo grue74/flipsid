@@ -167,16 +167,15 @@ app) and the folders above.
 SID files
 ---------
 
-flipSID makes itself the program that opens .sid files the first time
-it runs (Settings > Library has a button to do it again):
+flipSID registers itself as a program for .sid files the first time it
+runs, so it's in a file's Open With menu; which program opens them by
+default stays your choice. To make it flipSID: Settings > Library >
+"Open SID Files with flipSID", or the system's own way:
 
-  macOS     Done by itself. Another player can take them back in
-            Finder: Get Info on a .sid, Open with, Change All.
-  Windows   flipSID registers itself, so it's in a file's "Open with"
-            menu and opens .sid files when no other program does.
-            Windows leaves the default to you: Settings > Apps > Default
-            apps, type .sid, choose flipSID (Settings > Library has a
-            button that opens the page).
+  macOS     Get Info on a .sid, Open with: flipSID, Change All.
+  Windows   Settings > Apps > Default apps, type .sid, choose flipSID
+            (the button beside the one above opens the page). flipSID
+            opens .sid files by itself only when no other program did.
   Linux     Needs the files in this package installed first, as your
             user (the paths are the freedesktop ones; no root needed):
 
@@ -188,7 +187,8 @@ it runs (Settings > Library has a button to do it again):
     update-mime-database ~/.local/share/mime
     update-desktop-database ~/.local/share/applications
 
-            Then start flipSID once (it runs xdg-mime for you), or:
+            Then flipSID is in the file manager's Open With. To make it
+            the default: the Settings button above, or
             xdg-mime default flipsid.desktop audio/prs.sid
 
 

@@ -13,11 +13,11 @@ What changed in each flipSID release. The release packages carry this file as
 - **Padded header strings are trimmed.** A title or author padded with spaces to the
   end of its field shows without them; a leading space stays, it may be the author's
   (the library's index is rebuilt once for it).
-- **flipSID opens .sid files.** The first time it runs (and the first time from a new
-  place), flipSID makes itself the program that opens .sid, .psid and .rsid files, and
-  says so in the status bar; Settings ▸ Library ▸ "Open SID Files with flipSID" does it
-  again. On Windows it registers itself and leaves the default to you, as Windows wants
-  (Settings ▸ Default apps; the button opens the page). Linux needs the package's
+- **flipSID is an opener of .sid files.** It registers itself with the system the first
+  time it runs (and the first time from a new place), so it's in a file's Open With
+  menu; the default program stays your choice. Settings ▸ Library ▸ "Open SID Files
+  with flipSID" makes it the default when you want that (on Windows the button beside it
+  opens Default apps, where Windows has you pick). Linux needs the package's
   flipsid.desktop, flipsid.xml and flipsid.png installed first (README.txt).
 - **One flipSID at a time.** Launching flipSID again (from a shell, or on macOS by
   opening a .sid with it) hands the file to the running one, which plays it and comes
