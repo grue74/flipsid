@@ -581,9 +581,14 @@ int App::run(const CommandLine& commandLine)
     // 2026-11-16: an option in "Open with", the default stays the user's) the first time
     // this executable runs: at the first start, and again from a new place (an install
     // after a build, a new version elsewhere). Not for a scripted run, which is a test.
+    // Release builds only: a debug build from a build tree would register beside the
+    // installed one (the same bundle id: Finder then lists two flipSIDs, and Launch
+    // Services may resolve the default to the debug one). Settings > System still works.
+#ifdef NDEBUG
     if (!pref.empty() && !commandLine.scripted && settings_.sidFilesRegisteredBy != executablePath()) {
         registerSidFiles();
     }
+#endif
 
     // The audio device and the tune come after the first frame (runLoop()): opening the
     // device takes 80-200 ms on macOS, which the window shouldn't wait for.
