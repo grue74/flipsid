@@ -536,6 +536,16 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
             any |= changed.multipleInstances != settings.multipleInstances;
         }
         widgets::setItemTooltip("Each instance opens its own audio device and SID hardware.");
+#ifdef __APPLE__
+        if (changed.multipleInstances) {
+            // Launch Services routes an open to a running app of the same bundle id, and
+            // picks which: the setting can't reach that path.
+            wrappedText("On macOS this is for launches from a terminal, or \"open -n -a flipSID\". "
+                        "Finder always hands a double-clicked .sid to a flipSID that's already "
+                        "running, and chooses which one.",
+                        contentWidth, dimColor());
+        }
+#endif
         if (changed.multipleInstances) {
             // The instances share one settings folder: worth a warning, not a tooltip.
             wrappedText("The instances share this settings folder, so settings, playlists and the "

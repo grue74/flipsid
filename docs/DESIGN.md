@@ -4648,7 +4648,11 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   settings, playlists, layout and log in that folder, made if needed, which also makes
   the launch an instance of its own by its directory. (The setting wasn't applied at all
   at first: the app copies the edited settings field by field, and the field was missing;
-  the user, 2026-11-16.) On macOS, Finder and `open`
+  the user, 2026-11-16.) **macOS**: Launch Services never starts a second process for a
+  bundle id that runs already; Finder's double-click and `open file.sid` hand the file to
+  a running flipSID and pick which (the user saw the last one opened get it, 2026-11-16),
+  so the setting there is for launches from a terminal, or `open -n -a flipSID`; the page
+  says so. On macOS, Finder and `open`
   reach the running app through the Apple event anyway (SDL's drop events): a drop that
   never hovered (no `SDL_EVENT_DROP_POSITION`) and brings one file is such an open, and
   plays it the same way; a mouse drop still goes to the playlist. Checked on macOS (a
