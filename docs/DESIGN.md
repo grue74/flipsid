@@ -745,6 +745,18 @@ raised a little.
     - With `FLIPSID_SCREENSHOT` set, the app keeps drawing while another window covers it.
       A signal sent before a freshly linked binary has finished its slow first launch
       kills the app.
+    - For staging: `front:<window>` (any window to the front), `header:<window>:<header>:on|off`
+      (a collapsing header's state), `settings:<page>`; `FLIPSID_NO_DEBUG_MENU=1` hides the
+      Debug menu and `FLIPSID_NO_HOVER=1` makes ImGui see no mouse (no hover, no tooltip,
+      the real cursor untouched). **`scripts/promo-shots.sh`** (#349, 2026-11-16) uses
+      these to retake the website's and README's screenshots in one go: four scenes (the
+      hero in the flipSID theme, Engine and the filter curves in Alumni, the Browser by
+      folder with two playlists and Output in DOTT with the built-in chip banner, a search
+      with Tune Info in SID chip; the user's choice) at 1× (`FLIPSID_LOW_DENSITY`) and 2×,
+      1282×829, each from a fresh settings folder made from a template (the first run's
+      index cache seeds the rest: 4.5 s to 0.05 s), as lossless WebP for the website's
+      `static/images/` and the 1× hero as PNG for the README. No 1.5× take on macOS; the
+      website serves the 2× to those screens.
 - **CI [PROPOSED]** (GitLab, `.gitlab-ci.yml` + `ci/`): one job per platform builds a
   release preset, runs `ctest` and keeps the app plus `COPYING` as a 2-week artifact.
   **Not running**: CI/CD is disabled on the GitLab project (user request), and the files

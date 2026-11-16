@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <numeric>
@@ -1193,7 +1194,13 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         ImGui::EndMenu();
     }
 #ifndef NDEBUG
-    if (ImGui::BeginMenu("Debug")) {
+    // FLIPSID_NO_DEBUG_MENU=1: screenshots from a debug build (which has the hooks for
+    // them) without the menu a release build doesn't have.
+    static const bool debugMenu = [] {
+        const char* off = std::getenv("FLIPSID_NO_DEBUG_MENU");
+        return off == nullptr || *off != '1';
+    }();
+    if (debugMenu && ImGui::BeginMenu("Debug")) {
         ImGui::MenuItem("ImGui Demo", nullptr, &debugWindows.demo);
         ImGui::MenuItem("ImGui Metrics", nullptr, &debugWindows.metrics);
         ImGui::MenuItem("Style Editor", nullptr, &debugWindows.styleEditor);

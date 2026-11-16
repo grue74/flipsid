@@ -32,6 +32,7 @@
 
 #include <SDL3/SDL_opengl.h>
 #include <imgui.h>
+#include <imgui_internal.h> // FindWindowByName, FocusWindow (debug actions)
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
@@ -41,6 +42,7 @@
 #endif
 
 #include <algorithm>
+#include <cfloat>
 #include <chrono>
 #include <climits>
 #include <cstdlib>
@@ -2213,6 +2215,28 @@ void App::runDebugAction()
         const ui::LibraryView view = libraryView();
         mainWindow_.toggleBrowserSearch(view);
         scheduler_.requestFrame();
+    } else if (action.starts_with("header:")) {
+        // A collapsing header or tree node opened or closed: "header:Engine:Profiles:on".
+        const std::string rest = action.substr(7);
+        const std::size_t first = rest.find(':');
+        const std::size_t last = rest.rfind(':');
+        if (first == std::string::npos || last == first) {
+            logWarn("debug action: header needs window:header:on|off");
+        } else if (ImGuiWindow* window = ImGui::FindWindowByName(rest.substr(0, first).c_str())) {
+            window->StateStorage.SetInt(window->GetID(rest.substr(first + 1, last - first - 1).c_str()),
+                                        rest.substr(last + 1) == "on" ? 1 : 0);
+            scheduler_.requestFrame();
+        } else {
+            logWarn("debug action: no window named '%s'", rest.substr(0, first).c_str());
+        }
+    } else if (action.starts_with("front:")) {
+        // Any window by its name to the front, as a click on its tab or title would.
+        if (ImGuiWindow* window = ImGui::FindWindowByName(action.c_str() + 6)) {
+            ImGui::FocusWindow(window);
+            scheduler_.requestFrame();
+        } else {
+            logWarn("debug action: no window named '%s'", action.c_str() + 6);
+        }
     } else if (action == "browserfront") {
         // The Browser's tab to the front as a click on it would, to see what it followed.
         mainWindow_.browserPanel().toFront();
@@ -2496,6 +2520,18 @@ void App::renderFrame()
     updateDropoutWarning();
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
+#ifndef NDEBUG
+    // FLIPSID_NO_HOVER=1: ImGui sees no mouse, so screenshots (scripts/promo-shots.sh)
+    // don't depend on where the pointer rests: no hover, no tooltip. Nothing moves the
+    // real cursor.
+    static const bool noHover = [] {
+        const char* v = SDL_getenv("FLIPSID_NO_HOVER");
+        return v != nullptr && *v == '1';
+    }();
+    if (noHover) {
+        ImGui::GetIO().MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
+    }
+#endif
     ImGui::NewFrame();
     // The self-test has no settings and asks nothing.
     const ui::HvscView hvsc = interactive_ ? hvscView() : ui::HvscView();
