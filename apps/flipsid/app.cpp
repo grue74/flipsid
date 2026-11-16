@@ -61,7 +61,7 @@ namespace {
 // libraries it says, and the log beside the settings in `pref` (empty without them).
 // Where this flipSID runs from (SDL's base path: the bundle's Resources on macOS, the
 // executable's folder elsewhere), to tell one install from another (#163).
-std::string executablePath()
+[[maybe_unused]] std::string executablePath() // used by release builds only (#163)
 {
     const char* base = SDL_GetBasePath();
     return base != nullptr ? base : std::string();
