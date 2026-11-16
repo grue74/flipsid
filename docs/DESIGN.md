@@ -8562,6 +8562,16 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
     silence (cable or device problem).
   - Unattended batch runs: progress, retry on failure, a resume point, and a log of what
     was recorded.
+  - **The input is the playlist JSON itself** (user decision 2026-11-17; #170): an entry
+    carries the MD5, subtune, path, title, author, `lengthMs`, chip override, profile and
+    SID addresses, so one file gives the order, the length to stop on and each tune's
+    emulation settings. `sid_record`'s session JSON stays for the comparison takes
+    (§7.3). The same runner records **from the emulation** too, offline and faster than
+    real time (`tools/flipsid_render` has the render); that path comes first, since it
+    needs no hardware. What exists today: the capture library and `sid_record` (#435,
+    #439) with an Ultimate side written but not yet tried on a C64; no FLAC writer, no
+    playlist reader in the tool, no UI. First asked for by a tester (2026-11-17) for a
+    DJ set recorded from a real C64.
 
 ### 8.1 HVSC download and update (#181)
 
