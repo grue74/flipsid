@@ -6,7 +6,8 @@
 // border as everything else and no shadow, so they blend into the panels under them. At
 // the end of the frame, each gets a border in the theme's floating colour, and the front
 // one a brighter border and a soft shadow. The front window is above every other, so its
-// shadow, drawn on the foreground, never lands on another window.
+// shadow, drawn in its own list past its edge, falls on the windows under it and never
+// on a tooltip above it.
 
 #include <flipsid/ui/floating_windows.h>
 
@@ -77,18 +78,25 @@ void drawFloatingWindowFrames()
         const float rounding = window->WindowRounding;
         if (front && shadow > 0.0f && shadowColor.w > 0.0f) {
             // Rings of one pixel, fading out, from the edge outwards: a soft shadow all
-            // round, as ImGui has none. On the foreground, so it falls on the windows
-            // under this one; outside its edge, so not on it.
-            ImDrawList* fore = ImGui::GetForegroundDrawList(window->Viewport);
+            // round, as ImGui has none. In the window's own draw list with the clip rect
+            // widened by the shadow: that list renders at the window's place in the
+            // order, over the windows under it and under the tooltips and popups above
+            // it. (On the foreground list it lay over a tooltip that reached past the
+            // window's edge; the user, 2026-11-16.) Outside the edge, so not on the
+            // window itself.
+            ImDrawList* draw = window->DrawList;
+            draw->PushClipRect(ImVec2(min.x - shadow, min.y - shadow),
+                               ImVec2(max.x + shadow, max.y + shadow), false);
             const int rings = static_cast<int>(shadow);
             for (int r = 1; r <= rings; ++r) {
                 const float t = 1.0f - static_cast<float>(r - 1) / static_cast<float>(rings);
                 ImVec4 c = shadowColor;
                 c.w *= t * t;
                 const float d = static_cast<float>(r) - 0.5f;
-                fore->AddRect(ImVec2(min.x - d, min.y - d), ImVec2(max.x + d, max.y + d),
+                draw->AddRect(ImVec2(min.x - d, min.y - d), ImVec2(max.x + d, max.y + d),
                               ImGui::ColorConvertFloat4ToU32(c), rounding + d, 1.0f);
             }
+            draw->PopClipRect();
         }
         if (border > 0.0f) {
             // Inside the window's edge, in its own draw list: over its contents' edge,

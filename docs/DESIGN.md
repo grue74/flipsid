@@ -5321,9 +5321,12 @@ not yet by the user)
   dock node's host; not menus, tooltips, the dockspace or the bars) and draws each a
   border in `window.floating.border` (← accent mixed 30 % to the surface), the front one
   in `window.floating.border.front` (← accent) with a shadow in `window.floating.shadow`
-  (← black at 65 %, 30 % on a light theme), as one-pixel rings fading out on the
-  foreground draw list, outside the window's edge. The front window is above every
-  other, so the shadow never paints over one. Metrics `border.window.floating` (2 px)
+  (← black at 65 %, 30 % on a light theme), as one-pixel rings fading out in the
+  window's own draw list with its clip rect widened by the shadow, outside the window's
+  edge: that list renders at the window's place in the order, over the windows under it
+  and under the tooltips and popups above it (on the foreground list until 2026-11-16,
+  where it lay over Settings' tooltips wherever they reached past the window's edge; the
+  user). Metrics `border.window.floating` (2 px)
   and `shadow.window.floating` (16 px), 0 turns either off; scaled by the content scale
   like ImGui's. Rejected: dimming the rest (option 3: the editor and Settings are
   non-modal, you work behind them) and a stronger `border` token (it frames the input

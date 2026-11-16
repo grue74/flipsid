@@ -5,6 +5,8 @@
 // Cmd/Ctrl+,, which panels are open), drawn by ImGui without a window.
 
 #include <flipsid/ui/context.h>
+#include <flipsid/ui/floating_windows.h>
+#include <flipsid/ui/theme.h>
 #include <flipsid/ui/main_window.h>
 #include <flipsid/ui/settings_window.h>
 
@@ -48,6 +50,7 @@ public:
         Result result;
         result.commands = main.draw(player, OutputView{});
         result.edits = settingsWindow.draw(settings, status);
+        drawFloatingWindowFrames(); // as the app does, before Render()
         ImGui::Render();
         if (ImDrawData* data = ImGui::GetDrawData(); data && data->Textures) {
             for (ImTextureData* texture : *data->Textures) {
@@ -388,4 +391,42 @@ TEST_CASE("ui settings: pasted paths lose spaces and quotes")
 }
 
 } // namespace
+
+TEST_CASE("ui settings: the front window's shadow is in its own draw list, under tooltips")
+{
+    // On the foreground list it lay over a tooltip that reached past the window's edge
+    // (the user, 2026-11-16). The shadow's rings go past the window on its own list, with
+    // a clip rect widened for them; the foreground list stays empty.
+    Headless imgui;
+    MainWindow main;
+    SettingsWindow window;
+    const Settings settings;
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(main, window, settings);
+    }
+    window.open();
+    for (int i = 0; i < 3; ++i) {
+        imgui.frame(main, window, settings);
+    }
+    // One frame by hand, looked at before Render() consumes the lists.
+    ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+    ImGui::NewFrame();
+    main.draw({}, OutputView{});
+    window.draw(settings, {});
+    drawFloatingWindowFrames();
+    ImGuiWindow* settingsWindow = ImGui::FindWindowByName(settingsWindowName);
+    REQUIRE(settingsWindow != nullptr);
+    REQUIRE(settingsWindow->Active);
+    REQUIRE(themeMetric(OwnMetric::FloatingShadow) > 0.0f);
+    CHECK(ImGui::GetForegroundDrawList()->VtxBuffer.Size == 0);
+    bool widened = false;
+    for (const ImDrawCmd& cmd : settingsWindow->DrawList->CmdBuffer) {
+        if (cmd.ClipRect.x < settingsWindow->Pos.x - 1.0f && cmd.ElemCount > 0) {
+            widened = true;
+        }
+    }
+    CHECK(widened);
+    ImGui::Render();
+}
+
 } // namespace flipsid::ui

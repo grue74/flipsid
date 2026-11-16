@@ -25,6 +25,8 @@ What changed in each flipSID release. The release packages carry this file as
   hardware. A launch without a file just brings the window to the front. To run
   several anyway: `flipsid --new-instance`, or Settings ▸ System ▸ "Allow multiple
   flipSID instances".
+- **Fixed: the Settings window's shadow lay over its tooltips** where they reached past
+  the window's edge.
 - **Fixed: Stop and Next after switching audio devices mid-tune.** When the new device
   ran at another sample rate, the next Stop, Next or subtune change skipped its fade-out,
   and Stop left the player confused about the position.
