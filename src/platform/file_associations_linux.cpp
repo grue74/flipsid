@@ -44,6 +44,11 @@ int run(const char* const argv[])
 
 } // namespace
 
+bool registerSidFiles(std::string&)
+{
+    return true; // the package's flipsid.desktop and flipsid.xml, once installed, are it
+}
+
 FileAssociation claimSidFiles()
 {
     FileAssociation result;

@@ -92,7 +92,7 @@ Settings unusualSettings()
                    .allSubtunes = false, .justSongs = false};
     s.playDropped = false;
     s.multipleInstances = true;
-    s.sidFilesClaimedBy = "/Applications/flipSID.app/Contents/MacOS/flipSID";
+    s.sidFilesRegisteredBy = "/Applications/flipSID.app/Contents/MacOS/flipSID";
     s.noDuplicates = false;
     s.stereo = false;
     s.clock = ClockMode::Ntsc;

@@ -310,9 +310,10 @@ private:
     // Returns how many songs went in.
     std::size_t restoreBundledPlaylists(std::size_t* made = nullptr);
     void restoreBundledPlaylistsByHand(); // and says what it did
-    // Makes flipSID the opener of .sid files (#163): once at the first start, and from
-    // Settings (byHand: the status bar says how it went either way).
-    void claimSidFiles(bool byHand);
+    // SID files (#163): offered as an opener once per install at start; the default only
+    // from Settings, where the status bar says how it went.
+    void registerSidFiles();
+    void claimSidFiles();
     // A playlist's file, read; what couldn't be used is logged.
     static Playlist readPlaylistFile(PlaylistStore& store);
     // Reload Playlists from Disk (#366): files added to the folder become playlists, ones

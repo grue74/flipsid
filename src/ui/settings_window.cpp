@@ -313,8 +313,8 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         widgets::setItemTooltip("Windows Settings > Default apps, where .sid can be given to flipSID.");
 #else
         widgets::setItemTooltip("Makes flipSID the program that opens .sid, .psid and .rsid files "
-                              "(a double-click in the file manager). flipSID did this at its first "
-                              "start; here it can be done again after another player took them.");
+                              "(a double-click in the file manager). flipSID is listed under a "
+                              "file's Open With already; this makes it the default.");
 #endif
 
         ImGui::SeparatorText("C64 ROMs");

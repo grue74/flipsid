@@ -577,12 +577,12 @@ int App::run(const CommandLine& commandLine)
     }
     SDL_AddEventWatch(watchEvent, this);
 
-    // flipSID becomes the opener of .sid files (#163, the user's decision: without asking)
-    // the first time this executable runs: at the first start, and again from a new place
-    // (an install after a build, a new version elsewhere), never twice from the same, so
-    // another player the user picked since stays. Not for a scripted run, which is a test.
-    if (!pref.empty() && !commandLine.scripted && settings_.sidFilesClaimedBy != executablePath()) {
-        claimSidFiles(false);
+    // flipSID offers itself as an opener of .sid files (#163; the user's decision,
+    // 2026-11-16: an option in "Open with", the default stays the user's) the first time
+    // this executable runs: at the first start, and again from a new place (an install
+    // after a build, a new version elsewhere). Not for a scripted run, which is a test.
+    if (!pref.empty() && !commandLine.scripted && settings_.sidFilesRegisteredBy != executablePath()) {
+        registerSidFiles();
     }
 
     // The audio device and the tune come after the first frame (runLoop()): opening the

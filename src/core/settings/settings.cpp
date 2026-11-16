@@ -614,8 +614,8 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = playback.boolean("multipleInstances")) {
         s.multipleInstances = *value;
     }
-    if (const auto value = playback.string("sidFilesClaimedBy")) {
-        s.sidFilesClaimedBy = *value;
+    if (const auto value = playback.string("sidFilesRegisteredBy")) {
+        s.sidFilesRegisteredBy = *value;
     }
     if (const auto value = playback.boolean("noDuplicates")) {
         s.noDuplicates = *value;
@@ -820,7 +820,7 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     playback.boolean("justSongs", s.playModes.justSongs);
     playback.boolean("playDropped", s.playDropped);
     playback.boolean("multipleInstances", s.multipleInstances);
-    playback.string("sidFilesClaimedBy", s.sidFilesClaimedBy);
+    playback.string("sidFilesRegisteredBy", s.sidFilesRegisteredBy);
     playback.boolean("noDuplicates", s.noDuplicates);
     playback.string("clock", nameOf(clockNames, s.clock));
 

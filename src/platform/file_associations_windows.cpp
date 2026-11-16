@@ -61,16 +61,14 @@ bool hasDefault(HKEY root, const wchar_t* key)
     return status == ERROR_SUCCESS && size > sizeof(wchar_t);
 }
 
-} // namespace
-
-FileAssociation claimSidFiles()
+// The registration; `anyNew`: an extension had no program, and got flipSID.
+bool writeRegistration(std::string& error, bool& anyNew)
 {
-    FileAssociation result;
     wchar_t exe[MAX_PATH];
     const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
     if (length == 0 || length >= MAX_PATH) {
-        result.error = "couldn't get the executable's path";
-        return result;
+        error = "couldn't get the executable's path";
+        return false;
     }
     const std::wstring path(exe, length);
     const std::wstring command = L"\"" + path + L"\" \"%1\"";
@@ -81,7 +79,7 @@ FileAssociation claimSidFiles()
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\DefaultIcon", nullptr, icon);
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\shell\\open\\command", nullptr, command);
     // The extensions: in "Open with" always; the default where none was set.
-    bool anyNew = false;
+    anyNew = false;
     for (const wchar_t* ext : {L".sid", L".psid", L".rsid"}) {
         const std::wstring key = std::wstring(L"Software\\Classes\\") + ext;
         ok &= setString(HKEY_CURRENT_USER, (key + L"\\OpenWithProgids").c_str(), progId, L"");
@@ -105,11 +103,29 @@ FileAssociation claimSidFiles()
     ok &= setString(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", L"flipSID",
                     L"Software\\flipSID\\Capabilities");
     if (!ok) {
-        result.error = "couldn't write the registration under HKEY_CURRENT_USER";
-        return result;
+        error = "couldn't write the registration under HKEY_CURRENT_USER";
+        return false;
     }
     // The shell picks the change up.
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return true;
+}
+
+} // namespace
+
+bool registerSidFiles(std::string& error)
+{
+    bool anyNew = false;
+    return writeRegistration(error, anyNew);
+}
+
+FileAssociation claimSidFiles()
+{
+    FileAssociation result;
+    bool anyNew = false;
+    if (!writeRegistration(result.error, anyNew)) {
+        return result;
+    }
     result.claimed = anyNew;
     result.userMustChoose = !anyNew;
     return result;

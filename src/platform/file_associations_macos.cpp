@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
-// macOS: Launch Services. The bundle is registered first (a build run from its folder
-// isn't until something launches it through Launch Services), then made the default
-// handler of org.sidmusic.sidtune, the type Info.plist imports for .sid. Setting a file
+// macOS: Launch Services. registerSidFiles() registers the bundle (a build run from its
+// folder isn't until something launches it through Launch Services), which puts flipSID
+// in Finder's "Open with" for the types Info.plist declares. claimSidFiles() then makes it
+// the default handler of org.sidmusic.sidtune, the type imported for .sid; setting a file
 // type's handler doesn't prompt the user (the browser and mail defaults do).
 
 #include <flipsid/platform/file_associations.h>
@@ -15,19 +16,32 @@
 
 namespace flipsid::platform {
 
+bool registerSidFiles(std::string& error)
+{
+    CFBundleRef bundle = CFBundleGetMainBundle();
+    if (bundle == nullptr || CFBundleGetIdentifier(bundle) == nullptr) {
+        error = "not running from an app bundle";
+        return false;
+    }
+    OSStatus status = noErr;
+    if (CFURLRef url = CFBundleCopyBundleURL(bundle); url != nullptr) {
+        status = LSRegisterURL(url, true);
+        CFRelease(url);
+    }
+    if (status != noErr) {
+        error = "LSRegisterURL failed with " + std::to_string(status);
+        return false;
+    }
+    return true;
+}
+
 FileAssociation claimSidFiles()
 {
     FileAssociation result;
-    CFBundleRef bundle = CFBundleGetMainBundle();
-    CFStringRef bundleId = bundle != nullptr ? CFBundleGetIdentifier(bundle) : nullptr;
-    if (bundleId == nullptr) {
-        result.error = "not running from an app bundle";
+    if (!registerSidFiles(result.error)) {
         return result;
     }
-    if (CFURLRef url = CFBundleCopyBundleURL(bundle); url != nullptr) {
-        LSRegisterURL(url, true);
-        CFRelease(url);
-    }
+    CFStringRef bundleId = CFBundleGetIdentifier(CFBundleGetMainBundle());
     const OSStatus status =
         LSSetDefaultRoleHandlerForContentType(CFSTR("org.sidmusic.sidtune"), kLSRolesAll, bundleId);
     if (status != noErr) {

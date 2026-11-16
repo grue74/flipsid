@@ -264,24 +264,30 @@ std::optional<Clock::duration> App::untilSettingsSave(Clock::time_point now) con
     return std::max(*settingsSaveAt_ - now, Clock::duration::zero());
 }
 
-void App::claimSidFiles(bool byHand)
+void App::registerSidFiles()
+{
+    std::string error;
+    settings_.sidFilesRegisteredBy = SDL_GetBasePath() != nullptr ? SDL_GetBasePath() : "";
+    settingsChanged();
+    if (platform::registerSidFiles(error)) {
+        logInfo("SID files: flipSID is offered as an opener (the first start from here)");
+    } else {
+        logWarn("SID files: couldn't register flipSID as an opener: %s", error.c_str());
+    }
+}
+
+void App::claimSidFiles()
 {
     const platform::FileAssociation result = platform::claimSidFiles();
-    settings_.sidFilesClaimedBy = SDL_GetBasePath() != nullptr ? SDL_GetBasePath() : "";
-    settingsChanged();
     if (result.claimed) {
-        logInfo("SID files: flipSID opens them now (%s)", byHand ? "Settings" : "the first start");
+        logInfo("SID files: flipSID opens them now (Settings)");
         showTimedNotice("flipSID now opens .sid files.");
     } else if (result.userMustChoose) {
         logInfo("SID files: flipSID is registered for them; the default program is the user's to pick");
-        if (byHand) {
-            showTimedNotice("flipSID is registered for .sid files; pick it as the default in Default Apps.");
-        }
+        showTimedNotice("flipSID is registered for .sid files; pick it as the default in Default Apps.");
     } else {
         logWarn("SID files: couldn't make flipSID open them: %s", result.error.c_str());
-        if (byHand) {
-            showTimedNotice("Couldn't make flipSID open .sid files: " + result.error, timedNoticeTime, true);
-        }
+        showTimedNotice("Couldn't make flipSID open .sid files: " + result.error, timedNoticeTime, true);
     }
 }
 
@@ -413,7 +419,7 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         restoreBundledPlaylistsByHand();
     }
     if (edits.claimSidFiles) {
-        claimSidFiles(true);
+        claimSidFiles();
     }
     if (edits.openDefaultApps && !platform::openDefaultAppsForSid()) {
         showTimedNotice("Couldn't open Windows Settings; look for Default apps there.", timedNoticeTime, true);
