@@ -88,6 +88,15 @@ CommandLine parseCommandLine(int argc, const char* const* argv)
                 return result;
             } else if (arg == "--new-instance") {
                 result.newInstance = true;
+            } else if (optionValue("--settings-dir", arg, argc, argv, i, optionText, result.error)) {
+                if (!result.error.empty()) {
+                    return result;
+                }
+                if (optionText.empty()) {
+                    result.error = "--settings-dir needs a folder";
+                    return result;
+                }
+                result.settingsDir = std::string(optionText);
             } else if (arg == "--subtune" || arg.starts_with("--subtune=")) {
                 std::string_view value;
                 if (arg == "--subtune") {
@@ -181,7 +190,7 @@ CommandLine parseCommandLine(int argc, const char* const* argv)
 
 std::string_view usageText()
 {
-    return "Usage: flipsid [--subtune N] [--new-instance] [file.sid]\n"
+    return "Usage: flipsid [--subtune N] [--new-instance] [--settings-dir DIR] [file.sid]\n"
            "       flipsid --play-seconds S [--output NAME] [--socket N] [--pitch P]\n"
            "               [--subtune N] file.sid\n"
            "       flipsid --version | --help | --self-test\n"
@@ -191,6 +200,10 @@ std::string_view usageText()
            "  --new-instance\n"
            "                a player of its own, even when one already runs with these\n"
            "                settings (otherwise the file goes to the running one)\n"
+           "  --settings-dir DIR\n"
+           "                keep the settings, playlists, window layout and log in DIR\n"
+           "                (made if needed): a second instance with settings of its own,\n"
+           "                or a portable setup\n"
            "  --version     print the version and exit\n"
            "  --self-test   draw the UI in a hidden window, list audio devices, and exit\n"
            "  -h, --help    show this help\n"

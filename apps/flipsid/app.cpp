@@ -240,20 +240,30 @@ std::string App::bundledRomDirectory()
 
 namespace {
 
-std::string prefDir()
+// A settings folder other than the system's: made if needed, with a trailing separator.
+std::string ownPrefDir(std::string result)
 {
+    if (result.back() != '/' && result.back() != '\\') {
+        result += '/';
+    }
+    std::error_code error;
+    std::filesystem::create_directories(
+        std::filesystem::path(std::u8string(result.begin(), result.end())), error);
+    return result;
+}
+
+std::string prefDir(const std::string& settingsDir)
+{
+    // --settings-dir: a second instance with settings of its own (#475), or a portable
+    // setup.
+    if (!settingsDir.empty()) {
+        return ownPrefDir(settingsDir);
+    }
 #ifndef NDEBUG
     // Debug builds: FLIPSID_PREF_DIR=<dir> keeps settings, layout and log there instead,
     // so test runs leave the real ones alone.
     if (const char* dir = SDL_getenv("FLIPSID_PREF_DIR"); dir != nullptr && *dir != '\0') {
-        std::string result(dir);
-        if (result.back() != '/' && result.back() != '\\') {
-            result += '/';
-        }
-        std::error_code error;
-        std::filesystem::create_directories(
-            std::filesystem::path(std::u8string(result.begin(), result.end())), error);
-        return result;
+        return ownPrefDir(dir);
     }
 #endif
     char* path = SDL_GetPrefPath(nullptr, prefApp);
@@ -491,7 +501,7 @@ int App::run(const CommandLine& commandLine)
     started_ = Clock::now();
     interactive_ = true;
     handleQuitSignals();
-    const std::string pref = prefDir();
+    const std::string pref = prefDir(commandLine.settingsDir);
     if (!pref.empty()) {
         log::init(pathFromUtf8(pref) / "logs" / "flipsid.log");
         iniPath_ = pref + "imgui.ini";

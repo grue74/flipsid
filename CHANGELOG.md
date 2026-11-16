@@ -24,7 +24,9 @@ What changed in each flipSID release. The release packages carry this file as
   to the front, instead of starting a second player with its own audio device and SID
   hardware. A launch without a file just brings the window to the front. To run
   several anyway: `flipsid --new-instance`, or Settings ▸ System ▸ "Allow multiple
-  flipSID instances".
+  flipSID instances"; `--settings-dir DIR` gives an instance settings, playlists, layout
+  and log of its own (the instances otherwise share one folder, which the page warns
+  about).
 - **Fixed: the Settings window's shadow lay over its tooltips** where they reached past
   the window's edge.
 - **Fixed: Stop and Next after switching audio devices mid-tune.** When the new device

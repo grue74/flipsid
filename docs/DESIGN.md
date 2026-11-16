@@ -4641,9 +4641,14 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   `FLIPSID_PREF_DIR` is its own instance by its directory. **Opting out** (user request
   2026-11-15): `--new-instance` makes this launch a player of its own, release builds
   too (testing, development); Settings > System > "Allow multiple flipSID instances"
-  (`playback.multipleInstances`, off) does it for every launch, with the tooltip saying
-  the instances share the settings, playlists and layout and the last save wins; it
-  takes effect at the next launch. On macOS, Finder and `open`
+  (`playback.multipleInstances`, off) does it for every launch, from the next one; while
+  it's on, the page warns in the warning colour that the instances share the settings
+  folder (settings, playlists, layout: the last save wins) and points at
+  **`--settings-dir DIR`** (2026-11-16, release builds too; also a portable setup): the
+  settings, playlists, layout and log in that folder, made if needed, which also makes
+  the launch an instance of its own by its directory. (The setting wasn't applied at all
+  at first: the app copies the edited settings field by field, and the field was missing;
+  the user, 2026-11-16.) On macOS, Finder and `open`
   reach the running app through the Apple event anyway (SDL's drop events): a drop that
   never hovered (no `SDL_EVENT_DROP_POSITION`) and brings one file is such an open, and
   plays it the same way; a mouse drop still goes to the playlist. Checked on macOS (a

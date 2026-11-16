@@ -528,15 +528,22 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
     // How flipSID sits in the system, and the maintenance actions (user design 2026-11-16).
     if (beginPage("System")) {
         ImGui::SeparatorText("Instances");
+        wrappedText("Normally a second flipSID launch hands its file to the running one. With "
+                    "this on, every launch is a player of its own (from the next launch; "
+                    "--new-instance does it once).",
+                    contentWidth, dimColor());
         if (ImGui::Checkbox("Allow multiple flipSID instances", &changed.multipleInstances)) {
             any |= changed.multipleInstances != settings.multipleInstances;
         }
-        widgets::setItemTooltip("Normally a second flipSID launch hands its file to the one "
-                              "already running, which plays it. With this on, every launch is a "
-                              "player of its own, with its own audio device and SID hardware; they "
-                              "all share these settings, playlists and window layout, and the last "
-                              "one to save wins. Takes effect at the next launch. The command line's "
-                              "--new-instance does it for one launch.");
+        widgets::setItemTooltip("Each instance opens its own audio device and SID hardware.");
+        if (changed.multipleInstances) {
+            // The instances share one settings folder: worth a warning, not a tooltip.
+            wrappedText("The instances share this settings folder, so settings, playlists and the "
+                        "window layout aren't kept apart: the last instance to save wins. For "
+                        "separate settings, start each instance with its own folder: "
+                        "flipsid --settings-dir <folder>.",
+                        contentWidth, widgets::errorColor());
+        }
 
         ImGui::SeparatorText("SID files");
 #ifdef _WIN32

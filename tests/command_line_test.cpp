@@ -41,6 +41,15 @@ TEST_CASE("command line: --new-instance runs a player of its own (#475)")
     CHECK(parse({"--new-instance"}).error.empty());
 }
 
+TEST_CASE("command line: --settings-dir keeps the settings elsewhere (#475)")
+{
+    CHECK(parse({"tune.sid"}).settingsDir.empty());
+    CHECK(parse({"--settings-dir", "/tmp/one", "tune.sid"}).settingsDir == "/tmp/one");
+    CHECK(parse({"--settings-dir=/tmp/two"}).settingsDir == "/tmp/two");
+    CHECK_FALSE(parse({"--settings-dir"}).error.empty());
+    CHECK_FALSE(parse({"--settings-dir="}).error.empty());
+}
+
 TEST_CASE("command line: a file and a subtune, in any order")
 {
     CommandLine result = parse({"Commando.sid"});

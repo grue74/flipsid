@@ -41,6 +41,7 @@ struct CommandLine {
     int subtune = 0;   // 0 = the tune's start song (or its file name's, "Tune.3.sid")
     std::optional<ScriptedRun> scripted; // --play-seconds and the options that need it
     bool newInstance = false; // --new-instance: a player of its own beside a running one (#475)
+    std::string settingsDir;  // --settings-dir DIR: settings, playlists, layout and log there
     std::string error; // set when the command line is invalid (exit code 2)
 };
 

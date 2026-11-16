@@ -259,10 +259,14 @@ Real SID chips
 Command line
 ------------
 
-  flipsid [--subtune N] [file.sid]
+  flipsid [--subtune N] [--new-instance] [--settings-dir DIR] [file.sid]
   flipsid --version | --help | --self-test
 
-A file name like Commando.3.sid plays subtune 3.
+A file name like Commando.3.sid plays subtune 3. A second flipSID launch
+hands its file to the running one; --new-instance makes it a player of
+its own (Settings > System has the switch for every launch), and
+--settings-dir keeps that instance's settings, playlists, window layout
+and log in a folder of its own.
 
 
 Bugs, ideas and source code

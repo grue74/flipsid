@@ -472,6 +472,10 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
         logInfo("settings: the playlist %s playback", changed.playlistFollowsPlayback ? "follows" : "doesn't follow");
     }
     settings_.playlistFollowsPlayback = changed.playlistFollowsPlayback;
+    if (changed.multipleInstances != settings_.multipleInstances) {
+        logInfo("settings: multiple instances %s (from the next launch)", changed.multipleInstances ? "allowed" : "off");
+    }
+    settings_.multipleInstances = changed.multipleInstances;
     settings_.markCovers = changed.markCovers;
     if (changed.playingFps != settings_.playingFps) {
         logInfo("settings: %u frames a second while playing", changed.playingFps);
