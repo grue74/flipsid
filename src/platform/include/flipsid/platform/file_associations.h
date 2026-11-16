@@ -4,7 +4,7 @@
 // SID files and flipSID (#163, DESIGN §2.2): registerSidFiles() offers flipSID as an
 // opener of .sid files (the system lists it under "Open with"), which the app does once
 // per install; claimSidFiles() makes it the default, which only the user asks for
-// (Settings > Library). The user decided (2026-11-16) that the default stays theirs.
+// (Settings > System). The user decided (2026-11-16) that the default stays theirs.
 //
 //     platform::registerSidFiles();                       // at start, once
 //     platform::FileAssociation result = platform::claimSidFiles(); // the Settings button

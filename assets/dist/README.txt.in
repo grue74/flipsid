@@ -169,7 +169,7 @@ SID files
 
 flipSID registers itself as a program for .sid files the first time it
 runs, so it's in a file's Open With menu; which program opens them by
-default stays your choice. To make it flipSID: Settings > Library >
+default stays your choice. To make it flipSID: Settings > System >
 "Open SID Files with flipSID", or the system's own way:
 
   macOS     Get Info on a .sid, Open with: flipSID, Change All.

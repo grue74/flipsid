@@ -324,7 +324,7 @@ struct Settings {
     // The flipSID (its base path) that last registered as an opener of .sid files (#163):
     // done at the first start, and again when flipSID runs from somewhere else (a new
     // install, a build in another folder). The default stays the user's: Settings >
-    // Library makes flipSID the default on request.
+    // System makes flipSID the default on request.
     std::string sidFilesRegisteredBy;
     // A playlist takes no song (tune and subtune) twice: adding one that's there does
     // nothing for it, and says so (#402).

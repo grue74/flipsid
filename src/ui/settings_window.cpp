@@ -297,26 +297,6 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         }
         widgets::setItemTooltip("%s", checkReleasesTooltip);
 
-        ImGui::SeparatorText("SID files");
-        if (ImGui::Button("Open SID Files with flipSID")) {
-            edits.claimSidFiles = true;
-        }
-#ifdef _WIN32
-        widgets::setItemTooltip("Registers flipSID for .sid, .psid and .rsid files, so it's in a "
-                              "file's Open with menu and opens them when no other program does. "
-                              "Windows leaves the choice of the default program to you: Default "
-                              "Apps opens the page.");
-        ImGui::SameLine();
-        if (ImGui::Button("Default Apps...")) {
-            edits.openDefaultApps = true;
-        }
-        widgets::setItemTooltip("Windows Settings > Default apps, where .sid can be given to flipSID.");
-#else
-        widgets::setItemTooltip("Makes flipSID the program that opens .sid, .psid and .rsid files "
-                              "(a double-click in the file manager). flipSID is listed under a "
-                              "file's Open With already; this makes it the default.");
-#endif
-
         ImGui::SeparatorText("C64 ROMs");
         if (beginTable("roms")) {
             const bool read = status.roms != nullptr && status.roms->directory == settings.romDirectory;
@@ -442,22 +422,6 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                               "Previous), it scrolls so the song is in the middle of the list. Not "
                               "while you're using the list; a few seconds after. Another playlist's "
                               "tab stays in front, and that one scrolls when you come back to it.");
-        if (ImGui::Checkbox("Allow several flipSIDs at once", &changed.multipleInstances)) {
-            any |= changed.multipleInstances != settings.multipleInstances;
-        }
-        widgets::setItemTooltip("Normally a second flipSID launch hands its file to the one "
-                              "already running, which plays it. With this on, every launch is a "
-                              "player of its own, with its own audio device and SID hardware; they "
-                              "all share these settings, playlists and window layout, and the last "
-                              "one to save wins. Takes effect at the next launch. The command line's "
-                              "--new-instance does it for one launch.");
-        if (ImGui::Button("Restore Stock Playlists")) {
-            edits.restorePlaylists = true;
-        }
-        widgets::setItemTooltip("The playlists that come with flipSID (Epic C64 SID Collection, "
-                              "Sound Test SIDs, the ZOO 2026 ones and 10 Years HVSC): one that's "
-                              "gone is made again, and songs taken out of one go back at its end. "
-                              "Songs you added stay, and none are there twice.");
         endPage();
     }
 
@@ -558,6 +522,62 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                        "the devices. 1 to 60 s, default 15 s.");
             ImGui::EndTable();
         }
+        endPage();
+    }
+
+    // How flipSID sits in the system, and the maintenance actions (user design 2026-11-16).
+    if (beginPage("System")) {
+        ImGui::SeparatorText("Instances");
+        if (ImGui::Checkbox("Allow multiple flipSID instances", &changed.multipleInstances)) {
+            any |= changed.multipleInstances != settings.multipleInstances;
+        }
+        widgets::setItemTooltip("Normally a second flipSID launch hands its file to the one "
+                              "already running, which plays it. With this on, every launch is a "
+                              "player of its own, with its own audio device and SID hardware; they "
+                              "all share these settings, playlists and window layout, and the last "
+                              "one to save wins. Takes effect at the next launch. The command line's "
+                              "--new-instance does it for one launch.");
+
+        ImGui::SeparatorText("SID files");
+#ifdef _WIN32
+        wrappedText("flipSID is registered for .sid, .psid and .rsid files, so it's in a file's "
+                    "Open with menu. Windows leaves the default program to you, in Default apps.",
+                    contentWidth, dimColor());
+#else
+        wrappedText("flipSID is listed under a .sid file's Open With already. This makes it the "
+                    "program that opens them.",
+                    contentWidth, dimColor());
+#endif
+        if (ImGui::Button("Open SID Files with flipSID")) {
+            edits.claimSidFiles = true;
+        }
+#ifdef _WIN32
+        widgets::setItemTooltip("Registers flipSID for .sid, .psid and .rsid files, so it's in a "
+                              "file's Open with menu and opens them when no other program does. "
+                              "Windows leaves the choice of the default program to you: Default "
+                              "Apps opens the page.");
+        ImGui::SameLine();
+        if (ImGui::Button("Default Apps...")) {
+            edits.openDefaultApps = true;
+        }
+        widgets::setItemTooltip("Windows Settings > Default apps, where .sid can be given to flipSID.");
+#else
+        widgets::setItemTooltip("Makes flipSID the program that opens .sid, .psid and .rsid files "
+                              "(a double-click in the file manager). flipSID is listed under a "
+                              "file's Open With already; this makes it the default.");
+#endif
+
+        ImGui::SeparatorText("Playlists");
+        wrappedText("The playlists that come with flipSID, back as they came; your own songs in "
+                    "them stay.",
+                    contentWidth, dimColor());
+        if (ImGui::Button("Restore Stock Playlists")) {
+            edits.restorePlaylists = true;
+        }
+        widgets::setItemTooltip("The playlists that come with flipSID (Epic C64 SID Collection, "
+                              "Sound Test SIDs, the ZOO 2026 ones and 10 Years HVSC): one that's "
+                              "gone is made again, and songs taken out of one go back at its end. "
+                              "Songs you added stay, and none are there twice.");
         endPage();
     }
     ImGui::EndTabBar();

@@ -1962,6 +1962,10 @@ void App::runDebugAction()
         mainWindow_.playlistPanel().openEntryMenu(row);
     } else if (action == "settings") {
         commands.openSettings = true;
+    } else if (action.starts_with("settings:")) {
+        // The Settings window on this page ("settings:System").
+        checkSettingsPaths();
+        settingsWindow_.openPage(action.substr(9));
     } else if (action == "about") {
         commands.openAbout = true;
     } else if (action == "hvsc") {
