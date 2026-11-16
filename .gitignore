@@ -1,6 +1,6 @@
-# HVSC collection (local copy, not part of the repo), and what an update of it leaves
-# beside it while it runs or after a cancel (DESIGN §8.1)
-/C64Music/
+# HVSC collection (local copy, not part of the repo; a folder or a symlink to one), and
+# what an update of it leaves beside it while it runs or after a cancel (DESIGN §8.1)
+/C64Music
 /C64Music.download/
 /C64Music.new/
 /C64Music.old*/
