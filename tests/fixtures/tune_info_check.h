@@ -16,8 +16,19 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 
 namespace flipsid::test {
+
+// Our parser drops the trailing spaces a few files pad a header string with, and keeps
+// leading ones (an author's centring, tune_info.cpp); libsidplayfp keeps both.
+inline std::string withoutTrailingSpaces(std::string text)
+{
+    while (!text.empty() && text.back() == ' ') {
+        text.pop_back();
+    }
+    return text;
+}
 
 // libsidplayfp reads what it plays: our parser should agree with it on every field
 // both have, for any header it accepts. Returns whether libsidplayfp accepted it.
@@ -67,9 +78,9 @@ inline bool checkAgainstLibsidplayfp(std::span<const std::uint8_t> file)
         CHECK(info->relocPages == lib.relocPages());
     }
     REQUIRE(lib.numberOfInfoStrings() == 3);
-    CHECK(info->title == library::windows1252ToUtf8(lib.infoString(0)));
-    CHECK(info->author == library::windows1252ToUtf8(lib.infoString(1)));
-    CHECK(info->released == library::windows1252ToUtf8(lib.infoString(2)));
+    CHECK(info->title == withoutTrailingSpaces(library::windows1252ToUtf8(lib.infoString(0))));
+    CHECK(info->author == withoutTrailingSpaces(library::windows1252ToUtf8(lib.infoString(1))));
+    CHECK(info->released == withoutTrailingSpaces(library::windows1252ToUtf8(lib.infoString(2))));
     // With 0 songs in the header, libsidplayfp fixes the count only after it has built
     // its speed table, which then stays at its defaults (VBI).
     const bool noSongs = file[0x0E] == 0 && file[0x0F] == 0;
