@@ -449,10 +449,8 @@ TEST_CASE("Player seeks back and forth, and a newer seek takes over")
     CHECK(player.snapshot().errorCount == 0);
 }
 
-// An engine switch's new session catches up by emulating faster than the ring is
-// consumed: in real time, as a device does. Sanitizer builds emulate slower than real
-// time, so there the sink goes slower still.
-constexpr double switchSinkSpeed = sanitizedBuild ? 0.15 : 1.0;
+// switchSinkSpeed (fixtures/player_fixture.h): the sink's speed where an engine switch
+// has to catch up with playback.
 constexpr std::size_t switchLeadIn = rate / 8;
 
 // How long the player takes to finish a seek, from asking until it's not busy.

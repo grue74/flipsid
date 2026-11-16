@@ -730,7 +730,7 @@ TEST_CASE("Player sends a Sync when an engine switch has crossfaded")
 {
     StreamRig r;
     Player& player = *r.rig.player;
-    RingSink sink(r.rig.output.ring(), sanitizedBuild ? 0.15 : 1.0);
+    RingSink sink(r.rig.output.ring(), switchSinkSpeed);
     const auto data = makeSweepPsid();
     const EngineSettings before = resid();
     EngineSettings after = resid();
@@ -1109,7 +1109,8 @@ TEST_CASE("Player asks for a chip reset when a subtune will play from its start"
 {
     StreamRig r;
     Player& player = *r.rig.player;
-    RingSink sink(r.rig.output.ring(), 4.0);
+    // The switch to the 8580 below catches up with playback: the sink's speed for that.
+    RingSink sink(r.rig.output.ring(), switchSinkSpeed);
     const auto data = makeSweepPsid();
     player.setEngineSettings(resid());
     const auto idle = [&] {

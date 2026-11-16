@@ -145,6 +145,13 @@ inline std::vector<float> referenceRender(std::span<const std::uint8_t> data,
     return out;
 }
 
+// The sink's speed for a test with a live engine switch (#234, #464): the switch's new
+// session catches up by emulating faster than the ring is consumed. In real time, as a
+// device does, in an optimised build; a debug build's engines run at about real time, so
+// the catch-up was marginal there and failed under load (and always on an i9 laptop);
+// sanitizer builds emulate slower than real time still.
+inline constexpr double switchSinkSpeed = sanitizedBuild ? 0.15 : debugBuild ? 0.5 : 1.0;
+
 // Polls the player's snapshot until the condition holds.
 inline bool waitForSnapshot(Player& player, const std::function<bool(const PlayerSnapshot&)>& condition,
                             std::chrono::milliseconds timeout = std::chrono::seconds(10))

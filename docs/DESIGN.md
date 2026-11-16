@@ -629,6 +629,16 @@ raised a little.
     real time). CI doesn't set it yet (Open questions).
   - The HVSC library test's time targets (§3, "Library as built") only warn: under load
     they failed once (a Docker warm start of 0.36 s against 0.3 s).
+  - **Engine-switch tests and the sink's speed** (#234, #464, 2026-11-16): a live engine
+    switch recreates the session up to the heard position, so its new session has to
+    emulate faster than the ring is consumed. The test sink (`RingSink`) drains at a
+    chosen multiple of real time; the switch tests use `switchSinkSpeed`
+    (fixtures/player_fixture.h): 1.0 in an optimised build (as a device), 0.5 in a debug
+    build, whose engines run at about real time (the catch-up was marginal: 1 run in 3
+    under load, and the chip-reset test every time on an i9 laptop's debug build, where it
+    had a 4× sink), 0.15 under sanitizers. Reproduced with 16 busy loops on the 8-core M2
+    (2 of 2 runs failed), 0 of 12 after. Under that load a plain 10 s load wait elsewhere
+    can still time out: that's the load, not the player.
   - 365 test cases plus 10 HVSC ones (2026-09-28; M1 had 165 + 2). At M1, Release ctest
     took ~15–20 s and Debug ~45–70 s (Mac mini M2 and Linux Docker), mostly player tests
     that wait in real time; not re-measured since.
