@@ -8527,6 +8527,10 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
 - **Export to WAV/FLAC** (#180): render tunes or whole playlists to files.
 - **Export to compressed formats** (#252): MP3, AAC, ALAC, AIFF or others, the formats
   TBD. Each encoder is weighed for licence and size (AAC has no free encoder on Linux).
+  The cheap route to weigh first (#481, 2026-11-17): MP3 and Ogg through an **external
+  ffmpeg** found on PATH or set in Settings, piping our PCM to it or converting the
+  finished FLAC; the formats show only when ffmpeg is found, and nothing is added to the
+  binary. Seen in another player; the user wants it considered.
 - **HVSC download and update** (#181, §8.1): decided 2026-10-11 and built by 2026-10-12
   on macOS: download, unpack, check, install, the first-start dialog, the HVSC window
   and the weekly release check. The UI's details are **[PROPOSED]**; Linux and Windows
