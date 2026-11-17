@@ -36,14 +36,13 @@ SidConfig makeSidConfig(const EngineSettings& settings, sidbuilder* builder);
 double cpuClockHz(ClockMode clock);
 
 // How many emulated CPU cycles one output sample stands for, exactly, with these settings
-// at the given clock (Pal or Ntsc) and sample rate. It's not simply the clock over the
-// rate: the engines step through cycles in fixed point, reSID in 1/65536ths and reSIDfp in
-// 1/1024ths, rounded (reSIDfp's two-pass resampler, the Resample default, even twice), and
-// Lankila's resid-fp in floats.
-// At 48 kHz reSIDfp Resample makes about 48011 samples per emulated second, so two
-// engines' sample counts drift apart by 0.022 % (13 ms a minute), and the player lines up
-// sessions by emulated time with this. Mirrors libresidfp 1.2.2's, reSID's and resid-fp
-// 0.1.1's arithmetic (tested against the engines in engines_render_test.cpp).
+// at the given clock (Pal or Ntsc) and sample rate. It's not always the clock over the
+// rate: the engines step through cycles in fixed point, reSID in 1/65536ths rounded,
+// Lankila's resid-fp in floats; reSIDfp's was 1/1024ths truncated (twice for Resample)
+// until #440 patched it to 30 bits, and is the quotient to within 0.001 ppm. The player
+// lines up sessions by emulated time with this, so switching engines doesn't jump.
+// Mirrors libresidfp's (patched), reSID's and resid-fp 0.1.1's arithmetic (tested against
+// the engines in engines_render_test.cpp).
 double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uint32_t sampleRate);
 
 // Call after every successful sidplayfp::load() or config(): both recreate the chips,

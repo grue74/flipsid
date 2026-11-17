@@ -131,20 +131,15 @@ double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uin
         // the average step is the float quotient itself.
         return static_cast<float>(static_cast<float>(cpu) / static_cast<float>(rate));
     case Engine::ReSidFp:
-        break;
+        // libresidfp's resamplers keep the step in 30 fraction bits, rounded (our patch in
+        // lib/cmake/libresidfp, #440; 1.2.2's own 10 truncated bits made it 218 ppm short
+        // at 48 kHz), for one pass (Interpolate) or two through an intermediate rate
+        // (Resample): both within 0.001 ppm of the quotient, so the quotient it is. The
+        // roundings of the two passes cancel in the sample count over any run longer than
+        // a second.
+        return cpu / rate;
     }
-    if (settings.sound.sampling == Sampling::Interpolate) {
-        // ZeroOrderResampler: 10 fraction bits, truncated.
-        return std::floor(cpu / rate * 1024.0) / 1024.0;
-    }
-    // TwoPassSincResampler::create(): through an intermediate rate, each pass a
-    // SincResampler with its own truncated 10-bit step.
-    const double halfFreq = rate > 44000.0 ? 20000.0 : rate * 0.45;
-    const double intermediate =
-        2.0 * halfFreq + std::sqrt(2.0 * halfFreq * cpu * (rate - 2.0 * halfFreq) / rate);
-    const double first = static_cast<int>(cpu / intermediate * 1024.0);
-    const double second = static_cast<int>(intermediate / rate * 1024.0);
-    return first * second / (1024.0 * 1024.0);
+    return cpu / rate;
 }
 
 void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings& settings)

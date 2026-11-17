@@ -23,6 +23,7 @@ add_executable(flipsid_tests
     engines_lankila_test.cpp
     engines_render_test.cpp
     engines_resid_rand_test.cpp
+    engines_sample_rate_test.cpp
     engines_sid_sound_test.cpp
     engines_write_tee_test.cpp
     library_buglist_test.cpp

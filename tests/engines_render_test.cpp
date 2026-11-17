@@ -184,9 +184,12 @@ TEST_CASE("cyclesPerSample says how the engines step through emulated time")
             MESSAGE(name << ": " << measured << " cycles per sample, computed " << computed
                          << ", clock / rate " << nominal);
             CHECK(measured == doctest::Approx(computed).epsilon(5e-6));
-            if (variant.engine == Engine::ReSidFp && variant.sampling == Sampling::Resample) {
-                // The two-pass resampler's rounding: 0.022 % off at 48 kHz.
-                CHECK(std::abs(computed / nominal - 1.0) > 1e-4);
+            if (variant.engine == Engine::ReSidFp) {
+                // Patched libresidfp (#440): the step is the quotient. Unpatched 1.2.2's
+                // two-pass resampler was 0.022 % off at 48 kHz, Interpolate 0.003 %.
+                // (computed goes through the float rates libsidplayfp hands the chips.)
+                CHECK(computed == doctest::Approx(nominal).epsilon(1e-6));
+                CHECK(measured == doctest::Approx(nominal).epsilon(5e-6));
             }
         }
     }

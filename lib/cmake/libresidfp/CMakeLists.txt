@@ -12,6 +12,24 @@
 # engine's own src/ stays private: its SID.h, Filter.h, Voice.h... would collide with
 # classic reSID's sid.h, filter.h, voice.h on case-insensitive file systems.
 #
+# One bug is patched (#440, DESIGN §2.4), the way lib/cmake/residfp-2011 does it: at
+# configure time src/ is copied into the build tree (patched/), the copies are patched,
+# and the library is built from them; every patch must match exactly as often as expected
+# or configuring stops, so a new pin that changes the code is noticed. The clone stays
+# untouched. Quoted includes find a header beside the including file first, so the whole
+# tree is copied, not only the four files: a patched header and the clone's own would
+# otherwise both be compiled in.
+# - The resamplers' rate ratio. SincResampler and ZeroOrderResampler keep the cycles per
+#   output sample as int(clock / rate * 1024): a 10-bit fraction, truncated, and Resample
+#   takes two passes of it (clock to about 120 kHz, then to the output rate), each
+#   truncated. The chip gets too few cycles per sample and plays flat and slow: -218 ppm
+#   (-0.377 cents) at 48 kHz, -478 ppm (-0.827 cents) at 96 kHz, -30 ppm with Interpolate;
+#   measured with the pitch test tune, and the arithmetic reproduces every figure (#440).
+#   Patched to a 30-bit fraction in int64_t, rounded, which leaves under 0.001 ppm; the
+#   FIR lookup still takes the top 10 bits, so the filter tables and the sound are the
+#   same. reSID (16 bits, rounded) and resid-fp 2011 (a float) never had this.
+#   State.h's saved offsets widen with it.
+#
 # Size (Release, AppleClang 17, arm64): about 60 KB of code and constants per
 # architecture before dead-stripping.
 
@@ -83,7 +101,83 @@ set(residfpSources
     src/version.cc
     src/residfp/residfp.cpp
 )
-list(TRANSFORM residfpSources PREPEND "${residfpDir}/")
+
+# The copy in the build tree: every header and source under src/ (the sources above are
+# compiled from it; the headers are what they include). CONFIGURE_DEPENDS: a pin bump
+# reconfigures, and the patches are checked against the new sources.
+file(GLOB_RECURSE residfpTreeFiles RELATIVE "${residfpDir}" CONFIGURE_DEPENDS
+    "${residfpDir}/src/*.h" "${residfpDir}/src/*.cpp" "${residfpDir}/src/*.cc")
+list(FILTER residfpTreeFiles EXCLUDE REGEX "^src/test/|^src/resample/test\\.cpp$")
+
+# flipsid_residfp_patch(<file> <count> <before> <after>): replaces before with after in
+# the variable residfp_<file>, which must hold it exactly count times.
+function(flipsid_residfp_patch file count before after)
+    set(text "${residfp_${file}}")
+    string(LENGTH "${text}" length)
+    string(REPLACE "${before}" "" without "${text}")
+    string(LENGTH "${without}" lengthWithout)
+    string(LENGTH "${before}" beforeLength)
+    math(EXPR found "(${length} - ${lengthWithout}) / ${beforeLength}")
+    if(NOT found EQUAL count)
+        message(FATAL_ERROR
+            "libresidfp: expected ${count} of\n${before}\nin ${file}, found ${found}. "
+            "The pinned sources changed; update the patches in "
+            "lib/cmake/libresidfp/CMakeLists.txt.")
+    endif()
+    string(REPLACE "${before}" "${after}" text "${text}")
+    set(residfp_${file} "${text}" PARENT_SCOPE)
+endfunction()
+
+# Writes content to path unless it's there already, so reconfiguring doesn't rebuild.
+function(flipsid_residfp_write path content)
+    if(EXISTS "${path}")
+        file(READ "${path}" old)
+        if(old STREQUAL content)
+            return()
+        endif()
+    endif()
+    file(WRITE "${path}" "${content}")
+endfunction()
+
+# Read with LF line ends: the clone has no .gitattributes, so Git for Windows may check
+# it out with CRLF, and the patches match LF text.
+foreach(file IN LISTS residfpTreeFiles)
+    file(READ "${residfpDir}/${file}" residfp_${file})
+    string(REPLACE "\r\n" "\n" residfp_${file} "${residfp_${file}}")
+endforeach()
+
+set(mark "// flipSID (lib/cmake/libresidfp): ")
+
+# The rate ratio (see the top). 2^30 = 1073741824: a 30-bit fraction in int64_t, rounded.
+# The resamplers' phase arithmetic keeps its 10-bit sub-cycle for the FIR table
+# (SincResampler) and the linear interpolation (ZeroOrderResampler) from the top bits.
+flipsid_residfp_patch(src/resample/SincResampler.h 1
+    "    const int cyclesPerSample;\n\n    int sampleOffset = 0;\n"
+    "    ${mark}a 30-bit fraction, rounded (was 10 bits, truncated: -218 ppm at 48 kHz).\n    const int64_t cyclesPerSample;\n\n    int64_t sampleOffset = 0;\n")
+flipsid_residfp_patch(src/resample/SincResampler.cpp 1
+    "    cyclesPerSample(static_cast<int>(clockFrequency / samplingFrequency * 1024.))\n"
+    "    cyclesPerSample(static_cast<int64_t>(clockFrequency / samplingFrequency * 1073741824. + 0.5))\n")
+flipsid_residfp_patch(src/resample/SincResampler.cpp 1
+    "    if (sampleOffset < 1024)\n    {\n        outputValue = fir(sampleOffset);\n        ready = true;\n        sampleOffset += cyclesPerSample;\n    }\n\n    sampleOffset -= 1024;\n"
+    "    if (sampleOffset < 1073741824)\n    {\n        outputValue = fir(static_cast<int>(sampleOffset >> 20));\n        ready = true;\n        sampleOffset += cyclesPerSample;\n    }\n\n    sampleOffset -= 1073741824;\n")
+flipsid_residfp_patch(src/resample/ZeroOrderResampler.h 1
+    "    const int cyclesPerSample;\n\n    int sampleOffset;\n"
+    "    ${mark}a 30-bit fraction, rounded (was 10 bits, truncated: -30 ppm at 48 kHz).\n    const int64_t cyclesPerSample;\n\n    int64_t sampleOffset;\n")
+flipsid_residfp_patch(src/resample/ZeroOrderResampler.h 1
+    "        cyclesPerSample(static_cast<int>(clockFrequency / samplingFrequency * 1024.)),\n"
+    "        cyclesPerSample(static_cast<int64_t>(clockFrequency / samplingFrequency * 1073741824. + 0.5)),\n")
+flipsid_residfp_patch(src/resample/ZeroOrderResampler.h 1
+    "        if (sampleOffset < 1024)\n        {\n            outputValue = cachedSample + (sampleOffset * (sample - cachedSample) >> 10);\n            ready = true;\n            sampleOffset += cyclesPerSample;\n        }\n\n        sampleOffset -= 1024;\n"
+    "        if (sampleOffset < 1073741824)\n        {\n            outputValue = cachedSample + static_cast<int32_t>((sampleOffset >> 20) * (sample - cachedSample) >> 10);\n            ready = true;\n            sampleOffset += cyclesPerSample;\n        }\n\n        sampleOffset -= 1073741824;\n")
+flipsid_residfp_patch(src/State.h 1 "    int zor_sampleOffset;\n" "    int64_t zor_sampleOffset;\n")
+flipsid_residfp_patch(src/State.h 1 "    int tp_sampleOffset[2];\n" "    int64_t tp_sampleOffset[2];\n")
+
+set(residfpPatched "${CMAKE_CURRENT_BINARY_DIR}/patched")
+foreach(file IN LISTS residfpTreeFiles)
+    flipsid_residfp_write("${residfpPatched}/${file}" "${residfp_${file}}")
+endforeach()
+
+list(TRANSFORM residfpSources PREPEND "${residfpPatched}/")
 
 add_library(ext_residfp STATIC ${residfpSources})
 add_library(ext::residfp ALIAS ext_residfp)
@@ -99,10 +193,11 @@ set_target_properties(ext_residfp PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-# generated/src first: siddefs-fp.h and residfp/sidversion.h exist only there.
+# generated/src first: siddefs-fp.h and residfp/sidversion.h exist only there. Then the
+# patched tree, never the clone's src/.
 target_include_directories(ext_residfp PRIVATE
     "${residfpGenerated}/src"
-    "${residfpDir}/src"
+    "${residfpPatched}/src"
 )
 
 # Users see the installed layout (<residfp/residfp.h>, residfp_defs.h, sidversion.h)
@@ -128,7 +223,7 @@ function(flipsid_residfp_forward header forwardTo)
         CONTENT "${residfpForwardTemplate}" @ONLY)
 endfunction()
 foreach(header residfp.h residfp_defs.h)
-    flipsid_residfp_forward(${header} "${residfpDir}/src/residfp/${header}")
+    flipsid_residfp_forward(${header} "${residfpPatched}/src/residfp/${header}")
 endforeach()
 flipsid_residfp_forward(sidversion.h "${residfpGenerated}/src/residfp/sidversion.h")
 target_include_directories(ext_residfp SYSTEM INTERFACE "${residfpInclude}")
@@ -140,7 +235,7 @@ add_library(ext_residfp_internal INTERFACE)
 add_library(ext::residfp_internal ALIAS ext_residfp_internal)
 target_include_directories(ext_residfp_internal SYSTEM INTERFACE
     "${residfpGenerated}/src"
-    "${residfpDir}/src"
+    "${residfpPatched}/src"
 )
 target_compile_features(ext_residfp_internal INTERFACE cxx_std_20)
 target_link_libraries(ext_residfp_internal INTERFACE ext::residfp)

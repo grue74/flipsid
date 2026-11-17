@@ -5,6 +5,12 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **reSIDfp plays in tune.** Its resampler kept the C64-cycles-per-sample ratio as a
+  truncated 1/1024 fraction, so the emulation ran 0.02 % (48 kHz) to 0.05 % (96 kHz)
+  flat and slow: 0.2 to 0.4 s late over a 15-minute tune, and a steady pitch offset of
+  0.4 to 0.8 cents against the other engines and real hardware. Inaudible on its own,
+  but it showed in every A/B comparison. Fixed in our build of libresidfp (a 30-bit
+  fraction); reSID and Lankila were exact already.
 - **Volume as a bar, 0–100 %.** The top bar's and the Output tab's volume is a bar like
   the seek bar: click where you want it, drag, or roll the wheel in 5 % steps; no knob to
   catch and no decibels anywhere (the tooltip says the percent). A tester

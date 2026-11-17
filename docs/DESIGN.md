@@ -1191,11 +1191,18 @@ Plan and status:
   defines `NDEBUG` for libsidplayfp in every build type). It wrapped 1,484 times in 20 s of
   Jammer's Boileroom_2SID, measured with reSID still at VICE's ×1.5/×2.5 gain.
   **[PROPOSED]**
-- **Frames per emulated second differ.** At 48 kHz: reSIDfp resample 48010.5, reSIDfp
-  interpolate 48001.5, reSID 48000.0. libresidfp truncates cycles per sample to 1/1024 in
-  each resampler pass, so its pitch is also off by −0.025 % (48 kHz) to −0.049 % (96 kHz).
-  Lined up by frame count, an A/B switch jumped by 0.022 % of the position (~39 ms at
-  3 min), so the player lines switches up by emulated time (`cyclesPerSample()`, §3).
+- **Frames per emulated second differed** until #440 (fixed 2026-11-17). At 48 kHz:
+  reSIDfp resample 48010.5, reSIDfp interpolate 48001.5, reSID 48000.0. libresidfp
+  truncated cycles per sample to 1/1024 in each resampler pass, so its pitch was off by
+  −0.022 % (48 kHz) to −0.048 % (96 kHz), −0.377 and −0.827 cents. Lined up by frame
+  count, an A/B switch jumped by 0.022 % of the position (~39 ms at 3 min), so the
+  player lines switches up by emulated time (`cyclesPerSample()`, §3), which stays right
+  anyway. `lib/cmake/libresidfp` now patches the ratio to a rounded 30-bit fraction
+  (int64_t), the way `lib/cmake/residfp-2011` patches resid-fp: every engine makes the
+  device's count of samples to within the resampler's start-up (test
+  `engines_sample_rate_test.cpp`, all engines, PAL and NTSC, 44.1 to 192 kHz), and the
+  pitch tune reads +0.001 cents on reSIDfp like on reSID and Lankila. To report upstream
+  (the fix is still needed in libresidfp 1.3.0).
 - **Speeds** (Commando, 6581, 48 kHz, times real time, 2026-09; session setup with the
   filter tables already built). reSID with `filter8580new.cc` (2026-09-27), `filter.cc`'s
   in brackets; the setup times are `filter.cc`'s:
@@ -8204,9 +8211,11 @@ and the tune list are **[PROPOSED]**.
   - **Found with them (#440)**: reSIDfp plays flat and slow: −0.35 cents at 44.1 kHz,
     −0.38 at 48 kHz, −0.83 at 96 kHz (−0.05 with Interpolate), the same ratio in tempo
     (+218 ppm on the click tune and on Monty on the Run against reSID). Its resampler
-    truncates `clock / rate × 1024` to an integer (`SincResampler.cpp:191`). Inaudible,
-    but it will show in the comparisons; whether it also moves the HardSID's tempo is
-    not measured.
+    truncated `clock / rate × 1024` to an integer (`SincResampler.cpp:191`); the
+    arithmetic reproduces each figure (two truncated passes for Resample, one for
+    Interpolate). Inaudible, but it showed in the comparisons. Fixed 2026-11-17 by a
+    patch in `lib/cmake/libresidfp` (§2.4); whether the HardSID's tempo followed it was
+    never measured, and no longer matters.
 - **What the 4U's 1 MHz chips may still change** despite the pitch correction
   (reasoning, not measured):
   - Low bass notes: the rescaled 16-bit frequency is coarsest there, so the pitch error
