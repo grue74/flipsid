@@ -146,9 +146,11 @@ namespace {
 // not exactly: commit() tells the shown, rounded value from an edit.
 constexpr LankilaField<Lankila6581> fields6581[] = {
     {"##attenuation", "Attenuation", "DistortionRate", "",
-     "Scales the filter's high-pass stage on every cycle. Lower values lower the cutoff of "
-     "every filter mode (by the square root: 0.5 gives 0.71x, shown under Cutoff) and "
-     "sharpen the resonance. resid-fp's resonance was hand-fitted for 0.5 (6 dB down).",
+     "Scales the filter loop's feedback on every cycle. It moves the cutoff of every filter "
+     "mode by its square root (0.5 plays at 0.71x the fitted curve, shown under Cutoff) and "
+     "the resonance's Q by the inverse (0.71 at 0.5, 0.5 at 1), so 1 brings the cutoff to "
+     "the fitted curve but halves the resonance; it isn't \"as measured\". The presets and "
+     "their resonance were tuned at 0.5.",
      "%.2f", &Lankila6581::attenuation, lankilaRanges6581.attenuation},
     {"##distortion", "Distortion point", "DistortionPoint", "",
      "Above this level the 6581's output (every voice, after the volume) rises only half as "

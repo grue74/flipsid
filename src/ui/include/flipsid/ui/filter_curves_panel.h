@@ -44,4 +44,8 @@ private:
 // was fitted to, where those exist. No input: the panel scrolls over it.
 void drawLankilaCutoffGraph(const Profile& profile, float height);
 
+// A small "?" button; clicked, a popup explains the three curves and the attenuation's
+// part in them (#408). Beside the graph in the Engine panel and in the panel's toolbar.
+void drawFilterCurvesHelp();
+
 } // namespace flipsid::ui

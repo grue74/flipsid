@@ -1685,8 +1685,8 @@ every preset fits, and the tests render every corner finite and audible):
   0.76–0.82 × Grue's at FC 256–768, 0.95–1.19 × at FC 1000–1400 and 0.87–0.97 × at FC
   1600–1800; at FC 256–512 the 1.45 MΩ base resistance keeps it near 0.71–0.76 × even at
   full scale. This is the sound the user and Grue approved, so the engine stays as it is;
-  the read-out shows what plays, and the #248 graphs have to tell the two apart. Whether to
-  offer a corrected fit is in #245. Grue (2026-10-25) heard the difference and expects a
+  the read-out shows what plays, and the #248 graphs tell the two apart, with the "?"
+  help of #408 (§5.7) explaining it. Whether to offer a corrected fit is in #245. Grue (2026-10-25) heard the difference and expects a
   measured chip's preset to match its measurement: a variant that does, to A/B before
   deciding the default, is #410. The Engine panel's Advanced section says its values are
   experimental (user decision 2026-10-25). Scripts and data: the session scratchpad, not in the
@@ -5143,9 +5143,15 @@ first, switchable overlays, only comparable curves together.
   with, √2 higher at attenuation 0.5, §2.4) and **Measured chip** (the chip the preset
   was fitted to, when it was measured: 20 of the 22 community 6581 presets, all but
   Enigma's two, and both 8580 ones). Grue found "Fitted / Plays" hard to read and asked
-  whether attenuation 1 would match the measured curve (2026-10-25): clearer names, a
-  help popup and Attenuation's tooltip (it moves the cutoff by √attenuation and the Q
-  by 1/√attenuation, so 1 isn't simply "as measured") are #408. The
+  whether attenuation 1 would match the measured curve (2026-10-25), so (#408, built
+  2026-11-17) the legend says **Plays (quiet signals)**, **Fitted to the chip** and
+  **Measured chip** in both graphs, each with a one-line tooltip on its legend entry; a
+  **?** beside the Filter curves… button and on the panel's profile line opens a popup
+  that names the three curves and says why Plays runs below Fitted (the loop's
+  √attenuation, 0.71× at 0.5, louder signals raising it; the sound the presets were
+  approved with) and that attenuation 1 meets the fitted curve but halves the Q (0.71 at
+  0.5, 0.5 at 1), so it isn't "as measured": a 1:1 match needs its own fit (#245).
+  Attenuation's own tooltip says the same in short. The
   axes are locked, so the wheel scrolls the panel; hovering shows each curve's cutoff at
   the FC under the mouse. Under it, for every engine, a **Filter curves…** button opens
   the panel.

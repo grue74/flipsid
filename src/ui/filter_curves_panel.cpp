@@ -192,7 +192,77 @@ bool shown(const char* label)
     return item == nullptr || item->Show;
 }
 
+// The profile's curves, named for what they are (#408: "Fitted / Plays" didn't read).
+// Legend entries are ImPlot item ids, so the same string goes everywhere.
+constexpr const char* playsLabel = "Plays (quiet signals)";
+constexpr const char* fittedLabel = "Fitted to the chip";
+constexpr const char* measuredChipLabel = "Measured chip";
+
+// One line on a curve when its legend entry is hovered; the help popup has the whole story.
+void legendTooltips(bool is6581, bool withFitted)
+{
+    const char* text = nullptr;
+    if (ImPlot::IsLegendEntryHovered(playsLabel)) {
+        text = "Where the engine cuts off with these values, for quiet signals: louder ones "
+               "through the 6581's filter raise it. The read-out under Cutoff says the same.";
+    } else if (is6581 && withFitted && ImPlot::IsLegendEntryHovered(fittedLabel)) {
+        text = "The curve these values draw through the plain formula the community fitted the "
+               "presets to the measured chips with. The engine plays about 0.71 times it at "
+               "attenuation 0.5 (the square root of the attenuation).";
+    } else if (ImPlot::IsLegendEntryHovered(measuredChipLabel)) {
+        text = "The real chip this preset was fitted to, as measured in 2008-2009; the "
+               "Fitted curve follows it.";
+    }
+    if (text != nullptr && widgets::beginTooltip()) {
+        ImGui::TextUnformatted(text);
+        widgets::endTooltip();
+    }
+}
+
 } // namespace
+
+void drawFilterCurvesHelp()
+{
+    if (ImGui::SmallButton("?")) {
+        ImGui::OpenPopup("##filterCurvesHelp");
+    }
+    itemTooltip("What the curves mean, and why Plays runs below Fitted.");
+    if (ImGui::BeginPopup("##filterCurvesHelp")) {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+        ImGui::TextUnformatted("The curves");
+        ImGui::Separator();
+        ImGui::Bullet();
+        ImGui::TextUnformatted(
+            "Plays (quiet signals): where the engine's filter cuts off at each FC with the "
+            "profile's values, for quiet signals. This is what you hear. On the 6581, louder "
+            "signals through the filter raise the cutoff, as on the real chip.");
+        ImGui::Bullet();
+        ImGui::TextUnformatted(
+            "Fitted to the chip (6581): the same values through the plain formula the "
+            "community fitted the presets to the measured chips with, 1 / (2 pi R C). It "
+            "follows the measured chip; the engine doesn't play it as such.");
+        ImGui::Bullet();
+        ImGui::TextUnformatted(
+            "Measured chip: the real chip the preset was fitted to, measured in 2008-2009 "
+            "for resid-fp.");
+        ImGui::Spacing();
+        ImGui::TextUnformatted("Why Plays runs below Fitted");
+        ImGui::Separator();
+        ImGui::TextUnformatted(
+            "The 6581 filter loop scales its feedback by the Attenuation value, which moves "
+            "the cutoff by its square root: at the presets' 0.5 the engine cuts at about 0.71 "
+            "times the fitted curve for quiet signals, and loud passages bring the middle FC "
+            "range close to the chip's. The presets were fitted without that factor. This is "
+            "the sound the presets were approved with, so it stays as it is.");
+        ImGui::Spacing();
+        ImGui::TextUnformatted(
+            "Attenuation 1 makes Plays meet Fitted, but it also halves the resonance's Q "
+            "(0.71 at 0.5, 0.5 at 1), so it isn't simply \"as measured\": a preset that "
+            "matches its chip 1:1 needs a fit of its own.");
+        ImGui::PopTextWrapPos();
+        ImGui::EndPopup();
+    }
+}
 
 void drawLankilaCutoffGraph(const Profile& profile, float height)
 {
@@ -219,24 +289,26 @@ void drawLankilaCutoffGraph(const Profile& profile, float height)
     const double fc = std::clamp(std::round(ImPlot::GetPlotMousePos().x), 0.0, 2047.0);
     const auto fcIndex = static_cast<unsigned>(fc);
     if (chip != nullptr) {
-        plotMeasured("Measured chip", *chip, ImPlotSpec(ImPlotProp_LineColor, ImGui::GetColorU32(chipColor()),
-                                                         ImPlotProp_LineWeight, 1.5f));
+        plotMeasured(measuredChipLabel, *chip, ImPlotSpec(ImPlotProp_LineColor, ImGui::GetColorU32(chipColor()),
+                                                          ImPlotProp_LineWeight, 1.5f));
         if (const auto hz = measuredHzAt(chip->points, fc)) {
-            lines.push_back({"Measured chip", *hz});
+            lines.push_back({measuredChipLabel, *hz});
         }
     }
     if (is6581) {
-        plotCurve("Fitted", fittedCurve(settings->mos6581),
+        plotCurve(fittedLabel, fittedCurve(settings->mos6581),
                   ImPlotSpec(ImPlotProp_LineColor, ImGui::GetColorU32(withAlpha(profileColor(), 0.45f)),
                              ImPlotProp_LineWeight, 1.5f));
-        lines.push_back({"Fitted", lankilaFittedCutoffHz(settings->mos6581, fcIndex)});
+        lines.push_back({fittedLabel, lankilaFittedCutoffHz(settings->mos6581, fcIndex)});
     }
-    plotCurve("Plays", played,
+    plotCurve(playsLabel, played,
               ImPlotSpec(ImPlotProp_LineColor, ImGui::GetColorU32(profileColor()),
                          ImPlotProp_LineWeight, 2.5f));
-    lines.push_back({"Plays", is6581 ? lankilaCutoffHz(settings->mos6581, fcIndex)
-                                     : lankilaCutoffHz(settings->mos8580, fcIndex)});
-    if (ImPlot::IsPlotHovered()) {
+    lines.push_back({playsLabel, is6581 ? lankilaCutoffHz(settings->mos6581, fcIndex)
+                                        : lankilaCutoffHz(settings->mos8580, fcIndex)});
+    legendTooltips(is6581, true);
+    if (ImPlot::IsPlotHovered() && !ImPlot::IsLegendEntryHovered(playsLabel) &&
+        !ImPlot::IsLegendEntryHovered(fittedLabel) && !ImPlot::IsLegendEntryHovered(measuredChipLabel)) {
         cutoffTooltip(fc, lines);
     }
     ImPlot::EndPlot();
@@ -290,8 +362,9 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
             ImGui::SameLine();
             ImGui::Checkbox("Fitted", &showFitted_);
             itemTooltip("The profile's values through the plain formula the presets were fitted "
-                        "to the chips with. The engine plays sqrt(attenuation) times this "
-                        "(about 0.71 times at the presets' 0.5) for quiet signals.",
+                        "to the chips with (\"Fitted to the chip\" in the legend). The engine "
+                        "plays sqrt(attenuation) times this (about 0.71 times at the presets' "
+                        "0.5) for quiet signals; the ? explains.",
                         "1 / (2 pi x 470 pF x R), without the attenuation.");
             ImGui::SameLine();
             ImGui::Checkbox("Styles", &showStyles_);
@@ -305,6 +378,9 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
                     "behind the rest: one legend entry for all of them.");
     }
 
+    // The profile line, with the help beside it (the toolbar above fills the width).
+    drawFilterCurvesHelp();
+    ImGui::SameLine();
     if (profile == nullptr) {
         textDim("No profile to show.");
     } else if (lankila == nullptr) {
@@ -341,9 +417,9 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
         const ImPlotSpec chipSpec(ImPlotProp_LineColor, ImGui::GetColorU32(chipColor()),
                                   ImPlotProp_LineWeight, 2.0f);
         if (profileCurves) {
-            ImPlot::PlotDummy("Plays", playsSpec);
+            ImPlot::PlotDummy(playsLabel, playsSpec);
             if (is6581 && showFitted_) {
-                ImPlot::PlotDummy("Fitted", fittedSpec);
+                ImPlot::PlotDummy(fittedLabel, fittedSpec);
             }
         }
 
@@ -412,16 +488,17 @@ void FilterCurvesPanel::draw(bool* open, const Profile* profile)
         }
         if (profileCurves) {
             if (is6581 && showFitted_) {
-                plotCurve("Fitted", fittedCurve(lankila->mos6581), fittedSpec);
-                if (shown("Fitted")) {
-                    lines.push_back({"Fitted", lankilaFittedCutoffHz(lankila->mos6581, fcIndex)});
+                plotCurve(fittedLabel, fittedCurve(lankila->mos6581), fittedSpec);
+                if (shown(fittedLabel)) {
+                    lines.push_back({fittedLabel, lankilaFittedCutoffHz(lankila->mos6581, fcIndex)});
                 }
             }
-            plotCurve("Plays", playedCurve(*lankila, model_), playsSpec);
-            if (shown("Plays")) {
-                lines.push_back({"Plays", is6581 ? lankilaCutoffHz(lankila->mos6581, fcIndex)
-                                                 : lankilaCutoffHz(lankila->mos8580, fcIndex)});
+            plotCurve(playsLabel, playedCurve(*lankila, model_), playsSpec);
+            if (shown(playsLabel)) {
+                lines.push_back({playsLabel, is6581 ? lankilaCutoffHz(lankila->mos6581, fcIndex)
+                                                    : lankilaCutoffHz(lankila->mos8580, fcIndex)});
             }
+            legendTooltips(is6581, showFitted_);
             // The response graph's FC, which can be dragged here too.
             if (ImPlot::DragLineX(0, &fc_, withAlpha(markerColor(), 0.8f),
                                   1.5f)) {

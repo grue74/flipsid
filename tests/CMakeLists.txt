@@ -45,6 +45,7 @@ add_executable(flipsid_tests
     file_dialogs_test.cpp
     frame_scheduler_test.cpp
     log_test.cpp
+    ui_filter_curves_test.cpp
     ui_format_test.cpp
     ui_player_frames_test.cpp
     ui_tab_strip_test.cpp

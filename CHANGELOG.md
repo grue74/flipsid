@@ -5,6 +5,12 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **The filter curves explain themselves.** The Lankila graphs' curves are named for
+  what they are, "Plays (quiet signals)", "Fitted to the chip" and "Measured chip", each
+  with a tooltip on its legend entry, and a "?" beside them opens a short explanation of
+  why what plays runs below the fitted curve and what Attenuation really does (it moves
+  the cutoff by its square root, but the resonance too, so 1 isn't "as measured"). A
+  tester asked.
 - **reSIDfp plays in tune.** Its resampler kept the C64-cycles-per-sample ratio as a
   truncated 1/1024 fraction, so the emulation ran 0.02 % (48 kHz) to 0.05 % (96 kHz)
   flat and slow: 0.2 to 0.4 s late over a 15-minute tune, and a steady pitch offset of
