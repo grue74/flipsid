@@ -89,7 +89,7 @@ What changed in each flipSID release. The release packages carry this file as
   finishes, the window closes and the status bar says so.
 - **Old HVSC releases**: a collection before #68 (whose Songlengths.md5 flipSID needs)
   is refused with the update offered; #68–#84 get a note that flipSID is tested with #85.
-- **settings.json says which flipSID wrote it** (`"app": "0.3.1"`); a file without it
+- **settings.json says which flipSID wrote it** (`"app": "0.4.0"`); a file without it
   is 0.3.0's.
 - **Tooltips wrap** at about 35 characters' worth of width instead of running in one line
   across the window (a tester's 1080p screenshot of the Just songs button's).

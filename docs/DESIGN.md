@@ -4046,9 +4046,9 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
   - The schema number goes up only when a member changes meaning; a new member name is
     preferred.
   - **`"app"`** (2026-11-13, user decision): the flipSID version that last wrote the
-    file, "0.3.1" on, for an upgrade path when a format changes: a reader can migrate by
+    file, "0.4.0" on, for an upgrade path when a format changes: a reader can migrate by
     the version as well as by the schema. **A file without it is 0.3.0's** (or older):
-    0.3.0 was the last release that didn't write one, and 0.3.1 the first that does
+    0.3.0 was the last release that didn't write one, and 0.4.0 the first that does
     (`appBeforeVersions`). Always this process's version on a save, like the schema;
     `SettingsRead::app` has what was read.
   - Saves run on the UI thread 1 s after the last change, timed by the event loop's

@@ -135,7 +135,7 @@ TEST_CASE("settings: the defaults and every field survive a round trip")
         const std::string text = serializeSettings(settings);
         REQUIRE(!text.empty());
         CHECK(contains(text, "\"schema\": 1"));
-        // The flipSID that wrote it, for an upgrade path (0.3.1 on); a file without it is
+        // The flipSID that wrote it, for an upgrade path (0.4.0 on); a file without it is
         // 0.3.0's (user decision 2026-11-13).
         CHECK(contains(text, std::string("\"app\": \"") + versionString + "\""));
         const SettingsRead read = parse(text);

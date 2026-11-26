@@ -5,7 +5,7 @@
 // settings directory that holds it. The app passes the directory in (it comes from
 // SDL_GetPrefPath); nothing here knows about SDL or the UI.
 //
-// The file is versioned ("schema": 1, and "app": the flipSID that last wrote it, "0.3.1"
+// The file is versioned ("schema": 1, and "app": the flipSID that last wrote it, "0.4.0"
 // on; a file without "app" is 0.3.0's or older, which never wrote one) and read
 // forgivingly, so that files from other versions of flipSID keep working in both directions:
 //  - a missing member keeps its default, and one of the wrong type or out of range too
@@ -415,7 +415,7 @@ struct SettingsRead {
     Settings settings;
     int schema = 0; // the file's; 0 when there's none
     // The flipSID that wrote the file ("app"), for an upgrade path when a format changes:
-    // appBeforeVersions ("0.3.0") when the file has none, as every file before 0.3.1 has.
+    // appBeforeVersions ("0.3.0") when the file has none, as every file before 0.4.0 has.
     std::string app;
     // Every member that couldn't be used ("output.volume: expected a number ..."), and other
     // things worth logging (a newer schema). Empty for a clean file.
