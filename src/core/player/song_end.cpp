@@ -25,6 +25,15 @@ std::vector<bool> skippedSubtunes(std::uint32_t subtunes, std::uint32_t skipShor
     return skipped;
 }
 
+SongEndOptions fadesIfHeard(SongEndOptions options, bool heard)
+{
+    if (!heard) {
+        options.fadeOutMs = 0;
+        options.changeFadeMs = 0;
+    }
+    return options;
+}
+
 std::vector<bool> skippedSubtunesOf(std::uint32_t subtunes, std::uint32_t skipShorterThanMs,
                                     const std::vector<SubtuneLength>* lengths)
 {

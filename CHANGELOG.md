@@ -5,6 +5,11 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **No wait for a fade that nobody hears.** With "Play through this computer" off and no
+  mixer fading, a HardSID (or another SID device) can't fade, so Next, Previous, another
+  tune and Stop waited out the change fade with the chip at full level, and then cut it.
+  Now the change comes at once, and the Output panel's Fade out says there's nothing to
+  fade with.
 - **The filter curves explain themselves.** The Lankila graphs' curves are named for
   what they are, "Plays (quiet signals)", "Fitted to the chip" and "Measured chip", each
   with a tooltip on its legend entry, and a "?" beside them opens a short explanation of

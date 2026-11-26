@@ -62,6 +62,12 @@ struct SongEndOptions {
     bool operator==(const SongEndOptions&) const = default;
 };
 
+// The options with their fades dropped when nothing performs them (heard false: flipSID's
+// own audio off and no mixer fading, #482). SID hardware plays at full level through a fade
+// it can't do, so waiting it out would only delay a hard cut: the end and a change come at
+// once instead.
+SongEndOptions fadesIfHeard(SongEndOptions options, bool heard);
+
 enum class SongEndReason : std::uint8_t {
     Length,  // played to its length
     Silence, // went silent (SongEndOptions::silenceSeconds)

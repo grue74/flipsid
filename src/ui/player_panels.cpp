@@ -1553,6 +1553,10 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
             commands.openFadeSettings = true;
         }
         itemTooltip("How long the fades are: Settings > Playback.");
+        if (output.fadeOut && !output.fadeHeard) {
+            // SID hardware can't fade, so the player doesn't wait for one (#482).
+            textDim("Nothing to fade with: turn on local output or a mixer.");
+        }
 
         rowLabel("Local output", true);
         bool local = output.localOutput;

@@ -266,6 +266,7 @@ private:
     // An active mixer in automatic control (OSC, #432): its fader follows the player's
     // fades, when "Fade out" has them, and goes back up for the next song.
     bool mixerFades() const;
+    bool fadeHeard() const;     // something ramps the level: flipSID's own audio or a mixer
     // Whether the mixers send their meters: while a row shows them (#443).
     void meterMixers(bool shown);
     void applySongEnd();       // the settings' song ends, to the player and the UI

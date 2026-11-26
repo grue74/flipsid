@@ -192,6 +192,19 @@ TEST_CASE("skippedSubtunes: known short ones, never all, never the unknown")
     CHECK(skippedSubtunesOf(3, 15'000, nullptr) == std::vector<bool>(3, false));
 }
 
+TEST_CASE("fadesIfHeard: no fades to wait for when nothing performs them")
+{
+    SongEndOptions options;
+    options.fadeOutMs = 3000;
+    options.changeFadeMs = 1000;
+    options.defaultLengthMs = 90'000;
+    CHECK(fadesIfHeard(options, true) == options);
+    const SongEndOptions unheard = fadesIfHeard(options, false);
+    CHECK(unheard.fadeOutMs == 0);
+    CHECK(unheard.changeFadeMs == 0);
+    CHECK(unheard.defaultLengthMs == 90'000); // the rest as it was
+}
+
 TEST_CASE("fadeOutGain: full until the fade, then down to nothing as a square")
 {
     CHECK(fadeOutGain(1000, 480) == 1.0f);

@@ -2968,6 +2968,13 @@ it plays, from the right-click menus.
     timed but not heard (`SongEndOptions::fadeAudio`): the stream ends at full level where
     they end, and the mixer fades the channel. The snapshot's `fadeStartMs`, `fadeMs` and
     `changeFade` say when.
+  - **Only when something fades** (#482, user report 2026-11-18): with local output off
+    and no active, automatic mixer (`App::fadeHeard()`), nothing can ramp the level: SID
+    hardware (HardSID, USBSID-Pico, an Ultimate) played the fade's time at full level and
+    was then cut, so a change waited `changeFadeMs` for nothing. Then the fades are dropped
+    (`fadesIfHeard()`): the end at the length and a change at once, as with Fade out off,
+    and the Output panel says "Nothing to fade with" under the switch. A fade on the chips
+    themselves ($D418, #302) would count as something that fades.
   - **Shown** (user request 2026-10-28): while a fade of 1 s or more is heard, the
     display says "fading out" under the time and the status bar "Fading out"; shorter
     ones pass unremarked. In-between states at a song change (a load, a playlist going on

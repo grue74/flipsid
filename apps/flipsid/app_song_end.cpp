@@ -224,7 +224,13 @@ SongEndOptions App::songEndOptions() const
     options.playForever = settings_.playForever;
     options.skipShorterThanMs = settings_.playModes.justSongs ? settings_.skipShorterSeconds * 1000 : 0;
     options.advanceSubtunes = advanceSubtunes_;
-    return options;
+    return fadesIfHeard(options, fadeHeard());
+}
+
+bool App::fadeHeard() const
+{
+    // A $D418 fade on the chips themselves (#302) would count here too.
+    return settings_.localOutput || mixerFades();
 }
 
 void App::applySongEnd()

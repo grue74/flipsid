@@ -70,6 +70,7 @@ struct OutputView {
     bool stereo = true;                       // multi-SID tunes mixed in stereo (Settings)
     bool localOutput = true;                  // false: muted to the OS, for Ultimate output
     bool fadeOut = true;                      // the fades on flipSID's own audio (Settings' times)
+    bool fadeHeard = true;                    // something fades: local output or a fading mixer (#482)
     std::uint32_t fadeOutMs = 0;              // at a tune's end, for the tooltip
     std::uint32_t changeFadeMs = 0;           // before a change, for the tooltip
 

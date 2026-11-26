@@ -70,6 +70,7 @@ void App::applyMixerCommands(const ui::Commands& c)
         }
         settings_.mixers = std::move(mixers);
         applyMixers();
+        applySongEnd(); // a fading mixer may be the only fade there is (#482)
         settingsChanged();
         scheduler_.requestFrame();
     }

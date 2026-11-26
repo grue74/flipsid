@@ -151,6 +151,7 @@ void App::applyUltimateCommands(const ui::Commands& c)
         if (player_) {
             player_->setLocalOutput(settings_.localOutput);
         }
+        applySongEnd(); // the fades wait only while something fades (#482)
         settingsChanged();
         scheduler_.requestFrame();
     }

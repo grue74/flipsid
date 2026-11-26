@@ -2474,6 +2474,7 @@ ui::OutputView App::outputView() const
     view.bandwidthRival = bandwidthRival_;
     view.stereo = settings_.stereo;
     view.fadeOut = settings_.fadeOut;
+    view.fadeHeard = fadeHeard();
     view.fadeOutMs = settings_.fadeOutMs;
     view.changeFadeMs = settings_.changeFadeMs;
     fillUltimateView(view);
