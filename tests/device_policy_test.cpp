@@ -160,6 +160,19 @@ TEST_CASE("NullDevicePolicy looks for a real device every 2 s while the null dev
     }
 }
 
+TEST_CASE("NullDevicePolicy: nothing is due while the null device is the user's choice")
+{
+    // Local output off while a HardSID plays: a due time in the past made the main loop
+    // spin a core for as long as the tune played.
+    NullDevicePolicy policy;
+    policy.setChosen(true);
+    policy.opened(t0, {"a (default)"});
+    CHECK_FALSE(policy.probeDue(true));
+    CHECK_FALSE(policy.probed(t0 + 2s, {"a (default)", "b"}));
+    policy.setChosen(false);
+    CHECK(policy.probeDue(true));
+}
+
 TEST_CASE("NullDevicePolicy: no device at all at the open, then one appears")
 {
     NullDevicePolicy policy;

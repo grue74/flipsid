@@ -5,6 +5,11 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **Fixed: flipSID kept a processor core busy while only a HardSID played.** With "Play
+  through this computer" off, the main loop kept waking for a look for audio devices that
+  was skipped then, and used 80–99 % of a core for as long as the tune played (since
+  0.2.2, on every platform). Now it's about a fifth of a core, nearly all of it the
+  emulation running alongside.
 - **No wait for a fade that nobody hears.** With "Play through this computer" off and no
   mixer fading, a HardSID (or another SID device) can't fade, so Next, Previous, another
   tune and Stop waited out the change fade with the chip at full level, and then cut it.

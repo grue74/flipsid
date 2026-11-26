@@ -78,12 +78,13 @@ void NullDevicePolicy::closed()
 
 std::optional<NullDevicePolicy::Clock::time_point> NullDevicePolicy::probeDue(bool deviceRunning) const
 {
-    return open_ && deviceRunning ? std::optional(nextProbe_) : std::nullopt;
+    // Chosen, a due time would stay in the past, and the main loop would never wait.
+    return open_ && deviceRunning && !chosen_ ? std::optional(nextProbe_) : std::nullopt;
 }
 
 bool NullDevicePolicy::probed(Clock::time_point now, std::vector<std::string> devices)
 {
-    if (!open_) {
+    if (!open_ || chosen_) {
         return false;
     }
     nextProbe_ = now + probeInterval;

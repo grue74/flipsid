@@ -537,10 +537,40 @@ raised a little.
     build.
   - The tools are in `tools/load_test` since (`load_spin`, `take.sh`, its README) and
     `sid_analysis.py gaps`; the takes above used early copies of them.
-  - Not tried: these tests on Apple silicon (the M2 Mac mini of the 4U's bring-up; an
-    audio workgroup would matter more there, for its P-cores; #465), the emulated sound
-    under load on the M2 (#465), a battery's power cost,
-    and an old 4-core Mac.
+- **What the Apple silicon tests showed** (#465, 2026-11-26; a Mac mini M2, 4 P-cores + 4
+  E-cores, macOS 27.0.1, on mains; the same 4U, Scarlett, tools and -O2 build without
+  `NDEBUG`; 30 s of `timing_click.sid` a HardSID take and 20 s an emulation take, the load
+  started 3 s in). All three policies took (render 10/5 ms, SID-out 2/0.5 ms, the null
+  device 10/2 ms): `machTicks()` with the 125/3 timebase gives the 24 MHz ticks.
+
+  | Load | HardSID | Emulated sound (Scarlett loopback, inputs 9/10) |
+  |---|---|---|
+  | none | clean: worst wake 1.9 ms | – |
+  | 32 busy loops at default QoS | clean: worst wake 1.0 ms | clean, 0 underruns |
+  | 32 at user-interactive QoS (4 takes) | clean; one take had one wake 77 ms late, mid-load, not as it started (queue held at ~100 ms: no late write, no gap) | clean |
+  | 64 at user-interactive QoS | clean: 1.0 ms | clean |
+  | 4, 6 or 8 real-time loops (8 = one per core) | clean: worst wake 1.0–4.7 ms | clean (4, 8) |
+  | 12 or 16 real-time loops | clean: worst wake 3.7–4.9 ms, and the recordings passed | clean (16) |
+  | *Robocop 3 remake*, 60 s, 32 at user-interactive QoS | clean: 0 late writes, worst wake 1.0 ms | – |
+
+  - Every burst was on its period except the first gap after the start (5–18 ms, as on
+    Intel). The bad results the i9 had from 12 real-time loads on (late wakes of up to 1
+    s, the capture starving) didn't happen here (unverified why: maybe XNU's fail-safe
+    demotes real-time threads that never block, or because the M2 has no SMT).
+  - Joining Core Audio's os_workgroup (the other option in #427) isn't needed: nothing
+    late to fix. Whether the time-constraint threads ran on E-cores wasn't seen: that needs
+    `powermetrics` (root). Unverified.
+  - **Found on the way (#556): the main loop spun a core while a HardSID played with local output
+    off** (since #421, 0.2.2; on every platform). The look for a real audio device is
+    skipped while the null device is the user's choice, but the loop still waited for it,
+    on a due time in the past: a zero wait, 80–99 % of a core. `NullDevicePolicy` now knows
+    the null device is chosen, and nothing is due then. After the fix: about 21 % of a
+    core while *Robocop 3 remake* plays on the 4U (this build has asserts on), nearly all
+    of it the render thread's emulation, which the HardSID doesn't need (#447). Takes on
+    the fixed build (32 at user-interactive QoS, 8 and 16 real-time loops) were clean too.
+  - Not done yet: a display or USB-C adapter plugged in and out during a take (needs
+    someone at the Mac). No battery on a Mac mini, so the battery's power cost is still
+    untried, as is an old 4-core Mac.
 - Where the raised priority isn't enough (real-time loads, or Linux without the limits
   set up), a workaround: start the emulators with lower priority (`nice -n 10` on macOS
   and Linux, `start /belownormal` on Windows), or flipSID with higher.

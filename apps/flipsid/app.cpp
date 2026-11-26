@@ -1086,6 +1086,7 @@ void App::updateNullOutput()
     const bool byChoice = !settings_.localOutput && sidOutActive();
     if (byChoice != nullByChoice_) {
         nullByChoice_ = byChoice;
+        nullDevice_.setChosen(byChoice);
         if (byChoice && outputOpen_ && !outputSilent_) {
             openNullOutput("local output is off, so no sound card is used while the SID hardware plays", true);
         } else if (!byChoice && outputSilent_) {
@@ -1095,8 +1096,7 @@ void App::updateNullOutput()
     }
     const auto now = Clock::now();
     const bool running = output_->stats().state == AudioOutput::DeviceState::Running;
-    // Not while the null device is chosen: a new device list is no reason to leave it.
-    if (const auto due = nullDevice_.probeDue(running); !nullByChoice_ && due && now >= *due) {
+    if (const auto due = nullDevice_.probeDue(running); due && now >= *due) {
         if (nullDevice_.probed(now, deviceKeys(output_->enumerateDevices()))) {
             logInfo("audio output: the system's audio devices changed; trying %s again",
                     outputParams_.deviceId.empty() ? "the system default"

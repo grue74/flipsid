@@ -94,6 +94,9 @@ public:
     void opened(Clock::time_point now, std::vector<std::string> devices);
     // A real device is open again, or nothing is.
     void closed();
+    // The null device is the user's choice (local output off while SID hardware plays,
+    // #421): a new device list is no reason to leave it, so nothing is due.
+    void setChosen(bool chosen) { chosen_ = chosen; }
 
     // When to list the real devices next, while the null device runs.
     std::optional<Clock::time_point> probeDue(bool deviceRunning) const;
@@ -103,6 +106,7 @@ public:
 
 private:
     bool open_ = false;
+    bool chosen_ = false;
     Clock::time_point nextProbe_;
     std::vector<std::string> devices_; // sorted
 };
