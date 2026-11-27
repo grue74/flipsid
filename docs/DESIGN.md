@@ -2092,12 +2092,14 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
     are capped at 4 MB, and header strings are read as Latin-1 and converted to UTF-8
     (core/library reads them as Windows-1252, §4.1). **[PROPOSED]** Before libsidplayfp
     sees a PSID/RSID, `tune_files.cpp` checks that its data offset leaves at least the two
-    load-address bytes inside the file (#474, 2026-11-15); otherwise libsidplayfp 3.1.1
-    reads past its buffer (§2.4). Refused as "not a valid SID file: its data offset is
+    bytes libsidplayfp reads there inside the file (#474, 2026-11-15), and one more when
+    the header's load address is 0: the first two data bytes are then the load address,
+    the read lands after them (#557, 2026-11-27); otherwise libsidplayfp 3.1.1 reads past
+    its buffer (§2.4). Refused as "not a valid SID file: its data offset is
     past the end of the file", the same path as any unreadable tune, so a playlist moves
     on. A local 15-line check, not `library::parseTuneHeader()`: that would make
     core/player depend on core/library, and would also refuse headers libsidplayfp
-    accepts (a data offset inside the header, no data after the load address).
+    accepts (a data offset inside the header).
   - **SID hardware** (planned, §7.3) **[PROPOSED]**: once a USB SID device is
     configured, every session gets the write tee. The render thread pushes the current
     session's SID writes and its markers (begin, sync, end, stop) into core/sidout's

@@ -71,13 +71,17 @@ bool readFile(std::string_view path, std::vector<std::uint8_t>& data, std::strin
 // A PSID/RSID whose data offset points at or past the file's end (#474): libsidplayfp
 // 3.1.1 takes the header's offset unchecked (PSID.cpp: m_fileOffset = pHeader.data), so
 // buf.size() - m_fileOffset wraps and resolveAddrs() reads past the buffer. It needs at
-// least the two load-address bytes there. MUS and PRG files have other magic and aren't
-// looked at; everything else about the header is libsidplayfp's to judge.
+// least the two bytes it reads at the offset there. With a header load address of 0 those
+// two bytes are the load address, the offset moves past them, and the same read lands
+// after them (SidTuneBase.cpp, m_fixLoad), so at least one byte of data has to follow.
+// MUS and PRG files have other magic and aren't looked at; everything else about the
+// header is libsidplayfp's to judge.
 bool dataOffsetPastEnd(const std::vector<std::uint8_t>& data)
 {
     constexpr std::size_t magicSize = 4;
     constexpr std::size_t dataOffsetField = 6;
-    if (data.size() < dataOffsetField + 2) {
+    constexpr std::size_t loadAddressField = 8;
+    if (data.size() < loadAddressField + 2) {
         return false;
     }
     const std::string_view magic(reinterpret_cast<const char*>(data.data()), magicSize);
@@ -86,7 +90,8 @@ bool dataOffsetPastEnd(const std::vector<std::uint8_t>& data)
     }
     const std::size_t offset = (static_cast<std::size_t>(data[dataOffsetField]) << 8) |
                                data[dataOffsetField + 1];
-    return offset + 2 > data.size();
+    const bool loadAddressInData = data[loadAddressField] == 0 && data[loadAddressField + 1] == 0;
+    return offset + (loadAddressInData ? 3 : 2) > data.size();
 }
 
 // SidTune's loader callback is a plain function pointer, so the files it should serve are

@@ -232,10 +232,17 @@ TEST_CASE("Tune files report what's wrong")
             CHECK(parseTune(files, error) == nullptr);
             CHECK(error.find("data offset") != std::string::npos);
         }
-        // Two bytes of data (a load address alone) is libsidplayfp's to judge, not a read
-        // past the end.
+        // Two bytes of data with the header's load address 0: those are the load address,
+        // and libsidplayfp then reads two more after them, past the end.
         files.data[6] = static_cast<std::uint8_t>((size - 2) >> 8);
         files.data[7] = static_cast<std::uint8_t>((size - 2) & 0xff);
+        CHECK(parseTune(files, error) == nullptr);
+        CHECK(error.find("data offset") != std::string::npos);
+        // With a load address in the header, the same two bytes are data: libsidplayfp's to
+        // judge, not a read past the end.
+        files.data[8] = 0x10;
+        files.data[9] = 0x00;
+        error.clear();
         parseTune(files, error);
         CHECK(error.find("data offset") == std::string::npos);
     }
