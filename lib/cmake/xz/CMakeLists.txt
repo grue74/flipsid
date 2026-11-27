@@ -34,6 +34,9 @@ set(XZ_TOOL_LZMADEC OFF)
 set(XZ_TOOL_LZMAINFO OFF)
 set(XZ_TOOL_SCRIPTS OFF)
 set(XZ_DOC OFF)
+# The sandbox is for xz's own tools, which aren't built; "auto" also refuses -fsanitize
+# outright (Landlock), which broke the asan and tsan presets.
+set(XZ_SANDBOX no)
 
 add_subdirectory("${FLIPSID_LIB_DIR}/xz" "${CMAKE_CURRENT_BINARY_DIR}/xz"
     SYSTEM EXCLUDE_FROM_ALL)
