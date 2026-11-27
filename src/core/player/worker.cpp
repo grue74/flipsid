@@ -558,6 +558,17 @@ void Worker::load(Command& command)
     status_.activity = PlayerActivity::Idle;
     if (!ok) {
         reportError("Can't play " + command.name + ": " + error);
+        ++status_.failedLoads;
+        if (files_ && command.pausedBefore) {
+            // load() unpaused the output for the new tune, and only the hold keeps the old
+            // one quiet. A playing tune plays on, but one that was paused or stopped (an
+            // ended one is stopped, at its start) stays so: released into an unpaused
+            // output, it would start again as if it played, and a playlist wouldn't go
+            // on past this entry (#562).
+            s_.output.setPaused(true);
+            status_.failedLoadStopped = command.stoppedBefore;
+            ++status_.failedLoadPauses;
+        }
         releaseHold(command.hold);
         return;
     }

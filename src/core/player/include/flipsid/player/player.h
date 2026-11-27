@@ -183,6 +183,9 @@ struct PlayerSnapshot {
     // so the UI can tell a new error from the one it has shown.
     std::string lastError;
     std::uint32_t errorCount = 0;
+    // Loads that failed (each also an error above): a playlist goes on past such an entry
+    // even while the tune before it plays on, as a failed load leaves a playing tune.
+    std::uint32_t failedLoads = 0;
 
     // Commands still in the queue or being worked on.
     bool busy = false;

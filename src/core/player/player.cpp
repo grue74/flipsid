@@ -37,6 +37,7 @@ struct Player::Impl {
     void send(Command&& command);
     // A command that replaces what plays: fade out now, and play when it's ready.
     void startTransition(Command& command, bool play);
+    void markBefore(Command& command) const;
 
     Shared shared;
     Worker worker;
@@ -67,6 +68,7 @@ struct Player::Impl {
     std::uint32_t heardTuneId = 0; // of the last session heard
     SongEndOptions songEnd{.playForever = true}; // until setSongEnd()
     std::uint32_t endStopsSeen = 0; // WorkerStatus::endStops
+    std::uint32_t failedLoadPausesSeen = 0; // WorkerStatus::failedLoadPauses
     // A load unpauses at once (startTransition()), but until the worker has taken it the
     // snapshot's tune is the old one: it keeps the old one's state until then, so a
     // stopped tune isn't reported playing while the next loads.
@@ -157,6 +159,14 @@ void Player::Impl::send(Command&& command)
     }
     ++commandsSent;
     shared.workerWake.notify();
+}
+
+void Player::Impl::markBefore(Command& command) const
+{
+    // A song end pauses the output from the worker before this side has seen endStops,
+    // so the output's own flag counts too.
+    command.stoppedBefore = stopped;
+    command.pausedBefore = paused || stopped || shared.output.paused();
 }
 
 void Player::Impl::startTransition(Command& command, bool play)
@@ -275,6 +285,7 @@ void Player::load(std::string path, std::uint32_t subtune, SubtuneSource source)
     command.name = std::move(path);
     command.subtune = subtune;
     command.subtuneSource = source;
+    impl_->markBefore(command);
     impl_->startTransition(command, true);
     impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->send(std::move(command));
@@ -290,6 +301,7 @@ void Player::load(std::span<const std::uint8_t> data, std::string name, std::uin
     command.data.assign(data.begin(), data.end());
     command.subtune = subtune;
     command.subtuneSource = source;
+    impl_->markBefore(command);
     impl_->startTransition(command, true);
     impl_->stateWhileLoading = impl_->snapshot.state;
     impl_->send(std::move(command));
@@ -561,6 +573,7 @@ const PlayerSnapshot& Player::snapshot()
         s.tune = w.tune;
         s.lastError = w.lastError;
         s.errorCount = w.errorCount;
+        s.failedLoads = w.failedLoads;
         s.roms = w.roms;
         s.lengths = w.lengths;
     }
@@ -574,6 +587,15 @@ const PlayerSnapshot& Player::snapshot()
         if (output.paused()) {
             d.paused = true;
             d.stopped = true;
+        }
+    }
+    if (w.failedLoadPauses != d.failedLoadPausesSeen) {
+        // A load failed, and the tune before it was paused or stopped: the worker paused
+        // the output again, which load() had unpaused. Unless play() has been pressed since.
+        d.failedLoadPausesSeen = w.failedLoadPauses;
+        if (output.paused()) {
+            d.paused = true;
+            d.stopped = w.failedLoadStopped;
         }
     }
     s.songEnd = d.songEnd;

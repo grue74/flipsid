@@ -937,12 +937,17 @@ void App::updatePlaylist(const PlayerSnapshot& s)
     // A removed playing entry still plays from the playlist (#373).
     const bool fromPlaylist =
         playingList_ == ui::PlayList::Playlist && (playingEntry_.has_value() || playOrder_.hasGap());
-    // An entry that couldn't play (a BASIC tune without ROMs, a file that's gone) or that
-    // stopped on an error: its error stays up in the status bar for a while, then the
-    // playlist goes on.
+    // An entry that couldn't play (a BASIC tune without ROMs, a file that's gone or broken)
+    // or that stopped on an error: its error stays up in the status bar for a while, then
+    // the playlist goes on. One that didn't load is passed even while the tune before it
+    // plays on: a failed load leaves a playing tune playing (#562).
     if (s.errorCount != errorsSeen_) {
         errorsSeen_ = s.errorCount;
-        if (fromPlaylist && s.state != PlayState::Playing && !settings_.playModes.stopAfterCurrent) {
+        const bool loadFailed = s.failedLoads != failedLoadsSeen_;
+        failedLoadsSeen_ = s.failedLoads;
+        if (fromPlaylist && (loadFailed || s.state != PlayState::Playing) &&
+            !settings_.playModes.stopAfterCurrent) {
+            skipFailedLoad_ = loadFailed;
             skipAt_ = std::chrono::steady_clock::now() + playlistErrorPause;
             scheduler_.requestFrameAt(*skipAt_);
             logInfo("playlist: entry %zu didn't play; going on in %lld s", playingEntry_.value_or(0) + 1,
@@ -952,7 +957,7 @@ void App::updatePlaylist(const PlayerSnapshot& s)
     }
     if (skipAt_ && std::chrono::steady_clock::now() >= *skipAt_) {
         skipAt_.reset();
-        if (fromPlaylist && s.state != PlayState::Playing) {
+        if (fromPlaylist && (skipFailedLoad_ || s.state != PlayState::Playing)) {
             playNextEntry();
         }
     }

@@ -5,6 +5,11 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **Fixed: a playlist didn't go on past a tune that couldn't play.** A broken or
+  missing file, or a BASIC tune without the C64 ROMs, gave its notice, but then the tune
+  before it played again from its start (when it had ended) or played on (after Next),
+  and the playlist went on only after that. Now the entry is passed after its notice, and
+  a tune that was stopped or paused stays so.
 - **Fixed: flipSID kept a processor core busy while only a HardSID played.** With "Play
   through this computer" off, the main loop kept waking for a look for audio devices that
   was skipped then, and used 80–99 % of a core for as long as the tune played (since

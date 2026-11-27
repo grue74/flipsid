@@ -2014,7 +2014,12 @@ public headers under `include/flipsid/<name>/`; `src/core` uses no SDL, ImGui or
     (§2.1) and release it when the new audio is in the ring. Load, subtune and
     next/previous start playing; seek keeps play or pause; stop means paused at the
     subtune's start with the ring already filled, so play starts at once. A failed load
-    keeps the current tune playing; next/previous at the first or last subtune do
+    keeps the current tune playing, and leaves a paused or stopped one (an ended one is
+    stopped) as it was (#562, 2026-11-27): load() unpauses the output up front, so the
+    worker pauses it again (`Command::pausedBefore`); before, the old tune came back as
+    if it played. A playlist goes on past an entry that didn't load
+    (`PlayerSnapshot::failedLoads`) after its notice, even while the tune before it plays
+    on; the user's Play/Pause or Stop in those 5 s calls the skip off; next/previous at the first or last subtune do
     nothing but say so in the status bar (#399, below). **[PROPOSED]** A stopped tune keeps its state until the next one has loaded
     (it showed "Playing" for about 100 ms before, 2026-09-28). After an interrupted job,
     the tune comes back only once the command queue is empty.

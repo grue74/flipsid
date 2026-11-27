@@ -2810,6 +2810,11 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     // SID hardware does both (#310, DESIGN §7.3): the scheduler follows the player's
     // clock, so nothing here asks about it.
     const bool external = ultimateActive();
+    if (c.playPause || c.stop) {
+        // A playlist's pending skip past an entry that didn't play: the user decides now,
+        // and Play on the tune before it mustn't jump on 5 s later (#562).
+        skipAt_.reset();
+    }
     if (c.playPause) {
         if (s.state == PlayState::Playing) {
             if (external) {

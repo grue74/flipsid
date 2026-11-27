@@ -354,6 +354,38 @@ TEST_CASE("Player stops after any subtune when subtunes don't advance (a playlis
     }, patience));
 }
 
+TEST_CASE("Player stays stopped after a song end when the next load fails (#562)")
+{
+    // A playlist's next entry that doesn't load, asked for as soon as the end is seen (as
+    // the app does): the ended tune mustn't start again from its start, which looked as if
+    // it played, so the playlist didn't go on.
+    Rig rig;
+    RingSink sink(rig.output.ring(), 4.0);
+    Player& player = *rig.player;
+    SongEndOptions options = endAfter(500);
+    options.advanceSubtunes = false;
+    player.setEngineSettings(resid());
+    player.setSongEnd(options);
+    player.load(makeSweepPsid(), "sweep.sid", 2);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.endStops == 1; }, patience));
+
+    const std::vector<std::uint8_t> junk(500, 0x42);
+    player.load(junk, "junk.sid");
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) {
+        return s.failedLoads == 1 && !s.busy;
+    }, patience));
+    // Long enough for a restarted subtune to show.
+    std::this_thread::sleep_for(300ms);
+    const PlayerSnapshot& s = player.snapshot();
+    CHECK(s.errorCount == 1);
+    CHECK(s.state == PlayState::Stopped);
+    CHECK(rig.output.paused());
+    CHECK_FALSE(rig.output.held());
+    REQUIRE(s.tune);
+    CHECK(s.subtune == 2);
+    CHECK(s.songsEnded == 1); // it didn't play to its end again
+}
+
 TEST_CASE("Player takes lengths from the lookup, and the default where it has none")
 {
     std::mutex mutex;

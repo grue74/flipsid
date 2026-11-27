@@ -60,6 +60,11 @@ struct Command {
     // comes without a hold; the worker takes one when it runs, or at once when nothing
     // audible plays.
     std::uint32_t fadeMs = 0;
+    // Load*: how the tune before it was when the load was asked for. A failed load keeps
+    // a playing tune playing, and leaves a paused or stopped one (an ended one is
+    // stopped) as it was, although load() unpaused the output for the new tune (#562).
+    bool pausedBefore = false;
+    bool stoppedBefore = false;
     std::string name;                   // LoadFile: the path; LoadData: the name; SetRoms: the folder
     std::vector<std::uint8_t> data;     // LoadData
     EngineSettings settings;            // SetEngine
@@ -176,6 +181,11 @@ struct WorkerStatus {
     SongEndReason lastEnd = SongEndReason::Length;
     // Times the worker stopped (paused) the output after a tune's last subtune ended.
     std::uint32_t endStops = 0;
+    // Times a failed load paused the output again for a tune that was paused or stopped
+    // before it (Command::pausedBefore); failedLoadStopped: the last time, it was stopped.
+    std::uint32_t failedLoadPauses = 0;
+    std::uint32_t failedLoads = 0; // PlayerSnapshot::failedLoads
+    bool failedLoadStopped = false;
     // How the playing subtune fades out, in its own time: from fadeStartMs over fadeMs
     // (0: it doesn't, or isn't known to end). changeFade: a change the user asked for is
     // waiting for it (SongEndOptions::changeFadeMs), rather than the subtune's end.

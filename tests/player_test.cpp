@@ -172,11 +172,55 @@ TEST_CASE("Player reports a bad tune and stays usable")
     player.load(junk, "junk.sid");
     REQUIRE(waitUntilIdle(player));
     CHECK(player.snapshot().errorCount == 2);
+    CHECK(player.snapshot().failedLoads == 2);
     CHECK(player.snapshot().state == PlayState::Playing);
     REQUIRE(player.snapshot().tune);
     CHECK(player.snapshot().tune->title == "Sweep");
     const std::size_t before = sink.framesRead();
     CHECK(sink.waitForFrames(before + rate / 4));
+}
+
+TEST_CASE("Player leaves a paused or stopped tune so when a load fails (#562)")
+{
+    // load() unpauses the output for the new tune; a failed one mustn't let the old tune
+    // play on from there, as if it played.
+    Rig rig(/*startDevice=*/true);
+    Player& player = *rig.player;
+    const auto data = makeSweepPsid();
+    player.load(data);
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.positionMs > 300; }));
+
+    PlayState expected = PlayState::Stopped;
+    SUBCASE("stopped")
+    {
+        player.stop();
+    }
+    SUBCASE("paused")
+    {
+        player.pause();
+        expected = PlayState::Paused;
+    }
+    REQUIRE(waitUntilIdle(player));
+    std::this_thread::sleep_for(50ms);
+    const std::uint64_t at = player.snapshot().positionFrames;
+
+    const std::vector<std::uint8_t> junk(500, 0x42);
+    player.load(junk, "junk.sid");
+    REQUIRE(waitForSnapshot(player, [](const PlayerSnapshot& s) { return s.failedLoads == 1 && !s.busy; }));
+    std::this_thread::sleep_for(200ms);
+    const PlayerSnapshot& s = player.snapshot();
+    CHECK(s.errorCount == 1);
+    CHECK(s.state == expected);
+    CHECK(rig.output.paused());
+    CHECK_FALSE(rig.output.held());
+    REQUIRE(s.tune);
+    CHECK(s.tune->title == "Sweep");
+    CHECK(s.positionFrames == at);
+
+    // And play goes on from there.
+    player.play();
+    CHECK(player.snapshot().state == PlayState::Playing);
+    REQUIRE(waitForSnapshot(player, [&](const PlayerSnapshot& snap) { return snap.positionFrames > at + rate / 10; }));
 }
 
 TEST_CASE("Player pause stops consuming at once, play resumes")

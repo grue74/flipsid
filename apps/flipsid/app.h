@@ -847,6 +847,8 @@ private:
     // A playlist entry that didn't play: how long its error shows before the next one.
     static constexpr auto playlistErrorPause = std::chrono::seconds(5);
     std::uint32_t errorsSeen_ = 0;   // PlayerSnapshot::errorCount
+    std::uint32_t failedLoadsSeen_ = 0; // PlayerSnapshot::failedLoads
+    bool skipFailedLoad_ = false;    // skipAt_ is for an entry that didn't load
     std::optional<std::chrono::steady_clock::time_point> skipAt_;
     // SongEndOptions::advanceSubtunes: off while a playlist plays one subtune of a tune.
     bool advanceSubtunes_ = true;
