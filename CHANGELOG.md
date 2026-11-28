@@ -45,7 +45,8 @@ What changed in each flipSID release. The release packages carry this file as
   menu; the default program stays your choice. Settings ▸ System ▸ "Open SID Files
   with flipSID" makes it the default when you want that (on Windows the button beside it
   opens Default apps, where Windows has you pick). Linux needs the package's
-  flipsid.desktop, flipsid.xml and flipsid.png installed first (README.txt).
+  com.dahliazone.flipsid.desktop, flipsid.xml and flipsid.png installed first
+  (README.txt).
 - **One flipSID at a time.** Launching flipSID again (from a shell, or on macOS by
   opening a .sid with it) hands the file to the running one, which plays it and comes
   to the front, instead of starting a second player with its own audio device and SID

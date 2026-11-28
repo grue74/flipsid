@@ -170,11 +170,11 @@ else()
         string(APPEND contents "${rulesLine}")
         # The desktop entry, MIME type and icon that make .sid files open with flipSID
         # (#163, README's "SID files").
-        file(COPY "${SOURCE_DIR}/assets/dist/linux/flipsid.desktop"
+        file(COPY "${SOURCE_DIR}/assets/dist/linux/com.dahliazone.flipsid.desktop"
                   "${SOURCE_DIR}/assets/dist/linux/flipsid.xml" DESTINATION "${stage}")
         file(COPY "${SOURCE_DIR}/assets/icon/flipsid-linux-64.png" DESTINATION "${stage}")
         file(RENAME "${stage}/flipsid-linux-64.png" "${stage}/flipsid.png")
-        contents_line(desktopLine "flipsid.desktop" "the menu entry; with flipsid.xml and flipsid.png, .sid files open with flipSID")
+        contents_line(desktopLine "com.dahliazone.flipsid.desktop" "the menu entry; with flipsid.xml and flipsid.png, .sid files open with flipSID")
         string(APPEND contents "${desktopLine}")
     endif()
 endif()

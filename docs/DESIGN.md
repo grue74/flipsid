@@ -978,13 +978,18 @@ raised a little.
     button, sets the default role handler for the SID type, which prompts no one (the
     browser and mail defaults do; checked: SIDPLAY lost `.sid` to the test bundle
     silently; handing it back from a script didn't take, and the `NSWorkspace` way wants
-    a GUI process). Linux: `flipsid.desktop`, `flipsid.xml` (the MIME type with its globs
-    and magic) and `flipsid.png` ship in the package with install lines in README.txt,
-    which is the registration; `claimSidFiles()` runs `xdg-mime default flipsid.desktop
-    audio/prs.sid` (fork/exec, no shell) and reports when xdg-mime or the .desktop file
-    is missing. Windows: per-user registration under HKCU (a ProgID `flipSID.sid` with
-    the open command and icon, `OpenWithProgids` on the three extensions,
-    `Applications\flipsid.exe` for "Open with", `Capabilities` and
+    a GUI process). Linux: `com.dahliazone.flipsid.desktop`, `flipsid.xml` (the MIME type
+    with its globs and magic) and `flipsid.png` ship in the package with install lines in
+    README.txt, which is the registration; `claimSidFiles()` runs `xdg-mime default
+    com.dahliazone.flipsid.desktop audio/prs.sid` (fork/exec, no shell) and reports when
+    xdg-mime or the .desktop file is missing. The entry is named for the app id
+    (freedesktop's reverse-DNS convention): SDL sets the Wayland `app_id` and the X11
+    `WM_CLASS` class from `SDL_SetAppMetadata`'s identifier, and the desktop matches the
+    window to its entry by that name (#558: as `flipsid.desktop`, KDE Plasma on Wayland
+    showed a generic icon and "- flipSID" in the task bar). `StartupWMClass` says the
+    same for X11 desktops that look there. Windows: per-user registration under HKCU (a
+    ProgID `flipSID.sid` with the open command and icon, `OpenWithProgids` on the three
+    extensions, `Applications\flipsid.exe` for "Open with", `Capabilities` and
     `RegisteredApplications` for Default apps); the extension's default is set only when
     the user asks, and only where no program has it. Windows 10/11 keep the
     user's choice hashed, so an extension another program owns stays with it until the

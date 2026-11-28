@@ -181,7 +181,7 @@ default stays your choice. To make it flipSID: Settings > System >
 
     mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/mime/packages ~/.local/share/icons/hicolor/64x64/apps
     cp flipsid ~/.local/bin/
-    cp flipsid.desktop ~/.local/share/applications/
+    cp com.dahliazone.flipsid.desktop ~/.local/share/applications/
     cp flipsid.xml ~/.local/share/mime/packages/
     cp flipsid.png ~/.local/share/icons/hicolor/64x64/apps/
     update-mime-database ~/.local/share/mime
@@ -189,7 +189,7 @@ default stays your choice. To make it flipSID: Settings > System >
 
             Then flipSID is in the file manager's Open With. To make it
             the default: the Settings button above, or
-            xdg-mime default flipsid.desktop audio/prs.sid
+            xdg-mime default com.dahliazone.flipsid.desktop audio/prs.sid
 
 
 Requirements

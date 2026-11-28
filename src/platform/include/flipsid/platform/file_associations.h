@@ -37,10 +37,10 @@ bool registerSidFiles(std::string& error);
 
 // Makes flipSID the default opener of SID files for this user, on their request: macOS
 // sets the default role handler for the SID type (registering first); Linux runs
-// `xdg-mime default flipsid.desktop audio/prs.sid` when xdg-mime is there; Windows sets
-// it only for an extension no program has (Windows' "no owner" case), as the user's choice
-// is theirs alone since Windows 8: otherwise it registers and says so (userMustChoose),
-// and openDefaultAppsForSid() takes them to the page.
+// `xdg-mime default com.dahliazone.flipsid.desktop audio/prs.sid` when xdg-mime is
+// there; Windows sets it only for an extension no program has (Windows' "no owner" case),
+// as the user's choice is theirs alone since Windows 8: otherwise it registers and says so
+// (userMustChoose), and openDefaultAppsForSid() takes them to the page.
 FileAssociation claimSidFiles();
 
 // Windows: takes back the default that earlier flipSIDs set unasked at

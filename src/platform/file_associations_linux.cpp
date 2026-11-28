@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 Max A. Vilkki a.k.a. codise
 //
-// Linux: xdg-mime, with the flipsid.desktop and the MIME definition the package carries
+// Linux: xdg-mime, with the desktop entry and the MIME definition the package carries
 // (assets/dist/linux; README.txt says where they go). Without xdg-mime, or when the
 // .desktop file isn't installed, the default can't be set from here.
 
@@ -18,6 +18,11 @@
 namespace flipsid::platform {
 
 namespace {
+
+// Named for the app id SDL gives the window (SDL_SetAppMetadata's identifier: the
+// Wayland app_id and the X11 WM_CLASS), which is how a desktop matches the window to
+// this entry for its icon and name (#558).
+constexpr const char* desktopEntry = "com.dahliazone.flipsid.desktop";
 
 // Runs the program with execvp in a child, no shell; its exit status, or -1.
 int run(const char* const argv[])
@@ -46,7 +51,7 @@ int run(const char* const argv[])
 
 bool registerSidFiles(std::string&)
 {
-    return true; // the package's flipsid.desktop and flipsid.xml, once installed, are it
+    return true; // the package's desktop entry and flipsid.xml, once installed, are it
 }
 
 FileAssociation claimSidFiles()
@@ -59,11 +64,12 @@ FileAssociation claimSidFiles()
         result.error = "xdg-mime isn't installed";
         return result;
     }
-    const char* const set[] = {"xdg-mime", "default", "flipsid.desktop", "audio/prs.sid", nullptr};
+    const char* const set[] = {"xdg-mime", "default", desktopEntry, "audio/prs.sid", nullptr};
     const int status = run(set);
     if (status != 0) {
-        result.error = "xdg-mime default flipsid.desktop audio/prs.sid failed (" +
-                       std::to_string(status) + "): is flipsid.desktop installed (README.txt)?";
+        result.error = std::string("xdg-mime default ") + desktopEntry + " audio/prs.sid failed (" +
+                       std::to_string(status) + "): is " + desktopEntry +
+                       " installed (README.txt)?";
         return result;
     }
     result.claimed = true;
