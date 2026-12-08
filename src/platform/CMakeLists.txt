@@ -27,8 +27,9 @@ else()
     target_sources(flipsid_platform PRIVATE power_stub.cpp file_associations_linux.cpp)
 endif()
 if(WIN32)
-    # avrt: MMCSS; shell32: the file associations' SHChangeNotify and ShellExecute.
-    target_link_libraries(flipsid_platform PRIVATE avrt shell32)
+    # avrt: MMCSS; shell32: the file associations' SHChangeNotify and ShellExecute;
+    # user32: SingleInstance's AllowSetForegroundWindow.
+    target_link_libraries(flipsid_platform PRIVATE avrt shell32 user32)
 endif()
 # Linux tries SCHED_FIFO once on a thread of its own (priorityLimits()).
 find_package(Threads REQUIRED)

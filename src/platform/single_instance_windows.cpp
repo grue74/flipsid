@@ -65,6 +65,12 @@ bool forward(const std::string& name, const std::string& message)
         }
         WaitNamedPipeA(name.c_str(), static_cast<DWORD>(deadline - now));
     }
+    // Windows lets the process the user just started take the foreground, not the one
+    // already running, whose raise would only flash its taskbar button: pass the right on.
+    ULONG server = 0;
+    if (GetNamedPipeServerProcessId(pipe, &server)) {
+        AllowSetForegroundWindow(server);
+    }
     const std::string line = message + "\n";
     DWORD written = 0;
     char ack = 0;

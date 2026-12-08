@@ -66,6 +66,11 @@ TEST_CASE("single instance: the first claim listens, later ones are forwarded to
     REQUIRE(got.size() == 2);
     CHECK(got[0] == "open\t/tmp/Tune.sid\t3");
     CHECK(got[1].empty());
+    // The listener wakes after the acknowledgement, so the messages can be here first.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (woken.load() < 2 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
     CHECK(woken.load() == 2);
     CHECK(primary->takeMessages().empty()); // taken once
 

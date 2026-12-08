@@ -4745,8 +4745,15 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   ack itself, waiting up to 2 s for a free instance, and the listener makes the next
   instance before closing the one it served, so no launch finds the name gone. Then a
   second launch with a file handed it over and quit in 0.02 s, one without a file too;
-  `--new-instance` and another `--settings-dir` ran players of their own. That the
-  window really comes to the front on Windows wasn't seen yet.
+  `--new-instance` and another `--settings-dir` ran players of their own. Eight launches
+  at once all got through (0 failures in 1965 runs with 12 of 24 threads busy at High
+  class); with every thread busy at High the normal-priority listener runs only when
+  Windows boosts a starved thread, about every 4 s, and a launch can run alone (logged).
+  **The front** on Windows: the process the user just started may take the foreground,
+  the running one may not (its raise only flashes the taskbar button), so the launch
+  passes the right on with `AllowSetForegroundWindow` to the pipe's server process
+  (`GetNamedPipeServerProcessId`). Not seen yet: a script can't launch as a user's
+  double-click does.
   The open dialog starts in the last folder it used, saved across restarts since M2;
   playing from the library doesn't change it. Import Playlist and Export Playlist share
   that folder and set it too (#319, the user's decision 2026-10-10: until then they
