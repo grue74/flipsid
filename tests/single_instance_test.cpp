@@ -84,6 +84,31 @@ TEST_CASE("single instance: the first claim listens, later ones are forwarded to
     }
 }
 
+TEST_CASE("single instance: launches at the same moment all reach the first (#475)")
+{
+    // On Windows each client takes a pipe instance while it's served: the others wait for
+    // one, and a launch between two instances mustn't make the pipe anew.
+    const TempDir dir;
+    auto primary = SingleInstance::claim(dir.path(), "", {});
+    REQUIRE(primary->role() == Role::Primary);
+    constexpr int launches = 8;
+    std::atomic<int> forwarded{0};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < launches; ++i) {
+        threads.emplace_back([&, i] {
+            auto later = SingleInstance::claim(dir.path(), "launch " + std::to_string(i), {});
+            if (later->role() == Role::Forwarded) {
+                ++forwarded;
+            }
+        });
+    }
+    for (std::thread& t : threads) {
+        t.join();
+    }
+    CHECK(forwarded.load() == launches);
+    CHECK(waitForMessages(*primary, launches).size() == launches);
+}
+
 #ifndef _WIN32
 TEST_CASE("single instance: a stale socket file from a crash is taken over (#475)")
 {

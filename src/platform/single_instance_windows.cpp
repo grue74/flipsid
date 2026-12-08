@@ -6,8 +6,6 @@
 // it becomes the client; a stale pipe can't exist (the kernel removes it with its
 // process). The listener waits in ConnectNamedPipe with an event (overlapped), beside a
 // stop event the destructor sets.
-//
-// Not compiled on the development Mac: check it on Windows (#475).
 
 #include <flipsid/platform/single_instance.h>
 
@@ -46,19 +44,35 @@ std::string pipeName(const std::filesystem::path& directory)
     return "\\\\.\\pipe\\flipsid-" + hashOf(directory);
 }
 
-// Hands the message to the pipe's server: true when it acknowledged.
+// Hands the message to the pipe's server: true when it acknowledged. Not CallNamedPipe:
+// it puts the handle in message read mode, which a byte pipe refuses, so every hand-over
+// failed and each launch ran alone (#475).
 bool forward(const std::string& name, const std::string& message)
 {
+    // Every instance may be serving another launch: wait for one to come free, for 2 s in
+    // all. A free one isn't reserved for us, so another launch can take it first.
+    const ULONGLONG deadline = GetTickCount64() + 2000;
+    HANDLE pipe = INVALID_HANDLE_VALUE;
+    for (;;) {
+        pipe = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0,
+                           nullptr);
+        if (pipe != INVALID_HANDLE_VALUE) {
+            break;
+        }
+        const ULONGLONG now = GetTickCount64();
+        if (GetLastError() != ERROR_PIPE_BUSY || now >= deadline) {
+            return false;
+        }
+        WaitNamedPipeA(name.c_str(), static_cast<DWORD>(deadline - now));
+    }
     const std::string line = message + "\n";
+    DWORD written = 0;
     char ack = 0;
     DWORD got = 0;
-    // CallNamedPipe opens, writes, reads one answer and closes; it waits up to 2 s for a
-    // busy server.
-    if (!CallNamedPipeA(name.c_str(), const_cast<char*>(line.data()), static_cast<DWORD>(line.size()),
-                        &ack, 1, &got, 2000)) {
-        return false;
-    }
-    return got == 1;
+    const bool ok = WriteFile(pipe, line.data(), static_cast<DWORD>(line.size()), &written, nullptr) != 0 &&
+                    written == line.size() && ReadFile(pipe, &ack, 1, &got, nullptr) != 0 && got == 1;
+    CloseHandle(pipe);
+    return ok;
 }
 
 } // namespace
@@ -183,12 +197,15 @@ struct SingleInstance::Impl {
                 CloseHandle(pipe);
                 return;
             }
+            // The next client's instance before this one closes: with none open for a
+            // moment, a launch then would make the pipe anew and run as a second primary.
+            const HANDLE next = makePipe(false);
             if (connected) {
                 serve(pipe);
                 DisconnectNamedPipe(pipe);
             }
             CloseHandle(pipe);
-            pipe = makePipe(false); // the next client's instance
+            pipe = next;
         }
     }
 };

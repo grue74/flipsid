@@ -4738,8 +4738,15 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   reach the running app through the Apple event anyway (SDL's drop events): a drop that
   never hovered (no `SDL_EVENT_DROP_POSITION`) and brings one file is such an open, and
   plays it the same way; a mouse drop still goes to the playlist. Checked on macOS (a
-  second launch with a relative file, one without, `open -a` with a file); the Windows
-  pipe is unverified (#475).
+  second launch with a relative file, one without, `open -a` with a file). On Windows
+  (2026-12-08, release build, Windows 11) the pipe didn't work at first (#603):
+  `CallNamedPipe` puts the client in message read mode, which a byte pipe refuses, so
+  every launch ran alone. The client now opens the pipe, writes its line and reads the
+  ack itself, waiting up to 2 s for a free instance, and the listener makes the next
+  instance before closing the one it served, so no launch finds the name gone. Then a
+  second launch with a file handed it over and quit in 0.02 s, one without a file too;
+  `--new-instance` and another `--settings-dir` ran players of their own. That the
+  window really comes to the front on Windows wasn't seen yet.
   The open dialog starts in the last folder it used, saved across restarts since M2;
   playing from the library doesn't change it. Import Playlist and Export Playlist share
   that folder and set it too (#319, the user's decision 2026-10-10: until then they
