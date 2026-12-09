@@ -1396,8 +1396,8 @@ void App::handleEvent(const SDL_Event& event)
         scheduler_.requestFrame();
         return;
     case SDL_EVENT_DROP_COMPLETE:
-        // Into the playlist where they were dropped on it, else at its end; played too when
-        // the settings say so (DESIGN §4.4).
+        // On the playlist they're added where they were dropped; elsewhere on the window
+        // they play (DESIGN §4.4).
         mainWindow_.playlistPanel().setExternalDrag(std::nullopt);
         // A drop is input: settle frames, for the popup that may open (#351).
         scheduler_.noteInput();
@@ -1409,9 +1409,10 @@ void App::handleEvent(const SDL_Event& event)
                 raiseWindow();
                 openFile(files.front(), "open", 0);
             } else {
-                addFilesToPlaylist(files, settings_.playDropped,
-                                   mainWindow_.playlistPanel().dropPlace(event.drop.x, event.drop.y),
-                                   std::pair{event.drop.x, event.drop.y});
+                // Several handed over by the system (no position) count as dropped elsewhere.
+                dropFiles(files, dropHovered_ && mainWindow_.playlistPanel().onPanel(event.drop.x, event.drop.y),
+                          mainWindow_.playlistPanel().dropPlace(event.drop.x, event.drop.y),
+                          std::pair{event.drop.x, event.drop.y});
             }
         }
         dropHovered_ = false;
@@ -1963,7 +1964,8 @@ void App::runDebugAction()
                 ms > 0 ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(ms)) : std::nullopt});
         }
     } else if (action.starts_with("drop:")) {
-        addFilesToPlaylist({action.substr(5)}, settings_.playDropped, std::nullopt, std::nullopt);
+        // As dropped on the playlist.
+        addFilesToPlaylist({action.substr(5)}, false, std::nullopt, std::nullopt);
     } else if (action.starts_with("playlistselect:")) {
         // A row of the open playlist, as a click selects it (0-based).
         mainWindow_.playlistPanel().selectEntry(std::strtoull(action.c_str() + 15, nullptr, 10),

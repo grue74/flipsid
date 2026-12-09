@@ -1410,6 +1410,27 @@ void App::applyPlaylistCommands(const ui::Commands& c)
     }
 }
 
+void App::dropFiles(const std::vector<std::string>& paths, bool onPlaylist,
+                    std::optional<std::size_t> before, std::optional<std::pair<float, float>> at)
+{
+    if (!onPlaylist && paths.size() == 1) {
+        std::error_code error;
+        std::filesystem::path path;
+        try {
+            path = fileio::pathFromUtf8(paths.front());
+        } catch (const std::exception&) {
+            return;
+        }
+        // A playlist file is imported and a folder added, wherever they're dropped. Any other
+        // file is opened: one that isn't a tune shows the player's error.
+        if (!isPlaylistFile(path) && !std::filesystem::is_directory(path, error)) {
+            openFile(paths.front(), "drop", 0);
+            return;
+        }
+    }
+    addFilesToPlaylist(paths, !onPlaylist, onPlaylist ? before : std::nullopt, at);
+}
+
 void App::addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
                              std::optional<std::size_t> before,
                              std::optional<std::pair<float, float>> at)

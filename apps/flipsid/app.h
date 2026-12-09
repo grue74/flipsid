@@ -387,6 +387,13 @@ private:
     void addFilesToPlaylist(const std::vector<std::string>& paths, bool play,
                             std::optional<std::size_t> before,
                             std::optional<std::pair<float, float>> at);
+    // Files and folders dropped from the file manager (user rule 2026-12-09). On the
+    // playlist (`onPlaylist`: its panel, tabs included) they're added, in front of `before`,
+    // and nothing starts. Elsewhere one tune plays as a double-click plays it, not added;
+    // several, or a folder, which can only play from a list, go to the playlist's end and
+    // the first plays.
+    void dropFiles(const std::vector<std::string>& paths, bool onPlaylist,
+                   std::optional<std::size_t> before, std::optional<std::pair<float, float>> at);
     // .m3u files (UTF-8 paths, #155) as new playlists, each named after its file; the
     // first one opens in a tab. Tunes that aren't found are left out and counted.
     void importPlaylists(const std::vector<std::string>& paths);

@@ -315,8 +315,6 @@ struct Settings {
     // PAL or NTSC forced on every tune; Auto follows the header, with profiles.json's
     // preferred clock when it doesn't say (DESIGN §4.2: a profile's before #241).
     ClockMode clock = ClockMode::Auto;
-    // Files dropped on the window go to the end of the playlist; this plays the first.
-    bool playDropped = true;
     // Off: one flipSID per settings folder; a second launch hands its file to the running
     // one (#475). On: every launch is a player of its own, all sharing this folder's
     // settings, playlists and layout (the last save wins). --new-instance does it once.

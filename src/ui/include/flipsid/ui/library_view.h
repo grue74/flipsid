@@ -176,7 +176,7 @@ struct TuneMarkerRequest {
 struct PlaylistAdd {
     std::vector<PlaylistEntry> entries;
     std::optional<std::size_t> before;
-    bool play = false; // and play the first of them (dropped files, "Play dropped files at once")
+    bool play = false; // and play the first of them (files dropped beside the playlist)
     std::string playlist{}; // its id; empty: the Playlist panel's open one (a new one if none is)
     bool newPlaylist = false; // into a new playlist instead, opened in a tab
 };

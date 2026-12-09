@@ -90,7 +90,6 @@ Settings unusualSettings()
     s.playForever = true;
     s.playModes = {.shuffle = true, .repeat = RepeatMode::One, .stopAfterCurrent = true,
                    .allSubtunes = false, .justSongs = false};
-    s.playDropped = false;
     s.multipleInstances = true;
     s.sidFilesRegisteredBy = "/Applications/flipSID.app/Contents/MacOS/flipSID";
     s.noDuplicates = false;

@@ -460,10 +460,6 @@ void App::applySettingsEdits(const ui::SettingsEdits& edits, const PlayerSnapsho
     settings_.fadeOutMs = changed.fadeOutMs;
     settings_.changeFadeMs = changed.changeFadeMs;
     settings_.skipShorterSeconds = changed.skipShorterSeconds;
-    if (changed.playDropped != settings_.playDropped) {
-        logInfo("settings: dropped files %s", changed.playDropped ? "play at once" : "are only added");
-    }
-    settings_.playDropped = changed.playDropped;
     if (changed.noDuplicates != settings_.noDuplicates) {
         logInfo("settings: playlists %s duplicates", changed.noDuplicates ? "take no" : "take");
     }

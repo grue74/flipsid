@@ -410,11 +410,6 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
         widgets::setItemTooltip("A song (a tune's subtune) that's already in a playlist isn't added "
                               "to it again, and the status bar says so. Liked Songs never has one "
                               "twice anyway.");
-        if (ImGui::Checkbox("Play dropped files at once", &changed.playDropped)) {
-            any |= changed.playDropped != settings.playDropped;
-        }
-        widgets::setItemTooltip("Files and folders dropped on the window go to the end of the "
-                              "playlist; this plays the first of them too.");
         if (ImGui::Checkbox("Playlist follows playback", &changed.playlistFollowsPlayback)) {
             any |= changed.playlistFollowsPlayback != settings.playlistFollowsPlayback;
         }

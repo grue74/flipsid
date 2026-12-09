@@ -3198,11 +3198,21 @@ subtune**. **[PROPOSED]**
   - Not driven by me (the menus need the mouse): for the user to try.
 - **Drops go where they're dropped**, from the app or the file manager: in front of the
   row (or after it, on its lower half), with a line showing where while dragging (SDL's
-  drop position events); dropped elsewhere on the window, at the end.
-- **Dropped files** (decided with the user, 2026-10-03): files and folders dropped
-  on the window go into the playlist, all of one drop as one addition;
-  with the setting "Play dropped files at once" (`playback.playDropped`, on by default,
-  Settings ▸ Playback ▸ Playlists) the first of them plays too, from the playlist.
+  drop position events).
+- **Dropped files** (user rule 2026-12-09, replacing the 2026-10-03 one): where the
+  file manager's files land decides what they do (`App::dropFiles()`).
+
+  | Dropped on | One tune | Several, or a folder |
+  |---|---|---|
+  | The Playlist panel (rows, empty space, its tabs) | added where dropped, nothing starts | the same, all of one drop as one addition |
+  | Elsewhere on the window | plays as a double-click plays it, not added | added at the playlist's end, the first plays (a list is the only way to play several) |
+
+  - Playlist files (.m3u, .json) are imported as playlists wherever they land.
+  - A drop on a tab goes to the tab in front, as before, not to that tab.
+  - The setting "Play dropped files at once" (`playback.playDropped`) is gone: the
+    place chooses now. A `settings.json` that has it is read without it.
+  - Found on Windows, 2026-12-09: a drop on the playlist started playing (the setting
+    was on by default), and one beside it was added too. Not yet seen after the change.
 - **What was added shows** (#409, Grue's feedback 2026-10-25): entries added to the
   playlist in the front tab (a drop, the Add menus, dropped files, a copy or move from
   another playlist) are selected and the list scrolls to the last of them, so building a
@@ -3289,7 +3299,7 @@ Asked for by the user; the details below are **[PROPOSED]**.
   the name first, a free one offered and selected, the field focused; Enter makes it.
   The playlist that plays, or played last, shows ▶ on its tab while playing and ❚❚ while
   paused or stopped. A tab's menu: Rename, Close Tab, Delete
-  Playlist (asked first), New Playlist. Files dropped on the window go to the tab in
+  Playlist (asked first), New Playlist. Files dropped on the playlist go to the tab in
   front, or a new playlist when none is open.
 - **The Browser's Playlists folder** is its first row, open by default: Liked Songs (its
   songs still open inside it with the arrow), then the playlists by name, each with its
@@ -4737,7 +4747,7 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   says so. On macOS, Finder and `open`
   reach the running app through the Apple event anyway (SDL's drop events): a drop that
   never hovered (no `SDL_EVENT_DROP_POSITION`) and brings one file is such an open, and
-  plays it the same way; a mouse drop still goes to the playlist. Checked on macOS (a
+  plays it the same way; a mouse drop goes by where it lands (§4.4, dropped files). Checked on macOS (a
   second launch with a relative file, one without, `open -a` with a file). On Windows
   (2026-12-08, release build, Windows 11) the pipe didn't work at first (#603):
   `CallNamedPipe` puts the client in message read mode, which a byte pipe refuses, so
