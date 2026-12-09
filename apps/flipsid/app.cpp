@@ -596,9 +596,21 @@ int App::run(const CommandLine& commandLine)
     // Release builds only: a debug build from a build tree would register beside the
     // installed one (the same bundle id: Finder then lists two flipSIDs, and Launch
     // Services may resolve the default to the debug one). Settings > System still works.
+    // Making it the default is asked once (user rule 2026-12-09), after the first start's
+    // HVSC question, unless the settings file couldn't be read (it may have the answer).
 #ifdef NDEBUG
-    if (!pref.empty() && !commandLine.scripted && settings_.sidFilesRegisteredBy != executablePath()) {
-        registerSidFiles();
+    if (!pref.empty() && !commandLine.scripted) {
+        if (settings_.sidFilesRegisteredBy != executablePath()) {
+            registerSidFiles();
+        }
+        if (!settings_.sidFilesAsked && settingsLoaded_ &&
+            (*settingsLoaded_ == SettingsStore::Status::Loaded || *settingsLoaded_ == SettingsStore::Status::Missing)) {
+            sidFilesQuestionDue_ = true;
+            // Earlier flipSIDs took the default unasked where no program had it.
+            if (platform::undoUnaskedSidDefault()) {
+                logInfo("SID files: took back the default an earlier flipSID set without asking");
+            }
+        }
     }
 #endif
 
@@ -2538,6 +2550,11 @@ void App::renderFrame()
     ImGui::NewFrame();
     // The self-test has no settings and asks nothing.
     const ui::HvscView hvsc = interactive_ ? hvscView() : ui::HvscView();
+    if (sidFilesQuestionDue_ && !hvscAskFirstStart_) {
+        sidFilesQuestionDue_ = false;
+        mainWindow_.askSidFiles();
+        logInfo("SID files: asking once whether flipSID opens them");
+    }
     const ui::Commands commands =
         mainWindow_.draw(snapshot, outputView(),
                          !ultimateConnecting_.empty() ? ultimateConnecting_
@@ -2737,6 +2754,9 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     applyMixerCommands(c);
     applySidOutCommands(c);
     applyThemeCommands(c);
+    if (c.openSidFiles) {
+        answerSidFiles(*c.openSidFiles);
+    }
     // What the panels change is kept for the next launch.
     if (c.volume || c.muted || c.device) {
         settings_.volume = c.volume.value_or(settings_.volume);

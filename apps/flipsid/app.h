@@ -315,6 +315,10 @@ private:
     // from Settings, where the status bar says how it went.
     void registerSidFiles();
     void claimSidFiles();
+    // The answer to "Open SID files with flipSID?": never asked again; Yes claims them (on
+    // Windows, Default apps opens when another program has them).
+    void answerSidFiles(bool open);
+    bool sidFilesQuestionDue_ = false; // asked once the first start's question is answered
     // A playlist's file, read; what couldn't be used is logged.
     static Playlist readPlaylistFile(PlaylistStore& store);
     // Reload Playlists from Disk (#366): files added to the folder become playlists, ones

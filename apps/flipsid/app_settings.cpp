@@ -278,6 +278,11 @@ void App::registerSidFiles()
 
 void App::claimSidFiles()
 {
+    // Chosen in Settings: the question has its answer.
+    if (!settings_.sidFilesAsked) {
+        settings_.sidFilesAsked = true;
+        settingsChanged();
+    }
     const platform::FileAssociation result = platform::claimSidFiles();
     if (result.claimed) {
         logInfo("SID files: flipSID opens them now (Settings)");
@@ -285,6 +290,30 @@ void App::claimSidFiles()
     } else if (result.userMustChoose) {
         logInfo("SID files: flipSID is registered for them; the default program is the user's to pick");
         showTimedNotice("flipSID is registered for .sid files; pick it as the default in Default Apps.");
+    } else {
+        logWarn("SID files: couldn't make flipSID open them: %s", result.error.c_str());
+        showTimedNotice("Couldn't make flipSID open .sid files: " + result.error, timedNoticeTime, true);
+    }
+}
+
+void App::answerSidFiles(bool open)
+{
+    settings_.sidFilesAsked = true;
+    settingsChanged();
+    if (!open) {
+        logInfo("SID files: the user left the default as it is (asked once)");
+        return;
+    }
+    const platform::FileAssociation result = platform::claimSidFiles();
+    if (result.claimed) {
+        logInfo("SID files: flipSID opens them now (asked once)");
+        showTimedNotice("flipSID now opens .sid files.");
+    } else if (result.userMustChoose) {
+        // Windows keeps the choice to the user: the page where it's made.
+        logInfo("SID files: another program has them; opening Default apps");
+        if (!platform::openDefaultAppsForSid()) {
+            showTimedNotice("Pick flipSID for .sid files in Windows' Default apps.");
+        }
     } else {
         logWarn("SID files: couldn't make flipSID open them: %s", result.error.c_str());
         showTimedNotice("Couldn't make flipSID open .sid files: " + result.error, timedNoticeTime, true);

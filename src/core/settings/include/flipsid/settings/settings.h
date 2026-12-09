@@ -324,6 +324,9 @@ struct Settings {
     // install, a build in another folder). The default stays the user's: Settings >
     // System makes flipSID the default on request.
     std::string sidFilesRegisteredBy;
+    // "Open SID files with flipSID?" was answered (#163, user rule 2026-12-09): asked once,
+    // at a start after the first start's HVSC question; never again, whatever the answer.
+    bool sidFilesAsked = false;
     // A playlist takes no song (tune and subtune) twice: adding one that's there does
     // nothing for it, and says so (#402).
     bool noDuplicates = true;

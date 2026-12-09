@@ -3,8 +3,9 @@
 //
 // Windows: the per-user registration (HKCU\Software\Classes, no elevation):
 //   Classes\flipSID.sid                      a ProgID: "SID tune", DefaultIcon, shell\open\command
-//   Classes\.sid, .psid, .rsid               OpenWithProgids\flipSID.sid (and the ProgID as
-//                                            the default value when the extension had none)
+//   Classes\.sid, .psid, .rsid               OpenWithProgids\flipSID.sid (and, when the user
+//                                            asks for it, the ProgID as the default value
+//                                            where the extension had none)
 //   Classes\Applications\flipsid.exe         SupportedTypes, so "Open with" lists it
 //   Software\flipSID\Capabilities            FileAssociations, and
 //   Software\RegisteredApplications\flipSID  so Default apps knows the name
@@ -61,8 +62,26 @@ bool hasDefault(HKEY root, const wchar_t* key)
     return status == ERROR_SUCCESS && size > sizeof(wchar_t);
 }
 
-// The registration; `anyNew`: an extension had no program, and got flipSID.
-bool writeRegistration(std::string& error, bool& anyNew)
+// Whether HKCU's key for an extension has flipSID's ProgID as its default value.
+bool isOurs(const wchar_t* key)
+{
+    HKEY handle = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_QUERY_VALUE, &handle) != ERROR_SUCCESS) {
+        return false;
+    }
+    wchar_t value[64] = {};
+    DWORD size = sizeof(value) - sizeof(wchar_t); // room left for the terminator
+    DWORD type = 0;
+    const bool ours = RegQueryValueExW(handle, nullptr, nullptr, &type, reinterpret_cast<BYTE*>(value), &size) ==
+                          ERROR_SUCCESS &&
+                      type == REG_SZ && std::wstring(value) == progId;
+    RegCloseKey(handle);
+    return ours;
+}
+
+// The registration. `claim`: the user asked flipSID to open SID files, so an extension
+// with no program gets it as its default; `anyNew`: one did, or flipSID had it already.
+bool writeRegistration(std::string& error, bool claim, bool& anyNew)
 {
     wchar_t exe[MAX_PATH];
     const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -78,12 +97,17 @@ bool writeRegistration(std::string& error, bool& anyNew)
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid", nullptr, L"SID tune");
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\DefaultIcon", nullptr, icon);
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\shell\\open\\command", nullptr, command);
-    // The extensions: in "Open with" always; the default where none was set.
+    // The extensions: in "Open with" always; the default where none was set, when asked.
     anyNew = false;
     for (const wchar_t* ext : {L".sid", L".psid", L".rsid"}) {
         const std::wstring key = std::wstring(L"Software\\Classes\\") + ext;
         ok &= setString(HKEY_CURRENT_USER, (key + L"\\OpenWithProgids").c_str(), progId, L"");
-        if (!hasDefault(HKEY_CURRENT_USER, key.c_str()) && !hasDefault(HKEY_CLASSES_ROOT, ext)) {
+        if (!claim) {
+            continue;
+        }
+        if (isOurs(key.c_str())) {
+            anyNew = true; // claimed before: still flipSID's, not another program's
+        } else if (!hasDefault(HKEY_CURRENT_USER, key.c_str()) && !hasDefault(HKEY_CLASSES_ROOT, ext)) {
             ok &= setString(HKEY_CURRENT_USER, key.c_str(), nullptr, progId);
             anyNew = true;
         }
@@ -116,14 +140,33 @@ bool writeRegistration(std::string& error, bool& anyNew)
 bool registerSidFiles(std::string& error)
 {
     bool anyNew = false;
-    return writeRegistration(error, anyNew);
+    return writeRegistration(error, false, anyNew);
+}
+
+bool undoUnaskedSidDefault()
+{
+    bool any = false;
+    for (const wchar_t* ext : {L".sid", L".psid", L".rsid"}) {
+        const std::wstring key = std::wstring(L"Software\\Classes\\") + ext;
+        HKEY handle = nullptr;
+        if (!isOurs(key.c_str()) ||
+            RegOpenKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, KEY_SET_VALUE, &handle) != ERROR_SUCCESS) {
+            continue;
+        }
+        any |= RegDeleteValueW(handle, nullptr) == ERROR_SUCCESS;
+        RegCloseKey(handle);
+    }
+    if (any) {
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    }
+    return any;
 }
 
 FileAssociation claimSidFiles()
 {
     FileAssociation result;
     bool anyNew = false;
-    if (!writeRegistration(result.error, anyNew)) {
+    if (!writeRegistration(result.error, true, anyNew)) {
         return result;
     }
     result.claimed = anyNew;

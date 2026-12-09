@@ -983,17 +983,36 @@ raised a little.
     which is the registration; `claimSidFiles()` runs `xdg-mime default flipsid.desktop
     audio/prs.sid` (fork/exec, no shell) and reports when xdg-mime or the .desktop file
     is missing. Windows: per-user registration under HKCU (a ProgID `flipSID.sid` with
-    the open command and icon, `OpenWithProgids` on the three extensions, the extension's
-    default where no program had it, `Applications\flipsid.exe` for "Open with",
-    `Capabilities` and `RegisteredApplications` for Default apps); Windows 10/11 keep the
+    the open command and icon, `OpenWithProgids` on the three extensions,
+    `Applications\flipsid.exe` for "Open with", `Capabilities` and
+    `RegisteredApplications` for Default apps); the extension's default is set only when
+    the user asks, and only where no program has it. Windows 10/11 keep the
     user's choice hashed, so an extension another program owns stays with it until the
     user picks flipSID, and Settings has a "Default Apps..." button
     (`ms-settings:defaultapps`); unverified from the Mac. **When**: the registration at
     start, when `playback.sidFilesRegisteredBy` isn't this executable's base path: the
     first start, and a start from a new place (an install after a build, a new version
     elsewhere); silent. The default only from Settings > System > "Open SID Files with
-    flipSID", with the status bar saying "flipSID now opens .sid files." Not for a
-    scripted run.
+    flipSID", with the status bar saying "flipSID now opens .sid files.", or from the
+    question below. Not for a scripted run.
+    **Asked once** (user rule 2026-12-09, found testing on Windows: the registration made
+    flipSID the .sid default unasked, as no program had .sid): "Open .sid files with
+    flipSID?" (Yes / No, Escape is No), a modal at a start after the first start's HVSC
+    question, release builds only, not when the settings file couldn't be read.
+    `playback.sidFilesAsked` keeps that it was answered, whatever the answer; quitting
+    without answering asks next time. Yes claims them (`claimSidFiles()`); on Windows,
+    where another program has .sid, Default apps opens. Before asking, a default an
+    earlier flipSID set unasked (HKCU `.sid`'s value being `flipSID.sid`) is taken back
+    (`undoUnaskedSidDefault()`), so the answer decides. All three extensions stay in
+    "Open with": `.sid` is the common one; `.psid` and `.rsid` are rare but are SID files
+    and cost nothing there. `.mus`/`.str` aren't registered on Windows (other programs
+    use those names). Taking it back can't tell an unasked default from one the user
+    set with Settings' button in an earlier version (the same value): such a user loses
+    it until they answer Yes, which the question makes plain. A later claim where flipSID
+    has the default already says so instead of sending the user to Default apps.
+    Seen on Windows 2026-12-09 (release build): the old default taken back, the
+    question shown after start, unanswered at quit so asked again. Yes and No are for the
+    user to try.
   - Windows builds a GUI-subsystem exe with no console. It borrows the parent console only
     for `--help`, `--version`, `--self-test` and command-line errors. **[PROPOSED]**
 

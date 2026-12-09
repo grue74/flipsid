@@ -369,6 +369,7 @@ Commands MainWindow::draw(const PlayerSnapshot& player, const OutputView& output
     drawUltimateQuestion(output, commands);
     drawThemeBannerQuestion(commands);
     drawTrashQuestion(commands);
+    drawSidFilesQuestion(commands);
     return commands;
 }
 
@@ -481,6 +482,47 @@ void MainWindow::drawThemeBannerQuestion(Commands& commands)
     }
     ImGui::SameLine();
     if (ImGui::Button("Keep flipSID's") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        answer(false);
+    }
+    ImGui::EndPopup();
+}
+
+void MainWindow::drawSidFilesQuestion(Commands& commands)
+{
+    constexpr const char* popup = "SID files";
+    // After any other question: it waits, it isn't urgent.
+    if (sidFilesQuestion_ && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        ImGui::OpenPopup(popup);
+    }
+    if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        return;
+    }
+    const auto answer = [&](bool open) {
+        commands.openSidFiles = open;
+        sidFilesQuestion_ = false;
+        ImGui::CloseCurrentPopup();
+    };
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+    ImGui::TextUnformatted("Open .sid files with flipSID?");
+    ImGui::Spacing();
+#ifdef _WIN32
+    widgets::textDim("flipSID is already in their Open with menu. Yes makes it the program that "
+                     "opens them on a double-click. If another program has them, Windows' Default "
+                     "apps opens, for you to pick flipSID there.");
+#else
+    widgets::textDim("flipSID is already in their Open With menu. Yes makes it the program that "
+                     "opens them on a double-click.");
+#endif
+    widgets::textDim("You're asked this once. Settings > System can do it later.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if (ImGui::Button("Yes")) {
+        answer(true);
+    }
+    ImGui::SameLine();
+    // Not on a held key's repeat: an Escape that closed the question before must not
+    // answer this one, which is never asked again.
+    if (ImGui::Button("No") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         answer(false);
     }
     ImGui::EndPopup();

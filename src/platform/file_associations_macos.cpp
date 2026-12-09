@@ -52,6 +52,11 @@ FileAssociation claimSidFiles()
     return result;
 }
 
+bool undoUnaskedSidDefault()
+{
+    return false; // registerSidFiles() never set one here
+}
+
 bool openDefaultAppsForSid()
 {
     return false;

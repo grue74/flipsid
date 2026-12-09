@@ -4,7 +4,8 @@
 // SID files and flipSID (#163, DESIGN §2.2): registerSidFiles() offers flipSID as an
 // opener of .sid files (the system lists it under "Open with"), which the app does once
 // per install; claimSidFiles() makes it the default, which only the user asks for
-// (Settings > System). The user decided (2026-11-16) that the default stays theirs.
+// (Settings > System, or the question asked once). The user decided (2026-11-16) that the
+// default stays theirs, and (2026-12-09) that it's asked about once.
 //
 //     platform::registerSidFiles();                       // at start, once
 //     platform::FileAssociation result = platform::claimSidFiles(); // the Settings button
@@ -29,18 +30,24 @@ struct FileAssociation {
 // Tells the system flipSID opens SID files, without touching the user's default: macOS
 // registers this bundle with Launch Services (a build run from its folder isn't until
 // something launches it that way), so Finder's "Open with" lists it; Windows registers
-// flipsid.exe under HKCU\Software\Classes for .sid/.psid/.rsid and in Default Programs
-// (the extension's default only where no program had it: Windows' "no owner" case);
-// Linux has nothing to do here (the package's .desktop and MIME files are it). Returns
+// flipsid.exe under HKCU\Software\Classes for .sid/.psid/.rsid and in Default Programs,
+// never as an extension's default; Linux has nothing to do here (the package's .desktop and MIME files are it). Returns
 // false with `error` when the registration failed.
 bool registerSidFiles(std::string& error);
 
 // Makes flipSID the default opener of SID files for this user, on their request: macOS
 // sets the default role handler for the SID type (registering first); Linux runs
-// `xdg-mime default flipsid.desktop audio/prs.sid` when xdg-mime is there; Windows can't
-// (the user's choice is theirs alone since Windows 8): it registers and says so
-// (userMustChoose), and openDefaultAppsForSid() takes them to the page.
+// `xdg-mime default flipsid.desktop audio/prs.sid` when xdg-mime is there; Windows sets
+// it only for an extension no program has (Windows' "no owner" case), as the user's choice
+// is theirs alone since Windows 8: otherwise it registers and says so (userMustChoose),
+// and openDefaultAppsForSid() takes them to the page.
 FileAssociation claimSidFiles();
+
+// Windows: takes back the default that earlier flipSIDs set unasked at
+// registration, where an extension had no program (HKCU\Software\Classes\.sid's value,
+// only when it's flipSID's). Called once, before the question, so the answer decides.
+// True when one was taken back. Elsewhere does nothing.
+bool undoUnaskedSidDefault();
 
 // Windows: opens Settings > Default apps at .sid. Elsewhere does nothing and returns false.
 bool openDefaultAppsForSid();

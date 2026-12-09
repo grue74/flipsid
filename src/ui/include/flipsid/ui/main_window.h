@@ -479,6 +479,7 @@ struct Commands {
     bool openThemesFolder = false;        // the user's themes/ in the file manager
     std::optional<bool> useThemeBanner;   // the answer to askThemeBanner()
     bool themeBannerRemember = false;     // and save it as Always or Never
+    std::optional<bool> openSidFiles;     // the answer to askSidFiles()
 };
 
 class MainWindow {
@@ -621,6 +622,8 @@ public:
     void askThemeBanner(std::string themeName) { themeBannerQuestion_ = std::move(themeName); }
     // "Move these to the Trash?" (Commands::askTrash), answered with Commands::trashFiles.
     void askTrash(std::vector<TrashFile> files) { trashQuestion_ = std::move(files); }
+    // "Open SID files with flipSID?", asked once (#163), answered with Commands::openSidFiles.
+    void askSidFiles() { sidFilesQuestion_ = true; }
 
     // Tune Info's Follow playback toggle, for the settings file.
     bool tuneInfoFollowsPlayback() const { return tuneInfo_.followPlayback(); }
@@ -670,6 +673,7 @@ private:
     void drawThemeMenu(Commands& commands);
     void drawThemeBannerQuestion(Commands& commands);
     void drawTrashQuestion(Commands& commands);
+    void drawSidFilesQuestion(Commands& commands);
 
     bool showEngine_ = true;
     bool showOutput_ = true;
@@ -723,6 +727,7 @@ private:
     bool themesLocked_ = false;
     std::optional<std::string> themeBannerQuestion_;
     std::vector<TrashFile> trashQuestion_; // askTrash, while it's asked
+    bool sidFilesQuestion_ = false;        // askSidFiles, while it's asked
     bool themeBannerRemember_ = false;
     // The display's title line while it scrolls, and when it started (ImGui's time).
     std::string scrollingTitle_;
