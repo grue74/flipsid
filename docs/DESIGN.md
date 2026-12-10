@@ -428,6 +428,16 @@ raised a little.
   - The Scarlett's `multichannel-input` profile in PipeWire records zeros on all but its
     first two channels (and not the inputs those are routed to); its **Pro Audio** profile
     records all 10 (unverified why).
+  - `sid_record` itself recorded digital silence from that Pro Audio source until
+    2026-12-10 (`pw-record` didn't): miniaudio asks PulseAudio for a speaker layout and
+    converts to one again, and the source is `aux0..aux9`, so nothing matched. On
+    PulseAudio, a capture of more than 2 channels now asks for aux positions on both sides
+    (`src/recording/capture.cpp`, #604).
+  - Again on 2026-12-10 (the 4U, the perf build, 24 spinners at nice -11, 4 takes of
+    40–60 s): flipSID's log clean in 3; one `held (stale clock)` (wake 107 ms late) in the
+    other, recovered in 40 ms. libusb's `libusb_event` thread stays at nice 0, which is
+    expected (not in the transfer path); the cause is unverified. `sid_record` lost about
+    100 ms in 2 takes under the same load, even at nice -11.
 - **Built for macOS (#427, #463, 2026-11-11)** **[PROPOSED]**:
   - **The SID-out thread's tick** (#463, the main fix). Its 2 ms wait was
     `CFRunLoopRunInMode(mode, 0.002)` (`IokitHost::pollHotplug()`). CoreFoundation delivers
@@ -4859,6 +4869,9 @@ underside has no label, so that's licence. **[PROPOSED]**
 - **macOS**: on Apple's grid (an 824 px rounded square in a 1024 canvas, with a soft
   shadow, which macOS 26 expects or it puts the icon in a grey tile), filled with the
   C64's cyan (Pepto's `#70a4b2`) as a top-to-bottom gradient.
+  - With the displays off (DPMS) under XWayland the first frame waits until they wake
+    (the vsync'd swap blocks: 62 s in a test, 2026-12-10), and the audio and a
+    command-line tune wait with it. Native Wayland played. #605 **[OPEN]**.
 - **Windows and Linux**: the chip alone on transparency, as icons there usually are.
 - **Three levels of detail**, since 28 legs and a label are noise at 16 px: full (14 legs
   a side, the mould marks, the label) from 128 px, medium (10 legs) at 48–64 px, small

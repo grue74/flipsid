@@ -40,7 +40,9 @@ Capture options: `--device ID` (from `devices`), `--loopback`, `--rate HZ`,
   pactl set-card-profile alsa_card.usb-Focusrite_Scarlett_8i6_USB_<serial>-00 pro-audio
   ```
 
-  `pactl list short cards` names the card. The source is then `…pro-input-0`, where
+  `pactl list short cards` names the card. On PulseAudio, a capture of more than 2
+  channels asks for aux positions (since 2026-12-10; before that, this source recorded
+  silence through `sid_record`, though not through `pw-record`). The source is then `…pro-input-0`, where
   Analogue 1 is channel 0 (a HardSID on inputs 3/4 is channels 2/3). Switch back with
   the profile `pactl list cards` showed as active before.
 - Each take reports the frames captured and written, frames lost in its ring (the disk

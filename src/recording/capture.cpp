@@ -419,6 +419,20 @@ bool Capture::open(const CaptureParams& params)
     // WASAPI would resample a shared stream to the asked rate without telling.
     config.wasapi.noAutoConvertSRC = MA_TRUE;
     config.wasapi.noDefaultQualitySRC = MA_TRUE;
+    // PulseAudio (and PipeWire through it) remixes by channel position, and miniaudio asks
+    // for a speaker layout (AIFF: FL, FR, ...) and converts to its own again. An
+    // interface's Pro Audio source is aux0..auxN, which matches none of those: every
+    // channel came out digital silence, or the wrong inputs on the last two (a Scarlett
+    // 8i6, 2026-12-10). Asking for aux positions on both sides takes the channels as they
+    // are. Stereo keeps the speaker map, which is what a stereo source has.
+    std::array<ma_channel, maxChannels> auxMap{};
+    if (d.context.backend == ma_backend_pulseaudio && params.channels > 2) {
+        config.pulse.channelMap = 2; // PA_CHANNEL_MAP_AUX (miniaudio's constant is private)
+        for (std::uint32_t c = 0; c < params.channels && c < maxChannels; ++c) {
+            auxMap[c] = static_cast<ma_channel>(MA_CHANNEL_AUX_0 + c);
+        }
+        config.capture.pChannelMap = auxMap.data();
+    }
 
     const ma_result result = ma_device_init(&d.context, &config, &d.device);
     if (result != MA_SUCCESS) {
