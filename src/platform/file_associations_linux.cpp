@@ -6,6 +6,7 @@
 // .desktop file isn't installed, the default can't be set from here.
 
 #include <flipsid/platform/file_associations.h>
+#include <flipsid/platform/xdg_mime.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -73,6 +74,24 @@ FileAssociation claimSidFiles()
         return result;
     }
     result.claimed = true;
+    return result;
+}
+
+SidFilesDefault sidFilesDefault()
+{
+    const XdgMimeApps apps = xdgMimeApps(xdgDirsFromEnvironment(), "audio/prs.sid");
+    SidFilesDefault result;
+    result.flipsid = xdgOpensWith(apps, desktopEntry);
+    if (!apps.defaultApp.empty()) {
+        result.holder = apps.defaultApp + " (the default)";
+    } else if (apps.associated.empty()) {
+        result.holder = "no program";
+    } else {
+        for (const std::string& id : apps.associated) {
+            result.holder += (result.holder.empty() ? "" : ", ") + id;
+        }
+        result.holder += " (no default set)";
+    }
     return result;
 }
 

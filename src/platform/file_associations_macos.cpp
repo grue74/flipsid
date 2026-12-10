@@ -52,6 +52,27 @@ FileAssociation claimSidFiles()
     return result;
 }
 
+SidFilesDefault sidFilesDefault()
+{
+    SidFilesDefault result;
+    CFStringRef bundleId = CFBundleGetIdentifier(CFBundleGetMainBundle());
+    if (bundleId == nullptr) {
+        result.holder = "not known (not running from an app bundle)";
+        return result;
+    }
+    CFStringRef handler = LSCopyDefaultRoleHandlerForContentType(CFSTR("org.sidmusic.sidtune"), kLSRolesAll);
+    if (handler == nullptr) {
+        result.holder = "no program";
+        return result;
+    }
+    // Bundle ids compare without case, as Launch Services keeps them.
+    result.flipsid = CFStringCompare(handler, bundleId, kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+    char text[256] = {};
+    result.holder = CFStringGetCString(handler, text, sizeof(text), kCFStringEncodingUTF8) ? text : "a program";
+    CFRelease(handler);
+    return result;
+}
+
 bool undoUnaskedSidDefault()
 {
     return false; // registerSidFiles() never set one here

@@ -605,10 +605,22 @@ int App::run(const CommandLine& commandLine)
         }
         if (!settings_.sidFilesAsked && settingsLoaded_ &&
             (*settingsLoaded_ == SettingsStore::Status::Loaded || *settingsLoaded_ == SettingsStore::Status::Missing)) {
-            sidFilesQuestionDue_ = true;
-            // Earlier flipSIDs took the default unasked where no program had it.
+            // Earlier flipSIDs took the default unasked where no program had it: taken
+            // back first, or the check below would count it as the user's.
             if (platform::undoUnaskedSidDefault()) {
                 logInfo("SID files: took back the default an earlier flipSID set without asking");
+            }
+            // Where flipSID opens them already the question has no point, and it's
+            // answered for good (user rule 2026-12-10): another program taking them later
+            // was the user's doing, and Settings > System still claims them.
+            const platform::SidFilesDefault current = platform::sidFilesDefault();
+            if (current.flipsid) {
+                logInfo("SID files: flipSID opens them already (%s); not asking", current.holder.c_str());
+                settings_.sidFilesAsked = true;
+                settingsChanged();
+            } else {
+                logInfo("SID files: opened by %s; asking once", current.holder.c_str());
+                sidFilesQuestionDue_ = true;
             }
         }
     }

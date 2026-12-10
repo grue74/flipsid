@@ -17,6 +17,7 @@
 
 #include <flipsid/platform/file_associations.h>
 
+#include <iterator>
 #include <string>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -29,6 +30,7 @@
 
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 
 namespace flipsid::platform {
 
@@ -171,6 +173,38 @@ FileAssociation claimSidFiles()
     }
     result.claimed = anyNew;
     result.userMustChoose = !anyNew;
+    return result;
+}
+
+SidFilesDefault sidFilesDefault()
+{
+    // The shell's own answer, the user's choice (UserChoice) included, which the registry
+    // keys above don't show.
+    SidFilesDefault result;
+    int ours = 0;
+    for (const wchar_t* ext : {L".sid", L".psid", L".rsid"}) {
+        wchar_t value[256] = {};
+        DWORD size = static_cast<DWORD>(std::size(value));
+        const HRESULT hr = AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_PROGID, ext, nullptr, value, &size);
+        const std::wstring got = SUCCEEDED(hr) ? std::wstring(value) : std::wstring(L"no program");
+        if (got == progId) {
+            ++ours;
+            continue;
+        }
+        if (!result.holder.empty()) {
+            result.holder += ", ";
+        }
+        char narrow[512] = {};
+        WideCharToMultiByte(CP_UTF8, 0, got.c_str(), -1, narrow, sizeof(narrow) - 1, nullptr, nullptr);
+        for (const wchar_t* c = ext; *c != L'\0'; ++c) {
+            result.holder += static_cast<char>(*c); // ASCII
+        }
+        result.holder += std::string(": ") + narrow;
+    }
+    result.flipsid = ours == 3;
+    if (result.flipsid) {
+        result.holder = "flipSID.sid";
+    }
     return result;
 }
 

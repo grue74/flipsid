@@ -103,6 +103,7 @@ add_executable(flipsid_tests
     sid_out_view_test.cpp
     platform_power_test.cpp
     platform_thread_priority_test.cpp
+    platform_xdg_mime_test.cpp
     hardsid_protocol_test.cpp
     hardsid_device_test.cpp
     hardsid_windows_usb_test.cpp

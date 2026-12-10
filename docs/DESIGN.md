@@ -1028,6 +1028,26 @@ raised a little.
     Seen on Windows 2026-12-09 (release build): the old default taken back, the
     question shown after start, unanswered at quit so asked again. Yes and No are for the
     user to try.
+    **Not where flipSID opens them already** (user rule 2026-12-10, found on Linux: a
+    double-click in Dolphin started flipSID, which then asked): after the take-back,
+    `sidFilesDefault()` says who opens them, and when it's flipSID for sure the question
+    is answered for good (`sidFilesAsked` set, the log says why). Another program taking
+    them later was the user's doing, so it isn't asked then; Settings' button stays. Who
+    opens them, by platform:
+
+    | Platform | Asked | flipSID's when |
+    |---|---|---|
+    | Windows | `AssocQueryStringW(ASSOCSTR_PROGID)` per extension, UserChoice included | all of `.sid`, `.psid`, `.rsid` give `flipSID.sid` |
+    | macOS | `LSCopyDefaultRoleHandlerForContentType(org.sidmusic.sidtune)` | it's the bundle id |
+    | Linux | our reading of freedesktop's mime-apps rules (`xdg_mime.h`): the `mimeapps.list` files by precedence (`$desktop-` first, config before data folders), then the installed entries, less removed and hidden ones | the default is ours, or with none set ours is the only entry that opens `audio/prs.sid` |
+
+    macOS and Linux go by the file type, which all three extensions map to (Info.plist's
+    `org.sidmusic.sidtune`, `flipsid.xml`'s globs); Windows by extension. Linux doesn't
+    use `xdg-mime query default`: on KDE Plasma 6 it named flipSID while
+    `mimeapps.list` and GIO named another program (2026-12-10). Checked on Linux
+    (2026-12-10, release build): another program's default asks; two programs and no
+    default asks; flipSID's default, or flipSID the only one, doesn't. Windows and macOS
+    compiled only there: unverified.
   - Windows builds a GUI-subsystem exe with no console. It borrows the parent console only
     for `--help`, `--version`, `--self-test` and command-line errors. **[PROPOSED]**
 
@@ -4849,6 +4869,9 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   the window doesn't wait for them. Started before the window, the library delayed the
   first frame by 50–80 ms (Debug); now a cached index arrives about 0.2 s after the first
   frame. **[PROPOSED]**
+  - With the displays off (DPMS) under XWayland the first frame waits until they wake
+    (the vsync'd swap blocks: 62 s in a test, 2026-12-10), and the audio and a
+    command-line tune wait with it. Native Wayland played. #605 **[OPEN]**.
 - Since M2 the settings persist (§4.5): engine, output, window and panels.
 - **Seek bar** (M2): it seeks when released (a click too); while dragging, a tooltip shows
   the time under the mouse. It shows a seek's target until the new position is heard, and
@@ -4869,9 +4892,6 @@ underside has no label, so that's licence. **[PROPOSED]**
 - **macOS**: on Apple's grid (an 824 px rounded square in a 1024 canvas, with a soft
   shadow, which macOS 26 expects or it puts the icon in a grey tile), filled with the
   C64's cyan (Pepto's `#70a4b2`) as a top-to-bottom gradient.
-  - With the displays off (DPMS) under XWayland the first frame waits until they wake
-    (the vsync'd swap blocks: 62 s in a test, 2026-12-10), and the audio and a
-    command-line tune wait with it. Native Wayland played. #605 **[OPEN]**.
 - **Windows and Linux**: the chip alone on transparency, as icons there usually are.
 - **Three levels of detail**, since 28 legs and a label are noise at 16 px: full (14 legs
   a side, the mould marks, the label) from 128 px, medium (10 legs) at 48–64 px, small

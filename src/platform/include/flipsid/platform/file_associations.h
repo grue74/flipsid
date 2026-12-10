@@ -5,7 +5,8 @@
 // opener of .sid files (the system lists it under "Open with"), which the app does once
 // per install; claimSidFiles() makes it the default, which only the user asks for
 // (Settings > System, or the question asked once). The user decided (2026-11-16) that the
-// default stays theirs, and (2026-12-09) that it's asked about once.
+// default stays theirs, (2026-12-09) that it's asked about once, and (2026-12-10) not at
+// all where flipSID has it already (sidFilesDefault()).
 //
 //     platform::registerSidFiles();                       // at start, once
 //     platform::FileAssociation result = platform::claimSidFiles(); // the Settings button
@@ -43,9 +44,24 @@ bool registerSidFiles(std::string& error);
 // (userMustChoose), and openDefaultAppsForSid() takes them to the page.
 FileAssociation claimSidFiles();
 
+struct SidFilesDefault {
+    // flipSID opens SID files already, for sure: the question has no point then.
+    bool flipsid = false;
+    // For the log: the program that has them, or why that isn't known.
+    std::string holder;
+};
+
+// Who opens SID files now. macOS asks Launch Services for the SID type's handler; Linux
+// reads the freedesktop lists for audio/prs.sid (xdg_mime.h), where with no default set
+// flipSID counts only as the one program that opens the type; Windows asks the shell for
+// each extension's ProgID (the user's choice included), and flipSID counts only with all
+// three. macOS and Linux go by the type, which the three extensions map to.
+SidFilesDefault sidFilesDefault();
+
 // Windows: takes back the default that earlier flipSIDs set unasked at
 // registration, where an extension had no program (HKCU\Software\Classes\.sid's value,
-// only when it's flipSID's). Called once, before the question, so the answer decides.
+// only when it's flipSID's). Called once, before sidFilesDefault() and the question, so
+// that default isn't taken for the user's choice.
 // True when one was taken back. Elsewhere does nothing.
 bool undoUnaskedSidDefault();
 

@@ -42,7 +42,8 @@ What changed in each flipSID release. The release packages carry this file as
   (the library's index is rebuilt once for it).
 - **flipSID is an opener of .sid files.** It registers itself with the system the first
   time it runs (and the first time from a new place), so it's in a file's Open With
-  menu; the default program stays your choice. Settings ▸ System ▸ "Open SID Files
+  menu; the default program stays your choice. It asks once whether it should open
+  them, unless it does already. Settings ▸ System ▸ "Open SID Files
   with flipSID" makes it the default when you want that (on Windows the button beside it
   opens Default apps, where Windows has you pick). Linux needs the package's
   com.dahliazone.flipsid.desktop, flipsid.xml and flipsid.png installed first

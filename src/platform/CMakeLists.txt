@@ -11,7 +11,9 @@
 # on macOS and Linux, a named pipe on Windows. claimSidFiles() (#163): the SID file
 # association, Launch Services / xdg-mime / the registry.
 
-add_library(flipsid_platform STATIC thread_priority.cpp)
+# xdg_mime.cpp: Linux's answer to who opens SID files, plain files only, so it's built and
+# tested everywhere.
+add_library(flipsid_platform STATIC thread_priority.cpp xdg_mime.cpp)
 if(WIN32)
     target_sources(flipsid_platform PRIVATE single_instance_windows.cpp file_associations_windows.cpp)
 else()
@@ -28,8 +30,8 @@ else()
 endif()
 if(WIN32)
     # avrt: MMCSS; shell32: the file associations' SHChangeNotify and ShellExecute;
-    # user32: SingleInstance's AllowSetForegroundWindow.
-    target_link_libraries(flipsid_platform PRIVATE avrt shell32 user32)
+    # shlwapi: their AssocQueryString; user32: SingleInstance's AllowSetForegroundWindow.
+    target_link_libraries(flipsid_platform PRIVATE avrt shell32 shlwapi user32)
 endif()
 # Linux tries SCHED_FIFO once on a thread of its own (priorityLimits()).
 find_package(Threads REQUIRED)
