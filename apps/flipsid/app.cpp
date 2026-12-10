@@ -242,15 +242,24 @@ std::string App::bundledRomDirectory()
 
 namespace {
 
-// A settings folder other than the system's: made if needed, with a trailing separator.
-std::string ownPrefDir(std::string result)
+// A settings folder other than the system's: made if needed, whole, with a trailing
+// separator. Whole because the folders derived from it (the HVSC download's default, the
+// documents) must be: a relative "foo" gave "foo/C64Music", which the download field
+// refuses, and would mean another folder for a launch from elsewhere.
+std::string ownPrefDir(const std::string& dir)
 {
-    if (result.back() != '/' && result.back() != '\\') {
-        result += '/';
-    }
+    namespace fs = std::filesystem;
+    fs::path path(std::u8string(dir.begin(), dir.end()));
     std::error_code error;
-    std::filesystem::create_directories(
-        std::filesystem::path(std::u8string(result.begin(), result.end())), error);
+    if (const fs::path whole = fs::absolute(path, error); !error) {
+        path = whole.lexically_normal();
+    }
+    fs::create_directories(path, error);
+    const std::u8string text = path.u8string();
+    std::string result(text.begin(), text.end());
+    if (result.back() != '/' && result.back() != '\\') {
+        result += static_cast<char>(fs::path::preferred_separator);
+    }
     return result;
 }
 

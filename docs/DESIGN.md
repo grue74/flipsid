@@ -4792,7 +4792,9 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   folder (settings, playlists, layout: the last save wins) and points at
   **`--settings-dir DIR`** (2026-11-16, release builds too; also a portable setup): the
   settings, playlists, layout and log in that folder, made if needed, which also makes
-  the launch an instance of its own by its directory. (The setting wasn't applied at all
+  the launch an instance of its own by its directory. A relative folder is made whole from where the app starts (2026-12-11: `--settings-dir foo`
+  suggested `foo/C64Music` as the HVSC download's folder, which the field refuses as not
+  whole, so Continue stayed greyed). (The setting wasn't applied at all
   at first: the app copies the edited settings field by field, and the field was missing;
   the user, 2026-11-16.) **macOS**: Launch Services never starts a second process for a
   bundle id that runs already; Finder's double-click and `open file.sid` hand the file to
