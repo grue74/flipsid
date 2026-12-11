@@ -108,10 +108,16 @@ if(NOT EXISTS "${symbols}")
 endif()
 
 # A line of README.txt's list of contents, the description in the column the others have.
+# A name too long for the column (com.dahliazone.flipsid.desktop) gets a line of its own,
+# the description under the column on the next.
 function(contents_line out file text)
     set(line "  ${file}")
     string(LENGTH "${line}" length)
     math(EXPR pad "20 - ${length}")
+    if(pad LESS 1)
+        string(APPEND line "\n")
+        set(pad 20)
+    endif()
     string(REPEAT " " ${pad} spaces)
     set(${out} "${line}${spaces}${text}\n" PARENT_SCOPE)
 endfunction()
