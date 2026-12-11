@@ -3287,6 +3287,10 @@ subtune**. **[PROPOSED]**
     that's gone is made again; one by the same name keeps its order and the user's own
     songs, and gets the stock songs it lacks at its end (`newEntries()`), so none is
     there twice. The status bar says how many went in. Debug action: `restoreplaylists`.
+  - **No updates on upgrade** (user decision 2026-12-11, for 0.4.0): a release's new or
+    changed stock playlists reach a user only through Restore, and songs taken out of
+    one stay in their copy. Recording which stock lists (and which version) a user was
+    given, to add new ones on upgrade, is left for later. **[OPEN]**
   - **Made from the user's files** with HVSC #85: only tunes whose MD5 is in HVSC's
     Songlengths, each by its HVSC path (copies under the user's `/custom/` folder were
     the same files), without the local `file` paths. Left out: 5 tunes that aren't in
