@@ -26,7 +26,10 @@ if(APPLE)
 elseif(WIN32)
     target_sources(flipsid_platform PRIVATE power_stub.cpp)
 else()
-    target_sources(flipsid_platform PRIVATE power_stub.cpp file_associations_linux.cpp)
+    # wayland_activation_linux.cpp (#559): libwayland-client through dlsym, so libdl.
+    target_sources(flipsid_platform PRIVATE power_stub.cpp file_associations_linux.cpp
+                                            wayland_activation_linux.cpp)
+    target_link_libraries(flipsid_platform PRIVATE ${CMAKE_DL_LIBS})
 endif()
 if(WIN32)
     # avrt: MMCSS; shell32: the file associations' SHChangeNotify and ShellExecute;

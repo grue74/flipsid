@@ -40,6 +40,9 @@
 #include <pthread.h>
 #include <signal.h>
 #endif
+#ifdef __linux__
+#include <flipsid/platform/wayland_activation.h>
+#endif
 
 #include <algorithm>
 #include <cfloat>
@@ -556,6 +559,13 @@ int App::run(const CommandLine& commandLine)
                 }
             }
             message = "open\t" + utf8FromPath(file) + "\t" + std::to_string(commandLine.subtune);
+        }
+        // Wayland (#559): the token the file manager gave this launch is the only thing
+        // that lets the running window come to the front, so it goes along. Empty is a
+        // valid token too, hence the pointer check. A running flipSID from before took
+        // "open" by its first two fields, and raised its window for anything.
+        if (const char* token = std::getenv("XDG_ACTIVATION_TOKEN"); token != nullptr) {
+            message = (message.empty() ? std::string("hello") : message) + "\t" + token;
         }
         instance_ = platform::SingleInstance::claim(pathFromUtf8(pref), message, [this] { wake(); });
         if (instance_->role() == platform::SingleInstance::Role::Forwarded) {
@@ -2947,28 +2957,39 @@ void App::handleInstanceMessages()
         return;
     }
     for (const std::string& message : instance_->takeMessages()) {
-        // "open\t<path>\t<subtune>", or nothing: a launch without a file.
-        raiseWindow();
-        if (message.rfind("open\t", 0) == 0) {
-            const std::size_t tab = message.find('\t', 5);
-            const std::string path = message.substr(5, tab == std::string::npos ? std::string::npos : tab - 5);
+        // "open\t<path>\t<subtune>[\t<token>]", "hello\t<token>", or nothing: a launch
+        // without a file. The token is the launch's XDG_ACTIVATION_TOKEN (#559).
+        std::vector<std::string_view> fields;
+        for (std::size_t start = 0;;) {
+            const std::size_t tab = message.find('\t', start);
+            fields.emplace_back(std::string_view(message).substr(start, tab - start));
+            if (tab == std::string::npos) {
+                break;
+            }
+            start = tab + 1;
+        }
+        if (fields[0] == "open" && fields.size() >= 2) {
+            raiseWindow(fields.size() >= 4 ? std::string(fields[3]) : std::string());
+            const std::string path(fields[1]);
             int subtune = 0;
-            if (tab != std::string::npos) {
-                subtune = std::clamp(std::atoi(message.c_str() + tab + 1), 0, maxSubtune);
+            if (fields.size() >= 3) {
+                subtune = std::clamp(std::atoi(std::string(fields[2]).c_str()), 0, maxSubtune);
             }
             logInfo("another launch handed over %s (subtune %d)", path.c_str(), subtune);
             if (!path.empty()) {
                 openFile(path, "another launch", subtune);
             }
-        } else if (message.empty()) {
+        } else if (message.empty() || (fields[0] == "hello" && fields.size() == 2)) {
             logInfo("another launch without a file: the window to the front");
+            raiseWindow(fields.size() == 2 ? std::string(fields[1]) : std::string());
         } else {
+            raiseWindow();
             logWarn("another launch sent something unexpected (%zu bytes); ignored", message.size());
         }
     }
 }
 
-void App::raiseWindow()
+void App::raiseWindow(const std::string& activationToken)
 {
     if (window_ == nullptr) {
         return;
@@ -2976,8 +2997,25 @@ void App::raiseWindow()
     if ((SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) != 0) {
         SDL_RestoreWindow(window_);
     }
-    SDL_RaiseWindow(window_);
     scheduler_.noteInput();
+#ifdef __linux__
+    // Wayland raises a window only with a token from what the user acted on: SDL's own
+    // request is refused while another app has the focus (#559), so a launch's token
+    // goes first.
+    if (!activationToken.empty() && SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0) {
+        const SDL_PropertiesID props = SDL_GetWindowProperties(window_);
+        void* display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
+        void* surface = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
+        if (platform::activateWaylandSurface(display, surface, activationToken)) {
+            logInfo("window: activated with the launch's token");
+            return;
+        }
+        logWarn("window: couldn't hand the launch's token to the compositor; raising as before");
+    }
+#else
+    (void)activationToken;
+#endif
+    SDL_RaiseWindow(window_);
 }
 
 void App::openFile(const std::string& path, std::string_view source, int subtune,

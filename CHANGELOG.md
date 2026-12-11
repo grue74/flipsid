@@ -5,6 +5,9 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **Fixed: on Linux Wayland, opening a SID file while flipSID ran didn't bring its
+  window to the front.** The running flipSID played it behind other windows. Now the
+  launch passes on the permission the file manager gave it, so the window comes forward.
 - **Fixed: a playlist didn't go on past a tune that couldn't play.** A broken or
   missing file, or a BASIC tune without the C64 ROMs, gave its notice, but then the tune
   before it played again from its start (when it had ended) or played on (after Next),

@@ -4778,6 +4778,19 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   plays it as a command-line open would (not added to the playlist: that's the drop
   gesture's, and the playlist panel has it) and comes to the front; a launch without a
   file only brings it to the front. The second process logs that and exits 0.
+  **Wayland** (#559, 2026-12-11): a compositor raises a window only for a client that
+  shows the user asked for it, and SDL_RaiseWindow's own token request is refused while
+  another app has the focus, so the running window didn't come to the front. The launch
+  sends the `XDG_ACTIVATION_TOKEN` its launcher (the file manager) gave it as a last field
+  (`open\t<path>\t<subtune>\t<token>`, or `hello\t<token>` without a file; an older
+  running flipSID reads "open" by its first fields and raises for anything), and the
+  running one hands it to `xdg_activation_v1.activate` for its surface
+  (`platform::activateWaylandSurface()`: libwayland-client looked up in the process with
+  `dlopen(RTLD_NOLOAD)`, since SDL loads it itself; its ABI declared there, so no Wayland
+  headers or link). No token (a terminal gives none): SDL_RaiseWindow as before.
+  Verified 2026-12-11: a launch with a token is handed over and the token handed to the
+  compositor (logged); the user saw a Dolphin double-click bring the window to the front
+  (KDE Plasma 6, the same day).
   `platform::SingleInstance`: a Unix socket `$TMPDIR/flipsid-<FNV-1a of the directory>.sock`
   on macOS and Linux (a socket path has 104 bytes at most, a settings path can be
   longer), a named pipe `\\.\pipe\flipsid-<hash>` on Windows (`FILE_FLAG_FIRST_PIPE_INSTANCE`
@@ -4872,8 +4885,13 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   first frame by 50–80 ms (Debug); now a cached index arrives about 0.2 s after the first
   frame. **[PROPOSED]**
   - With the displays off (DPMS) under XWayland the first frame waits until they wake
-    (the vsync'd swap blocks: 62 s in a test, 2026-12-10), and the audio and a
-    command-line tune wait with it. Native Wayland played. #605 **[OPEN]**.
+    (62 s in a test, 2026-12-10), and the audio and a command-line tune wait with it.
+    Native Wayland played. #605 **[OPEN]**. Not the swap (2026-12-11: the first frame
+    without vsync waited the same 12 s as before): gdb shows SDL's `X11_ShowWindow`
+    blocking in `XIfEvent` for the window's MapNotify, with no timeout, which XWayland
+    doesn't send while the displays are off. flipSID never asks for X11 itself; SDL picks
+    native Wayland there, so it takes `SDL_VIDEO_DRIVER=x11`. A real X11 session isn't
+    tested.
 - Since M2 the settings persist (§4.5): engine, output, window and panels.
 - **Seek bar** (M2): it seeks when released (a click too); while dragging, a tooltip shows
   the time under the mouse. It shows a seek's target until the new position is heard, and

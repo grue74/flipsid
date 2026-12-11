@@ -871,7 +871,8 @@ private:
     // One flipSID per settings directory (#475): later launches reach this one.
     std::unique_ptr<platform::SingleInstance> instance_;
     void handleInstanceMessages();
-    void raiseWindow();
+    // `activationToken`: a later launch's XDG_ACTIVATION_TOKEN (Wayland, #559), or empty.
+    void raiseWindow(const std::string& activationToken = {});
     LikedSongs savedLiked_; // what the file has
     std::optional<FileStamp> likedStamp_;       // of its file, as last read or written
     std::optional<LikedSongs> likedTheirs_;     // changed outside with changes here (#367)
