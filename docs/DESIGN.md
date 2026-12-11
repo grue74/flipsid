@@ -4787,7 +4787,8 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
   running one hands it to `xdg_activation_v1.activate` for its surface
   (`platform::activateWaylandSurface()`: libwayland-client looked up in the process with
   `dlopen(RTLD_NOLOAD)`, since SDL loads it itself; its ABI declared there, so no Wayland
-  headers or link). No token (a terminal gives none): SDL_RaiseWindow as before.
+  headers or link). No token (a terminal gives none): SDL_RaiseWindow as before, which
+  only asks for attention (README.txt's "Known issues").
   Verified 2026-12-11: a launch with a token is handed over and the token handed to the
   compositor (logged); the user saw a Dolphin double-click bring the window to the front
   (KDE Plasma 6, the same day).
@@ -4891,7 +4892,8 @@ panel selects. Show in Browser and reveal bring the Browser to the front.
     blocking in `XIfEvent` for the window's MapNotify, with no timeout, which XWayland
     doesn't send while the displays are off. flipSID never asks for X11 itself; SDL picks
     native Wayland there, so it takes `SDL_VIDEO_DRIVER=x11`. A real X11 session isn't
-    tested.
+    tested. Low priority (p3, the user, 2026-12-11): stated under "Known issues" in the
+    package's README.txt, not patched in SDL.
 - Since M2 the settings persist (§4.5): engine, output, window and panels.
 - **Seek bar** (M2): it seeks when released (a click too); while dragging, a tooltip shows
   the time under the mouse. It shows a seek's target until the new position is heard, and

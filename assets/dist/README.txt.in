@@ -269,6 +269,18 @@ its own (Settings > System has the switch for every launch), and
 and log in a folder of its own.
 
 
+Known issues
+------------
+
+  - Linux, under XWayland only (SDL_VIDEO_DRIVER=x11 on a Wayland
+    desktop): started while the displays are off, flipSID waits until
+    they wake, and plays nothing meanwhile. flipSID uses Wayland itself
+    unless told otherwise.
+  - Linux on Wayland: a second launch from a terminal can't bring the
+    running window to the front; its taskbar entry asks for attention
+    instead. Opening a file from the file manager does bring it.
+
+
 Bugs, ideas and source code
 ---------------------------
 
