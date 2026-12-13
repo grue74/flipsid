@@ -1053,6 +1053,12 @@ raised a little.
     copyright; `apps/flipsid/windows/flipsid.rc.in`), and the registration adds
     `FriendlyAppName` "flipSID" under `Applications\flipsid.exe` and the ProgID's open
     verb. Windows' name cache (`MuiCache`) then held "flipSID" for the exe.
+    **Default apps opens at flipSID's own page** (user test 2026-12-13: the bare page
+    `ms-settings:defaultapps` left them at the top of a long list, with nothing saying
+    what to do): `ms-settings:defaultapps?registeredAppUser=flipSID`, the name under
+    `RegisteredApplications`, lists .sid, .psid and .rsid with the program each has, one
+    click from choosing flipSID; the status bar says to choose flipSID for each one not
+    set to it. Windows 10 ignores the parameter (the bare page). Seen on Windows 11.
     **Not where flipSID opens them already** (user rule 2026-12-10, found on Linux: a
     double-click in Dolphin started flipSID, which then asked): after the take-back,
     `sidFilesDefault()` says who opens them, and when it's flipSID for sure the question

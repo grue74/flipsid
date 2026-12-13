@@ -35,6 +35,9 @@ using Clock = ui::FrameScheduler::Clock;
 // one write, not dozens.
 constexpr auto settingsSaveDelay = std::chrono::seconds(1);
 
+// Beside Windows' Default apps page, which says nothing of what to do there.
+constexpr const char* defaultAppsHint = "In Default apps, click each one not set to flipSID and choose flipSID.";
+
 bool exists(const std::filesystem::path& path, bool directory)
 {
     std::error_code ec;
@@ -291,7 +294,7 @@ void App::claimSidFiles()
         // Windows keeps the choice to the user: the page where it's made, as Yes does.
         logInfo("SID files: another program has them; opening Default apps (Settings)");
         platform::openDefaultAppsForSid();
-        showTimedNotice("flipSID is registered for .sid files; pick it as the default in Default Apps.");
+        showTimedNotice(defaultAppsHint);
     } else {
         logWarn("SID files: couldn't make flipSID open them: %s", result.error.c_str());
         showTimedNotice("Couldn't make flipSID open .sid files: " + result.error, timedNoticeTime, true);
@@ -313,9 +316,8 @@ void App::answerSidFiles(bool open)
     } else if (result.userMustChoose) {
         // Windows keeps the choice to the user: the page where it's made.
         logInfo("SID files: another program has them; opening Default apps");
-        if (!platform::openDefaultAppsForSid()) {
-            showTimedNotice("Pick flipSID for .sid files in Windows' Default apps.");
-        }
+        platform::openDefaultAppsForSid();
+        showTimedNotice(defaultAppsHint);
     } else {
         logWarn("SID files: couldn't make flipSID open them: %s", result.error.c_str());
         showTimedNotice("Couldn't make flipSID open .sid files: " + result.error, timedNoticeTime, true);

@@ -220,8 +220,12 @@ SidFilesDefault sidFilesDefault()
 
 bool openDefaultAppsForSid()
 {
-    // Windows 10 and 11 open the Default apps page; the ".sid" entry is found there.
-    const HINSTANCE r = ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
+    // flipSID's own page in Default apps (the name under RegisteredApplications): it lists
+    // .sid, .psid and .rsid with the program each has, one click from choosing flipSID.
+    // The bare page left the user at the top of a long list with a search field (user
+    // test, 2026-12-13). Windows 10 ignores the parameter and opens the bare page.
+    const HINSTANCE r = ShellExecuteW(nullptr, L"open", L"ms-settings:defaultapps?registeredAppUser=flipSID",
+                                      nullptr, nullptr, SW_SHOWNORMAL);
     return reinterpret_cast<INT_PTR>(r) > 32;
 }
 
