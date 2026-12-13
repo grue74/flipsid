@@ -7865,7 +7865,7 @@ what the runs of 2026-10-10 settled; the rest is open:
 |---|---|---|---|
 | macOS (no libusb: `transport_iokit.cpp`) | The wrapper still compiles `os/darwin_usb.c os/events_posix.c os/threads_posix.c`, unused | IOKit, CoreFoundation | None: a vendor-class device and an unsandboxed app (verified on macOS 26.6.2). Apple silicon laptops ask to allow a new accessory (not this Mac mini). Hardened runtime: unverified |
 | Linux | The posix files, `os/linux_usbfs.c os/linux_netlink.c` (no libudev) | pthread | A udev rule for 6581:858x with `uaccess` (#419: in the app's setup help and the package; unverified on a distro) |
-| Windows (compiles with MSVC and starts, #350; the 4U opens and plays with WinUSB, Windows 11, from 2026-10-27) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. Whether the device has MS OS descriptors is checked there |
+| Windows (compiles with MSVC and starts, #350; the 4U opens and plays with WinUSB, Windows 11, from 2026-10-27) | `os/events_windows.c os/threads_windows.c os/windows_common.c os/windows_winusb.c`, `windows_hotplug.c` with `LIBUSB_WINDOWS_HOTPLUG=1`, and `windows_usbdk.c`, which stays in because `windows_common.c` refers to its backend unconditionally | `user32` (for `windows_hotplug.c`'s window); no C standard is set for MSVC, as upstream's project files set none | Remove the vendor driver, reboot, Zadig → WinUSB. The 4U has no MS OS descriptors (Windows' cached `osvc` is `00 00`, 2026-12-13), so Zadig stays needed |
 
 Read in libusb 1.0.30's source, not run. The Darwin rows no longer describe flipSID on
 macOS; they stay as the record of what libusb would do there:
@@ -10269,9 +10269,10 @@ the user was away; each line is the assistant's choice.
   out. **[OPEN]** The reference for either is the device author's host driver,
   <https://github.com/LouDnl/USBSID-Pico-driver> (user, 2026-10-13); its licence as it is
   today wasn't re-checked.
-- Windows: whether the 4U has MS OS descriptors (without them Zadig is needed), and
-  whether the vendor driver really fails on Windows 11 (unverified). Checked in #314.
-  **[OPEN]**
+- Windows: the 4U has **no** MS OS descriptors, so Zadig is needed: Windows' cached
+  answer for 6581:8580 rev 0001 (`HKLM\SYSTEM\CurrentControlSet\Control\usbflags\
+  658185800001`, `osvc`) is `00 00`, "not supported" (Windows 11, 2026-12-13). Whether
+  the vendor driver really fails on Windows 11 is still unverified. **[OPEN]**
 - Recording from the 4U's audio output: §8's recording covers only the Ultimate.
   **[OPEN]**
 - Failures as built (#312, §7.3; verified by doctest, **not on the unit and not through
