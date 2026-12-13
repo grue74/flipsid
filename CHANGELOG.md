@@ -5,6 +5,9 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **On Windows, "Open with" and Default apps call it flipSID, not "flipsid.exe".** The
+  program now carries its name and version, which also shows in Task Manager and the
+  file's Properties.
 - **Fixed: on Windows, "Open SID Files with flipSID" said it did when another program
   still opened them.** With another program picked in Windows (Open with > Always), both
   the button in Settings > System and Yes to the question at start said "flipSID now

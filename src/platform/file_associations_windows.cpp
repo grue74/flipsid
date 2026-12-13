@@ -114,9 +114,15 @@ bool writeRegistration(std::string& error, bool claim, bool& anyNew)
             anyNew = true;
         }
     }
-    // The application, for "Open with" and Default apps.
+    // The application, for "Open with" and Default apps. FriendlyAppName names it there
+    // (the exe's FileDescription does too, but the shell may have cached the file name
+    // from before it had one, #608).
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe\\shell\\open\\command",
                     nullptr, command);
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe", L"FriendlyAppName",
+                    L"flipSID");
+    ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\shell\\open", L"FriendlyAppName",
+                    L"flipSID");
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe\\SupportedTypes", L".sid", L"");
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe\\SupportedTypes", L".psid", L"");
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\flipsid.exe\\SupportedTypes", L".rsid", L"");

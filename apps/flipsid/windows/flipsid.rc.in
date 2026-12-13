@@ -2,3 +2,31 @@
 // compilers resolve relative ones differently (rc.exe from the working directory).
 // SDL3 gives its windows the exe's first icon, and Explorer shows it too.
 1 ICON "@FLIPSID_ICON_ICO@"
+
+// The shell names an app by its FileDescription (Open with, Default apps, Task Manager);
+// without one it showed "flipsid.exe" (#608).
+1 VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Alumni"
+            VALUE "FileDescription", "flipSID"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "flipsid"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Max A. Vilkki a.k.a. codise. GPL-2.0-or-later."
+            VALUE "OriginalFilename", "flipsid.exe"
+            VALUE "ProductName", "flipSID"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

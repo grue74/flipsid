@@ -1045,8 +1045,12 @@ raised a little.
     go there). A registry-only default for a new extension wasn't honoured at all on that
     Windows 11 build (the shell gave OpenWith.exe). Seen on Windows 11 with IrfanView the
     user's choice: Yes and the button open Default apps; with flipSID picked there, the
-    button says flipSID opens them. Open with and Default apps name the app "flipsid.exe"
-    (no FriendlyAppName, #608).
+    button says flipSID opens them. Open with and Default apps named the app "flipsid.exe"
+    until #608 (2026-12-13): the exe had no version resource, so the shell fell back to
+    the file name. It has one now (`FileDescription` "flipSID", the version, the
+    copyright; `apps/flipsid/windows/flipsid.rc.in`), and the registration adds
+    `FriendlyAppName` "flipSID" under `Applications\flipsid.exe` and the ProgID's open
+    verb. Windows' name cache (`MuiCache`) then held "flipSID" for the exe.
     **Not where flipSID opens them already** (user rule 2026-12-10, found on Linux: a
     double-click in Dolphin started flipSID, which then asked): after the take-back,
     `sidFilesDefault()` says who opens them, and when it's flipSID for sure the question
