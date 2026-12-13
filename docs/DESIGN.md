@@ -1028,6 +1028,14 @@ raised a little.
     Seen on Windows 2026-12-09 (release build): the old default taken back, the
     question shown after start, unanswered at quit so asked again. Yes and No are for the
     user to try.
+    **Bug on Windows (#607, 2026-12-13, [OPEN])**: with another program picked by the
+    user (Open with > Always, a `UserChoiceLatest` key), Yes and Settings' button both
+    say "flipSID now opens .sid files." while the shell still opens them with the other
+    program, and Default apps doesn't open: `claimSidFiles()` decides by HKCU's and
+    HKCR's `.sid` value, which a user choice overrides. It should decide by the shell's
+    answer (`sidFilesDefault()`). A registry-only default for a new extension wasn't
+    honoured at all on that Windows 11 build (the shell gave OpenWith.exe). Open with and
+    Default apps name the app "flipsid.exe" (no FriendlyAppName, #608).
     **Not where flipSID opens them already** (user rule 2026-12-10, found on Linux: a
     double-click in Dolphin started flipSID, which then asked): after the take-back,
     `sidFilesDefault()` says who opens them, and when it's flipSID for sure the question
@@ -9800,6 +9808,11 @@ most worth a look. Each names the section with the details.
   only to BASIC and RSID tunes? (§4.6). **[OPEN]**
 - The stream at the device's own rate (8–192 kHz, else 48 kHz converted), and a rate
   change put off to the next transition while a tune plays (§2.1). **[PROPOSED]**
+  On Windows the put-off change never comes (#609, found 2026-12-13): a switch mid-tune
+  opens at the stream's rate, WASAPI converts (`AUTOCONVERTPCM`, playback doesn't set
+  `noAutoConvertSRC`), and miniaudio then reports the asked rate as the device's, so the
+  app sees no difference until a restart. A switch while stopped gets the real rate.
+  **[OPEN]**
 
 **Build, size and platforms**
 
