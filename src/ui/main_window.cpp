@@ -503,17 +503,15 @@ void MainWindow::drawSidFilesQuestion(Commands& commands)
         ImGui::CloseCurrentPopup();
     };
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
-    ImGui::TextUnformatted("Open .sid files with flipSID?");
+    // Plain words (the user's request, 2026-12-13): what Yes does, and on Windows the
+    // page that may open, since Windows lets only the user pick a default.
+    ImGui::TextUnformatted("Make flipSID the default for SID files?");
     ImGui::Spacing();
+    widgets::textDim("Double-clicking a .sid file will then play it in flipSID.");
 #ifdef _WIN32
-    widgets::textDim("flipSID is already in their Open with menu. Yes makes it the program that "
-                     "opens them on a double-click. If another program has them, Windows' Default "
-                     "apps opens, for you to pick flipSID there.");
-#else
-    widgets::textDim("flipSID is already in their Open With menu. Yes makes it the program that "
-                     "opens them on a double-click.");
+    widgets::textDim("Windows may open Default apps for you to choose flipSID there.");
 #endif
-    widgets::textDim("You're asked this once. Settings > System can do it later.");
+    widgets::textDim("Asked only once. You can do it later in Settings > System.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     if (ImGui::Button("Yes")) {

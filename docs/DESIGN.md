@@ -1018,8 +1018,10 @@ raised a little.
     flipSID", with the status bar saying "flipSID now opens .sid files.", or from the
     question below. Not for a scripted run.
     **Asked once** (user rule 2026-12-09, found testing on Windows: the registration made
-    flipSID the .sid default unasked, as no program had .sid): "Open .sid files with
-    flipSID?" (Yes / No, Escape is No), a modal at a start after the first start's HVSC
+    flipSID the .sid default unasked, as no program had .sid): "Make flipSID the default
+    for SID files?" (Yes / No, Escape is No; worded so since 2026-12-13, the user asking
+    for plainer text: what a double-click does then, on Windows that Default apps may
+    open, and that it's asked once), a modal at a start after the first start's HVSC
     question, release builds only, not when the settings file couldn't be read.
     `playback.sidFilesAsked` keeps that it was answered, whatever the answer; quitting
     without answering asks next time. Yes claims them (`claimSidFiles()`); on Windows,
