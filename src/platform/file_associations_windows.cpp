@@ -52,6 +52,30 @@ bool setString(HKEY root, const wchar_t* key, const wchar_t* name, const std::ws
     return status == ERROR_SUCCESS;
 }
 
+// A string value under HKCU, or nothing when it isn't there.
+bool readString(const wchar_t* key, const wchar_t* name, std::wstring& value)
+{
+    wchar_t buffer[1024] = {};
+    DWORD size = sizeof(buffer) - sizeof(wchar_t);
+    if (RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, nullptr, buffer, &size) != ERROR_SUCCESS) {
+        return false;
+    }
+    value = buffer;
+    return true;
+}
+
+// The open command that names this executable.
+bool openCommand(std::wstring& command)
+{
+    wchar_t exe[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) {
+        return false;
+    }
+    command = L"\"" + std::wstring(exe, length) + L"\" \"%1\"";
+    return true;
+}
+
 // Whether HKCU's key for an extension has flipSID's ProgID as its default value.
 bool isOurs(const wchar_t* key)
 {
@@ -78,13 +102,12 @@ bool writeRegistration(std::string& error)
 {
     wchar_t exe[MAX_PATH];
     const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    if (length == 0 || length >= MAX_PATH) {
+    std::wstring command;
+    if (length == 0 || length >= MAX_PATH || !openCommand(command)) {
         error = "couldn't get the executable's path";
         return false;
     }
-    const std::wstring path(exe, length);
-    const std::wstring command = L"\"" + path + L"\" \"%1\"";
-    const std::wstring icon = path + L",0";
+    const std::wstring icon = std::wstring(exe, length) + L",0";
     bool ok = true;
     // The ProgID.
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid", nullptr, L"SID tune");
@@ -129,6 +152,26 @@ bool writeRegistration(std::string& error)
 bool registerSidFiles(std::string& error)
 {
     return writeRegistration(error);
+}
+
+bool sidFilesRegistered()
+{
+    std::wstring command;
+    std::wstring value;
+    if (!openCommand(command) ||
+        !readString(L"Software\\Classes\\flipSID.sid\\shell\\open\\command", nullptr, value) ||
+        value != command ||
+        !readString(L"Software\\Classes\\Applications\\flipsid.exe\\shell\\open\\command", nullptr, value) ||
+        value != command || !readString(L"Software\\RegisteredApplications", L"flipSID", value)) {
+        return false;
+    }
+    for (const wchar_t* ext : {L".sid", L".psid", L".rsid"}) {
+        const std::wstring key = std::wstring(L"Software\\Classes\\") + ext + L"\\OpenWithProgids";
+        if (!readString(key.c_str(), progId, value)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool undoUnaskedSidDefault()

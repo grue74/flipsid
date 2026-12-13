@@ -1014,7 +1014,11 @@ raised a little.
     (`ms-settings:defaultapps`); unverified from the Mac. **When**: the registration at
     start, when `playback.sidFilesRegisteredBy` isn't this executable's base path: the
     first start, and a start from a new place (an install after a build, a new version
-    elsewhere); silent. The default only from Settings > System > "Make flipSID the
+    elsewhere); silent. Also on Windows whenever the registration isn't there for this exe
+    (`sidFilesRegistered()`: the open command, the three Open with entries,
+    RegisteredApplications), though the settings say it was done: settings copied to
+    another computer, or the registration removed (user test, 2026-12-13); the log says
+    which. macOS and Linux have nothing of flipSID's to check. The default only from Settings > System > "Make flipSID the
     Default" (until 2026-12-13 "Open SID Files with flipSID"; reworded at the user's
     request, as the question was; where flipSID is the default already, the section says so
     instead of offering the button, read when Settings opens, after the button and when

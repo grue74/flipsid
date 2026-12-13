@@ -313,7 +313,7 @@ private:
     void restoreBundledPlaylistsByHand(); // and says what it did
     // SID files (#163): offered as an opener once per install at start; the default only
     // from Settings, where the status bar says how it went.
-    void registerSidFiles();
+    void registerSidFiles(const char* why);
     void claimSidFiles();
     // The answer to "Open SID files with flipSID?": never asked again; Yes claims them (on
     // Windows, Default apps opens when another program has them).

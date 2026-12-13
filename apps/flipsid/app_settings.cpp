@@ -267,13 +267,13 @@ std::optional<Clock::duration> App::untilSettingsSave(Clock::time_point now) con
     return std::max(*settingsSaveAt_ - now, Clock::duration::zero());
 }
 
-void App::registerSidFiles()
+void App::registerSidFiles(const char* why)
 {
     std::string error;
     settings_.sidFilesRegisteredBy = SDL_GetBasePath() != nullptr ? SDL_GetBasePath() : "";
     settingsChanged();
     if (platform::registerSidFiles(error)) {
-        logInfo("SID files: flipSID is offered as an opener (the first start from here)");
+        logInfo("SID files: flipSID is offered as an opener (%s)", why);
     } else {
         logWarn("SID files: couldn't register flipSID as an opener: %s", error.c_str());
     }

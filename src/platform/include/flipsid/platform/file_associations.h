@@ -36,6 +36,14 @@ struct FileAssociation {
 // false with `error` when the registration failed.
 bool registerSidFiles(std::string& error);
 
+// Whether registerSidFiles()'s work is in place for this executable, so a start can redo
+// it when it's gone: settings copied to another computer, a registration removed, a copy
+// moved (user test, 2026-12-13: with settings saying it was done, it never was again).
+// Windows reads its keys (the open command naming this exe, the three extensions' Open
+// with entries, RegisteredApplications); macOS and Linux say true: Launch Services
+// registers an app as it's launched, and Linux's are the package's files, not ours.
+bool sidFilesRegistered();
+
 // Makes flipSID the default opener of SID files for this user, on their request: macOS
 // sets the default role handler for the SID type (registering first); Linux runs
 // `xdg-mime default com.dahliazone.flipsid.desktop audio/prs.sid` when xdg-mime is

@@ -73,6 +73,11 @@ SidFilesDefault sidFilesDefault()
     return result;
 }
 
+bool sidFilesRegistered()
+{
+    return true; // see the header: nothing of ours to check here
+}
+
 bool undoUnaskedSidDefault()
 {
     return false; // registerSidFiles() never set one here

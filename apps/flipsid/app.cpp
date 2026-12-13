@@ -619,8 +619,12 @@ int App::run(const CommandLine& commandLine)
     // HVSC question, unless the settings file couldn't be read (it may have the answer).
 #ifdef NDEBUG
     if (!pref.empty() && !commandLine.scripted) {
+        // Also when the registration is gone though the settings say it was done (settings
+        // copied to another computer, the registration removed; user test 2026-12-13).
         if (settings_.sidFilesRegisteredBy != executablePath()) {
-            registerSidFiles();
+            registerSidFiles("the first start from here");
+        } else if (!platform::sidFilesRegistered()) {
+            registerSidFiles("it wasn't registered any more");
         }
         if (!settings_.sidFilesAsked && settingsLoaded_ &&
             (*settingsLoaded_ == SettingsStore::Status::Loaded || *settingsLoaded_ == SettingsStore::Status::Missing)) {
