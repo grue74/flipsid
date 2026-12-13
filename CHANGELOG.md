@@ -16,7 +16,12 @@ What changed in each flipSID release. The release packages carry this file as
   apps opens at flipSID's own page, listing .sid, .psid and .rsid, for you to choose it.
 - **Plainer wording for SID files.** The question at start is "Make flipSID the default
   for SID files?", and Settings > System's button is "Make flipSID the Default", each
-  saying what a double-click does then.
+  saying what a double-click does then. Settings says when flipSID is the default already
+  instead of offering the button.
+- **On Windows, flipSID is put back in "Open with" when it's missing there.** It
+  registered for SID files only at the first start from a folder, so with settings copied
+  to another computer, or the registration removed, it never did again. Now a start
+  checks and registers again when it's gone.
 - **Fixed: on Windows, a switch to an audio device with another sample rate kept the old
   rate.** Windows converted quietly, and flipSID took the converted rate for the
   device's, so it never moved to the device's own rate (as it does on the next stop,
