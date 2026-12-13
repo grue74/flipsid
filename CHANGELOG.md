@@ -5,6 +5,16 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **Fixed: on Windows, "Open SID Files with flipSID" said it did when another program
+  still opened them.** With another program picked in Windows (Open with > Always), both
+  the button in Settings > System and Yes to the question at start said "flipSID now
+  opens .sid files." while double-clicks still went to the other program. Now flipSID
+  asks Windows who opens them, and when it isn't flipSID, Windows' Default apps opens for
+  you to pick it there.
+- **Fixed: on Windows, a switch to an audio device with another sample rate kept the old
+  rate.** Windows converted quietly, and flipSID took the converted rate for the
+  device's, so it never moved to the device's own rate (as it does on the next stop,
+  tune or subtune on the other platforms). Now it does on Windows too.
 - **Fixed: on Linux Wayland, opening a SID file while flipSID ran didn't bring its
   window to the front.** The running flipSID played it behind other windows. Now the
   launch passes on the permission the file manager gave it, so the window comes forward.

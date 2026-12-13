@@ -171,8 +171,12 @@ FileAssociation claimSidFiles()
     if (!writeRegistration(result.error, true, anyNew)) {
         return result;
     }
-    result.claimed = anyNew;
-    result.userMustChoose = !anyNew;
+    // Decided by the shell's answer, not by the keys just written: the user's choice of
+    // another program (UserChoice) outranks them, and Windows 11 didn't honour a default
+    // written only under Classes even for an extension nobody had (#607).
+    result.claimed = sidFilesDefault().flipsid;
+    result.userMustChoose = !result.claimed;
+    (void)anyNew;
     return result;
 }
 

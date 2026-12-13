@@ -288,7 +288,9 @@ void App::claimSidFiles()
         logInfo("SID files: flipSID opens them now (Settings)");
         showTimedNotice("flipSID now opens .sid files.");
     } else if (result.userMustChoose) {
-        logInfo("SID files: flipSID is registered for them; the default program is the user's to pick");
+        // Windows keeps the choice to the user: the page where it's made, as Yes does.
+        logInfo("SID files: another program has them; opening Default apps (Settings)");
+        platform::openDefaultAppsForSid();
         showTimedNotice("flipSID is registered for .sid files; pick it as the default in Default Apps.");
     } else {
         logWarn("SID files: couldn't make flipSID open them: %s", result.error.c_str());

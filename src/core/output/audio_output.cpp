@@ -352,6 +352,12 @@ bool AudioOutput::open(const OpenParams& params)
     // inharmonic images at |f - 3.9 kHz| (-24 dB for 10 kHz), which the low-pass, running
     // before the interpolation, can't remove. That's why the app asks for the device's own
     // rate (DESIGN §2.1).
+    // WASAPI would otherwise resample a shared stream to the asked rate itself
+    // (AUTOCONVERTPCM) and miniaudio would report that rate as the device's, so a switch
+    // mid-tune to a device at another rate kept the old rate for good (#609). Converting
+    // here instead keeps internalSampleRate the device's own, as on the other platforms.
+    config.wasapi.noAutoConvertSRC = MA_TRUE;
+    config.wasapi.noDefaultQualitySRC = MA_TRUE;
     config.resampling.algorithm = ma_resample_algorithm_linear;
     config.resampling.linear.lpfOrder = MA_MAX_FILTER_ORDER;
     config.pulse.pStreamNamePlayback = "flipSID";

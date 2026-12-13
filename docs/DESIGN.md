@@ -221,6 +221,13 @@ recording feature (§8) will need.
     it), miniaudio only passes the notification on (`ma_device_on_rerouted__pulse`), so
     the stream keeps the old sink's rate, the sound server converts, and the Output panel
     says nothing converts. From miniaudio's source; not tried on Linux.
+  - WASAPI's own conversion is off for playback (`wasapi.noAutoConvertSRC`, #609,
+    2026-12-13): with it on, Windows resampled a shared stream to whatever rate was
+    asked and miniaudio reported that rate as the device's, so after a switch mid-tune
+    the stream never moved (a 44.1 kHz S/PDIF reported as 48 kHz, and the reverse).
+    Now miniaudio converts there too, as elsewhere. Seen on Windows 11: a mid-tune switch
+    to the 44.1 kHz S/PDIF stayed at 48 kHz and moved at the stop; the reverse moved at
+    the next subtune; no underruns.
   - The log says which rate was chosen and whether miniaudio converts, and why; the
     Output panel and the status bar's tooltip say it too. Measured on a Mac mini M2 with
     a Stealth 500X headset (44.1 kHz): the stream opened at 44.1 kHz; switching to a
@@ -1028,14 +1035,18 @@ raised a little.
     Seen on Windows 2026-12-09 (release build): the old default taken back, the
     question shown after start, unanswered at quit so asked again. Yes and No are for the
     user to try.
-    **Bug on Windows (#607, 2026-12-13, [OPEN])**: with another program picked by the
-    user (Open with > Always, a `UserChoiceLatest` key), Yes and Settings' button both
-    say "flipSID now opens .sid files." while the shell still opens them with the other
-    program, and Default apps doesn't open: `claimSidFiles()` decides by HKCU's and
-    HKCR's `.sid` value, which a user choice overrides. It should decide by the shell's
-    answer (`sidFilesDefault()`). A registry-only default for a new extension wasn't
-    honoured at all on that Windows 11 build (the shell gave OpenWith.exe). Open with and
-    Default apps name the app "flipsid.exe" (no FriendlyAppName, #608).
+    **On Windows the claim asks the shell (#607, fixed 2026-12-13)**: with another
+    program picked by the user (Open with > Always, a `UserChoiceLatest` key), Yes and
+    Settings' button both said "flipSID now opens .sid files." while the shell still
+    opened them with the other program, as `claimSidFiles()` went by HKCU's and HKCR's
+    `.sid` value, which a user choice overrides. It now writes the registration as before
+    and then goes by `sidFilesDefault()`: unless that says flipSID, Default apps opens,
+    from the question's Yes and from Settings' button alike (which before only said to
+    go there). A registry-only default for a new extension wasn't honoured at all on that
+    Windows 11 build (the shell gave OpenWith.exe). Seen on Windows 11 with IrfanView the
+    user's choice: Yes and the button open Default apps; with flipSID picked there, the
+    button says flipSID opens them. Open with and Default apps name the app "flipsid.exe"
+    (no FriendlyAppName, #608).
     **Not where flipSID opens them already** (user rule 2026-12-10, found on Linux: a
     double-click in Dolphin started flipSID, which then asked): after the take-back,
     `sidFilesDefault()` says who opens them, and when it's flipSID for sure the question
@@ -9808,11 +9819,8 @@ most worth a look. Each names the section with the details.
   only to BASIC and RSID tunes? (§4.6). **[OPEN]**
 - The stream at the device's own rate (8–192 kHz, else 48 kHz converted), and a rate
   change put off to the next transition while a tune plays (§2.1). **[PROPOSED]**
-  On Windows the put-off change never comes (#609, found 2026-12-13): a switch mid-tune
-  opens at the stream's rate, WASAPI converts (`AUTOCONVERTPCM`, playback doesn't set
-  `noAutoConvertSRC`), and miniaudio then reports the asked rate as the device's, so the
-  app sees no difference until a restart. A switch while stopped gets the real rate.
-  **[OPEN]**
+  On Windows the put-off change never came until #609 (fixed 2026-12-13: WASAPI's own
+  conversion is off, §2.1).
 
 **Build, size and platforms**
 

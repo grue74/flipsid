@@ -20,7 +20,7 @@ namespace flipsid::platform {
 
 struct FileAssociation {
     // flipSID is the default for .sid now (macOS, Linux: set here; Windows: registered
-    // as a handler, and the default when nothing else had it).
+    // as a handler, and the shell says flipSID opens all three extensions).
     bool claimed = false;
     // Where the system keeps the choice to the user (Windows 10/11): true when
     // openDefaultAppsForSid() can take them there.
@@ -39,9 +39,10 @@ bool registerSidFiles(std::string& error);
 // Makes flipSID the default opener of SID files for this user, on their request: macOS
 // sets the default role handler for the SID type (registering first); Linux runs
 // `xdg-mime default com.dahliazone.flipsid.desktop audio/prs.sid` when xdg-mime is
-// there; Windows sets it only for an extension no program has (Windows' "no owner" case),
-// as the user's choice is theirs alone since Windows 8: otherwise it registers and says so
-// (userMustChoose), and openDefaultAppsForSid() takes them to the page.
+// there; Windows writes it only for an extension no program has (Windows' "no owner" case),
+// as the user's choice is theirs alone since Windows 8, and then asks the shell
+// (sidFilesDefault()): unless that says flipSID, it says so (userMustChoose), and
+// openDefaultAppsForSid() takes them to the page.
 FileAssociation claimSidFiles();
 
 struct SidFilesDefault {
