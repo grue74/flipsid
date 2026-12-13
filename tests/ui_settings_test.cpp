@@ -108,6 +108,47 @@ TEST_CASE("ui settings: the window draws only when opened, and changes nothing b
     CHECK_FALSE(found->DockIsActive);
 }
 
+TEST_CASE("ui settings: SID files: the button only while flipSID isn't the default")
+{
+    Headless imgui;
+    ImGui::GetIO().ConfigErrorRecoveryEnableAssert = false;
+    MainWindow main;
+    SettingsWindow window;
+    Settings settings;
+    SettingsStatus status;
+    window.openPage("System");
+
+    std::string text;
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+            ImGui::NewFrame();
+            ImGui::LogBegin(ImGuiLogFlags_OutputBuffer, -1);
+            main.draw({}, OutputView{});
+            window.draw(settings, status);
+            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+            ImGui::Render();
+            CHECK(ImGui::GetCurrentContext()->ErrorCountCurrentFrame == 0);
+        }
+    };
+    // Another program opens them: the offer (user test, 2026-12-13).
+    status.sidFilesFlipsid = false;
+    frames(3);
+    CHECK(text.find("Make flipSID play .sid, .psid and .rsid files") != std::string::npos);
+    CHECK(text.find("Make flipSID the Default") != std::string::npos);
+    CHECK(text.find("flipSID is the default") == std::string::npos);
+
+    // flipSID opens them: it says so, with nothing to press for it.
+    status.sidFilesFlipsid = true;
+    frames(2);
+    CHECK(text.find("flipSID is the default") != std::string::npos);
+    CHECK(text.find("Make flipSID the Default") == std::string::npos);
+#ifdef _WIN32
+    CHECK(text.find("Default Apps...") != std::string::npos);
+#endif
+}
+
 TEST_CASE("ui settings: the HVSC line: the release, the way to the HVSC window, and the check's tick")
 {
     Headless imgui;

@@ -287,6 +287,7 @@ void App::claimSidFiles()
         settingsChanged();
     }
     const platform::FileAssociation result = platform::claimSidFiles();
+    pathStatus_.sidFilesFlipsid = result.claimed;
     if (result.claimed) {
         logInfo("SID files: flipSID opens them now (Settings)");
         showTimedNotice("flipSID now opens .sid files.");
@@ -428,6 +429,8 @@ void App::checkSettingsPaths()
     status.hvscRelease = std::move(hvsc.release);
     status.songlengths = fileStatus(settings_.songlengthsPath);
     status.stil = fileStatus(settings_.stilPath);
+    // A few registry or file reads, only when the window opens or comes back to the front.
+    status.sidFilesFlipsid = platform::sidFilesDefault().flipsid;
     pathStatus_ = std::move(status);
 }
 

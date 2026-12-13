@@ -45,6 +45,10 @@ struct SettingsStatus {
     const C64Roms* roms = nullptr;
     std::string bundledRoms; // flipSID's own ROMs' folder; empty when left out
     PathStatus banner;
+    // flipSID opens SID files on a double-click already (platform::sidFilesDefault(), read
+    // when the window opens, after its button and when flipSID has the focus back). The
+    // section then says so instead of offering to make it so (user test, 2026-12-13).
+    bool sidFilesFlipsid = false;
 };
 
 struct SettingsEdits {

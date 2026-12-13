@@ -1494,6 +1494,10 @@ void App::handleEvent(const SDL_Event& event)
         if (hvscWindow_.isOpen()) {
             probeHvsc();
         }
+        // Or from Windows' Default apps, where flipSID may have been made the default.
+        if (settingsWindow_.isOpen()) {
+            checkSettingsPaths();
+        }
         // Or from an editor, a sync tool or a friend's file copied in (#367).
         checkPlaylistFiles(true);
         break;

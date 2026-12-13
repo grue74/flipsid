@@ -1016,7 +1016,10 @@ raised a little.
     first start, and a start from a new place (an install after a build, a new version
     elsewhere); silent. The default only from Settings > System > "Make flipSID the
     Default" (until 2026-12-13 "Open SID Files with flipSID"; reworded at the user's
-    request, as the question was), with the status bar saying "flipSID now opens .sid files.", or from the
+    request, as the question was; where flipSID is the default already, the section says so
+    instead of offering the button, read when Settings opens, after the button and when
+    flipSID has the focus back, e.g. from Default apps; Windows keeps "Default Apps..."
+    there), with the status bar saying "flipSID now opens .sid files.", or from the
     question below. Not for a scripted run.
     **Asked once** (user rule 2026-12-09, found testing on Windows: the registration made
     flipSID the .sid default unasked, as no program had .sid): "Make flipSID the default
