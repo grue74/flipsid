@@ -1014,8 +1014,9 @@ raised a little.
     (`ms-settings:defaultapps`); unverified from the Mac. **When**: the registration at
     start, when `playback.sidFilesRegisteredBy` isn't this executable's base path: the
     first start, and a start from a new place (an install after a build, a new version
-    elsewhere); silent. The default only from Settings > System > "Open SID Files with
-    flipSID", with the status bar saying "flipSID now opens .sid files.", or from the
+    elsewhere); silent. The default only from Settings > System > "Make flipSID the
+    Default" (until 2026-12-13 "Open SID Files with flipSID"; reworded at the user's
+    request, as the question was), with the status bar saying "flipSID now opens .sid files.", or from the
     question below. Not for a scripted run.
     **Asked once** (user rule 2026-12-09, found testing on Windows: the registration made
     flipSID the .sid default unasked, as no program had .sid): "Make flipSID the default

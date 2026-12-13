@@ -8,12 +8,15 @@ What changed in each flipSID release. The release packages carry this file as
 - **On Windows, "Open with" and Default apps call it flipSID, not "flipsid.exe".** The
   program now carries its name and version, which also shows in Task Manager and the
   file's Properties.
-- **Fixed: on Windows, "Open SID Files with flipSID" said it did when another program
-  still opened them.** With another program picked in Windows (Open with > Always), both
-  the button in Settings > System and Yes to the question at start said "flipSID now
-  opens .sid files." while double-clicks still went to the other program. Now flipSID
-  asks Windows who opens them, and when it isn't flipSID, Windows' Default apps opens for
-  you to pick it there.
+- **Fixed: on Windows, making flipSID the default for SID files said it worked when
+  another program still opened them.** With another program picked in Windows (Open with
+  > Always), both the button in Settings > System and Yes to the question at start said
+  "flipSID now opens .sid files." while double-clicks still went to the other program.
+  Now flipSID asks Windows who opens them, and when it isn't flipSID, Windows' Default
+  apps opens at flipSID's own page, listing .sid, .psid and .rsid, for you to choose it.
+- **Plainer wording for SID files.** The question at start is "Make flipSID the default
+  for SID files?", and Settings > System's button is "Make flipSID the Default", each
+  saying what a double-click does then.
 - **Fixed: on Windows, a switch to an audio device with another sample rate kept the old
   rate.** Windows converted quietly, and flipSID took the converted rate for the
   device's, so it never moved to the device's own rate (as it does on the next stop,

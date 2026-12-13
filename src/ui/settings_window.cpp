@@ -550,33 +550,30 @@ SettingsEdits SettingsWindow::draw(const Settings& settings, const SettingsStatu
                         contentWidth, widgets::errorColor());
         }
 
+        // Plain words, as the question at start (the user's request, 2026-12-13): what the
+        // button does, and on Windows where the choice is made.
         ImGui::SeparatorText("SID files");
-#ifdef _WIN32
-        wrappedText("flipSID is registered for .sid, .psid and .rsid files, so it's in a file's "
-                    "Open with menu. Windows leaves the default program to you, in Default apps.",
+        wrappedText("Make flipSID play .sid, .psid and .rsid files when you double-click them.",
                     contentWidth, dimColor());
-#else
-        wrappedText("flipSID is listed under a .sid file's Open With already. This makes it the "
-                    "program that opens them.",
+#ifdef _WIN32
+        wrappedText("If another program has them, Windows lets you choose flipSID in Default apps.",
                     contentWidth, dimColor());
 #endif
-        if (ImGui::Button("Open SID Files with flipSID")) {
+        if (ImGui::Button("Make flipSID the Default")) {
             edits.claimSidFiles = true;
         }
 #ifdef _WIN32
-        widgets::setItemTooltip("Registers flipSID for .sid, .psid and .rsid files, so it's in a "
-                              "file's Open with menu and opens them when no other program does. "
-                              "Windows leaves the choice of the default program to you: Default "
-                              "Apps opens the page.");
+        widgets::setItemTooltip("If another program opens these files now, Windows' Default apps "
+                              "opens at flipSID: choose flipSID for each type there.");
         ImGui::SameLine();
         if (ImGui::Button("Default Apps...")) {
             edits.openDefaultApps = true;
         }
-        widgets::setItemTooltip("Windows Settings > Default apps, where .sid can be given to flipSID.");
+        widgets::setItemTooltip("Opens flipSID in Windows' Default apps, which shows the program "
+                              "each type opens with.");
 #else
-        widgets::setItemTooltip("Makes flipSID the program that opens .sid, .psid and .rsid files "
-                              "(a double-click in the file manager). flipSID is listed under a "
-                              "file's Open With already; this makes it the default.");
+        widgets::setItemTooltip("flipSID is in these files' Open With menu already; this makes "
+                              "it the program a double-click opens.");
 #endif
 
         ImGui::SeparatorText("Playlists");
