@@ -507,7 +507,8 @@ void MainWindow::drawSidFilesQuestion(Commands& commands)
     // page that may open, since Windows lets only the user pick a default.
     ImGui::TextUnformatted("Make flipSID the default for SID files?");
     ImGui::Spacing();
-    widgets::textDim("Double-clicking a .sid file will then play it in flipSID.");
+    // All three: Windows claims each extension, macOS and Linux the type they map to.
+    widgets::textDim("Double-clicking a .sid, .psid or .rsid file will then play it in flipSID.");
 #ifdef _WIN32
     widgets::textDim("Windows may open Default apps for you to choose flipSID there.");
 #endif
