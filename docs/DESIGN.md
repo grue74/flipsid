@@ -1041,8 +1041,9 @@ raised a little.
     program picked by the user (Open with > Always, a `UserChoiceLatest` key), Yes and
     Settings' button both said "flipSID now opens .sid files." while the shell still
     opened them with the other program, as `claimSidFiles()` went by HKCU's and HKCR's
-    `.sid` value, which a user choice overrides. It now writes the registration as before
-    and then goes by `sidFilesDefault()`: unless that says flipSID, Default apps opens,
+    `.sid` value, which a user choice overrides. It now only registers flipSID (no default
+    value written any more: Windows 11 ignored it, and the next unasked start took it back
+    as an old flipSID's, logging that it had) and then goes by `sidFilesDefault()`: unless that says flipSID, Default apps opens,
     from the question's Yes and from Settings' button alike (which before only said to
     go there). A registry-only default for a new extension wasn't honoured at all on that
     Windows 11 build (the shell gave OpenWith.exe). Seen on Windows 11 with IrfanView the

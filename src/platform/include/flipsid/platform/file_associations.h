@@ -39,10 +39,9 @@ bool registerSidFiles(std::string& error);
 // Makes flipSID the default opener of SID files for this user, on their request: macOS
 // sets the default role handler for the SID type (registering first); Linux runs
 // `xdg-mime default com.dahliazone.flipsid.desktop audio/prs.sid` when xdg-mime is
-// there; Windows writes it only for an extension no program has (Windows' "no owner" case),
-// as the user's choice is theirs alone since Windows 8, and then asks the shell
-// (sidFilesDefault()): unless that says flipSID, it says so (userMustChoose), and
-// openDefaultAppsForSid() takes them to the page.
+// there; Windows only registers it, as the user's choice is theirs alone since Windows 8,
+// and then asks the shell (sidFilesDefault()): unless that says flipSID, it says so
+// (userMustChoose), and openDefaultAppsForSid() takes them to the page.
 FileAssociation claimSidFiles();
 
 struct SidFilesDefault {
@@ -59,14 +58,14 @@ struct SidFilesDefault {
 // three. macOS and Linux go by the type, which the three extensions map to.
 SidFilesDefault sidFilesDefault();
 
-// Windows: takes back the default that earlier flipSIDs set unasked at
-// registration, where an extension had no program (HKCU\Software\Classes\.sid's value,
-// only when it's flipSID's). Called once, before sidFilesDefault() and the question, so
-// that default isn't taken for the user's choice.
+// Windows: removes the default value earlier flipSIDs wrote (HKCU\Software\Classes\.sid's
+// value, only when it's flipSID's): unasked at registration where an extension had no
+// program, and on a claim until 2026-12-13. Called once, before sidFilesDefault() and the
+// question, so that value isn't taken for the user's choice.
 // True when one was taken back. Elsewhere does nothing.
 bool undoUnaskedSidDefault();
 
-// Windows: opens Settings > Default apps at .sid. Elsewhere does nothing and returns false.
+// Windows: opens Settings > Default apps at flipSID's page (.sid, .psid, .rsid). Elsewhere does nothing and returns false.
 bool openDefaultAppsForSid();
 
 } // namespace flipsid::platform

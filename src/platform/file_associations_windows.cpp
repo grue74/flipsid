@@ -3,9 +3,9 @@
 //
 // Windows: the per-user registration (HKCU\Software\Classes, no elevation):
 //   Classes\flipSID.sid                      a ProgID: "SID tune", DefaultIcon, shell\open\command
-//   Classes\.sid, .psid, .rsid               OpenWithProgids\flipSID.sid (and, when the user
-//                                            asks for it, the ProgID as the default value
-//                                            where the extension had none)
+//   Classes\.sid, .psid, .rsid               OpenWithProgids\flipSID.sid (never the default
+//                                            value: Windows 11 ignored it, and versions up to
+//                                            2026-12-13 left it behind, #607)
 //   Classes\Applications\flipsid.exe         SupportedTypes, so "Open with" lists it
 //   Software\flipSID\Capabilities            FileAssociations, and
 //   Software\RegisteredApplications\flipSID  so Default apps knows the name
@@ -52,18 +52,6 @@ bool setString(HKEY root, const wchar_t* key, const wchar_t* name, const std::ws
     return status == ERROR_SUCCESS;
 }
 
-bool hasDefault(HKEY root, const wchar_t* key)
-{
-    HKEY handle = nullptr;
-    if (RegOpenKeyExW(root, key, 0, KEY_QUERY_VALUE, &handle) != ERROR_SUCCESS) {
-        return false;
-    }
-    DWORD size = 0;
-    const LSTATUS status = RegQueryValueExW(handle, nullptr, nullptr, nullptr, nullptr, &size);
-    RegCloseKey(handle);
-    return status == ERROR_SUCCESS && size > sizeof(wchar_t);
-}
-
 // Whether HKCU's key for an extension has flipSID's ProgID as its default value.
 bool isOurs(const wchar_t* key)
 {
@@ -81,9 +69,12 @@ bool isOurs(const wchar_t* key)
     return ours;
 }
 
-// The registration. `claim`: the user asked flipSID to open SID files, so an extension
-// with no program gets it as its default; `anyNew`: one did, or flipSID had it already.
-bool writeRegistration(std::string& error, bool claim, bool& anyNew)
+// The registration: flipSID in "Open with" and Default apps, never anyone's default. The
+// default is the user's to pick (UserChoice); a claim used to write the extension's
+// default value too, which Windows 11 didn't honour (the shell answered OpenWith.exe
+// for an extension with only that) and which the next unasked start then took back as
+// an old flipSID's, with a log line that misled (#607, 2026-12-13).
+bool writeRegistration(std::string& error)
 {
     wchar_t exe[MAX_PATH];
     const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -99,20 +90,10 @@ bool writeRegistration(std::string& error, bool claim, bool& anyNew)
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid", nullptr, L"SID tune");
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\DefaultIcon", nullptr, icon);
     ok &= setString(HKEY_CURRENT_USER, L"Software\\Classes\\flipSID.sid\\shell\\open\\command", nullptr, command);
-    // The extensions: in "Open with" always; the default where none was set, when asked.
-    anyNew = false;
+    // The extensions, in "Open with".
     for (const wchar_t* ext : {L".sid", L".psid", L".rsid"}) {
         const std::wstring key = std::wstring(L"Software\\Classes\\") + ext;
         ok &= setString(HKEY_CURRENT_USER, (key + L"\\OpenWithProgids").c_str(), progId, L"");
-        if (!claim) {
-            continue;
-        }
-        if (isOurs(key.c_str())) {
-            anyNew = true; // claimed before: still flipSID's, not another program's
-        } else if (!hasDefault(HKEY_CURRENT_USER, key.c_str()) && !hasDefault(HKEY_CLASSES_ROOT, ext)) {
-            ok &= setString(HKEY_CURRENT_USER, key.c_str(), nullptr, progId);
-            anyNew = true;
-        }
     }
     // The application, for "Open with" and Default apps. FriendlyAppName names it there
     // (the exe's FileDescription does too, but the shell may have cached the file name
@@ -147,8 +128,7 @@ bool writeRegistration(std::string& error, bool claim, bool& anyNew)
 
 bool registerSidFiles(std::string& error)
 {
-    bool anyNew = false;
-    return writeRegistration(error, false, anyNew);
+    return writeRegistration(error);
 }
 
 bool undoUnaskedSidDefault()
@@ -172,17 +152,14 @@ bool undoUnaskedSidDefault()
 
 FileAssociation claimSidFiles()
 {
+    // Registered (a copy moved since its first start is found again), then the shell's
+    // answer, the user's choice included, decides (#607).
     FileAssociation result;
-    bool anyNew = false;
-    if (!writeRegistration(result.error, true, anyNew)) {
+    if (!writeRegistration(result.error)) {
         return result;
     }
-    // Decided by the shell's answer, not by the keys just written: the user's choice of
-    // another program (UserChoice) outranks them, and Windows 11 didn't honour a default
-    // written only under Classes even for an extension nobody had (#607).
     result.claimed = sidFilesDefault().flipsid;
     result.userMustChoose = !result.claimed;
-    (void)anyNew;
     return result;
 }
 

@@ -624,10 +624,10 @@ int App::run(const CommandLine& commandLine)
         }
         if (!settings_.sidFilesAsked && settingsLoaded_ &&
             (*settingsLoaded_ == SettingsStore::Status::Loaded || *settingsLoaded_ == SettingsStore::Status::Missing)) {
-            // Earlier flipSIDs took the default unasked where no program had it: taken
-            // back first, or the check below would count it as the user's.
+            // Earlier flipSIDs wrote a default value of their own (unasked at first, then
+            // on a claim): removed first, or the check below could count it as the user's.
             if (platform::undoUnaskedSidDefault()) {
-                logInfo("SID files: took back the default an earlier flipSID set without asking");
+                logInfo("SID files: removed the default value an earlier flipSID version wrote");
             }
             // Where flipSID opens them already the question has no point, and it's
             // answered for good (user rule 2026-12-10): another program taking them later
