@@ -333,7 +333,9 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
     view.dualSidProfile = settings_.dualSidProfile;
     // Automatic is the other model's default: of what plays, or of the 6581 tunes' default
     // before anything has played.
-    const ChipModel first = playingProfile_.profile.id.empty()
+    const Profile* comparedNow = compareProfile_ ? profiles_->playable(*compareProfile_) : nullptr;
+    const ChipModel first = comparedNow != nullptr ? comparedNow->model
+                            : playingProfile_.profile.id.empty()
                                 ? profiles_->defaultFor(ChipModel::Mos6581).model
                                 : playingProfile_.profile.model;
     view.dualSidAutoName =

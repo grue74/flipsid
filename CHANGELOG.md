@@ -15,10 +15,11 @@ What changed in each flipSID release. The release packages carry this file as
   https://github.com/grue74/residfp-grue
 - **Dual SID: hear a tune on two chips at once.** Output > Dual SID plays one-SID tunes
   on two chips together, like a SIDFX that sends the same writes to both: the tune's own
-  profile on the left, and the Second chip's on the right. The second chip can be any
+  profile on the left, and the Right chip's on the right. The second chip can be any
   profile, so two different 6581s can play side by side, even on different engines;
-  Automatic picks the other model's default profile. While Dual SID is on, the Engine
-  panel's Defaults show the same Second chip choice. The Separation slider moves them
+  Automatic picks the other model's default profile. The panel names the profile on
+  each side, and while Dual SID is on, the Engine panel's Defaults show the same Left
+  chip and Right chip rows. The Separation slider moves them
   from hard left and right (100%) to both in the middle (0%), and is heard at once.
   Tunes with two or three SIDs play as before. It takes about twice the CPU.
   `flipsid-render --dual-sid --separation PCT` renders a 6581 and an 8580.

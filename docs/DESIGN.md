@@ -2050,9 +2050,10 @@ two different 6581s can be compared. The rest is **[PROPOSED]**.
   remixes only when it changed, so the slider is heard at once without a new session. A
   mono output gets the average of the two.
 - **The setting** is global, like the stereo mix (§4.2, "One profile, one sound"): the
-  Output panel's "Dual SID" switch, its Second chip picker (with an Automatic button)
-  and its Separation slider; while it's on, the same Second chip picker is also a row of
-  the Engine panel's Defaults (the user, 2026-12-15), where the profiles are chosen; `output.dualSid`, `output.dualSidProfile` and
+  Output panel's "Dual SID" switch, its Left chip and Right chip rows (the profile heard
+  on the left, and a picker with an Automatic button for the right) and its Separation
+  slider; while it's on, the same two rows are also in the Engine panel's Defaults (the
+  user, 2026-12-15: where the profiles are chosen, and which side is which); `output.dualSid`, `output.dualSidProfile` and
   `output.dualSidSeparation` in `settings.json`. `EngineSettings` carries `dualSid`,
   `dualSound` and `dualChip` to the session, so a change continues the tune seamlessly,
   as a profile change does. `flipsid-render --dual-sid [--separation PCT]` renders it

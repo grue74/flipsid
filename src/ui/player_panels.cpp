@@ -1248,10 +1248,22 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     ImGui::End();
 }
 
-void MainWindow::dualSidPicker(const char* id, const ProfileSet& set, std::string_view chosen,
-                               std::string_view playingId, std::string_view playingName,
-                               std::string_view autoName, Commands& commands)
+void MainWindow::dualSidRows(const char* id, const ProfileSet& set, std::string_view chosen,
+                             std::string_view leftId, std::string_view leftName,
+                             std::string_view autoName, Commands& commands)
 {
+    // Which side is which, since the two chips often sound alike (the user, 2026-12-15).
+    rowLabel("Left chip", true);
+    if (leftName.empty()) {
+        textDim("The tune's profile");
+    } else {
+        ImGui::TextUnformatted(leftName.data(), leftName.data() + leftName.size());
+    }
+    itemTooltip("Plays on the left: the profile the tune gets (Defaults' 6581 tunes or 8580 "
+                "tunes, or the tune's own), or while comparing, the profile compared with. The "
+                "tune reads the SID's registers from this chip.");
+
+    rowLabel("Right chip", true);
     const float autoWidth =
         ImGui::CalcTextSize("Automatic").x + ImGui::GetStyle().FramePadding.x * 2.0f;
     const bool automatic = chosen.empty() || set.playable(chosen) == nullptr;
@@ -1261,17 +1273,12 @@ void MainWindow::dualSidPicker(const char* id, const ProfileSet& set, std::strin
         80.0f));
     const std::string preview = automatic ? "Automatic: " + std::string(autoName) : std::string();
     if (const auto picked = profilePicker(id, set, automatic ? std::string_view() : chosen,
-                                          playingId, preview)) {
+                                          leftId, preview)) {
         commands.dualSidProfile = *picked;
     }
-    const std::string tip =
-        "Dual SID's second chip, on the right: any profile, of either model or engine. The left "
-        "chip plays " +
-        (playingName.empty() ? std::string("the tune's own profile")
-                             : "\"" + std::string(playingName) + "\", the tune's profile") +
-        ". Automatic: the default profile of the other model than the left chip's. Dual SID "
-        "is switched on and off in the Output panel.";
-    itemTooltip(tip.c_str());
+    itemTooltip("Plays on the right: any profile, of either model or engine. Automatic: the "
+                "default profile of the other model than the left chip's. Dual SID is switched "
+                "on and off in the Output panel.");
     if (!automatic) {
         ImGui::SameLine();
         if (ImGui::Button("Automatic")) {
@@ -1291,8 +1298,8 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
         ImGui::Spacing();
         return;
     }
-    const auto labels = {"6581 tunes", "8580 tunes", "Unknown chip", "Clock", "Unknown clock",
-                         "Second chip"};
+    const auto labels = {"6581 tunes", "8580 tunes", "Left chip",    "Right chip",
+                         "Unknown chip", "Clock",    "Unknown clock"};
     if (beginDetailsTable("defaults", labels)) {
         // A tune's header picks the profile: its chip's default, or for a header that says
         // neither (or either), the default of the chip picked under "Unknown chip". The
@@ -1315,6 +1322,15 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
                                  "the 8580, the C64C's SID. Any profile will do, a 6581 one "
                                  "too: the profile decides the chip that plays.",
                         "The PSID/RSID header's model flags for SID 1.");
+        }
+        // Only while the Output panel's Dual SID is on, next to the profiles a tune gets
+        // (the user, 2026-12-15): which profile plays on each side.
+        if (view.dualSid) {
+            const bool comparing = !view.playing.comparingId.empty();
+            dualSidRows("##engineDualSidProfile", set, view.dualSidProfile,
+                        comparing ? view.playing.comparingId : view.playing.id,
+                        comparing ? view.playing.comparingName : view.playing.name,
+                        view.dualSidAutoName, commands);
         }
 
         rowLabel("Unknown chip", true);
@@ -1355,12 +1371,6 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
                     "flipSID's own: libsidplayfp plays an unknown clock as PAL by itself, so "
                     "NTSC is forced (SidConfig::forceC64Model).");
 
-        // Only while the Output panel's Dual SID is on: what plays on the right.
-        if (view.dualSid) {
-            rowLabel("Second chip", true);
-            dualSidPicker("##engineDualSidProfile", set, view.dualSidProfile, view.playing.id,
-                          view.playing.name, view.dualSidAutoName, commands);
-        }
         ImGui::EndTable();
     }
 
@@ -1652,10 +1662,9 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                     "A mirror chip around two engine builders (mirror_chip.h), mixed by "
                     "flipSID in float.");
         if (output.dualSid && output.profiles != nullptr) {
-            rowLabel("Second chip", true);
-            dualSidPicker("##dualSidProfile", *output.profiles, output.dualSidProfile,
-                          output.playingProfileId, output.playingProfileName,
-                          output.dualSidAutoName, commands);
+            dualSidRows("##dualSidProfile", *output.profiles, output.dualSidProfile,
+                        output.playingProfileId, output.playingProfileName,
+                        output.dualSidAutoName, commands);
         }
         if (output.dualSid) {
             rowLabel("Separation", true);
@@ -1666,7 +1675,7 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                 commands.dualSidSeparation = percent / 100.0f;
             }
             itemTooltip("How far apart the two chips are: 100% puts the left chip hard left and "
-                        "the second chip hard right, 0% plays both in the middle. Heard at once. "
+                        "the right chip hard right, 0% plays both in the middle. Heard at once. "
                         "Default 100%.");
         }
 

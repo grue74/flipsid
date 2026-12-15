@@ -708,8 +708,8 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
         }
     }
 
-    // Dual SID on: Defaults get the Second chip row, its picker and Automatic, with
-    // tooltips; picking in it asks for that profile.
+    // Dual SID on: Defaults get the Left chip row (the profile heard, named) and the Right
+    // chip row (its picker and Automatic), with tooltips.
     {
         view.playing.id = ids[0];
         view.playing.comparingId = {};
@@ -730,6 +730,17 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
         for (const Hoverable& item : items) {
             CHECK(tooltipShows(item, empty, frame));
         }
+        std::string text;
+        imgui.frame(window, snapshot, openOutput(), view);
+        ImGui::NewFrame();
+        ImGui::LogToBuffer();
+        window.draw(snapshot, openOutput(), {}, {}, view);
+        text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        ImGui::EndFrame();
+        CHECK(text.find("Left chip") != std::string::npos);
+        CHECK(text.find("Right chip") != std::string::npos);
+        CHECK(text.find(set.playable(ids[0])->name) != std::string::npos);
         view.dualSid = false;
         view.dualSidProfile = {};
     }

@@ -682,11 +682,12 @@ private:
                                              std::string_view playingId,
                                              std::string_view preview = {});
     void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
-    // Dual SID's second chip: a profile picker with Automatic, the same in the Output and
-    // Engine panels. `chosen` empty, or a profile that's gone: Automatic (autoName's).
-    void dualSidPicker(const char* id, const ProfileSet& set, std::string_view chosen,
-                       std::string_view playingId, std::string_view playingName,
-                       std::string_view autoName, Commands& commands);
+    // Dual SID's two table rows, the same in the Output and Engine panels: Left chip, the
+    // profile heard (leftName; empty: nothing plays yet), and Right chip, a profile picker
+    // with Automatic. `chosen` empty, or a profile that's gone: Automatic (autoName's).
+    void dualSidRows(const char* id, const ProfileSet& set, std::string_view chosen,
+                     std::string_view leftId, std::string_view leftName,
+                     std::string_view autoName, Commands& commands);
     void seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands);
     // Tab and Shift+Tab: the next or previous of the Browser's filter and list and the
     // Playlist's filter and list, skipping what isn't shown.

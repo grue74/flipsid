@@ -2531,9 +2531,11 @@ ui::OutputView App::outputView() const
     if (profiles_) {
         view.profiles = profiles_.get();
         view.dualSidProfile = settings_.dualSidProfile;
-        view.playingProfileId = playingProfile_.profile.id;
-        view.playingProfileName = playingProfile_.profile.name;
-        const ChipModel other = playingProfile_.profile.model == ChipModel::Mos8580
+        const Profile* compared = compareProfile_ ? profiles_->playable(*compareProfile_) : nullptr;
+        const Profile& left = compared != nullptr ? *compared : playingProfile_.profile;
+        view.playingProfileId = left.id;
+        view.playingProfileName = left.name;
+        const ChipModel other = left.model == ChipModel::Mos8580
                                     ? ChipModel::Mos6581
                                     : ChipModel::Mos8580;
         view.dualSidAutoName = profiles_->defaultFor(other).name;
