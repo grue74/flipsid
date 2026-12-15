@@ -391,7 +391,7 @@ TEST_CASE("ui: the profile picker groups by engine and model")
     // One header per chip model: 6581, then 8580.
     const auto headers = std::ranges::count_if(rows, [](const PickerRow& row) { return !row.profile; });
     CHECK(headers == 2);
-    CHECK(rows.size() == 2 + 35);
+    CHECK(rows.size() == 2 + 55);
     REQUIRE(rows[0].profile == nullptr);
     CHECK(rows[0].model == ChipModel::Mos6581);
     CHECK(rows[1].profile->id == defaultProfile6581Id);
@@ -422,10 +422,11 @@ TEST_CASE("ui: the profile picker groups by engine and model")
     CHECK(pickerRowOf(rows, "nope") == rows.size());
 
     // A filter keeps matching names, ignoring case, and only their groups' headers.
-    const std::vector<PickerRow> grue = profilePickerRows(set, "", "GRUE");
-    REQUIRE(grue.size() == 2);
+    const std::vector<PickerRow> grue = profilePickerRows(set, "", "6581r4ar 3488 (GRUE)");
+    REQUIRE(grue.size() == 3);
     CHECK(grue[0].profile == nullptr);
     CHECK(grue[1].profile->name == "Lankila \xC2\xB7 6581R4AR 3488 (Grue)");
+    CHECK(grue[2].profile->name == "reSIDfp-grue \xC2\xB7 6581R4AR 3488 (Grue)");
     CHECK(profilePickerRows(set, "", "nothing like it").empty());
 }
 
@@ -482,8 +483,11 @@ TEST_CASE("ui: Compare with's shortcut: the last compared, else the next profile
     // The last compared is the playing one, or gone: the next one.
     CHECK(compareCandidate(set, r3, r3) == "98e81ea4-19bb-4945-ae68-f1dfc143a15b");
     CHECK(compareCandidate(set, r3, "gone") == "98e81ea4-19bb-4945-ae68-f1dfc143a15b");
-    // An 8580 one compares with the next 8580 one, wrapping round.
+    // An 8580 one compares with the next 8580 one, wrapping round: the last is
+    // reSIDfp-grue's Default 8580.
     CHECK(compareCandidate(set, "85138aeb-da58-4313-b9d0-8704dc74f502", "") ==
+          "5342e3d2-4ada-40c5-90c2-308e0a06f71d");
+    CHECK(compareCandidate(set, "5342e3d2-4ada-40c5-90c2-308e0a06f71d", "") ==
           std::string(defaultProfile8580Id));
 
     const ProfileSet alone = [] {
@@ -534,16 +538,18 @@ TEST_CASE("ui: the engine buttons' tooltips leave ImGui's stacks balanced")
         CHECK(frame() == 0);
     }
 
-    // The Lankila segment (widgets::segmented() pushes the control's id, then the index).
-    const int index = 2;
+    // The last segment, reSIDfp-grue's (widgets::segmented() pushes the control's id, then
+    // the index).
+    const int index = 3;
     const ImGuiID segments = ImHashStr("engine", 0, panel->ID);
-    const ImGuiID lankila = ImHashStr("Lankila", 0, ImHashData(&index, sizeof(index), segments));
+    const ImGuiID grue =
+        ImHashStr("reSIDfp-grue", 0, ImHashData(&index, sizeof(index), segments));
     const float x = panel->InnerRect.Max.x - 20.0f;
     std::optional<float> over;
     for (float y = panel->InnerRect.Min.y; y < panel->InnerRect.Max.y && !over; y += 4.0f) {
         io.AddMousePosEvent(x, y);
         CHECK(frame() == 0);
-        if (ImGui::GetCurrentContext()->HoveredId == lankila) {
+        if (ImGui::GetCurrentContext()->HoveredId == grue) {
             over = y;
         }
     }

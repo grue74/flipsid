@@ -144,7 +144,8 @@ std::string profileHash(const Profile& original)
     writeSound(writer, profile);
     // A preset only names the values next to it.
     yyjson_mut_val* engine = yyjson_mut_obj_get(root, "engine");
-    for (const char* key : {"preset6581", "preset8580", "lankilaPreset6581", "lankilaPreset8580"}) {
+    for (const char* key : {"preset6581", "preset8580", "lankilaPreset6581", "lankilaPreset8580",
+                            "gruePreset6581", "gruePreset8580"}) {
         yyjson_mut_obj_remove_key(engine, key);
     }
 

@@ -41,6 +41,10 @@ bool isCustom(LankilaPreset preset)
 {
     return preset == LankilaPreset::Custom;
 }
+bool isCustom(GruePreset preset)
+{
+    return preset == GruePreset::Custom;
+}
 
 // Whether two JSON values are the same, numbers to float precision: the sliders work in
 // float, so a curve dragged back to the saved 0.37 comes back as 0.3700000047. The profile

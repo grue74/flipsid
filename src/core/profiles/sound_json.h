@@ -21,7 +21,8 @@
 namespace flipsid::detail {
 
 // The JSON spellings, in enum order.
-inline constexpr std::array<std::string_view, 3> engineKeys{"residfp", "resid", "lankila"};
+inline constexpr std::array<std::string_view, 4> engineKeys{"residfp", "resid", "lankila",
+                                                            "residfp-grue"};
 inline constexpr std::array<std::string_view, 3> clockKeys{"auto", "pal", "ntsc"};
 
 // The members of `sound` for `model`'s profiles (Mos6581 or Mos8580), in a fixed order:

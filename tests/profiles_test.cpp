@@ -6,6 +6,7 @@
 // profiles_store_test.cpp.
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/grue_presets.h>
 #include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
 #include <flipsid/profiles/ready_made.h>
@@ -140,7 +141,7 @@ TEST_CASE("profiles: new ids are version 4 UUIDs and differ")
 TEST_CASE("ready-made profiles: one per engine and chip and more, with fixed ids")
 {
     const std::vector<Profile> profiles = readyMadeProfiles();
-    REQUIRE(profiles.size() == 34);
+    REQUIRE(profiles.size() == 54);
     REQUIRE(readyMadeList().size() == profiles.size());
     std::set<std::string> ids;
     std::set<std::string> names;
@@ -175,7 +176,7 @@ TEST_CASE("ready-made profiles: one per engine and chip and more, with fixed ids
     CHECK(profiles[1].model == ChipModel::Mos8580);
 
     // Every engine has a Default for both chips.
-    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid, Engine::Lankila}) {
+    for (const Engine engine : {Engine::ReSidFp, Engine::ReSid, Engine::Lankila, Engine::Grue}) {
         for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
             CHECK(readyMadeWithKey(engine, model, "default").sound == defaultSound(engine));
         }
@@ -188,6 +189,10 @@ TEST_CASE("ready-made profiles: one per engine and chip and more, with fixed ids
           "Lankila \xC2\xB7 6581R4AR 3488 (Grue)");
     CHECK(readyMadeWithKey(Engine::ReSid, ChipModel::Mos6581, "default").name ==
           "reSID \xC2\xB7 Default 6581");
+    CHECK(readyMadeWithKey(Engine::Grue, ChipModel::Mos6581, "grue-6581r4ar-3488").name ==
+          "reSIDfp-grue \xC2\xB7 6581R4AR 3488 (Grue)");
+    CHECK(readyMadeWithKey(Engine::Grue, ChipModel::Mos8580, "default").name ==
+          "reSIDfp-grue \xC2\xB7 Default 8580");
 }
 
 TEST_CASE("ready-made profiles: every Lankila preset is one, exactly once")
@@ -207,6 +212,23 @@ TEST_CASE("ready-made profiles: every Lankila preset is one, exactly once")
             const auto& lankila = std::get<LankilaSettings>(profile.sound.values);
             CHECK((model == ChipModel::Mos6581 ? lankila.preset6581 : lankila.preset8580) == preset);
         }
+    }
+}
+
+TEST_CASE("ready-made profiles: every reSIDfp-grue chip profile is one, exactly once")
+{
+    for (std::size_t i = 0; i < gruePresets6581().size(); ++i) {
+        const auto preset = static_cast<GruePreset>(i);
+        const std::string_view key = gruePresetKey(ChipModel::Mos6581, preset);
+        CAPTURE(key);
+        const auto matches = std::ranges::count_if(readyMadeList(), [&](const ReadyMade& e) {
+            return e.engine == Engine::Grue && e.model == ChipModel::Mos6581 && e.preset == key;
+        });
+        CHECK(matches == 1);
+        const Profile profile = readyMadeWithKey(Engine::Grue, ChipModel::Mos6581, key);
+        const auto& grue = std::get<GrueSettings>(profile.sound.values);
+        CHECK(grue.preset6581 == preset);
+        CHECK(grue.mos6581 == gruePresets6581()[i].values);
     }
 }
 
@@ -336,6 +358,21 @@ TEST_CASE("profiles: the hash is the sound's")
         extra.extra = R"({"engine":{"lankila6581":{"newKnob":1}}})";
         CHECK(profileHash(extra) != profileHash(lankila));
     }
+    SUBCASE("reSIDfp-grue's values count, its preset's name doesn't")
+    {
+        const Profile r4ar =
+            readyMadeWithKey(Engine::Grue, ChipModel::Mos6581, "grue-6581r4ar-3488");
+        CHECK(contains(write(r4ar), "\"grue6581\":{"));
+        // The same values as Custom: the same sound, the same hash.
+        Profile custom = r4ar;
+        std::get<GrueSettings>(custom.sound.values).preset6581 = GruePreset::Custom;
+        CHECK(profileHash(custom) == profileHash(r4ar));
+        Profile edited = r4ar;
+        std::get<GrueSettings>(edited.sound.values).mos6581.dacRatio += 1;
+        CHECK(profileHash(edited) != profileHash(r4ar));
+        CHECK(profileHash(r4ar) !=
+              profileHash(readyMadeWithKey(Engine::Grue, ChipModel::Mos6581, "default")));
+    }
 }
 
 TEST_CASE("profiles: the hashes are pinned")
@@ -354,6 +391,8 @@ TEST_CASE("profiles: the hashes are pinned")
           "fnv1a64:ce4dc05e39e10754");
     CHECK(profileHash(readyMadeWithKey(Engine::Lankila, ChipModel::Mos6581, "grue-6581r4ar-3488")) ==
           "fnv1a64:da3b9b145f1b0666");
+    CHECK(profileHash(readyMadeWithKey(Engine::Grue, ChipModel::Mos6581, "grue-6581r4ar-3488")) ==
+          "fnv1a64:cc1f538f3df0d32c");
     CHECK(profileHash(unusualProfile()) == "fnv1a64:b95da5c5bf98a642");
 }
 

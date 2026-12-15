@@ -34,6 +34,20 @@ target_link_libraries(flipsid_engines_lankila
 )
 flipsid_configure_target(flipsid_engines_lankila)
 
+# The same for reSIDfp-grue. Its headers clash with the stock libresidfp's (same file names
+# and include guards, lib/cmake/residfp-grue), so they must stay in this object library:
+# nothing here includes libsidplayfp's reSIDfp builder.
+add_library(flipsid_engines_grue OBJECT
+    grue_builder.cpp
+    grue_emu.cpp
+)
+target_include_directories(flipsid_engines_grue PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(flipsid_engines_grue
+    PUBLIC ext::sidplayfp
+    PRIVATE ext::sidplayfp_internal ext::residfp_grue
+)
+flipsid_configure_target(flipsid_engines_grue)
+
 # The write tee (DESIGN §7.3) is a sidbuilder too, over any of the others, so it needs the
 # same private headers, and nothing of the engines'.
 add_library(flipsid_engines_tee OBJECT
@@ -50,6 +64,7 @@ add_library(flipsid_engines STATIC
     chip_presets.cpp
     engine_factory.cpp
     filter_curves.cpp
+    grue_presets.cpp
     lankila_presets.cpp
     sid_sound.cpp
 )
@@ -61,7 +76,7 @@ target_include_directories(flipsid_engines PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/i
 target_link_libraries(flipsid_engines
     PUBLIC ext::sidplayfp
     PRIVATE flipsid_engines_resid ext::resid flipsid_engines_lankila ext::residfp2011
-            flipsid_engines_tee
+            flipsid_engines_grue $<LINK_ONLY:ext::residfp_grue> flipsid_engines_tee
 )
 
 # The measured filter curves for the graphs (assets/fc-curves/README.md): about 60 KB of

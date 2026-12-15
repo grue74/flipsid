@@ -19,6 +19,7 @@ add_executable(flipsid_tests
     engines_factory_test.cpp
     engines_hvsc_test.cpp
     engines_filter_curves_test.cpp
+    engines_grue_test.cpp
     engines_lankila_presets_test.cpp
     engines_lankila_test.cpp
     engines_render_test.cpp

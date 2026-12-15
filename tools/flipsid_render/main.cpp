@@ -292,6 +292,10 @@ int run(const Options& options)
                             combinedWaveformsName(chip.combinedWaveforms).data());
             } else if (resid != nullptr) {
                 std::printf("bias %+.0f mV\n", chipValues(*resid, model).bias);
+            } else if (std::holds_alternative<GrueSettings>(sound.values)) {
+                std::printf("%s\n", model == ChipModel::Mos8580
+                                        ? "the library's own"
+                                        : "VICE fork chip profile values");
             } else if (const auto* l = std::get_if<LankilaSettings>(&sound.values)) {
                 if (model == ChipModel::Mos8580) {
                     std::printf("k %g, b %g\n", l->mos8580.k, l->mos8580.b);

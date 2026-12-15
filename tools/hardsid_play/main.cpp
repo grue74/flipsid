@@ -105,8 +105,8 @@ void printUsage()
         "  --raw            no pitch correction: the tune's own frequency values, 26 cents\n"
         "                   sharp for a PAL tune at 1 MHz. The tempo is always corrected\n"
         "  --device-hz F    the unit's clock in Hz (default 1000000)\n"
-        "  --engine E       resid, residfp or lankila (default residfp): the emulation behind\n"
-        "                   the tune's own register reads; it isn't heard\n"
+        "  --engine E       resid, residfp, lankila or residfp-grue (default residfp): the\n"
+        "                   emulation behind the tune's own register reads; it isn't heard\n"
         "  --lead-ms M      how far the emulation is kept ahead of the unit (default 100)\n"
         "  --package-ms P   a package holds at most this much of the timeline (default 15)\n"
         "  --shape S        a, b or vendor: the package layout (default a)\n"
@@ -167,6 +167,8 @@ bool parseEngine(std::string_view text, Engine& out)
         out = Engine::ReSidFp;
     } else if (text == "lankila") {
         out = Engine::Lankila;
+    } else if (text == "residfp-grue") {
+        out = Engine::Grue;
     } else {
         return false;
     }

@@ -49,7 +49,8 @@ struct EngineControls {
 EngineControls engineControls(const SidSound& sound);
 
 // Every engine, in the order the Engine panel offers them.
-inline constexpr std::array<Engine, 3> allEngines{Engine::ReSidFp, Engine::ReSid, Engine::Lankila};
+inline constexpr std::array<Engine, 4> allEngines{Engine::ReSidFp, Engine::ReSid, Engine::Lankila,
+                                                  Engine::Grue};
 
 // One line of the profile picker (DESIGN §4.2, §5): a chip model's header ("6581"), or a
 // profile as it plays (its draft when it has one).

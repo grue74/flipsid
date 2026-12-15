@@ -3,6 +3,7 @@
 #include "sound_json.h"
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/grue_presets.h>
 #include <flipsid/engines/lankila_presets.h>
 
 #include <algorithm>
@@ -18,7 +19,8 @@ namespace {
 constexpr std::array<std::string_view, 2> samplingKeys{"interpolate", "resample"};
 constexpr std::array<std::string_view, 3> waveformKeys{"average", "weak", "strong"};
 constexpr std::array<ChipModel, 2> bothModels{ChipModel::Mos6581, ChipModel::Mos8580};
-constexpr std::array<Engine, 3> allEngines{Engine::ReSidFp, Engine::ReSid, Engine::Lankila};
+constexpr std::array<Engine, 4> allEngines{Engine::ReSidFp, Engine::ReSid, Engine::Lankila,
+                                           Engine::Grue};
 // Schema 1's engine members that aren't a profile's any more: the profile's model decides
 // the chip, and the clock and the stereo mix are the app's settings (DESIGN §4.2).
 constexpr std::array<std::string_view, 3> legacyKeys{"chip", "clock", "stereo"};
@@ -31,11 +33,15 @@ struct ModelKeys {
     const char* bias;
     const char* lankilaPreset;
     const char* lankila;
+    const char* gruePreset;
+    const char* grue;
 };
 constexpr ModelKeys keys6581{"preset6581",   "filter6581Curve",   "combinedWaveforms6581",
-                             "residBias6581", "lankilaPreset6581", "lankila6581"};
+                             "residBias6581", "lankilaPreset6581", "lankila6581",
+                             "gruePreset6581", "grue6581"};
 constexpr ModelKeys keys8580{"preset8580",   "filter8580Curve",   "combinedWaveforms8580",
-                             "residBias8580", "lankilaPreset8580", "lankila8580"};
+                             "residBias8580", "lankilaPreset8580", "lankila8580",
+                             "gruePreset8580", "grue8580"};
 
 const ModelKeys& keysOf(ChipModel model)
 {
@@ -120,6 +126,7 @@ void writeEngineValues(json::Writer& writer, const ReSidFpSettings& values, Chip
 
 void writeEngineValues(json::Writer&, const ReSidSettings&, ChipModel) {}
 void writeEngineValues(json::Writer&, const LankilaSettings&, ChipModel) {}
+void writeEngineValues(json::Writer&, const GrueSettings&, ChipModel) {}
 
 void writeHalf(json::Writer& writer, const ReSidSettings& values, ChipModel model)
 {
@@ -153,6 +160,25 @@ void writeHalf(json::Writer& writer, const LankilaSettings& values, ChipModel mo
     object.number("steepness", finiteOr(v.steepness, d.steepness));
     object.number("minimumFetResistance",
                   finiteOr(v.minimumFetResistance, d.minimumFetResistance));
+}
+
+// All of a model's values, the defaults too: a profile carries its whole sound
+// (DESIGN §4.2), and VICE's chip profiles change most of them.
+void writeHalf(json::Writer& writer, const GrueSettings& values, ChipModel model)
+{
+    const ModelKeys& k = keysOf(model);
+    if (model == ChipModel::Mos8580) {
+        writer.string(k.gruePreset, gruePresetKey(model, values.preset8580));
+        json::Writer object = writer.object(k.grue);
+        object.integer("filterCurve", values.mos8580.filterCurve);
+        object.integer("combinedStrength", values.mos8580.combinedStrength);
+        return;
+    }
+    writer.string(k.gruePreset, gruePresetKey(model, values.preset6581));
+    json::Writer object = writer.object(k.grue);
+    for (const GrueField& field : grueFields6581()) {
+        object.integer(field.key, values.mos6581.*(field.value));
+    }
 }
 
 // --- reading --------------------------------------------------------------------------
@@ -301,6 +327,48 @@ void readHalf(const json::Reader& reader, LankilaSettings& values, ChipModel mod
     }
 }
 
+void readHalf(const json::Reader& reader, GrueSettings& values, ChipModel model)
+{
+    const ModelKeys& k = keysOf(model);
+    const bool is8580 = model == ChipModel::Mos8580;
+    GruePreset& preset = is8580 ? values.preset8580 : values.preset6581;
+    // As Lankila's: a preset named alone brings its values; an unknown one becomes Default.
+    if (const auto name = reader.string(k.gruePreset)) {
+        if (isCustomKey(*name)) {
+            preset = GruePreset::Custom;
+        } else if (const auto found = gruePresetFromKey(model, *name)) {
+            preset = *found;
+        } else {
+            reader.note(k.gruePreset, "unknown preset \"" + *name + "\"; using Default");
+            preset = GruePreset::Default;
+        }
+    }
+    applyGruePreset(values, model, preset);
+    const json::Reader object = reader.object(k.grue);
+    const auto readInt = [&object](std::string_view key, int min, int max, int& value) {
+        if (const auto number = object.integer(key, min, max)) {
+            value = static_cast<int>(*number);
+        }
+    };
+    if (is8580) {
+        readInt("filterCurve", 0, 1000, values.mos8580.filterCurve);
+        readInt("combinedStrength", 0, 2, values.mos8580.combinedStrength);
+        if (preset != GruePreset::Custom && values.mos8580 != Grue8580{}) {
+            reader.note(k.gruePreset, "the values aren't the preset's any more; it's Custom now");
+            preset = GruePreset::Custom;
+        }
+        return;
+    }
+    for (const GrueField& field : grueFields6581()) {
+        readInt(field.key, field.min, field.max, values.mos6581.*(field.value));
+    }
+    const GruePresetInfo* p = gruePreset(model, preset);
+    if (p != nullptr && values.mos6581 != p->values) {
+        reader.note(k.gruePreset, "the values aren't the preset's any more; it's Custom now");
+        preset = GruePreset::Custom;
+    }
+}
+
 // The engine's members of a `model` sound (no engine member, no notes about others).
 void readMembers(const json::Reader& reader, ChipModel model, SidSound& sound)
 {
@@ -393,7 +461,7 @@ void describeDropped(const json::Reader& reader, Engine own, ChipModel model,
                      std::vector<std::string>& dropped)
 {
     for (const ChipModel half : bothModels) {
-        std::array<std::optional<std::string>, 3> names{};
+        std::array<std::optional<std::string>, allEngines.size()> names{};
         for (const Engine engine : allEngines) {
             if (engine == own && half == model) {
                 continue;

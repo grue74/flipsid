@@ -8,6 +8,7 @@
 
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/mixer/protocol.h>
+#include <flipsid/engines/grue_presets.h>
 #include <flipsid/engines/lankila_presets.h>
 #include <flipsid/profiles/profile.h>
 #include <flipsid/profiles/profile_store.h>
@@ -189,6 +190,56 @@ bool presetCombo(const char* id, Settings& settings, Preset current,
             presetSetters(settings)};
     };
     return previewCombo(id, presetName(current), items, tooltip);
+}
+
+// reSIDfp-grue's chip profiles for a model (the 8580 has only Default). In VICE's order;
+// Custom can't be picked, as with the other engines' presets.
+bool gruePresetCombo(const char* id, GrueSettings& settings, ChipModel model)
+{
+    const bool is6581 = model == ChipModel::Mos6581;
+    const GruePreset current = is6581 ? settings.preset6581 : settings.preset8580;
+    const std::size_t count = is6581 ? gruePresets6581().size() : 1;
+    const auto items = [&] {
+        bool picked = false;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto preset = static_cast<GruePreset>(i);
+            const GruePresetInfo* p = gruePreset(model, preset);
+            ImGui::PushID(static_cast<int>(i));
+            // The names are literals, so data() is null-terminated.
+            if (ImGui::Selectable(p->name.data(), preset == current) && preset != current) {
+                applyGruePreset(settings, model, preset);
+                picked = true;
+            }
+            if (preset == current) {
+                ImGui::SetItemDefaultFocus();
+            }
+            if (widgets::beginItemTooltip()) {
+                widgets::tooltipText(std::string(p->about),
+                                     "VICE fork (vice-gsync) chip profile: \"" +
+                                         std::string(p->viceName) + "\"");
+                widgets::endTooltip();
+            }
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        ImGui::Selectable("Custom", current == GruePreset::Custom, ImGuiSelectableFlags_Disabled);
+        itemTooltip("A profile file whose values aren't one chip profile's any more.");
+        return picked;
+    };
+    const auto tooltip = [&] {
+        const GruePresetInfo* p = gruePreset(model, current);
+        const std::string about =
+            p != nullptr ? std::string(p->about) : std::string("Values from a profile file");
+        return TooltipText{
+            about + (is6581 ? "\n\nThe VICE fork's chip profiles: real 6581s (Grue's, Trurl's "
+                              "and Rixa's), each fitted to its own recording of a frame-exact "
+                              "SID test program. Default is the library's own 6581. Each is a "
+                              "ready-made profile too."
+                            : "\n\nGrue's 8580 work is the engine's own sound: no presets."),
+            "VICE: SidResid6581... resources (Settings > Audio > SID > chip profile)."};
+    };
+    return previewCombo(id, gruePresetName(model, current), items, tooltip,
+                        ImGuiComboFlags_HeightLargest);
 }
 
 // Lankila's presets for a model: each sets the model's values. In the ini's order, which
@@ -773,7 +824,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
 
         {
             ScopedFont heading(fonts().heading, fonts().headingSize);
-            static constexpr const char* engines[] = {"reSIDfp", "reSID", "Lankila"};
+            static constexpr const char* engines[] = {"reSIDfp", "reSID", "Lankila", "reSIDfp-grue"};
             static_assert(std::size(engines) == allEngines.size());
             static constexpr const char* tooltips[] = {
                 "The default: libsidplayfp's own engine, Leandro Nini's reSIDfp (grown from "
@@ -784,13 +835,19 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                 "dither for it.",
                 "Antti Lankila's original resid-fp (2007-2011), sidplay2-fp's engine, with its "
                 "24 community filter presets (Grue's, Trurl's and others'), each made for one "
-                "real chip."};
+                "real chip.",
+                "reSIDfp with Grue's work from the VICE fork: its 6581 filter, DACs and mixer "
+                "fitted to recordings of real chips, with 18 chip profiles of real 6581s "
+                "(Grue's, Trurl's and Rixa's), and the 8580's cutoff DAC and resonance "
+                "measured on real chips."};
             static constexpr const char* technical[] = {
                 "libresidfp through libsidplayfp 3.x's ReSIDfpBuilder.",
                 "VICE's reSID (filter8580new.cc) through flipSID's own builder, ported from "
                 "libsidplayfp 2.16.",
                 "resid-fp (SIDFP) from libsidplayfp 0.1.1, through flipSID's own builder; the "
-                "presets are sidplay2.ini's [Filter...] sections."};
+                "presets are sidplay2.ini's [Filter...] sections.",
+                "libresidfp 1.3.0a from the VICE fork (vice-gsync), through flipSID's own "
+                "builder; the presets are the fork's chip profiles, number for number."};
             int engine = static_cast<int>(std::ranges::find(allEngines, profile.sound.engine()) -
                                           allEngines.begin());
             if (widgets::segmented("engine", engine, engines, std::round(ImGui::GetFrameHeight() * 2.0f),
@@ -959,6 +1016,8 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
             if (lankila != nullptr) {
                 changed |= lankilaPresetCombo(is6581 ? "##lankila6581" : "##lankila8580", *lankila,
                                               model);
+            } else if (auto* grue = std::get_if<GrueSettings>(&profile.sound.values)) {
+                changed |= gruePresetCombo(is6581 ? "##grue6581" : "##grue8580", *grue, model);
             } else if (residFp != nullptr) {
                 changed |= is6581 ? presetCombo("##preset6581", *residFp, residFp->preset6581, presets6581)
                                   : presetCombo("##preset8580", *residFp, residFp->preset8580, presets8580);
@@ -993,9 +1052,15 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
         // Indented, so it reads as part of Profiles.
         const float indent = ImGui::GetStyle().IndentSpacing * 0.5f;
         ImGui::Indent(indent);
-        const bool advancedOpen = ImGui::CollapsingHeader("Advanced");
-        itemTooltip("What the chip preset is made of. Changing a value here makes the preset "
-                    "Custom.");
+        // reSIDfp-grue's chip profiles have no editor yet (DESIGN §2.4, "The reSIDfp-grue
+        // engine"): no section rather than an empty one.
+        const bool hasAdvanced = !std::holds_alternative<GrueSettings>(profile.sound.values);
+        bool advancedOpen = false;
+        if (hasAdvanced) {
+            advancedOpen = ImGui::CollapsingHeader("Advanced");
+            itemTooltip("What the chip preset is made of. Changing a value here makes the preset "
+                        "Custom.");
+        }
         if (advancedOpen) {
             // Said plainly (user decision 2026-10-25): what these do isn't settled yet.
             ImGui::PushStyleColor(ImGuiCol_Text, themeColor(Color::Warning));
@@ -1004,7 +1069,7 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
                                "numbers shown for them may be off.");
             ImGui::PopStyleColor();
         }
-        if ((advancedOpen || committing) && beginDetailsTable("advanced", labels)) {
+        if (hasAdvanced && (advancedOpen || committing) && beginDetailsTable("advanced", labels)) {
             // Per profile: a field being typed in when the panel follows another profile is
             // dropped, not applied to that one.
             ImGui::PushID(profile.id.c_str());

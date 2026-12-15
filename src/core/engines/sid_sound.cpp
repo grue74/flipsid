@@ -6,6 +6,7 @@
 
 #include <flipsid/engines/chip_presets.h>
 #include <flipsid/engines/engine_settings.h>
+#include <flipsid/engines/grue_presets.h>
 #include <flipsid/engines/lankila_presets.h>
 
 #include <algorithm>
@@ -129,6 +130,32 @@ bool isValid(const LankilaSettings& settings, std::string* why)
            checkRange(l8580.k, r8580.k, "8580 k") && checkRange(l8580.b, r8580.b, "8580 b");
 }
 
+bool isValid(const GrueSettings& settings, std::string* why)
+{
+    if (gruePreset(ChipModel::Mos6581, settings.preset6581) == nullptr &&
+        settings.preset6581 != GruePreset::Custom) {
+        return fail(why, "unknown reSIDfp-grue 6581 preset");
+    }
+    if (gruePreset(ChipModel::Mos8580, settings.preset8580) == nullptr &&
+        settings.preset8580 != GruePreset::Custom) {
+        return fail(why, "unknown reSIDfp-grue 8580 preset");
+    }
+    for (const GrueField& field : grueFields6581()) {
+        const int value = settings.mos6581.*(field.value);
+        if (value < field.min || value > field.max) {
+            return fail(why, "reSIDfp-grue 6581 " + std::string(field.key) + " must be " +
+                                 std::to_string(field.min) + ".." + std::to_string(field.max));
+        }
+    }
+    if (settings.mos8580.filterCurve < 0 || settings.mos8580.filterCurve > 1000) {
+        return fail(why, "reSIDfp-grue 8580 filterCurve must be 0..1000");
+    }
+    if (settings.mos8580.combinedStrength < 0 || settings.mos8580.combinedStrength > 2) {
+        return fail(why, "reSIDfp-grue 8580 combinedStrength must be 0..2");
+    }
+    return true;
+}
+
 // The SOASC presets of `from` (reSIDfp's or reSID's) in `to`, the other one: a preset both
 // have keeps its name and gets `to`'s values; Custom starts from Default.
 template <typename From, typename To>
@@ -152,6 +179,9 @@ SidSound defaultSound(Engine engine)
         break;
     case Engine::Lankila:
         sound.values = LankilaSettings{};
+        break;
+    case Engine::Grue:
+        sound.values = GrueSettings{};
         break;
     }
     return sound;
@@ -214,6 +244,9 @@ std::string_view presetName(const SidSound& sound, ChipModel model)
             if constexpr (std::is_same_v<std::decay_t<decltype(values)>, LankilaSettings>) {
                 return is8580 ? lankilaPresetName(ChipModel::Mos8580, values.preset8580)
                               : lankilaPresetName(ChipModel::Mos6581, values.preset6581);
+            } else if constexpr (std::is_same_v<std::decay_t<decltype(values)>, GrueSettings>) {
+                return is8580 ? gruePresetName(ChipModel::Mos8580, values.preset8580)
+                              : gruePresetName(ChipModel::Mos6581, values.preset6581);
             } else {
                 return is8580 ? presetName(values.preset8580) : presetName(values.preset6581);
             }
@@ -229,6 +262,9 @@ std::string_view presetKey(const SidSound& sound, ChipModel model)
             if constexpr (std::is_same_v<std::decay_t<decltype(values)>, LankilaSettings>) {
                 return is8580 ? lankilaPresetKey(ChipModel::Mos8580, values.preset8580)
                               : lankilaPresetKey(ChipModel::Mos6581, values.preset6581);
+            } else if constexpr (std::is_same_v<std::decay_t<decltype(values)>, GrueSettings>) {
+                return is8580 ? gruePresetKey(ChipModel::Mos8580, values.preset8580)
+                              : gruePresetKey(ChipModel::Mos6581, values.preset6581);
             } else {
                 const ChipPreset* p =
                     is8580 ? chipPreset(values.preset8580) : chipPreset(values.preset6581);

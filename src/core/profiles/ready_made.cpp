@@ -3,6 +3,7 @@
 #include <flipsid/profiles/ready_made.h>
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/grue_presets.h>
 #include <flipsid/engines/lankila_presets.h>
 
 #include <algorithm>
@@ -17,9 +18,10 @@ constexpr ChipModel m6581 = ChipModel::Mos6581;
 constexpr ChipModel m8580 = ChipModel::Mos8580;
 
 // The ids are fixed forever: files, playlists and later versions know a ready-made profile
-// by them. Lankila's rows go by preset key, not by table index, so reordering
-// lankila_presets.cpp changes no id. A test checks every Lankila preset has one row.
-constexpr std::array<ReadyMade, 34> list{{
+// by them. Lankila's and reSIDfp-grue's rows go by preset key, not by table index, so
+// reordering their presets changes no id. A test checks every Lankila and reSIDfp-grue
+// preset has one row.
+constexpr std::array<ReadyMade, 54> list{{
     {defaultProfile6581Id, Engine::ReSidFp, m6581, "default"},
     {defaultProfile8580Id, Engine::ReSidFp, m8580, "default"},
     {"dfd74273-da4b-4a0f-8058-7ae86f547200", Engine::ReSidFp, m6581, "r2"},
@@ -54,6 +56,26 @@ constexpr std::array<ReadyMade, 34> list{{
     {"0e282fc9-b0aa-4f93-81dd-b8ee17bf03d3", Engine::Lankila, m6581, "enigma-6581r3-1585"},
     {"71d7fb22-89a3-462d-9ebe-670a66789186", Engine::Lankila, m8580, "trurl-8580r5-1489"},
     {"85138aeb-da58-4313-b9d0-8704dc74f502", Engine::Lankila, m8580, "trurl-8580r5-3691"},
+    {"294962c2-9995-443e-91a4-f1b03736b5d5", Engine::Grue, m6581, "default"},
+    {"5342e3d2-4ada-40c5-90c2-308e0a06f71d", Engine::Grue, m8580, "default"},
+    {"f4ff65b3-1b6f-4889-97fa-a81528e4eed6", Engine::Grue, m6581, "average-6581"},
+    {"ee3e0372-96f1-4fc2-876f-8680d4988d74", Engine::Grue, m6581, "grue-6581-1283"},
+    {"ddc13779-bce8-41ea-9ecb-5ef0ec8ab15a", Engine::Grue, m6581, "grue-6581-2383"},
+    {"f8ca5fc1-9f7b-43df-a75c-247bd995448c", Engine::Grue, m6581, "grue-6581-3284"},
+    {"42aed0e0-affb-47c8-938c-20f601d7ac79", Engine::Grue, m6581, "grue-6581-3384"},
+    {"5ef5eb52-4abf-42f4-ad55-be048428499d", Engine::Grue, m6581, "grue-6581-3484"},
+    {"ececde01-d957-4619-b516-c7dc204f3319", Engine::Grue, m6581, "trurl-6581-0784"},
+    {"f1d7dc7b-efe5-4514-ba8d-d502cf88063e", Engine::Grue, m6581, "grue-6581-1185"},
+    {"5fa948f2-2769-468e-bfc9-cf3c9ff9a447", Engine::Grue, m6581, "grue-6581-2185"},
+    {"ac174d26-3425-411a-920d-84e6f536cb7a", Engine::Grue, m6581, "rixa-6581-0586"},
+    {"e060fa6e-f846-4de3-a02a-f27442aa8f78", Engine::Grue, m6581, "rixa-6581r3-4885"},
+    {"32042090-3cd9-4641-b9f0-04867508b135", Engine::Grue, m6581, "grue-6581r3-4885"},
+    {"edf0b9c6-4d64-4284-805f-8124d696e762", Engine::Grue, m6581, "grue-6581r3-0686"},
+    {"d832919e-9452-4bb8-94f8-d8f8a362656f", Engine::Grue, m6581, "grue-6581r4ar-3488"},
+    {"a1c9baef-507b-42f1-82d2-ca331ab89627", Engine::Grue, m6581, "grue-6581r4ar-3488-dead"},
+    {"58fa4fdb-5672-4dc0-a50d-202fad77b848", Engine::Grue, m6581, "trurl-6581r4ar-5286"},
+    {"c210f43d-7b76-4842-b96c-f8f64aeb10aa", Engine::Grue, m6581, "trurl-6581r4ar-4486"},
+    {"1135a401-d04f-4fba-882c-64c5a7b120c1", Engine::Grue, m6581, "trurl-6581r4ar-3789"},
 }};
 
 } // namespace
@@ -92,6 +114,9 @@ Profile readyMadeProfile(const ReadyMade& entry)
         applyLankilaPreset(*l, entry.model,
                            lankilaPresetFromKey(entry.model, entry.preset)
                                .value_or(LankilaPreset::Default));
+    } else if (auto* g = std::get_if<GrueSettings>(&profile.sound.values)) {
+        applyGruePreset(*g, entry.model,
+                        gruePresetFromKey(entry.model, entry.preset).value_or(GruePreset::Default));
     }
     // [PROPOSED] "<engine> · <what>", U+00B7 as the status bar's separator: the picker
     // groups them by engine, but a name alone (a playlist, the log) must still say it.
@@ -99,7 +124,7 @@ Profile readyMadeProfile(const ReadyMade& entry)
     std::string what;
     if (entry.preset == "default") {
         what = "Default " + model;
-    } else if (entry.engine == Engine::Lankila) {
+    } else if (entry.engine == Engine::Lankila || entry.engine == Engine::Grue) {
         what = std::string(presetName(profile.sound, entry.model));
     } else {
         // "6581R3 (SOASC)" reads "SOASC 6581R3" here, the engine already being said.

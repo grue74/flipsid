@@ -4,6 +4,7 @@
 #include <flipsid/engines/engine_factory.h>
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/grue_builder.h>
 #include <flipsid/engines/lankila_builder.h>
 #include <flipsid/engines/lankila_presets.h>
 #include <flipsid/engines/resid_builder.h>
@@ -83,6 +84,12 @@ std::unique_ptr<sidbuilder> makeBuilder(const EngineSettings& settings, std::str
         builder->filter8580(v->mos8580);
         return builder;
     }
+    if (const auto* v = std::get_if<GrueSettings>(&settings.sound.values)) {
+        auto builder = std::make_unique<GrueBuilder>(name);
+        builder->values6581(v->mos6581);
+        builder->values8580(v->mos8580);
+        return builder;
+    }
     error = "unknown engine";
     return nullptr;
 }
@@ -137,6 +144,10 @@ double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uin
         // (Resample): both within 0.001 ppm of the quotient, so the quotient it is. The
         // roundings of the two passes cancel in the sample count over any run longer than
         // a second.
+        return cpu / rate;
+    case Engine::Grue:
+        // reSIDfp-grue's resamplers carry the step's fraction in a 32-bit accumulator
+        // (SincResampler, ZeroOrderResampler), so their average step is the quotient too.
         return cpu / rate;
     }
     return cpu / rate;

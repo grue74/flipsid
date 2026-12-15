@@ -24,6 +24,10 @@ enum class Engine {
     // own builder (lankila_builder.h). Takes resid-fp's community filter presets as they are
     // (lankila_presets.h).
     Lankila,
+    // reSIDfp-grue: VICE's libresidfp 1.3.0a with Grue's 6581 and 8580 work (the VICE fork
+    // vice-gsync), through our own builder (grue_builder.h), with the fork's chip profiles
+    // of real 6581s as presets (grue_presets.h).
+    Grue,
 };
 
 enum class Sampling {
@@ -228,9 +232,73 @@ struct LankilaSettings {
     bool operator==(const LankilaSettings&) const = default;
 };
 
+// reSIDfp-grue's 6581 values: the VICE fork's reSIDfp resources, in their own integer units
+// (mostly thousandths), so its chip profiles carry over number for number. The names are
+// the resources' without "SidResid" / "SidResid6581" (grue_presets.h has each one's
+// resource, range and what the builder makes of it). Defaults are the resources'.
+struct Grue6581 {
+    int filterCurve = 500;    // SidResid6581FilterCurve, /1000: SID::setFilter6581Curve()
+    int filterRange = 500;    // SidResid6581FilterRange, /1000
+    int combinedStrength = 1; // SidResidCombinedWaveformStrength: 0 weak, 1 average, 2 strong
+    int filterC1 = 0;         // SidResidFilterC1: capacitor C1 is 1 + x/1000 of nominal
+    int filterC2 = 0;         // SidResidFilterC2
+    int dacRatio = 2200;
+    int dacSlope = 1000;
+    int vthOffset = 0;        // millivolts
+    int opampLoad = 0;
+    int leakLevel = 0;
+    int leakEnv0 = 1000;
+    int snake = 1000;
+    int resonanceQ = 1000;
+    int waveOffset = 896;     // waveform DAC code
+    int dacSaturation = 1;    // 0 or 1
+    int voiceRange = 1000;
+    int voiceDc = 0;          // millivolts
+    int summerShift = 0;      // millivolts
+    int summerSpread = 0;
+    int mixerSpread = 0;
+    // The cutoff curve's shape: nine knots, millivolts.
+    int curveK0 = 0;
+    int curveK1 = 0;
+    int curveK2 = 0;
+    int curveK3 = 0;
+    int curveK4 = 0;
+    int curveK5 = 0;
+    int curveK6 = 0;
+    int curveK7 = 0;
+    int curveK8 = 0;
+    int resonanceStrength = 1000; // SidResidResonanceStrength
+    int opampGain = 1000;
+    int volumeDiv = 1200;         // hundredths
+    int outputStage = 0;          // SidResid6581OutputStage: the follower's kR
+    int outputBody = 0;
+
+    bool operator==(const Grue6581&) const = default;
+};
+
+struct Grue8580 {
+    int filterCurve = 500;    // SidResid8580FilterCurve, /1000: SID::setFilter8580Curve()
+    int combinedStrength = 1; // as Grue6581's
+
+    bool operator==(const Grue8580&) const = default;
+};
+
+// A chip profile of grue_presets.h (its index + 1), Default (the library's own values) or
+// Custom. The 8580 has only Default: Grue's 8580 work is the library's default.
+enum class GruePreset : std::uint8_t { Default = 0, Custom = 255 };
+
+struct GrueSettings {
+    GruePreset preset6581 = GruePreset::Default;
+    GruePreset preset8580 = GruePreset::Default;
+    Grue6581 mos6581;
+    Grue8580 mos8580;
+
+    bool operator==(const GrueSettings&) const = default;
+};
+
 // One engine's settings: only the engine in use has any (DESIGN §4.2, a profile is one
 // sound). In Engine's order, so index() is the Engine.
-using EngineValues = std::variant<ReSidFpSettings, ReSidSettings, LankilaSettings>;
+using EngineValues = std::variant<ReSidFpSettings, ReSidSettings, LankilaSettings, GrueSettings>;
 static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(Engine::ReSidFp),
                                                         EngineValues>,
                              ReSidFpSettings>);
@@ -240,6 +308,9 @@ static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>
 static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(Engine::Lankila),
                                                         EngineValues>,
                              LankilaSettings>);
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(Engine::Grue),
+                                                        EngineValues>,
+                             GrueSettings>);
 
 // One complete sound: what a SID profile plays (DESIGN §4.2), without the profile's id,
 // name and gain, and without what belongs to the tune or the output (the clock, the stereo
@@ -314,6 +385,8 @@ constexpr std::string_view engineName(Engine engine)
         return "reSID";
     case Engine::Lankila:
         return "Lankila";
+    case Engine::Grue:
+        return "reSIDfp-grue";
     }
     return "unknown";
 }
@@ -350,6 +423,18 @@ constexpr EngineCaps engineCaps(Engine engine)
                 .filterCurves = false,
                 .combinedWaveforms = false,
                 .lankilaFilter = true,
+                .experimental = false,
+                .resampler = false,
+                .externalFilter = false};
+    case Engine::Grue:
+        // [PROPOSED] Chip profiles only for now: their values are VICE's sliders, which
+        // flipSID doesn't show yet (DESIGN §2.4).
+        return {.dither = false,
+                .fastSampling = false,
+                .bias = false,
+                .filterCurves = false,
+                .combinedWaveforms = false,
+                .lankilaFilter = false,
                 .experimental = false,
                 .resampler = false,
                 .externalFilter = false};

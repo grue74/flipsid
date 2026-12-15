@@ -4,6 +4,7 @@
 #include "render_options.h"
 
 #include <flipsid/engines/chip_presets.h>
+#include <flipsid/engines/grue_presets.h>
 #include <flipsid/engines/lankila_presets.h>
 
 #include <array>
@@ -177,8 +178,10 @@ void printUsage(std::FILE* stream)
         "Usage: flipsid-render [options] in.sid out.wav\n"
         "Renders a tune offline through flipSID's engines and prints its EBU R128 loudness.\n"
         "\n"
-        "  --engine residfp|resid|lankila  emulation (default residfp); lankila is Antti\n"
-        "                                  Lankila's original resid-fp (2011)\n"
+        "  --engine residfp|resid|lankila|residfp-grue\n"
+        "                                  emulation (default residfp); lankila is Antti\n"
+        "                                  Lankila's original resid-fp (2011), residfp-grue\n"
+        "                                  the VICE fork's reSIDfp with Grue's chip work\n"
         "  --sampling interpolate|resample (default resample)\n"
         "  --fast                          reSID fast sampling\n"
         "  --dither                        reSID dither where the output is rounded\n"
@@ -211,6 +214,9 @@ void printUsage(std::FILE* stream)
         "                                  baseResistance, offset, steepness,\n"
         "                                  minimumFetResistance\n"
         "  --lankila8580 k=V,b=V           Lankila 8580 cutoff line: k x FC + b Hz\n"
+        "  --grue-preset6581 KEY           reSIDfp-grue: the VICE fork's chip profile, e.g.\n"
+        "                                  grue-6581r4ar-3488 (default: the library's own\n"
+        "                                  6581; see --list-presets)\n"
         "  --list-presets                  print every preset's key and values, and exit\n"
         "  --digi-boost                    8580 digi boost\n"
         "  --subtune N                     (default: the tune's start subtune)\n"
@@ -261,6 +267,17 @@ void printPresets(std::FILE* stream)
         }
         std::fputc('\n', stream);
     }
+    std::fputs("\nreSIDfp-grue 6581 chip profiles (--grue-preset6581):\n", stream);
+    for (const GruePresetInfo& preset : gruePresets6581()) {
+        const std::string key(preset.key);
+        const std::string name(preset.name);
+        std::fprintf(stream, "  %-30s %s\n   ", key.c_str(), name.c_str());
+        for (const GrueField& field : grueFields6581()) {
+            std::fprintf(stream, " %.*s=%d", static_cast<int>(field.key.size()), field.key.data(),
+                         preset.values.*(field.value));
+        }
+        std::fputc('\n', stream);
+    }
     std::fputs("\nLankila 8580 presets (--lankila-preset8580):\n", stream);
     for (const LankilaPreset8580Info& preset : lankilaPresets8580()) {
         const std::string key(preset.info.key);
@@ -289,6 +306,8 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     LankilaPreset lankilaPreset8580 = LankilaPreset::Default;
     LankilaOverrides<std::size(lankilaFields6581)> lankila6581;
     LankilaOverrides<std::size(lankilaFields8580)> lankila8580;
+    GruePreset gruePreset6581 = GruePreset::Default;
+    bool grueGiven = false;
     EngineSettings& s = options.settings;
     Engine engine = Engine::ReSidFp;
     Sampling sampling = Sampling::Resample;
@@ -365,6 +384,8 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
                 engine = Engine::ReSid;
             } else if (v == "lankila") {
                 engine = Engine::Lankila;
+            } else if (v == "residfp-grue") {
+                engine = Engine::Grue;
             } else {
                 return fail("unknown engine '" + std::string(v) + "'");
             }
@@ -450,6 +471,17 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
             }
             (is6581 ? lankilaPreset6581 : lankilaPreset8580) = *preset;
             lankilaGiven = true;
+        } else if (arg == "--grue-preset6581") {
+            if (!take(text)) {
+                return Parsed::Error;
+            }
+            const auto preset = gruePresetFromKey(ChipModel::Mos6581, text);
+            if (!preset) {
+                return fail("unknown reSIDfp-grue 6581 preset '" + std::string(text) +
+                            "' (see --list-presets)");
+            }
+            gruePreset6581 = *preset;
+            grueGiven = true;
         } else if (arg == "--lankila6581") {
             if (!take(text) || !parseLankilaValues(arg, text, lankilaFields6581, lankila6581, error)) {
                 return Parsed::Error;
@@ -592,6 +624,8 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
         applyChip(*r, ChipModel::Mos8580, preset8580, chip8580);
     } else if (auto* l = std::get_if<LankilaSettings>(&s.sound.values)) {
         applyLankila(*l, lankilaPreset6581, lankilaPreset8580, lankila6581, lankila8580);
+    } else if (auto* g = std::get_if<GrueSettings>(&s.sound.values)) {
+        applyGruePreset(*g, ChipModel::Mos6581, gruePreset6581);
     }
     if (engine != Engine::ReSid && (fast || dither)) {
         ignored(fast && dither ? "--fast and --dither" : fast ? "--fast" : "--dither");
@@ -613,7 +647,10 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
     if (engine != Engine::ReSidFp && experimental) {
         ignored("--dac-leakage, --offset6581 and --dcb-res");
     }
-    if (engine == Engine::Lankila && soascPreset) {
+    if (engine != Engine::Grue && grueGiven) {
+        ignored("--grue-preset6581");
+    }
+    if ((engine == Engine::Lankila || engine == Engine::Grue) && soascPreset) {
         ignored("--preset6581/8580");
     }
     if (engine != Engine::Lankila && lankilaGiven) {

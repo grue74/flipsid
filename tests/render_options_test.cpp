@@ -325,6 +325,8 @@ TEST_CASE("render options: the values --list-presets prints read back as the pre
             option = "--lankila6581";
         } else if (line.find("--lankila-preset8580") != std::string::npos) {
             option = "--lankila8580";
+        } else if (!line.empty() && !line.starts_with(" ")) {
+            option = nullptr; // another section, such as reSIDfp-grue's
         } else if (option != nullptr && line.starts_with("    ")) {
             std::string values = line.substr(4);
             std::replace(values.begin(), values.end(), ' ', ',');
