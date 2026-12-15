@@ -5,6 +5,14 @@ What changed in each flipSID release. The release packages carry this file as
 
 ## Unreleased
 
+- **A fourth emulation engine, reSIDfp-grue, with real 6581 chips measured one by
+  one.** It's the reSIDfp of Grue's VICE fork, with that fork's chip profiles: the
+  average of 16 chips and 17 profiles of single 6581, 6581R3 and 6581R4AR chips measured
+  by Grue, Trurl and Rixa, each a ready-made profile ("reSIDfp-grue · 6581R4AR 3488
+  (Grue)"). Pick it in the Engine panel; reSIDfp stays the default. Its 8580 is work in
+  progress and will change. A profile with this engine opened in an older flipSID plays
+  as reSIDfp, and keeps its values for this version. About the library and the chips:
+  https://github.com/grue74/residfp-grue
 - **On Windows, "Open with" and Default apps call it flipSID, not "flipsid.exe".** The
   program now carries its name and version, which also shows in Task Manager and the
   file's Properties.

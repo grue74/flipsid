@@ -17,9 +17,10 @@ Human-designed, agent-built, human-tested.
 
 **Playback**
 
-- Three emulation engines, switchable per tune: **reSIDfp** (the default), classic
-  **reSID 1.0**, and Antti Lankila's original **resid-fp** with the community's measured
-  filter curve presets.
+- Four emulation engines, switchable per tune: **reSIDfp** (the default), classic
+  **reSID 1.0**, Antti Lankila's original **resid-fp** with the community's measured
+  filter curve presets, and **[reSIDfp-grue](https://github.com/grue74/residfp-grue)**,
+  the reSIDfp of Grue's VICE fork with its profiles of real 6581 chips.
 - Real SID chips: **Ultimate** devices (1541 Ultimate-II+, Ultimate 64) over the network,
   and **HardSID USB** devices (the 4U; the UPlay and the Uno untested), with a socket per
   SID for 2SID tunes and mixed chip models, and several units at once.
@@ -105,6 +106,8 @@ Thank you.
 - **Antti Lankila** (Alankila), for resid-fp, the original engine of sidplayfp: the
   distortion model, the combined waveforms and the filter curve presets.
 - **Leandro Nini**, for reSIDfp and libsidplayfp.
+- **Grue**, for reSIDfp-grue: the 6581 and 8580 work in the reSIDfp of the vice-gsync
+  fork, and its chip profiles, measured with **Trurl** and **Rixa**.
 - **Simon White** and **Michael Schwendt**, for libsidplay2 and the libsidplay it grew
   from.
 - **Ken Händel**, for JSIDPlay2.

@@ -1185,6 +1185,8 @@ Plan and status:
   off. Classic reSID stays as the second engine, selectable per profile.
 - A **third engine, Lankila** (Antti Lankila's original resid-fp with its community
   presets), since 2026-10-06 (below). **[PROPOSED]**
+- A **fourth engine, reSIDfp-grue** (the VICE fork's libresidfp with Grue's chip work and
+  chip profiles of real 6581s), since 2026-12-15 (below). **[PROPOSED]**
 
 #### Classic reSID as built
 
@@ -1915,6 +1917,87 @@ clang 17, macOS 26.6.2; the thread test should run under TSan on Linux CI), and 
 MinGW and MSVC builds (no compiler here; the portability rests on reading the code). The
 Engine panel's Lankila rows are tested headless only.
 
+#### The reSIDfp-grue engine (2026-12-15)
+
+flipSID's fourth engine is **reSIDfp-grue**: the libresidfp in Grue's VICE fork
+(vice-gsync, `vice/src/lib/libresidfp`), upstream libresidfp's git head (1.3.0a) plus
+about 1,800 lines of chip work, with the fork's **chip profiles**: 6581s measured and
+fitted one by one. It's shown as **"reSIDfp-grue"** (`Engine::Grue`, `"residfp-grue"` in
+files). The user's decisions (2026-12-15): a fourth engine, with stock reSIDfp staying the
+default; its own repository; the library and the chip profiles only, no per-value editing
+yet. The details below are **[PROPOSED]**.
+
+- **Source**: split out of the VICE fork with its history (26 commits touching the
+  folder, each naming its fork commit) into its own repository, **residfp-grue**. Pinned
+  in both fetch scripts as `lib/residfp-grue/` from the extlib mirror
+  (`gitlab.com/dahliazone/pc/extlib/residfp-grue.git`), a mirror of
+  `github.com/grue74/residfp-grue`. The pinned commit `248c9f6` is the fork's
+  `vice/src/lib/libresidfp` at `bfefae8ce6` ("reSIDfp: 8580 resonance 5 % weaker") plus
+  the repository's own README. The fork's 8580 work is in progress (the user,
+  2026-12-15), so the 8580 is expected to change with later pins.
+- **Wrapper** `lib/cmake/residfp-grue/CMakeLists.txt` (target `ext::residfp_grue`):
+  - `Makefile.am`'s sources minus `version.cc` (an `extern "C"` symbol the stock library
+    also defines) and `residfp/residfp.cpp` (the C++ wrapper API, unused). `siddefs-fp.h`
+    and `sidversion.h` are configured from their templates, the version from
+    `configure.ac`.
+  - **Namespace**: a public compile definition `reSIDfp=reSIDfpGrue` renames the
+    library's namespace. `dumpbin /symbols` on the MSVC library: 854 external symbols, all
+    in `reSIDfpGrue` except standard-library templates, compiler constants and the global
+    `matrix<short>` template of `array.h`, which is the same text in both libraries.
+  - **Headers**: both libraries have `SID.h` with the same include guards, so only
+    `grue_emu.cpp` sees the grue headers, through a generated `<residfp_grue/SID.h>`;
+    `flipsid_engines` links the library with `$<LINK_ONLY:…>` so the define doesn't
+    reach other files.
+  - Its resamplers already keep a 32-bit fraction, so flipSID's resampler patches to
+    libresidfp aren't needed.
+- **Emu** (`GrueEmu`, a `sidemu` like libsidplayfp's own, `clock()` copied from it):
+  - **A 6581 gets its own filter tables** (`SID(true)`): every 6581 value of the fork is
+    per chip, so two players (say, the player and a render) can play different chip
+    profiles at once. Setting one up builds its tables on 6 threads: 60–170 ms in an MSVC
+    Release build (the first one is the slowest). The player makes its chips with each
+    session, on the worker thread (`Session::create()`), so **every 6581 tune or subtune
+    start with this engine takes about 60 ms longer** than with stock reSIDfp, which
+    builds its tables once per process. The render thread never waits for it. Not
+    measured on slower machines; caching the tables per profile would remove it.
+  - **An 8580 shares the library's tables** (`SID(false)`) and is only given its filter
+    curve and combined waveforms. The fork's other 8580 changes (DAC bit weights,
+    resonance) are its built-in defaults, so nothing per chip is written to the shared
+    tables: the 8580 singleton's resonance setter is only called for chips without their
+    own 6581 tables, and it does nothing when the value is unchanged.
+  - The values are applied in VICE's order (`residfp.cc`, `residfp_init()` and
+    `residfp_apply_params()`), in VICE's units: the same profile strings, the same
+    clamping.
+- **Chip profiles** (`grue_presets.h`): Default (VICE's defaults) and the fork's 18
+  `chip_profiles[]` (`sidfilterpresets.c`): the 16-chip average and chips measured by
+  Grue, Trurl and Rixa (6581, 6581R3, 6581R4AR). They're generated into
+  `grue_chip_profiles.inc` by `tools/grue_presets/update_grue_presets.py` from a fork
+  checkout, as VICE's own strings, parsed at first use like VICE parses them (unknown
+  names skipped, values clamped). The script stops if the fork adds or drops a profile,
+  so names, keys and texts are chosen by hand. The profiles set only 6581 values; the
+  8580 has Default only.
+- **Settings**: `GrueSettings` holds a preset and every value per model, all integers in
+  VICE's units (34 for the 6581, 2 for the 8580). In files they are `gruePreset6581` and a
+  `grue6581` object with every value, the defaults too (§4.2).
+- **Compared with VICE** (2026-12-15): Jeff's *Anal'ogue* and Martin Galway's *Wizball*,
+  30 s at 48 kHz, through `flipsid-render` and the fork's headless `vsid` (build
+  `out/mainbuild/build-headless`, 2026-12-15, with the same library plus experimental
+  8580 switches that are off unless set in the environment), for Default and four
+  profiles. The third-octave band levels (63 Hz–16 kHz, averaged over 29 s) differ by
+  0.03–0.19 dB on average, and the overall level by at most 0.14 dB. Each profile
+  changes the same tune's spectrum by 0.8–2.2 dB on average, about ten times more. The
+  players' timing differs, so the samples weren't compared one by one.
+- **Not done**: the per-value editing UI (the profile's values are kept and saved, but
+  only the preset is chosen in the Engine panel), flipsid-render options for single
+  values, filter curve graphs, `player_probe`, and the measured 8580 chips (the fork has
+  none as profiles). `engineCaps()` for the engine is all false (no dither, passband or
+  external filter switch).
+- **Binary size**: see §2.5.
+
+**Not verified**: GCC, Clang and the macOS universal build (only MSVC 2026 on Windows
+was built; the wrapper uses the stock libresidfp wrapper's flags, and the VICE fork
+builds the same sources with MinGW GCC), TSan, the Engine panel's grue rows beyond the
+headless tests, and how the profiles sound to anyone but the fork's measurements.
+
 ### 2.5 Binary size
 
 **The budget** (user decision, 2026-10-07): **about 5 MB per platform** is the target,
@@ -1959,6 +2042,12 @@ Release, stripped, in bytes:
     chip allocates about 285 KB at setup at 44.1 kHz (§2.4).
   - arm64 is now 3.72 MB, 74 % of the 5 MB budget; x86_64 about 4.1 MB (82 %). Linux and
     Windows weren't measured; the guess of 60–100 KB before the work was high.
+- **What the reSIDfp-grue engine added** (2026-12-15; MSVC Release `/MT`, against
+  `56227b1`): `flipsid.exe` 7,330,304 → **7,432,192 (+101,888)**, `flipsid-render`
+  835,072 → 925,184 (+90,112). That's the library (a second libresidfp, with the fork's
+  per-chip 6581 code), the emu and builder, the 18 profile strings and their table, and
+  the profile and UI code. No static tables: a 6581 builds its own filter tables at setup
+  (§2.4). macOS and Linux weren't measured.
 - **What the filter curve graphs added** (#248, 2026-10-07; AppleClang Release, stripped,
   against `0f82121`): macOS arm64 3,849,464 → **4,114,344 (+264,880)**. The measured
   curves are 54 KB of embedded text; the rest, about 210 KB, is ImPlot and the panel.
@@ -2454,7 +2543,7 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 
 | Group | Setting | v1 | Notes |
 |---|---|---|---|
-| Engine | Emulation: reSIDfp / classic reSID 1.0 / Lankila (resid-fp 2011) | ✅ | §2.4; Lankila since 2026-10-06 (#240). Since #241 a profile has one engine and only its settings |
+| Engine | Emulation: reSIDfp / classic reSID 1.0 / Lankila (resid-fp 2011) / reSIDfp-grue (the VICE fork's libresidfp) | ✅ | §2.4; Lankila since 2026-10-06 (#240), reSIDfp-grue since 2026-12-15. Since #241 a profile has one engine and only its settings |
 | Chip | Model 6581 / 8580: the profile always plays it | ✅ | Decided 2026-09-29: the header picks the profile, the profile decides the chip |
 | Chip | Chip preset for the model: 6581R2, 6581R3, 6581R4 (SOASC); 8580R5 (SOASC); Default; Custom | ✅ | Built 2026-09 (#202): named after the real chip it was fitted to; has values for reSIDfp and reSID, and a profile uses its engine's (§2.4) |
 | Filter | Filter on/off | ✅ | |
@@ -2486,7 +2575,8 @@ playlists stay forward compatible) but stay at defaults or are hidden until late
 | SID hardware | None in the first version; a per-profile socket later, with #189 | | Planned (§7.3) **[PROPOSED]**. On USB SID hardware only three settings reach the chip: the model (it picks the socket), filter on/off, and the clock (tempo and pitch factors). The engine and its values, chip preset, sampling, dither, passband, external filter, digi boost, gain and the stereo mix are ignored there; they still shape the emulation that runs alongside |
 
 Ready-made profiles (since #241, below): the engines' Defaults for each chip, SOASC's
-fitted chips for reSIDfp and resid-fp's community presets for Lankila, 34 in all, seeded
+fitted chips for reSIDfp, resid-fp's community presets for Lankila and the VICE fork's
+chip profiles for reSIDfp-grue, 54 in all, seeded
 into `profiles.json` and editable like the user's own. The user picks which one is their
 default for each chip model.
 
@@ -2521,7 +2611,9 @@ player plays every tune with its resolved profile, and the Engine panel edits th
   - A new *value* of a known member doesn't survive that: an older version notes it,
     keeps its default and saves that. So a Lankila profile (#240) comes back from a
     flipSID before #240 as reSIDfp, with its `lankila6581`/`lankila8580` values kept as
-    extras; choosing Lankila again restores it.
+    extras; choosing Lankila again restores it. A reSIDfp-grue profile (2026-12-15) does
+    the same with its `grue6581`/`grue8580` values, so the new engine needs no schema
+    change.
   - The gain is stored, but the player doesn't apply it yet.
 - **Ids**: random version 4 UUIDs. The built-ins had fixed ones (`6bf9a649-…` for 6581,
   `d8817ef9-…` for 8580), came from code, and couldn't be edited or removed. Since #241
@@ -2722,9 +2814,11 @@ and stereo, the hash's Lankila rule, Duplicate).
   | reSIDfp | Default 6581; SOASC 6581R2, 6581R3, 6581R4 | Default 8580; SOASC 8580R5 |
   | reSID | Default 6581 | Default 8580 |
   | Lankila | Default 6581; one per community preset (22: Alankila, LordNightmare, ZrX, Trurl, Nata, Grue, KruLLo, Enigma) | Default 8580; Trurl's 8580R5 1489 and 3691 |
+  | reSIDfp-grue | Default 6581; one per chip profile of the VICE fork (18: the 16-chip average, Grue, Trurl, Rixa) | Default 8580 |
 
-  34 profiles, named **"<engine> · <what>"**: "reSIDfp · SOASC 6581R3", "Lankila ·
-  6581R4AR 3488 (Grue)", "reSID · Default 6581" [PROPOSED naming]. Sampling Resample,
+  54 profiles (34 before reSIDfp-grue, 2026-12-15), named **"<engine> · <what>"**:
+  "reSIDfp · SOASC 6581R3", "Lankila · 6581R4AR 3488 (Grue)", "reSID · Default 6581",
+  "reSIDfp-grue · 6581R4AR 3488 (Grue)" [PROPOSED naming]. Sampling Resample,
   filter on, no gain. The reSIDfp Defaults keep the built-ins' ids (`6bf9a649-…`,
   `d8817ef9-…`), so defaults and playlists that named them still work; every other one
   has its own fixed UUID, Lankila's by preset key so reordering the preset table changes
@@ -9539,6 +9633,28 @@ render). The details are **[PROPOSED]** (§2.4, "The Lankila engine"; §5):
   Lankila keys in `--preset6581` (the SOASC and Lankila presets are independent fields),
   nine separate flags.
 
+**The reSIDfp-grue engine** (2026-12-15, §2.4 "The reSIDfp-grue engine"). The user's
+decisions:
+
+- **A fourth engine**, with stock reSIDfp staying the default. Rejected: replacing
+  reSIDfp's library with the fork's (the fork's sound would become everyone's default).
+- **Its own repository**, split out of the VICE fork with its history and pinned like
+  every other library. Rejected: cloning the whole VICE fork into `lib/` (a large clone
+  for one folder); copying the files into flipSID (no history, no pin).
+- **The library and the chip profiles only**: the fork's measured 6581s as ready-made
+  choices, no editor for the 34 values yet. Rejected for now: per-value editing (a later
+  task).
+
+And the details, **[PROPOSED]**:
+
+- **The name "reSIDfp-grue"** (`"residfp-grue"` in files), after the repository.
+- **Namespace by a compile definition** (`reSIDfp=reSIDfpGrue`) rather than Lankila's
+  wrapper sources: the library is a normal C++ namespace, so one define renames it.
+- **Values in VICE's integer units** and the profile strings parsed as VICE parses them:
+  a profile copied from VICE gives the same values, and VICE stays the reference.
+- **A 6581 gets its own filter tables**, an 8580 shares the library's: the 6581 profiles
+  change values that would otherwise be process-wide, and the 8580 has nothing per chip.
+
 **SID profiles as one sound (#241, decided with the user 2026-10-06/07, §4.2)**
 
 - **Model B: a profile is one complete sound** (one engine with only its settings, the
@@ -9747,6 +9863,9 @@ most worth a look. Each names the section with the details.
 
 - The click at a tune's start (§4.3, #404): fade in from init, or start the DC blocker
   at init's level; on by default or not, and digi tunes. **[OPEN]**
+- reSIDfp-grue (§2.4): the name, its chip profiles' names and keys, the 6581 tables built
+  per tune start (about 60 ms; cache them per profile?), and an editor for the 34 values.
+  **[PROPOSED]**
 - Wizball/WebSid (§2.4): offer a deliberately clean 6581 (e.g. a reSID 0.16 engine) as
   well as the chip presets calibrated on real chips (built)? **[OPEN]**
 - Defaults after the chip calibration (§2.4, "Chip presets"; listen to `out/presets/`
