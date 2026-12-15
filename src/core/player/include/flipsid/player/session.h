@@ -19,6 +19,7 @@
 #include <flipsid/sidout/sid_stream.h>
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -62,6 +63,9 @@ struct SessionInfo {
     std::uint32_t sidCount = 0;
     std::array<ChipModel, 3> chips{ChipModel::Mos6581, ChipModel::Mos6581, ChipModel::Mos6581};
     std::array<ModelOrigin, 3> chipOrigins{};
+    // Dual SID (EngineSettings::dualSid): the one SID plays on chips[0] and on this chip
+    // at the same address. Auto when the session doesn't mirror.
+    ChipModel dualChip = ChipModel::Auto;
     ClockMode clock = ClockMode::Pal;
     ModelOrigin clockOrigin = ModelOrigin::Tune;
     // The C64 ROMs the engine was given; without them libsidplayfp's own minimal KERNAL.
@@ -105,6 +109,11 @@ struct SessionParams {
     // feed a SID stream (setSidStream()). Off, the session is built and renders exactly
     // as it does without USB SID devices.
     bool sidTee = false;
+    // Dual SID: how far apart the two chips are, from 0 (both in the middle) to 1 (the
+    // first chip hard left, the second hard right). Read at every chunk, so that a change is heard
+    // at once; null: `separation`. Must outlive the session.
+    const std::atomic<float>* liveSeparation = nullptr;
+    float separation = 1.0f;
 };
 
 // How the chips' outputs add up to the left and right channel, in float gains that also
@@ -116,6 +125,10 @@ struct ChipMix {
     std::array<float, maxChips> right{};
 
     static ChipMix make(unsigned chips, bool stereo) noexcept;
+    // Dual SID: chip 0 is the one libsidplayfp mixes, chip 1 the mirror's second. The first
+    // goes left; `separation` (clamped to 0..1) takes each chip from the middle (0) to its
+    // side alone (1). Each side keeps one chip's full level, so 1 is as loud as one chip.
+    static ChipMix dual(float separation) noexcept;
 };
 
 // Mixes one chunk of the chips' samples (chips[0..mix.chips), `frames` each) into float
@@ -224,6 +237,11 @@ private:
 
     SessionInfo info_;
     ChipMix mix_;
+    // Dual SID: the mirror (in builder_), and the separation the mix was made for.
+    const sidbuilder* mirror_ = nullptr;
+    const std::atomic<float>* liveSeparation_ = nullptr;
+    float separation_ = 1.0f;
+    float mixedSeparation_ = -1.0f;
     std::vector<float> staging_; // interleaved at info_.channels
     std::size_t capacityFrames_ = 0;
     std::size_t stagedBegin_ = 0;

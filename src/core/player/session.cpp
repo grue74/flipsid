@@ -3,6 +3,7 @@
 #include <flipsid/player/session.h>
 
 #include <flipsid/engines/engine_factory.h>
+#include <flipsid/engines/mirror_chip.h>
 #include <flipsid/engines/sid_write_sink.h>
 
 #include <sidplayfp/SidConfig.h>
@@ -156,6 +157,18 @@ ChipMix ChipMix::make(unsigned chips, bool stereo) noexcept
     return mix;
 }
 
+ChipMix ChipMix::dual(float separation) noexcept
+{
+    const float s = std::isfinite(separation) ? std::clamp(separation, 0.0f, 1.0f) : 1.0f;
+    const float near = sampleScale * 0.5f * (1.0f + s);
+    const float far = sampleScale * 0.5f * (1.0f - s);
+    ChipMix mix;
+    mix.chips = 2;
+    mix.left = {near, far, 0.0f};
+    mix.right = {far, near, 0.0f};
+    return mix;
+}
+
 void mixChips(const short* const* chips, const ChipMix& mix, float* out, std::uint32_t outChannels,
               std::size_t frames) noexcept
 {
@@ -205,6 +218,22 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
     if (!s.builder_) {
         return nullptr;
     }
+    // Dual SID mirrors one SID; a tune with more plays as it would without it. Inside the
+    // tee, so that a USB SID device gets the tune's own writes once.
+    const bool dual = settings.dualSid && tuneInfo.sidChips() == 1;
+    if (dual) {
+        EngineSettings second = settings;
+        if (settings.dualChip != ChipModel::Auto) {
+            second.sound = settings.dualSound;
+        }
+        auto secondBuilder = makeBuilder(second, error);
+        if (!secondBuilder) {
+            return nullptr;
+        }
+        s.builder_ = wrapWithMirror(std::move(s.builder_), std::move(secondBuilder),
+                                    settings.dualChip, second.sound.sampling,
+                                    second.sound.digiBoost);
+    }
     if (params.sidTee) {
         s.sidSink_ = std::make_unique<SidSink>();
         s.builder_ = wrapWithWriteTee(std::move(s.builder_), *s.sidSink_);
@@ -226,8 +255,10 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
         return nullptr;
     }
     // The tee takes its chips where it can't report a failure; one without is silent.
-    if (!teeHealthy(*s.builder_)) {
-        const char* reason = innerBuilder(*s.builder_).error();
+    if (!teeHealthy(*s.builder_) || !mirrorHealthy(innerBuilder(*s.builder_))) {
+        const char* mirrorReason = mirrorError(innerBuilder(*s.builder_));
+        const char* reason =
+            mirrorReason != nullptr ? mirrorReason : engineBuilder(*s.builder_).error();
         error = reason != nullptr && *reason != '\0' ? reason : "the SID chip couldn't be set up";
         return nullptr;
     }
@@ -237,6 +268,8 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
         return nullptr;
     }
     s.mix_ = ChipMix::make(s.engine_->installedSIDs(), settings.stereo);
+    s.liveSeparation_ = params.liveSeparation;
+    s.separation_ = params.separation;
 
     s.capacityFrames_ =
         static_cast<std::size_t>(std::ceil(params.sampleRate * maxChipBufferMs / 1000.0));
@@ -260,6 +293,12 @@ std::unique_ptr<Session> Session::create(const SessionParams& params, std::strin
         info.chips[i] = engineInfo.sidModel(i) == SidTuneInfo::SIDMODEL_8580 ? ChipModel::Mos8580
                                                                              : ChipModel::Mos6581;
         info.chipOrigins[i] = chipOrigin(tuneInfo.sidModel(i), settings.chip != ChipModel::Auto);
+    }
+    if (dual && info.sidCount == 1) {
+        s.mirror_ = findMirror(*s.builder_);
+        info.dualChip = mirrorSecondModel(*s.mirror_);
+        // stage() makes the mix, with the separation of the moment.
+        s.mix_ = ChipMix::dual(s.separation_);
     }
     info.clock = clockFromSpeed(engineInfo.speedString())
                      .value_or(resolveClock(tuneInfo, params.settings.clock));
@@ -306,8 +345,21 @@ void Session::stage(std::size_t frames) noexcept
     // Mixed here in float rather than by sidplayfp::mix(): its int16 result wraps around
     // from +32767 to -32768 when two or three chips add up past full scale (an assert,
     // compiled out, is its only check), a full-scale click.
-    std::array<short*, ChipMix::maxChips> chips{};
-    engine_->buffers(chips.data());
+    std::array<short*, ChipMix::maxChips> buffers{};
+    engine_->buffers(buffers.data());
+    std::array<const short*, ChipMix::maxChips> chips{};
+    std::copy(buffers.begin(), buffers.end(), chips.begin());
+    if (mirror_ != nullptr) {
+        // Relaxed: the value stands alone. Remixed only when it changed.
+        const float separation = liveSeparation_ != nullptr
+                                     ? liveSeparation_->load(std::memory_order_relaxed)
+                                     : separation_;
+        if (separation != mixedSeparation_) {
+            mix_ = ChipMix::dual(separation);
+            mixedSeparation_ = separation;
+        }
+        chips[1] = mirrorSecondBuffer(*mirror_);
+    }
     mixChips(chips.data(), mix_, staging_.data(), info_.channels, frames);
     stagedBegin_ = 0;
     stagedEnd_ = frames;

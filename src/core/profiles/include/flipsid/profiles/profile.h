@@ -84,10 +84,10 @@ std::string newProfileId();
 // value the profile can't play tells two profiles apart.
 void normalize(Profile& profile);
 
-// The settings a session plays the profile with: its sound on its model, with the clock
-// and the stereo mix the app decides (resolve.h).
+// The settings a session plays the profile with: its sound on its model, with the clock,
+// the stereo mix and dual SID as the app decides (resolve.h).
 EngineSettings engineSettings(const Profile& profile, ClockMode clock = ClockMode::Auto,
-                              bool stereo = true);
+                              bool stereo = true, bool dualSid = false);
 
 // The Engine panel's chip segment [PROPOSED]: the profile plays `model` (Mos6581 or
 // Mos8580) with the same engine, whose values for it start from that engine's Default.

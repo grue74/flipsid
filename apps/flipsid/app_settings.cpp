@@ -182,7 +182,8 @@ void App::loadSettings(const std::string& prefDir)
     // network drive that's gone can take seconds to answer, and startup shouldn't wait.
 
     beforePlayer_.requestedEngine =
-        engineSettings(profiles_->defaultFor(ChipModel::Auto), settings_.clock, settings_.stereo);
+        engineSettings(profiles_->defaultFor(ChipModel::Auto), settings_.clock, settings_.stereo,
+                       settings_.dualSid);
     advanceSubtunes_ = settings_.playModes.allSubtunes;
     beforePlayer_.volume = settings_.volume;
     beforePlayer_.muted = settings_.muted;
@@ -242,6 +243,7 @@ void App::applyPlayerSettings()
     installProfiles();
     player_->setVolume(settings_.volume);
     player_->setMuted(settings_.muted);
+    player_->setDualSidSeparation(settings_.dualSidSeparation);
     player_->setLocalOutput(settings_.localOutput);
     if (const std::string roms = romDirectoryInUse(); !roms.empty()) {
         player_->setRomDirectory(roms);

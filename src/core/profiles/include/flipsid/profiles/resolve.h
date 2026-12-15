@@ -63,6 +63,9 @@ enum class ClockSource : std::uint8_t {
 struct PlaybackOptions {
     ClockMode clock = ClockMode::Auto; // forced on every tune; Auto follows the header
     bool stereo = true;                // multi-SID tunes mixed in stereo
+    bool dualSid = false;              // 1-SID tunes on two chips at once (dual SID)
+    // The second chip's profile; empty, or one that's gone: the other model's default.
+    std::string dualSidProfile;
 
     bool operator==(const PlaybackOptions&) const = default;
 };
@@ -101,6 +104,12 @@ ClockMode resolveClock(const HeaderModels& header, ClockMode forced, ClockMode p
 // A choice whose profile doesn't exist is passed over for the next step, as if it
 // weren't there.
 ResolvedProfile resolveProfile(const ProfileSet& profiles, const ResolveRequest& request);
+
+// Dual SID's second chip for a session whose first plays `first`'s model (DESIGN §2.4):
+// the profile `playback.dualSidProfile`, or the default profile of the other model. Sets
+// settings' dualSound and dualChip; nothing when playback.dualSid is off.
+const Profile* applyDualSid(EngineSettings& settings, const ProfileSet& profiles,
+                            const PlaybackOptions& playback, ChipModel first);
 
 // The profile with `overrides` (a JSON object in a profile's spellings) applied, read the
 // way a profile file is: what can't be used is noted and left as the profile has it. The

@@ -303,7 +303,10 @@ void App::installProfiles()
         // Compared: that profile's sound, with the tune's clock as resolved. A compared
         // profile deleted since plays as the tune's own.
         if (const Profile* other = compare ? profiles->playable(*compare) : nullptr) {
-            return engineSettings(*other, resolved.engine.clock, playback.stereo);
+            EngineSettings settings = engineSettings(*other, resolved.engine.clock,
+                                                     playback.stereo, playback.dualSid);
+            applyDualSid(settings, *profiles, playback, other->model);
+            return settings;
         }
         return resolved.engine;
     });
@@ -326,6 +329,16 @@ ui::ProfilesView App::profilesView(const PlayerSnapshot& snapshot)
     ui::ProfilesView view;
     view.profiles = profiles_.get();
     view.forcedClock = settings_.clock;
+    view.dualSid = settings_.dualSid;
+    view.dualSidProfile = settings_.dualSidProfile;
+    // Automatic is the other model's default: of what plays, or of the 6581 tunes' default
+    // before anything has played.
+    const ChipModel first = playingProfile_.profile.id.empty()
+                                ? profiles_->defaultFor(ChipModel::Mos6581).model
+                                : playingProfile_.profile.model;
+    view.dualSidAutoName =
+        profiles_->defaultFor(first == ChipModel::Mos8580 ? ChipModel::Mos6581 : ChipModel::Mos8580)
+            .name;
     if (!snapshot.tune || !snapshot.tuneHeard) {
         return view;
     }
@@ -536,6 +549,18 @@ void App::applyProfileCommands(const ui::Commands& c)
     if (c.stereo && *c.stereo != settings_.stereo) {
         settings_.stereo = *c.stereo;
         logInfo("settings: multi-SID tunes mixed in %s", settings_.stereo ? "stereo" : "mono");
+        playback = true;
+    }
+    if (c.dualSid && *c.dualSid != settings_.dualSid) {
+        settings_.dualSid = *c.dualSid;
+        logInfo("settings: dual SID %s", settings_.dualSid ? "on" : "off");
+        playback = true;
+    }
+    if (c.dualSidProfile && *c.dualSidProfile != settings_.dualSidProfile) {
+        settings_.dualSidProfile = *c.dualSidProfile;
+        const Profile* second = profiles_->playable(settings_.dualSidProfile);
+        logInfo("settings: dual SID's second chip: %s",
+                second != nullptr ? second->name.c_str() : "the other model's default");
         playback = true;
     }
     if (playback) {

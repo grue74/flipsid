@@ -708,6 +708,32 @@ TEST_CASE("ui: every control in the Engine panel has a tooltip")
         }
     }
 
+    // Dual SID on: Defaults get the Second chip row, its picker and Automatic, with
+    // tooltips; picking in it asks for that profile.
+    {
+        view.playing.id = ids[0];
+        view.playing.comparingId = {};
+        view.playing.comparingName = {};
+        for (int i = 0; i < 3; ++i) {
+            CHECK(frame() == 0);
+        }
+        const std::size_t without = sweepHoverables(*panel, frame).size();
+        view.dualSid = true;
+        view.dualSidProfile = ids[2];
+        view.dualSidAutoName = "reSIDfp 8580";
+        for (int i = 0; i < 3; ++i) {
+            CHECK(frame() == 0);
+        }
+        const ImVec2 empty(panel->InnerRect.Min.x + 8.0f, panel->InnerRect.Min.y + 6.0f);
+        const std::vector<Hoverable> items = sweepHoverables(*panel, frame);
+        CHECK(items.size() >= without + 2);
+        for (const Hoverable& item : items) {
+            CHECK(tooltipShows(item, empty, frame));
+        }
+        view.dualSid = false;
+        view.dualSidProfile = {};
+    }
+
     // The Output panel's last control (Add device, under the device list). It's a tab
     // beside Engine: bring it to the front, as a click on its tab would.
     ImGuiWindow* output = ImGui::FindWindowByName(outputPanelName);

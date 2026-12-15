@@ -2526,6 +2526,18 @@ ui::OutputView App::outputView() const
     view.error = outputSilent_ ? silentReason_ : outputError_;
     view.bandwidthRival = bandwidthRival_;
     view.stereo = settings_.stereo;
+    view.dualSid = settings_.dualSid;
+    view.dualSidSeparation = settings_.dualSidSeparation;
+    if (profiles_) {
+        view.profiles = profiles_.get();
+        view.dualSidProfile = settings_.dualSidProfile;
+        view.playingProfileId = playingProfile_.profile.id;
+        view.playingProfileName = playingProfile_.profile.name;
+        const ChipModel other = playingProfile_.profile.model == ChipModel::Mos8580
+                                    ? ChipModel::Mos6581
+                                    : ChipModel::Mos8580;
+        view.dualSidAutoName = profiles_->defaultFor(other).name;
+    }
     view.fadeOut = settings_.fadeOut;
     view.fadeHeard = fadeHeard();
     view.fadeOutMs = settings_.fadeOutMs;
@@ -2803,6 +2815,13 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
         settings_.outputDevice = c.device.value_or(settings_.outputDevice);
         beforePlayer_.volume = settings_.volume;
         beforePlayer_.muted = settings_.muted;
+        settingsChanged();
+    }
+    if (c.dualSidSeparation && *c.dualSidSeparation != settings_.dualSidSeparation) {
+        settings_.dualSidSeparation = *c.dualSidSeparation;
+        if (player_) {
+            player_->setDualSidSeparation(settings_.dualSidSeparation);
+        }
         settingsChanged();
     }
     if (c.browserFollowsSearch && *c.browserFollowsSearch != settings_.browserFollowsSearch) {

@@ -149,8 +149,29 @@ ResolvedProfile resolveProfile(const ProfileSet& profiles, const ResolveRequest&
     const ClockMode engineClock =
         resolveClock(request.header, request.playback.clock, profiles.defaults().clock,
                      resolved.clock, resolved.clockSource);
-    resolved.engine = engineSettings(resolved.profile, engineClock, request.playback.stereo);
+    resolved.engine = engineSettings(resolved.profile, engineClock, request.playback.stereo,
+                                     request.playback.dualSid);
+    applyDualSid(resolved.engine, profiles, request.playback, resolved.profile.model);
     return resolved;
+}
+
+const Profile* applyDualSid(EngineSettings& settings, const ProfileSet& profiles,
+                            const PlaybackOptions& playback, ChipModel first)
+{
+    if (!playback.dualSid) {
+        return nullptr;
+    }
+    const Profile* second = playback.dualSidProfile.empty()
+                                ? nullptr
+                                : profiles.playable(playback.dualSidProfile);
+    if (second == nullptr) {
+        second = &profiles.defaultFor(first == ChipModel::Mos8580 ? ChipModel::Mos6581
+                                                                  : ChipModel::Mos8580);
+    }
+    settings.dualSound = second->sound;
+    settings.dualChip = second->model == ChipModel::Mos8580 ? ChipModel::Mos8580
+                                                            : ChipModel::Mos6581;
+    return second;
 }
 
 } // namespace flipsid

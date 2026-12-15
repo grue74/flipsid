@@ -48,9 +48,10 @@ target_link_libraries(flipsid_engines_grue
 )
 flipsid_configure_target(flipsid_engines_grue)
 
-# The write tee (DESIGN §7.3) is a sidbuilder too, over any of the others, so it needs the
-# same private headers, and nothing of the engines'.
+# The write tee (DESIGN §7.3) and the dual SID mirror (§2.4) are sidbuilders too, over any
+# of the others, so they need the same private headers, and nothing of the engines'.
 add_library(flipsid_engines_tee OBJECT
+    mirror_chip.cpp
     write_tee.cpp
 )
 target_include_directories(flipsid_engines_tee PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

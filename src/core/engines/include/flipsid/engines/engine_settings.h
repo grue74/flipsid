@@ -339,6 +339,13 @@ struct EngineSettings {
     // How multi-SID tunes are mixed: SID 1 leaning left and the last SID right (the Output
     // panel's setting, ChipMix::make()), or all in the middle.
     bool stereo = true;
+    // Dual SID (DESIGN §2.4): a 1-SID tune plays on two chips at once, both at $D400 with
+    // the same writes (the Output panel's setting): the first as without it, the second
+    // with dualSound on dualChip. dualChip Auto: the other model than the first's, with
+    // `sound` (that engine's defaults for it). Tunes with more SIDs play as without it.
+    bool dualSid = false;
+    SidSound dualSound;
+    ChipModel dualChip = ChipModel::Auto;
     // libsidplayfp accepts 8000..192000 Hz.
     std::uint32_t sampleRate = 48000;
 

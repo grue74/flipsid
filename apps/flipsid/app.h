@@ -438,7 +438,10 @@ private:
     void applyProfileCommands(const ui::Commands& commands);
     // The app's playback settings the lookup resolves with (the forced clock, the stereo
     // mix): a profile's before #241.
-    PlaybackOptions playbackOptions() const { return {settings_.clock, settings_.stereo}; }
+    PlaybackOptions playbackOptions() const
+    {
+        return {settings_.clock, settings_.stereo, settings_.dualSid, settings_.dualSidProfile};
+    }
 
     // The library (app_library.cpp): the service that loads, checks and indexes the
     // collection on its own threads, fed from the settings' paths; the browser's filter;

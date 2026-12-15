@@ -261,6 +261,8 @@ struct Shared {
     // render -> worker: the playing subtune has ended and the device is playing out what's
     // left of it, so the worker should look for the Ended session soon.
     std::atomic<bool> songEnding{false};
+    // UI -> render: dual SID's separation (SessionParams::liveSeparation), 0..1.
+    std::atomic<float> dualSidSeparation{1.0f};
 
     // The UI parks the render thread while it replaces the output device.
     std::atomic<bool> parkRequest{false};

@@ -275,6 +275,9 @@ public:
 
     void setVolume(float linear);
     void setMuted(bool muted);
+    // Dual SID (EngineSettings::dualSid): how far apart the 6581 and the 8580 are, from 0
+    // (both in the middle) to 1 (hard left and right, the default). Heard at once.
+    void setDualSidSeparation(float separation);
     // Off: the tune keeps playing, silently here (its audio plays on Ultimate devices, DESIGN
     // §7.1). Separate from mute, which stays the user's.
     void setLocalOutput(bool on);

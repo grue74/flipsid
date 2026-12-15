@@ -143,6 +143,43 @@ TEST_CASE("resolve: a choice of chip plays that chip's default profile (#158)")
     CHECK(resolveProfile(f.set, request).source == ProfileSource::Tune);
 }
 
+TEST_CASE("resolve: dual SID's second chip")
+{
+    Fixture f;
+    PlaybackOptions playback;
+    SUBCASE("off: no second chip")
+    {
+        const ResolvedProfile r = resolve(f.set, ChipModel::Mos6581, ClockMode::Auto, playback);
+        CHECK_FALSE(r.engine.dualSid);
+        CHECK(r.engine.dualChip == ChipModel::Auto);
+    }
+    playback.dualSid = true;
+    SUBCASE("automatic: the other model's default profile")
+    {
+        const ResolvedProfile r = resolve(f.set, ChipModel::Mos6581, ClockMode::Auto, playback);
+        CHECK(r.engine.dualSid);
+        CHECK(r.engine.dualChip == ChipModel::Mos8580);
+        CHECK(r.engine.dualSound == f.set.playable(f.mine8580)->sound);
+        const ResolvedProfile back = resolve(f.set, ChipModel::Mos8580, ClockMode::Auto, playback);
+        CHECK(back.engine.dualChip == ChipModel::Mos6581);
+        CHECK(back.engine.dualSound == f.set.defaultFor(ChipModel::Mos6581).sound);
+    }
+    SUBCASE("a profile of the same model as the first: two 6581s")
+    {
+        playback.dualSidProfile = f.mine6581;
+        const ResolvedProfile r = resolve(f.set, ChipModel::Mos6581, ClockMode::Auto, playback);
+        CHECK(r.engine.dualChip == ChipModel::Mos6581);
+        CHECK(r.engine.dualSound.engine() == Engine::ReSid);
+        CHECK(r.engine.chip == ChipModel::Mos6581);
+    }
+    SUBCASE("a profile that's gone: automatic")
+    {
+        playback.dualSidProfile = "no-such-profile";
+        const ResolvedProfile r = resolve(f.set, ChipModel::Mos6581, ClockMode::Auto, playback);
+        CHECK(r.engine.dualChip == ChipModel::Mos8580);
+    }
+}
+
 TEST_CASE("resolve: the clock")
 {
     Fixture f;

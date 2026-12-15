@@ -7,6 +7,7 @@
 #include <flipsid/engines/grue_builder.h>
 #include <flipsid/engines/lankila_builder.h>
 #include <flipsid/engines/lankila_presets.h>
+#include <flipsid/engines/mirror_chip.h>
 #include <flipsid/engines/resid_builder.h>
 #include <flipsid/engines/sid_write_sink.h>
 
@@ -153,6 +154,11 @@ double cyclesPerSample(const EngineSettings& settings, ClockMode clock, std::uin
     return cpu / rate;
 }
 
+namespace {
+void applyResidfpAfterLoad(sidbuilder& builder, const SidSound& sound,
+                           std::span<const ChipModel> chips);
+} // namespace
+
 void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings& settings)
 {
     // No chips means no tune loaded (load() failed); libsidplayfp's mixer has no case for
@@ -162,31 +168,24 @@ void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings
     }
     // The stereo mix is the app's (the Output panel's), not the profile's.
     engine.initMixer(settings.stereo);
-    // Only now are the chips' models known. The builder sets the strength on every chip it
-    // made (they rebuild their pulldown tables, cached by libresidfp), and on any it makes
-    // later.
-    // Behind a write tee the reSIDfp builder is the wrapped one.
-    const auto* values = std::get_if<ReSidFpSettings>(&settings.sound.values);
-    if (auto* residfp = dynamic_cast<ReSIDfpBuilder*>(&innerBuilder(builder));
-        residfp != nullptr && values) {
-        const SidInfo& info = engine.info();
-        std::array<ChipModel, 3> chips{};
-        const unsigned count = std::min(engine.installedSIDs(), static_cast<unsigned>(chips.size()));
-        for (unsigned i = 0; i < count; ++i) {
-            chips[i] = info.sidModel(i) == SidTuneInfo::SIDMODEL_8580 ? ChipModel::Mos8580
-                                                                      : ChipModel::Mos6581;
-        }
-        residfp->combinedWaveformsStrength(sidCombinedWaveforms(
-            combinedWaveformsFor(*values, std::span<const ChipModel>(chips.data(), count))));
-        // Only now, when the chips have their clock: libresidfp 1.2.2's ExternalFilter
-        // works its coefficients out from a clock frequency it leaves uninitialised until
-        // then (ExternalFilter.h), so the builder's create(), which runs before, would
-        // compute from garbage (put right again by the clock, but undefined). The builder
-        // keeps the value for chips a later load() creates, which would hit that; a session
-        // loads once. Only when changed, like the DAC values in makeBuilder(). Per chip.
-        if (values->experimental.dcbRes != ReSidFpExperimental{}.dcbRes) {
-            residfp->dcbRes(values->experimental.dcbRes);
-        }
+    // Only now are the chips' models known.
+    const SidInfo& info = engine.info();
+    std::array<ChipModel, 3> chips{};
+    const unsigned count = std::min(engine.installedSIDs(), static_cast<unsigned>(chips.size()));
+    for (unsigned i = 0; i < count; ++i) {
+        chips[i] = info.sidModel(i) == SidTuneInfo::SIDMODEL_8580 ? ChipModel::Mos8580
+                                                                  : ChipModel::Mos6581;
+    }
+    // Behind a write tee or a dual SID mirror the reSIDfp builder is the wrapped one.
+    applyResidfpAfterLoad(engineBuilder(builder), settings.sound,
+                          std::span<const ChipModel>(chips.data(), count));
+    // A dual SID mirror's second chip has a builder of its own, with its own sound.
+    if (const sidbuilder* mirror = findMirror(builder)) {
+        const ChipModel second = mirrorSecondModel(*mirror);
+        applyResidfpAfterLoad(*mirrorSecondBuilder(*mirror),
+                              settings.dualChip != ChipModel::Auto ? settings.dualSound
+                                                                   : settings.sound,
+                              std::span<const ChipModel>(&second, 1));
     }
     // The 3.x reSIDfp builder has no filter switch. This one keeps voices out of the
     // filter by masking the routing bits of register $17 as the tune writes it. reSID gets
@@ -197,5 +196,30 @@ void applyAfterLoad(sidplayfp& engine, sidbuilder& builder, const EngineSettings
         engine.filter(chip, settings.sound.filter);
     }
 }
+
+namespace {
+
+void applyResidfpAfterLoad(sidbuilder& builder, const SidSound& sound,
+                           std::span<const ChipModel> chips)
+{
+    // The builder sets the strength on every chip it made (they rebuild their pulldown
+    // tables, cached by libresidfp), and on any it makes later.
+    const auto* values = std::get_if<ReSidFpSettings>(&sound.values);
+    if (auto* residfp = dynamic_cast<ReSIDfpBuilder*>(&builder); residfp != nullptr && values) {
+        residfp->combinedWaveformsStrength(
+            sidCombinedWaveforms(combinedWaveformsFor(*values, chips)));
+        // Only now, when the chips have their clock: libresidfp 1.2.2's ExternalFilter
+        // works its coefficients out from a clock frequency it leaves uninitialised until
+        // then (ExternalFilter.h), so the builder's create(), which runs before, would
+        // compute from garbage (put right again by the clock, but undefined). The builder
+        // keeps the value for chips a later load() creates, which would hit that; a session
+        // loads once. Only when changed, like the DAC values in makeBuilder(). Per chip.
+        if (values->experimental.dcbRes != ReSidFpExperimental{}.dcbRes) {
+            residfp->dcbRes(values->experimental.dcbRes);
+        }
+    }
+}
+
+} // namespace
 
 } // namespace flipsid

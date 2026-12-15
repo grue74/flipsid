@@ -552,6 +552,7 @@ void Worker::load(Command& command)
         params.md5 = info->md5;
         params.roms = roms_.get();
         params.sidTee = sidTeeWanted();
+        params.liveSeparation = &s_.dualSidSeparation;
         session = Session::create(params, error);
         ok = session != nullptr;
     }
@@ -1350,6 +1351,7 @@ std::unique_ptr<Session> Worker::makeSession(std::uint32_t subtune, const Engine
     params.md5 = tune_ ? tune_->md5 : std::string();
     params.roms = roms_.get();
     params.sidTee = sidTeeWanted();
+    params.liveSeparation = &s_.dualSidSeparation;
     return Session::create(params, error);
 }
 

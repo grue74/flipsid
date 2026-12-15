@@ -568,6 +568,15 @@ bool parseSettings(std::string_view text, SettingsRead& read)
     if (const auto value = output.boolean("localOutput")) {
         s.localOutput = *value;
     }
+    if (const auto value = output.boolean("dualSid")) {
+        s.dualSid = *value;
+    }
+    if (const auto value = output.string("dualSidProfile")) {
+        s.dualSidProfile = *value;
+    }
+    if (const auto value = output.number("dualSidSeparation", 0.0, 1.0)) {
+        s.dualSidSeparation = static_cast<float>(*value);
+    }
 
     const json::Reader playback = top.object("playback");
     if (const auto value = playback.integer("defaultSongLengthMs", minSongLengthMs, maxSongLengthMs)) {
@@ -804,6 +813,12 @@ void writeSettings(json::Writer& top, const Settings& s, int schema)
     output.boolean("stereo", s.stereo);
     output.boolean("localOutput", s.localOutput);
     output.boolean("fadeOut", s.fadeOut);
+    output.boolean("dualSid", s.dualSid);
+    output.stringOrNull("dualSidProfile", s.dualSidProfile);
+    output.floatNumber("dualSidSeparation",
+                       std::isfinite(s.dualSidSeparation)
+                           ? std::clamp(s.dualSidSeparation, 0.0f, 1.0f)
+                           : 1.0f);
 
     json::Writer playback = top.object("playback");
     playback.integer("defaultSongLengthMs",

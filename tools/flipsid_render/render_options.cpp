@@ -219,10 +219,16 @@ void printUsage(std::FILE* stream)
         "                                  6581; see --list-presets)\n"
         "  --list-presets                  print every preset's key and values, and exit\n"
         "  --digi-boost                    8580 digi boost\n"
+        "  --dual-sid                      1-SID tunes on two chips at once, both at\n"
+        "                                  $D400: the chip (left) and the other model\n"
+        "                                  with the same sound (right)\n"
+        "  --separation PCT                dual SID: 0 (both in the middle)..100 (hard\n"
+        "                                  left and right, the default)\n"
         "  --subtune N                     (default: the tune's start subtune)\n"
         "  --seconds S                     length (default 60)\n"
         "  --rate HZ                       sample rate (default 48000)\n"
-        "  --channels 1|2                  (default: 2 for multi-SID tunes, else 1)\n"
+        "  --channels 1|2                  (default: 2 for multi-SID tunes and dual\n"
+        "                                  SID, else 1)\n"
         "  --float                         32-bit float WAV (default 16-bit PCM)\n"
         "  --lufs TARGET                   scale to this integrated loudness\n"
         "  --gain DB                       extra gain (after --lufs)\n"
@@ -568,6 +574,13 @@ Parsed parseOptions(std::span<const char* const> args, Options& options, std::st
                 return fail("--channels must be 1 or 2");
             }
             options.channels = static_cast<std::uint32_t>(number);
+        } else if (arg == "--dual-sid") {
+            options.settings.dualSid = true;
+        } else if (arg == "--separation") {
+            if (!takeNumber(number) || number < 0.0 || number > 100.0) {
+                return fail("--separation must be 0..100");
+            }
+            options.separation = number / 100.0;
         } else if (arg == "--float") {
             options.floatOutput = true;
         } else if (arg == "--lufs") {

@@ -13,6 +13,15 @@ What changed in each flipSID release. The release packages carry this file as
   progress and will change. A profile with this engine opened in an older flipSID plays
   as reSIDfp, and keeps its values for this version. About the library and the chips:
   https://github.com/grue74/residfp-grue
+- **Dual SID: hear a tune on two chips at once.** Output > Dual SID plays one-SID tunes
+  on two chips together, like a SIDFX that sends the same writes to both: the tune's own
+  profile on the left, and the Second chip's on the right. The second chip can be any
+  profile, so two different 6581s can play side by side, even on different engines;
+  Automatic picks the other model's default profile. While Dual SID is on, the Engine
+  panel's Defaults show the same Second chip choice. The Separation slider moves them
+  from hard left and right (100%) to both in the middle (0%), and is heard at once.
+  Tunes with two or three SIDs play as before. It takes about twice the CPU.
+  `flipsid-render --dual-sid --separation PCT` renders a 6581 and an 8580.
 - **On Windows, "Open with" and Default apps call it flipSID, not "flipsid.exe".** The
   program now carries its name and version, which also shows in Task Manager and the
   file's Properties.

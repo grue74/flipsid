@@ -1998,6 +1998,85 @@ was built; the wrapper uses the stock libresidfp wrapper's flags, and the VICE f
 builds the same sources with MinGW GCC), TSan, the Engine panel's grue rows beyond the
 headless tests, and how the profiles sound to anyone but the fork's measurements.
 
+#### Dual SID: two chips at $D400 (2026-12-15)
+
+A 1-SID tune plays on two chips at once, both at $D400 and getting the same writes, like
+a SIDFX in its mirrored mode (§7.1, "SIDFX"), for hearing two chips side by side: a 6581
+and an 8580, or two 6581 profiles. The user's decisions (2026-12-15): the two chips hard
+left and right, with a slider for the separation; the second chip any profile, so that
+two different 6581s can be compared. The rest is **[PROPOSED]**.
+
+- **Why not libsidplayfp's second SID**: `SidConfig::secondSidAddress = 0xD400` is
+  accepted (`c64::addExtraSid()` allows $D400–$D7FF), but the extra SID's bank maps
+  $D400–$D41F to the new chip, which hides the first one: it replaces it, it doesn't
+  mirror it. Mirroring there would mean patching libsidplayfp.
+- **A mirror chip** (`core/engines/mirror_chip.cpp`), built like the write tee (§7.3): a
+  sidbuilder around two of the factory's, one per chip, whose chip stands in
+  libsidplayfp's one SID slot and holds a chip of each: the first in the model
+  libsidplayfp chose, the second in its profile's.
+  - Writes go to both, with the voice mutes and the filter switch (the first profile's)
+    already applied. Clock, sampling and reset go to both; the second chip samples with
+    its own profile's method and digi boost.
+  - Reads come from the first chip, the one the tune would play on alone, as the SIDFX
+    answers them from SID 1. A tune that reads OSC3 or ENV3 follows that chip; the
+    second may then hear writes it wouldn't make itself.
+  - libsidplayfp sees one chip and mixes its buffer; the session mixes the second
+    chip's buffer next to it. The first chip works at the position libsidplayfp keeps
+    for the one chip (`sidemu::bufferpos()` isn't virtual, so the rewind after each
+    chunk can't be seen); the second keeps its own.
+  - **Two engines in step**: their resamplers can make a sample more or fewer per chunk,
+    and reSID's rounded step drifts about 12 frames in 10 minutes from the others
+    (`cyclesPerSample()`). libsidplayfp ends every chunk with the chip's `clock()`;
+    there the mirror fills a short second chunk up with its last sample, and the next
+    access carries at most two extra samples over and drops the rest. So the second
+    chip stays in step with the first by the emulated cycle, within two samples. One
+    engine on both makes the same counts, and nothing is filled or dropped.
+  - The write tee goes outside the mirror, so a USB SID device gets the tune's writes
+    once, for one chip.
+- **The second chip's profile**: the one picked in the Output panel, of any model and
+  engine; Automatic (the default, and for a picked profile that's gone) is the default
+  profile of the other model than the first chip's (`applyDualSid()` in resolve.h, for
+  the tune's profile and for a compared one). Its own builder means its own values: a
+  profile holds values for its own model only (§4.2), and builder-wide settings such as
+  reSIDfp's filter curves and combined waveforms strength are per builder. The profiles'
+  gains aren't applied yet (§4.2, "Loudness").
+- **1-SID tunes only**: tunes with two or three SIDs play as they would without it
+  (the mix has three inputs, and a 2SID tune mirrored would need four chips).
+- **The mix** (`ChipMix::dual()`): the first chip (the tune's profile) goes left, the
+  second right. A separation s from 0 to 1 gives each chip (1 + s) / 2 of its level on
+  its own side and (1 − s) / 2 on the other: 100% (the default) is each chip alone on its
+  side, at one chip's level, so no louder than one chip; 0% is both in the middle at half
+  level. The render thread reads the separation from an atomic at every chunk and
+  remixes only when it changed, so the slider is heard at once without a new session. A
+  mono output gets the average of the two.
+- **The setting** is global, like the stereo mix (§4.2, "One profile, one sound"): the
+  Output panel's "Dual SID" switch, its Second chip picker (with an Automatic button)
+  and its Separation slider; while it's on, the same Second chip picker is also a row of
+  the Engine panel's Defaults (the user, 2026-12-15), where the profiles are chosen; `output.dualSid`, `output.dualSidProfile` and
+  `output.dualSidSeparation` in `settings.json`. `EngineSettings` carries `dualSid`,
+  `dualSound` and `dualChip` to the session, so a change continues the tune seamlessly,
+  as a profile change does. `flipsid-render --dual-sid [--separation PCT]` renders it
+  with the other model on the same sound, in stereo by default.
+- **Cost**: twice the SID emulation. Wizball, 60 s, reSIDfp, MSVC release on the
+  user's Windows machine: 15× real time alone, 9× with dual SID. The binary grows by
+  5,120 B over the reSIDfp-grue branch (flipsid.exe 7,432,192 → 7,437,312).
+- **Checked** (`engines_dual_sid_test.cpp`, hand-made tunes): on each of the four
+  engines, each side matches its chip alone, for a 6581 and an 8580 and for two 6581s
+  with different values: reSID and Lankila bit for bit, reSIDfp and reSIDfp-grue within
+  1% RMS (their noise is shared process-wide by the chips of a model). Four pairs of
+  different engines stay within two samples of the second chip alone, also after a
+  10-minute fast-forward. The first chip's reSIDfp combined waveforms strength stays its
+  own. A tune that jams on an 8580's OSC3 doesn't jam with the 8580 mirrored behind a
+  6581, so the reads come from the first chip. Two-SID tunes render the same with and
+  without it. On Wizball (the first, one-builder version), the 6581's third-octave bands
+  were within 0.07 dB of a 6581 alone.
+- **Not built**: per-chip gain (the 8580 plays about 2.3 dB louder than the 6581 in
+  Wizball, by RMS); the second chip's own filter switch; a second-chip option for
+  `flipsid-render`; mirroring on USB SID hardware, which would send the same writes to
+  two sockets through `planSockets()` (§7.3; a SIDFX mirrors by itself and needs
+  nothing).
+- **Not verified**: GCC, Clang and macOS builds; the Output panel by hand.
+
 ### 2.5 Binary size
 
 **The budget** (user decision, 2026-10-07): **about 5 MB per platform** is the target,
@@ -2948,7 +3027,7 @@ just a name or ID:
   brought to a configurable **target loudness** (default e.g. −18 LUFS). The tune is
   measured once by rendering it offline in the background (emulation runs far faster than
   real time). The result is cached in user data, keyed by `(md5, subtune, profile hash,
-  clock as played, stereo for multi-SID tunes)` [PROPOSED]: the profile hash of what
+  clock as played, stereo for multi-SID tunes, dual SID for 1-SID tunes)` [PROPOSED]: the profile hash of what
   plays (the draft, overrides applied; no separate sound key, #241), with the playback
   conditions that left the profile with #241 beside it, since a forced NTSC or a mono
   mix measures differently. The gain is in the hash, so a gain change re-measures,
@@ -4257,7 +4336,7 @@ A per-user directory from `SDL_GetPrefPath` with no organisation folder, named
 | `paths` | `hvsc`, `songlengths`, `stil`, `roms` (UTF-8; unset ones written as `null`) |
 | `hvsc` | Built (#181, §8.1) **[PROPOSED]**, a new group with no schema change. `source` (where releases come from; `null`: `http://hvsc.brona.dk/HVSC`; the file only, no widget), `checkReleases` (default off; the first-start dialog's tick writes it), `lastCheck` (when the source last answered, Unix seconds; 0: never), `latestSeen` (the release it had then, 0–9999; 0: none), `asked` (the first-start dialog was answered or skipped) |
 | `engine` | until #150: the engine settings in §4.2's spellings (`residfp`, `6581`, `pal`, preset keys). Now in profiles; an old file's group is kept unused, its clock and stereo too |
-| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before), `localOutput` (off: flipSID's audio muted while the emulation runs, for Ultimate output; #151), `fadeOut` (the fades on flipSID's audio, default on; #431) |
+| `output` | `device` (the device id, §2.1), `volume` (linear 0–1), `muted`, `stereo` (multi-SID tunes mixed in stereo; #241, a profile's before), `localOutput` (off: flipSID's audio muted while the emulation runs, for Ultimate output; #151), `fadeOut` (the fades on flipSID's audio, default on; #431), `dualSid`, `dualSidProfile` and `dualSidSeparation` (1-SID tunes on two chips at once, the second chip's profile, null for automatic, and how far apart, 0–1; default off, null and 1; §2.4) |
 | `playback` | `defaultSongLengthMs`, `silenceSeconds`, `fadeOutMs` (default 3000), `changeFadeMs` (default 500; #431), `playForever` (§4.3), `clock` (`auto`, `pal`, `ntsc`: forced on every tune; #241, a profile's before) |
 | `ui` | `lastDirectory` (the open, import and export dialogs': the last folder any of them used, #319), `panels` (open or closed by name), `window` (size, position, maximized) |
 | `ultimate` | `connectTimeoutMs` (500–30000, default 3000: how long a request tries to reach a device) and `requestTimeoutMs` (1000–60000, default 15000: how long one may then go without progress), every device's; `devices`: an array of `{id, name, host, password (string or null), active, startDelayMs (0–5000), onQuit and onDisconnect ("ask" (the default)/"reset"/"keepPlaying"), product, firmware}` (§7.1, #267). Always written; merged per `id` like `profiles.json`'s lists, so a device's unknown members survive; an entry without an id or with a duplicate one is noted and skipped. With a password in it, a save makes the file owner read/write only (POSIX) |
@@ -8799,6 +8878,7 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
   maintainers before anything is built, and HTTPS, which flipSID doesn't have (§8.1
   decided on plain HTTP for HVSC).
 - **Multi-SID / stereo**: per-chip settings and stereo placement for 2SID/3SID (#179;
+  dual SID's mirror chip, §2.4, already holds two chips with their own profiles behind one;
   they already play with shared settings, §2.4), and forced extra-SID addresses for
   tunes with wrong headers (#255). Multi-SID on the Ultimate output is #256 (§7.1).
 - **Smart playlists** (#263, user decision 2026-10-08): from a search, either save its
@@ -9854,12 +9934,22 @@ to be a running count. The rest is **[PROPOSED]**. Rejected:
   audio device's workgroup (`os_workgroup`), for Apple silicon's P-cores (#465). §2.1 has
   the tests.
 
+- **Dual SID** (2026-12-15) **[PROPOSED]**: a mirror chip around the engine's builder
+  (§2.4). Rejected: libsidplayfp's second SID at $D400, which replaces the first chip
+  instead of mirroring it; two whole engines playing the tune side by side, twice the CPU
+  emulation and two C64s whose reads, and so whose writes, can differ; one builder for
+  both chips, which can't give two chips of a model different values.
+
 ## Open questions
 
 The review list after M1 and M2: every **[OPEN]** item, and the **[PROPOSED]** decisions
 most worth a look. Each names the section with the details.
 
 **Engines and sound**
+
+- Dual SID (§2.4): global rather than per profile; the second chip any profile, kept in
+  step across engines by the chunk; 1-SID tunes only; reads from the first chip; a
+  per-chip gain and mirroring on USB SID hardware later. **[PROPOSED]**
 
 - The click at a tune's start (§4.3, #404): fade in from init, or start the DC blocker
   at init's level; on by default or not, and digi tunes. **[OPEN]**

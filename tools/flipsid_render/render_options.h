@@ -21,7 +21,8 @@ struct Options {
     std::uint32_t subtune = 0; // 0 = the start subtune
     double seconds = 60.0;
     std::uint32_t rate = 48000;
-    std::uint32_t channels = 0; // 0 = 2 for multi-SID tunes, else 1
+    std::uint32_t channels = 0; // 0 = 2 for multi-SID tunes and dual SID, else 1
+    double separation = 1.0;    // dual SID (settings.dualSid): 0..1
     bool floatOutput = false;
     std::optional<double> targetLufs;
     double gainDb = 0.0;

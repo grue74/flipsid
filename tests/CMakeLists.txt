@@ -16,6 +16,7 @@ add_executable(flipsid_tests
     recording_test.cpp
     engines_chip_presets_test.cpp
     engines_dither_test.cpp
+    engines_dual_sid_test.cpp
     engines_factory_test.cpp
     engines_hvsc_test.cpp
     engines_filter_curves_test.cpp

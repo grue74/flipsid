@@ -95,6 +95,8 @@ Settings unusualSettings()
     s.sidFilesAsked = true;
     s.noDuplicates = false;
     s.stereo = false;
+    s.dualSid = true;
+    s.dualSidSeparation = 0.25f;
     s.clock = ClockMode::Ntsc;
     s.lastDirectory = "/Volumes/Ünïcödé/tunes";
     s.panels = {{"Now Playing", true}, {"Engine", false}, {"Output", false}};
@@ -855,6 +857,23 @@ TEST_CASE("settings: the clock and the stereo mix, global since profiles lost th
     // Present, though unusable: a conversion doesn't overwrite it either.
     CHECK(bad.hasClock);
     CHECK(bad.hasStereo);
+}
+
+TEST_CASE("settings: dual SID, off and hard left and right by default")
+{
+    Settings settings;
+    CHECK_FALSE(settings.dualSid);
+    CHECK(settings.dualSidSeparation == 1.0f);
+    const std::string text = serializeSettings(settings);
+    CHECK(contains(text, "\"dualSid\": false"));
+    CHECK(contains(text, "\"dualSidSeparation\": 1"));
+
+    const SettingsRead bad = parse(R"({"schema": 1, "output": {"dualSid": 1,
+        "dualSidSeparation": 1.5}})");
+    CHECK_FALSE(bad.settings.dualSid);
+    CHECK(bad.settings.dualSidSeparation == 1.0f);
+    CHECK(anyNoteMentions(bad.notes, "output.dualSid:"));
+    CHECK(anyNoteMentions(bad.notes, "output.dualSidSeparation:"));
 }
 
 TEST_CASE("settings: another process's clock and stereo survive a save of other changes")

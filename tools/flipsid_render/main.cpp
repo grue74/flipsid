@@ -194,7 +194,8 @@ int run(const Options& options)
     tune->createMD5New(md5);
     const SidTuneInfo& info = *tune->getInfo();
     const std::uint32_t sidCount = static_cast<std::uint32_t>(std::max(info.sidChips(), 1));
-    const std::uint32_t channels = options.channels != 0 ? options.channels : (sidCount > 1 ? 2 : 1);
+    const bool stereoTune = sidCount > 1 || options.settings.dualSid;
+    const std::uint32_t channels = options.channels != 0 ? options.channels : (stereoTune ? 2 : 1);
 
     SessionParams params;
     params.files = &files;
@@ -204,6 +205,7 @@ int run(const Options& options)
     params.sampleRate = options.rate;
     params.channels = channels;
     params.powerOnDelay = powerOnDelayFor(md5);
+    params.separation = static_cast<float>(options.separation);
     const auto start = std::chrono::steady_clock::now();
     std::unique_ptr<Session> session = Session::create(params, error);
     if (!session) {

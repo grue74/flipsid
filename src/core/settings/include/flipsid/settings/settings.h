@@ -290,6 +290,13 @@ struct Settings {
     // Multi-SID tunes with SID 1 leaning left and the last SID right (SID 2 of three in the
     // middle), or all in the middle (DESIGN §4.2: a profile's before #241).
     bool stereo = true;
+    // Dual SID (DESIGN §2.4): 1-SID tunes play on two chips at once, as on a SIDFX that
+    // mirrors $D400: the playing profile's chip left, dualSidProfile's right (empty: the
+    // other model's default profile), this far apart (0: both in the middle, 1: hard left
+    // and right).
+    bool dualSid = false;
+    std::string dualSidProfile;
+    float dualSidSeparation = 1.0f;
     // Off: flipSID's own audio stays off the speakers while the emulation keeps running,
     // for when Ultimate devices play the tune.
     bool localOutput = true;

@@ -68,6 +68,14 @@ struct OutputView {
     // runs (Windows): its name ("Razer USB Sound Card"), or empty.
     std::string_view bandwidthRival;
     bool stereo = true;                       // multi-SID tunes mixed in stereo (Settings)
+    bool dualSid = false;                     // 1-SID tunes on two chips at once
+    float dualSidSeparation = 1.0f;           // 0: both in the middle, 1: hard left and right
+    // The second chip's profile (empty: automatic), and what plays, for its picker.
+    const ProfileSet* profiles = nullptr;
+    std::string_view dualSidProfile;
+    std::string_view playingProfileId;
+    std::string_view playingProfileName;      // the left chip
+    std::string_view dualSidAutoName;         // the other model's default profile
     bool localOutput = true;                  // false: muted to the OS, for Ultimate output
     bool fadeOut = true;                      // the fades on flipSID's own audio (Settings' times)
     bool fadeHeard = true;                    // something fades: local output or a fading mixer (#482)
@@ -207,6 +215,11 @@ struct ProfilesView {
     PlayingProfile playing;
     // The clock forced on every tune (settings.json), for the Defaults' Clock row.
     ClockMode forcedClock = ClockMode::Auto;
+    // Dual SID (the Output panel's switch): on, the second chip's profile (empty:
+    // automatic) and the profile Automatic stands for, for the Defaults' Second chip row.
+    bool dualSid = false;
+    std::string_view dualSidProfile;
+    std::string_view dualSidAutoName;
 };
 
 // A default profile picked for one chip's tunes.
@@ -290,6 +303,9 @@ struct Commands {
     std::optional<float> volume;       // linear gain
     std::optional<bool> muted;
     std::optional<bool> stereo;        // multi-SID tunes mixed in stereo
+    std::optional<bool> dualSid;       // the Output panel's "Dual SID"
+    std::optional<std::string> dualSidProfile; // its second chip's profile; empty: automatic
+    std::optional<float> dualSidSeparation; // 0..1, heard at once
     std::optional<bool> localOutput;   // flipSID's audio to the OS on or off
     std::optional<bool> fadeOut;       // the Output panel's "Fade out"
     bool openFadeSettings = false;     // Settings > Playback, where the fade times are
@@ -666,6 +682,11 @@ private:
                                              std::string_view playingId,
                                              std::string_view preview = {});
     void drawOutput(const PlayerSnapshot& player, const OutputView& output, Commands& commands);
+    // Dual SID's second chip: a profile picker with Automatic, the same in the Output and
+    // Engine panels. `chosen` empty, or a profile that's gone: Automatic (autoName's).
+    void dualSidPicker(const char* id, const ProfileSet& set, std::string_view chosen,
+                       std::string_view playingId, std::string_view playingName,
+                       std::string_view autoName, Commands& commands);
     void seekBy(const PlayerSnapshot& player, std::int64_t deltaMs, Commands& commands);
     // Tab and Shift+Tab: the next or previous of the Browser's filter and list and the
     // Playlist's filter and list, skipping what isn't shown.

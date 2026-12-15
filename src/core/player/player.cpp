@@ -9,6 +9,7 @@
 #include <flipsid/log/log.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <chrono>
 #include <cstdint>
@@ -484,6 +485,15 @@ void Player::setVolume(float linear)
 void Player::setMuted(bool muted)
 {
     impl_->shared.output.setMuted(muted);
+}
+
+void Player::setDualSidSeparation(float separation)
+{
+    if (!std::isfinite(separation)) {
+        return;
+    }
+    impl_->shared.dualSidSeparation.store(std::clamp(separation, 0.0f, 1.0f),
+                                          std::memory_order_relaxed);
 }
 
 void Player::setLocalOutput(bool on)

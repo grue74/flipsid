@@ -1248,6 +1248,39 @@ void MainWindow::drawEngine(const PlayerSnapshot& player, const ProfilesView& vi
     ImGui::End();
 }
 
+void MainWindow::dualSidPicker(const char* id, const ProfileSet& set, std::string_view chosen,
+                               std::string_view playingId, std::string_view playingName,
+                               std::string_view autoName, Commands& commands)
+{
+    const float autoWidth =
+        ImGui::CalcTextSize("Automatic").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    const bool automatic = chosen.empty() || set.playable(chosen) == nullptr;
+    ImGui::SetNextItemWidth(std::max(
+        ImGui::GetContentRegionAvail().x -
+            (automatic ? 0.0f : autoWidth + ImGui::GetStyle().ItemSpacing.x),
+        80.0f));
+    const std::string preview = automatic ? "Automatic: " + std::string(autoName) : std::string();
+    if (const auto picked = profilePicker(id, set, automatic ? std::string_view() : chosen,
+                                          playingId, preview)) {
+        commands.dualSidProfile = *picked;
+    }
+    const std::string tip =
+        "Dual SID's second chip, on the right: any profile, of either model or engine. The left "
+        "chip plays " +
+        (playingName.empty() ? std::string("the tune's own profile")
+                             : "\"" + std::string(playingName) + "\", the tune's profile") +
+        ". Automatic: the default profile of the other model than the left chip's. Dual SID "
+        "is switched on and off in the Output panel.";
+    itemTooltip(tip.c_str());
+    if (!automatic) {
+        ImGui::SameLine();
+        if (ImGui::Button("Automatic")) {
+            commands.dualSidProfile = std::string();
+        }
+        itemTooltip("Back to the other model's default profile.");
+    }
+}
+
 void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& view,
                                      Commands& commands)
 {
@@ -1258,7 +1291,8 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
         ImGui::Spacing();
         return;
     }
-    const auto labels = {"6581 tunes", "8580 tunes", "Unknown chip", "Clock", "Unknown clock"};
+    const auto labels = {"6581 tunes", "8580 tunes", "Unknown chip", "Clock", "Unknown clock",
+                         "Second chip"};
     if (beginDetailsTable("defaults", labels)) {
         // A tune's header picks the profile: its chip's default, or for a header that says
         // neither (or either), the default of the chip picked under "Unknown chip". The
@@ -1320,6 +1354,13 @@ void MainWindow::drawProfileDefaults(const ProfileSet& set, const ProfilesView& 
                     "either, while Clock is Auto. Default PAL.",
                     "flipSID's own: libsidplayfp plays an unknown clock as PAL by itself, so "
                     "NTSC is forced (SidConfig::forceC64Model).");
+
+        // Only while the Output panel's Dual SID is on: what plays on the right.
+        if (view.dualSid) {
+            rowLabel("Second chip", true);
+            dualSidPicker("##engineDualSidProfile", set, view.dualSidProfile, view.playing.id,
+                          view.playing.name, view.dualSidAutoName, commands);
+        }
         ImGui::EndTable();
     }
 
@@ -1596,6 +1637,38 @@ void MainWindow::drawOutput(const PlayerSnapshot& player, const OutputView& outp
                     "stay mono. Default on.",
                     "libsidplayfp's stereo mixing matrix (SimpleMixer), mixed by flipSID in "
                     "float.");
+
+        rowLabel("Dual SID", true);
+        bool dualSid = output.dualSid;
+        if (ImGui::Checkbox("A second chip at $D400", &dualSid)) {
+            commands.dualSid = dualSid;
+        }
+        itemTooltip("Plays one-SID tunes on two chips at the same time, both at $D400 with the "
+                    "same writes, like a SIDFX in its mirrored mode: the playing profile's chip "
+                    "on the left, the second chip's profile on the right. Any profile will do, "
+                    "of either model or engine: two 6581s side by side, or a 6581 and an 8580. "
+                    "The tune reads from the left chip. Tunes with two or three SIDs play as "
+                    "they would without it. Twice the emulation work. Default off.",
+                    "A mirror chip around two engine builders (mirror_chip.h), mixed by "
+                    "flipSID in float.");
+        if (output.dualSid && output.profiles != nullptr) {
+            rowLabel("Second chip", true);
+            dualSidPicker("##dualSidProfile", *output.profiles, output.dualSidProfile,
+                          output.playingProfileId, output.playingProfileName,
+                          output.dualSidAutoName, commands);
+        }
+        if (output.dualSid) {
+            rowLabel("Separation", true);
+            float percent = output.dualSidSeparation * 100.0f;
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+            if (ImGui::SliderFloat("##dualSidSeparation", &percent, 0.0f, 100.0f, "%.0f%%",
+                                   ImGuiSliderFlags_AlwaysClamp)) {
+                commands.dualSidSeparation = percent / 100.0f;
+            }
+            itemTooltip("How far apart the two chips are: 100% puts the left chip hard left and "
+                        "the second chip hard right, 0% plays both in the middle. Heard at once. "
+                        "Default 100%.");
+        }
 
         rowLabel("Fade out", true);
         bool fadeOut = output.fadeOut;

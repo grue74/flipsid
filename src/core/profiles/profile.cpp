@@ -102,13 +102,14 @@ void normalize(Profile& profile)
     }
 }
 
-EngineSettings engineSettings(const Profile& profile, ClockMode clock, bool stereo)
+EngineSettings engineSettings(const Profile& profile, ClockMode clock, bool stereo, bool dualSid)
 {
     EngineSettings settings;
     settings.sound = profile.sound;
     settings.chip = profile.model == ChipModel::Mos8580 ? ChipModel::Mos8580 : ChipModel::Mos6581;
     settings.clock = clock;
     settings.stereo = stereo;
+    settings.dualSid = dualSid;
     return settings;
 }
 
