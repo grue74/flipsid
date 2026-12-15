@@ -1,3 +1,23 @@
+> [!WARNING]
+> **This is an unofficial copy of flipSID, not the official project in any way.**
+> It is not made, endorsed or supported by flipSID's author (codise) or Alumni.
+> The official flipSID is **<https://gitlab.com/dahliazone/c64/flipsid>**; downloads are
+> at **<https://flipsid.thealumni.fi/>**. Report bugs and ideas there, not here.
+>
+> This copy exists only to offer one change to flipSID's author: the branch
+> [`residfp-grue`](https://github.com/grue74/flipsid/tree/residfp-grue), which adds a
+> fourth emulation engine, reSIDfp-grue
+> ([github.com/grue74/residfp-grue](https://github.com/grue74/residfp-grue): reSIDfp with
+> a 6581 filter model fitted to real chips). `main` here is an unchanged copy of the
+> official `main` at the time of the offer. Nothing from this copy is released or
+> supported. To take the change, the author:
+>
+> 1. mirrors `https://github.com/grue74/residfp-grue.git` to
+>    `gitlab.com/dahliazone/pc/extlib/residfp-grue` (the branch's fetch scripts pin
+>    commit `248c9f6` from there), then
+> 2. `git fetch https://github.com/grue74/flipsid.git residfp-grue`, reviews it and runs
+>    CI. Built and tested on Windows (MSVC) only; GCC, Clang and macOS are untested.
+
 # flipSID by [Alumni](https://thealumni.fi/)
 
 A small, fast, cross-platform (Windows, macOS, Linux) native player for Commodore 64 SID
