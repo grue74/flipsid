@@ -51,6 +51,8 @@ call :clone libresidfp    !GLURL!dahliazone/pc/extlib/libresidfp.git           v
 call :clone resid         !GLURL!dahliazone/pc/extlib/vice-redit.git           3bf8eff22bc81743d2d5fa089eaf2414bf3ed6e4
 REM Lankila's original resid-fp: a second clone of the libsidplayfp mirror, at an old tag.
 call :clone residfp-2011  !GLURL!dahliazone/pc/extlib/libsidplayfp.git         0.1.1
+REM reSIDfp-grue: VICE's libresidfp with Grue's chip work, split out of the VICE fork.
+call :clone residfp-grue  !GLURL!dahliazone/pc/extlib/residfp-grue.git         248c9f65bce50d2dd1098d1318568156deffb692
 REM USB access for the HardSID 4U (DESIGN 7.3).
 call :clone libusb        !GLURL!dahliazone/pc/extlib/libusb.git               v1.0.30
 call :clone doctest       !GLURL!dahliazone/pc/extlib/doctest.git              v2.5.2
@@ -142,7 +144,7 @@ exit /b 0
 
 :check
 set missing=0
-for %%D in (SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil libarchive xz freetype) do (
+for %%D in (SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 residfp-grue libusb doctest trompeloeil libarchive xz freetype) do (
 	IF NOT EXIST "%%D\.git" (
 		echo missing: lib/%%D 1>&2
 		set /a missing+=1

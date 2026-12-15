@@ -50,6 +50,10 @@ REPOS=(
 	# Antti Lankila's original resid-fp (Engine::Lankila), from libsidplayfp's 0.1.1 tag:
 	# a second clone of the same mirror, at an old tag.
 	"residfp-2011|https://gitlab.com/dahliazone/pc/extlib/libsidplayfp.git|0.1.1"
+	# reSIDfp-grue (Engine::Grue): VICE's libresidfp 1.3.0a with Grue's 6581/8580 chip
+	# work, split out of the VICE fork (vice/src/lib/libresidfp) with its history. No tags,
+	# so pin the commit.
+	"residfp-grue|https://gitlab.com/dahliazone/pc/extlib/residfp-grue.git|248c9f65bce50d2dd1098d1318568156deffb692"
 	"doctest|https://gitlab.com/dahliazone/pc/extlib/doctest.git|v2.5.2"
 	# USB access for the HardSID 4U (DESIGN §7.3).
 	"libusb|https://gitlab.com/dahliazone/pc/extlib/libusb.git|v1.0.30"
@@ -63,7 +67,7 @@ REPOS=(
 	"freetype|https://gitlab.com/dahliazone/pc/extlib/freetype.git|VER-2-15-0"
 )
 
-EXPECTED_DIRS=(SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 libusb doctest trompeloeil libarchive xz freetype)
+EXPECTED_DIRS=(SDL3 ocornut-imgui implot miniaudio yyjson libebur128 libsidplayfp libresidfp resid residfp-2011 residfp-grue libusb doctest trompeloeil libarchive xz freetype)
 
 usage() { sed -n '/^#!/d; /^set /q; s/^# \{0,1\}//p' "$SELF"; }
 

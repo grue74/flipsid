@@ -79,6 +79,7 @@ set(flipsidExternals
     libsidplayfp/configure.ac
     resid/siddefs.h.in
     residfp-2011/builders/residfp-builder/residfp/siddefs-fp.h.in
+    residfp-grue/src/siddefs-fp.h.in
     libusb/libusb/core.c
 )
 if(FLIPSID_BUILD_TESTS)
@@ -102,6 +103,7 @@ add_subdirectory(lib/cmake/libresidfp)
 add_subdirectory(lib/cmake/libsidplayfp)
 add_subdirectory(lib/cmake/resid)
 add_subdirectory(lib/cmake/residfp-2011)
+add_subdirectory(lib/cmake/residfp-grue)
 add_subdirectory(lib/cmake/libusb)
 add_subdirectory(lib/cmake/xz)
 add_subdirectory(lib/cmake/libarchive)

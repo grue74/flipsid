@@ -4,6 +4,11 @@ Our CMake wrappers for them live in cmake/<lib>/ (tracked in git).
 residfp-2011 is a second clone of the libsidplayfp mirror, at tag 0.1.1: Antti Lankila's
 original resid-fp, the Lankila engine (cmake/residfp-2011/).
 
+residfp-grue is the libresidfp of Grue's VICE fork (vice-gsync, vice/src/lib/libresidfp),
+split into its own repository with its history: the reSIDfp-grue engine
+(cmake/residfp-grue/). Its namespace is renamed to reSIDfpGrue at compile time, so it
+links beside libsidplayfp's own libresidfp. GPL-2.0-or-later.
+
 libusb is at v1.0.30 and built by our own wrapper (cmake/libusb/), not by its autotools,
 Xcode or MSBuild projects: static, logging off, with one hand-written config.h for all
 platforms (cmake/libusb/generated/). It is LGPL-2.1-or-later, for USB SID devices.

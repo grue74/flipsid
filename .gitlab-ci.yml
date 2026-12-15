@@ -94,6 +94,7 @@ variables:
       - lib/libresidfp/
       - lib/resid/
       - lib/residfp-2011/
+      - lib/residfp-grue/
       - lib/doctest/
       - lib/trompeloeil/
 
