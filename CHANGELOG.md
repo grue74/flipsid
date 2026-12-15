@@ -9,9 +9,13 @@ What changed in each flipSID release. The release packages carry this file as
   one.** It's the reSIDfp of Grue's VICE fork, with that fork's chip profiles: the
   average of 16 chips and 17 profiles of single 6581, 6581R3 and 6581R4AR chips measured
   by Grue, Trurl and Rixa, each a ready-made profile ("reSIDfp-grue · 6581R4AR 3488
-  (Grue)"). Pick it in the Engine panel; reSIDfp stays the default. Its 8580 is work in
-  progress and will change. A profile with this engine opened in an older flipSID plays
-  as reSIDfp, and keeps its values for this version. About the library and the chips:
+  (Grue)"). Its 8580 has the fork's five measured 8580R5 chips and their average as
+  profiles too ("reSIDfp-grue · 8580R5 5092 (Grue)"), which differ in filter, resonance,
+  the click of a voice switched into the filter, and how loud volume-register samples
+  are. Pick it in the Engine panel; reSIDfp stays the default. Its 8580 is work in
+  progress and will change. An older flipSID doesn't know this engine: opening the
+  profiles there turns these profiles into plain reSIDfp ones and drops their chip
+  values, so don't go back to one. About the library and the chips:
   https://github.com/grue74/residfp-grue
 - **Dual SID: hear a tune on two chips at once.** Output > Dual SID plays one-SID tunes
   on two chips together, like a SIDFX that sends the same writes to both: the tune's own
@@ -23,6 +27,15 @@ What changed in each flipSID release. The release packages carry this file as
   from hard left and right (100%) to both in the middle (0%), and is heard at once.
   Tunes with two or three SIDs play as before. It takes about twice the CPU.
   `flipsid-render --dual-sid --separation PCT` renders a 6581 and an 8580.
+- **Profile lists show one engine at a time.** Each profile list in the Engine and Output
+  panels has reSIDfp, reSID, Lankila, grue and All buttons at its top, and opens on the
+  engine of the profile chosen there.
+- **Export the playing tune as WAV.** File > Export Tune as WAV… writes the subtune
+  that plays to a 16-bit, 48 kHz WAV file as it's heard: its profile, dual SID with its
+  separation, and stereo, to its song length with the fade-out. It renders in the
+  background, faster than real time, with its progress in the status bar; File > Cancel
+  Tune Export stops it, and a cancelled or failed export leaves no file. The volume
+  isn't applied.
 - **On Windows, "Open with" and Default apps call it flipSID, not "flipsid.exe".** The
   program now carries its name and version, which also shows in Task Manager and the
   file's Properties.

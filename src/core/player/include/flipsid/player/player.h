@@ -45,6 +45,8 @@
 
 namespace flipsid {
 
+struct TuneFiles;
+
 namespace sidout {
 class SidStream;
 }
@@ -162,6 +164,8 @@ struct PlayerSnapshot {
     bool switchingEngine = false;
 
     std::shared_ptr<const TuneInfo> tune; // null when nothing is loaded
+    // The loaded tune's file (and companions), shared: what an export renders anew.
+    std::shared_ptr<const TuneFiles> files;
 
     // The C64 ROMs new sessions get (setRomDirectory()): which were found, where, and what
     // was wrong with the rest. Null until the first setRomDirectory() has been read.

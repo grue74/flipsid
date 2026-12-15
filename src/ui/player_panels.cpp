@@ -192,13 +192,13 @@ bool presetCombo(const char* id, Settings& settings, Preset current,
     return previewCombo(id, presetName(current), items, tooltip);
 }
 
-// reSIDfp-grue's chip profiles for a model (the 8580 has only Default). In VICE's order;
+// reSIDfp-grue's chip profiles for a model. In VICE's order;
 // Custom can't be picked, as with the other engines' presets.
 bool gruePresetCombo(const char* id, GrueSettings& settings, ChipModel model)
 {
     const bool is6581 = model == ChipModel::Mos6581;
     const GruePreset current = is6581 ? settings.preset6581 : settings.preset8580;
-    const std::size_t count = is6581 ? gruePresets6581().size() : 1;
+    const std::size_t count = is6581 ? gruePresets6581().size() : gruePresets8580().size();
     const auto items = [&] {
         bool picked = false;
         for (std::size_t i = 0; i < count; ++i) {
@@ -235,8 +235,13 @@ bool gruePresetCombo(const char* id, GrueSettings& settings, ChipModel model)
                               "and Rixa's), each fitted to its own recording of a frame-exact "
                               "SID test program. Default is the library's own 6581. Each is a "
                               "ready-made profile too."
-                            : "\n\nGrue's 8580 work is the engine's own sound: no presets."),
-            "VICE: SidResid6581... resources (Settings > Audio > SID > chip profile)."};
+                            : "\n\nThe VICE fork's 8580 chip profiles: five recorded 8580R5s "
+                              "(Grue's, Rixa's and Trurl's) and their average. Default is the "
+                              "library's own 8580. The resonance is shared by every 8580 that "
+                              "plays at once (dual SID's two 8580s get the last one's). Each is "
+                              "a ready-made profile too."),
+            is6581 ? "VICE: SidResid6581... resources (Settings > Audio > SID > chip profile)."
+                   : "VICE: SidResid8580... resources (Settings > Audio > SID > chip profile)."};
     };
     return previewCombo(id, gruePresetName(model, current), items, tooltip,
                         ImGuiComboFlags_HeightLargest);
@@ -561,6 +566,27 @@ std::optional<std::string> MainWindow::profilePicker(const char* id, const Profi
         const bool appearing = ImGui::IsWindowAppearing();
         if (appearing) {
             state.filter[0] = '\0';
+            // Opens on the engine of what's chosen here (else of what plays): only that
+            // engine's profiles, with the others a click away (the user, 2026-12-15).
+            const Profile* shown = current != nullptr ? current : set.playable(playingId);
+            state.engine = -1;
+            if (shown != nullptr) {
+                const auto at = std::ranges::find(allEngines, shown->sound.engine());
+                state.engine = static_cast<int>(at - allEngines.begin());
+            }
+        }
+        static constexpr const char* engineLabels[] = {"reSIDfp", "reSID", "Lankila", "grue",
+                                                       "All"};
+        static constexpr const char* engineTips[] = {
+            "reSIDfp's profiles", "reSID's profiles", "Lankila's resid-fp profiles",
+            "reSIDfp-grue's profiles: the VICE fork's measured chips", "Every engine's profiles"};
+        int engineTab = state.engine < 0 ? static_cast<int>(allEngines.size()) : state.engine;
+        bool engineChanged = false;
+        if (widgets::segmented("##engines", engineTab, engineLabels, 0.0f, engineTips)) {
+            state.engine = engineTab == static_cast<int>(allEngines.size()) ? -1 : engineTab;
+            engineChanged = true;
+        }
+        if (appearing || engineChanged) {
             ImGui::SetKeyboardFocusHere();
         }
         // Typing filters by name; the list keys work while typing (memory rule: lists get
@@ -574,9 +600,12 @@ std::optional<std::string> MainWindow::profilePicker(const char* id, const Profi
             pickerHistory, &move);
         const bool typing = ImGui::IsItemActive();
         const bool edited = ImGui::IsItemEdited();
+        const std::optional<Engine> engine =
+            state.engine < 0 ? std::nullopt
+                             : std::optional(allEngines[static_cast<std::size_t>(state.engine)]);
         const std::vector<PickerRow> rows =
-            profilePickerRows(set, playingId, state.filter.data());
-        if (appearing) {
+            profilePickerRows(set, playingId, state.filter.data(), engine);
+        if (appearing || engineChanged) {
             state.cursor = pickerRowOf(rows, currentId);
             state.scrollToCursor = true;
         } else if (edited) {
@@ -610,7 +639,8 @@ std::optional<std::string> MainWindow::profilePicker(const char* id, const Profi
             ImGui::CloseCurrentPopup();
         }
         if (rows.empty()) {
-            textDim("No profile has that in its name.");
+            textDim(engine ? "No profile of this engine has that in its name: try All."
+                           : "No profile has that in its name.");
         }
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const PickerRow& row = rows[i];

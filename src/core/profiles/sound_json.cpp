@@ -170,8 +170,9 @@ void writeHalf(json::Writer& writer, const GrueSettings& values, ChipModel model
     if (model == ChipModel::Mos8580) {
         writer.string(k.gruePreset, gruePresetKey(model, values.preset8580));
         json::Writer object = writer.object(k.grue);
-        object.integer("filterCurve", values.mos8580.filterCurve);
-        object.integer("combinedStrength", values.mos8580.combinedStrength);
+        for (const GrueField8580& field : grueFields8580()) {
+            object.integer(field.key, values.mos8580.*(field.value));
+        }
         return;
     }
     writer.string(k.gruePreset, gruePresetKey(model, values.preset6581));
@@ -351,9 +352,11 @@ void readHalf(const json::Reader& reader, GrueSettings& values, ChipModel model)
         }
     };
     if (is8580) {
-        readInt("filterCurve", 0, 1000, values.mos8580.filterCurve);
-        readInt("combinedStrength", 0, 2, values.mos8580.combinedStrength);
-        if (preset != GruePreset::Custom && values.mos8580 != Grue8580{}) {
+        for (const GrueField8580& field : grueFields8580()) {
+            readInt(field.key, field.min, field.max, values.mos8580.*(field.value));
+        }
+        const GruePresetInfo* p8580 = gruePreset(model, preset);
+        if (p8580 != nullptr && values.mos8580 != p8580->values8580) {
             reader.note(k.gruePreset, "the values aren't the preset's any more; it's Custom now");
             preset = GruePreset::Custom;
         }

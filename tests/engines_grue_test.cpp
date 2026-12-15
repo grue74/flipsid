@@ -141,6 +141,50 @@ TEST_CASE("every reSIDfp-grue chip profile changes the 6581's filtered sound")
     }
 }
 
+TEST_CASE("every reSIDfp-grue 8580 chip profile is VICE's, and a sound of its own")
+{
+    // The VICE fork's 8580 chip profiles (sidfilterpresets.c): cutoff curve, resonance,
+    // filter-switch DC and sample level.
+    struct Expected {
+        std::string_view key;
+        int filterCurve, resonance, switchDc, sampleLevel;
+    };
+    constexpr Expected expected[] = {
+        {"default", 500, 1000, -205, 0},           {"average-8580", 514, 974, -137, 34},
+        {"grue-8580r5-5092", 500, 1000, -205, 40}, {"grue-8580r5-3488", 516, 1000, 0, 31},
+        {"rixa-8580r5-0689", 552, 770, -205, 33},  {"trurl-8580r5-1489", 500, 1100, -205, 25},
+    };
+    REQUIRE(gruePresets8580().size() == std::size(expected));
+    CHECK(gruePresets8580()[0].values8580 == Grue8580{});
+
+    const std::vector<std::uint8_t> file = filteredSawTone(palMos8580);
+    std::set<std::vector<short>> seen;
+    for (std::size_t i = 0; i < std::size(expected); ++i) {
+        const GruePresetInfo& p = gruePresets8580()[i];
+        CAPTURE(p.key);
+        CHECK(p.key == expected[i].key);
+        CHECK(gruePresetFromKey(ChipModel::Mos8580, p.key) == static_cast<GruePreset>(i));
+        CHECK(p.values8580.filterCurve == expected[i].filterCurve);
+        CHECK(p.values8580.resonance == expected[i].resonance);
+        CHECK(p.values8580.switchDc == expected[i].switchDc);
+        CHECK(p.values8580.sampleLevel == expected[i].sampleLevel);
+        CHECK(p.values8580.combinedStrength == 1);
+
+        EngineSettings settings = grueSettings(ChipModel::Mos8580);
+        applyGruePreset(grueOf(settings), ChipModel::Mos8580, static_cast<GruePreset>(i));
+        CHECK(grueOf(settings).preset8580 == static_cast<GruePreset>(i));
+        CHECK(grueOf(settings).mos8580 == p.values8580);
+        std::string why;
+        CHECK_MESSAGE(isValid(settings.sound, &why), why);
+        const std::vector<short> samples = renderPsid(file, settings, halfSecond).samples;
+        CHECK(acRms(steady(samples)) > 300.0);
+        CHECK(seen.insert(samples).second);
+    }
+    // The 6581's keys aren't the 8580's.
+    CHECK_FALSE(gruePresetFromKey(ChipModel::Mos8580, "grue-6581r4ar-3488").has_value());
+    CHECK_FALSE(gruePresetFromKey(ChipModel::Mos6581, "grue-8580r5-5092").has_value());
+}
+
 TEST_CASE("reSIDfp-grue 6581 profiles leave the 8580 alone")
 {
     // A 6581 profile on a sound that plays an 8580 tune (chip Auto): the 8580 doesn't use it.

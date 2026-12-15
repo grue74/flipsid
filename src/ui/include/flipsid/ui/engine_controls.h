@@ -65,10 +65,12 @@ struct PickerRow {
 // The picker's rows: every 6581 profile, then every 8580 one, so a profile for the tune's
 // chip is easy to find, each model under its header. Within a model, by engine in the
 // panel's order, then in list order. `filter` keeps the profiles whose names contain it,
-// ignoring case; a model left empty loses its header. The pointers last until the set
-// changes.
+// ignoring case; a model left empty loses its header. `engine` keeps only that engine's
+// (the picker's engine buttons, the user, 2026-12-15); none: every engine. The pointers
+// last until the set changes.
 std::vector<PickerRow> profilePickerRows(const ProfileSet& set, std::string_view playingId,
-                                         std::string_view filter = {});
+                                         std::string_view filter = {},
+                                         std::optional<Engine> engine = std::nullopt);
 
 // The picker's cursor after a key: `delta` rows of profiles on (headers skipped), clamped
 // to the first and last: +-1 for the arrows, +-a page for PageUp/PageDown, +-rows.size()

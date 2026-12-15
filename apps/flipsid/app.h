@@ -36,6 +36,7 @@
 #include <flipsid/platform/single_instance.h>
 #include <flipsid/platform/thread_priority.h>
 #include <flipsid/player/player.h>
+#include <flipsid/recording/tune_export.h>
 #include <flipsid/playlist/liked_songs.h>
 #include <flipsid/playlist/playlist.h>
 #include <flipsid/playlist/tune_markers.h>
@@ -183,7 +184,7 @@ private:
     // too), empty for the system's choice.
     // HvscExisting, HvscDownload and HvscSid: the folder pickers of the first start's
     // question and the HVSC window (app_hvsc.cpp), which fill a field and set nothing.
-    enum class DialogUse { Open, ImportPlaylists, ExportPlaylist, HvscExisting, HvscDownload, HvscSid };
+    enum class DialogUse { Open, ImportPlaylists, ExportPlaylist, ExportTune, HvscExisting, HvscDownload, HvscSid };
     void showOpenDialog();
     void showImportDialog();
     void showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
@@ -411,6 +412,16 @@ private:
     // its file's form, with when each was liked).
     void writePlaylistFile(const std::string& id, bool fullPaths, const std::string& file, bool json = false);
     std::optional<ui::Commands::ExportPlaylist> exporting_; // while its save dialog shows
+
+    // File > Export Tune as WAV (app_export.cpp, #180).
+    bool tuneExportable(const PlayerSnapshot& snapshot) const;
+    void askExportTune();
+    void startTuneExport(recording::TuneExportJob job, const std::string& file);
+    void pollTuneExport(); // every frame: the status bar's progress, then the result
+    std::optional<recording::TuneExportJob> exportingTune_; // while its save dialog shows
+    recording::TuneExporter tuneExporter_;
+    std::string exportTuneTitle_;
+    std::chrono::steady_clock::time_point exportStarted_;
 
     // SID profiles (app_profiles.cpp, DESIGN §4.2): profiles.json, loaded with the
     // settings and saved with them; the player's settings lookup, which resolves each

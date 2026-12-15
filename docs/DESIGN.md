@@ -1931,10 +1931,13 @@ yet. The details below are **[PROPOSED]**.
   folder, each naming its fork commit) into its own repository, **residfp-grue**. Pinned
   in both fetch scripts as `lib/residfp-grue/` from the extlib mirror
   (`gitlab.com/dahliazone/pc/extlib/residfp-grue.git`), a mirror of
-  `github.com/grue74/residfp-grue`. The pinned commit `248c9f6` is the fork's
-  `vice/src/lib/libresidfp` at `bfefae8ce6` ("reSIDfp: 8580 resonance 5 % weaker") plus
-  the repository's own README. The fork's 8580 work is in progress (the user,
-  2026-12-15), so the 8580 is expected to change with later pins.
+  `github.com/grue74/residfp-grue`. The pinned commit `884d694` (2026-12-15) is the
+  fork's `vice/src/lib/libresidfp` at `b4e27dbbae` ("reSIDfp: 8580 settings (resonance,
+  switch DC, sample level) and 8580 chip profiles") plus the repository's README; it
+  adds the measured 8580 envelope DAC, pulse+triangle, output noise and filter paths, and
+  three per-chip 8580 setters whose defaults give the earlier output. The fork's 8580
+  work is in progress (the user, 2026-12-15), so the 8580 is expected to change with
+  later pins.
 - **Wrapper** `lib/cmake/residfp-grue/CMakeLists.txt` (target `ext::residfp_grue`):
   - `Makefile.am`'s sources minus `version.cc` (an `extern "C"` symbol the stock library
     also defines) and `residfp/residfp.cpp` (the C++ wrapper API, unused). `siddefs-fp.h`
@@ -1959,11 +1962,12 @@ yet. The details below are **[PROPOSED]**.
     start with this engine takes about 60 ms longer** than with stock reSIDfp, which
     builds its tables once per process. The render thread never waits for it. Not
     measured on slower machines; caching the tables per profile would remove it.
-  - **An 8580 shares the library's tables** (`SID(false)`) and is only given its filter
-    curve and combined waveforms. The fork's other 8580 changes (DAC bit weights,
-    resonance) are its built-in defaults, so nothing per chip is written to the shared
-    tables: the 8580 singleton's resonance setter is only called for chips without their
-    own 6581 tables, and it does nothing when the value is unchanged.
+  - **An 8580 shares the library's tables** (`SID(false)`) and is given its filter
+    curve, combined waveforms, resonance, filter-switch DC and sample level, in
+    `residfp_init()`'s order. The cutoff curve and the resonance live in the one 8580
+    filter config, so they're the process's: the last 8580 chip made sets them for all
+    8580s (with dual SID's two 8580s on different profiles, the second chip's win). The
+    switch DC and sample level are the chip's own.
   - The values are applied in VICE's order (`residfp.cc`, `residfp_init()` and
     `residfp_apply_params()`), in VICE's units: the same profile strings, the same
     clamping.
@@ -1973,11 +1977,18 @@ yet. The details below are **[PROPOSED]**.
   `grue_chip_profiles.inc` by `tools/grue_presets/update_grue_presets.py` from a fork
   checkout, as VICE's own strings, parsed at first use like VICE parses them (unknown
   names skipped, values clamped). The script stops if the fork adds or drops a profile,
-  so names, keys and texts are chosen by hand. The profiles set only 6581 values; the
-  8580 has Default only.
+  so names, keys and texts are chosen by hand. The 8580's (built 2026-12-15, with the pin
+  `884d694`): Default (the library's own: VICE's "8580 model, reSIDfp sample level") and
+  the fork's five `chip_profiles_8580[]`, hand-copied: the average of five recorded
+  8580R5s, Grue's 5092 pair and 3488, Rixa's 0689 and Trurl's 1489. Each sets the cutoff
+  curve, resonance, filter-switch DC and sample level. All are ready-made profiles (59 in
+  all). VICE's default is its average; flipSID's Default stays the library's own, as for
+  the 6581 **[PROPOSED]**.
 - **Settings**: `GrueSettings` holds a preset and every value per model, all integers in
-  VICE's units (34 for the 6581, 2 for the 8580). In files they are `gruePreset6581` and a
-  `grue6581` object with every value, the defaults too (§4.2).
+  VICE's units (34 for the 6581, 5 for the 8580). In files they are `gruePreset6581` and a
+  `grue6581` object with every value, the defaults too (§4.2); `gruePreset8580` and
+  `grue8580` likewise. A file from before the 8580 profiles gets the three new values'
+  defaults, which is the sound it had.
 - **Compared with VICE** (2026-12-15): Jeff's *Anal'ogue* and Martin Galway's *Wizball*,
   30 s at 48 kHz, through `flipsid-render` and the fork's headless `vsid` (build
   `out/mainbuild/build-headless`, 2026-12-15, with the same library plus experimental
@@ -1988,8 +1999,8 @@ yet. The details below are **[PROPOSED]**.
   players' timing differs, so the samples weren't compared one by one.
 - **Not done**: the per-value editing UI (the profile's values are kept and saved, but
   only the preset is chosen in the Engine panel), flipsid-render options for single
-  values, filter curve graphs, `player_probe`, and the measured 8580 chips (the fork has
-  none as profiles). `engineCaps()` for the engine is all false (no dither, passband or
+  values, filter curve graphs and `player_probe`. `engineCaps()` for the engine is all
+  false (no dither, passband or
   external filter switch).
 - **Binary size**: see §2.5.
 
@@ -2931,6 +2942,12 @@ and stereo, the hash's Lankila rule, Duplicate).
   filters by name) and the list keys: Up/Down, PageUp/PageDown, Home/End skip the
   headers, Enter picks, Escape closes. Shift and Alt (ranges, moving rows) don't apply to
   a single choice. [PROPOSED]
+  - **Engine buttons** (the user, 2026-12-15, with 59 ready-made profiles): reSIDfp,
+    reSID, Lankila, grue and All, above the filter, in every picker (dual SID's Right
+    chip too). It opens on the engine of the profile chosen there (else of the one that
+    plays), so it shows only that engine's profiles; one click shows another engine's
+    or all. The filter searches within the engine shown. Not remembered between opens.
+    **[PROPOSED]**
 - **profiles.json schema 2** (§4.5). Member names stay schema 1's (`preset6581`,
   `filter8580Curve`, `residBias6581`, `lankilaPreset6581`, `lankila6581`, …; #247
   adds reSID's `residPassband` and `residGain` after `dither`, and reSIDfp's
@@ -8891,6 +8908,27 @@ row's fader, Mute and Test work (port 10024, answered to the sender, `/ch/NN/mix
 - **Detected song lengths and loops** (#331, #332, §4.3): a detector of our own for tunes
   outside Songlengths, and length overrides as a number of loops. **[PROPOSED]**
 - **Export to WAV/FLAC** (#180): render tunes or whole playlists to files.
+  - **Export Tune as WAV** (built 2026-12-15, the user's request; **[PROPOSED]** as a
+    whole): File > Export Tune as WAV… renders the heard subtune, as it's heard, to a
+    file. `recording::exportTune()` (`tune_export.h`) makes a session as the player does,
+    from the player's own `TuneFiles` (shared through the snapshot), the heard
+    `EngineSettings` (profile, dual SID) and the dual SID separation, and writes it
+    faster than real time on a thread of its own (`TuneExporter`).
+  - The file: 16-bit PCM at 48 kHz; stereo for dual SID and for multi-SID tunes mixed in
+    stereo, otherwise mono. It's the song length (3 min when nothing knows it), with the
+    Fade out setting's fade (the player's curve, `fadeOutGain()`; at most a quarter of
+    the length; else a 5 ms ramp). The volume and mute aren't applied.
+  - It's written to `<name>.part` and renamed at the end, so a cancel (File > Cancel
+    Tune Export) or a failure leaves whatever file was there. The progress and the
+    result show in the status bar.
+  - The suggested name: "Author - Title #subtune.wav" (the subtune only for tunes with
+    several).
+  - Checked (`recording_tune_export_test.cpp`): the file is the session's output sample
+    for sample (Lankila), at the length, faded; both dual SID chips are in it; cancel and
+    failure leave the old file; the thread reports once. Not verified: the menu and the
+    save dialog by hand; GCC, Clang and macOS builds.
+  - Not built: FLAC (libFLAC, about 0.4 MB with the recording, §2.5); other rates and
+    formats; all subtunes or a whole playlist; one file per dual SID chip; tags.
 - **Export to compressed formats** (#252): MP3, AAC, ALAC, AIFF or others, the formats
   TBD. Each encoder is weighed for licence and size (AAC has no free encoder on Linux).
   The cheap route to weigh first (#481, 2026-11-17): MP3 and Ogg through an **external

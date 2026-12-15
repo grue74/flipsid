@@ -35,15 +35,28 @@ struct GruePresetInfo {
     std::string_view key;      // in files and flipsid-render: "grue-6581r4ar-3488"
     std::string_view viceName; // the fork's: "6581R4AR 3488 grue"
     std::string_view about;    // the chip, for a tooltip
-    Grue6581 values;
+    Grue6581 values;           // a 6581 preset's
+    Grue8580 values8580;       // an 8580 preset's
 };
 
-// The 6581's presets in the order the UI offers them (VICE's), Default (the library's own
-// values) first. A GruePreset other than Custom is an index into these. The 8580 has only
-// Default.
-std::span<const GruePresetInfo> gruePresets6581();
+// One of Grue8580's values, as GrueField.
+struct GrueField8580 {
+    std::string_view key;
+    std::string_view resource;
+    int Grue8580::*value;
+    int min;
+    int max;
+};
 
-// Null for Custom, for indexes out of range, and for every 8580 preset but Default.
+// Every Grue8580 value.
+std::span<const GrueField8580> grueFields8580();
+
+// Each model's presets in the order the UI offers them (VICE's), Default (the library's own
+// values) first. A GruePreset other than Custom is an index into these.
+std::span<const GruePresetInfo> gruePresets6581();
+std::span<const GruePresetInfo> gruePresets8580();
+
+// Null for Custom and for indexes out of the model's list.
 const GruePresetInfo* gruePreset(ChipModel model, GruePreset preset);
 
 // The preset's name, or "Custom"; its key, or "custom". model is Mos6581 or Mos8580.

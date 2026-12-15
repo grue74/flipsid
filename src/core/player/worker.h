@@ -153,7 +153,7 @@ private:
     std::deque<Command> pending_;
 
     // The tune being played: everything needed to make more sessions of it.
-    std::unique_ptr<TuneFiles> files_;
+    std::shared_ptr<const TuneFiles> files_; // also the snapshot's, for exports
     std::shared_ptr<const TuneInfo> tune_;
     std::uint32_t subtune_ = 0;
     std::uint16_t powerOnDelay_ = 0;

@@ -1527,12 +1527,16 @@ void App::handleEvent(const SDL_Event& event)
                 }
                 scheduler_.noteInput();
                 const auto exporting = std::exchange(exporting_, std::nullopt);
+                auto exportingTune = std::exchange(exportingTune_, std::nullopt);
                 if (!files) {
                     logInfo("%s dialog: closed without a file",
                             event.user.code == importDialogPurpose ? "import" : "export");
                 } else if (event.user.code == importDialogPurpose) {
                     rememberFolderOf(files->front());
                     importPlaylists(*files);
+                } else if (exportingTune) {
+                    rememberFolderOf(files->front());
+                    startTuneExport(std::move(*exportingTune), files->front());
                 } else if (exporting) {
                     rememberFolderOf(files->front());
                     writePlaylistFile(exporting->playlist, exporting->fullPaths, files->front(), exporting->json);
@@ -2356,6 +2360,8 @@ void App::updatePlayer()
     updateMixers(snapshot);
     updateSidOut(snapshot);
     updateScriptedRun(snapshot);
+    pollTuneExport();
+    mainWindow_.setTuneExport(tuneExportable(snapshot), tuneExporter_.running());
     playerFrames_.setPlayingInterval(std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / std::max(settings_.playingFps, minPlayingFps))));
     playerFrames_.schedule(scheduler_, Clock::now(), snapshot, outputOpen_);
@@ -2724,6 +2730,12 @@ void App::applyCommands(const ui::Commands& c, const PlayerSnapshot& s)
     }
     if (c.importPlaylist) {
         showImportDialog();
+    }
+    if (c.exportTune) {
+        askExportTune();
+    }
+    if (c.cancelTuneExport) {
+        tuneExporter_.cancel();
     }
     if (c.exportPlaylist) {
         askExportPlaylist(c.exportPlaylist->playlist, c.exportPlaylist->fullPaths, c.exportPlaylist->json);
@@ -3153,8 +3165,9 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
     const char* what = picker                             ? "settings: file dialog"
                        : hvscFolder                        ? "hvsc: folder dialog"
                        : use == DialogUse::ImportPlaylists ? "import dialog"
-                       : use == DialogUse::ExportPlaylist  ? "export dialog"
-                                                           : "open dialog";
+                       : use == DialogUse::ExportPlaylist || use == DialogUse::ExportTune
+                           ? "export dialog"
+                           : "open dialog";
     if (notice_ == openDialogFailed || notice_ == pickerFailed) {
         notice_.clear(); // this try replaces the last one's
     }
@@ -3177,6 +3190,7 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
         picker ? static_cast<std::uint8_t>(pickerPurposes + static_cast<std::uint8_t>(*picker))
         : use == DialogUse::ImportPlaylists ? importDialogPurpose
         : use == DialogUse::ExportPlaylist  ? exportDialogPurpose
+        : use == DialogUse::ExportTune      ? exportDialogPurpose
         : use == DialogUse::HvscExisting    ? hvscExistingPurpose
         : use == DialogUse::HvscDownload    ? hvscDownloadPurpose
         : use == DialogUse::HvscSid         ? hvscSidPurpose
@@ -3185,7 +3199,7 @@ void App::showFileDialog(std::optional<ui::SettingsPath> picker, bool folder,
     const char* location = start.empty() ? nullptr : start.c_str();
     if (folder) {
         SDL_ShowOpenFolderDialog(onFileDialogResult, userdata, window_, location, false);
-    } else if (use == DialogUse::ExportPlaylist) {
+    } else if (use == DialogUse::ExportPlaylist || use == DialogUse::ExportTune) {
         SDL_ShowSaveFileDialog(onFileDialogResult, userdata, window_, filters, filterCount, location);
     } else {
         SDL_ShowOpenFileDialog(onFileDialogResult, userdata, window_, filters, filterCount,

@@ -21,7 +21,7 @@ constexpr ChipModel m8580 = ChipModel::Mos8580;
 // by them. Lankila's and reSIDfp-grue's rows go by preset key, not by table index, so
 // reordering their presets changes no id. A test checks every Lankila and reSIDfp-grue
 // preset has one row.
-constexpr std::array<ReadyMade, 54> list{{
+constexpr std::array<ReadyMade, 59> list{{
     {defaultProfile6581Id, Engine::ReSidFp, m6581, "default"},
     {defaultProfile8580Id, Engine::ReSidFp, m8580, "default"},
     {"dfd74273-da4b-4a0f-8058-7ae86f547200", Engine::ReSidFp, m6581, "r2"},
@@ -58,6 +58,11 @@ constexpr std::array<ReadyMade, 54> list{{
     {"85138aeb-da58-4313-b9d0-8704dc74f502", Engine::Lankila, m8580, "trurl-8580r5-3691"},
     {"294962c2-9995-443e-91a4-f1b03736b5d5", Engine::Grue, m6581, "default"},
     {"5342e3d2-4ada-40c5-90c2-308e0a06f71d", Engine::Grue, m8580, "default"},
+    {"9633ad22-abf2-4582-ae5c-074d0db3af1f", Engine::Grue, m8580, "average-8580"},
+    {"4ad6b497-c8ff-4ca8-97f9-c0d43db62ab1", Engine::Grue, m8580, "grue-8580r5-5092"},
+    {"b53ed136-9b61-4c42-bf5f-702751d19193", Engine::Grue, m8580, "grue-8580r5-3488"},
+    {"665a402f-7d4e-4ddb-948f-320a2910782c", Engine::Grue, m8580, "rixa-8580r5-0689"},
+    {"5faf154a-c249-4e19-b264-9d75c7e0dc2a", Engine::Grue, m8580, "trurl-8580r5-1489"},
     {"f4ff65b3-1b6f-4889-97fa-a81528e4eed6", Engine::Grue, m6581, "average-6581"},
     {"ee3e0372-96f1-4fc2-876f-8680d4988d74", Engine::Grue, m6581, "grue-6581-1283"},
     {"ddc13779-bce8-41ea-9ecb-5ef0ec8ab15a", Engine::Grue, m6581, "grue-6581-2383"},

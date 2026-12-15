@@ -1093,6 +1093,21 @@ void MainWindow::drawMenuBar(const LibraryView& library, const HvscView& hvsc, C
         }
         widgets::setItemTooltip("Make playlists from .m3u files; they can be dropped on the window too");
         exportPlaylistMenu({}, true, commands);
+        if (tuneExportRunning_) {
+            if (ImGui::MenuItem("Cancel Tune Export")) {
+                commands.cancelTuneExport = true;
+            }
+            widgets::setItemTooltip("Stops the export; the file isn't written");
+        } else {
+            if (ImGui::MenuItem("Export Tune as WAV\xE2\x80\xA6", nullptr, false,
+                                tuneExportAvailable_)) {
+                commands.exportTune = true;
+            }
+            widgets::setItemTooltip(
+                "Writes the playing subtune to a WAV file as it's heard: its profile, dual SID "
+                "and stereo, to its song length with the fade-out. Faster than real time; "
+                "the volume isn't applied");
+        }
         if (ImGui::MenuItem("Reload Playlists from Disk")) {
             commands.reloadPlaylists = true;
         }

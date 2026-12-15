@@ -589,6 +589,7 @@ void Worker::load(Command& command)
     ended_.reset();
     refreshLengths();
     status_.tune = info;
+    status_.files = files_;
     status_.tuneId = tuneId;
     status_.subtune = subtune_;
     logPassedOver(*info);

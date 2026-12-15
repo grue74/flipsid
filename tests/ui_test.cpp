@@ -391,7 +391,17 @@ TEST_CASE("ui: the profile picker groups by engine and model")
     // One header per chip model: 6581, then 8580.
     const auto headers = std::ranges::count_if(rows, [](const PickerRow& row) { return !row.profile; });
     CHECK(headers == 2);
-    CHECK(rows.size() == 2 + 55);
+    CHECK(rows.size() == 2 + 60);
+
+    // The engine buttons: one engine's profiles, each model under its header.
+    const std::vector<PickerRow> onlyGrue = profilePickerRows(set, "mine", {}, Engine::Grue);
+    CHECK(std::ranges::count_if(onlyGrue, [](const PickerRow& row) { return !row.profile; }) == 2);
+    CHECK(onlyGrue.size() == 2 + 25); // the reSIDfp-grue ready-made profiles: 19 6581s, 6 8580s
+    CHECK(std::ranges::all_of(onlyGrue, [](const PickerRow& row) { return row.engine == Engine::Grue; }));
+    const std::vector<PickerRow> resid = profilePickerRows(set, "mine", "mine", Engine::ReSid);
+    REQUIRE(resid.size() == 2);
+    CHECK(resid[1].profile->id == "mine");
+    CHECK(profilePickerRows(set, "mine", "mine", Engine::Lankila).empty());
     REQUIRE(rows[0].profile == nullptr);
     CHECK(rows[0].model == ChipModel::Mos6581);
     CHECK(rows[1].profile->id == defaultProfile6581Id);
@@ -484,10 +494,12 @@ TEST_CASE("ui: Compare with's shortcut: the last compared, else the next profile
     CHECK(compareCandidate(set, r3, r3) == "98e81ea4-19bb-4945-ae68-f1dfc143a15b");
     CHECK(compareCandidate(set, r3, "gone") == "98e81ea4-19bb-4945-ae68-f1dfc143a15b");
     // An 8580 one compares with the next 8580 one, wrapping round: the last is
-    // reSIDfp-grue's Default 8580.
+    // reSIDfp-grue's 8580R5 1489 (Trurl).
     CHECK(compareCandidate(set, "85138aeb-da58-4313-b9d0-8704dc74f502", "") ==
           "5342e3d2-4ada-40c5-90c2-308e0a06f71d");
     CHECK(compareCandidate(set, "5342e3d2-4ada-40c5-90c2-308e0a06f71d", "") ==
+          "9633ad22-abf2-4582-ae5c-074d0db3af1f");
+    CHECK(compareCandidate(set, "5faf154a-c249-4e19-b264-9d75c7e0dc2a", "") ==
           std::string(defaultProfile8580Id));
 
     const ProfileSet alone = [] {

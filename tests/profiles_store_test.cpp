@@ -504,7 +504,7 @@ TEST_CASE("profiles file: a schema-2 file with every ready-made profile reads as
     const ProfilesRead read = parse(serializeProfiles(set));
     CHECK(read.notes.empty());
     CHECK(read.profiles == set);
-    CHECK(read.profiles.profiles().size() == 54); // no duplicates, no new ids
+    CHECK(read.profiles.profiles().size() == 59); // no duplicates, no new ids
 }
 
 TEST_CASE("profiles file: drafts")
@@ -601,7 +601,7 @@ TEST_CASE("profiles file: seeding the ready-made profiles")
         const ProfilesRead read = parse(R"({"schema": 2, "seeded": [], "profiles": [
             {"id": "a", "name": "A", "model": "6581"}]})");
         // An empty "seeded" list: every ready-made profile is new to the file.
-        CHECK(read.profiles.profiles().size() == 55);
+        CHECK(read.profiles.profiles().size() == 60);
         // Every ready-made one deleted, the 8580s with them.
         std::string seeded;
         for (const ReadyMade& entry : readyMadeList()) {
@@ -624,10 +624,10 @@ TEST_CASE("profiles file: a schema-1 file is converted, each profile keeping its
     CHECK_FALSE(read.stereo);
     const ProfileSet& set = read.profiles;
     // The ready-made profiles first, then the user's.
-    REQUIRE(set.profiles().size() == 54 + 2);
+    REQUIRE(set.profiles().size() == 59 + 2);
     CHECK(set.profiles()[0].id == defaultProfile6581Id);
-    CHECK(set.profiles()[54].id == "u-6581");
-    CHECK(set.seeded().size() == 54);
+    CHECK(set.profiles()[59].id == "u-6581");
+    CHECK(set.seeded().size() == 59);
 
     const Profile& codise6581 = *set.find("u-6581");
     CHECK(codise6581.model == ChipModel::Mos8580);
@@ -719,7 +719,7 @@ TEST_CASE("profiles file: schema-1 profiles an older flipSID wrote into a schema
     const Profile* converted = read.profiles.find("old");
     REQUIRE(converted != nullptr);
     CHECK(std::get<ReSidSettings>(converted->sound.values).preset6581 == Preset6581::R4Soasc);
-    CHECK(read.profiles.profiles().size() == 55);
+    CHECK(read.profiles.profiles().size() == 60);
 }
 
 TEST_CASE("profiles file: not JSON, or not an object")

@@ -581,6 +581,7 @@ const PlayerSnapshot& Player::snapshot()
     if (d.shared.workerStatus.update()) {
         const WorkerStatus& w = d.shared.workerStatus.read();
         s.tune = w.tune;
+        s.files = w.files;
         s.lastError = w.lastError;
         s.errorCount = w.errorCount;
         s.failedLoads = w.failedLoads;

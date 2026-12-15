@@ -279,12 +279,18 @@ struct Grue6581 {
 struct Grue8580 {
     int filterCurve = 500;    // SidResid8580FilterCurve, /1000: SID::setFilter8580Curve()
     int combinedStrength = 1; // as Grue6581's
+    // The fork's per-chip 8580 values (its 8580 chip profiles); these defaults give the
+    // library's own 8580. The resonance is shared by every 8580 in the process, as the
+    // cutoff curve is (one 8580 filter config); the other two are the chip's own.
+    int resonance = 1000;     // SidResid8580Resonance, /1000: SID::setFilter8580Resonance()
+    int switchDc = -205;      // SidResid8580SwitchDC: the DC step of a voice routed to the filter
+    int sampleLevel = 0;      // SidResid8580SampleLevel: DC per volume step (volume-register samples)
 
     bool operator==(const Grue8580&) const = default;
 };
 
-// A chip profile of grue_presets.h (its index + 1), Default (the library's own values) or
-// Custom. The 8580 has only Default: Grue's 8580 work is the library's default.
+// A chip profile of grue_presets.h (an index into the model's list, Default first: the
+// library's own values) or Custom.
 enum class GruePreset : std::uint8_t { Default = 0, Custom = 255 };
 
 struct GrueSettings {

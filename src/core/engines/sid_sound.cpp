@@ -147,11 +147,12 @@ bool isValid(const GrueSettings& settings, std::string* why)
                                  std::to_string(field.min) + ".." + std::to_string(field.max));
         }
     }
-    if (settings.mos8580.filterCurve < 0 || settings.mos8580.filterCurve > 1000) {
-        return fail(why, "reSIDfp-grue 8580 filterCurve must be 0..1000");
-    }
-    if (settings.mos8580.combinedStrength < 0 || settings.mos8580.combinedStrength > 2) {
-        return fail(why, "reSIDfp-grue 8580 combinedStrength must be 0..2");
+    for (const GrueField8580& field : grueFields8580()) {
+        const int value = settings.mos8580.*(field.value);
+        if (value < field.min || value > field.max) {
+            return fail(why, "reSIDfp-grue 8580 " + std::string(field.key) + " must be " +
+                                 std::to_string(field.min) + ".." + std::to_string(field.max));
+        }
     }
     return true;
 }

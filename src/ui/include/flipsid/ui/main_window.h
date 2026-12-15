@@ -248,6 +248,8 @@ struct Commands {
         bool json = false;      // flipSID's own playlist file instead (#365): everything kept
     };
     std::optional<ExportPlaylist> exportPlaylist;
+    bool exportTune = false;       // File > Export Tune as WAV: ask where, then render
+    bool cancelTuneExport = false; // File > Cancel Tune Export
     bool openSettings = false; // show the Settings window
     std::optional<SettingsPath> openSettingsAt; // show it at that field (#417)
     bool openHvsc = false; // show the HVSC window (File > HVSC..., the status bar's item)
@@ -524,6 +526,13 @@ public:
         dropoutWarning_ = std::move(text);
         dropoutWarningTooltip_ = std::move(tooltip);
     }
+    // File > Export Tune as WAV: whether a tune is heard to export, and whether one is
+    // being exported (the item is Cancel Tune Export then).
+    void setTuneExport(bool available, bool running)
+    {
+        tuneExportAvailable_ = available;
+        tuneExportRunning_ = running;
+    }
     void setSubtuneNote(std::string note, std::uint32_t subtune)
     {
         subtuneNote_ = std::move(note);
@@ -770,6 +779,8 @@ private:
     std::string dropoutWarning_;        // setDropoutWarning()
     std::string dropoutWarningTooltip_;
     std::string subtuneNote_;           // setSubtuneNote()
+    bool tuneExportAvailable_ = false;  // setTuneExport()
+    bool tuneExportRunning_ = false;
     std::uint32_t subtuneNoteFor_ = 0;
     double scrollStart_ = 0.0;
     bool goToInvalid_ = false;
@@ -790,6 +801,7 @@ private:
         std::array<char, 64> filter{};
         std::size_t cursor = SIZE_MAX; // a row of profilePickerRows(); none yet
         bool scrollToCursor = false;
+        int engine = -1; // the engine buttons: an index into allEngines, or -1 for All
     };
     std::map<std::string, PickerState> pickers_;
     bool askSaveAs_ = false;

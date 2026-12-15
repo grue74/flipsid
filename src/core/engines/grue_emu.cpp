@@ -201,8 +201,11 @@ void GrueEmu::applyValues()
         m_sid->input(m_digiBoost ? -32768 : 0);
         m_sid->setFilter8580Curve(thousandths(m_8580.filterCurve));
         m_sid->setCombinedWaveforms(combined(m_8580.combinedStrength));
-        // Nothing else: the 8580's values are the library's own, and its tables are
-        // shared by every chip, so this chip only reads them.
+        // The fork's 8580 chip settings, in residfp_init()'s order. The resonance, like the
+        // cutoff curve, is the one 8580 filter config's: the last 8580 made sets it for all.
+        m_sid->setFilter8580Resonance(thousandths(m_8580.resonance));
+        m_sid->setFilter8580SwitchDC(m_8580.switchDc);
+        m_sid->setFilter8580SampleLevel(m_8580.sampleLevel);
         return;
     }
 

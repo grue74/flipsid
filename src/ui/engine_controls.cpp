@@ -46,12 +46,15 @@ bool containsIgnoringCase(std::string_view text, std::string_view part)
 } // namespace
 
 std::vector<PickerRow> profilePickerRows(const ProfileSet& set, std::string_view playingId,
-                                         std::string_view filter)
+                                         std::string_view filter, std::optional<Engine> only)
 {
     std::vector<PickerRow> rows;
     for (const ChipModel model : {ChipModel::Mos6581, ChipModel::Mos8580}) {
         bool header = false;
         for (const Engine engine : allEngines) {
+            if (only && *only != engine) {
+                continue;
+            }
             for (const Profile& saved : set.profiles()) {
                 // As it plays: a draft may have another engine, model or name.
                 const Profile& profile = *set.playable(saved.id);

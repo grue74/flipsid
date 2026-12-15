@@ -141,7 +141,7 @@ TEST_CASE("profiles: new ids are version 4 UUIDs and differ")
 TEST_CASE("ready-made profiles: one per engine and chip and more, with fixed ids")
 {
     const std::vector<Profile> profiles = readyMadeProfiles();
-    REQUIRE(profiles.size() == 54);
+    REQUIRE(profiles.size() == 59);
     REQUIRE(readyMadeList().size() == profiles.size());
     std::set<std::string> ids;
     std::set<std::string> names;
@@ -229,6 +229,23 @@ TEST_CASE("ready-made profiles: every reSIDfp-grue chip profile is one, exactly 
         const auto& grue = std::get<GrueSettings>(profile.sound.values);
         CHECK(grue.preset6581 == preset);
         CHECK(grue.mos6581 == gruePresets6581()[i].values);
+    }
+}
+
+TEST_CASE("ready-made profiles: every reSIDfp-grue 8580 chip profile is one, exactly once")
+{
+    for (std::size_t i = 0; i < gruePresets8580().size(); ++i) {
+        const auto preset = static_cast<GruePreset>(i);
+        const std::string_view key = gruePresetKey(ChipModel::Mos8580, preset);
+        CAPTURE(key);
+        const auto matches = std::ranges::count_if(readyMadeList(), [&](const ReadyMade& e) {
+            return e.engine == Engine::Grue && e.model == ChipModel::Mos8580 && e.preset == key;
+        });
+        CHECK(matches == 1);
+        const Profile profile = readyMadeWithKey(Engine::Grue, ChipModel::Mos8580, key);
+        const auto& grue = std::get<GrueSettings>(profile.sound.values);
+        CHECK(grue.preset8580 == preset);
+        CHECK(grue.mos8580 == gruePresets8580()[i].values8580);
     }
 }
 

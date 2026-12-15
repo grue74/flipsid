@@ -83,10 +83,57 @@ const std::vector<GruePresetInfo>& presets()
     return list;
 }
 
-const GruePresetInfo default8580{"Default", "default", "reSIDfp default",
-                                 "Grue's 8580: the library's own, with the cutoff DAC's bit "
-                                 "weights and the resonance measured on real chips",
-                                 Grue6581{}};
+constexpr std::array<GrueField8580, 5> fields8580{{
+    {"filterCurve", "SidResid8580FilterCurve", &Grue8580::filterCurve, 0, 1000},
+    {"combinedStrength", "SidResidCombinedWaveformStrength", &Grue8580::combinedStrength, 0, 2},
+    {"resonance", "SidResid8580Resonance", &Grue8580::resonance, 500, 2000},
+    {"switchDc", "SidResid8580SwitchDC", &Grue8580::switchDc, -500, 500},
+    {"sampleLevel", "SidResid8580SampleLevel", &Grue8580::sampleLevel, -200, 200},
+}};
+
+Grue8580 values8580(int filterCurve, int resonance, int switchDc, int sampleLevel)
+{
+    Grue8580 values;
+    values.filterCurve = filterCurve;
+    values.resonance = resonance;
+    values.switchDc = switchDc;
+    values.sampleLevel = sampleLevel;
+    return values;
+}
+
+// The VICE fork's 8580 chip profiles (sidfilterpresets.c, 2026-12-15), fitted to five
+// recorded 8580R5s. Its "8580 model, reSIDfp sample level" is the library's own: Default.
+const std::vector<GruePresetInfo>& presets8580()
+{
+    static const std::vector<GruePresetInfo> list{
+        {"Default", "default", "8580 model, reSIDfp sample level",
+         "Grue's 8580 as the library models it: fitted to chips 15 and 23, with reSIDfp's "
+         "own volume-register sample level (samples about 13 dB below a voice, louder than "
+         "on any measured 8580)",
+         {}, values8580(500, 1000, -205, 0)},
+        {"8580 average (5 chips)", "average-8580", "8580 average (5 chips)",
+         "The average of the five recorded 8580R5s (Grue's chips 15, 16 and 23, Rixa's and "
+         "Trurl's): samples about 23 dB below a voice",
+         {}, values8580(514, 974, -137, 34)},
+        {"8580R5 5092 (Grue)", "grue-8580r5-5092", "8580R5 5092 grue",
+         "CSG 8580R5 5092 25 (two of Grue's chips, the same batch): the chips the 8580 model "
+         "was fitted to; samples as quiet as on them (about 26 dB below a voice)",
+         {}, values8580(500, 1000, -205, 40)},
+        {"8580R5 3488 (Grue)", "grue-8580r5-3488", "8580R5 3488 grue",
+         "MOS 8580R5 3488 25 (Grue's): a slightly darker filter than the 5092s, a louder click "
+         "when a voice is switched into the filter, samples about 22 dB below a voice",
+         {}, values8580(516, 1000, 0, 31)},
+        {"8580R5 0689 (Rixa)", "rixa-8580r5-0689", "8580R5 0689 Rixa",
+         "MOS 8580R5 0689 25 (Rixa's): the darkest measured 8580 filter and the softest "
+         "resonance; samples about 23 dB below a voice",
+         {}, values8580(552, 770, -205, 33)},
+        {"8580R5 1489 (Trurl)", "trurl-8580r5-1489", "8580R5 1489 Trurl",
+         "8580R5 1489 25 47 (Trurl's): a little more resonance than the 5092s; samples about "
+         "19 dB below a voice, the loudest of the measured 8580s",
+         {}, values8580(500, 1100, -205, 25)},
+    };
+    return list;
+}
 
 bool sameKey(std::string_view a, std::string_view b)
 {
@@ -114,21 +161,29 @@ std::span<const GrueField> grueFields6581()
     return fields6581;
 }
 
+std::span<const GrueField8580> grueFields8580()
+{
+    return fields8580;
+}
+
 std::span<const GruePresetInfo> gruePresets6581()
 {
     return presets();
 }
 
+std::span<const GruePresetInfo> gruePresets8580()
+{
+    return presets8580();
+}
+
 const GruePresetInfo* gruePreset(ChipModel model, GruePreset preset)
 {
-    if (model == ChipModel::Mos8580) {
-        return preset == GruePreset::Default ? &default8580 : nullptr;
-    }
+    const auto& list = model == ChipModel::Mos8580 ? presets8580() : presets();
     const auto index = static_cast<std::size_t>(preset);
-    if (preset == GruePreset::Custom || index >= presets().size()) {
+    if (preset == GruePreset::Custom || index >= list.size()) {
         return nullptr;
     }
-    return &presets()[index];
+    return &list[index];
 }
 
 std::string_view gruePresetName(ChipModel model, GruePreset preset)
@@ -145,10 +200,7 @@ std::string_view gruePresetKey(ChipModel model, GruePreset preset)
 
 std::optional<GruePreset> gruePresetFromKey(ChipModel model, std::string_view key)
 {
-    if (model == ChipModel::Mos8580) {
-        return sameKey(key, default8580.key) ? std::optional(GruePreset::Default) : std::nullopt;
-    }
-    const auto& list = presets();
+    const auto& list = model == ChipModel::Mos8580 ? presets8580() : presets();
     for (std::size_t i = 0; i < list.size(); ++i) {
         if (sameKey(key, list[i].key)) {
             return static_cast<GruePreset>(i);
@@ -169,8 +221,8 @@ void applyGruePreset(GrueSettings& settings, ChipModel model, GruePreset preset)
         }
         break;
     case ChipModel::Mos8580:
-        if (preset == GruePreset::Default) {
-            settings.mos8580 = Grue8580{};
+        if (const GruePresetInfo* found = gruePreset(model, preset)) {
+            settings.mos8580 = found->values8580;
             settings.preset8580 = preset;
         } else {
             settings.preset8580 = GruePreset::Custom;

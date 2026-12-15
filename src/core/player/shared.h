@@ -166,6 +166,7 @@ struct RenderPosition {
 
 struct WorkerStatus {
     std::shared_ptr<const TuneInfo> tune;
+    std::shared_ptr<const TuneFiles> files; // tune's, for exports
     std::uint32_t tuneId = 0; // SessionInfo::tuneId of tune's sessions
     std::uint32_t subtune = 0;
     EngineSettings settings;
