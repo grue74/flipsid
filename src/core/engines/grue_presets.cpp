@@ -15,7 +15,7 @@ namespace {
 
 // The ranges are the VICE fork's (vice/src/sid/sid.h, RESIDFP_..._MIN/_MAX): its resource
 // setters clamp to them, and so does a profile it loads (residfp_param_clamp()).
-constexpr std::array<GrueField, 34> fields6581{{
+constexpr std::array<GrueField, 35> fields6581{{
     {"filterC1", "SidResidFilterC1", &Grue6581::filterC1, -200, 200},
     {"filterC2", "SidResidFilterC2", &Grue6581::filterC2, -200, 200},
     {"dacRatio", "SidResid6581DacRatio", &Grue6581::dacRatio, 1900, 2600},
@@ -50,6 +50,7 @@ constexpr std::array<GrueField, 34> fields6581{{
     {"filterCurve", "SidResid6581FilterCurve", &Grue6581::filterCurve, 0, 1000},
     {"filterRange", "SidResid6581FilterRange", &Grue6581::filterRange, 0, 1000},
     {"combinedStrength", "SidResidCombinedWaveformStrength", &Grue6581::combinedStrength, 0, 2},
+    {"oldCaps", "SidResid6581OldCaps", &Grue6581::oldCaps, 0, 1},
 }};
 
 struct Row {
@@ -61,7 +62,7 @@ struct Row {
 };
 
 constexpr Row rows[] = {
-    {"Default", "default", "reSIDfp default",
+    {"Default", "default", "reSIDfp stock",
      "The library's own 6581, as stock reSIDfp models it: no chip profile", ""},
 #include "grue_chip_profiles.inc"
 };

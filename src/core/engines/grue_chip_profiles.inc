@@ -175,3 +175,13 @@
   "SidResid6581CurveK2=-298;" "SidResid6581CurveK3=-534;" "SidResid6581CurveK4=-729;"
   "SidResid6581CurveK5=-946;" "SidResid6581CurveK6=-1000;" "SidResid6581CurveK7=92;"
   "SidResid6581CurveK8=-47;" "SidResid6581DacSaturation=0;"},
+{"6581 4383 SX-64 (Trurl)", "trurl-6581-4383-sx64", "6581 4383 Trurl SX-64", "MOS 6581 CBM 4383, Korea, in an SX-64 with its original 2200 pF filter caps (a C64 has 470 pF): the chip and the board together",
+  "SidResid6581OldCaps=1;" "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=582;"
+  "SidResid6581DacRatio=2288;" "SidResid6581DacSlope=1977;" "SidResid6581VthOffset=-95;"
+  "SidResid6581Snake=1546;" "SidResid6581OpampGain=884;" "SidResid6581ResonanceQ=1047;"
+  "SidResid6581WaveOffset=1196;" "SidResid6581VoiceRange=1630;"
+  "SidResid6581SummerSpread=1634;" "SidResid6581SummerShift=14;"
+  "SidResid6581MixerSpread=774;" "SidResid6581CurveK0=316;" "SidResid6581CurveK1=332;"
+  "SidResid6581CurveK2=120;" "SidResid6581CurveK3=-245;" "SidResid6581CurveK4=-407;"
+  "SidResid6581CurveK5=-648;" "SidResid6581CurveK6=-925;" "SidResid6581CurveK7=-1000;"
+  "SidResid6581CurveK8=200;" "SidResid6581DacSaturation=0;"},

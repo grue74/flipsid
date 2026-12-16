@@ -1931,13 +1931,20 @@ yet. The details below are **[PROPOSED]**.
   folder, each naming its fork commit) into its own repository, **residfp-grue**. Pinned
   in both fetch scripts as `lib/residfp-grue/` from the extlib mirror
   (`gitlab.com/dahliazone/pc/extlib/residfp-grue.git`), a mirror of
-  `github.com/grue74/residfp-grue`. The pinned commit `884d694` (2026-12-15) is the
+  `github.com/grue74/residfp-grue`. The pinned commit `98361db` (2026-12-16) is the
   fork's `vice/src/lib/libresidfp` at `b4e27dbbae` ("reSIDfp: 8580 settings (resonance,
-  switch DC, sample level) and 8580 chip profiles") plus the repository's README; it
-  adds the measured 8580 envelope DAC, pulse+triangle, output noise and filter paths, and
-  three per-chip 8580 setters whose defaults give the earlier output. The fork's 8580
-  work is in progress (the user, 2026-12-15), so the 8580 is expected to change with
-  later pins.
+  switch DC, sample level) and 8580 chip profiles") plus the repository's README and one
+  fix; it adds the measured 8580 envelope DAC, pulse+triangle, output noise and filter
+  paths, and three per-chip 8580 setters whose defaults give the earlier output.
+  - **The fix** (`98361db`, made in residfp-grue; the user takes it to the fork):
+    the fork's additions to the filter's sums could index outside the summer and mixer
+    tables. An 8580 with every input routed into the filter (`$D417` low nibble `$F`) and
+    no filter mode read before the mixer table and **crashed flipSID** (2026-12-16,
+    with the earlier pin `884d694`). The indexes are clamped now; in-range ones, and so
+    the sound, are unchanged. A test plays that case on both models.
+  - `e801e49` between them only added the README's note on the SX-64's 2200 pF caps.
+  - The fork's 8580 work is in progress (the user, 2026-12-15), so the 8580 is expected
+    to change with later pins.
 - **Wrapper** `lib/cmake/residfp-grue/CMakeLists.txt` (target `ext::residfp_grue`):
   - `Makefile.am`'s sources minus `version.cc` (an `extern "C"` symbol the stock library
     also defines) and `residfp/residfp.cpp` (the C++ wrapper API, unused). `siddefs-fp.h`
@@ -1971,9 +1978,15 @@ yet. The details below are **[PROPOSED]**.
   - The values are applied in VICE's order (`residfp.cc`, `residfp_init()` and
     `residfp_apply_params()`), in VICE's units: the same profile strings, the same
     clamping.
-- **Chip profiles** (`grue_presets.h`): Default (VICE's defaults) and the fork's 18
-  `chip_profiles[]` (`sidfilterpresets.c`): the 16-chip average and chips measured by
-  Grue, Trurl and Rixa (6581, 6581R3, 6581R4AR). They're generated into
+- **Chip profiles** (`grue_presets.h`): Default (VICE's defaults, which the fork now
+  calls "reSIDfp stock") and the fork's 19 `chip_profiles[]` (`sidfilterpresets.c`): the
+  16-chip average and chips measured by Grue, Trurl and Rixa (6581, 6581R3, 6581R4AR).
+  One of them, "6581 4383 SX-64 (Trurl)" (`trurl-6581-4383-sx64`, added 2026-12-16 from
+  the fork's `e5ad0806ad`), is a chip recorded in an SX-64 with its original 2200 pF
+  filter caps (a C64 has 470 pF), fitted with those caps held. The caps are a profile
+  value, `oldCaps` (VICE's `SidResid6581OldCaps`, 0 or 1; 1 for this profile only), so
+  they go wherever the profile goes; `GrueEmu` sets them with `set6581caps()` where the
+  fork's `residfp_init()` does, before the other filter values. They're generated into
   `grue_chip_profiles.inc` by `tools/grue_presets/update_grue_presets.py` from a fork
   checkout, as VICE's own strings, parsed at first use like VICE parses them (unknown
   names skipped, values clamped). The script stops if the fork adds or drops a profile,
@@ -1981,14 +1994,17 @@ yet. The details below are **[PROPOSED]**.
   `884d694`): Default (the library's own: VICE's "8580 model, reSIDfp sample level") and
   the fork's five `chip_profiles_8580[]`, hand-copied: the average of five recorded
   8580R5s, Grue's 5092 pair and 3488, Rixa's 0689 and Trurl's 1489. Each sets the cutoff
-  curve, resonance, filter-switch DC and sample level. All are ready-made profiles (59 in
+  curve, resonance, filter-switch DC and sample level. All are ready-made profiles (60 in
   all). VICE's default is its average; flipSID's Default stays the library's own, as for
   the 6581 **[PROPOSED]**.
 - **Settings**: `GrueSettings` holds a preset and every value per model, all integers in
-  VICE's units (34 for the 6581, 5 for the 8580). In files they are `gruePreset6581` and a
+  VICE's units (35 for the 6581, 5 for the 8580). In files they are `gruePreset6581` and a
   `grue6581` object with every value, the defaults too (§4.2); `gruePreset8580` and
   `grue8580` likewise. A file from before the 8580 profiles gets the three new values'
-  defaults, which is the sound it had.
+  defaults, which is the sound it had; one from before the SX-64 profile gets `oldCaps`
+  0 (470 pF), likewise. Being written, `oldCaps` changes every reSIDfp-grue 6581
+  profile's hash (§4.2), so their loudness is measured again; the engine wasn't on `main`
+  yet (2026-12-16).
 - **Compared with VICE** (2026-12-15): Jeff's *Anal'ogue* and Martin Galway's *Wizball*,
   30 s at 48 kHz, through `flipsid-render` and the fork's headless `vsid` (build
   `out/mainbuild/build-headless`, 2026-12-15, with the same library plus experimental

@@ -53,7 +53,7 @@ REPOS=(
 	# reSIDfp-grue (Engine::Grue): VICE's libresidfp 1.3.0a with Grue's 6581/8580 chip
 	# work, split out of the VICE fork (vice/src/lib/libresidfp) with its history. No tags,
 	# so pin the commit.
-	"residfp-grue|https://gitlab.com/dahliazone/pc/extlib/residfp-grue.git|884d694d935def9f75b52d3132798c11716b73d3"
+	"residfp-grue|https://gitlab.com/dahliazone/pc/extlib/residfp-grue.git|98361dbf4ad9025ddfd9581231e6e865a5b07d69"
 	"doctest|https://gitlab.com/dahliazone/pc/extlib/doctest.git|v2.5.2"
 	# USB access for the HardSID 4U (DESIGN §7.3).
 	"libusb|https://gitlab.com/dahliazone/pc/extlib/libusb.git|v1.0.30"

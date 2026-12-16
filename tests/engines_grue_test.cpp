@@ -141,6 +141,24 @@ TEST_CASE("every reSIDfp-grue chip profile changes the 6581's filtered sound")
     }
 }
 
+TEST_CASE("reSIDfp-grue's SX-64 caps lower the 6581's lowpass")
+{
+    // 2200 pF instead of 470 pF: the same cutoff register cuts about 4.7 times lower, so
+    // less of the saw's harmonics get through the lowpass.
+    const std::vector<std::uint8_t> file = filteredSawTone();
+    EngineSettings settings = grueSettings(ChipModel::Mos6581);
+    applyGruePreset(grueOf(settings), ChipModel::Mos6581, presetFor("trurl-6581-4383-sx64"));
+    REQUIRE(grueOf(settings).mos6581.oldCaps == 1);
+    const std::vector<short> sx64 = renderPsid(file, settings, halfSecond).samples;
+    grueOf(settings).mos6581.oldCaps = 0;
+    const std::vector<short> c64 = renderPsid(file, settings, halfSecond).samples;
+    const double sx64Rms = acRms(steady(sx64));
+    const double c64Rms = acRms(steady(c64));
+    MESSAGE("2200 pF: RMS " << sx64Rms << ", 470 pF: RMS " << c64Rms);
+    CHECK(sx64 != c64);
+    CHECK(sx64Rms < c64Rms);
+}
+
 TEST_CASE("every reSIDfp-grue 8580 chip profile is VICE's, and a sound of its own")
 {
     // The VICE fork's 8580 chip profiles (sidfilterpresets.c): cutoff curve, resonance,
@@ -195,6 +213,27 @@ TEST_CASE("reSIDfp-grue 6581 profiles leave the 8580 alone")
     CHECK(renderPsid(file, settings, halfSecond).samples == plain);
 }
 
+// Every input routed into the filter ($D417 = $0F) and no filter mode ($D418 = $0F): the
+// mixer has no inputs at all, and its table for that has one entry.
+constexpr PokeWrite allRoutedNoModeInit[] = {
+    {0xD418, 0x0F}, {0xD417, 0x0F}, {0xD415, 0x00}, {0xD416, 0x10}, {0xD400, 0x45},
+    {0xD401, 0x1D}, {0xD405, 0x00}, {0xD406, 0xF0}, {0xD404, 0x21},
+};
+
+TEST_CASE("reSIDfp-grue plays a chip with every input routed and no filter mode")
+{
+    for (const ChipModel chip : {ChipModel::Mos6581, ChipModel::Mos8580}) {
+        const std::string name = modelName(chip);
+        CAPTURE(name);
+        PsidOptions options;
+        options.init = allRoutedNoModeInit;
+        options.flags = chip == ChipModel::Mos8580 ? palMos8580 : palMos6581;
+        const RenderResult result = renderPsid(makePsid(options), grueSettings(chip), halfSecond);
+        CHECK(result.sids == 1);
+        CHECK(result.samples.size() == halfSecond);
+    }
+}
+
 TEST_CASE("reSIDfp-grue chips with different profiles render the same on threads as alone")
 {
     // Each 6581 has its own filter model (grue_emu.h): the VICE fork's shared one would let
@@ -228,7 +267,7 @@ TEST_CASE("reSIDfp-grue chips with different profiles render the same on threads
 TEST_CASE("reSIDfp-grue chip profiles: keys, names and values")
 {
     const auto presets = gruePresets6581();
-    REQUIRE(presets.size() == 19);
+    REQUIRE(presets.size() == 20);
     CHECK(presets[0].key == "default");
     CHECK(presets[0].values == Grue6581{});
     std::set<std::string_view> keys;
@@ -260,6 +299,13 @@ TEST_CASE("reSIDfp-grue chip profiles: keys, names and values")
     CHECK(r4ar.viceName == "6581R4AR 3488 grue");
     CHECK(r4ar.values.filterCurve == 0);
     CHECK(r4ar.values.dacSaturation == 0);
+    CHECK(r4ar.values.oldCaps == 0);
+
+    // Only the chip recorded in an SX-64 has its 2200 pF caps.
+    for (const GruePresetInfo& p : presets) {
+        CAPTURE(p.key);
+        CHECK(p.values.oldCaps == (p.key == "trurl-6581-4383-sx64" ? 1 : 0));
+    }
 }
 
 TEST_CASE("VICE's profile text: values by resource, clamped, the rest at defaults")

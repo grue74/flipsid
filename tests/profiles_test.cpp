@@ -141,7 +141,7 @@ TEST_CASE("profiles: new ids are version 4 UUIDs and differ")
 TEST_CASE("ready-made profiles: one per engine and chip and more, with fixed ids")
 {
     const std::vector<Profile> profiles = readyMadeProfiles();
-    REQUIRE(profiles.size() == 59);
+    REQUIRE(profiles.size() == 60);
     REQUIRE(readyMadeList().size() == profiles.size());
     std::set<std::string> ids;
     std::set<std::string> names;
@@ -398,7 +398,8 @@ TEST_CASE("profiles: the hashes are pinned")
     // stereo and the other engines' members. Changed again for reSIDfp and reSID with #247
     // (2026-10-07): reSID's passband and gain and reSIDfp's experimental values joined them,
     // written at their defaults too (nothing was keyed on the hashes yet). Changed for reSID
-    // once more by reSID's external filter switch (2026-10-07). A change here
+    // once more by reSID's external filter switch (2026-10-07), and for reSIDfp-grue's
+    // 6581 by its SX-64 caps value (2026-12-16, before the engine reached main). A change here
     // changes the hash of every profile a user has, and the loudness cache keyed by it.
     CHECK(profileHash(readyMadeWithKey(Engine::ReSidFp, ChipModel::Mos6581, "default")) ==
           "fnv1a64:f48cff631b38a510");
@@ -409,7 +410,7 @@ TEST_CASE("profiles: the hashes are pinned")
     CHECK(profileHash(readyMadeWithKey(Engine::Lankila, ChipModel::Mos6581, "grue-6581r4ar-3488")) ==
           "fnv1a64:da3b9b145f1b0666");
     CHECK(profileHash(readyMadeWithKey(Engine::Grue, ChipModel::Mos6581, "grue-6581r4ar-3488")) ==
-          "fnv1a64:cc1f538f3df0d32c");
+          "fnv1a64:1e81f230d59ccc9a");
     CHECK(profileHash(unusualProfile()) == "fnv1a64:b95da5c5bf98a642");
 }
 

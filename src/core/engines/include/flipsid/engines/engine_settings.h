@@ -272,6 +272,9 @@ struct Grue6581 {
     int volumeDiv = 1200;         // hundredths
     int outputStage = 0;          // SidResid6581OutputStage: the follower's kR
     int outputBody = 0;
+    // SidResid6581OldCaps: 1 = the SX-64's 2200 pF filter caps (a C64 has 470 pF). Part of
+    // a chip profile: the fork fits a chip recorded in an SX-64 with them held.
+    int oldCaps = 0;
 
     bool operator==(const Grue6581&) const = default;
 };

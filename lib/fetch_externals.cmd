@@ -52,7 +52,7 @@ call :clone resid         !GLURL!dahliazone/pc/extlib/vice-redit.git           3
 REM Lankila's original resid-fp: a second clone of the libsidplayfp mirror, at an old tag.
 call :clone residfp-2011  !GLURL!dahliazone/pc/extlib/libsidplayfp.git         0.1.1
 REM reSIDfp-grue: VICE's libresidfp with Grue's chip work, split out of the VICE fork.
-call :clone residfp-grue  !GLURL!dahliazone/pc/extlib/residfp-grue.git         884d694d935def9f75b52d3132798c11716b73d3
+call :clone residfp-grue  !GLURL!dahliazone/pc/extlib/residfp-grue.git         98361dbf4ad9025ddfd9581231e6e865a5b07d69
 REM USB access for the HardSID 4U (DESIGN 7.3).
 call :clone libusb        !GLURL!dahliazone/pc/extlib/libusb.git               v1.0.30
 call :clone doctest       !GLURL!dahliazone/pc/extlib/doctest.git              v2.5.2

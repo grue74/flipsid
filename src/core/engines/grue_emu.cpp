@@ -214,7 +214,8 @@ void GrueEmu::applyValues()
     m_sid->input(0);
     m_sid->setFilter6581Curve(thousandths(p.filterCurve));
     m_sid->setFilter6581Range(thousandths(p.filterRange));
-    m_sid->set6581caps(reSIDfp::CAPS470);
+    // The caps rebuild the filter model, so every value after them lands on the new one.
+    m_sid->set6581caps(p.oldCaps != 0 ? reSIDfp::CAPS2200 : reSIDfp::CAPS470);
     m_sid->setCombinedWaveforms(combined(p.combinedStrength));
 
     m_sid->setFilterResonanceStrength(thousandths(p.resonanceStrength));

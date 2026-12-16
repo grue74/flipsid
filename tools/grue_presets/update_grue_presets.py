@@ -49,10 +49,15 @@ PROFILES = {
                             "MOS 6581R4AR 4486, Hong Kong"),
     "6581R4AR 3789 Trurl": ("6581R4AR 3789 (Trurl)", "trurl-6581r4ar-3789",
                             "CSG 6581R4AR 3789, Hong Kong"),
+    "6581 4383 Trurl SX-64": ("6581 4383 SX-64 (Trurl)", "trurl-6581-4383-sx64",
+                              "MOS 6581 CBM 4383, Korea, in an SX-64 with its original "
+                              "2200 pF filter caps (a C64 has 470 pF): the chip and the "
+                              "board together"),
 }
 
-# The engine's own default: flipSID's Default preset, not a table row.
-SKIP = {"reSIDfp default"}
+# The engine's own default: flipSID's Default preset, not a table row. The fork renamed it
+# "reSIDfp stock" when it made the average its default (bc375af1db, 2026-12-15).
+SKIP = {"reSIDfp default", "reSIDfp stock"}
 
 SOURCE = "vice/src/arch/gtk3/widgets/sidfilterpresets.c"
 
