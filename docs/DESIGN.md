@@ -1936,7 +1936,7 @@ yet. The details below are **[PROPOSED]**.
   switch DC, sample level) and 8580 chip profiles") plus the repository's README and one
   fix; it adds the measured 8580 envelope DAC, pulse+triangle, output noise and filter
   paths, and three per-chip 8580 setters whose defaults give the earlier output.
-  - **The fix** (`98361db`, made in residfp-grue; the user takes it to the fork):
+  - **The fix** (`98361db`, made in residfp-grue; the same in the fork as `e946a6e6ce`):
     the fork's additions to the filter's sums could index outside the summer and mixer
     tables. An 8580 with every input routed into the filter (`$D417` low nibble `$F`) and
     no filter mode read before the mixer table and **crashed flipSID** (2026-12-16,
