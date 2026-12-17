@@ -391,12 +391,12 @@ TEST_CASE("ui: the profile picker groups by engine and model")
     // One header per chip model: 6581, then 8580.
     const auto headers = std::ranges::count_if(rows, [](const PickerRow& row) { return !row.profile; });
     CHECK(headers == 2);
-    CHECK(rows.size() == 2 + 63);
+    CHECK(rows.size() == 2 + 64);
 
     // The engine buttons: one engine's profiles, each model under its header.
     const std::vector<PickerRow> onlyGrue = profilePickerRows(set, "mine", {}, Engine::Grue);
     CHECK(std::ranges::count_if(onlyGrue, [](const PickerRow& row) { return !row.profile; }) == 2);
-    CHECK(onlyGrue.size() == 2 + 28); // the reSIDfp-grue ready-made profiles: 22 6581s, 6 8580s
+    CHECK(onlyGrue.size() == 2 + 29); // the reSIDfp-grue ready-made profiles: 23 6581s, 6 8580s
     CHECK(std::ranges::all_of(onlyGrue, [](const PickerRow& row) { return row.engine == Engine::Grue; }));
     const std::vector<PickerRow> resid = profilePickerRows(set, "mine", "mine", Engine::ReSid);
     REQUIRE(resid.size() == 2);
