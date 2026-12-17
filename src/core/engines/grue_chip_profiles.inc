@@ -61,13 +61,14 @@
   "SidResid6581CurveK8=800;" "SidResid6581DacSlope=1960;" "SidResid6581VthOffset=260;"
   "SidResid6581DacSaturation=0;"},
 {"6581 0784 (Trurl)", "trurl-6581-0784", "6581 0784 Trurl", "MOS 6581 0784, Korea",
-  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=700;" "SidResid6581DacRatio=2288;"
-  "SidResid6581DacSlope=1839;" "SidResid6581VthOffset=200;" "SidResid6581Snake=660;"
-  "SidResid6581OpampGain=909;" "SidResid6581ResonanceQ=1252;" "SidResid6581WaveOffset=1568;"
-  "SidResid6581VoiceRange=1949;" "SidResid6581SummerSpread=1275;" "SidResid6581CurveK0=200;"
-  "SidResid6581CurveK1=-76;" "SidResid6581CurveK2=-327;" "SidResid6581CurveK3=-378;"
-  "SidResid6581CurveK4=-303;" "SidResid6581CurveK5=-479;" "SidResid6581CurveK6=-555;"
-  "SidResid6581CurveK7=1000;" "SidResid6581CurveK8=1000;" "SidResid6581DacSaturation=0;"},
+  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=696;" "SidResid6581DacRatio=2288;"
+  "SidResid6581DacSlope=1895;" "SidResid6581VthOffset=200;" "SidResid6581Snake=725;"
+  "SidResid6581OpampGain=876;" "SidResid6581ResonanceQ=1249;" "SidResid6581WaveOffset=1622;"
+  "SidResid6581VoiceRange=1725;" "SidResid6581SummerSpread=1696;"
+  "SidResid6581SummerShift=-1;" "SidResid6581MixerSpread=805;" "SidResid6581CurveK0=795;"
+  "SidResid6581CurveK1=15;" "SidResid6581CurveK2=-211;" "SidResid6581CurveK3=-216;"
+  "SidResid6581CurveK4=-289;" "SidResid6581CurveK5=-550;" "SidResid6581CurveK6=-580;"
+  "SidResid6581CurveK7=-283;" "SidResid6581CurveK8=788;" "SidResid6581DacSaturation=0;"},
 {"6581 1185 (Grue)", "grue-6581-1185", "6581 1185 grue", "MOS 6581 CBM 1185, Korea",
   "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=700;" "SidResid6581DacRatio=2238;"
   "SidResid6581Snake=1164;" "SidResid6581OpampGain=909;" "SidResid6581ResonanceQ=1195;"
@@ -88,25 +89,23 @@
   "SidResid6581CurveK8=-141;" "SidResid6581DacSlope=1997;" "SidResid6581VthOffset=-80;"
   "SidResid6581DacSaturation=0;"},
 {"6581 0586 (Rixa)", "rixa-6581-0586", "6581 0586 Rixa", "MOS 6581 0586",
-  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=659;" "SidResid6581DacRatio=2213;"
-  "SidResid6581Snake=844;" "SidResid6581OpampGain=852;" "SidResid6581ResonanceQ=987;"
-  "SidResid6581WaveOffset=1608;" "SidResid6581VoiceRange=1395;"
-  "SidResid6581SummerSpread=1934;" "SidResid6581SummerShift=66;"
-  "SidResid6581MixerSpread=469;" "SidResid6581CurveK0=497;" "SidResid6581CurveK1=212;"
-  "SidResid6581CurveK2=76;" "SidResid6581CurveK3=-236;" "SidResid6581CurveK4=-428;"
-  "SidResid6581CurveK5=-656;" "SidResid6581CurveK6=-813;" "SidResid6581CurveK7=-1000;"
-  "SidResid6581CurveK8=-947;" "SidResid6581DacSlope=1868;" "SidResid6581VthOffset=20;"
-  "SidResid6581DacSaturation=0;"},
+  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=649;" "SidResid6581DacRatio=2213;"
+  "SidResid6581DacSlope=1869;" "SidResid6581VthOffset=20;" "SidResid6581Snake=852;"
+  "SidResid6581OpampGain=843;" "SidResid6581ResonanceQ=944;" "SidResid6581WaveOffset=1633;"
+  "SidResid6581VoiceRange=1531;" "SidResid6581SummerSpread=2000;"
+  "SidResid6581SummerShift=79;" "SidResid6581MixerSpread=702;" "SidResid6581CurveK0=546;"
+  "SidResid6581CurveK1=259;" "SidResid6581CurveK2=101;" "SidResid6581CurveK3=-179;"
+  "SidResid6581CurveK4=-371;" "SidResid6581CurveK5=-602;" "SidResid6581CurveK6=-780;"
+  "SidResid6581CurveK7=-798;" "SidResid6581CurveK8=-949;" "SidResid6581DacSaturation=0;"},
 {"6581R3 4885 (Rixa)", "rixa-6581r3-4885", "6581R3 4885 Rixa", "6581R3 4885",
   "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=620;" "SidResid6581DacRatio=2213;"
-  "SidResid6581Snake=901;" "SidResid6581OpampGain=845;" "SidResid6581ResonanceQ=1030;"
-  "SidResid6581WaveOffset=1767;" "SidResid6581VoiceRange=1543;"
-  "SidResid6581SummerSpread=2000;" "SidResid6581SummerShift=86;"
-  "SidResid6581MixerSpread=630;" "SidResid6581CurveK0=592;" "SidResid6581CurveK1=404;"
-  "SidResid6581CurveK2=184;" "SidResid6581CurveK3=-102;" "SidResid6581CurveK4=-288;"
-  "SidResid6581CurveK5=-437;" "SidResid6581CurveK6=-302;" "SidResid6581CurveK7=683;"
-  "SidResid6581CurveK8=-690;" "SidResid6581DacSlope=1971;" "SidResid6581VthOffset=120;"
-  "SidResid6581DacSaturation=0;"},
+  "SidResid6581DacSlope=1971;" "SidResid6581VthOffset=120;" "SidResid6581Snake=901;"
+  "SidResid6581OpampGain=845;" "SidResid6581ResonanceQ=1093;" "SidResid6581WaveOffset=1728;"
+  "SidResid6581VoiceRange=1543;" "SidResid6581SummerSpread=2000;"
+  "SidResid6581SummerShift=86;" "SidResid6581MixerSpread=630;" "SidResid6581CurveK0=692;"
+  "SidResid6581CurveK1=404;" "SidResid6581CurveK2=184;" "SidResid6581CurveK3=-102;"
+  "SidResid6581CurveK4=-288;" "SidResid6581CurveK5=-437;" "SidResid6581CurveK6=-302;"
+  "SidResid6581CurveK7=683;" "SidResid6581CurveK8=-690;" "SidResid6581DacSaturation=0;"},
 {"6581R3 4885 (Grue)", "grue-6581r3-4885", "6581R3 4885 grue", "MOS 6581R3 4885, Korea",
   "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=693;" "SidResid6581DacRatio=2226;"
   "SidResid6581Snake=935;" "SidResid6581OpampGain=905;" "SidResid6581ResonanceQ=1060;"
@@ -185,3 +184,21 @@
   "SidResid6581CurveK2=120;" "SidResid6581CurveK3=-245;" "SidResid6581CurveK4=-407;"
   "SidResid6581CurveK5=-648;" "SidResid6581CurveK6=-925;" "SidResid6581CurveK7=-1000;"
   "SidResid6581CurveK8=200;" "SidResid6581DacSaturation=0;"},
+{"6581 4383 (Trurl)", "trurl-6581-4383", "6581 4383 Trurl", "The same MOS 6581 CBM 4383, Korea, in a C64 with the normal 470 pF filter caps: it sounds very different there",
+  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=721;" "SidResid6581DacRatio=2288;"
+  "SidResid6581DacSlope=1288;" "SidResid6581VthOffset=-95;" "SidResid6581Snake=1136;"
+  "SidResid6581OpampGain=876;" "SidResid6581ResonanceQ=1136;" "SidResid6581WaveOffset=1276;"
+  "SidResid6581VoiceRange=1399;" "SidResid6581SummerSpread=1340;"
+  "SidResid6581SummerShift=20;" "SidResid6581MixerSpread=453;" "SidResid6581CurveK0=752;"
+  "SidResid6581CurveK1=685;" "SidResid6581CurveK2=580;" "SidResid6581CurveK3=462;"
+  "SidResid6581CurveK4=416;" "SidResid6581CurveK5=356;" "SidResid6581CurveK6=372;"
+  "SidResid6581CurveK7=372;" "SidResid6581CurveK8=1000;" "SidResid6581DacSaturation=0;"},
+{"6581R3 4885 (Trurl)", "trurl-6581r3-4885-c128d", "6581R3 4885 Trurl", "MOS 6581R3 4885, Philippines: the brightest 6581 measured",
+  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=754;" "SidResid6581DacRatio=2238;"
+  "SidResid6581DacSlope=1423;" "SidResid6581VthOffset=-390;" "SidResid6581Snake=1190;"
+  "SidResid6581OpampGain=932;" "SidResid6581ResonanceQ=1041;" "SidResid6581WaveOffset=886;"
+  "SidResid6581VoiceRange=1402;" "SidResid6581SummerSpread=1280;"
+  "SidResid6581SummerShift=-1;" "SidResid6581MixerSpread=606;" "SidResid6581CurveK0=244;"
+  "SidResid6581CurveK1=68;" "SidResid6581CurveK2=-101;" "SidResid6581CurveK3=-273;"
+  "SidResid6581CurveK4=-354;" "SidResid6581CurveK5=-422;" "SidResid6581CurveK6=-578;"
+  "SidResid6581CurveK7=-748;" "SidResid6581CurveK8=-215;" "SidResid6581DacSaturation=0;"},

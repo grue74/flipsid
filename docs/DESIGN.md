@@ -1979,11 +1979,17 @@ yet. The details below are **[PROPOSED]**.
     `residfp_apply_params()`), in VICE's units: the same profile strings, the same
     clamping.
 - **Chip profiles** (`grue_presets.h`): Default (VICE's defaults, which the fork now
-  calls "reSIDfp stock") and the fork's 19 `chip_profiles[]` (`sidfilterpresets.c`): the
+  calls "reSIDfp stock") and the fork's 21 `chip_profiles[]` (`sidfilterpresets.c`): the
   16-chip average and chips measured by Grue, Trurl and Rixa (6581, 6581R3, 6581R4AR).
   One of them, "6581 4383 SX-64 (Trurl)" (`trurl-6581-4383-sx64`, added 2026-12-16 from
   the fork's `e5ad0806ad`), is a chip recorded in an SX-64 with its original 2200 pF
-  filter caps (a C64 has 470 pF), fitted with those caps held. The caps are a profile
+  filter caps (a C64 has 470 pF), fitted with those caps held; "6581 4383 (Trurl)"
+  (`trurl-6581-4383`, 2026-12-17, fork `4a43710142`) is the same chip recorded in a C64,
+  where it sounds very different. "6581R3 4885 (Trurl)" (fork `5e113c7bf8`, recorded in
+  a C128D) has the key `trurl-6581r3-4885-c128d`: its filter curve doesn't match the
+  Trurl 6581R3 4885 Antti Lankila measured in 2008 (Lankila preset `trurl-6581r3-4885`),
+  so it isn't taken to be that chip. The same day the fork refitted Trurl's 0784 and
+  Rixa's 0586 and 6581R3 4885 to SID TEST V13 (same keys, new values). The caps are a profile
   value, `oldCaps` (VICE's `SidResid6581OldCaps`, 0 or 1; 1 for this profile only), so
   they go wherever the profile goes; `GrueEmu` sets them with `set6581caps()` where the
   fork's `residfp_init()` does, before the other filter values. They're generated into
@@ -1994,7 +2000,7 @@ yet. The details below are **[PROPOSED]**.
   `884d694`): Default (the library's own: VICE's "8580 model, reSIDfp sample level") and
   the fork's five `chip_profiles_8580[]`, hand-copied: the average of five recorded
   8580R5s, Grue's 5092 pair and 3488, Rixa's 0689 and Trurl's 1489. Each sets the cutoff
-  curve, resonance, filter-switch DC and sample level. All are ready-made profiles (60 in
+  curve, resonance, filter-switch DC and sample level. All are ready-made profiles (62 in
   all). VICE's default is its average; flipSID's Default stays the library's own, as for
   the 6581 **[PROPOSED]**.
 - **Settings**: `GrueSettings` holds a preset and every value per model, all integers in

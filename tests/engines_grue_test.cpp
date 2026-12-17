@@ -267,7 +267,7 @@ TEST_CASE("reSIDfp-grue chips with different profiles render the same on threads
 TEST_CASE("reSIDfp-grue chip profiles: keys, names and values")
 {
     const auto presets = gruePresets6581();
-    REQUIRE(presets.size() == 20);
+    REQUIRE(presets.size() == 22);
     CHECK(presets[0].key == "default");
     CHECK(presets[0].values == Grue6581{});
     std::set<std::string_view> keys;

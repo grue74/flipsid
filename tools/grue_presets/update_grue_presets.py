@@ -53,6 +53,11 @@ PROFILES = {
                               "MOS 6581 CBM 4383, Korea, in an SX-64 with its original "
                               "2200 pF filter caps (a C64 has 470 pF): the chip and the "
                               "board together"),
+    "6581 4383 Trurl": ("6581 4383 (Trurl)", "trurl-6581-4383",
+                        "The same MOS 6581 CBM 4383, Korea, in a C64 with the normal 470 pF "
+                        "filter caps: it sounds very different there"),
+    "6581R3 4885 Trurl": ("6581R3 4885 (Trurl)", "trurl-6581r3-4885-c128d",
+                          "MOS 6581R3 4885, Philippines: the brightest 6581 measured"),
 }
 
 # The engine's own default: flipSID's Default preset, not a table row. The fork renamed it
