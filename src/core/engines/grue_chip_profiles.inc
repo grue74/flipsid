@@ -221,3 +221,21 @@
   "SidResid6581CurveK2=-254;" "SidResid6581CurveK3=-489;" "SidResid6581CurveK4=-672;"
   "SidResid6581CurveK5=-900;" "SidResid6581CurveK6=-1000;" "SidResid6581CurveK7=-1000;"
   "SidResid6581CurveK8=-216;" "SidResid6581DacSaturation=0;"},
+{"6581R3 4785 (Trurl)", "trurl-6581r3-4785", "6581R3 4785 Trurl", "MOS 6581R3 4785, Philippines: dark at the bottom, near Rixa's 6581R3 4885",
+  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=604;" "SidResid6581DacRatio=2213;"
+  "SidResid6581DacSlope=1942;" "SidResid6581VthOffset=120;" "SidResid6581Snake=887;"
+  "SidResid6581OpampGain=825;" "SidResid6581ResonanceQ=1153;" "SidResid6581WaveOffset=1792;"
+  "SidResid6581VoiceRange=1543;" "SidResid6581SummerSpread=2000;"
+  "SidResid6581SummerShift=113;" "SidResid6581MixerSpread=556;" "SidResid6581CurveK0=545;"
+  "SidResid6581CurveK1=374;" "SidResid6581CurveK2=152;" "SidResid6581CurveK3=-78;"
+  "SidResid6581CurveK4=-297;" "SidResid6581CurveK5=-472;" "SidResid6581CurveK6=-570;"
+  "SidResid6581CurveK7=566;" "SidResid6581CurveK8=-932;" "SidResid6581DacSaturation=0;"},
+{"6581R3 0486S (Trurl)", "trurl-6581r3-0486s-v13", "6581R3 0486S Trurl", "MOS 6581R3 0486 S, Philippines: Trurl's first SID, recorded with SID TEST V13; almost the curve of the 6581R3 4885 (Grue)",
+  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=705;" "SidResid6581DacRatio=2226;"
+  "SidResid6581DacSlope=1772;" "SidResid6581VthOffset=20;" "SidResid6581Snake=974;"
+  "SidResid6581OpampGain=892;" "SidResid6581ResonanceQ=955;" "SidResid6581WaveOffset=1374;"
+  "SidResid6581VoiceRange=1477;" "SidResid6581SummerSpread=1437;"
+  "SidResid6581SummerShift=2;" "SidResid6581MixerSpread=363;" "SidResid6581CurveK0=302;"
+  "SidResid6581CurveK1=293;" "SidResid6581CurveK2=149;" "SidResid6581CurveK3=-61;"
+  "SidResid6581CurveK4=-172;" "SidResid6581CurveK5=-229;" "SidResid6581CurveK6=226;"
+  "SidResid6581CurveK7=-373;" "SidResid6581CurveK8=-1000;" "SidResid6581DacSaturation=0;"},

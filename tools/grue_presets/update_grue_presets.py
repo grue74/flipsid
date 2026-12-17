@@ -66,6 +66,12 @@ PROFILES = {
     "6581 3084 Trurl": ("6581 3084 (Trurl)", "trurl-6581-3084",
                         "MOS 6581 3084, Taiwan: a dark chip with no revision letter, almost "
                         "the cutoff curve of Trurl's 6581R4AR 3789"),
+    "6581R3 4785 Trurl": ("6581R3 4785 (Trurl)", "trurl-6581r3-4785",
+                          "MOS 6581R3 4785, Philippines: dark at the bottom, near Rixa's "
+                          "6581R3 4885"),
+    "6581R3 0486S Trurl": ("6581R3 0486S (Trurl)", "trurl-6581r3-0486s-v13",
+                           "MOS 6581R3 0486 S, Philippines: Trurl's first SID, recorded with "
+                           "SID TEST V13; almost the curve of the 6581R3 4885 (Grue)"),
 }
 
 # The engine's own default: flipSID's Default preset, not a table row. The fork renamed it
