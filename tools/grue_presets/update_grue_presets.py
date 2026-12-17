@@ -63,6 +63,9 @@ PROFILES = {
                         "MOS 6581 CBM 3384, Taiwan: a sister serial of Grue's oscillating and "
                         "latching 3384s that works normally; dark at low cutoff, then a "
                         "steep rise"),
+    "6581 3084 Trurl": ("6581 3084 (Trurl)", "trurl-6581-3084",
+                        "MOS 6581 3084, Taiwan: a dark chip with no revision letter, almost "
+                        "the cutoff curve of Trurl's 6581R4AR 3789"),
 }
 
 # The engine's own default: flipSID's Default preset, not a table row. The fork renamed it

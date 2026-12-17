@@ -21,7 +21,7 @@ constexpr ChipModel m8580 = ChipModel::Mos8580;
 // by them. Lankila's and reSIDfp-grue's rows go by preset key, not by table index, so
 // reordering their presets changes no id. A test checks every Lankila and reSIDfp-grue
 // preset has one row.
-constexpr std::array<ReadyMade, 63> list{{
+constexpr std::array<ReadyMade, 64> list{{
     {defaultProfile6581Id, Engine::ReSidFp, m6581, "default"},
     {defaultProfile8580Id, Engine::ReSidFp, m8580, "default"},
     {"dfd74273-da4b-4a0f-8058-7ae86f547200", Engine::ReSidFp, m6581, "r2"},
@@ -85,6 +85,7 @@ constexpr std::array<ReadyMade, 63> list{{
     {"f13a1120-91b3-42a6-9d7e-de7fa7a023fd", Engine::Grue, m6581, "trurl-6581-4383"},
     {"eae36bdd-c807-4b76-800a-0416f9d093d2", Engine::Grue, m6581, "trurl-6581r3-4885-c128d"},
     {"f9edefee-8458-4c22-a0da-581f5286c2c2", Engine::Grue, m6581, "trurl-6581-3384"},
+    {"1fdf67a8-a13a-4ea6-9eec-f41aeeda268a", Engine::Grue, m6581, "trurl-6581-3084"},
 }};
 
 } // namespace

@@ -141,7 +141,7 @@ TEST_CASE("profiles: new ids are version 4 UUIDs and differ")
 TEST_CASE("ready-made profiles: one per engine and chip and more, with fixed ids")
 {
     const std::vector<Profile> profiles = readyMadeProfiles();
-    REQUIRE(profiles.size() == 63);
+    REQUIRE(profiles.size() == 64);
     REQUIRE(readyMadeList().size() == profiles.size());
     std::set<std::string> ids;
     std::set<std::string> names;

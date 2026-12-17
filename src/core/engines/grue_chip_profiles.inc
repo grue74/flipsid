@@ -211,3 +211,13 @@
   "SidResid6581CurveK1=698;" "SidResid6581CurveK2=457;" "SidResid6581CurveK3=214;"
   "SidResid6581CurveK4=24;" "SidResid6581CurveK5=-168;" "SidResid6581CurveK6=-183;"
   "SidResid6581CurveK7=877;" "SidResid6581CurveK8=-1000;" "SidResid6581DacSaturation=0;"},
+{"6581 3084 (Trurl)", "trurl-6581-3084", "6581 3084 Trurl", "MOS 6581 3084, Taiwan: a dark chip with no revision letter, almost the cutoff curve of Trurl's 6581R4AR 3789",
+  "SidResid6581FilterCurve=0;" "SidResid6581FilterRange=638;" "SidResid6581DacRatio=2120;"
+  "SidResid6581DacSlope=1689;" "SidResid6581VthOffset=1;" "SidResid6581Snake=846;"
+  "SidResid6581OpampLoad=300;" "SidResid6581OpampGain=894;" "SidResid6581ResonanceQ=882;"
+  "SidResid6581WaveOffset=1608;" "SidResid6581VoiceRange=1676;"
+  "SidResid6581SummerSpread=2000;" "SidResid6581SummerShift=24;"
+  "SidResid6581MixerSpread=715;" "SidResid6581CurveK0=245;" "SidResid6581CurveK1=-71;"
+  "SidResid6581CurveK2=-254;" "SidResid6581CurveK3=-489;" "SidResid6581CurveK4=-672;"
+  "SidResid6581CurveK5=-900;" "SidResid6581CurveK6=-1000;" "SidResid6581CurveK7=-1000;"
+  "SidResid6581CurveK8=-216;" "SidResid6581DacSaturation=0;"},
